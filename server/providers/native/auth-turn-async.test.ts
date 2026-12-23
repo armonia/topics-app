@@ -76,6 +76,7 @@ describe("the native turn's credentials", () => {
     process.env.USER = ACCOUNT;
     process.env.TOPICS_CREDENTIALS_KEYCHAIN = "1";
     Object.defineProperty(process, "platform", { ...PLATFORM, value: "darwin" });
+    auth.resetKeychainPresenceForTests();
     item = null;
     locked = false;
     syncCalls = [];
@@ -127,11 +128,24 @@ describe("the native turn's credentials", () => {
     expect(syncCalls).toEqual([]);
   });
 
-  test("`hasCredentials` with no credential file still finds the Keychain's, or says there is none", () => {
+  test("`hasCredentials` with no credential file answers from memory: the Keychain is read off the loop", async () => {
     keychainHolds("kc-live", "kc-refresh", 3_600_000);
+    expect(auth.hasCredentials()).toBe(false); // nothing remembered yet: no process on this call
+    expect(syncCalls).toEqual([]);
+    expect(await auth.refreshKeychainPresence()).toBe(true);
     expect(auth.hasCredentials()).toBe(true);
+    expect(syncCalls).toEqual([]);
     item = null;
+    expect(await auth.refreshKeychainPresence()).toBe(false);
     expect(auth.hasCredentials()).toBe(false);
+  });
+
+  test("`hasCredentialsAtBoot` reads the Keychain once and primes the memory", () => {
+    keychainHolds("kc-live", "kc-refresh", 3_600_000);
+    expect(auth.hasCredentialsAtBoot()).toBe(true);
+    const before = syncCalls.length;
+    expect(auth.hasCredentials()).toBe(true);
+    expect(syncCalls.length).toBe(before);
   });
 
   // The read now waits on `security`, and a renewal can land in that wait. The

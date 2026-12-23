@@ -56,6 +56,9 @@ static QUOTA: LazyLock<Regex> = LazyLock::new(|| {
         r"|limite di richieste dell'API è esaurito",
         // 19/11: Switchboard con solo l'account di riserva ferma tutto finché il proprietario non lo conferma (`POST /api/reserve-confirm`)
         r"|reserve_confirmation_required|only the reserve is left",
+        // 17/12 e 19/12: Switchboard con tutti gli account in attesa («Request rejected (429)», «Server is temporarily
+        // limiting requests») e l'ora del primo ritorno in «Earliest reset: HH:MM»
+        r"|all \d+ accounts rate limited",
     ))
     .unwrap()
 });
@@ -74,6 +77,7 @@ pub fn is_quota_error(why: &str) -> bool {
 }
 
 static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"resets[ _]at:? (\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))").unwrap());
+static EARLIEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)earliest reset: (\d{1,2}):(\d{2})").unwrap());
 static IT_HOUR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:fino alle|out until) (\d{1,2})[:.](\d{2})").unwrap());
 static RESETS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bresets (?:(?P<mon>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* (?P<day>\d{1,2})(?:,? (?:at )?)?)?(?:(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s?(?P<ap>am|pm))?(?:\s*\((?P<tz>[^)]+)\))?").unwrap()
@@ -88,6 +92,9 @@ pub fn reset_at(text: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         return Some(t.with_timezone(&Utc));
     }
     if let Some(c) = IT_HOUR.captures(text) {
+        return next_time(now, Zone::Device, c[1].parse().ok()?, c[2].parse().ok()?);
+    }
+    if let Some(c) = EARLIEST.captures(text) {
         return next_time(now, Zone::Device, c[1].parse().ok()?, c[2].parse().ok()?);
     }
     let c = RESETS.captures_iter(text).find(|c| c.name("mon").is_some() || c.name("h").is_some())?;
@@ -361,6 +368,18 @@ mod tests {
 
     /// Il nome fra parentesi uguale al fuso del dispositivo vale con la tabella del SISTEMA, non con chrono-tz: a Casablanca
     /// (tzdata 2026f, +00) i due divergono. Gira in un processo figlio con `TZ` fin dalla nascita.
+    #[test]
+    fn all_accounts_rate_limited_is_quota_with_the_earliest_reset() {
+        // stringhe vere dei turni 1001760 (19/12) e 997779 in channels.sqlite
+        let real = "errore di Claude: API Error: Request rejected (429) · All 6 accounts rate limited. Earliest reset: 14:00";
+        let sister = "errore di Claude: API Error: Server is temporarily limiting requests (not your usage limit) · All 6 accounts rate limited. Earliest reset: 17:50";
+        assert!(is_quota_error(real));
+        assert!(is_quota_error(sister));
+        let now = at(2026, 12, 19, 12, 30);
+        assert_eq!(reset_at(real, now), Some(at(2026, 12, 19, 14, 0)));
+        assert_eq!(reset_at(sister, now), Some(at(2026, 12, 19, 17, 50)));
+    }
+
     #[test]
     fn the_device_name_in_parentheses_uses_the_system_table() {
         if std::env::var("JC_QUOTA_CASA_FIGLIO").is_ok() {

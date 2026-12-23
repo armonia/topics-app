@@ -12,6 +12,14 @@ import { STATUS_INK } from '@/lib/statusVisual';
 import { deviceWhen } from '@/lib/deviceAudit';
 import { useActiveLocale, useT } from '@/hooks/useT';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { addCatalogue } from '@/lib/i18n';
+import SECURITY_IT from '@/lib/i18n-security-it';
+import SECURITY_EN from '@/lib/i18n-security-en';
+
+// Only this row reads the security strings, and it lives in lazy chunks (the
+// identity menu, the nodes settings): its catalogue rides with it, not in the entry.
+addCatalogue('it', SECURITY_IT);
+addCatalogue('en', SECURITY_EN);
 
 const STALE_MS = 60 * 60 * 1000;
 

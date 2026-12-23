@@ -17,6 +17,7 @@ import {
   awaitCiEvidence,
   ciCheckRun,
   closeCiDraft,
+  E2E_DEFERRED_TO_QUEUE,
   githubPort,
   listField,
   readCiEvidence,
@@ -30,8 +31,10 @@ import {
   type GithubPort,
   type GithubRun,
   spawnCapped,
+  otherPullRequestHoldsScreenshotLabel,
 } from "./ci-evidence";
 import { ChecksInterruptedError } from "./checks-gate";
+import { formatChecksComment, formatChecksThreadSummary } from "./review-checks";
 import { CHECKS_LEG_MS } from "./checks-gate";
 import { CHECKS_MAX_LEGS } from "../mcp/topics-mcp-server";
 import { ASK_TRANSPORT_CEILING_MS } from "../lib/ask-user-bridge";
@@ -108,6 +111,52 @@ describe("readE2eEvidence", () => {
     expect(out.kind).toBe("notMeasured");
   });
 
+  // @covers KANBAN-84
+  describe("a pull request whose CI leaves the e2e to the merge group (18/12/2026)", () => {
+    const prJobs = (e2e: string) => [job("changes", "success"), job("gates", "success"), job("check", "success"), job("prepare-e2e", "skipped"), job("e2e", e2e)];
+
+    test("changes green and the e2e job skipped: deferred, and the row is a skipped green, not NOT MEASURED", () => {
+      const out = readE2eEvidence(SHA, [run()], prJobs("skipped"));
+      expect(out.kind).toBe("deferred");
+      if (out.kind !== "deferred") return;
+      expect(out.reason).toBe(E2E_DEFERRED_TO_QUEUE);
+      const row = ciCheckRun(E2E_CI_CHECK, out, 5, { prUrl: "https://github.com/o/r/pull/5" });
+      expect(row.ok).toBe(true);
+      expect(row.skipped).toBe(true);
+      expect(row.deferredToQueue).toBe(true);
+      expect(row.notMeasured).toBeUndefined();
+      expect(row.ciCommit).toBe(SHA);
+      expect(row.tail).toContain("merge group");
+      expect(row.tail).toContain("https://github.com/o/r/pull/5");
+    });
+
+    test("deferred while the run is still going: the shards are skipped as soon as changes answers", () => {
+      expect(readE2eEvidence(SHA, [run({ status: "in_progress", conclusion: null })], prJobs("skipped")).kind).toBe("deferred");
+    });
+
+    test("changes red or not finished: a skipped e2e is a run without a verdict, never deferred", () => {
+      for (const changes of [job("changes", "failure"), job("changes", "cancelled"), job("changes", null)]) {
+        const jobs = [changes, ...prJobs("skipped").filter((j) => j.name !== "changes")];
+        expect(readE2eEvidence(SHA, [run({ conclusion: "failure" })], jobs).kind).not.toBe("deferred");
+      }
+    });
+
+    test("one shard skipped next to one that ran is not deferred", () => {
+      const jobs = [...prJobs("skipped").filter((j) => j.name !== "e2e"), job("e2e (1)", "success"), job("e2e (2)", "skipped")];
+      expect(readE2eEvidence(SHA, [run()], jobs).kind).toBe("notMeasured");
+    });
+
+    test("the card says why the row was skipped: the merge group, not 'no commit of its own'", () => {
+      const out = readE2eEvidence(SHA, [run()], prJobs("skipped"));
+      if (out.kind !== "deferred") throw new Error(out.kind);
+      const rows = [ciCheckRun(E2E_CI_CHECK, out, 1), { ...ciCheckRun(E2E_CI_CHECK, out, 1), name: UNIT_CI_CHECK.name, cmd: UNIT_CI_CHECK.cmd, skipped: undefined, deferredToQueue: undefined }];
+      expect(formatChecksComment(rows)).toContain("saltato: gira nel gruppo di merge");
+      expect(formatChecksComment(rows)).not.toContain("nessun commit proprio");
+      expect(formatChecksThreadSummary(rows)).toContain("gira nel gruppo di merge");
+      expect(formatChecksThreadSummary(rows)).not.toContain("non misurati");
+    });
+  });
+
   test("remote and porcelain parsing", () => {
     expect(repoFromRemote("git@github.com:armonia/topics-app.git")).toBe("armonia/topics-app");
     expect(repoFromRemote("https://github.com/armonia/topics-app")).toBe("armonia/topics-app");
@@ -159,6 +208,10 @@ describe("readGenericJobEvidence / a board that is not topics-app", () => {
   });
 });
 
+import { failLogExcerpt } from "./ci-fail-log";
+import { citedFiles, failLinesOf } from "./same-red-redelivery";
+const failingRowsOf = (row: { tail?: string }) => (row.tail ?? "").split(/\r?\n/);
+
 describe("readUnitEvidence", () => {
   test("the unit step green on our commit is a pass, even while the rest of the check job runs", () => {
     const out = readUnitEvidence(SHA, [run({ status: "in_progress", conclusion: null })], [checkJob("success"), ...green]);
@@ -184,6 +237,19 @@ describe("readUnitEvidence", () => {
     expect(row.code).toBe(1);
     expect(row.tail).toContain("unit tests red on the pull request CI");
     expect(row.tail).toContain("gh run view --job 4242 --log-failed -R o/r");
+  });
+
+  test("the (fail) rows of the real gh log shape reach the row, so the same-red gate can read them", () => {
+    const t = ["check", "Unit + integration tests", "2026-12-18T10:00:00.0000000Z"].join(String.fromCharCode(9));
+    const log = [`${t} noise`, `${t} error: spawnSync without a deadline`, `${t}    at server/lib/spawn-guard.ts:12:3`, `${t} (fail) spawn-deadline-scan > flags it [3.00ms]`].join(String.fromCharCode(10));
+    const rows = failLogExcerpt(log);
+    expect(rows).toContain("(fail) spawn-deadline-scan > flags it [3.00ms]");
+    expect(rows.join(" ")).not.toContain("2026-12-18");
+    const out = readUnitEvidence(SHA, [run({ conclusion: "failure" })], [checkJob("failure", { status: "completed", conclusion: "failure" })]);
+    if (out.kind !== "fail") throw new Error("expected a fail");
+    const row = ciCheckRun(UNIT_CI_CHECK, out, 1, { repo: "o/r" }, rows);
+    expect(failLinesOf([row])).toEqual(["(fail) spawn-deadline-scan > flags it [3.00ms]"]);
+    expect(citedFiles(failingRowsOf(row))).toContain("server/lib/spawn-guard.ts");
   });
 
   test("a red typecheck step with the unit step green is still a unit pass: the row reads only its step", () => {
@@ -301,6 +367,24 @@ describe("spawnCapped", () => {
 });
 
 describe("awaitCiEvidence with the e2e row", () => {
+  test("a new draft of the card inherits the screenshot-regeneration label (417e8c5e)", async () => {
+    const carried: Array<{ tag: string; pr: number }> = [];
+    const { port } = fakePort({
+      carryScreenshotLabel: async (_cwd, _repo, tag, pr) => { carried.push({ tag, pr }); return { ok: true, value: "carried" }; },
+    });
+    await e2eRow(input, { port, ...fakeClock(), stopping: () => false });
+    expect(carried).toHaveLength(1);
+    expect(carried[0]!.pr).toBe(5);
+    expect(carried[0]!.tag).toMatch(/^\(card [0-9a-z]{1,8}\)$/);
+  });
+
+  test("the label is carried only from another pull request that still wears it", () => {
+    const lab = [{ name: "aggiorna-screenshot" }];
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: lab }], 4514)).toBe(true);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4390, labels: [] }], 4514)).toBe(false);
+    expect(otherPullRequestHoldsScreenshotLabel([{ number: 4514, labels: lab }], 4514)).toBe(false);
+  });
+
   test("a gh auth error on the pull request is NOT MEASURED at once, without polling", async () => {
     const { port, calls } = fakePort({ draftPullRequest: async () => ({ ok: false, error: "gh: not logged in" }) });
     const row = await e2eRow(input, { port, ...fakeClock(), stopping: () => false });
@@ -475,6 +559,21 @@ describe("awaitCiEvidence with the e2e and the unit rows", () => {
     expect(rows[1]!.tail).toContain("no CI verdict");
   });
 
+  // The card of 18/12/2026: a pull request with its fast checks green and no e2e reaches
+  // review with every row measured, without waiting for a merge group that has not started.
+  test("a green pull request without e2e: both rows close, the e2e one as deferred, no NOT MEASURED, no rerun", async () => {
+    const { port, calls } = fakePort({
+      runs: async () => ({ ok: true, value: [run()] }),
+      jobs: async () => ({ ok: true, value: [job("changes", "success"), job("gates", "success"), checkJob("success"), job("prepare-e2e", "skipped"), job("e2e", "skipped"), job("verdict", "success")] }),
+    });
+    const rows = await awaitCiEvidence(both, { port, ...fakeClock(), stopping: () => false });
+    expect(rows.map((r) => [r.cmd, r.ok, r.notMeasured ?? false])).toEqual([[E2E_CI_CHECK.cmd, true, false], [UNIT_CI_CHECK.cmd, true, false]]);
+    expect(rows[0]!.deferredToQueue).toBe(true);
+    expect(rows[1]!.skipped).toBeUndefined();
+    expect(calls.runs).toBe(1);
+    expect(formatChecksThreadSummary(rows)).toContain("Checks pre-review verdi");
+  });
+
   test("a failed push is NOT MEASURED for both rows", async () => {
     const { port } = fakePort({ push: async () => ({ ok: false, error: "denied" }) });
     const rows = await awaitCiEvidence(both, { port, ...fakeClock(), stopping: () => false });
@@ -580,10 +679,11 @@ describe("contracts", () => {
     expect(ci).toMatch(/^ {2}prepare-e2e:$/m);
     const e2e = ci.slice(ci.search(/^ {2}e2e:$/m));
     expect(ci.search(/^ {2}e2e:$/m)).toBeGreaterThan(0);
-    expect(e2e).toMatch(/^ {4}needs: \[changes, prepare-e2e, pr-e2e-plan, hcloud, client-bundle\]$/m); // client-bundle: the client built once, a shard builds it when missing // hcloud: the Hetzner server the first shards run on, if any // `changes` says whether any shard is needed (scripts/ci-changes.ts)
+    expect(e2e).toMatch(/^ {4}needs: \[changes, prepare-e2e, hcloud, e2e-lane\]$/m); // e2e-lane: the shard map minus a lane the governor paused, and the gate that stands in for client-bundle (the shard builds the client when the bundle is missing) // hcloud: the Hetzner server the first shards run on, if any // `changes` says whether any shard is needed (scripts/ci-changes.ts)
     expect(e2e).toContain("E2E_TIER: pr");
-    expect(e2e).toContain("matrix.shard == 0 && github.event_name == 'pull_request' }}"); // a gate may stand in front of it
-    expect(e2e).toContain("bun run check:e2e-touched --base=\"origin/${{ github.base_ref }}\"");
+    // The pull request runs no e2e: GitHub lists the job `skipped`, which this reader
+    // takes as E2E_DEFERRED_TO_QUEUE only because the job's `if:` says so.
+    expect(e2e).toMatch(/^ {4}if: \$\{\{ !cancelled\(\) && github\.event_name != 'pull_request' && /m);
   });
 
   // THE SHAPE OF THE NAMES, not only the name of the step (its twin, below).

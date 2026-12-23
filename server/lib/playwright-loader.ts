@@ -19,10 +19,10 @@ import { pathToFileURL } from "node:url";
 import { resolveAppDataDir } from "./data-dir";
 
 /** The exact version bun.lock resolves for `playwright-core` (a unit test checks it). */
-export const PLAYWRIGHT_CORE_VERSION = "1.59.1";
+export const PLAYWRIGHT_CORE_VERSION = "1.60.0";
 /** Its registry integrity hash, as bun.lock records it: the install fails if the tarball differs. */
 export const PLAYWRIGHT_CORE_INTEGRITY =
-  "sha512-HBV/RJg81z5BiiZ9yPzIiClYV/QMsDCKUyogwH9p3MCP6IYjUFu/MActgYAvK0oWyV9NlwM3GLBjADyWgydVyg==";
+  "sha512-9bW6zvX/m0lEbgTKJ6YppOKx8H3VOPBMOCFh2irXFOT4BbHgrx5hPjwJYLT40Lu+4qtD36qKc/Hn56StUW57IA==";
 /** Deadline of the install; the process is killed when it passes. */
 export const PLAYWRIGHT_INSTALL_TIMEOUT_MS = 120_000;
 

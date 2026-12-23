@@ -261,6 +261,11 @@ MISURA: `bun test tests/unit/maintainer-offload.test.ts` green.
 - **GIVEN** a finding that persists two rounds
 - **THEN** one card SHALL open on the second round, be refreshed after 6 hours and be resolved when the finding disappears
 
+#### Scenario: an orphan runner worker is cured by restarting that runner
+- **GIVEN** a runner that holds a worker on a job GitHub already closed and shows no open job there
+- **WHEN** the finding `ci-orfano-<runner>` lasts two rounds
+- **THEN** the loop SHALL emit a cure restarting only `ci-runner@<runner>` with a log line, and SHALL emit nothing while GitHub still lists an open job for it
+
 ### Requirement: MACHINE-32 - A node removes orphaned offload rounds, as its machines row declares
 
 Each node SHALL, every 30 minutes, remove the job folders (`<repo>_<hash>`) directly under the `offload_root` of its own machines row that no live process names in its command line and that nothing changed in for `offload_orphan_after_min` minutes. With no root or no minutes declared the cleanup SHALL be off; folders that are not rounds are never touched. `PATCH /api/machines/:id` with `offloadRoot` and `offloadOrphanAfterMin` (at least 10) declares it, `offloadRoot: null` turns it off.
@@ -367,6 +372,8 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 
 With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
 
+The votes SHALL survive a server restart: they are written to a file in the data directory, with each check peak folded into its vote. The idle baseline and the readings of turns in flight stay in memory.
+
 MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
 
 #### Scenario: measured machine
@@ -376,3 +383,71 @@ MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/di
 #### Scenario: nothing measured yet
 - **GIVEN** fewer than five measured cards in the last 24 hours
 - **THEN** the price SHALL stay the list's
+
+#### Scenario: the server restarts
+- **GIVEN** a board measured from three cards, one of them with a check peak
+- **WHEN** the server restarts
+- **THEN** the board SHALL keep the same measured weight without waiting for new cards
+
+### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
+
+A card whose model names a coding runtime other than the Claude defaults (`codex`, a `gpt-*` id, `jcode:`, `muse:`) SHALL be sent by the overflow, the reassignment and the wake probe only to a node whose last heartbeat reported that runtime ready (the `ready` providers of its `/api/providers/snapshot`). A node that reported no runtimes SHALL count as lacking it (fail closed). When no free machine has it, the card SHALL wait on this machine. A Claude card (no runtime, `claude-code:`, `topics:`, an alias or a `claude-*` id) SHALL overflow as before. A node's «X is unavailable. Connect it in Settings» refusal SHALL read as a verdict on that machine, like a missing model.
+
+MISURA: `bun test server/services/task-dispatcher-overflow-runtime.test.ts` green.
+
+#### Scenario: Codex card, node without Codex
+- **GIVEN** the Mac under its floor, a card with model `codex` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL NOT be sent to the node and SHALL wait here
+
+#### Scenario: Codex card, node with Codex
+- **GIVEN** the same card and a node that reports `codex` ready
+- **THEN** the card SHALL go to that node
+
+#### Scenario: Claude card
+- **GIVEN** the Mac under its floor, a card with model `sonnet` and a node that reports only `claude-code` ready
+- **THEN** the card SHALL go to the node as before
+
+### Requirement: MACHINE-50 - A card held on the cloud's pace brake leaves the cloud after a while
+
+The overflow SHALL NOT pick the cloud while the cloud's pace brake is on (`pickOverflowMachine`, `cloudPaced`), except for cards whose priority passes the brake. A card already pinned on the cloud and held by the brake for longer than `TOPICS_CLOUD_PACE_RELEASE_MINUTES` (default 10, `0` = at once) SHALL lose its machine (`machine_id` and `overflowed_at` cleared), go back to the queue with a note on the card, and SHALL NOT be sent back to the cloud while the brake stays on.
+
+MISURA: `bun test server/services/task-dispatcher-remote-node-wait.test.ts server/usage/cloud-pace.test.ts` green.
+
+#### Scenario: held too long on the cloud
+- **GIVEN** a card pinned on the cloud and held by the pace brake past the limit
+- **THEN** it SHALL be in todo with no machine, a note on the card, and the cloud skipped for it
+
+#### Scenario: held for less than the limit
+- **GIVEN** the same card before the limit
+- **THEN** it SHALL keep its machine and wait
+
+### Requirement: MACHINE-51 - A run on a node cannot open a top-level card in the node's own database
+
+A node's database is not the primary's board: a top-level card created there is born where nobody reads it. `create_task` from a run on a node (a session with a mirror bound to it) SHALL be refused with HTTP 409 and the code `node_run_cannot_create_card`, and nothing SHALL be written. The same refusal SHALL apply to the board route when an agent caller names the topic of a node run as `originTopicId` for a top-level card. Steps under the run's own card (`parent_task_id`) SHALL stay local. On the primary the card SHALL be created as always.
+
+MISURA: `bun test server/routes/tasks.node-run-create.test.ts` green.
+
+#### Scenario: a top-level card from a node run is refused
+- **GIVEN** a session bound to a mirror card on a node
+- **WHEN** it calls `create_task` for a top-level card
+- **THEN** the answer SHALL be 409 `node_run_cannot_create_card` and the database SHALL be unchanged
+
+#### Scenario: a step of the run's own card stays local
+- **GIVEN** the same session
+- **WHEN** it creates a step under its own card
+- **THEN** the step SHALL be created in the node's database
+
+#### Scenario: the primary creates the card as always
+- **GIVEN** a session with no mirror bound to it
+- **WHEN** it calls `create_task`
+- **THEN** the card SHALL be created
+
+### Requirement: MACHINE-52 - A card citing another card's attachments stays on the Mac that holds them
+
+A card whose text names another card's attachments (an attachment word next to a card id) SHALL NOT be sent to a node or the cloud: those files live in the media folder of the Mac and a node never receives them. Declaring `requires` (even empty) SHALL free it.
+
+MISURA: `bun test server/services/dispatch-overflow.cited-attachments.test.ts` green.
+
+#### Scenario: a patch attached to another card
+- **GIVEN** a card saying to apply the patch attached to another card id
+- **THEN** it SHALL NOT be eligible for overflow

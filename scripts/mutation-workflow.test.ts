@@ -15,6 +15,8 @@ const globs = [...workflow.matchAll(/^\s*-\s*"([^"]+)"\s*$/gm)].map((m) => m[1])
 const covers = (file: string) =>
   globs.some((g) => new RegExp(`^${g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`).test(file));
 
+// A test file listed in tierA.tests (for instance the rm-guard attack cases) must be in the filter too,
+// or a PR that only weakens that test would not start the workflow.
 test("every mutation target and its tests start the Mutation workflow on a PR", () => {
   const files: string[] = [...tierA.targets, ...tierA.tests, "spec-flow.completeness.json", "stryker.config.mjs"];
   expect(files.filter((f) => !covers(f))).toEqual([]);

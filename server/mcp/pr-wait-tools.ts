@@ -1,0 +1,20 @@
+/** The wait for a GitHub pull request event, kept out of `tool-catalog.ts` (`check:bloat` counts its lines). */
+export const PR_WAIT_TOOLS = [
+{
+  name: "wait_for_pr",
+  description:
+    "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      repo: { type: "string", description: "owner/name of the repository." },
+      number: { type: "number", description: "The pull request number." },
+      until: { type: "string", enum: ["merged", "dequeued", "checks_done"], description: "The event to wait for." },
+      expires_at: { type: "string", description: "The deadline as an ISO time." },
+      expires_in_minutes: { type: "number", description: "The deadline as minutes from now, instead of expires_at." },
+    },
+    required: ["repo", "number", "until"],
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+},
+] as const;

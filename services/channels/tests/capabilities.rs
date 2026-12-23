@@ -82,7 +82,7 @@ fn turn_steps_show_on_any_channel_that_edits_and_never_on_one_that_does_not() {
     for name in ["f", "whatsapp", "telegram", "domani"] {
         let o = outbox(&Fake::new(name, true, false), &d);
         let shown = progress_view(&tools, false, name, &o);
-        assert!(shown.contains("Bash: ls") && shown.contains("Read: README.md"), "{name}: {shown:?}");
+        assert!(shown.contains("guarda una cartella") && shown.contains("legge un file") && !shown.contains("Bash"), "{name}: {shown:?}");
     }
     // uno che non modifica non ne mostra, nemmeno se si chiama discord: un messaggio nuovo a ogni passo sarebbe rumore
     for name in ["discord", "f"] {

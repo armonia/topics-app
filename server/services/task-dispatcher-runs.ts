@@ -20,15 +20,22 @@ export function createRunTracking(ctx: DispatcherCtx) {
    * requeue after a restart.
    */
   const remote: ReturnType<typeof createRemoteNodeLane> = createRemoteNodeLane({
-    client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, proveDelivery: deps.proveDelivery, measureDeliveryRed: deps.measureBeforeReview, publishDelivery: deps.publishBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
+    client: deps.node, svc: deps.svc, broadcast: deps.broadcast, captureDelivery: deps.captureDelivery, measureDelivery: deps.measureDelivery, proveDelivery: deps.proveDelivery, workRefBeforeReview: deps.workRefBeforeReview, measureDeliveryRed: deps.measureBeforeReview, publishDelivery: deps.publishBeforeReview, measureCeilingMs: deps.measureBeforeReviewCeilingMs, saveNodeMedia: deps.saveNodeMedia,
     log, emit: (...args) => ctx.queue.emit(...args), inFlight, beginRun, endRun, ownsRun, bindRunSession, releaseAndEmit: (...args) => ctx.queue.releaseAndEmit(...args), deferWait: (...args) => ctx.events.deferWait(...args),
     delegatedPolicyForTask: deps.delegatedPolicyForTask,
+    seatElsewhere: (task, skip) => {
+      let settings: { dispatchModel?: string | null } = {};
+      try { settings = deps.svc.getBoardSettings(task.projectId); } catch { /* no board row: the card's own model */ }
+      return ctx.overflow.seatForCard(task, settings, skip);
+    },
+    machineFitsElsewhere: (task, skip) => ctx.overflow.machineFitsElsewhere(task, skip),
     recordDelegatedPhase: deps.recordDelegatedPhase,
     languageOf: (...args) => ctx.kickoff.langFor(...args),
     deliveryLanded: deps.deliveryLanded,
     repoPathOfTask: deps.repoPathOfTask,
     mainIsRed: deps.mainIsRed,
     now: deps.now,
+    blockPublish: (machineId, projectId) => ctx.core.publishBlocks.block(machineId, projectId, clock()),
   });
   function drainBlock(): string | null {
     return shared.draining

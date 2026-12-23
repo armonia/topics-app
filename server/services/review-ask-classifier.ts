@@ -13,6 +13,7 @@
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "./backlog-triage";
+import { parseQuestionBlock, questionAsksHuman } from "../../shared/board";
 import { askClassNeedsPerson, parseAskClass, SYSTEM_ASK_CLASS } from "../../shared/ask-class";
 
 export type AskOwner = "agent" | "person";
@@ -90,10 +91,14 @@ export function askIsAgentsOwn(humanAsk: string | null | undefined, humanAskBy: 
   return humanAskBy === "agent";
 }
 
-/** The question a review card waits on: its own field, else the block of the agent's last word. */
+/** The question a review card waits on: its own field, else the block of the agent's last word (a delivery block with only board actions is no question). */
 export function openQuestionOf(humanAsk: string | null | undefined, lastAgentComment: string | null | undefined): string {
   const field = (humanAsk ?? "").trim();
   if (field) return field;
   const block = /```question\b\s*([\s\S]*?)```/.exec(lastAgentComment ?? "")?.[1]?.trim();
-  return block ?? "";
+  if (!block) return "";
+  // A block whose options are all board actions («Landa su main») is a delivery the kickoff itself asks for, not a question.
+  const parsed = parseQuestionBlock(lastAgentComment ?? "");
+  if (parsed && !questionAsksHuman(parsed)) return "";
+  return block;
 }

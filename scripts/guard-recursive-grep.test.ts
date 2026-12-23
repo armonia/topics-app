@@ -10,7 +10,9 @@ describe("guard-recursive-grep", () => {
     expect(recursiveSearchTargets("grep foo file.txt", "/x")).toEqual([])
   })
   test("refuses a recursive grep on a folder over 1 GB, lets memrecall through", () => {
-    expect(verdict("/usr/bin/grep -ril foo ~", "/tmp")).toContain("memrecall")
-    expect(verdict('memrecall "foo"', "/tmp")).toBeNull()
+    const overOneGb = () => 2 * 1024 ** 3
+    expect(verdict("/usr/bin/grep -ril foo ~", "/tmp", overOneGb)).toContain("memrecall")
+    expect(verdict("/usr/bin/grep -ril foo ~", "/tmp", () => 1024)).toBeNull()
+    expect(verdict('memrecall "foo"', "/tmp", overOneGb)).toBeNull()
   })
 })

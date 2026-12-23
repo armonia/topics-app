@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { BrowserContextInfo } from '@/lib/buildSidebarItems';
 import type { WSMessage } from '../types';
 import { apiFetch } from '../lib/shell/net';
+import { sameJsonValue } from '../lib/sameJsonValue';
 
 const POLL_INTERVAL_FALLBACK = 30_000; // 30s fallback
 
@@ -23,10 +24,12 @@ export function useBrowserContexts(
         if (lastUpdateRef.current > fetchTime) return;
         lastUpdateRef.current = fetchTime;
         const data = await resp.json();
-        setContexts(data.details || []);
+        const next: BrowserContextInfo[] = data.details || [];
+        // The poll mostly brings back the same list: a new array would rebuild the sidebar for nothing.
+        setContexts((prev) => (sameJsonValue(prev, next) ? prev : next));
       }
     } catch {
-      setContexts([]);
+      setContexts((prev) => (prev.length === 0 ? prev : []));
     }
   }, []);
 

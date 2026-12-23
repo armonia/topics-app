@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { ToggleRow } from './ToggleRow';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '@/ui/primitives/Button';
@@ -25,6 +25,7 @@ const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.rou
 export function MediaCleanupChoice() {
   const tr = useT();
   const [state, setState] = useState<CleanupState | null>(null);
+  const pendingId = useId();
   const load = useCallback(() => apiFetch('/api/media-cleanup')
     .then((r) => (r.ok ? (r.json() as Promise<CleanupState>) : null))
     .then((s) => { if (s) setState(s); })
@@ -60,11 +61,19 @@ export function MediaCleanupChoice() {
       <div className="mt-1 flex flex-col gap-1">
         {days('proofDays', tr('settings.mediaCleanup.proofDays'))}
         {days('videoDays', tr('settings.mediaCleanup.videoDays'))}
-        <p data-testid="media-cleanup-pending" className="text-mini text-app-text-secondary">
+        <p id={pendingId} data-testid="media-cleanup-pending" className="text-mini text-app-text-secondary">
           {tr('settings.mediaCleanup.pending', { n: String(state.pendingCount), size: mb(state.pendingBytes) })}
         </p>
         {(state.pending?.length ?? 0) > 0 && (
-          <ul data-testid="media-cleanup-list" className="max-h-40 overflow-y-auto text-mini text-app-text-muted">
+          // The list scrolls once it is long, so it takes focus and is named by
+          // the count above: a keyboard user can reach and scroll it (axe
+          // scrollable-region-focusable).
+          <ul
+            data-testid="media-cleanup-list"
+            tabIndex={0}
+            aria-labelledby={pendingId}
+            className="max-h-40 overflow-y-auto rounded-sm p-1 text-mini text-app-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+          >
             {state.pending!.map((v) => (
               <li key={v.path} className="flex justify-between gap-2" title={v.path}>
                 <span className="truncate">{v.path.split('/').slice(-2).join('/')}</span>

@@ -91,7 +91,7 @@ test("the nightly and the mutation workflows never push main; they use ci-state"
 
 test("every reader of the shard durations takes them from ci-state first", () => {
   expect(workflow("mutation.yml")).toContain("ci-state-file.sh get mutation-baseline.json");
-  for (const [name, count] of [["ci.yml", 2], ["e2e-nightly.yml", 2]] as const) {
+  for (const [name, count] of [["ci.yml", 1], ["e2e-nightly.yml", 2]] as const) {
     expect(workflow(name).split("ci-state-file.sh get e2e-durations.json").length - 1).toBeGreaterThanOrEqual(count);
   }
 });

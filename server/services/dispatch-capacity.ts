@@ -55,16 +55,18 @@ import { spawnSync } from "node:child_process";
 import type { Database } from "bun:sqlite";
 import { fleetLoadSync, fleetSessionCoreUnits, type FleetLoadReading } from "../lib/fleet-usage";
 import { machineCpuPct as sampleMachineCpuPct } from "../lib/machine-cpu";
-import { recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { cardMemPeakGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
+import { checkQueueSnapshot } from "../lib/heavy-check-queue";
 import { machineCores } from "../lib/machine-cores";
 import { MEM_WINDOW_MS, parseSwapTotalMB, parseSwapUsedMB, type HeldMemory, type MemSample } from "./mem-signal";
 import { formatMemoryOwners, type MemoryFamily } from "./memory-owners";
+import { parsePressureLevel, type MacMemoryPressureCause } from "./mac-memory-pressure-gate";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 
 // La forma sta in `shared/board.ts` (la legge la UI delle impostazioni board).
 export type { DispatchCapacity } from "../../shared/board";
 import type { DispatchCapacity, GlobalDispatchCap, GlobalDispatchCapExtras, MachineBudgetSample } from "../../shared/board";
-import { cardWeightsSnapshot } from "../lib/card-memory-peaks";
+import { cardLiveWeights } from "../lib/card-live-weight";
 import type { WithCardWeights } from "../../shared/card-live-weight";
 import { AGENT_COST_FLOOR_MEM_GB, BUDGET_SHARE_DEFAULT, BUDGET_SHARE_MAX, BUDGET_SHARE_MIN, clampGlobalCap, estimatedAgentCost, estimatedAgentMemCost, governorReading, machineBudget } from "../../shared/board";
 import { CHECKS_MEM_FLOOR_DEFAULT_GB, checksMemFloorGB } from "../../shared/checks-memory-floor";
@@ -547,6 +549,8 @@ export interface VmStat {
   availGB: number | null;
   pageSize: number | null;
   compressorPages: number | null;
+  /** `Pages free`, alone: the macOS pressure gate backs its compressor check with it. */
+  freePages: number | null;
   /** Cumulative since boot. */
   swapins: number | null;
   swapouts: number | null;
@@ -577,6 +581,7 @@ export function parseVmStat(out: string): VmStat {
     availGB,
     pageSize,
     compressorPages: num(/Pages occupied by compressor:\s+(\d+)/),
+    freePages: free,
     swapins: num(/Swapins:\s+(\d+)/),
     swapouts: num(/Swapouts:\s+(\d+)/),
   };
@@ -622,7 +627,11 @@ export async function probeVm(
 ): Promise<Omit<MemSample, "at"> | null> {
   if (platform === "linux") return probeLinuxMemory(read);
   if (platform !== "darwin") return null;
-  const [vm, swap] = await Promise.all([run([VM_STAT_BIN]), run([SYSCTL_BIN, "-n", "vm.swapusage"])]);
+  const [vm, swap, pressure] = await Promise.all([
+    run([VM_STAT_BIN]),
+    run([SYSCTL_BIN, "-n", "vm.swapusage"]),
+    run([SYSCTL_BIN, "-n", "kern.memorystatus_vm_pressure_level"]),
+  ]);
   if (!vm) return null;
   const parsed = parseVmStat(vm);
   return {
@@ -632,6 +641,8 @@ export async function probeVm(
     pageSize: parsed.pageSize,
     swapUsedMB: swap ? parseSwapUsedMB(swap) : null,
     swapTotalMB: swap ? parseSwapTotalMB(swap) : null,
+    pressureLevel: pressure ? parsePressureLevel(pressure) : null,
+    freeMB: parsed.freePages != null && parsed.pageSize ? (parsed.freePages * parsed.pageSize) / 1024 ** 2 : null,
     load1: os.loadavg()[0] ?? 0,
   };
 }
@@ -717,7 +728,12 @@ const MEMORY_NOT_MEASURABLE: HeldMemory = { measurable: false, latestGB: null, h
  * to one word: the memory sentence now ends with the names of the apps holding
  * the RAM, and keying on the text rewrote the card at every retry.
  */
-export type ResourceFloorKind = "disk" | "memory" | "memory_warmup";
+// `memory_pressure` is the macOS pressure gate (`mac-memory-pressure-gate.ts`):
+// swap, compressor or kernel level crossed. A kind of its own, not `memory`,
+// because the memory floor's ways around a hold (the first-card exemption, the
+// no-check exemption, the light-card pass) are priced on available GB, and
+// under compression and swap that figure is the one that lies.
+export type ResourceFloorKind = "disk" | "memory" | "memory_warmup" | "memory_pressure";
 
 /**
  * The floor's answer with the two facts a `string | null` cannot carry: which
@@ -735,6 +751,8 @@ export interface ResourceFloorVerdict {
   memoryFirstCardExempt: boolean;
   /** The exact memory line used for the next local admission, when measurable. */
   startGB?: number;
+  /** Set with kind `memory_pressure`: which of the three macOS readings closed the gate. */
+  memoryPressure?: MacMemoryPressureCause;
 }
 
 const NOTHING_HOLDS: ResourceFloorVerdict = { reason: null, kind: null, memoryFirstCardExempt: false };
@@ -1202,7 +1220,8 @@ export function computeDispatchCapacity(
     frozenBy: { governor: Math.max(0, budgetKnob.frozen), swapFreezer: Math.max(0, budgetKnob.swapFrozen ?? 0) },
     availableMemGB: availMemGB != null && Number.isFinite(availMemGB) ? Math.round(availMemGB * 10) / 10 : null,
     agentCostMemGB: round(agentCost.memGB),
-    cardWeights: cardWeightsSnapshot(),
+    cardWeights: cardLiveWeights.checkTrees(),
+    checkQueue: checkQueueSnapshot(cardMemPeakGB),
     freeQuotaMemGB: budgetNow.freeQuotaMemGB == null ? null : round(budgetNow.freeQuotaMemGB),
     ...machinePercents(fleet, availMemGB, cores, totalMemGB, readMachineCpuPct),
     reason,

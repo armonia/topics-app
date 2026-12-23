@@ -34,6 +34,14 @@ rustls = { version = "0.22", optional = true, default-features = false, features
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# ogni file in tests/ diventa un binario: con le info di debug complete erano ~470 MB l'uno (71 binari, 33 GB per
+# un `cargo test`). Solo le tabelle di riga: i panic tengono file:riga, e le dipendenze non portano debug.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # la build del servizio deve essere istantanea dopo una modifica: niente LTO (il collegamento rifaceva tutto, 47 s),
 # compilazione incrementale e a pezzi. Il binario cresce un po', la memoria del servizio no.
 [profile.release]

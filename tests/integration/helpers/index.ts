@@ -22,6 +22,7 @@ import path from "node:path";
 import { closeDatabase, getDatabase } from "../../../server/db";
 import type { AppContext } from "../../../server/types";
 import { trackTestTmpDir } from "../../setup/test-tmp-dirs";
+import { testTmpBase } from "../../helpers/test-tmp-base";
 import { guardAgainstOrphans, releaseFromOrphanGuard, retireOrphanGuard } from "../../helpers/orphan-guard";
 import { killProcessTree } from "../../../server/lib/process-tree";
 import { topicsHome } from "../../../server/services/daemon-state";
@@ -37,7 +38,7 @@ export const PROJECT_ROOT = path.resolve(import.meta.dirname, "../../..");
 const tmpRoots: string[] = [];
 
 /**
- * A scratch folder UNIQUE to this process, under `/tmp/topics-test`.
+ * A scratch folder UNIQUE to this process, under `<TMPDIR>/topics-test`.
  *
  * It keeps the suite hermetic when it runs in PARALLEL. With a constant path
  * (`/tmp/topics-phase-c-data`) two `bun test` runs started together in
@@ -57,11 +58,11 @@ const tmpRoots: string[] = [];
  *   const TEST_DATA = path.join(ROOT, "data");
  */
 export function testTmpDir(label: string): string {
-  // A SHORT root, not `os.tmpdir()`: on macOS that is `/var/folders/…/T/`, and
-  // a unix socket created in there breaks the 104-character path limit with an
-  // ENAMETOOLONG that says nothing useful. Example result:
-  // `/tmp/topics-test/live-phase-gate-a3Xk9Z`.
-  const base = "/tmp/topics-test";
+  // Under the `TMPDIR` of the run, so no other run on the host can see it (see
+  // `tests/helpers/test-tmp-base.ts`). The base name is short
+  // (`tt`) because a unix socket in a long path breaks the 104-character limit
+  // (macOS `/var/folders/…`). Example result: `$TMPDIR/tt/live-phase-gate-a3Xk9Z`.
+  const base = testTmpBase();
   fs.mkdirSync(base, { recursive: true });
   const dir = fs.mkdtempSync(path.join(base, `${label}-`));
   tmpRoots.push(path.resolve(dir)); // resolved: on Windows the short root has no drive letter, and the check below compares resolved paths

@@ -2,7 +2,7 @@
  * @covers SUBAGENT-25
  */
 import { expect, test } from "bun:test";
-import { decideRemoteSpawn } from "./subagent-remote-decision";
+import { decideRemoteSpawn, localPlaceOf } from "./subagent-remote-decision";
 
 test("a git repo with no mac-only resource and no explicit CLI runtime may go remote", () => {
   const decision = decideRemoteSpawn({ isGitRepo: true });
@@ -51,4 +51,17 @@ test("a child needing gh's login stays local: the credential is not in the bundl
   const decision = decideRemoteSpawn({ isGitRepo: true, macOnlyResource: "gh" });
   expect(decision.remote).toBeFalse();
   expect(decision.reason).toMatch(/GitHub CLI/);
+});
+
+test("a place that exists only on this machine keeps the child here unless a node is asked for explicitly", () => {
+  const place = localPlaceOf({ cwd: "/srv/app/server", prompt: "x", ownCheckout: "/srv/app", dataDirs: ["/home/u/.topics"], scratchDirs: ["/tmp"] });
+  expect(place).toContain("own checkout");
+  expect(decideRemoteSpawn({ isGitRepo: true, localPlace: place }).remote).toBe(false);
+  expect(decideRemoteSpawn({ isGitRepo: true, localPlace: place, machine: "node" }).remote).toBe(true);
+  expect(decideRemoteSpawn({ isGitRepo: true, machine: "local" }).remote).toBe(false);
+  expect(localPlaceOf({ cwd: "/home/u/.topics/x", prompt: "x", ownCheckout: "/srv/app", dataDirs: ["/home/u/.topics"], scratchDirs: [] })).toContain("data folder");
+  expect(localPlaceOf({ cwd: "/tmp/w", prompt: "x", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: ["/tmp"] })).toContain("scratch");
+  expect(localPlaceOf({ cwd: "/work/p", prompt: "curl http://127.0.0.1:3333/api", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: [] })).toContain("127.0.0.1");
+  expect(localPlaceOf({ cwd: "/work/p", prompt: "refactor", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: ["/tmp"] })).toBeNull();
+  expect(localPlaceOf({ cwd: "/srv/app2/x", prompt: "x", ownCheckout: "/srv/app", dataDirs: [], scratchDirs: [] })).toBeNull();
 });

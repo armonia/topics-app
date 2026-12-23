@@ -51,7 +51,14 @@ describe("groupAgentSessions", () => {
     expect(jarvis.total).toBe(3);
     expect(jarvis.sessions.map((s) => s.topic.id)).toEqual(["a", "b"]);
     expect(jarvis.sessions[0].children.map((s) => s.topic.id)).toEqual(["sub"]);
-    expect(agentTotals(groups)).toEqual({ working: 0, waiting: 0 });
+    expect(agentTotals(groups)).toEqual({ working: 0, pending: 0, waiting: 0 });
+  });
+
+  test("a session waiting on its own work is `pending`, counted apart from the ones at work (BGVIS-10)", () => {
+    const groups = groupAgentSessions(topics, new Set(["c"]), new Set(), new Set(), [], new Set(["b"]));
+    const all = groups.flatMap((g) => g.sessions);
+    expect(all.find((n) => n.topic.id === "b")?.state).toBe("pending");
+    expect(agentTotals(groups)).toEqual({ working: 1, pending: 1, waiting: 0 });
   });
 
   test("state: working and waiting rise the session and the agent to the top", () => {
@@ -60,7 +67,7 @@ describe("groupAgentSessions", () => {
     expect(groups[0].state).toBe("waiting");
     expect(groups[0].sessions[0].topic.id).toBe("b");
     expect(groups[1].state).toBe("working");
-    expect(agentTotals(groups)).toEqual({ working: 1, waiting: 1 });
+    expect(agentTotals(groups)).toEqual({ working: 1, pending: 0, waiting: 1 });
   });
 
   test("a sub-agent at work counts for its parent's agent", () => {

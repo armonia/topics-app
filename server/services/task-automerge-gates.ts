@@ -85,6 +85,6 @@ export async function runStaticGates(
 /** What the agent does when the realign merge itself turned a fast static gate red. */
 export const REALIGN_GATES_INSTRUCTION =
   "Il land ha riportato main dentro il tuo ramo e la fusione fa uscire rosso un cancello statico (comando e riga nel commento sopra): " +
-  "non ho spinto niente e il ramo è tornato com'era. Nel tuo worktree fai `git fetch origin && git merge origin/main`, " +
+  "non ho spinto niente e il ramo è tornato com'era. Nel tuo worktree rifai la base con `git fetch origin && git rebase origin/main` (mai un merge di main nel ramo), " +
   "correggi ciò che il cancello boccia, committa, poi rimetti in review con update_task(status=\"review\"). " +
   "Resta vietato toccare main: niente push, niente merge verso main.";

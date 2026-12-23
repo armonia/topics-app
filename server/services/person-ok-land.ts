@@ -6,7 +6,7 @@
 import { isLandedWork } from "../../shared/board";
 import { PERSON_SIGNER } from "../lib/request-signer";
 import { gateThenLoadBeforeLand } from "./land-gate";
-import type { ApproveCardAsPerson } from "../lib/chat-card-approval";
+import type { ApprovableCard, ApprovableCardsFor, ApproveCardAsPerson } from "../lib/chat-card-approval";
 import type { LandingTicket } from "./landing-queue";
 import type { TaskService } from "./tasks";
 import type { AppContext } from "../types";
@@ -17,9 +17,29 @@ interface PersonOkLandDeps {
   json: AppContext["json"];
   enqueueLand: (projectId: string, taskId: string) => LandingTicket;
   broadcastToAll: AppContext["broadcastToAll"];
+  /**
+   * The board a chat works on (`resolveSession` in tasks-guards.ts), or null when it has none of
+   * its own (the global coordinator, an unknown key): then no card is approvable from it.
+   */
+  boardOfSession?: (sessionKey: string) => string | null;
 }
 
-export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll }: PersonOkLandDeps) {
+export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession }: PersonOkLandDeps) {
+  /**
+   * ONE check for the panel and for the answer (card be52a064): what the person sees named under
+   * the option before the click is exactly what the click can approve. A card of another board is
+   * refused without its title, so an option cannot be used to read cards across boards.
+   */
+  const approvableCard = (sessionKey: string, taskId: string): ApprovableCard => {
+    const card = svc.get(taskId)?.task;
+    if (!card) return { taskId, verdict: "not_found" };
+    const board = boardOfSession?.(sessionKey) ?? null;
+    if (!board || card.projectId !== board) return { taskId, verdict: "other_project" };
+    if (card.status !== "review" || card.parentTaskId || isLandedWork(card) || card.archived) return { taskId, verdict: "not_in_review", title: card.text };
+    return { taskId, verdict: "approvable", title: card.text };
+  };
+  const approvableCards: ApprovableCardsFor = (sessionKey, taskIds) => taskIds.map((id) => approvableCard(sessionKey, id));
+
   /**
    * The card stays in review and the land closes it; a hold (red checks, a conflict) leaves a
    * line on the card instead.
@@ -46,10 +66,10 @@ export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broa
   };
 
   /** The caller has already established that a PERSON answered; this writes the ok in their name and lands. */
-  const approveCardAsPerson: ApproveCardAsPerson = async ({ taskId, content }) => {
-    const card = svc.get(taskId)?.task;
-    if (!card) return { taskId, outcome: "not_found" };
-    if (card.status !== "review" || card.parentTaskId || isLandedWork(card) || card.archived) return { taskId, outcome: "not_in_review" };
+  const approveCardAsPerson: ApproveCardAsPerson = async ({ taskId, content, sessionKey }) => {
+    const check = approvableCard(sessionKey, taskId);
+    if (check.verdict !== "approvable") return { taskId, outcome: check.verdict };
+    const card = svc.get(taskId)!.task;
     svc.addComment({ taskId, author: PERSON_SIGNER, content, projectId: card.projectId, origin: "interface" });
     const written = svc.get(taskId, { projectId: card.projectId })?.task;
     if (written) broadcastToAll({ type: "task:updated", projectId: card.projectId, task: written });
@@ -57,5 +77,5 @@ export function createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broa
     return landed.landing ? { taskId, outcome: "landing" } : { taskId, outcome: "held", reason: landed.held };
   };
 
-  return { landAfterPersonOk, approveCardAsPerson };
+  return { landAfterPersonOk, approveCardAsPerson, approvableCards };
 }

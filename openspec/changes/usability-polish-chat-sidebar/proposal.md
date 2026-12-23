@@ -39,7 +39,7 @@ Requisiti nuovi, uno per punto e uno per difetto. La colonna «riquadro» rimand
 | P2 | CHAT-USAB-02 | Comando di shell in cima, spiegazione tipo IntelliSense all'hover | P2 |
 | P2 | CHAT-USAB-03 | Percorso di file: anteprima, «Apri», «Vai alla cartella» | P2 |
 | P3 | CHAT-USAB-04 | Ragionamento subito, aperto, al suo posto; «Originale» solo all'hover | P3 |
-| P4 | CHAT-USAB-05 | Barra «4m ago · …» solo all'hover | P4 |
+| P4 | CHAT-USAB-05 | Riga «4m ago · …» sempre visibile e coerente | P4 |
 | P5 | LAYOUT-USAB-01 | Stima rivista come prima → dopo, con il progresso | (da codice: `workLine.ts`, `etaText.ts`) |
 | P6 | CHAT-USAB-07 | Sotto-agente: tipo, modello, durata, token, la sua linea di azioni | P6 |
 | P7 | CHAT-USAB-08 | File modificati: rispetto a cosa, e cosa farne | P7 (1440, 375) |
@@ -87,11 +87,11 @@ lingua e 375; tab e testata; sidebar; file).
 
 - Il punto 13 (tab parent): card 165d3ac3.
 - Il codice: questo change specifica, non costruisce.
-- La rilettura dei messaggi di Attilio degli ultimi 7 giorni in `data/topics.db`: il database vive sul
-  Mac di Attilio e non è in questo checkout né raggiungibile da questa sessione. Le segnalazioni
-  grafiche non fatte che uscissero da quella rilettura vanno aggiunte qui, con un requisito ciascuna,
-  da una sessione che vede il DB (query: `SELECT created_at, content FROM messages WHERE role='user'
-  AND created_at >= datetime('now','-7 days') ORDER BY created_at`).
+
+## Rilettura dei messaggi (7 giorni)
+
+Riletti nel DB vivo i messaggi utente degli ultimi 7 giorni sulle chat di topics-app: nessuna segnalazione
+grafica nuova rispetto a quelle già coperte (tab parent in 165d3ac3, bordo e conteggi, board per progetto = punto 14).
 
 ## Risks
 

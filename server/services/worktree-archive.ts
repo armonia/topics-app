@@ -39,8 +39,15 @@ export async function archiveBranchRef(
 export const ARCHIVE_REF_PREFIXES: readonly string[] = ["refs/topics/archive/", "refs/tags/archive/wt-"];
 
 /** True when some archive ref, in either namespace, contains `sha`. False when git cannot tell. */
+const archivedYes = new Set<string>();
+
 export async function alreadyArchived(repoPath: string, sha: string, run?: GitRunner): Promise<boolean> {
   if (!/^[0-9a-f]{7,64}$/i.test(sha)) return false;
+  const key = `${repoPath}\0${sha}`;
+  // Only a yes is cached: an archive ref is never dropped by the GC, while a no can turn into a yes.
+  if (archivedYes.has(key)) return true;
   const out = await gitOut(repoPath, ["for-each-ref", "--contains", sha, "--format=%(refname)", "refs/topics/archive", "refs/tags/archive"], run);
-  return out.split("\n").some((ref) => ARCHIVE_REF_PREFIXES.some((ns) => ref.startsWith(ns)));
+  const yes = out.split("\n").some((ref) => ARCHIVE_REF_PREFIXES.some((ns) => ref.startsWith(ns)));
+  if (yes) archivedYes.add(key);
+  return yes;
 }

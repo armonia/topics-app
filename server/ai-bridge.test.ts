@@ -163,7 +163,7 @@ describe("ai-bridge daemon", () => {
     c2.send({ type: "attach", id, fromOffset: 0 });
     const replay = await c2.next((m) => m.type === "data" && m.id === id);
     expect(b64(replay.chunk)).toBe(`abcdef\n${markLine("R1")}xyz\n${markLine("R2")}q\n`);
-    expect((await c2.next((m) => m.type === "attached" && m.id === id)).protocol).toBe(4);
+    expect((await c2.next((m) => m.type === "attached" && m.id === id)).protocol).toBe(5);
     c.close(); c2.close();
   });
 
@@ -297,7 +297,7 @@ describe("ai-bridge daemon", () => {
     c.close();
   });
 
-  test("protocol 4: every reply echoes its request's rid, broadcasts carry none", async () => {
+  test("protocol 5: every reply echoes its request's rid, broadcasts carry none", async () => {
     // The client pairs an ack with its request by `rid` (ai-bridge-client.ts,
     // handleFrame). A reply without it falls back to "oldest waiter of the same
     // shape", which a late ack or a write's error can mislead.
@@ -309,7 +309,7 @@ describe("ai-bridge daemon", () => {
 
     c.send({ type: "attach", id, fromOffset: 0, rid: 12 });
     const attached = await c.next((m) => m.type === "attached" && m.id === id);
-    expect(attached).toMatchObject({ rid: 12, alive: true, protocol: 4 });
+    expect(attached).toMatchObject({ rid: 12, alive: true, protocol: 5 });
 
     c.send({ type: "attach", id: "topic:rid-none", fromOffset: 0, rid: 13 });
     expect(await c.next((m) => m.type === "attached" && m.id === "topic:rid-none")).toMatchObject({ rid: 13, missing: true });

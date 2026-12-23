@@ -63,7 +63,10 @@ pub const ALIVE_FRESH_MS: i64 = 15 * 60_000;
 const STALE_MAX_MIN: i64 = 240;
 /// Da quanto un agente che Topics dà vivo deve restare sullo stesso passo per essere chiuso come fermo (`TurnQueue::stale`).
 /// Non è `CAP_MS`: quello resta il tetto di ciò che Topics non vede. Il 23/11 i lavori 1177 e 1259 erano fermi da 9 ore.
-pub(crate) const STALE_STEP_MS: i64 = 2 * 3_600_000;
+pub(crate) const STALE_STEP_MS: i64 = 6 * 3_600_000;
+/// Un messaggio entro questo tempo dalla chiusura per fermo è il giro di ripresa stesso (`stale_prompt`), non un agente
+/// che era vivo: non vale come rientro (card 6653ccd5: 5 rientri su 24 a meno di un minuto dalla chiusura).
+pub(crate) const BACK_GRACE_MS: i64 = 2 * 60_000;
 /// Ogni quanto si rilegge un agente chiuso per fermo per vedere se è vivo (`TurnQueue::stale_back`).
 const BACK_EVERY_MS: i64 = 5 * 60_000;
 /// La nota di un agente chiuso perché fermo da `STALE_STEP_MS` sullo stesso passo (`close_stale`): l'esito è quel passo.
@@ -537,6 +540,102 @@ pub(crate) fn failure_text(j: &Job) -> String {
     }
 }
 
+/// Note mark of a lost job whose line the code already wrote (`tell_lost`). Set once on the lost jobs the code before
+/// the self-relaunch had already handled (`store::open`, `lost_told_backfill`).
+const LOST_TOLD: &str = "lost_told";
+/// Safety net: how long after the loss the round may stay unwritten before the code writes the line by itself.
+const LOST_GRACE_MS: i64 = 30 * 60_000;
+/// A loss older than this is history, not something to announce now.
+const LOST_WINDOW_MS: i64 = 7 * 86_400_000;
+
+/// What happened to a lost job, as the chat reads it in the one line of the code.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub(crate) enum LostOutcome {
+    /// The agent relaunched it once (`retry_of`, or its answer says RILANCIATO).
+    Relaunched,
+    /// The agent found it had already done its work (answer starting with FATTO).
+    Done,
+    /// No relaunch and no sign of the work: the round was silent or failed.
+    NotRelaunched,
+    /// The relaunch got lost too: the final notice, no other relaunch.
+    RelaunchLost,
+}
+
+/// The device time (HH:MM) a job was given up at.
+fn lost_at(ended: Option<i64>) -> String {
+    chrono::DateTime::from_timestamp_millis(ended.unwrap_or(0)).map(|t| crate::fuso::Zone::Device.format(t, "%H:%M")).unwrap_or_default()
+}
+
+/// The one line written to the origin chat for a lost job. A relaunch is named by the label of the first job of its
+/// chain: that is the job the person knows.
+pub(crate) fn lost_notice(db: &Db, j: &Job, outcome: LostOutcome) -> String {
+    let at = lost_at(j.ended);
+    match outcome {
+        LostOutcome::Relaunched => format!("⚠️ «{}» si era perso dalle {at}: l'ho rilanciato.", j.label),
+        LostOutcome::Done => format!("⚠️ «{}» si era perso dalle {at}: era già fatto.", j.label),
+        LostOutcome::NotRelaunched => format!("⚠️ «{}» si era perso dalle {at}: non sono riuscito a rilanciarlo.", j.label),
+        LostOutcome::RelaunchLost => {
+            let label = db.lock().unwrap().query_row("SELECT label FROM bg_jobs WHERE id = ?1", [j.root], |r| r.get::<_, String>(0)).unwrap_or_else(|_| j.label.clone());
+            format!("⚠️ «{label}» si è perso di nuovo dalle {at}: non sono riuscito a rilanciarlo.")
+        }
+    }
+}
+
+/// What the round on a lost job achieved: a relaunch in its chain, or the agent's own word (RILANCIATO, FATTO).
+pub(crate) fn lost_outcome(db: &Db, j: &Job, answer: Option<&str>) -> LostOutcome {
+    if j.attempt >= 2 {
+        return LostOutcome::RelaunchLost;
+    }
+    let word = answer.map(|a| a.trim_start().to_uppercase()).unwrap_or_default();
+    if relaunch_of(db, j).is_some() || word.starts_with("RILANCIATO") {
+        LostOutcome::Relaunched
+    } else if word.starts_with("FATTO") {
+        LostOutcome::Done
+    } else {
+        LostOutcome::NotRelaunched
+    }
+}
+
+/// The round on a lost job: the agent checks whether the job already had its effect and, if not, relaunches it once: a
+/// command with `retry_of`, an agent with a single `spawn_agent`. It writes nothing in the chat: the code does, from what happened (`lost_outcome`).
+fn lost_prompt(db: &Db, j: &Job) -> String {
+    let head = format!("Del lavoro «{}» che avevi lanciato non ho più notizie dalle {}: {}.", j.label, lost_at(j.ended), failure_text(j));
+    if relaunch_of(db, j).is_some() {
+        return format!("{head} L'hai già rilanciato: non rilanciarlo di nuovo e non scrivere in chat. Rispondi esattamente RILANCIATO.");
+    }
+    // `spawn_agent` has no `retry_of`: an agent is linked as the only new agent of this answer (`launch::attach_lone_agent`)
+    let (how, running) = if j.kind == "agent" {
+        (
+            "rilancialo ora, una volta sola, con un solo spawn_agent con lo stesso incarico (il sistema lo lega a questo lavoro: non lanciare \
+             altri agenti in questa risposta)"
+                .to_string(),
+            "list_agents",
+        )
+    } else {
+        (format!("rilancialo ora, una volta sola, con run_command passando `retry_of={}` (l'id del lavoro perso: lega il rilancio a questo lavoro)", j.reference), "list_processes")
+    };
+    format!(
+        "{head} Guarda se ha già avuto effetto (il suo log, il risultato visibile: file, pagina, commit, messaggio). Se sì, rispondi con una \
+         riga che comincia con FATTO: e dice cosa hai visto. Se no, {how}, poi rispondi esattamente RILANCIATO. Prima controlla con \
+         {running} che non giri ancora: in quel caso non rilanciarlo e rispondi FATTO: gira ancora. Non scrivere in chat: la riga per chi \
+         l'ha chiesto la scrive il sistema."
+    )
+}
+
+/// Lost jobs whose line is still unwritten and due now: a lost relaunch at once (it gets no round), a first loss only as
+/// a safety net once the grace period is over and no round is in flight (it never ran: a restart, a deleted round).
+pub(crate) fn lost_unannounced(db: &Db, now: i64) -> Vec<Job> {
+    let mut jobs = jobs_where(db, "state = 'lost' AND ended IS NOT NULL");
+    jobs.retain(|j| {
+        let at = j.ended.unwrap_or(0);
+        (j.attempt >= 2 || now - at >= LOST_GRACE_MS)
+            && now - at <= LOST_WINDOW_MS
+            && !has_note(db, j.id, LOST_TOLD)
+            && !db.lock().unwrap().query_row("SELECT 1 FROM bg_rounds WHERE job_id = ?1", [j.id], |_| Ok(())).is_ok()
+    });
+    jobs
+}
+
 /// Il tentativo `n` a parole: «secondo», «terzo», poi «4°».
 fn nth_attempt(n: i64) -> String {
     match n {
@@ -590,6 +689,9 @@ fn relaunch_of(db: &Db, j: &Job) -> Option<Relaunch> {
 /// l'agente ha già lanciato (`TurnQueue::register_wake_launches`): guarda se c'è un rilancio vivo nella catena e il numero
 /// d'ordine. Il legame fra un guasto e il suo rilancio lo fa `retry_of`: il testo dà all'agente l'id da passare.
 pub(crate) fn failure_prompt(db: &Db, j: &Job) -> String {
+    if j.state == "lost" {
+        return lost_prompt(db, j);
+    }
     let head = format!("Il lavoro «{}» che avevi lanciato è {}. L'ha chiesto il proprietario: NO_REPLY qui non è ammesso.", j.label, failure_text(j));
     let second = j.attempt >= 2;
     let earlier = if second { format!(" Questo era già il {} tentativo: non ne servono altri.", nth_attempt(j.attempt)) } else { String::new() };
@@ -736,7 +838,8 @@ fn due(db: &Db, j: &Job, now: i64, advancing: bool) -> Option<Due> {
         }
         // la partenza vale solo prima del primo avviso: dopo non dice niente che il 15 non dica meglio
         if elapsed < MARKS[0] && !has_note(db, j.id, "start") {
-            if turn_wrote(db, j) {
+            // a job that joined a work already under way is a step of that work, not a new start to announce
+            if turn_wrote(db, j) || work_of(db, j).started < j.started {
                 return Some(Due::Quiet { mark: "start".into() });
             }
             let end = if j.wakes { "e alla fine" } else { "e se qualcosa va storto" };
@@ -747,26 +850,28 @@ fn due(db: &Db, j: &Job, now: i64, advancing: bool) -> Option<Due> {
     if j.notified != 1 || j.waits_for_day(db, now) {
         return None;
     }
-    let (mark, what) = match j.state.as_str() {
-        "failed" => ("fail", failure_text(j)),
-        "lost" => ("lost", "non ne ho più notizie".into()),
-        _ => return None,
-    };
+    // A lost job relaunches itself (decision of 21/12), in every chat: one round where the agent checks and relaunches it
+    // once (`lost_prompt`), and the code writes the line (`tell_lost`). A lost relaunch gets no round: one relaunch per
+    // lost job, and the final notice comes from `announce_lost`.
+    if j.state == "lost" {
+        if j.attempt >= 2 {
+            return Some(Due::Quiet { mark: "lost".into() });
+        }
+        return Some(Due::Ask { mark: "lost".into(), prompt: Prompt::Failure });
+    }
+    if j.state != "failed" {
+        return None;
+    }
+    let what = failure_text(j);
     if j.speaks() {
-        let icon = if mark == "fail" { "❌" } else { "⚠️" };
-        return Some(Due::Line { mark: mark.into(), text: format!("{icon} {}: {what}", j.label), skipped: vec![] });
+        return Some(Due::Line { mark: "fail".into(), text: format!("❌ {}: {what}", j.label), skipped: vec![] });
     }
     // qui le parole del sistema non partono: l'agente sa cosa ha lanciato e decide cosa dire a chi ha scritto
-    // anche il lavoro perso: per chi l'ha chiesto è un lavoro che non è arrivato, come quello fallito (revisione dell'11/11)
-    if (mark == "fail" || mark == "lost") && j.meta.owner {
-        return Some(Due::Ask { mark: mark.into(), prompt: Prompt::Failure });
+    if j.meta.owner {
+        return Some(Due::Ask { mark: "fail".into(), prompt: Prompt::Failure });
     }
-    let text = if mark == "fail" {
-        format!("Il lavoro «{}» che avevi lanciato è {what}. Se chi ha scritto deve saperlo, mandagli l'esito ora con `jc s`; altrimenti rispondi esattamente NO_REPLY.", j.label)
-    } else {
-        format!("Del lavoro «{}» che avevi lanciato non ho più notizie. Se chi ha scritto deve saperlo, dillo ora con `jc s`; altrimenti rispondi esattamente NO_REPLY.", j.label)
-    };
-    Some(Due::Ask { mark: mark.into(), prompt: Prompt::Text(text) })
+    let text = format!("Il lavoro «{}» che avevi lanciato è {what}. Se chi ha scritto deve saperlo, mandagli l'esito ora con `jc s`; altrimenti rispondi esattamente NO_REPLY.", j.label);
+    Some(Due::Ask { mark: "fail".into(), prompt: Prompt::Text(text) })
 }
 
 /// Cosa ricorda il giro di «sta scrivendo» tra una chiamata e l'altra.
@@ -824,6 +929,7 @@ impl TurnQueue {
         let Some(probe) = self.probe.lock().unwrap().clone() else { return };
         self.stale_back(&probe, now).await;
         self.bg_progress(&probe, now).await;
+        self.announce_lost(now);
         self.bg_wakes(&probe, now).await;
         self.bg_returns(now);
     }
@@ -906,6 +1012,8 @@ impl TurnQueue {
                 None => {}
             }
         }
+        // the ⏳ lines of this round, sent together at the end: one message per chat (`flush_progress`)
+        let mut pending: Vec<Pending> = Vec::new();
         for j in jobs.iter_mut() {
             if !apply(&self.db, j, seen.get(&j.id), unseen.contains(&j.id), now) {
                 continue;
@@ -927,10 +1035,12 @@ impl TurnQueue {
                 Some(Due::Line { mark, text, skipped }) => self.say(j, &mark, &text, &skipped),
                 Some(Due::Progress { mark, elapsed, skipped, last_notice }) => {
                     let (p, job) = (Arc::clone(probe), j.clone());
-                    let (step, log_at) = tokio::task::spawn_blocking(move || read_step(p.as_ref(), &job)).await.unwrap_or((None, None));
+                    let (step, log_at, media) = tokio::task::spawn_blocking(move || read_step(p.as_ref(), &job)).await.unwrap_or((None, None, None));
                     // an agent with no readable step in live-work still delivers results to its parent: the latest one is the step,
                     // otherwise a busy agent looks stuck and the hourly line thins out to 4 hours of silence
-                    let step = step.or_else(|| if j.kind == "agent" { result_step(&self.db, j.id) } else { None });
+                    let result = if j.kind == "agent" { result_text(&self.db, j.id) } else { None };
+                    let step = step.or_else(|| result.as_deref().and_then(result_step));
+                    let media = media.or_else(|| result.as_deref().and_then(step_media));
                     // a log or result that says `fine exit=N` is a job that already ended, even if Topics still lists it
                     if let Some(code) = step.as_deref().and_then(exit_of_step) {
                         let (state, owed) = if code == 0 { ("ended", false) } else { ("failed", true) };
@@ -938,6 +1048,9 @@ impl TurnQueue {
                         note(&self.db, "bg_fine_exit", &format!("lavoro:{} {} codice {code}", j.id, j.label));
                         continue;
                     }
+                    // only what a person can read is a step: paths, timestamps, tool names and the load of other apps go, an
+                    // error that stops the work is kept as read and told as «fermo: …» (`human_step`, `blocker`)
+                    let step = step.and_then(|s: String| human_step(&s, now));
                     // in un gruppo (colleghi, clienti) un passo in inglese è la narrazione che il filtro d'uscita ferma: si tace
                     let step = step.filter(|s| j.chat_type == "dm" || !crate::policy::is_english(s));
                     let before = said_step(&self.db, j.id);
@@ -960,9 +1073,10 @@ impl TurnQueue {
                     }
                     // una stima detta dall'agente nel passo nuovo («circa 20 min») diventa quella del lavoro: è la più fresca, anche
                     // sopra quella data al via o letta in un passo di prima
-                    let eta = step.as_deref().filter(|_| fresh).and_then(|s| learn_eta(&self.db, j, s, now)).or(j.eta_min);
-                    let shown = Job { eta_min: eta, ..j.clone() };
-                    self.say(j, &mark, &progress_text(&shown, elapsed, &Step { now: step.as_deref(), before: before.as_ref(), log_at }, now), &skipped);
+                    let mut work = work_of(&self.db, j);
+                    work.eta = step.as_deref().filter(|_| fresh).and_then(|s| learn_eta(&self.db, j, &work, s, now)).or(work.eta);
+                    let text = progress_text(&work, &Step { now: step.as_deref(), before: before.as_ref(), log_at }, now);
+                    pending.push(Pending { job: j.clone(), mark: mark.clone(), skipped: skipped.clone(), work, text, media, fresh });
                     // la cadenza conta dall'ultima riga partita: un 90 detto la mattina alle 8 fa partire la prossima alle 9
                     if elapsed >= MARKS[MARKS.len() - 1] {
                         add_note(&self.db, j.id, &elapsed.to_string());
@@ -987,6 +1101,85 @@ impl TurnQueue {
                 None => {}
             }
         }
+        self.flush_progress(pending, now);
+    }
+
+    /// The ⏳ lines of one round, one message per chat (18/12: three sub-jobs of the same thread gave three lines in a few
+    /// minutes). Jobs of the same work make one line under the work's name that names them; two works of the same chat are
+    /// two lines of one message. A work told less than `WORK_QUIET_MS` ago stays quiet: a sibling that reaches its 15 minutes
+    /// right after the work's line adds nothing. The latest image or video an agent produced since goes as the attachment,
+    /// once per chat. Every job's marks are noted either way, so nothing is said twice.
+    fn flush_progress(&self, pending: Vec<Pending>, now: i64) {
+        let mut chats: Vec<Vec<Pending>> = Vec::new();
+        for p in pending {
+            match chats.iter_mut().find(|g| g[0].job.channel == p.job.channel && g[0].job.chat == p.job.chat && g[0].job.thread == p.job.thread) {
+                Some(g) => g.push(p),
+                None => chats.push(vec![p]),
+            }
+        }
+        for group in chats {
+            let mut works: Vec<Vec<&Pending>> = Vec::new();
+            for p in &group {
+                match works.iter_mut().find(|w| w[0].work.started == p.work.started && w[0].work.label == p.work.label) {
+                    Some(w) => w.push(p),
+                    None => works.push(vec![p]),
+                }
+            }
+            let mut lines: Vec<String> = Vec::new();
+            let mut media: Option<String> = None;
+            let mut said: Vec<&Pending> = Vec::new();
+            for w in works {
+                if w[0].work.said_at.is_some_and(|t| now - t < WORK_QUIET_MS) {
+                    continue;
+                }
+                let main: &Pending = w.iter().copied().find(|p| p.fresh).unwrap_or(w[0]);
+                // the other jobs of the work due now, by name: the line is under the work's name already
+                let mut names: Vec<&str> = Vec::new();
+                for p in &w {
+                    if p.job.label != p.work.label && !names.contains(&p.job.label.as_str()) {
+                        names.push(&p.job.label);
+                    }
+                }
+                let line = if w.len() > 1 && !names.is_empty() {
+                    let lead = if main.text.ends_with('.') { " Al lavoro anche: " } else { ". Al lavoro anche: " };
+                    let room = LINE_CHARS.saturating_sub(main.text.chars().count() + lead.chars().count());
+                    format!("{}{lead}{}", main.text, fit(&names.join(", "), room.max(20)))
+                } else {
+                    main.text.clone()
+                };
+                lines.push(line);
+                if media.is_none() {
+                    media = w.iter().filter_map(|p| p.media.clone()).find(|m| !self.media_sent(&main.job, m));
+                }
+                said.push(main);
+            }
+            let first = group.iter().find(|p| said.iter().any(|s| s.work.started == p.work.started && s.work.label == p.work.label));
+            if let Some(f) = first {
+                let j = &f.job;
+                self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &lines.join("\n"), origin: &format!("bg:{}:{}", j.id, f.mark), media: media.as_deref() });
+                for s in &said {
+                    remember_said(&self.db, &s.job, &s.work, now);
+                }
+            }
+            for p in &group {
+                add_note(&self.db, p.job.id, &p.mark);
+                for m in &p.skipped {
+                    add_note(&self.db, p.job.id, m);
+                }
+                if p.job.notified == 1 {
+                    set_notified(&self.db, p.job.id);
+                }
+            }
+        }
+    }
+
+    /// The file already went to this chat (an earlier ⏳ line or the agent's own message): it is not attached again.
+    fn media_sent(&self, j: &Job, path: &str) -> bool {
+        self.db
+            .lock()
+            .unwrap()
+            .query_row("SELECT 1 FROM outbox WHERE channel = ?1 AND chat = ?2 AND media = ?3 LIMIT 1", rusqlite::params![j.channel, j.chat, path], |_| Ok(()))
+            .is_ok()
     }
 
     /// Un agente vivo per Topics che non dà segni di vita da `STALE_STEP_MS`: il 19/11 i lavori 853, 866, 920 e 922 erano
@@ -1041,7 +1234,7 @@ impl TurnQueue {
             let _ = self.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", rusqlite::params![j.id, now]);
             let (p, agent) = (Arc::clone(probe), j.reference.clone());
             let Ok(Ok(Some(last))) = tokio::task::spawn_blocking(move || p.agent_last_activity(&agent)).await else { continue };
-            if last <= ended {
+            if last <= ended + BACK_GRACE_MS {
                 continue;
             }
             let c = self.db.lock().unwrap();
@@ -1251,17 +1444,21 @@ impl TurnQueue {
             let sent = me.db.lock().unwrap()
                 .query_row("SELECT COUNT(*) FROM outbox WHERE origin = ?1 AND id > ?2", (format!("invio:{}", j.turn_id), before), |r| r.get::<_, i64>(0))
                 .unwrap_or(0) > 0;
-            // su un guasto di un lavoro del proprietario NO_REPLY non è una scelta: è un buco, e la salute lo conta
-            // anche il lavoro perso: arriva qui con lo stesso giro (`Prompt::Failure`), e il divieto va fatto rispettare, non solo scritto
-            let owner_failure = j.meta.owner && (j.state == "failed" || j.state == "lost");
-            let silent = !owner_failure && answer.as_ref().is_ok_and(|a| matches!(crate::policy::decide(a), crate::policy::Verdict::Cancel(_)));
             let mark = round_mark(&me.db, round);
+            // the round on a lost job ends with the code's own line, chosen from what happened (decision of 21/12)
+            let lost_round = j.state == "lost" && mark.as_deref() == Some("lost");
+            if lost_round {
+                me.tell_lost(&j, lost_outcome(&me.db, &j, answer.as_deref().ok()));
+            }
+            // su un guasto di un lavoro del proprietario NO_REPLY non è una scelta: è un buco, e la salute lo conta
+            let owner_failure = j.meta.owner && j.state == "failed";
+            let silent = lost_round || (!owner_failure && answer.as_ref().is_ok_and(|a| matches!(crate::policy::decide(a), crate::policy::Verdict::Cancel(_))));
             let appeso = mark.as_deref() == Some("appeso");
             let fermo = mark.as_deref() == Some(STALE_ROUND);
             let stuck = appeso || fermo;
             // la stima data rispondendo al lavoro appeso («circa 2-3 ore») diventa quella del lavoro: è la più fresca
             if let (true, Ok(a)) = (appeso, &answer) {
-                learn_eta(&me.db, &j, a, me.now());
+                learn_eta(&me.db, &j, &work_of(&me.db, &j), a, me.now());
             }
             // il giro del lavoro appeso chiede «di' qui a che punto è e quanto manca», e la risposta scritta come testo, senza
             // `jc s`, restava nel registro: il 22/11 alle 20:15 «circa 2-3 ore… ti mando qui il link» non è mai arrivato, e alle
@@ -1438,10 +1635,14 @@ fn exit_of_step(step: &str) -> Option<i64> {
     rest[..end].parse().ok()
 }
 
-/// The step of an agent job from its latest result (`bg_jobs.result`, written when it hands progress to its parent):
-/// the first line, cleaned like any outcome. Used only when live-work shows no step.
-fn result_step(db: &Db, id: i64) -> Option<String> {
-    let text: String = db.lock().unwrap().query_row("SELECT result FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0)).ok().flatten()?;
+/// The latest result of an agent job (`bg_jobs.result`, written when it hands progress to its parent).
+fn result_text(db: &Db, id: i64) -> Option<String> {
+    db.lock().unwrap().query_row("SELECT result FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0)).ok().flatten()
+}
+
+/// The step of an agent job from its latest result: the first line, cleaned like any outcome. Used only when live-work
+/// shows no step.
+fn result_step(text: &str) -> Option<String> {
     let line = text.lines().map(|l| l.trim().trim_start_matches(['⏳', '\u{fe0f}', ' '])).find(|l| l.chars().any(char::is_alphanumeric))?;
     if exit_of_step(line).is_some() {
         return Some(line.to_string());
@@ -1676,14 +1877,33 @@ const STALE_LOG_MS: i64 = 15 * 60_000;
 const FROZEN_MS: i64 = 3 * 3_600_000;
 
 /// Quanto manca, nella riga di avanzamento: la domanda che il proprietario faceva dopo ogni «⏳ … è ancora in corso» (22/11: 11
-/// domande di stato su 24 nei thread arrivavano dopo una di queste righe, 8 entro un'ora). La stima conta dal via del
-/// lavoro (`eta_min`, in minuti); senza, la riga lo dice invece di tacerlo.
-fn eta_part(eta_min: Option<i64>, elapsed: i64) -> String {
-    match eta_min {
-        Some(e) if e > elapsed => format!(", manca circa {}", duration(e - elapsed)),
+/// domande di stato su 24 nei thread arrivavano dopo una di queste righe, 8 entro un'ora). The estimate counts from the
+/// start of the work (`Work::eta`); without one the line says so. An estimate that moved the end later by at least
+/// `REVISED_MIN` is told as revised, with the figure the chat saw last (18/12: «manca circa 25 min» and then «manca circa
+/// 45 min» with no word). Once the line has said the work is past its estimate it does not say it again every hour
+/// (`told_over`): what follows is why, the step or the block.
+fn eta_part(w: &Work, elapsed: i64) -> String {
+    match w.eta {
+        _ if told_over(w, elapsed) => String::new(),
+        Some(e) if e > elapsed => {
+            let left = duration(e - elapsed);
+            match (w.said_eta, w.said_left.filter(|l| *l > 0)) {
+                (Some(p), Some(was)) if e >= p + REVISED_MIN => format!(", stima rivista: manca circa {left}, era {}", duration(was)),
+                (Some(p), None) if e >= p + REVISED_MIN => format!(", stima rivista: manca circa {left}"),
+                _ => format!(", manca circa {left}"),
+            }
+        }
         Some(e) => format!(", oltre la stima di {}", duration(e)),
         None => ", stima non data".into(),
     }
+}
+
+/// How much later the end must move for the line to call the estimate revised.
+const REVISED_MIN: i64 = 5;
+
+/// The work is past its estimate and the last line already said so, with the same estimate.
+fn told_over(w: &Work, elapsed: i64) -> bool {
+    w.eta.is_some_and(|e| e <= elapsed) && w.said_eta == w.eta && w.said_left.is_some_and(|l| l <= 0)
 }
 
 /// Una stima di quanto manca scritta in italiano («circa 2-3 ore», «mancano 20 min», «ancora un'ora»), in minuti; di un
@@ -1718,12 +1938,200 @@ pub fn eta_from_text(text: &str) -> Option<i64> {
     .max()
 }
 
-/// Una stima letta in un testo dell'agente diventa quella del lavoro, contata dal via (`eta_min`): l'ultima detta vale più
-/// di quella data al via, che invecchia con il lavoro.
-fn learn_eta(db: &Db, j: &Job, text: &str, now: i64) -> Option<i64> {
-    let eta = (now - j.started).max(0) / 60_000 + eta_from_text(text)?;
-    let _ = db.lock().unwrap().execute("UPDATE bg_jobs SET eta_min = ?2 WHERE id = ?1", [j.id, eta]);
+/// Una stima letta in un testo dell'agente diventa quella del lavoro, contata dal via del lavoro (`Work::started`): l'ultima
+/// detta vale più di quella data al via, che invecchia con il lavoro. It is the work's: every running job of it takes it,
+/// or a sibling's next line would go back to the older one.
+fn learn_eta(db: &Db, j: &Job, w: &Work, text: &str, now: i64) -> Option<i64> {
+    let eta = (now - w.started).max(0) / 60_000 + eta_from_text(text)?;
+    let _ = db.lock().unwrap().execute(
+        &format!("UPDATE bg_jobs SET eta_min = ?5 WHERE id = ?6 OR ({SAME_WORK} AND state = 'running')"),
+        rusqlite::params![j.channel, j.chat, j.thread, w.started, eta, j.id],
+    );
     Some(eta)
+}
+
+/// The jobs of one work: same chat, same work start (`?1`-`?4`: channel, chat, thread, start).
+const SAME_WORK: &str = "channel = ?1 AND chat = ?2 AND COALESCE(thread, '') = COALESCE(?3, '') AND COALESCE(work_started, started) = ?4";
+
+/// A work told less than this ago gets no other ⏳ line from a sibling job (`flush_progress`).
+const WORK_QUIET_MS: i64 = 15 * 60_000;
+
+/// The work a job belongs to, as the person sees it (`bg::register_in_chain`): when it started, its name, its estimate in
+/// minutes from that start, and what the last ⏳ line of the work told the chat.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Work {
+    pub started: i64,
+    pub label: String,
+    pub eta: Option<i64>,
+    pub said_eta: Option<i64>,
+    pub said_left: Option<i64>,
+    pub said_at: Option<i64>,
+}
+
+pub(crate) fn work_of(db: &Db, j: &Job) -> Work {
+    let row = db.lock().unwrap().query_row(
+        "SELECT COALESCE(work_started, started), work_label, COALESCE(eta_min, eta_inherited), said_eta, said_left, said_at FROM bg_jobs WHERE id = ?1",
+        [j.id],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+    );
+    match row {
+        Ok((started, label, mut eta, said_eta, said_left, said_at)) => {
+            // 19/12, Practice Flows: a job that joined the work 8 h after its sibling ended carried no estimate of its own, and
+            // eleven ⏳ lines said «stima non data» on a work the chat had been given «manca circa 5 min» for. The work's
+            // estimate lives on any sibling of the same work: the latest one given counts.
+            if eta.is_none() {
+                eta = db
+                    .lock()
+                    .unwrap()
+                    .query_row(
+                        &format!(
+                            "SELECT COALESCE(eta_min, eta_inherited) FROM bg_jobs
+                             WHERE {SAME_WORK} AND COALESCE(eta_min, eta_inherited) IS NOT NULL ORDER BY id DESC LIMIT 1"
+                        ),
+                        rusqlite::params![j.channel, j.chat, j.thread, started],
+                        |r| r.get(0),
+                    )
+                    .ok();
+            }
+            let label = label.map(|l| l.trim().to_string()).filter(|l| !is_weak_label(l)).unwrap_or_else(|| j.label.clone());
+            Work { started, label, eta, said_eta, said_left, said_at }
+        }
+        Err(_) => Work { started: j.started, label: j.label.clone(), eta: j.eta_min, ..Work::default() },
+    }
+}
+
+/// What the ⏳ line just told the chat about a work, on every running job of it (a sibling's next line reads it).
+fn remember_said(db: &Db, j: &Job, w: &Work, now: i64) {
+    let elapsed = (now - w.started).max(0) / 60_000;
+    let _ = db.lock().unwrap().execute(
+        &format!("UPDATE bg_jobs SET said_eta = ?5, said_left = ?6, said_at = ?7 WHERE id = ?8 OR ({SAME_WORK} AND state = 'running')"),
+        rusqlite::params![j.channel, j.chat, j.thread, w.started, w.eta, w.eta.map(|e| e - elapsed), now, j.id],
+    );
+}
+
+/// A ⏳ line waiting for the end of the round (`TurnQueue::flush_progress`).
+struct Pending {
+    job: Job,
+    mark: String,
+    skipped: Vec<String>,
+    work: Work,
+    text: String,
+    media: Option<String>,
+    /// The step is new since the last line.
+    fresh: bool,
+}
+
+/// A quota or a limit that stops a job, from a step that reports one: «quota Claude finita, riparte il 23/12 alle 05:00»
+/// (local time). 17/12: «Ultimo passo: ⚠️ API 429: usage window exhausted, resets at 2026-12-23T04:00:00.000Z» told
+/// nobody that the work was stopped for days. `None` if the step is not such an error or its reset is already past.
+pub fn blocker(step: &str, now: i64) -> Option<String> {
+    static QUOTA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\b429\b|usage\s+(?:window|limit)|rate[\s_-]?limit|quota\s+(?:exceeded|exhausted)|earliest\s+reset").unwrap()
+    });
+    static ISO: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?").unwrap());
+    static CLOCK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)reset\D{0,12}(\d{1,2}:\d{2})\b").unwrap());
+    if !QUOTA.is_match(step) {
+        return None;
+    }
+    let low = step.to_lowercase();
+    let who = if ["codex", "openai", "chatgpt"].iter().any(|k| low.contains(k)) { "Codex" } else { "Claude" };
+    let when = if let Some(c) = ISO.captures(step) {
+        let zone = c.get(3).map_or("Z", |z| z.as_str());
+        let at = chrono::DateTime::parse_from_rfc3339(&format!("{}T{}:00{zone}", &c[1], &c[2])).ok()?.timestamp_millis();
+        if at <= now {
+            return None;
+        }
+        format!(", riparte {}", at_local(at, now))
+    } else if let Some(c) = CLOCK.captures(step) {
+        format!(", riparte alle {}", &c[1])
+    } else {
+        String::new()
+    };
+    Some(format!("quota {who} finita{when}"))
+}
+
+/// «alle 05:00» today, «domani alle 05:00», otherwise «il 23/12 alle 05:00», in the device's time.
+fn at_local(ms: i64, now: i64) -> String {
+    let day = |t: i64| chrono::DateTime::from_timestamp_millis(t).map(|d| crate::fuso::Zone::Device.date(d));
+    match (day(ms), day(now)) {
+        (Some(a), Some(b)) if a == b => format!("alle {}", clock(ms)),
+        (Some(a), Some(b)) if b.succ_opt() == Some(a) => format!("domani alle {}", clock(ms)),
+        (Some(a), _) => format!("il {} alle {}", a.format("%d/%m"), clock(ms)),
+        _ => String::new(),
+    }
+}
+
+/// A step as a person reads it, or `None` when nothing in it is about the work. 17-18/12, Consorzio thread, every one of
+/// these went out as «Ultimo passo»: a raw API error with an ISO timestamp, the CPU of other apps on the Mac, a
+/// `MEDIA:/Users/…png` path, «_(fermato prima di finire il turno: fermato con stop_agent)_». An error that stops the work
+/// (`blocker`) is kept as read: the line tells it as «fermo: …» and, while it lasts, a later step without news keeps
+/// saying it. What goes: notes of the system wrapped in `_(…)_`, the load of the machine, JSON or log fragments, local paths
+/// and media file names, ISO timestamps, tool names (`stop_agent`, `mcp__…`).
+pub fn human_step(step: &str, now: i64) -> Option<String> {
+    static NOISE: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
+        [
+            r"^_?\(.*\)_?$",
+            r"(?i)\b\d+\s*%\s*(?:di\s+)?(?:cpu|ram|memoria)\b|\b(?:cpu|ram)\b[^.]{0,60}\d+\s*%",
+            r#"\{"|"\}|":\s*""#,
+            r"(?i)^(?:⚠️\s*)?api\s+(?:error\s+)?\d{3}\b|retried\s+\d+\s+times",
+            r"(?i)fermato prima di finire il turno",
+        ]
+        .iter()
+        .map(|p| regex::Regex::new(p).unwrap())
+        .collect()
+    });
+    static STRIP: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
+        [
+            r"MEDIA:\s*\S+",
+            r"(?:~|/(?:Users|home|tmp|var|private|opt|Volumes))/\S*",
+            r"(?i)\S*\.(?:png|jpe?g|webp|gif|webm|mp4|mov)\b",
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?",
+            r"(?i:\b(?:con|col|via|tramite|usando|with|using)\s+)?(?:\bmcp__\S+|\b(?:stop_agent|send_to_agent|spawn_agent|list_agents|run_command|send_message|open_browser_pane|read_file|write_file|edit_file|todo_write|web_fetch)\b)",
+        ]
+        .iter()
+        .map(|p| regex::Regex::new(p).unwrap())
+        .collect()
+    });
+    static TIDY: std::sync::LazyLock<[(regex::Regex, &str); 4]> = std::sync::LazyLock::new(|| {
+        [
+            (regex::Regex::new(r"\s+").unwrap(), " "),
+            // a list left without its items: «… spazio: e .» → «… spazio.»
+            (regex::Regex::new(r"(?i)(?:\s*[:,;]?\s+(?:e|ed|o|and|or))+\s*([.;,!?]|$)").unwrap(), "$1"),
+            (regex::Regex::new(r"\s*[:,;(]\s*([.;,!?)]|$)").unwrap(), "$1"),
+            (regex::Regex::new(r"\s+([.;,!?)])").unwrap(), "$1"),
+        ]
+    });
+    if exit_of_step(step).is_some() || blocker(step, now).is_some() {
+        return Some(step.to_string());
+    }
+    let s = step.trim().trim_start_matches(['⏳', '→', '\u{fe0f}', ' ', '*']);
+    if NOISE.iter().any(|re| re.is_match(s.trim_matches('*').trim())) {
+        return None;
+    }
+    let mut out = s.replace("()", "");
+    for re in STRIP.iter() {
+        out = re.replace_all(&out, "").into_owned();
+    }
+    for (re, with) in TIDY.iter() {
+        out = re.replace_all(&out, *with).into_owned();
+    }
+    let out = out.trim().trim_start_matches([':', ',', ';', '-', ' ']).trim_end_matches([':', ',', ';', '-', '(', ' ']);
+    shorten(out)
+}
+
+/// The latest image or video a step points at, as a file that exists: a `MEDIA:<path>` line or a path in the media folder
+/// (`~/.topics/media/…`). The ⏳ line attaches it instead of writing the path (18/12: «Ultimo passo: MEDIA:/Users/…png»).
+pub fn step_media(text: &str) -> Option<String> {
+    static MEDIA: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)MEDIA:\s*(\S+)|((?:~|/)\S*/\.topics/media/\S+?\.(?:png|jpe?g|webp|gif|webm|mp4|mov))(?:[\s.,;:)»]|$)").unwrap()
+    });
+    MEDIA
+        .captures_iter(text)
+        .filter_map(|c| c.get(1).or(c.get(2)).map(|m| m.as_str().trim_matches(['`', '"', '\'', ')', ',', ';']).to_string()))
+        .filter_map(|p| std::fs::canonicalize(crate::engine::exp(&p)).ok().filter(|a| a.is_file()))
+        .map(|a| a.to_string_lossy().into_owned())
+        .last()
 }
 
 /// Il segno con cui è nato un giro in più (`bg_rounds.mark`): «appeso» per il lavoro fermo sullo stesso passo.
@@ -1741,49 +2149,67 @@ pub(crate) struct Step<'a> {
     pub log_at: Option<i64>,
 }
 
-/// La riga di avanzamento: i minuti, e l'ultimo passo se c'è, in meno di 250 caratteri. Un passo uguale a quello già
-/// detto non si ripete: si dice da quando non ne arrivano di nuovi. L'ora è quella del passo quando si conosce (il diario
-/// la scrive, o il file del log è fermo da allora), sennò quella dell'avviso che l'aveva portato: il 08/11 la riga delle 8
-/// portava un passo della mezzanotte come se fosse di adesso.
-/// La testa è italiana apposta («è ancora in corso»): il filtro d'uscita (`policy::decide`) annulla come narrazione inglese
-/// una riga senza parole italiane, e un passo in inglese («Fetching the latest changes») la faceva sparire in silenzio.
-fn progress_text(j: &Job, elapsed: i64, step: &Step, now: i64) -> String {
-    let eta = eta_part(j.eta_min, elapsed);
-    let head = format!("⏳ {}: è ancora in corso, {}{eta}", j.label, duration(elapsed));
+/// La riga di avanzamento: «⏳ <lavoro>: in corso da <tempo>, <manca circa X | stima rivista | fermo: motivo>. <passo>», in
+/// meno di 250 caratteri. The name and the time are the work's (`Work`), not the sub-job's: 18/12, three sub-jobs of the
+/// same thread each said «15 min». Un passo uguale a quello già detto non si ripete: si dice da quando non ne arrivano di
+/// nuovi. L'ora è quella del passo quando si conosce (il diario la scrive, o il file del log è fermo da allora), sennò
+/// quella dell'avviso che l'aveva portato: il 08/11 la riga delle 8 portava un passo della mezzanotte come se fosse di adesso.
+/// A block (`blocker`) replaces the estimate: what stops the work and until when is what the person needs. Past an
+/// estimate already told, the line says what it is still doing instead of the same «oltre la stima di 40 min» every hour.
+/// The head carries Italian words on purpose («in corso da»): the exit filter (`policy::decide`) cancels as English
+/// narration a line without any, and an English step («Fetching the latest changes») made it vanish.
+fn progress_text(w: &Work, step: &Step, now: i64) -> String {
+    let elapsed = (now - w.started).max(0) / 60_000;
+    let head = format!("⏳ {}: in corso da {}", w.label, duration(elapsed));
+    // a block read now, or the one already told when nothing new came after it, while it lasts
+    let blocked = match step.now {
+        Some(s) => blocker(s, now),
+        None => step.before.and_then(|(b, _)| blocker(b, now)),
+    };
+    if let Some(why) = blocked {
+        return format!("{head}, fermo: {why}");
+    }
+    let eta = eta_part(w, elapsed);
+    let over = told_over(w, elapsed);
     let stale = step.log_at.filter(|t| now - t >= STALE_LOG_MS);
-    // fermo sullo stesso passo da ore: «è ancora in corso» dice che va, e non va (19/11: i lavori 909, 866, 853, «12 h; nessun
+    // fermo sullo stesso passo da ore: «in corso» dice che va, e non va (19/11: i lavori 909, 866, 853, «12 h; nessun
     // passo nuovo»). Il tempo si conta dall'ultima scrittura del log se la conosciamo, sennò dall'ora in cui il passo è stato detto
     if let (Some(s), Some((b, at))) = (step.now, step.before) {
-        let since_ms = step.log_at.unwrap_or(if *at > 0 { *at } else { j.started });
+        let since_ms = step.log_at.unwrap_or(if *at > 0 { *at } else { w.started });
         if s == b.as_str() && now - since_ms >= FROZEN_MS {
             let tail = match (stale, step_clock(s)) {
                 (Some(l), _) => format!(" (il log è fermo {})", since(l, now)),
                 (None, Some(t)) => format!(" (ultimo passo delle {t})"),
                 (None, None) => String::new(),
             };
-            return format!("⏳ {}: fermo sullo stesso passo da {}, in corso da {}{eta}{tail}", j.label, duration((now - since_ms) / 60_000), duration(elapsed));
+            return format!("⏳ {}: fermo sullo stesso passo da {}, in corso da {}{eta}{tail}", w.label, duration((now - since_ms) / 60_000), duration(elapsed));
         }
     }
-    let room = |tail: &str| LINE_CHARS.saturating_sub(head.chars().count() + tail.chars().count());
+    let head = if over { format!("{head}, oltre la stima") } else { format!("{head}{eta}") };
+    let room = |lead: &str| LINE_CHARS.saturating_sub(head.chars().count() + lead.chars().count());
     match (step.now, step.before) {
         (Some(s), Some((b, at))) if s == b.as_str() => match (step_clock(s), stale) {
             (Some(t), _) => format!("{head}; nessun passo nuovo dalle {t}"),
             (None, Some(l)) => format!("{head}; nessun passo nuovo, il log è fermo {}", since(l, now)),
             (None, None) => format!("{head}; nessun passo nuovo {}", since(*at, now)),
         },
-        (Some(s), _) => match (step_clock(s), stale) {
-            (Some(t), _) => {
-                let lead = format!(". Ultimo passo delle {t}: ");
-                format!("{head}{lead}{}", fit(s[t.len()..].trim_start(), room(&lead)))
-            }
-            (None, Some(l)) => {
-                let tail = format!(" (il log è fermo {})", since(l, now));
-                format!("{head}. Ultimo passo: {}{tail}", fit(s, room(&format!(". Ultimo passo: {tail}"))))
-            }
-            (None, None) => format!("{head}. Ultimo passo: {}", fit(s, room(". Ultimo passo: "))),
-        },
+        (Some(s), _) => {
+            let body = match step_clock(s) {
+                Some(t) => format!("{} (alle {t})", s[t.len()..].trim_start()),
+                None => s.to_string(),
+            };
+            let tail = stale.map(|l| format!(" (il log è fermo {})", since(l, now))).unwrap_or_default();
+            let (lead, body) = if over { (", sta ancora facendo: ", body) } else { (". ", capitalized(&body)) };
+            format!("{head}{lead}{}{tail}", fit(&body, room(&format!("{lead}{tail}"))))
+        }
         (None, _) => head,
     }
+}
+
+/// The first letter upper case: a step follows a full stop in the line.
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// L'ultimo passo già detto in chat di un lavoro, con l'ora in cui è stato detto la prima volta.
@@ -1798,25 +2224,31 @@ fn said_step(db: &Db, id: i64) -> Option<(String, i64)> {
 /// comando ciò che ha stampato (Topics segue anche il file su cui il comando ha rediretto lo stdout, `follows`, e di quel
 /// file conta l'ora dell'ultima scrittura), per un agente la sua riga di live-work (`preview`). Una lettura che fallisce
 /// non ferma l'avviso: parte la riga coi minuti.
-fn read_step(probe: &dyn Probe, j: &Job) -> (Option<String>, Option<i64>) {
+fn read_step(probe: &dyn Probe, j: &Job) -> (Option<String>, Option<i64>, Option<String>) {
     match j.kind.as_str() {
         "command" => match probe.script_log(&j.reference) {
             Ok((out, follows)) => {
                 let at = follows.and_then(|f| std::fs::metadata(crate::engine::exp(&f)).ok()?.modified().ok())
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .and_then(|d| i64::try_from(d.as_millis()).ok());
-                (last_step(&out), at)
+                // the media a command printed lately, not one from the start of a long log
+                let lines: Vec<&str> = out.lines().collect();
+                let media = step_media(&lines[lines.len().saturating_sub(40)..].join("\n"));
+                (last_step(&out), at, media)
             }
-            Err(_) => (None, None),
+            Err(_) => (None, None, None),
         },
         "agent" => {
-            let step = probe.live_work(&j.topic_id).ok().and_then(|live| {
+            let preview = probe.live_work(&j.topic_id).ok().and_then(|live| {
                 let row = live["rows"].as_array()?.iter().find(|r| r["kind"] == "agent" && r["id"].as_str() == Some(j.reference.as_str()))?.clone();
-                row["preview"].as_str().and_then(|p| agent_step(p, row["runtime"].as_str().unwrap_or("")))
+                Some((row["preview"].as_str()?.to_string(), row["runtime"].as_str().unwrap_or("").to_string()))
             });
-            (step, None)
+            match preview {
+                Some((p, runtime)) => (agent_step(&p, &runtime), None, step_media(&p)),
+                None => (None, None, None),
+            }
         }
-        _ => (None, None),
+        _ => (None, None, None),
     }
 }
 
@@ -1824,6 +2256,30 @@ impl TurnQueue {
     /// L'agente ha taciuto su un guasto di un lavoro del proprietario: una riga fatta dal codice, con cosa è fallito, il
     /// codice e le ultime righe del log. Dove il testo del sistema non entra (un gruppo a invio esplicito, ci sono anche gli
     /// ospiti) i dettagli vanno nella chat principale del proprietario; senza, resta nel gruppo una riga senza etichetta.
+    /// A lost job never ends in silence (card 15b4404f), and nobody types a word to restart it (decision of 21/12): its
+    /// round writes the line (`run_round`), this is the rest. A lost relaunch gets the final notice at once; a first loss
+    /// whose round never ran gets it after the grace period, from what its chain shows. Never at night outside the
+    /// owner's private chat (`waits_for_day`), never while a quota block keeps the round from running.
+    pub(crate) fn announce_lost(&self, now: i64) {
+        for j in lost_unannounced(&self.db, now) {
+            if j.waits_for_day(&self.db, now) || (j.attempt < 2 && crate::quota::active(&self.db, crate::quota::path_of(j.meta.walled), now).is_some()) {
+                continue;
+            }
+            self.tell_lost(&j, lost_outcome(&self.db, &j, None));
+        }
+    }
+
+    /// The one line about a lost job in the chat it came from (`lost_told`).
+    fn tell_lost(&self, j: &Job, outcome: LostOutcome) {
+        if has_note(&self.db, j.id, LOST_TOLD) {
+            return;
+        }
+        add_note(&self.db, j.id, LOST_TOLD);
+        let text = lost_notice(&self.db, j, outcome);
+        self.outbox.enqueue_once(Message { channel: &j.channel, chat: &j.chat, thread: j.thread.as_deref(), text: &text, origin: &format!("bg:{}:perso_detto", j.id), media: None });
+        note(&self.db, "bg_perso_detto", &format!("lavoro:{} {} {outcome:?}", j.id, j.label));
+    }
+
     async fn failure_fallback(self: &Arc<Self>, j: &Job) {
         let what = failure_text(j);
         let main = self.main_chat.lock().unwrap().clone();
@@ -1896,5 +2352,40 @@ mod weak_label_tests {
         assert!(is_weak_label("il lavoro lanciato"));
         assert!(is_weak_label("12)"));
         assert!(!is_weak_label("Editorial changes for the forum"));
+    }
+}
+
+#[cfg(test)]
+mod work_estimate_tests {
+    use super::{work_of, Job, Meta};
+
+    fn row(db: &crate::store::Db, id: i64, started: i64, eta: Option<i64>) {
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO bg_jobs (id, turn_id, key, channel, chat, thread, chat_type, topic_id, kind, ref, label, eta_min, meta, started, work_started, state)
+                 VALUES (?1, ?1, 'k', 'discord', 'c', 't', 'group', 'tp', 'agent', ?2, 'Practice Flows', ?3, '{}', ?4, 1000, 'running')",
+                rusqlite::params![id, format!("r{id}"), eta, started],
+            )
+            .unwrap();
+    }
+
+    /// 19/12, Practice Flows: job 3176 had said «manca circa 5 min» (86 min), job 3182 joined the same work hours later
+    /// without an estimate and every line said «stima non data».
+    #[test]
+    fn a_job_joining_a_work_without_an_estimate_reads_the_one_a_sibling_gave() {
+        let dir = std::env::temp_dir().join(format!("work-eta-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&dir);
+        let db = crate::store::open(dir.to_str().unwrap()).unwrap();
+        row(&db, 1, 1_000, Some(86));
+        row(&db, 2, 30_000_000, None);
+        let j = Job {
+            id: 2, turn_id: 2, key: "k".into(), channel: "discord".into(), chat: "c".into(), thread: Some("t".into()), chat_type: "group".into(),
+            topic_id: "tp".into(), kind: "agent".into(), reference: "r2".into(), label: "Practice Flows".into(), eta_min: None, meta: Meta::default(),
+            wakes: true, started: 30_000_000, state: "running".into(), exit_code: None, notified: 0, ended: None, registered: None, pid: None,
+            root: 2, attempt: 1, wake_msg: None,
+        };
+        assert_eq!(work_of(&db, &j).eta, Some(86));
+        let _ = std::fs::remove_file(&dir);
     }
 }

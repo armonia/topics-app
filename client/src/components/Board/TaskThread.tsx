@@ -14,6 +14,10 @@ import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-
 import { COMPACT_MD_CLS, mediaPaneIdFor } from './constants';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
+import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
+import { RecapLine } from '../Chat/QuestionAnswer';
+import { cardQuestion } from './cardQuestion';
+import { answeredQuestionOf } from './taskAnswerRecap';
 import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
 import { emptyThreadKey } from './emptyThread';
@@ -385,6 +389,17 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           && previous.comment.messageId === item.comment.messageId
           && previous.comment.author === item.comment.author
           && isThreadSpeech(previous.comment);
+        // The answer to a question of the card reads «question -> choice», as in
+        // the chat, never the bare words of the option.
+        // Status changes and session steps can sit between the question and the
+        // answer, so look back to the last spoken comment, not the previous row.
+        let asked: TaskComment | null = null;
+        for (let i = index - 1; i >= 0; i--) {
+          const earlier = timeline[i];
+          if (earlier.source === 'comment' && isThreadSpeech(earlier.comment)) { asked = earlier.comment; break; }
+        }
+        const answered = answeredQuestionOf(asked, item.comment);
+        if (answered) return <div key={item.id} className="pl-1 text-compact"><RecapLine testId="task-answer-recap" question={stripMarkdown(answered.question)} answer={stripMarkdown(answered.answer)} /></div>;
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text">
@@ -404,15 +419,16 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
               resolvedParked={isResolvedParkedQuestion(item.comment, children)}
               historicalQuestion={!!parseQuestionBlock(item.comment.content) && (!pending || item.comment.id !== lastThreadComment?.id)}
               questionActions={pending && item.comment.id === lastThreadComment?.id ? (
-                <div className="mt-2 flex flex-wrap gap-1.5" data-testid="task-question-options">
-                  {replyOptions.map((opt) => (
-                    <button key={opt} disabled={sending || busy || uploading}
-                      onClick={() => void answerOption(opt)}
-                      className="rounded border border-app-border bg-black/5 dark:bg-white/5 px-2.5 py-1.5 text-left text-compact leading-4 text-app-text hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50">
-                      {stripMarkdown(opt)}
-                    </button>
-                  ))}
-                </div>
+                <OpenQuestionAnswer
+                  className="mt-2 flex"
+                  question={cardQuestion(item.comment.id, '', replyOptions.map(stripMarkdown))}
+                  allowOther={false}
+                  disabled={sending || busy || uploading}
+                  optionsTestId="task-question-options"
+                  // The buttons show plain words, the answer sent is the option as written
+                  // (markdown included), so the recap can match it to the question.
+                  onAnswer={async (answer) => { await answerOption(replyOptions[replyOptions.map(stripMarkdown).indexOf(answer)] ?? answer); }}
+                />
               ) : undefined}
               onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
             />

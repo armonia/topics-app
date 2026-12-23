@@ -24,7 +24,8 @@ import { chatWake } from "../mail/waits/chat-wake";
 import { startSubagentWakes } from "../services/subagent-wake";
 import { automation, projectIdOfTopic, turnGate, type AutomationSource } from "../services/turn-gate";
 import { abandonCutTurn, adoptNativeChildrenAtBoot, archiveEndedChildChats, ENDED_CHILD_SWEEP_MS } from "../lib/native-subagents";
-import { recomposeAttentionOnBoot } from "../attention/store";
+import { recomposeAttentionOnBootYielding } from "../attention/store";
+import { rebuildExternalWaits } from "../attention/external-waits";
 import { attentionBootReader } from "../attention/boot-reader";
 import { chatSubjectOfSession, configureAttentionWire, wireHumanHolds } from "../attention/wire";
 import { BUSY_SPINNER_PHASES } from "../lib/claude-session-state";
@@ -656,9 +657,9 @@ export function bootReattach(scope: AfterGovernor) {
 
   void survivingTurnsAdopted
     .catch(() => { /* logged by the chain below */ })
-    .then(() => {
+    .then(async () => {
       try {
-        recomposeAttentionOnBoot(attentionBootReader({
+        await recomposeAttentionOnBootYielding(attentionBootReader({
           db: ctx.db,
           loadActiveThread: ctx.loadActiveThread,
           getTopicById: ctx.getTopicById,
@@ -671,6 +672,8 @@ export function bootReattach(scope: AfterGovernor) {
       } catch (err) {
         console.error("[attention] boot recomposition failed:", err);
       }
+      // The waits outside the CLI (BGVIS-11) live in the database: they come back now, over the reread table.
+      rebuildExternalWaits();
     });
 
   survivingTurnsAdopted

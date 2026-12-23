@@ -30,7 +30,7 @@
  * after its last heartbeat, and refusing it left the card on the full Mac, the
  * very problem this file exists for. A machine already carrying its share
  * (`OVERFLOW_SLOTS`, counted on every live card that names it, not only on the
- * runs alive here) takes nothing more, and one round moves at most
+ * runs alive here) takes nothing more, and one round sends each machine at most
  * `OVERFLOW_MAX_PER_ROUND` cards: a full Mac must not empty its queue onto a PC
  * that has its own floor.
  *
@@ -39,6 +39,7 @@
  * the remote run starts FROM that branch, pushed to origin first. A branch that
  * cannot reach origin keeps the card here (`overflowBranchReady`).
  */
+import { citedCardAttachments } from "./mac-bridge";
 import { CLAUDE_CODING_PROVIDERS, taskModelSelection } from "../../shared/task-coding-models";
 import { missingCapabilities, osOfPlatform, type MachineCapabilities } from "./machine-capabilities";
 import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
@@ -50,7 +51,7 @@ import { DEFAULT_WORKTREE_DISK_FLOOR_GB } from "../../shared/worktree-settings";
  */
 export const OVERFLOW_SLOTS: Readonly<Record<OverflowMachine["kind"], number>> = { cloud: 4, node: 2 };
 
-/** How many cards a single round may move, all machines together. */
+/** How many cards a single round may send to ONE machine (MACHINE-71): a full Mac does not empty its queue onto a node with its own floor, and a cloud with many free seats is not fed one card a round. */
 export const OVERFLOW_MAX_PER_ROUND = 2;
 
 /** A machine the overflow can send a card to: never this one. */
@@ -90,6 +91,8 @@ export interface OverflowMachine {
   diskUnderFloor?: DiskUnderFloor;
   /** Coding model ids the node reported it runs; absent = not reported, which never excludes it. */
   models?: readonly string[];
+  /** Coding runtimes the node reported ready (`codex`, `jcode`...); absent = not reported, which excludes it for a card that needs one. */
+  runtimes?: readonly string[];
   /** MACHINE-20: what the machine has; a declared card goes only where nothing is missing. */
   capabilities?: MachineCapabilities;
   /** A node only: when its last heartbeat arrived (epoch ms); absent = unknown, which never reads as silent. */
@@ -170,11 +173,12 @@ export function cpuGateClosed(busyPercent: number, wasClosed: boolean): boolean 
  * Cards a machine may run now. Cloud: its declared seats. Node: the cards it
  * runs plus a STEP, and the step opens only on a fresh reading of BOTH its RAM
  * and its CPU: step = min(2 per reading minus the cards already sent on it,
- * cards its free RAM can price, 0 when the CPU gate is closed). No reading, a
- * stale one, or a CPU gate closed: no new card (fail closed). Never above the
- * ceiling, never under what runs (except a drain or a full disk).
+ * cards its free RAM can price at `cardMb`, the predicted weight of the card
+ * being placed (`dispatch-fleet-plan.ts`), 0 when the CPU gate is closed). No
+ * reading, a stale one, or a CPU gate closed: no new card (fail closed). Never
+ * above the ceiling, never under what runs (except a drain or a full disk).
  */
-export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now()): number {
+export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Date.now(), cardMb: number = NODE_CARD_PRICE_MB): number {
   const declared = m.slots ?? OVERFLOW_SLOTS[m.kind];
   // A node whose disk is under the floor takes no new card: a full disk does not reabsorb itself.
   if (m.kind === "node" && m.freeDiskGb !== undefined && m.freeDiskGb < DEFAULT_WORKTREE_DISK_FLOOR_GB) return 0;
@@ -185,24 +189,43 @@ export function effectiveSlots(m: OverflowMachine, running = 0, now: number = Da
   const runs = Math.min(NODE_SAFETY_CEILING, Math.max(0, running));
   const fresh = m.resourcesAtMs !== undefined && now - m.resourcesAtMs <= NODE_READING_MAX_AGE_MS;
   if (!fresh || m.freeMemoryMb === undefined || m.cpuBusyPercent === undefined || m.cpuClosed !== false) return runs;
-  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / NODE_CARD_PRICE_MB));
-  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - Math.max(0, m.sentSinceReading ?? 0), byRam));
+  const byRam = Math.max(0, Math.floor((m.freeMemoryMb - NODE_RESERVE_MB) / Math.max(1, cardMb)));
+  // The reading is of free memory before the cards sent since: each of them already took its price out of it.
+  const sent = Math.max(0, m.sentSinceReading ?? 0);
+  const step = Math.max(0, Math.min(NODE_STEP_PER_READING - sent, byRam - sent));
   return Math.min(NODE_SAFETY_CEILING, runs + step);
 }
 
 /**
  * Does this machine lack the card's model? Only a node that REPORTED its models and a full model id
  * outside that list says yes: an alias (`sonnet`), an empty choice and a node that never reported
- * all read as «can run», because refusing on a guess would strand cards.
+ * all read as «can run», because refusing on a guess would strand cards. A card that names a
+ * runtime (`codex`, `jcode`) also needs that runtime reported ready there (MACHINE-45).
  */
 export function machineLacksModel(m: OverflowMachine, selection: string | null | undefined): boolean {
-  if (m.kind !== "node" || !m.models || m.models.length === 0) return false;
+  if (m.kind !== "node") return false;
   // Same reading as the runner: `gpt-*`, `codex` and `codex:`/`muse:` cards say nothing about a Claude list.
   const { provider, model: picked } = taskModelSelection(selection?.trim().toLowerCase());
+  if (machineLacksRuntime(m, provider)) return true;
+  if (!m.models || m.models.length === 0) return false;
   if (provider && !CLAUDE_CODING_PROVIDERS.includes(provider)) return false;
   const model = (picked ?? "").trim();
   if (!model || model === "auto" || model === "opus" || model === "sonnet" || model === "haiku") return false;
   return !m.models.some((id) => id.toLowerCase() === model);
+}
+
+/** Runtimes every node runs a Claude card with: a card on them goes wherever the model check allows. */
+const DEFAULT_RUNTIMES: readonly string[] = ["topics", "claude-code"];
+
+/**
+ * Does this node lack the runtime the card names (`codex`, `jcode`, `muse`)? Fail closed: a node
+ * that did not report its ready runtimes is not trusted with one (18/12/2026: Codex cards sent to a
+ * node without Codex were refused there and parked after repeated failed starts). A Claude card,
+ * or one with no runtime named, never lacks one.
+ */
+function machineLacksRuntime(m: OverflowMachine, provider: string | undefined): boolean {
+  if (!provider || DEFAULT_RUNTIMES.includes(provider)) return false;
+  return !(m.runtimes ?? []).some((r) => r.toLowerCase() === provider);
 }
 
 /**
@@ -212,7 +235,7 @@ export function machineLacksModel(m: OverflowMachine, selection: string | null |
  */
 export function isModelUnavailable(text: unknown): boolean {
   const s = text instanceof Error ? text.message : typeof text === "string" ? text : "";
-  return /No coding agent is available for model|selected coding runtime .* cannot run model/i.test(s);
+  return /No coding agent is available for model|selected coding runtime .* cannot run model|is unavailable\. Connect it in Settings before starting the task/i.test(s);
 }
 
 /** How long a machine that lacked a model stays skipped for that card. */
@@ -240,6 +263,8 @@ export interface OverflowChoice {
   wakeBlocked?: (machineId: string) => boolean;
   /** What the card declared it needs (`requires`): a machine missing any of it is not chosen when reassigning. */
   requires?: readonly string[] | null;
+  /** The card's predicted weight in MB (`predictCardMb`): a node's free RAM is priced at it. Absent = the list price. */
+  cardMb?: number;
 }
 
 /**
@@ -287,7 +312,7 @@ export function pickOverflowMachine(
   machines: readonly OverflowMachine[],
   opts: OverflowChoice,
 ): OverflowMachine | null {
-  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m, opts.load(m.id));
+  const room = (m: OverflowMachine) => opts.load(m.id) < effectiveSlots(m, opts.load(m.id), Date.now(), opts.cardMb);
   // A machine with a breaker open is never chosen, ONLINE included and the cloud
   // included: the heartbeat says the machine answers, not that a run starts there
   // (14/11: a cloud node online with a refusing hook, one card bounced 542 times
@@ -409,15 +434,31 @@ const MIRROR_KEY_PREFIX = "node-run:";
  */
 /**
  * A card whose text names this Mac's own files (the home folder, launchd): a node has none of them, and the run
- * comes back empty. Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
+ * comes back empty. The channel store of the messaging service (`channels.sqlite`, `jarvis-channels`, `com.jarvis.*`, `reliability.py`) lives on the Mac too: a node cannot measure it (card 4c870665). Measured 10/11: five cards on <harness-home> came back empty from the PC twice in 2-5 min.
  */
-const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b/;
+const MAC_ONLY_PATH = /(^|[\s`'"(])(~\/|\/Users\/)|\bLaunchAgents\b|\blaunchd\b|\blaunchctl\b|\bchannels\.sqlite\b|\bjarvis-channels\b|\bcom\.jarvis\.|\breliability\.py\b/;
+/**
+ * A card that SAYS it needs macOS in its own words («serve macOS», «solo su Mac», «giro su Mac», «needs a Mac»,
+ * «macOS only», a macOS-only tool). Agents open such cards from a node for the Mac round (card 6fb9b4dd): without
+ * a declared `requires` the text is all the dispatcher has, and a Linux or Windows node would take the card and
+ * come back empty. A card that declared `requires` never gets here (the declaration is the whole answer).
+ */
+const MAC_ONLY_DECLARED = new RegExp([
+  String.raw`\b(?:serve|servono|richiede|richiedono|necessita)\s+(?:di\s+)?(?:macOS|(?:il\s+|un\s+)?Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:solo|soltanto|esclusivamente)\s+(?:su|con|per)\s+(?:macOS|(?:il\s+|un\s+)?Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:giro|prova|verifica|test|run|round)\s+(?:su|sul|on(?:\s+the)?)\s+(?:macOS|Mac\b)`, // allow-italian: the words a card is written with
+  String.raw`\b(?:needs?|requires?)\s+(?:macOS|(?:a\s+|the\s+)?Mac\b)`,
+  String.raw`\b(?:macOS|Mac)[- ]only\b`,
+  String.raw`\bonly\s+(?:on|for|with)\s+(?:macOS|(?:a\s+|the\s+)?Mac\b)`,
+  String.raw`\b(?:xcodebuild|xcrun|osascript|simctl)\b`,
+].join("|"), "i");
 export function namesMacOnlyPaths(
   task: { text?: string | null; description?: string | null },
   repo?: { root?: string | null; home?: string | null },
 ): boolean {
   return macOnlyMatch(task, repo) != null;
 }
+
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -437,8 +478,13 @@ export function macOnlyMatch(
     if (home && root.startsWith(`${home}/`)) forms.push(`~${root.slice(home.length)}`);
     for (const f of forms) text = text.replace(new RegExp(`${escapeRe(f)}(?=$|[/\\s\`'"),.:;])[^\\s\`'")]*`, "g"), " ");
   }
+  const declared = MAC_ONLY_DECLARED.exec(text);
   const m = MAC_ONLY_PATH.exec(text);
-  if (!m) return null;
+  if (!m && declared) return declared[0];
+  if (!m) {
+    // Another card's attachments live under this machine's media folder, which a node never receives.
+    return citedCardAttachments(text);
+  }
   const at = m.index + (m[1]?.length ?? 0);
   return text.slice(at).split(/[\s`'")]/)[0] || m[0].trim();
 }
@@ -462,8 +508,27 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
   return Array.isArray(task.requires) ? task.requires : null;
 }
 
+/** Words that say a card talks to GitHub through `gh` or reads CI runs from it. */
+const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
+
 /** A card whose own text asks for a visual proof (screenshots, `visual-proof.json`): a node has no browser to take it. */
-const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot/i; // allow-italian: the words a card is written with
+const VISUAL_PROOF_TEXT = /\bscreenshots?\b|visual[- ]proof|prova visiva|\bscreen ?shot|\bprima\s*(?:\/|e)\s*(?:il\s+)?dopo\b|\bbefore\s*(?:\/|and)\s*after\b|\b(?:a|at)\s+1440\b.{0,20}\b375\b|\b(?:foto|immagini|screens?)\s+(?:prima|before)\b/i; // allow-italian: the words a card is written with
+
+/**
+ * What a card needs from a machine (MACHINE-20): its declared list, or, when it
+ * declared none, `tool:gh` if its title, description or bar call `gh` or read the CI.
+ * A visual proof asked in the text or the bar adds `tool:browser`, even to a declared
+ * (or empty) list: a node with no browser would deliver «no photo» every time.
+ */
+export function effectiveRequires(
+  task: { requires?: readonly string[] | null; text?: string | null; description?: string | null; bar?: string | null },
+): readonly string[] | null {
+  const all = `${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`;
+  const declared = declaredRequires(task);
+  const base = declared ?? (GH_TEXT.test(all) ? ["tool:gh"] : null);
+  if (!VISUAL_PROOF_TEXT.test(all) || base?.includes("tool:browser")) return base;
+  return [...(base ?? []), "tool:browser"];
+}
 
 /** Whether the bridge, when on, can carry what keeps this card on the Mac (`mac-bridge.ts#bridgeCovers`). */
 export interface MacBridgeCheck { covers: (task: { text?: string | null; description?: string | null }) => boolean }
@@ -474,11 +539,14 @@ export interface MacBridgeCheck { covers: (task: { text?: string | null; descrip
  * so only to the cloud (a paired node has neither those files nor the bridge).
  */
 export function needsMacBridge(
-  task: { text?: string | null; description?: string | null; requires?: readonly string[] | null },
+  task: { text?: string | null; description?: string | null; bar?: string | null; requires?: readonly string[] | null },
   repo?: { root?: string | null; home?: string | null },
 ): boolean {
-  if (declaredRequires(task) != null) return false;
-  return namesMacOnlyPaths(task, repo) || VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}`);
+  const declared = declaredRequires(task);
+  const visual = VISUAL_PROOF_TEXT.test(`${task.text ?? ""}\n${task.description ?? ""}\n${task.bar ?? ""}`);
+  // A declared list replaces the path rule, but not the visual proof: without tool:browser a node cannot take the photo.
+  if (declared != null) return visual && !declared.includes("tool:browser");
+  return namesMacOnlyPaths(task, repo) || visual;
 }
 
 export function overflowEligible(
@@ -486,6 +554,8 @@ export function overflowEligible(
     machineId: string | null;
     stayLocal?: boolean;
     delegated?: boolean;
+    /** SCHED-14: a registry agent's card runs in that agent's workspace on this machine. */
+    agentId?: string | null;
     claudeTaskId?: string | null;
     deliveryUncommittedFiles?: number | null;
     priorUncommittedFiles?: number | null;
@@ -502,6 +572,8 @@ export function overflowEligible(
 ): boolean {
   if (board.dispatchOverflow === false || board.dispatchStayLocal) return false;
   if (task.stayLocal || task.delegated || task.planFirst) return false;
+  // SCHED-14: the agent's workspace exists only here; a node would run the card in a board worktree.
+  if (task.agentId) return false;
   // What would keep the card here is the Mac's own files or a visual proof: the
   // bridge (`mac-bridge.ts`) carries both to the cloud, and only to the cloud.
   if (needsMacBridge(task, repo) && !bridge?.covers(task)) return false;
@@ -542,6 +614,8 @@ export interface OverflowMachineRow {
   resourceReport?: boolean | null;
   /** Models the node reported on its last probe. */
   models?: readonly string[] | null;
+  /** Coding runtimes the node reported ready on its last probe. */
+  runtimes?: readonly string[] | null;
   /** Free RAM the node reported on its last probe, in MB; absent = not reported. */
   freeMemoryMb?: number | null;
   /** Free disk the node reported on its last probe, in GB; absent = not reported. */
@@ -607,7 +681,7 @@ export function overflowMachinesFrom(input: {
     if (!m.baseUrl) continue;
     out.push(input.isCloud(m.baseUrl)
       ? { id: m.id, name: m.name, kind: "cloud", online: input.cloudEnabled && m.status === "online" && input.environmentOk !== false, ...(input.environmentOk === false ? { refused: true } : {}), ...cloudSeats(m.slots, input.cloudSlots), capabilities: CLOUD_CAPABILITIES }
-      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
+      : { id: m.id, name: m.name, kind: "node", online: m.status === "online", wakeable: input.wakeable, ...(m.resourceReport === true ? { resourceReport: true as const } : { daemonOutdated: true as const }), ...(m.slots != null ? { slots: m.slots } : {}), ...(m.models ? { models: m.models } : {}), ...(m.runtimes ? { runtimes: m.runtimes } : {}), ...(m.freeMemoryMb != null ? { freeMemoryMb: m.freeMemoryMb } : { ramUnreported: true as const }), ...(m.freeDiskGb != null ? { freeDiskGb: m.freeDiskGb } : {}), ...(m.cpuBusyPercent != null ? { cpuBusyPercent: m.cpuBusyPercent } : {}), ...(m.cpuClosed != null ? { cpuClosed: m.cpuClosed } : {}), ...(m.resourcesAtMs != null ? { resourcesAtMs: m.resourcesAtMs } : {}), ...withDiskUnderFloor(m.freeDiskGb), capabilities: m.capabilities ?? { os: osOfPlatform(m.platform), tools: [], secrets: [] }, ...(m.lastHeartbeatAt && Number.isFinite(Date.parse(m.lastHeartbeatAt)) ? { lastHeartbeatMs: Date.parse(m.lastHeartbeatAt) } : {}) });
   }
   return out;
 }

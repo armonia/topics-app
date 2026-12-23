@@ -115,6 +115,11 @@ function measurement(
           "topic-fresh": gesture(30),
           "cmdk-open": gesture(25),
           "cmdk-filter": gesture(35),
+          "menu-open": gesture(20),
+          "pane-open": gesture(30),
+          "board-open": gesture(25),
+          "project-switch": gesture(40),
+          "pane-drag": gesture(15),
         }
       : {};
   writeFileSync(
@@ -144,6 +149,7 @@ beforeAll(() => {
     mkdirSync(join(root, rel, ".."), { recursive: true });
   }
   copyFileSync(join(REPO_ROOT, SCRIPT_REL), join(root, SCRIPT_REL));
+  copyFileSync(join(REPO_ROOT, "scripts/ink-load-guard.ts"), join(root, "scripts/ink-load-guard.ts"));
   copyFileSync(join(REPO_ROOT, BUDGET_REL), join(root, BUDGET_REL));
 });
 
@@ -176,6 +182,14 @@ describe("check:ink: i tre esiti si vedono ESEGUENDOLO", () => {
     // at 300ms is a stall a user felt, and the median hides it.
     measurement({ card: gesture(13, 300), tab: gesture(14), send: gesture(12) }, greenStream());
     expect(runGate().code).toBe(1);
+  });
+
+  it("cmdk-filter is judged on the common budget: a 145ms median is red", () => {
+    // The palette keystroke has no ceiling of its own any more (card fa009e72).
+    measurement({ card: gesture(23), tab: gesture(14), send: gesture(12), "cmdk-filter": gesture(145, 150) }, greenStream());
+    const { code, out } = runGate();
+    expect(code).toBe(1);
+    expect(out).toContain("Over budget:");
   });
 
   it("un gesto che non ha prodotto un numero: astensione (2), mai verde", () => {

@@ -82,6 +82,18 @@ export const loadProjectSidebar = retryingChunk('ProjectSidebar', async () => {
   return { ProjectSidebar };
 });
 export const loadDashboard = retryingChunk('DashboardPane', () => import('../../components/Dashboard/DashboardPane'));
+// The two boxes the Dashboard draws under its chart. They were bare `lazy`
+// imports inside the pane: opening it committed their Suspense fallbacks and
+// then a second render when each chunk landed, even with the pane's own chunk
+// warm (card f69a0e01). Warmed with the pane, they mount in its first commit.
+export const loadProjectUsagePanel = retryingChunk('ProjectUsagePanel', async () => {
+  const { ProjectUsagePanel } = await import('../../components/Sidebar/ProjectUsagePanel');
+  return { ProjectUsagePanel };
+});
+export const loadPeopleUsageBox = retryingChunk('PeopleUsageBox', async () => {
+  const { PeopleUsageBox } = await import('../../components/Dashboard/PeopleUsageBox');
+  return { PeopleUsageBox };
+});
 export const loadProcessLog = retryingChunk('ProcessLogPane', () => import('../../components/Project/ProcessLogPane'));
 // The destructured `await` and not `import().then(m => ...)`: with the `.then`
 // shape knip cannot see through the module, every export inside it counts as
@@ -165,7 +177,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   file: [loadFilePane, loadCodeEditor],
   editor: [loadFilePane, loadCodeEditor],
   git: [loadGitChanges],
-  dashboard: [loadDashboard],
+  dashboard: [loadDashboard, loadProjectUsagePanel, loadPeopleUsageBox],
   'process-log': [loadProcessLog],
   // The other two utility panes. They are TINY (5,9 kB and 6,8 kB built), and
   // that is exactly why they were forgotten - but the spinner they draw has

@@ -13,15 +13,14 @@ describe("the stale checks note", () => {
     return { comments, note: createStaleChecksNoter({ addComment: (c) => { comments.push(c); } }) };
   }
 
-  test("two calls on the same pair leave ONE service comment with both 8-char shas", () => {
+  test("two calls on the same pair leave ONE service comment, with no sha in it", () => {
     const { comments, note } = noter();
     note("t1", "e298af8b1111", "391ec9a12222");
     note("t1", "e298af8b1111", "391ec9a12222");
     expect(comments).toHaveLength(1);
     expect(comments[0]!.kind).toBe("service");
-    expect(comments[0]!.content).toContain("`e298af8b`");
-    expect(comments[0]!.content).toContain("`391ec9a1`");
-    expect(comments[0]!.content).not.toContain("e298af8b1");
+    expect(comments[0]!.content).not.toContain("e298af8b");
+    expect(comments[0]!.content).not.toContain("391ec9a1");
   });
 
   test("a new pair of shas is said again", () => {

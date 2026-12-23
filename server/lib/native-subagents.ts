@@ -36,6 +36,8 @@ import { profileInstructions, type AgentProfile } from "./agent-profiles";
 import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
+import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -69,6 +71,8 @@ export interface NativeSubagentDeps {
   waitPollMs?: number;
   /** How long a waiting child may go without news before it is closed (default `SUBAGENT_WAIT_DEADLINE_MS`). */
   waitDeadlineMs?: number;
+  /** How often a working child's spend is checked against its ceiling (default 15 s). */
+  spendWatchMs?: number;
   log?(msg: string): void;
   /** Whether the boot's resume can still resend the chat's cut turn (`cutTurnResumable`). Absent: it cannot. */
   cutTurnResumable?(sessionKey: string): Promise<boolean>;
@@ -117,21 +121,22 @@ export function engineLaunchOf(
 
 /**
  * The aliases `spawn_agent` accepts, mapped to the model the engine runs: the
- * newest of each family in the tested catalog (`MODELS` in
- * `providers/native/provider.ts`). A full id passes as is; one the engine does
- * not run is dropped by the chat route, which falls back to the default.
+ * newest of each family the engine serves (`newestClaudeId`: the live
+ * `/v1/models` list, `CLAUDE_NEWEST` as the floor), so the next release needs
+ * no edit here. Haiku stays on 4.5 on purpose. A full id passes as is; one the
+ * engine does not run is dropped by the chat route, which falls back to the default.
  */
-const ENGINE_ALIASES: Record<string, string> = {
-  opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", fable: "claude-fable-5-2", haiku: "claude-haiku-4-5-20251001",
+const ENGINE_ALIASES: Record<string, () => string> = {
+  opus: () => newestClaudeId("opus"), sonnet: () => newestClaudeId("sonnet"), fable: () => newestClaudeId("fable"), haiku: () => "claude-haiku-4-5-20251001",
 };
 
 export function engineModelOf(model: string | null): string | null {
   if (!model) return null;
   const m = /^(opus|sonnet|fable|haiku)(\[1m\])?$/.exec(model.trim().toLowerCase());
   if (!m) return model;
-  const id = ENGINE_ALIASES[m[1]!]!;
-  // Only these two run the long window on the engine today.
-  return m[2] && (id === "claude-opus-5-5" || id === "claude-sonnet-5-5") ? `${id}[1m]` : id;
+  const id = ENGINE_ALIASES[m[1]!]!();
+  // Only Opus and Sonnet run the long window on the engine today.
+  return m[2] && (m[1] === "opus" || m[1] === "sonnet") ? `${id}[1m]` : id;
 }
 
 /**
@@ -593,6 +598,27 @@ type RouteAnswer = { ok: true } | { ok: false; status: number; error: string };
  * reported by its end. `refusalIsResult`: the spawn, which already answered
  * its caller, reports a refusal as the turn's `failed` result instead.
  */
+/** Children the spend ceiling stopped, with the sentence the parent reads. */
+const capHits = new Map<string, string>();
+const SPEND_WATCH_MS = 15_000;
+
+/** While a turn runs: look at the child's spend and stop it, grandchildren included, when it passes its ceiling. */
+function watchSpend(id: string): () => void {
+  const timer = setInterval(() => {
+    try {
+      const row = getSubagent(getDatabase(), id);
+      if (!row?.sessionKey || capHits.has(id)) return;
+      const v = spendCapVerdict(getDatabase(), row.sessionKey);
+      if (!v.over) return;
+      capHits.set(id, v.detail);
+      deps?.log?.(`${id}: ${v.detail}`);
+      void stopNativeChild(row, { archive: false });
+    } catch { /* the next tick looks again */ }
+  }, deps?.spendWatchMs ?? SPEND_WATCH_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}
+
 function driveTurn(id: string, text: string, opts: { refusalIsResult: boolean }): Promise<RouteAnswer> {
   let answered!: (a: RouteAnswer) => void;
   const answer = new Promise<RouteAnswer>((r) => { answered = r; });
@@ -616,7 +642,12 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
   noteChildSeeded(id, { working: true });
   let routeError: string | null = null;
   let status = 0;
+  capHits.delete(id);
+  const stopWatching = watchSpend(id);
   try {
+    // A chat whose children already spent its ceiling starts no other one.
+    const pre = spendCapVerdict(db, sessionKey);
+    if (pre.over) throw new Error(pre.detail);
     const url = new URL("http://localhost/api/chat");
     const resp = await d.route(
       internalRequest(url, {
@@ -679,6 +710,7 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     }
   } finally {
     // Never left behind: an id stuck here refused every later send with a 409.
+    stopWatching();
     driving.delete(id);
     drivenKeys.delete(id);
     startedKeys.delete(key);
@@ -700,10 +732,16 @@ function reportTurn(id: string, turnId: string, opts: { end: TurnEndInfo | null;
   if (byParent && stopTurns.get(id) !== turnId) return;
   const { opener, rows } = turnOf(row.sessionKey, turnId);
   const last = rows.at(-1);
-  const outcome: SubAgentOutcome = opts.lost && !opts.end
+  const capDetail = capHits.get(id);
+  let outcome: SubAgentOutcome = opts.lost && !opts.end
     ? { status: "lost", partial: true, text: last?.content ?? "", reason: { code: "exited-mid-turn" } }
     : nativeTurnOutcome({ end: opts.end, text: last?.content ?? "", routeError: opts.routeError ?? null, stopped: byParent });
+  // A child the spend ceiling stopped says so, instead of reading as the parent's own Stop.
+  if (capDetail && outcome.status === "stopped") {
+    outcome = { status: "failed", partial: true, text: outcome.text, reason: { code: "api-error", detail: capDetail } };
+  }
   if (claimTurnReport(db, id, turnId, outcome.status)) {
+    try { recordChildTurnUsage(db, { sessionKey: row.sessionKey, cwd: row.cwd, model: row.model }, rows); } catch (err) { deps?.log?.(`usage of ${id}: ${err instanceof Error ? err.message : String(err)}`); }
     if (byParent) stopTurns.delete(id);
     const durationMs = last?.latencyMs ?? (last && opener ? Date.parse(last.timestamp) - Date.parse(opener.timestamp) : null);
     reportNativeChildTurn(
@@ -711,7 +749,7 @@ function reportTurn(id: string, turnId: string, opts: { end: TurnEndInfo | null;
       row.turnsReported + 1,
       outcome,
       { model: (last as { model?: string } | undefined)?.model ?? row.model, durationMs: durationMs != null && durationMs >= 0 ? durationMs : null },
-      { stoppedByParent: byParent },
+      { stoppedByParent: byParent && !capDetail },
     );
   }
   // A later turn is open on the chat already: that turn closes the child.
@@ -1158,7 +1196,7 @@ export function liveNativeChildren(parentSessionKey: string) {
   return runningSubagents(getDatabase(), parentSessionKey)
     .filter((r) => r.runtime === "topics")
     .map((r) => ({
-      agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, runtime: "topics" as const, sessionKey: r.sessionKey,
+      agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, runtime: "topics" as const, sessionKey: r.sessionKey, remoteMachineId: r.remoteMachineId,
       busy: childPhase(r.id) !== "finished" && childPhase(r.id) !== "waiting-results", state: "running" as const, phase: childPhase(r.id),
     }));
 }

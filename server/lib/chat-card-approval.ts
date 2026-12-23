@@ -8,17 +8,47 @@
  * card does. The agent only names the cards; the approval is the person's click, so an agent
  * cannot produce it on its own.
  */
+import type { ApprovableCardView } from "../../shared/types";
 
 /** What happened to one named card. */
 export interface CardApprovalOutcome {
   taskId: string;
-  outcome: "landing" | "held" | "not_found" | "not_in_review";
+  outcome: "landing" | "held" | "not_found" | "not_in_review" | "other_project";
   /** Why the land is held, when it is. */
   reason?: string;
 }
 
-/** Writes the person's ok on the card and starts its land. Bound by the board routes at boot. */
-export type ApproveCardAsPerson = (args: { taskId: string; content: string }) => Promise<CardApprovalOutcome>;
+/**
+ * Whether a card named on an option can be approved from THIS chat (card be52a064): it exists, it is
+ * in review, and it sits on the board of the chat that asked. The panel shows it under the option
+ * before the click, and the answer writes an ok only on the cards that pass it. The title travels
+ * only for a card of the chat's own board: a card of another board stays unnamed.
+ */
+export type ApprovableCard = ApprovableCardView;
+
+/**
+ * Writes the person's ok on the card and starts its land. Bound by the board routes at boot.
+ * `sessionKey` is the chat that asked: a card outside that chat's board is refused, nothing written.
+ */
+export type ApproveCardAsPerson = (args: { taskId: string; content: string; sessionKey: string }) => Promise<CardApprovalOutcome>;
+
+/** The verdict on each card id, for the chat `sessionKey`. Bound by the board routes at boot. */
+export type ApprovableCardsFor = (sessionKey: string, taskIds: string[]) => ApprovableCard[];
+
+/** At most this many cards per option: a longer list is no longer something a person reads. */
+export const MAX_APPROVE_TASK_IDS = 20;
+
+/** The card ids an option names: trimmed strings, each once, at most `MAX_APPROVE_TASK_IDS`. */
+export function cleanApproveTaskIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const id of raw) {
+    if (typeof id !== "string") continue;
+    const t = id.trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out.slice(0, MAX_APPROVE_TASK_IDS);
+}
 
 /** One card an answer approves, with the words that approved it. */
 export interface ChatApproval {
@@ -58,10 +88,10 @@ export function approvalsInAnswer(args: unknown, answers: Record<string, unknown
     if (typeof answer !== "string" || !answer) continue;
     for (const o of q.options as AskOption[]) {
       if (typeof o?.label !== "string" || !Array.isArray(o.approve_task_ids) || !picked(answer, o.label)) continue;
-      for (const id of o.approve_task_ids) {
-        if (typeof id !== "string" || !id.trim() || seen.has(id.trim())) continue;
-        seen.add(id.trim());
-        out.push({ taskId: id.trim(), question: q.question, label: o.label });
+      for (const id of cleanApproveTaskIds(o.approve_task_ids)) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push({ taskId: id, question: q.question, label: o.label });
       }
     }
   }

@@ -1,5 +1,5 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
 import { SubAgentResultRow } from './SubAgentResultCard';
@@ -59,23 +59,23 @@ const isEmojiOnly = (content: string): boolean => {
   return EMOJI_REGEX.test(trimmed) && !/[a-zA-Z0-9]/.test(trimmed);
 };
 
-const formatTimestamp = (ts: string): string => {
+const formatTimestamp = (ts: string, tr: (key: string, vars?: Record<string, string | number>) => string, loc: string): string => {
   try {
     const date = new Date(ts);
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMin = Math.floor(diffMs / 60000);
-    if (diffMin < 1) return 'just now';
-    if (diffMin < 60) return `${diffMin}m ago`;
+    if (diffMin < 1) return tr('chat.time.justNow');
+    if (diffMin < 60) return tr('chat.time.minutesAgo', { n: diffMin });
     const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (diffHr < 24) return date.toLocaleTimeString([loc], { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleDateString([loc], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([loc], { hour: '2-digit', minute: '2-digit' });
   } catch {
     return '';
   }
 };
 
-const getDateSeparator = (ts: string, prevTs?: string): string | null => {
+const getDateSeparator = (ts: string, prevTs: string | undefined, tr: (key: string) => string, loc: string): string | null => {
   try {
     const date = new Date(ts);
     const now = new Date();
@@ -89,9 +89,9 @@ const getDateSeparator = (ts: string, prevTs?: string): string | null => {
       if (msgDate.getTime() === prevMsgDate.getTime()) return null;
     }
 
-    if (msgDate.getTime() === today.getTime()) return 'Today';
-    if (msgDate.getTime() === yesterday.getTime()) return 'Yesterday';
-    return date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    if (msgDate.getTime() === today.getTime()) return tr('chat.date.today');
+    if (msgDate.getTime() === yesterday.getTime()) return tr('chat.date.yesterday');
+    return date.toLocaleDateString([loc], { weekday: 'long', month: 'short', day: 'numeric' });
   } catch {
     return null;
   }
@@ -173,6 +173,7 @@ export const MessageBubble = memo(function MessageBubble({
   entering,
 }: MessageBubbleProps) {
   const tr = useT();
+  const locale = useLocale();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
@@ -197,7 +198,7 @@ export const MessageBubble = memo(function MessageBubble({
   );
 
   const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
-  const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp);
+  const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp, tr, locale);
   const emojiMsg = isEmojiOnly(msg.content);
   const { isTouch, hasHover } = useMobile();
 
@@ -707,24 +708,17 @@ export const MessageBubble = memo(function MessageBubble({
               // inherited 16.5px line grow it, and the swap from the live row
               // pushed the transcript up 2.5px at every end of turn (card
               // 40ea050c, `chat-turn-end-still`).
-              className={`text-mini leading-[14px] mt-0.5 h-3.5 transition-opacity flex items-center gap-1.5 whitespace-nowrap overflow-x-auto scrollbar-none ${
+              // Always visible on every finished message, desktop and touch
+              // (CHAT-USAB-05): hidden numbers were not read, and a touch screen
+              // has no hover to reveal them. One 14px line when it fits; on a
+              // narrow pane it wraps instead of running off the edge. Each `·` sits
+              // in the gap BEFORE its item: on a wrapped line that is outside the
+              // row, so the clip removes it and no line opens with a separator.
+              className={`text-mini leading-[14px] mt-0.5 min-h-3.5 flex items-center flex-wrap gap-x-3 overflow-x-clip ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
-              } ${
-                // La riga di servizio (ora, durata, costo) e' una delle cose che
-                // sul desktop si vedono AL PASSAGGIO DEL MOUSE: su touch stava
-                // sempre accesa a opacity-60 sotto ogni bolla. Segue lo stesso
-                // gesto della barra azioni — tieni premuto e compare tutto cio'
-                // che il mouse rivelerebbe, invece di due meta-informazioni
-                // stampate addosso a ogni messaggio.
-                // Qui e' TESTO, non un comando: il ramo senza puntatore non ha
-                // bisogno di `pointer-events-none` (non c'e' niente da colpire)
-                // e segue `showActions`.
-                hasHover
-                  ? hoverRevealClass(true)
-                  : showActions ? 'opacity-100' : 'opacity-0'
               }`}
             >
-              <span className="text-app-placeholder flex-shrink-0">{formatTimestamp(msg.timestamp)}</span>
+              <span className="text-app-placeholder flex-shrink-0">{formatTimestamp(msg.timestamp, tr, locale)}</span>
               {msg.role === 'assistant' && !msg.partial && (
                 <MessageMetaFooter
                   variant="inline"

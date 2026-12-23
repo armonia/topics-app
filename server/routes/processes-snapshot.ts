@@ -80,6 +80,14 @@ export function listSessionOwnedProcesses(): { sessionKey: string; pid: number }
   return out;
 }
 
+/** Pids of every running entry of the registry, whoever started it: the process reaper never signals these trees. */
+export function listRunningScriptPids(): number[] {
+  loadProcessRegistry();
+  const out: number[] = [];
+  for (const sp of runningScripts.values()) if (sp.status === "running" && sp.pid) out.push(sp.pid);
+  return out;
+}
+
 /** Pids of the running scripts no session owns: a project's dev server, a build somebody started from the UI. */
 export function listUnownedScriptPids(): number[] {
   loadProcessRegistry();
@@ -163,6 +171,14 @@ export function notifyScriptOutput(ctx: AppContext, processId: string) {
   }
 }
 
+// The last snapshot sent: an identical one is not sent again. Every window parses each
+// frame, so a snapshot repeated once a second costs the renderer memory for nothing.
+let lastScriptsFrame = "";
+
 export function broadcastScriptsUpdate(ctx: AppContext) {
-  ctx.broadcastToAll({ type: 'scripts:updated', scripts: getScriptsSnapshot() });
+  const scripts = getScriptsSnapshot();
+  const frame = JSON.stringify(scripts);
+  if (frame === lastScriptsFrame) return;
+  lastScriptsFrame = frame;
+  ctx.broadcastToAll({ type: 'scripts:updated', scripts });
 }

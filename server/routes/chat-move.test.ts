@@ -74,6 +74,9 @@ function ctx(): AppContext {
   } as unknown as AppContext;
 }
 
+/** What the interface sends on a person's gesture (`client/src/lib/chatMove.ts`). */
+const PERSON = { "X-Topics-Action-Origin": "interface" };
+
 async function call(path: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
   const router = createChatMoveRoutes(ctx());
   const req = new Request(`http://x${path}`, { method: path.endsWith("move-grant") ? "PUT" : "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
@@ -122,13 +125,22 @@ describe("who may move a chat", () => {
     expect(viaTopic.status).toBe(403);
   });
 
+  test("the interface door: a bare request with no credential and no interface mark is not a person", async () => {
+    const res = await call("/api/topics/hand/move", { parent: "topic:coord" });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { code: string }).code).toBe("person_only");
+  });
+
   test("the agents' door needs the agent credential at all", async () => {
     expect((await call("/api/sessions/topic%3Acoord/move-chat", { topicId: "hand", parent: "topic:coord" })).status).toBe(401);
   });
 
   test("an agent cannot grant itself, a person can; with the grant the same move passes", async () => {
     expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true }, { "x-daemon-token": AGENT_TOKEN })).status).toBe(403);
-    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true })).status).toBe(200);
+    // No credential and no interface mark is an agent's bare curl, not a person.
+    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true })).status).toBe(403);
+    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true }, { "X-Topics-Action-Origin": "interface", "x-daemon-token": AGENT_TOKEN })).status).toBe(403);
+    expect((await call("/api/sessions/topic%3Acoord/move-grant", { granted: true }, { "X-Topics-Action-Origin": "interface" })).status).toBe(200);
     const res = await call("/api/sessions/topic%3Acoord/move-chat", { topicId: "hand", parent: "topic:coord" }, { "x-daemon-token": AGENT_TOKEN });
     expect(res.status).toBe(200);
     expect(getSubagentBySessionKey(getDatabase(), "topic:hand")?.parentSessionKey).toBe("topic:coord");
@@ -221,7 +233,7 @@ describe("an adopted chat", () => {
     moveChat(deps(), person, "hand", { parent: "coord" });
     const project = join(root, "proj");
     mkdirSync(project, { recursive: true });
-    const res = await call("/api/topics/hand/move", { projectPath: project });
+    const res = await call("/api/topics/hand/move", { projectPath: project }, PERSON);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { undo: { parent: string | null; projectPath: string | null } };
     expect(topics.get("hand")?.projectPath).toBe(project);

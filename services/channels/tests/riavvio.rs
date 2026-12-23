@@ -603,7 +603,9 @@ fn a_restart_during_the_fresh_round_after_the_budget_does_not_pay_a_third_round(
     assert!(done, "il turno non è finito: {calls}\n{}", b.diag());
     assert_eq!(calls.matches("start ").count(), 2, "due giri come senza riavvio, non tre: {calls}");
     assert_eq!(calls.matches("end ").count(), 2, "{calls}");
-    assert!(b.runs_left().is_empty(), "le cartelle dei giri non restano: {:?}", b.runs_left());
+    // il turno risulta chiuso nel database un attimo prima che `turn_closed` tolga le cartelle dei giri: si aspetta
+    // la pulizia invece di leggerla nello stesso istante (sotto carico la gara si perdeva)
+    assert!(b.until(10, || b.runs_left().is_empty()), "le cartelle dei giri non restano: {:?}", b.runs_left());
     assert!(ready < Duration::from_secs(2), "pronto in {ready:?}");
 }
 

@@ -32,7 +32,8 @@ pub fn fetch(base: &str) -> Result<Vec<Value>, String> {
     if code != 200 {
         return Err(format!("Topics ha risposto {code} alla lista dei lavori"));
     }
-    Ok(v["jobs"].as_array().into_iter().flatten().filter(|j| j["shadow"] != true).cloned().collect())
+    let jobs = v["jobs"].as_array().ok_or("Topics: elenco dei lavori non valido")?;
+    Ok(jobs.iter().filter(|j| j["shadow"] != true).cloned().collect())
 }
 
 fn ms(iso: &Value) -> Option<i64> {
@@ -163,12 +164,10 @@ pub fn run_now(base: &str, id: &str) -> Result<(), String> {
     if code == 202 || code == 200 { Ok(()) } else { Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("avvio rifiutato"))) }
 }
 
-/// What `create` decided.
 pub enum Created {
-    /// Born in Topics; `clock` means the definition has to be written (paused) in jobs.json too.
-    Topics { clock: bool },
-    /// Topics did not answer: the caller writes the job in the file, as before, and says so.
-    Unreachable(String),
+    Native,
+    /// The caller must persist a paused definition for the remote clock.
+    Clock,
 }
 
 /// A silent command with no host runs natively in Topics; anything that delivers, is an agent, or has a host is a clock.
@@ -186,10 +185,9 @@ pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, d
     };
     let body = json!({"id": id, "name": name, "schedule": schedule, "action": action, "enabled": enabled,
         "policy": {"repeatable": false}, "createdBy": "jarvis-channels"});
-    match req("POST", &format!("{base}/api/scheduled-jobs"), Some(&body)) {
-        Err(e) => Ok(Created::Unreachable(e)),
-        Ok((201 | 200, _)) => Ok(Created::Topics { clock: !native }),
-        Ok((code, v)) => Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("lavoro rifiutato"))),
+    match req("POST", &format!("{base}/api/scheduled-jobs"), Some(&body))? {
+        (201 | 200, _) => Ok(if native { Created::Native } else { Created::Clock }),
+        (code, v) => Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("lavoro rifiutato"))),
     }
 }
 

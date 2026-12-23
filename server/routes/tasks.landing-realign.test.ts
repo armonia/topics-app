@@ -75,7 +75,7 @@ describe("il riallineamento prima del land finisce nel thread", () => {
 
     const after = createTaskService(d).get(t.id)!;
     const note = after.comments.map((c) => c.content).find((c) => c.includes("Riallineato prima del land"))!;
-    expect(note).toContain("abc1234d");
+    expect(note).not.toContain("abc1234d");
     expect(note).toContain("non la fusione che sta atterrando");
     // The verdict itself stays: it was really measured, on the commit the note
     // now names. Only the claim that it describes what landed goes.
@@ -135,11 +135,12 @@ describe("il riallineamento prima del land finisce nel thread", () => {
     // The history line tells the two causes apart.
     const ev = after.comments.filter((c) => c.kind === "status").at(-1)!;
     expect(parseStatusEvent(ev.content)?.reason).toContain("riportare main nel ramo");
-    // And the instruction to the agent says `git merge main`, not rebase.
+    // And the instruction to the agent asks for a rebase, never a merge of main into the branch.
     expect(r).toHaveLength(1);
-    expect(r[0][1]).toContain("git merge origin/main");
+    // @covers KANBAN-CONFLICT-REBASE-01
+    expect(r[0][1]).toContain("git rebase origin/main");
     expect(r[0][1]).toContain("server/db.ts");
-    expect(r[0][1]).not.toContain("git rebase main");
+    expect(r[0][1]).not.toContain("git merge origin/main");
   });
 
   /**
@@ -172,9 +173,9 @@ describe("il riallineamento prima del land finisce nel thread", () => {
     expect(after.task.status).toBe("todo");
     expect(entered).toEqual([t.id]);
     expect(r).toHaveLength(0);
-    // The hand-off (the files, git merge main) is in the thread: the fresh session has nothing else.
+    // The hand-off (the files, git rebase main) is in the thread: the fresh session has nothing else.
     const thread = after.comments.map((c) => c.content).join("\n");
-    expect(thread).toContain("git merge origin/main");
+    expect(thread).toContain("git rebase origin/main");
     expect(thread).toContain("server/db.ts");
   });
 });

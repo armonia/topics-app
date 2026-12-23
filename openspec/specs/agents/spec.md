@@ -65,7 +65,16 @@ guardando l'elenco.
 
 `spawn_agent` SHALL accept `model` ∈ {`inherit`, `sonnet`, `opus`, `fable`,
 `haiku`}. The route SHALL resolve one model in this order: the call's `model`,
-then the `model:` of the chosen profile (SUBAGENT-09), then `inherit`.
+then the `model:` of the chosen profile (SUBAGENT-09), then, with no profile
+either, plain Sonnet by its concrete id (`claude-sonnet-5-5`, never the `[1m]`
+variant) under a Claude parent. An explicit `model: "inherit"` with no profile
+counts as that default, not as a choice. Opus is reached only by `model:
+"opus"` written in the call, by a profile that names it, or by taste work (what
+a person looks at and judges: graphics, UI, copy for customers): a prompt that
+reads as taste work SHALL start on Opus, never below, in a chat as in a card,
+whatever the call or the profile says. Outside a card a single word is not
+enough ("layout migration", "newsletter cron job", "designated owners" are
+mechanical): the prompt needs at least two different taste clues.
 
 `inherit` SHALL resolve to the parent's model: for a `topic:` parent,
 `topics.model` as stored, `[1m]` suffix included; for a Claude PTY parent, the
@@ -259,7 +268,7 @@ of it:
 
 - **While the parent's turn is in flight** (409), the result SHALL wait for
   that turn to end.
-- **Results arriving within 2 s** of one another SHALL wake the parent once.
+- **Completed results** SHALL wait for a quiet stretch of 3 minutes without a new one (never more than 15 minutes after the first) and wake the parent once. A failed or unfinished result, or one that ends with a question, goes after 2 s and takes the waiting ones with it. A calm result that names a card whose outcome the chat is about to receive (still queued, or delivered less than 3 minutes ago) SHALL add no turn of its own: it lands as a row.
 - **The child's text is untrusted data.** It SHALL be wrapped in a
   `<subagent-result agent="…" status="…">` envelope with control tags
   neutralised (`<` becomes `<\`).
@@ -282,9 +291,9 @@ is dropped.
 - **THEN** no second turn SHALL start while the first is open
 - **AND** the result SHALL be sent when that turn ends
 
-#### Scenario: two children finishing together wake the parent once
-- **GIVEN** two children of one idle parent whose turns end 1 s apart
-- **THEN** one wake SHALL carry both results
+#### Scenario: children finishing close together wake the parent once
+- **GIVEN** five children of one idle parent whose turns end 60 s apart
+- **THEN** one wake SHALL carry all the results
 
 #### Scenario: a board card that ended its turn on a working child waits for it
 - **GIVEN** a dispatched card whose agent ended its turn while a `spawn_agent` child of its session still works
@@ -1122,7 +1131,7 @@ One gesture, "Sposta", SHALL move a chat to one of three places, through one ser
 - **into another project**: its project changes and, unless a parent is named too, it leaves its parent, so it shows in that project;
 - **on its own**: its row goes, refused with 409 while it works a turn for its parent or a result of it is still owed.
 
-A move SHALL never delete or rewrite a message, the chat's session key or a card pointing at it, and every answer SHALL carry the move that puts the chat back (`undo`). A person SHALL move any chat. An agent SHALL move only a chat that is its own (its session, or one below it) under a chat that is its own; anything else SHALL answer 403, unless a person granted that session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant`, refused with 403 to an agent credential). A chat SHALL never go under itself or under a chat below it (400), nor under an archived chat (409), and the global coordinator SHALL never be moved.
+A move SHALL never delete or rewrite a message, the chat's session key or a card pointing at it, and every answer SHALL carry the move that puts the chat back (`undo`). A person SHALL move any chat; a person is the signature `resolveRequestSigner` reads, so a request with no valid agent credential and no interface mark SHALL answer 403 (`person_only`) instead of moving as a person. An agent SHALL move only a chat that is its own (its session, or one below it) under a chat that is its own; anything else SHALL answer 403, unless a person granted that session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant`, accepted only with the person's signature from `resolveRequestSigner` and refused with 403 otherwise: to an agent credential and to a request with no credential and no interface mark). A chat SHALL never go under itself or under a chat below it (400), nor under an archived chat (409), and the global coordinator SHALL never be moved.
 
 #### Scenario: An agent moves a chat that is not its own
 - **GIVEN** a chat opened by hand and an agent session that neither spawned nor adopted it, with no grant
@@ -1147,6 +1156,115 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 - **GIVEN** two chats opened by hand
 - **WHEN** one is dragged onto the other, and then "Stacca" is chosen from its menu
 - **THEN** it showed nested under the other, and then stands alone again with all its messages
+
+### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
+
+Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
+- (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
+- (a) everything else, with the agent's own token.
+
+With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
+
+#### Scenario: The interface mark is not enough once a key is registered
+- **GIVEN** a key is registered
+- **WHEN** a reserved action carries the interface mark and no signature
+- **THEN** it answers 403, and the same request signed by the app passes
+
+#### Scenario: An agent cannot sign
+- **GIVEN** an agent with the daemon token and the interface mark
+- **WHEN** it repeats a request the app signed
+- **THEN** the answer is 403
+
+### Requirement: PERSON-SIG-02 — The signature covers the whole request, once
+
+`X-Topics-Person-Signature` SHALL be an Ed25519 signature over method, path with query, sha256 of the body, timestamp and a nonce, valid for 60 seconds, each nonce once. A refused signature does not spend its nonce.
+
+#### Scenario: Replay or tamper
+- **GIVEN** a signed request
+- **WHEN** it is replayed, or sent with another body, path, query or method
+- **THEN** it answers 403
+
+### Requirement: PERSON-SIG-03 — Paired devices and the server's own channels count as the person
+
+A device paired by the owner (pairing token, no agent credential) and the server's internal calls (digest replies, the board) SHALL pass without the app's signature. A guest, a screen, a node, a revoked or unknown device and any request carrying an agent credential SHALL NOT.
+
+#### Scenario: Phone answers an ok
+- **GIVEN** a key is registered and a paired owner device
+- **WHEN** it sends a reserved action
+- **THEN** it passes; the same with an agent credential answers 403
+
+### Requirement: PERSON-SIG-04 — Registering the key
+
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
+
+#### Scenario: Agent tries to register
+- **GIVEN** no key
+- **WHEN** a request with an agent credential posts a key
+- **THEN** it is refused
+
+### Requirement: PERSON-SIG-05 — On macOS the key lives in the Secure Enclave and replacing it needs the person
+
+On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (off macOS the opt-out `TOPICS_PERSON_COMPAT=1` exists, and on macOS it is ignored by PERSON-SIG-11), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); with a channel configured the first key needs the code too. With no channel no code can be valid. Where the root anchor is on (PERSON-SIG-11) none of this applies: the phone approves and the replace signature carries a nonce.
+
+#### Scenario: A process of the same user without the gesture
+- **GIVEN** a registered key and an agent holding its own key pair
+- **WHEN** it posts its public key with no signature, a signature of its own key, or a guessed code
+- **THEN** every attempt is refused, and a request signed with its own key is not the person's
+
+#### Scenario: Key file deleted
+- **GIVEN** a registered key on macOS
+- **WHEN** the key file is removed and a reserved action arrives with the mark
+- **THEN** it answers 403
+
+#### Scenario: Lost key
+- **GIVEN** a channel is configured
+- **WHEN** the person asks for a code and sends it back with the new key
+- **THEN** the key is replaced once, and the same code does not work again
+
+### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
+
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+
+#### Scenario: Unsigned job
+- **GIVEN** a registered key
+- **WHEN** a job is created asking to be on, with no signature
+- **THEN** it is created off
+
+### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
+
+Revoking a move grant, switching off a job or card or the delegated ok, Annulla on a confirmation and an ok on a card not in review SHALL work with an agent's token.
+
+#### Scenario: Agent switches a job off
+- **GIVEN** a running scheduled job
+- **WHEN** an agent PATCHes `enabled:false`
+- **THEN** it passes
+
+### Requirement: PERSON-SIG-08 — Loosening an agent guard in the settings is the person's
+
+A `PUT /api/app-settings` that moves `claudeCodePermissionMode` or `codexApprovalMode` toward less control than what is in force (clearing an override counts through the value it falls back to) SHALL answer 403 without the person's signature and leave the value as it was. Tightening and every other setting SHALL pass without it.
+
+#### Scenario: An agent loosens its own permission mode
+- **GIVEN** a registered key and `claudeCodePermissionMode` set to `plan`
+- **WHEN** a PUT sets `bypassPermissions` with no signature
+- **THEN** it answers 403 and the value stays `plan`, while the signed request passes
+
+#### Scenario: Tightening and neutral keys stay free
+- **WHEN** an unsigned PUT sets `plan`, or changes `claudeModel`
+- **THEN** it passes
+
+### Requirement: PERSON-SIG-09 — Widening what the agents may do, on a chat or a grant, is the person's
+
+A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` < `auto-apply` < `yolo`), a `POST /api/tool-grants`, and a permission response of `allow_always` or `allow_free` SHALL answer 403 without the person's signature and change nothing; the request stays pending. Tightening, revoking a grant and a plain `allow` or `deny` SHALL pass without it.
+
+#### Scenario: An agent frees its own chat
+- **GIVEN** a registered key and a chat at `ask`
+- **WHEN** a PATCH sets `yolo` with no signature
+- **THEN** it answers 403 and the level stays `ask`, while the signed request passes
+
+#### Scenario: A standing permission is asked unsigned
+- **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
+- **THEN** it answers 403 and a plain `allow` of the same request still passes
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
@@ -1174,3 +1292,137 @@ The user menu SHALL have an «Agent tools» page listing MCP servers (active, pa
 - **GIVEN** an idle thread, a fresh one, an archived one and one named with a status dot
 - **WHEN** the stale threads are computed
 - **THEN** only the idle open thread is returned
+
+### Requirement: SUBAGENT-30 — Un agente al lavoro è al lavoro su ogni superficie, col numero
+
+Attilio, 23/11: «vedo in attesa in task, ma sia il suo sottoagente sia la sua tab
+dovrebbero essere in loading essendoci un agente, anche con il numero».
+
+Gli agenti al lavoro per una chat SHALL essere i suoi discendenti, a qualunque
+profondità, col turno aperto (`state: working` nelle righe di `GET /api/live-work`),
+contati da una funzione sola (`agentsAtWorkUnder`, `shared/live-work.ts`). Un figlio
+che ha chiuso il turno e aspetta figli suoi NON SHALL contare se stesso: contano i
+suoi figli al lavoro.
+
+- La tab della chat SHALL mostrare quel numero dentro l'anello del loader
+  (`pane-tab-agents`, `data-agents`), nell'inchiostro del loader, quando niente le
+  chiede la persona; il numero di ciò che chiede la persona SHALL vincere (TABSLOT-02).
+- La riga della sidebar della chat che aspetta i figli SHALL dire «N sottoagenti al
+  lavoro» (BGVIS-10), e l'intestazione della fisarmonica dei sottoagenti SHALL dire
+  quanti lavorano (`subagents-accordion`, `data-agents`).
+- La riga della striscia di un figlio `awaiting` SHALL essere disegnata al lavoro,
+  col loader e il numero dei suoi agenti al lavoro (`data-state="working"`,
+  `data-agents`), finché sotto di lui lavora un agente o gira un suo comando o
+  compito (`shownChildState`); con niente che gira SHALL restare l'orologio, senza
+  loader (SUBAGENT-16). Il compito `subagent` della sua mappa NON SHALL bastare: resta
+  finché un figlio deve solo consegnare un risultato.
+
+#### Scenario: un figlio aspetta un nipote al lavoro
+- **GIVEN** una chat con un figlio nativo, e un nipote nato dalla sessione del figlio, tutti e due al lavoro
+- **THEN** la tab della chat SHALL avere `pane-tab-agents` con `data-agents="2"`
+- **WHEN** il figlio chiude il turno e aspetta il nipote (`waiting-results`)
+- **THEN** la sua riga nella striscia SHALL avere `data-state="working"`, `data-agents="1"`, un loader e nessun orologio, e dire «1 sottoagente al lavoro»
+- **AND** la tab della chat SHALL mostrare 1, la sua riga in sidebar «1 sottoagente al lavoro», l'intestazione della fisarmonica `data-agents="1"`
+- **WHEN** il nipote viene fermato
+- **THEN** la riga del figlio SHALL tornare `awaiting` con l'orologio, e la tab SHALL perdere il numero
+  (`tests/e2e/subagents-at-work.spec.ts`)
+
+### Requirement: SUBAGENT-34 — A turn nobody opened waits for no person, in any form
+The `unattended` mark of SUBAGENT-33 SHALL cover every way a turn can wait for a person,
+not only `ask_user_question`, and every turn that continues a woken one. A goal or hook
+nudge continues the turn before it: it SHALL be marked when that turn answered a wake
+(the last user row that is neither steered nor a nudge carries the wake's mark), live and
+after a restart, and SHALL NOT be marked after a person's turn. The one automatic resume
+after our tool budget cut a turn continues that turn the same way: marked when the cut
+turn was a wake's (or a nudge's that inherited the mark), not after a person's. On a marked turn a
+permission request (the CLI's `approval_prompt` leg) that no rule or free mode already
+allows SHALL answer `{cancelled: true}` with a reason, which the CLI reads as a deny,
+instead of painting a panel and waiting up to its two-hour TTL. The confirmation before
+`send_mail` or a `google_call` write SHALL be refused before anything is asked or
+painted: nothing leaves, and the model is told to put what it wants to send in its reply.
+A refusal is never an approval. A card's session is never marked (SUBAGENT-33), so its
+thread keeps the question; a person's turn keeps its panels and confirmations.
+
+#### Scenario: A goal nudge follows a woken turn and asks
+- **GIVEN** a turn a sub-agent's result opened, ended with the goal still open
+- **WHEN** the goal nudge opens the next turn and it calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`, no panel is broadcast and the next agent message is accepted
+
+#### Scenario: A goal nudge follows a person's turn and asks
+- **GIVEN** a turn a person opened
+- **WHEN** the goal nudge after it calls `ask_user_question`
+- **THEN** the question stays pending and its panel is painted
+
+#### Scenario: A woken CLI turn asks for a permission
+- **WHEN** a woken turn's `approval_prompt` asks for a tool no rule allows
+- **THEN** the leg answers `{cancelled: true}`, the CLI gets a deny with the reason, no panel is painted and the turn ends
+
+#### Scenario: A woken turn sends a mail or writes to Google
+- **WHEN** a woken turn calls `send_mail` or a `google_call` write
+- **THEN** the route answers `{refused: true}` with the reason, nothing is sent or run, no confirmation is painted and the turn ends
+
+#### Scenario: A person's turn sends a mail
+- **WHEN** a turn a person opened calls `send_mail`
+- **THEN** the confirmation waits on screen as before
+
+#### Scenario: Our tool budget cuts a woken turn and the resume asks
+- **GIVEN** a turn a wake opened (or a nudge after one), cut by our tool budget
+- **WHEN** the one automatic resume opens the next turn and it calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}` and no panel is broadcast; after a person's turn the question stays pending
+
+#### Scenario: A person retries a nudge that continued a woken turn
+- **GIVEN** a woken turn, the goal nudge after it, and a person's Retry of that nudge (the same words, without the loop's field)
+- **WHEN** the next goal nudge calls `ask_user_question`
+- **THEN** the question stays pending and its panel is painted: the Retry's row carries `byPerson` and opens the person's turn
+
+#### Scenario: A card's outcome or a mail wait is followed by a nudge or the budget resume
+- **GIVEN** a turn opened by a card's outcome or by a mail wait (`cardOutcome`), whose row carries `wake: true`
+- **WHEN** the goal nudge or the budget resume after it calls `ask_user_question`
+- **THEN** the leg answers `{cancelled: true}`, no panel is broadcast and the next agent message is accepted
+
+#### Scenario: The boot resumes a nudge that continued a woken turn
+- **GIVEN** a woken turn and the goal nudge after it, cut by a restart
+- **WHEN** the boot resume names the nudge's row (`resendOf`) and its turn calls `ask_user_question`
+- **THEN** the walk goes past the nudge to the wake and the question is refused; after a person's turn it stays pending
+
+#### Scenario: A person retries the budget resume after a woken turn
+- **GIVEN** a woken turn, the budget resume after it (its row carries `tool-budget-resume`), and a person's Retry of that row (the same words, without the resume's fields)
+- **WHEN** the next goal nudge calls `ask_user_question`
+- **THEN** the question stays pending: the resume is told by its mark, never by its words, and the Retry's copy carries `byPerson`
+
+#### Scenario: A boot resend spends no attempt
+- **GIVEN** a woken turn and the goal nudge after it, resent at boot as a free probe (`ripresa: 0` with `resendOf`)
+- **WHEN** its turn calls `ask_user_question`
+- **THEN** the resend counts as the machine's (`resendOf`), the walk reaches the wake and the question is refused
+
+#### Scenario: Two free probes in a row after a woken turn
+- **GIVEN** a woken turn cut by a restart, resent at boot twice as a free probe (`ripresa: 0`, the API still down)
+- **WHEN** the second probe's turn calls `ask_user_question`
+- **THEN** the first probe's copy joined the chain, so the second names the wake again and its question is refused, and the free probes add up on one key (bounded by `MAX_FREE_PROBES`)
+
+Rows written before this change carry no `byPerson` and no `tool-budget-resume` mark: a turn that straddles the update may read a person's Retry as the machine's, or a budget resume as a person's, once; accepted, no migration.
+
+### Requirement: PERSONKEY-ALARM-01 — The signing key asks for the person only after a gesture, and every notice closes
+At start the app SHALL only look at its signing key: it SHALL NOT make one, SHALL NOT call the paired phone and SHALL NOT send a code. When the server holds NO key there is nothing to alarm about, whether this app has a key or not, and nothing SHALL show. When the server holds a key and this app has none (`missing`), or another one (`mismatch`), or the key cannot be read (`keychain_error`), the app SHALL show an alarm. Each question to the server SHALL have its own deadline, and with a server that never answers a missing key SHALL stay an alarm.
+
+The one exception off macOS: a first software key that nobody has to approve registers itself.
+
+The alarm, and the offer to register a first key, SHALL be a notice in the place of the update notices: at the foot of the sidebar, or under the panes when the sidebar is closed. It SHALL NOT cover the window's title bar nor push the layout. It carries a short title, one line, one action and a close button. The offer SHALL come only when an action of the person was refused for want of the signature and the server holds no key; closed, it SHALL NOT come back in that window for ten minutes.
+
+The registration SHALL run in a dialog opened by the action. While it waits for the phone it says what to do there, and shows the key's fingerprint on a line of its own, in groups of four. An expired wait says that the phone did not answer, with "Try again" and "Close". Closing the dialog SHALL stop the wait, and nothing SHALL come back by itself. No text for the person SHALL name an environment variable.
+
+#### Scenario: A key made and never registered
+- **GIVEN** the app has its key and `GET /api/person-key` answers `enrolled: false`
+- **WHEN** the app starts
+- **THEN** no registration is sent and nothing shows (`tests/e2e/person-key-alarm.spec.ts`)
+
+#### Scenario: Offer, wait, expired, closed
+- **GIVEN** a server with no key, at 375 px with the drawer closed and at 1440 px
+- **WHEN** an action is refused with `person_only`, the person presses "Register the key", the phone never answers, and the person closes the dialog
+- **THEN** the notice, the wait and "The phone did not answer" show in turn, and after the close nothing comes back and nothing more is sent
+
+#### Scenario: The server trusts another key
+- **GIVEN** the registered fingerprint is not this app's
+- **WHEN** the app starts
+- **THEN** the alarm shows inside the sidebar, the sidebar still starts at the top of the window, the notice moves under the panes when the sidebar closes, and its close button removes it
+

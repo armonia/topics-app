@@ -29,7 +29,8 @@ export interface AppliedAnswer {
   delivery?: string;
 }
 
-export interface ApplyResult { ok: boolean; applied: AppliedAnswer[]; errors: string[] }
+/** `understood` false = the text is not a digest reply at all (no digest sent, or no closed form): a bridge lets it go on as a normal message. */
+export interface ApplyResult { ok: boolean; understood: boolean; applied: AppliedAnswer[]; errors: string[] }
 
 function contentOf(answer: Exclude<DigestAnswer, { kind: "show" }>): string {
   if (answer.kind === "option") return answer.option;
@@ -45,9 +46,9 @@ function detailOf(item: DigestItem): string {
 }
 
 export async function applyReply(text: string, state: DigestState | null, deps: ApplyDeps): Promise<ApplyResult> {
-  if (!state) return { ok: false, applied: [], errors: ["No digest has been sent yet."] };
+  if (!state) return { ok: false, understood: false, applied: [], errors: ["No digest has been sent yet."] };
   const parsed = parseReply(text, state.map);
-  if (!parsed.ok) return { ok: false, applied: [], errors: [parsed.reason] };
+  if (!parsed.ok) return { ok: false, understood: false, applied: [], errors: [parsed.reason] };
   const now = new Map(deps.current().map((i) => [i.key, i]));
   const applied: AppliedAnswer[] = [];
   const errors: string[] = [];
@@ -71,5 +72,7 @@ export async function applyReply(text: string, state: DigestState | null, deps: 
       errors.push(`${answer.n}: ${(error as Error)?.message ?? String(error)}`);
     }
   }
-  return { ok: errors.length === 0, applied, errors };
+  // A bare «ok» that applied nothing is an «ok» said to someone else (a second one, or one after the items moved on), not a reply.
+  const named = /\d{1,2}\.[1-9]/.test(text);
+  return { ok: errors.length === 0, understood: applied.length > 0 || named, applied, errors };
 }

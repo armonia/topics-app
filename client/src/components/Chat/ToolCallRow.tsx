@@ -1,5 +1,5 @@
 import { createElement, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { ChevronDown, ChevronRight, Clock, HelpCircle, PenLine, ShieldOff, X } from 'lucide-react';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForTool } from '../Layout/loaderState';
@@ -16,8 +16,9 @@ import { isEmptySubAgent, workKindOf } from './workKind';
 import { ToolPermissionRow } from './ToolPermissionRow';
 import { QuestionAnswerCard, QuestionAnswerRecap } from './QuestionAnswer';
 import type { AskedQuestion } from './questionAnswers';
-import { formatDurationMs, formatCostCents, formatTokensCompact } from './toolGrouping';
+import { formatDurationMs, formatCostCents, formatTokensCompact, toolNameLabel } from './toolGrouping';
 import { chatApi } from '../../lib/api';
+import { DeckAskContext } from './deckAskContext';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
@@ -189,7 +190,7 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 
 export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
-  const tr = useT();
+  const tr = useT(), locale = useLocale();
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
@@ -357,6 +358,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // (core:F02). A body opened BY HAND keeps its header where it was instead
   // (`transcriptDisclosure.ts`): the hold set by the click vetoes that follow.
   const onRowResize = useContext(TranscriptRowResizeContext);
+  const deckAskId = useContext(DeckAskContext);
   const disclose = useDisclosureToggle();
   useEffect(() => {
     if (!highlighted) return;
@@ -459,7 +461,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // Costo/token dell'azione: preferisci il prezzo (modello noto), altrimenti i
   // token come fallback. Il title esplicita cos'è, così non si confonde con la
   // durata accanto.
-  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents) : '';
+  const costFromCents = typeof toolCall.costCents === 'number' ? formatCostCents(toolCall.costCents, locale) : '';
   const costFromTokens = typeof toolCall.tokens === 'number' ? formatTokensCompact(toolCall.tokens) : '';
   const costLabel = costFromCents || (costFromTokens ? `${costFromTokens} tok` : '');
   const costTitle = costFromCents
@@ -499,12 +501,12 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             data-testid="tool-call-name"
             className={`flex-shrink-0 max-w-[55%] truncate font-medium ${isRunning ? 'text-primary' : isError ? 'text-red-500' : 'text-app-text'}`}
           >
-            {label ?? display.name}
+            {label ?? toolNameLabel(display.name, tr)}
           </span>
           {display.summary && isSubAgent && (
             <span
               className="ml-1 min-w-0 flex items-baseline text-mini text-app-text-secondary"
-              title={`${display.name}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
+              title={`${toolNameLabel(display.name, tr)}${display.tooltip ? ` · ${display.tooltip}` : ''}`}
             >
               {/* min-w-0: as a flex item it must be allowed to shrink, or it
                   never overflows and the cut measurement always reads false. */}
@@ -558,15 +560,15 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </span>
           )}
           {!isRunning && !isHumanTurn && typeof toolCall.startedAt === 'number' && typeof toolCall.endedAt === 'number' && toolCall.endedAt >= toolCall.startedAt && (
-            <span className={`text-mini tabular-nums text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
-              {formatDurationMs(toolCall.endedAt - toolCall.startedAt)}
+            <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-duration">
+              {formatDurationMs(toolCall.endedAt - toolCall.startedAt, locale)}
             </span>
           )}
           {/* Costo di QUESTA azione, accanto alla durata: la chiamata che l'ha
               decisa, non il totale del turno. Prezzo se il modello è noto,
               altrimenti i token. Assente sui messaggi vecchi. */}
           {costLabel && (
-            <span className={`text-mini tabular-nums text-app-text-muted ${settledMetricClass}`} data-testid="tool-cost" title={costTitle}>
+            <span className={`text-mini tabular-nums whitespace-nowrap text-app-text-muted ${settledMetricClass}`} data-testid="tool-cost" title={costTitle}>
               {costLabel}
             </span>
           )}
@@ -697,9 +699,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       {/* An answer whose asker was gone, saved and waiting for the chat to be
           free: the panel is closed, and it says the answer is on its way. */}
       {isQuestionTool && toolCall.answerRelay === 'queued' && (
-        <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">
-          {tr('chat.question.answerQueued')}
-        </div>
+        <div data-testid={`question-answer-queued-${toolCall.id}`} className="ml-5 mb-1 text-mini text-app-text-muted">{tr('chat.question.answerQueued')}</div>
       )}
       <FindToolIdContext.Provider value={toolCall.id}>
       <DisclosureBody open={effectiveOpen} className="ml-5 pb-1.5" onMotion={onRowResize ?? undefined}>
@@ -726,6 +726,8 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
               onDecide={async (decision) => { await chatApi.permissionResponse(sessionKey, toolCall.id, decision); }}
             />
             </>
+          ) : isWaiting && deckAskId === toolCall.id ? (
+            <div data-testid={`question-in-deck-${toolCall.id}`} className="text-mini text-app-text-muted">{tr('questionsDeck.inBox')}</div>
           ) : isWaiting && toolCall.userInputSchema && sessionKey ? (
             <>
             {!askIsTheWholeCall && <ToolCardBody detail={detail} isError={isError} isRunning={false} sessionKey={sessionKey} summaryCut={summaryCut} />}
@@ -734,6 +736,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             <ToolInputForm
               schema={toolCall.userInputSchema}
               toolCallId={toolCall.id}
+              sessionKey={sessionKey}
               // `detail` here is the one already merged with the lazily
               // fetched body, so the box offers the whole plan and not the
               // head the history payload shipped.
@@ -755,9 +758,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
             </ErrorBoundary>
             </>
           ) : isWaiting && !sessionKey ? (
-            <div className="text-mini text-amber-600 bg-amber-500/10 rounded px-2 py-1">
-              {tr('chat.tool.noSessionContext')}
-            </div>
+            <div className="text-mini text-amber-600 bg-amber-500/10 rounded px-2 py-1">{tr('chat.tool.noSessionContext')}</div>
           ) : answer && isQuestionTool ? (
             // An answered question: its options with the tick ARE the card. The
             // question card (the same options without the choice) and the tool
@@ -778,9 +779,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
           )}
           <ToolDetailFetchStatus state={fetchState.state} error={fetchState.error} />
           {isWaiting && toolCall.askerGone && (
-            <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">
-              {tr('chat.question.askerGone')}
-            </div>
+            <div data-testid={`question-asker-gone-${toolCall.id}`} className="mt-1.5 text-mini text-app-text-muted">{tr('chat.question.askerGone')}</div>
           )}
           {/* A shell shows its failure in its own red output; one cut before it
               printed anything has only the error to say why (CHAT-TOOL-10). */}

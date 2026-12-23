@@ -35,12 +35,21 @@ cache="${APT_PLAYWRIGHT_CACHE:-$HOME/apt-playwright}"
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 started=$SECONDS
 
-# The exact package list Playwright installs for these browsers, from its own dry run:
-#   sh -c "apt-get update&& apt-get install -y --no-install-recommends pkg1 pkg2 ..."
-dry="$(npx playwright install-deps --dry-run "${browsers[@]}")"
-read -r -a wanted <<< "$(printf '%s\n' "$dry" | sed -n 's/.*apt-get install -y --no-install-recommends \([^"]*\).*/\1/p' | head -1)"
-if [ "${#wanted[@]}" -eq 0 ]; then
-  echo "::error::playwright install-deps --dry-run printed no package list, the system libraries cannot be checked: $dry"
+# The packages Playwright still needs for these browsers, from its own dry run: it simulates the
+# apt install, prints "Missing system dependencies (N):" with one "  pkg" per line and exits 1
+# when something is missing (exit 0 and "All system dependencies are installed." otherwise).
+# The exit code is data here, not a failure. Playwright 1.60 prints the older
+# "apt-get install -y --no-install-recommends pkg1 pkg2" line instead: both forms are read.
+dry_status=0
+dry="$(npx playwright install-deps --dry-run "${browsers[@]}" 2>&1)" || dry_status=$?
+wanted=()
+while IFS= read -r pkg; do
+  [ -n "$pkg" ] && wanted+=("$pkg")
+done < <(printf '%s\n' "$dry" | sed -n \
+  -e 's/^  \([a-z0-9][^ ]*\)$/\1/p' \
+  -e 's/.*apt-get install -y --no-install-recommends \([^"]*\).*/\1/p' | tr ' ' '\n')
+if [ "$dry_status" -ne 0 ] && [ "${#wanted[@]}" -eq 0 ]; then
+  echo "::error::playwright install-deps --dry-run failed (exit $dry_status) without a package list, the system libraries cannot be checked: $dry"
   exit 1
 fi
 
@@ -55,7 +64,7 @@ fast=false
 missing="$(missing_packages)"
 if [ -z "$missing" ]; then
   fast=true
-  echo "playwright-install: the image already has all ${#wanted[@]} system packages"
+  echo "playwright-install: the image already has all the system packages"
 elif compgen -G "$cache/*.deb" > /dev/null && [ -d "$cache/lists" ]; then
   sudo cp "$cache"/*.deb /var/cache/apt/archives/
   sudo cp -a "$cache/lists/." /var/lib/apt/lists/

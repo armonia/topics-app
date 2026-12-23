@@ -33,6 +33,7 @@ import { webkit } from "@playwright/test";
 import { mintSessionToken, SESSION_TOKEN_HEADER } from "../../../server/lib/session-token";
 import { IS_WINDOWS, processRows } from "./platform";
 import { defaultE2EPort, E2E_DEFAULT_PORT } from "./worktree-port";
+import { pickE2EPort, portIsFreeNow } from "./port-pick";
 import { TEST_RUN_ENV, newTestRunId } from "../../../scripts/stray-ai-bridges";
 
 /**
@@ -44,9 +45,38 @@ import { TEST_RUN_ENV, newTestRunId } from "../../../scripts/stray-ai-bridges";
  */
 const CHECKOUT_ROOT = resolve(__dirname, "../../..");
 
-export const E2E_PORT = Number(
-  process.env.E2E_PORT || defaultE2EPort(CHECKOUT_ROOT, homedir()),
-);
+/**
+ * The port of THIS run, and where it came from.
+ *
+ * `E2E_PORT` explicit wins. A dispatch worktree gets the port derived from its
+ * path. The main checkout prefers 13334 and keeps it only if it is free: when
+ * another run of the same host holds it, this one moves to a free slot
+ * (`port-pick.ts`) instead of colliding. The choice is written back to
+ * `E2E_PORT` so Playwright's workers and the scripts the run starts read the
+ * same number; `E2E_PORT_PICKED` tells them it was a choice, not a person's.
+ */
+function resolveE2EPort(): { port: number; origin: "env" | "worktree" | "default" | "picked" } {
+  const given = process.env.E2E_PORT;
+  if (given) return { port: Number(given), origin: process.env.E2E_PORT_PICKED === given ? "picked" : "env" };
+  const derived = defaultE2EPort(CHECKOUT_ROOT, homedir());
+  if (derived !== E2E_DEFAULT_PORT) return { port: derived, origin: "worktree" };
+  const choice = pickE2EPort({
+    preferred: E2E_DEFAULT_PORT,
+    seed: `${process.pid}:${CHECKOUT_ROOT}:${Date.now()}`,
+    isFree: portIsFreeNow,
+  });
+  // Write the choice back in BOTH cases: Playwright workers reload this module
+  // while the run's own server already holds the preferred port, so without
+  // E2E_PORT they would find it busy and move to another one.
+  process.env.E2E_PORT = String(choice.port);
+  if (choice.how === "preferred") return { port: choice.port, origin: "default" };
+  process.env.E2E_PORT_PICKED = String(choice.port);
+  return { port: choice.port, origin: "picked" };
+}
+
+const RESOLVED_PORT = resolveE2EPort();
+
+export const E2E_PORT = RESOLVED_PORT.port;
 
 /**
  * Da dove viene la porta. Serve al `global-setup` per DIRLO: una porta diversa
@@ -54,11 +84,7 @@ export const E2E_PORT = Number(
  * aggiorna più, il server "non parte"), e la riga di log è la differenza fra
  * un'isolazione che si capisce e una che sembra un guasto.
  */
-export const E2E_PORT_ORIGIN: "env" | "worktree" | "default" = process.env.E2E_PORT
-  ? "env"
-  : E2E_PORT === E2E_DEFAULT_PORT
-    ? "default"
-    : "worktree";
+export const E2E_PORT_ORIGIN: "env" | "worktree" | "default" | "picked" = RESOLVED_PORT.origin;
 
 export const E2E_BASE = `http://localhost:${E2E_PORT}`;
 

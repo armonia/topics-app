@@ -43,7 +43,7 @@ import { findTopicIdByBrowserContextId } from "../boot/resolve-context-topic";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { BrowserService } from "../browser-service";
 import { dispatchBrowserToolCallByContext, resolveContextIdForTopic } from "../browser-tool-dispatcher";
-import { announceLoginRequest } from "./browser-login-request";
+import { announceLoginRequest, routeLoginDone } from "./browser-login-request";
 import { makeFocusPaneFlow } from "./browser-bridge-focus";
 import { makeOpenPaneFlow, type OpenPaneFlowOptions } from "./browser-open-pane-flow";
 import { maybeOpenPaneForPageOp } from "./browser-auto-open";
@@ -794,6 +794,7 @@ export function createBrowserBridgeRouter(
       }
     }
 
-    return null;
+    // POST /api/{topics/:id,sessions/:sessionKey}/browser/login-done, last route: null when no match.
+    return routeLoginDone(req, pathname, method, { matchRoute, readJSON, json, tokenOk, broadcastToAll, getTopicBySessionKey });
   };
 }

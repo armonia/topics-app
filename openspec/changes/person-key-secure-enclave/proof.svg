@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="160" viewBox="0 0 720 160" font-family="sans-serif" font-size="14">
+<rect width="720" height="160" fill="#fff"/>
+<text x="20" y="28" font-weight="bold">Dialog: before and after</text>
+<rect x="20" y="50" width="320" height="60" fill="#eee" stroke="#888"/><text x="30" y="85">Before: dialog, no annotation</text>
+<rect x="380" y="50" width="320" height="60" fill="#eee" stroke="#888"/><text x="390" y="85">After: same dialog, doc comment added</text>
+</svg>

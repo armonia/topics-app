@@ -29,6 +29,7 @@ export interface BoardSettingsRow {
   require_approval_for_done: number | null;
   require_review_before_done: number | null;
   review_checks: string | null;
+  kickoff_rules: string | null;
   dispatch_paused: number | null;
   backlog_triage: number | null;
   night_mode: number | null;

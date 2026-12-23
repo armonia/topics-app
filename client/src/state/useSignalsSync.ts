@@ -13,6 +13,7 @@ import { attentionActions } from './attention';
 import { subscribeAllSessionFlags } from './sessionFlags';
 import { apiFetch } from '../lib/shell/net';
 import { agentActionActions, applyActionFrame, type ActionFrameLite } from './agentActions';
+import { topicList } from '../lib/topicList';
 
 interface Args {
   topics: Record<string, Topic>;
@@ -53,6 +54,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
       const a = activity.get(ts.id);
       if (!a?.action) continue;
       agentActionActions.note(ts.id, a.action);
+      agentActionActions.noteTool(ts.id, a.tool);
       fed.add(ts.id);
     }
     for (const id of fedTerminals.current) if (!fed.has(id)) agentActionActions.clear(id);
@@ -91,7 +93,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const publish = () => {
       const ids = new Set<string>();
-      for (const t of Object.values(topics)) {
+      for (const t of topicList(topics)) {
         if (t.sessionKey && isSessionStreaming(t.sessionKey)) ids.add(t.id);
       }
       signalsActions.setLiveStreamTopics(ids);
@@ -167,8 +169,8 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const byCsid = new Map<string, TerminalPhaseLite>();
     for (const st of claudeSessions.values()) byCsid.set(st.claudeSessionId, { phase: st.phase });
-    const { active, resting } = derivePhaseTerminals(terminalSessions, byCsid);
-    signalsActions.setClaudePhaseTerminals(active, resting);
+    const { active, resting, watching } = derivePhaseTerminals(terminalSessions, byCsid);
+    signalsActions.setClaudePhaseTerminals(active, resting, watching);
   }, [terminalSessions, claudeSessions]);
 
   // Reconcile busy against the authoritative session roster. The

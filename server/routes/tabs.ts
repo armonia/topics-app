@@ -40,6 +40,7 @@ export function createTabsRouter(ctx: AppContext, browserService: BrowserService
       return errorResponse(400, "ref is not a tab permalink");
     }
 
+    if (resolved.conflict) return json(resolved.conflict, 409);
     return json(resolved);
   };
 }

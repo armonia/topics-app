@@ -24,15 +24,43 @@ let _procTableAt = 0;
 let _childrenByPpid: Map<number, number[]> = new Map();
 const PROC_TABLE_TTL = 2000;
 
-async function getProcTable(fresh = false): Promise<Map<number, number[]>> {
-  const now = Date.now();
-  if (!fresh && now - _procTableAt < PROC_TABLE_TTL && _childrenByPpid.size) return _childrenByPpid;
+/** A `ps` that does not answer within this is dropped: the table is a cache, the previous one stays. */
+export const PROC_TABLE_DEADLINE_MS = 5_000;
+
+/**
+ * Runs `argv` and returns its stdout, or "" past the deadline.
+ *
+ * It does NOT go through `spawnBounded`: that one starts a detached group and
+ * its deadline signals the whole group, a registry of live groups is scanned on
+ * every spawn, and under a load of hundreds (2026-12-21) the loop stood still
+ * 113 s inside `process.kill` (`_kill` 100% of the stall) on this very `ps`. A
+ * plain child, one SIGKILL to that single pid, and no await on its pipe after
+ * the deadline: nothing here can hold the loop.
+ */
+export async function readProcTableText(argv: string[], deadlineMs = PROC_TABLE_DEADLINE_MS): Promise<string> {
+  const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: deadlineMs, killSignal: "SIGKILL" });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<string>((resolve) => {
+    timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } resolve(""); }, deadlineMs);
+  });
+  try {
+    return await Promise.race([new Response(proc.stdout).text(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// One `ps` at a time: under load the detector, the kill paths and the routes
+// used to start one each, and every stuck one made the next more likely.
+let _inflight: Promise<Map<number, number[]>> | null = null;
+let _inflightFresh = false;
+
+async function loadProcTable(): Promise<Map<number, number[]>> {
   const children = new Map<number, number[]>();
   try {
     recordServerSpawn("other", "processTreeSnapshot");
-    const proc = spawnBounded(["ps", "-axo", "pid=,ppid="], { stdout: "pipe", stderr: "ignore", timeoutMs: SPAWN_TIMEOUT.query });
-    const text = await new Response(proc.stdout).text();
-    await proc.exited;
+    const text = await readProcTableText(["ps", "-axo", "pid=,ppid="]);
+    if (!text) return _childrenByPpid; // timeout or empty: keep the previous table
     for (const line of text.split("\n")) {
       const m = line.trim().match(/^(\d+)\s+(\d+)$/);
       if (!m) continue;
@@ -41,9 +69,20 @@ async function getProcTable(fresh = false): Promise<Map<number, number[]>> {
       if (arr) arr.push(pid); else children.set(ppid, [pid]);
     }
     _childrenByPpid = children;
-    _procTableAt = now;
+    _procTableAt = Date.now();
   } catch { /* keep the previous table on transient failure */ }
   return _childrenByPpid;
+}
+
+async function getProcTable(fresh = false): Promise<Map<number, number[]>> {
+  const now = Date.now();
+  if (!fresh && now - _procTableAt < PROC_TABLE_TTL && _childrenByPpid.size) return _childrenByPpid;
+  // A fresh caller must not take a snapshot started before it asked.
+  if (_inflight && (!fresh || _inflightFresh)) return _inflight;
+  _inflightFresh = fresh;
+  const p = loadProcTable().finally(() => { if (_inflight === p) _inflight = null; });
+  _inflight = p;
+  return p;
 }
 
 /**

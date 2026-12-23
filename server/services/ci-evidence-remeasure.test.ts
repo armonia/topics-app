@@ -74,7 +74,7 @@ describe("the verdict a card is sent back with names the real red", () => {
     expect(text).toStartWith("**Checks pre-review ROSSI**");
     expect(text).toContain("e2e red on the pull request CI: e2e (5)");
     expect(text).not.toContain("Non e' un rosso del codice");
-    expect(formatChecksThreadSummary([stopped, red])).toContain("`e2e-ci`");
+    expect(formatChecksThreadSummary([stopped, red])).toContain("e2e-ci");
   });
 });
 

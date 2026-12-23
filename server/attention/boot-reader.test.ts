@@ -26,7 +26,7 @@ import { PLAN_HIERARCHY_DDL } from "../db/test-schema";
 import { createTaskService } from "../services/tasks";
 import { toFeedTask } from "../../shared/board-feed";
 import { TRAY_LIT_REASONS, trayBoardGroups, type TrayGroup } from "../../shared/tray-board";
-import { boardTabCounts } from "../../client/src/lib/boardTabCounts";
+import { boardWorkCounts } from "../../client/src/lib/boardTabCounts";
 import { boardAttention, boardLitCards } from "../../client/src/state/attentionRollups";
 import type { BoardTask } from "../../client/src/lib/board";
 import { attentionActions, useAttentionStore } from "../../client/src/state/attention";
@@ -215,9 +215,6 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     expect(feed.map((t) => t.id).sort()).toEqual(["parentB", "parentD", "rootA", "rootC", "rootE"]);
     expect(Object.fromEntries(feed.map((t) => [t.id, t.subtaskReviewCount ?? 0]))).toEqual({ parentB: 2, parentD: 1, rootA: 0, rootC: 0, rootE: 0 });
 
-    // Kanban / tab counts: roots waiting on a person + their steps.
-    const kanban = boardTabCounts(feed).find((c) => c.status === "review")?.n ?? 0;
-
     // Attention: the boot read lights every card, steps included, with its project.
     const reader = attentionBootReader({ ...sources(), db: db as AttentionBootSources["db"] });
     recomposeAttentionOnBoot({ cards: reader.cards });
@@ -229,6 +226,8 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     const rows = useAttentionStore.getState().rows;
     expect(rows.get("task:d1a")).toMatchObject({ projectId: "p2", cardTitle: "card d1a" });
     const lit = boardLitCards(rows, feed, null);
+    // The tab's «needs you» number: the lit cards (steps included), as the tab draws it.
+    const kanban = boardWorkCounts(feed, null, boardAttention(rows, feed, null).count).find((c) => c.kind === "needsYou")?.n ?? 0;
 
     // Tray: the review group is the lit cards, and the glyph sums them.
     const tray = trayBoardGroups(feed, { lit: lit.map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? "", reason: c.reason })) });
@@ -240,7 +239,7 @@ describe("review parity: Kanban, tab, tray, attention and Plan count the same ca
     const perProject = ["p1", "p2"].map((p) => boardAttention(rows, feed, p).count);
     expect(perProject).toEqual([3, 2]);
     expect(perProject[0]! + perProject[1]!).toBe(boardAttention(rows, feed, null).count);
-    expect(["p1", "p2"].map((p) => boardTabCounts(feed, p).find((c) => c.status === "review")?.n ?? 0)).toEqual([3, 2]);
+    expect(["p1", "p2"].map((p) => boardWorkCounts(feed, p, boardAttention(rows, feed, p).count).find((c) => c.kind === "needsYou")?.n ?? 0)).toEqual([3, 2]);
   });
 });
 

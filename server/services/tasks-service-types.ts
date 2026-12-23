@@ -76,6 +76,12 @@ export interface SystemAction { reason: string; closeProof?: string }
 export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
+  /**
+   * What the dispatcher compares to know a card was touched since a turn began: the title, whether its priority is
+   * still automatic, and how many marks (comments by someone other than the system, and subtasks) it carries.
+   * Counts in SQL: `get` loads every comment of the thread, and this is asked every few seconds per live turn.
+   */
+  framingMark(taskId: string): { text: string; priorityAuto: boolean; marks: number } | null;
   list(input: ListTasksInput): Task[];
   /** How many `done` rows `list` would return without its `doneLimit`. */
   countDone(input: ListTasksInput): number;
@@ -473,6 +479,8 @@ export interface TaskService {
    * very thing: same normalized title, or same idempotency key. Exact only; the
    * fuzzy neighbours stay with `findDuplicates`.
    */
+  /** The newest card an automation or agent closed (done, not archived, not by a person) since `sinceMs`: a recurring signal reopens it. */
+  findClosedTwin(args: { projectId: string; fingerprint: string; sinceMs: number; rootsOnly?: boolean }): Task | null;
   findOpenTwin(args: { projectId: string; text?: string; idempotencyKey?: string | null; fingerprint?: string | null; rootsOnly?: boolean }): Task | null;
 
   archive(args: { taskId: string; projectId?: string; excludeDependentIds?: readonly string[] }): Task;
@@ -583,8 +591,11 @@ export interface TaskService {
    * "this Mac only", and running on this machine (`machine_id` NULL or
    * `localMachineId`). `null` = it did not apply (it moved, a person picked a
    * machine meanwhile), and the caller leaves it alone.
+   * With `resume`, the card is `in_progress` and bound to its topic: the same write
+   * unbinds it, puts it back in the queue and records `priorBranch` as the branch it
+   * carries. All or nothing: when it does not apply the card is untouched.
    */
-  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null }): Task | null;
+  overflowToMachine(args: { taskId: string; machineId: string; localMachineId: string | null; resume?: { priorBranch: string } }): Task | null;
   /**
    * How many live cards name `machineId` (Todo or in progress, not archived),
    * across every board: what the overflow counts against a machine's slots.
@@ -667,11 +678,12 @@ export interface TaskService {
    * in backlog con chip `waited_out`: fermo, non fallito.
    *
    * THE COUNT DEPENDS ON WHO WAITS. An agent's wait costs a whole turn when
-   * it restarts, and stops at the second one (`AGENT_WAIT_STREAK_CAP`); a
+   * it restarts, so its window grows and the card parks only once that ladder
+   * is spent and repeated (`AGENT_WAIT_STREAK_CAP`); a
    * machine's wait (`source: "machine"`, the silent node) opens no turn and
    * keeps the wide cap (`WAIT_STREAK_CAP`).
    */
-  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string }): Task;
+  deferForWait(args: { taskId: string; reason: string; minutes?: number; by?: string; source?: "agent" | "machine"; until?: string; mailWaitId?: string; untilTaskId?: string }): Task;
   /**
    * Overwrite the topic binding of a claimed task (dispatcher: placeholder → real topic).
    * `ownChat`: the chat was made for THIS card (a fresh launch, the chosen attempt), so it
@@ -789,6 +801,13 @@ export interface TaskService {
    */
   setDeliveryStat(args: { taskId: string; filesChanged: number; insertions: number; deletions: number }): boolean;
   setDeliveryBranch(taskId: string, branch: string): void;
+  /**
+   * Register the branch of a round as the card's own history (`past_delivery_branches`),
+   * without touching `delivery_branch`, the commit or the landing verdict. A round whose
+   * delivery never reaches review (empty, red checks, plant failed) leaves its branch
+   * behind; unregistered, the land would count it as another session's work.
+   */
+  rememberAttemptBranch(taskId: string, branch: string): void;
   /** Esito dei checks pre-review sul task (evidenza per il reviewer). */
   recordChecks(args: {
     taskId: string;

@@ -32,6 +32,8 @@ import { resultKey, type SubAgentResult } from "../lib/subagent-result";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
+import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
+import { textNamesNotedCard } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -66,14 +68,27 @@ export interface SubagentWakeDeps {
    */
   pausedProject?(sessionKey: string): string | null;
   log?: (msg: string) => void;
+  /** The short window of urgent results (a failure, a question). */
   debounceMs?: number;
+  /** Calm results go after this long without a new one. Default 3 min; with an explicit `debounceMs` and no `quietMs`, the same as it. */
+  quietMs?: number;
+  /** Calm results never wait longer than this after the first. */
+  maxWaitMs?: number;
   pollMs?: number;
   /** How long a free session's silent stream is still trusted to close (ms). */
   endGraceMs?: number;
 }
 
-/** Results within this long of one another wake the parent once. */
+/** Urgent results (a failure, a question) within this long of one another wake the parent once. */
 export const SUBAGENT_WAKE_DEBOUNCE_MS = 2_000;
+
+/**
+ * A result that cannot wait for a quiet stretch: the child did not complete
+ * (failed, lost, stopped by a person), or its reply ends in a question.
+ */
+export function isUrgentResult(r: Pick<SubAgentResult, "status" | "text">): boolean {
+  return r.status !== "completed" || /\?["')\]]*\s*$/.test((r.text ?? "").trimEnd());
+}
 
 /** `<` becomes `<\`: an imitated closing tag or a fake system block in the child's text is inert. */
 export function neutralizeTags(text: string): string {
@@ -162,6 +177,10 @@ export function subagentResultCard(r: SubAgentResult) {
 
 export function createSubagentWake(deps: SubagentWakeDeps) {
   const debounceMs = deps.debounceMs ?? SUBAGENT_WAKE_DEBOUNCE_MS;
+  const quietMs = deps.quietMs ?? (deps.debounceMs !== undefined ? deps.debounceMs : calmWakeQuietMs());
+  const maxWaitMs = Math.max(deps.maxWaitMs ?? calmWakeMaxMs(), quietMs);
+  /** When each result was queued: the windows count from here. */
+  const queuedAt = new WeakMap<SubagentWakeRequest, number>();
   const pollMs = deps.pollMs ?? 500;
   const graceMs = deps.endGraceMs ?? 20_000;
   const pending = new Map<string, SubagentWakeRequest[]>();
@@ -234,7 +253,14 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
   }
 
   async function work(sessionKey: string): Promise<void> {
-    await sleep(debounceMs);
+    // Always yield once: entries queued together (a resume) join one batch.
+    await sleep(0);
+    for (;;) {
+      const entries = (pending.get(sessionKey) ?? []).map((r) => ({ at: queuedAt.get(r) ?? 0, urgent: isUrgentResult(r.result) }));
+      const deadline = wakeDeadline(entries, { urgentMs: debounceMs, quietMs, maxMs: maxWaitMs });
+      if (deadline === null || Date.now() >= deadline) break;
+      await sleep(Math.min(deadline - Date.now(), 1_000));
+    }
     // One log line per wait on a hold, not one per poll.
     let saidWaiting = false;
     for (;;) {
@@ -244,9 +270,11 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
       // `stop_agent` call), its `message:new` reached the window that owns that
       // stream, which drops it, and the card showed only after a reload.
       const queued = pending.get(sessionKey) ?? [];
-      const rowsOnly = queued.filter((r) => !resultWakesParent(r.result));
+      // A calm result that reports a card the chat gets a card outcome for adds no turn.
+      const rowsOnly = queued.filter((r) => !resultWakesParent(r.result)
+        || (!isUrgentResult(r.result) && textNamesNotedCard(sessionKey, r.result.text ?? "", { maxPendingMs: calmWakeMaxMs(), deliveredGraceMs: quietMs }, Date.now())));
       if (rowsOnly.length) {
-        pending.set(sessionKey, queued.filter((r) => resultWakesParent(r.result)));
+        pending.set(sessionKey, queued.filter((r) => !rowsOnly.includes(r)));
         asRows(rowsOnly);
       }
       const live = pending.get(sessionKey) ?? [];
@@ -335,6 +363,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
   /** Queue an already tracked request and make sure its parent has a worker. */
   function enqueue(r: SubagentWakeRequest): void {
     const list = pending.get(r.parentSessionKey) ?? [];
+    if (!queuedAt.has(r)) queuedAt.set(r, Date.now());
     list.push(r);
     pending.set(r.parentSessionKey, list);
     if (workers.has(r.parentSessionKey)) return;

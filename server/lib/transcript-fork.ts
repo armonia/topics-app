@@ -182,13 +182,17 @@ export async function findForkContinuation(opts: FindForkOptions): Promise<FindF
   for (const name of names) {
     if (!name.endsWith('.jsonl') || name === self) continue;
     const p = join(dir, name);
-    if (isPathTaken?.(p)) continue;
     let st;
     try { st = await fsp.stat(p); } catch { continue; }
     // Solo file più RECENTI del nostro: il fork nasce dopo che il padre si è
     // fermato. Un transcript più vecchio non può contenere la nostra coda.
     if (!st.isFile() || st.size === 0 || st.mtimeMs <= curMtime) continue;
     if (skip?.(p, st.mtimeMs)) continue;
+    // The ownership check is a database query: ask it only for a file that
+    // survived every cheap filter above. A project folder holds hundreds of
+    // old transcripts and each dormant session rescans it every few seconds,
+    // so asking first made the query the top cost of an idle server.
+    if (isPathTaken?.(p)) continue;
     if (st.size > maxScanBytes) {
       // No silent cuts: a candidate too big to scan is said, otherwise "not a
       // fork" and "not looked at" read the same. It is also handed back as

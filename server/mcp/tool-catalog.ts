@@ -9,6 +9,7 @@ import { SCHEDULE_TOOLS } from "./schedule-tools";
 import { MAIL_TOOLS } from "./mail-read-tools";
 import { BIND_LOOPBACK_NOTE, runScriptBindNote } from "../../shared/background-work";
 import { SHOW_VIEW_TOOL } from "./view-tools";
+import { PHONE_TEST_TOOL } from "./phone-tools";
 
 /**
  * L'annotazione dei tool che LEGGONO e basta.
@@ -51,6 +52,14 @@ const MODIFICA = {
   idempotentHint: false,
   openWorldHint: false,
 } as const satisfies McpToolAnnotations;
+
+/** The pictures of a question, said the same way by the ask that blocks and the one that stays pinned. */
+const QUESTION_IMAGES_PROPERTY = {
+  type: "array",
+  description: "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+  items: { type: "string" },
+};
+const OPTION_IMAGE_HELP = "Optional picture of this choice (absolute path of an existing image file).";
 
 /** Replaced by the profiles visible when the tool list is served (`withAgentProfiles`). */
 const AGENT_TYPE_PLACEHOLDER = "Optional profile to start the sub-agent from.";
@@ -317,6 +326,44 @@ export const TOOLS = [
     annotations: MODIFICA,
   },
   {
+    name: "ask_open_question",
+    description:
+      "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "The question, one or two sentences, self-contained: the person may read it hours later." },
+        images: QUESTION_IMAGES_PROPERTY,
+        options: {
+          type: "array",
+          description: "2 to 6 answers the person picks with one click.",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", description: "Short answer." },
+              description: { type: "string", description: "One line on what it implies." },
+              image: { type: "string", description: `${OPTION_IMAGE_HELP} Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures.` },
+              recommended: { type: "boolean", description: "True on the option you would pick (at most one)." },
+            },
+            required: ["label"],
+          },
+        },
+      },
+      required: ["question"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "withdraw_open_question",
+    description: "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The open question id." } },
+      required: ["id"],
+    },
+    annotations: MODIFICA,
+  },
+  {
     name: "update_goal_steps",
     description:
       "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",
@@ -381,13 +428,14 @@ export const TOOLS = [
   {
     name: "wait_for_condition",
     description:
-      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+      "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
     inputSchema: {
       type: "object",
       properties: {
         task_id: { type: "string", description: "Your task id." },
         reason: { type: "string", description: "What you are waiting for (shown as the note on the card)." },
         minutes: { type: "number", description: "Retry-after window in minutes (default 15, clamped 1–1440)." },
+        until_task_id: { type: "string", description: "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done." },
       },
       required: ["task_id", "reason"],
     },
@@ -536,11 +584,7 @@ export const TOOLS = [
               question: { type: "string", description: "The question text shown to the human." },
               header: { type: "string", description: "Very short label/category (≤12 chars) shown above the question." },
               multiSelect: { type: "boolean", description: "Allow selecting more than one option (default false = single choice)." },
-              images: {
-                type: "array",
-                description: "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
-                items: { type: "string" },
-              },
+              images: QUESTION_IMAGES_PROPERTY,
               options: {
                 type: "array",
                 description: "2–4 mutually-exclusive choices. An 'Other' free-text box is always shown and always open — do not add your own. Set `recommended: true` on the one you'd pick (at most one).",
@@ -549,7 +593,7 @@ export const TOOLS = [
                   properties: {
                     label: { type: "string", description: "Short button label." },
                     description: { type: "string", description: "Optional one-line explanation of this choice." },
-                    image: { type: "string", description: "Optional picture of this choice (absolute path of an existing image file). Tapping it picks the option, so give every option one when the options ARE pictures." },
+                    image: { type: "string", description: `${OPTION_IMAGE_HELP} Tapping it picks the option, so give every option one when the options ARE pictures.` },
                     recommended: {
                       type: "boolean",
                       description: "Mark THE option you'd pick — at most one per question. It renders as a 'consigliato' chip next to the label; it does NOT preselect anything, the human still chooses. Use it whenever you have a view: hiding your recommendation doesn't make the choice freer, it makes it slower.",
@@ -557,7 +601,7 @@ export const TOOLS = [
                     approve_task_ids: {
                       type: "array",
                       items: { type: "string" },
-                      description: "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option.",
+                      description: "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option.",
                     },
                   },
                   required: ["label"],
@@ -581,6 +625,7 @@ export const TOOLS = [
     annotations: { ...SOLA_LETTURA, title: "Chiedi all'umano (pannello in chat)" },
   },
   SHOW_VIEW_TOOL,
+  PHONE_TEST_TOOL,
   {
     // IL CANALE DI PERMESSO. Non lo chiama il modello: lo chiama la CLI, al
     // posto del prompt interattivo, perché lo spawn passa
@@ -650,7 +695,7 @@ export const TOOLS = [
     name: "spawn_agent",
     description:
       "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). " +
-      "It runs on this session's model unless you pass model or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. " +
+      "It runs on sonnet unless you pass model (\"inherit\" = this session's model) or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. " +
       "By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
     inputSchema: {
       type: "object",
@@ -661,7 +706,7 @@ export const TOOLS = [
         model: {
           type: "string",
           enum: ["inherit", "sonnet", "opus", "fable", "haiku"],
-          description: "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks.",
+          description: "Omitted: sonnet (never the [1m] variant), and a mechanical agent_type (scout, explore, research, reader, search) is sonnet too. 'inherit' runs it on this session's model and 'opus' on opus: write them only when the task needs that. A profile that names a model keeps it. Name another one only when the task or the user calls for it; never haiku unless the user asks.",
         },
         agent_type: { type: "string", description: AGENT_TYPE_PLACEHOLDER },
         effort: {
@@ -677,6 +722,11 @@ export const TOOLS = [
           type: "string",
           enum: ["inherit", "worktree"],
           description: "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you.",
+        },
+        machine: {
+          type: "string",
+          enum: ["local", "node"],
+          description: "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places.",
         },
         runtime: {
           type: "string",
@@ -697,6 +747,7 @@ export const TOOLS = [
       properties: {
         agent_id: { type: "string", description: "agentId returned by spawn_agent." },
         input: { type: "string", description: "Text to send to the sub-agent." },
+        raise_cap: { type: "boolean", description: "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)." },
       },
       required: ["agent_id", "input"],
     },

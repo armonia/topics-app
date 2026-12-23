@@ -258,7 +258,7 @@ async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, de
         match resolve_session(home, &ch, &peer, thread.as_deref()) {
             Some(s) => {
                 // cambiano solo chi esegue e chi scrive: muro, invio esplicito e proprietario restano quelli della chat
-                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, ..s.meta };
+                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, person: false, ..s.meta };
                 if meta.agent.is_empty() {
                     meta.agent = "main".into();
                 }
@@ -406,6 +406,10 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
     let topics = match tc::fetch(&base) {
         Ok(t) => t,
         Err(e) => {
+            if sub == "enable" || (sub == "edit" && o.contains_key("enable")) {
+                eprintln!("cron {sub}: {e}");
+                return Some(1);
+            }
             eprintln!("cron {sub}: Topics non raggiungibile ({e}), si guarda solo il file");
             return None;
         }
@@ -751,14 +755,12 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
             if let Some(r) = o.get("host-reason") {
                 j["host_reason"] = json!(r);
             }
-            // born in Topics when it is configured and answers; the file is the fallback, said aloud
             let mut in_file = true;
             if let Some(base) = crate::topics_cron::base(home) {
                 let enabled = !o.contains_key("disabled");
                 match crate::topics_cron::create(&base, &id, &name, &j["schedule"], &j["run"], &j["deliver"], j["host"].is_string(), enabled, home, &exe()) {
-                    Ok(crate::topics_cron::Created::Topics { clock: false }) => in_file = false,
-                    Ok(crate::topics_cron::Created::Topics { clock: true }) => j["paused"] = json!(true),
-                    Ok(crate::topics_cron::Created::Unreachable(e)) => eprintln!("cron add: Topics non risponde ({e}), il lavoro nasce nel motore vecchio"),
+                    Ok(crate::topics_cron::Created::Native) => in_file = false,
+                    Ok(crate::topics_cron::Created::Clock) => j["paused"] = json!(true),
                     Err(e) => {
                         eprintln!("{e}");
                         return 1;

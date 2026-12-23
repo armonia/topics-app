@@ -651,6 +651,7 @@ riaccenderlo con un'epoca nuova.
 - **GIVEN** un terminale senza hook il cui primo turno finito è stato visto
 - **WHEN** finisce un secondo turno, con la pane non a fuoco
 - **THEN** tab, riga e card del gruppo SHALL riaccendersi blu
+
 ### Requirement: NOTIF-SEEN-01 — Una notifica il cui soggetto e' andato avanti NON SHALL restare accesa
 
 Una riga di cronologia SHALL risultare vista quando il suo soggetto non è più acceso per
@@ -1026,7 +1027,9 @@ Un turno che finisce lasciando compiti in volo (Bash o Agent con `run_in_backgro
 Workflow, Monitor, CronCreate non ricorrente, `run_command` di Topics) SHALL portare il
 soggetto in `working`, come un turno aperto: niente fill, niente numero, niente banner,
 niente spinta, niente riga di cronologia, e nessun conto in campanella, Dock, tray o vista
-«Ti aspetta». L'anello di lavoro in corso SHALL essere il suo segno, lo stesso di un turno.
+«Ti aspetta». Il suo segno SHALL essere il loader **aspetta** (`pending`: indaco, orbita
+lenta `sync`), non quello di un turno che scrive: il soggetto aspetta qualcosa che non è la
+persona (BGVIS-10). Fino al 20/12 era lo stesso anello blu di un turno.
 
 `stream:end` SHALL portare `background: { count, kinds }`, calcolato prima del frame da
 una funzione dell'attenzione (`attentionBackground`) che conta i compiti vivi, la CLI che
@@ -1098,6 +1101,7 @@ Un turno in errore SHALL dare `finished(error)` anche con compiti in volo.
 - **GIVEN** una chat con un Bash in background
 - **WHEN** il turno successivo finisce in errore
 - **THEN** lo stato SHALL essere `finished(error)`, rosso, contato
+
 ### Requirement: ATTN-11 — Banner, spinte e righe nascono dalle transizioni del server
 
 Ogni epoca nuova dal vivo SHALL scrivere UNA riga di cronologia, scritta dal server,
@@ -1146,6 +1150,7 @@ SHALL leggere la concentrazione del Mac.
 #### Scenario: due finestre, un banner
 - **GIVEN** due finestre che ricevono la stessa epoca
 - **THEN** una sola SHALL consegnare il banner
+
 ### Requirement: ATTN-06 — Il «visto» è della persona, sta sul server e vale per un'epoca
 
 Il visto SHALL essere uno solo per soggetto e per persona, salvato sul server come
@@ -1210,6 +1215,7 @@ numero corrente, che il service worker scrive sul badge.
 - **GIVEN** una socket ospite sveglia col fuoco su una chat condivisa, e nessuna finestra della persona su quella chat
 - **WHEN** il turno della chat finisce
 - **THEN** l'epoca SHALL nascere non vista, contare e partire come annuncio
+
 ### Requirement: ATTN-10 — Gli avvisi di infrastruttura non accendono una chat
 
 Gli avvisi di swap-freeze (congelato, scongelato), di riavvio trattenuto e del GC dei
@@ -1224,6 +1230,7 @@ numero.
 #### Scenario: un riavvio trattenuto
 - **WHEN** il server trattiene un riavvio per una chat al lavoro
 - **THEN** la riga SHALL essere «Sistema» e campanella e Dock NON SHALL cambiare
+
 ### Requirement: ATTN-14 — La sidebar tiene e ordina le righe per stato acceso
 
 Una chat o un terminale senza tab SHALL restare in sidebar se il suo soggetto è acceso,
@@ -1243,6 +1250,7 @@ tenere una riga in cima.
 - **THEN** la sua riga SHALL comparire in sidebar, ambra
 - **WHEN** la persona risponde e il turno finisce davanti a lei
 - **THEN** la riga SHALL sparire
+
 ### Requirement: ATTN-01 — Ogni soggetto ha UNO stato di attenzione, e lo compone il server
 
 Ogni chat (`topic:<id>`), terminale (`terminal:<id>`) e card (`task:<id>`) SHALL avere
@@ -1322,6 +1330,7 @@ decidere se accendersi o se mostrare il lavoro in background.
 - **GIVEN** un terminale `finished(done)` non visto
 - **WHEN** la persona chiude la sua tab, o la sua pane viene rimossa
 - **THEN** il soggetto SHALL essere `idle`, la sua riga di cronologia vista, e campanella e Dock SHALL calare di uno
+
 ### Requirement: ATTN-04 — Una persona in mezzo è «ti serve», da qualunque porta arrivi
 
 Un soggetto SHALL essere `needs-you` quando aspetta una persona: una domanda
@@ -1373,6 +1382,7 @@ annunciato come turno finito.
 #### Scenario: la card esce da review
 - **WHEN** una card in review viene approvata, cancellata o archiviata
 - **THEN** il suo soggetto SHALL spegnersi
+
 ### Requirement: ATTN-12 — Pane, tab, riga, progetto e gruppo mostrano lo stesso tier
 
 Ogni superficie SHALL disegnare il tier del soggetto così: `working` (un turno aperto o un
@@ -1410,6 +1420,7 @@ non-letti (al lavoro, vista, o con un messaggio di sistema) NON SHALL avere nume
 - **GIVEN** una qualunque chat, anche `finished(error)` con un Bash ancora in volo
 - **THEN** la sua riga NON SHALL mostrare insieme l'anello di un lavoro in background e un fill
 - **AND** con il Bash in volo il composer SHALL offrire lo Stop del lavoro in background
+
 ### Requirement: ATTN-08 — Un numero, una mano che lo scrive
 
 Il numero di campanella, Dock, tray e badge PWA SHALL essere il numero di soggetti
@@ -1425,6 +1436,7 @@ finestra NON SHALL cambiare Dock né tray.
 #### Scenario: la finestra di gruppo chiama da sola
 - **WHEN** una finestra che non è la principale chiama `set_app_status`
 - **THEN** il Dock e la tray NON SHALL cambiare
+
 ### Requirement: ATTN-13 — Archiviare, cancellare o chiudere spegne il soggetto e le sue righe, dove si scrive
 
 Archiviare o cancellare un topic, e chiudere o rimuovere un terminale, SHALL portare il
@@ -1449,6 +1461,7 @@ un'epoca né un annuncio.
 - **GIVEN** una chat archiviata mentre era `finished(done)` non vista
 - **WHEN** la persona la riapre
 - **THEN** la chat SHALL essere `idle`, senza riga, banner né numero
+
 ### Requirement: ATTN-07 — Aprire, ricaricare o riconnettere non riaccende e non suona
 
 A ogni apertura della socket della persona il server SHALL mandare `attention:init` con
@@ -1492,6 +1505,7 @@ accendere chat finite prima del rilascio.
 - **GIVEN** la tabella vuota, una card in review e 50 chat finite nei giorni prima
 - **WHEN** il server parte
 - **THEN** la inbox SHALL elencare la card e nessuna delle 50 chat, e nessun banner SHALL partire
+
 ### Requirement: ATTN-03 — I compiti in background si contano per id e si chiudono col loro avviso
 
 Il server SHALL tenere per ogni sessione i compiti in background per id: entra un id per
@@ -1669,6 +1683,7 @@ riga con cui la CLI consegna l'avviso, NON SHALL renderla dal vivo.
 - **WHEN** il riattacco toglie il primo Bash, e più tardi il secondo finisce e la coda viva ne legge l'avviso
 - **THEN** dopo il riattacco lo stato SHALL restare `working`
 - **AND** la fine del secondo Bash SHALL essere annunciata una volta, come senza il riavvio: una riga, un push, un'epoca nuova, anche se il suo `PostToolUse` arriva solo al server ricaricato
+
 ### Requirement: ATTN-09 — Il tasto della sidebar è una inbox di cose vere
 
 Il tasto della sidebar SHALL aprire un pannello «Da guardare» con due linguette, «Ora» e
@@ -1725,6 +1740,7 @@ emoji.
 - **GIVEN** uno schermo largo 390 px
 - **WHEN** si tocca il tasto
 - **THEN** il pannello SHALL aprirsi come foglio dal basso con righe alte almeno 44 px, e uno scorrimento a sinistra su una `Finite` SHALL segnarla vista
+
 ### Requirement: ATTN-15 — La fine del processo chiude il lavoro in volo, e lo dice una volta
 
 Quando il processo di un soggetto finisce (fine della sessione, uscita del PTY o del figlio
@@ -1755,6 +1771,7 @@ epoche: un turno già visto NON SHALL riaccendersi, uno non visto SHALL restare 
 #### Scenario: il server riparte e il processo non c'è più
 - **GIVEN** una chat in attesa del suo lavoro (`working`) con un compito in volo, e nessun processo vivo dopo il riavvio
 - **THEN** lo stato SHALL essere `finished(error)`, contato, senza banner né spinta
+
 ### Requirement: ATTN-16 — La tab board conta le card accese
 
 Il numero della tab board e della riga Board SHALL essere il numero di soggetti `task:`
@@ -1834,3 +1851,33 @@ superficie.
 - **GIVEN** una chat `finished(done)` con la fase `awaiting-user`
 - **WHEN** la persona la guarda per la soglia e poi passa a un'altra pane
 - **THEN** né la tab né la riga SHALL avere un numero, e campanella e Dock NON SHALL contarla
+
+### Requirement: ATTN-17 — Un turno è di una card solo se lo manda la board
+
+Misurato il 23/11: 10 chat su 11 col turno aperto non avevano nessuna riga nello stato di
+attenzione. Il server si ricarica ogni pochi minuti e riadotta i turni vivi; la richiesta di
+riattacco portava `dispatched: true` anche per le chat della persona, e la regola 2 di
+`attention/compose.ts` («una card è il soggetto») le teneva `idle`: niente loader dal
+server, una domanda senza ambra, la fine senza «finita».
+
+`dispatched` SHALL viaggiare solo sui turni che il dispatcher della board manda o riadotta
+per le sue card. Un turno riadottato al boot (`boot/reattach.ts`) e il turno con cui una card
+sveglia la chat che l'ha mandata (`services/card-outcome-wake.ts`) NON SHALL portarlo: sono
+turni di quella chat, e il suo stato SHALL essere `working` col turno aperto, `needs-you` su
+una domanda, `finished` alla fine. La chat di una card resta della card comunque, perché la
+rotta chiede anche `runningTaskOwnsTopic`. La riga con cui l'esito di una card sveglia la
+chat SHALL restare segnata come non scritta dalla persona (`dispatched-envelope`, col segno
+`cardOutcome` della richiesta) e NON SHALL chiudere le domande aperte della chat.
+
+#### Scenario: un turno riadottato dopo un riavvio resta della chat
+- **GIVEN** una chat della persona col turno aperto
+- **WHEN** il server si ricarica e riadotta il turno
+- **THEN** la richiesta di riattacco NON SHALL avere `dispatched`
+- **AND** quella del dispatcher per una sua card SHALL averlo
+  (`server/boot/headless-turns.reattach.test.ts`)
+
+#### Scenario: l'esito di una card sveglia la chat come turno suo
+- **WHEN** una card mandata da una chat arriva in review
+- **THEN** la chat SHALL essere svegliata con `cardOutcome: true` e senza `dispatched`
+- **AND** la riga SHALL avere il segno `dispatched-envelope`
+  (`server/services/card-outcome-wake.test.ts`, `server/lib/user-row-marks.test.ts`)

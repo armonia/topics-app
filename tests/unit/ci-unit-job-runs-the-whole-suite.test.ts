@@ -40,17 +40,17 @@ describe("the unit job of ci.yml covers the whole suite", () => {
     expect(SUITE_ROOTS.length).toBeGreaterThan(0);
   });
 
-  test("the required unit check aggregates four named shards", () => {
+  test("the required unit check aggregates eight named shards", () => {
     expect(unit).toContain("needs: [changes, unit-scope, unit-shard]");
     expect(CI).toContain("name: unit (${{ matrix.shard }})");
-    expect(CI).toContain("shard: [0, 1, 2, 3]");
+    expect(CI).toContain("shard: [0, 1, 2, 3, 4, 5, 6, 7]");
   });
 
   test("PRs use test-touched and pushes use the full suite on each shard", () => {
     expect(CI).toContain("run: bun run scripts/test-touched.ts --base");
     expect(CI).toContain('run: bun run scripts/slot.ts test:unit -- "bun run scripts/test-unit-shards.ts"');
     expect(CI).toContain("TOPICS_UNIT_SHARD_INDEX: ${{ matrix.shard }}");
-    expect(CI).toContain("TOPICS_UNIT_SHARD_TOTAL: 4");
+    expect(CI).toContain("TOPICS_UNIT_SHARD_TOTAL: 8");
   });
 
   test("push JUnit reports keep the living-doc artifact name", () => {

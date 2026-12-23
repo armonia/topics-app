@@ -309,14 +309,37 @@ describe("fail-closed: when in doubt, from scratch", () => {
     } finally { g.cleanup(); }
   });
 
-  test("base recorded as a sha → from scratch", async () => {
+  test("base recorded as a sha or an attempt branch (a node's lossless restart) → the attempt is resumed, not restarted", async () => {
     const g = gitRepo();
     try {
       const sha = g.run(g.repo, "rev-parse", "main").trim();
-      const { r, created } = await resumeWith(g, { recordedBase: sha });
+      for (const recordedBase of [sha, "topics/other"]) {
+        const { r, created } = await resumeWith(g, { recordedBase });
+        expect(r.freshReason).toBeNull();
+        expect(r.reused).toBe(true);
+        expect(created).toEqual([]);
+      }
+    } finally { g.cleanup(); }
+  });
+
+  test("base recorded as a sha but the branch was born from ANOTHER branch → from scratch", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "branch", "feature-x", "topics/prev");
+      g.run(g.repo, "worktree", "add", "-q", "-b", "topics/child", join(g.root, "wt2"), "feature-x");
+      const sha = g.run(g.repo, "rev-parse", "main").trim();
+      const attempts = store();
+      const a = attempts.create({ taskId: "t", idx: 1, model: null });
+      attempts.bind(a.id, { worktreeId: "prev", branch: "topics/child" });
+      attempts.finish(a.id, { state: "delivered" });
+      const r = await resolveCarriedWorktree({
+        taskId: "t", projectStoreId: "p", attempts, baseBranch: "main",
+        worktreeBranch: () => "topics/child",
+        createWorktree: async () => "fresh",
+        resumeProbe: ({ branch, baseBranch }) => probeResumeGit({ repoPath: g.repo, worktreePath: join(g.root, "wt2"), branch, baseBranch, recordedBase: sha }),
+      });
       expect(r.reused).toBe(false);
-      expect(r.freshReason).toContain("base is not a known branch");
-      expect(created).toEqual([{ baseBranch: "main" }]);
+      expect(r.freshReason).toContain("not a known branch");
     } finally { g.cleanup(); }
   });
 });
@@ -483,5 +506,45 @@ describe("row and folder gone, branch alive: the card gets its own branch back",
     let cleaned = 0;
     await releaseDeferredWorktree({ worktreeId: "w", carriedBranch: "b", reused: false, revived: true }, async () => { cleaned++; });
     expect(cleaned).toBe(0);
+  });
+});
+
+describe("a recorded base that is a sha or a carried ref is verified, not ignored", () => {
+  const probe = (g: ReturnType<typeof gitRepo>, recordedBase: string) =>
+    probeResumeGit({ repoPath: g.repo, worktreePath: g.wt, branch: "topics/prev", baseBranch: "main", recordedBase });
+
+  test("the sha of main's tip (node form) resumes", async () => {
+    const g = gitRepo();
+    try {
+      const sha = g.run(g.repo, "rev-parse", "origin/main").trim();
+      expect((await probe(g, sha)).base).toBe("main");
+    } finally { g.cleanup(); }
+  });
+
+  test("a sha main does not have (branch born from a deleted feature branch) is not resumed", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "checkout", "-q", "-b", "feature-x", "origin/main");
+      writeFileSync(join(g.repo, "g.txt"), "x\n");
+      g.run(g.repo, "add", "."); g.run(g.repo, "commit", "-qm", "feat");
+      const featSha = g.run(g.repo, "rev-parse", "HEAD").trim();
+      g.run(g.repo, "checkout", "-q", "main");
+      expect((await probe(g, featSha)).base).toBeNull();
+    } finally { g.cleanup(); }
+  });
+
+  test("a sha that does not exist is not resumed", async () => {
+    const g = gitRepo();
+    try {
+      expect((await probe(g, "deadbeefdeadbeef")).base).toBeNull();
+    } finally { g.cleanup(); }
+  });
+
+  test("a refs/topics/carried base is derived from git like a sha", async () => {
+    const g = gitRepo();
+    try {
+      g.run(g.repo, "update-ref", "refs/topics/carried/x", "origin/main");
+      expect((await probe(g, "refs/topics/carried/x")).base).toBe("main");
+    } finally { g.cleanup(); }
   });
 });

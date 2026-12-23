@@ -14,7 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { areaTokens, changedFiles, childEnv, nodeIsRecentEnough, ownBundleDir, parseNodeVersion, pickNodeBin, refusesToRunSpecs, selectSpecs, testIdsOf } from "./check-e2e-touched.ts";
+import { areaTokens, changedFiles, childEnv, nodeIsRecentEnough, ownBundleDir, parseNodeVersion, pickNodeBin, refusesToRunSpecs, selectSpecs, specsInLog, testIdsOf } from "./check-e2e-touched.ts";
 
 const spec = (file: string, text: string) => ({ file: `tests/e2e/${file}`, text });
 
@@ -168,7 +168,7 @@ describe("the Mac only lists (15/09/2026: Chromium downloaded onto the owner's M
   });
 });
 
-describe("changedFiles on the pull request checkout (run 34969697363: 32 files changed, 1 seen)", () => {
+describe("changedFiles on the merge group checkout (run 34969697363: 32 files changed, 1 seen)", () => {
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" };
   const gitIn = (cwd: string, ...args: string[]): string => {
     const p = Bun.spawnSync(["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always", ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
@@ -176,21 +176,25 @@ describe("changedFiles on the pull request checkout (run 34969697363: 32 files c
     return p.stdout.toString().trim();
   };
 
-  /** The fetch line of the CI step that runs `check:e2e-touched`, with the
-   *  GitHub expressions filled in. The nearest fetch above the command, not the
-   *  first one in the file: other steps fetch the base too (the design-system
-   *  gate does, with a shallow `--depth`). */
-  function ciFetchArgs(baseRef: string, sha: string): string[] {
-    const config = readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8");
-    const lines = config.split("\n").map((l) => l.trim());
-    const run = lines.findIndex((l) => l.includes("check:e2e-touched"));
-    const line = lines.slice(0, run).reverse().find((l) => l.startsWith("git fetch") && l.includes("github.base_ref"));
-    if (run < 0 || !line) throw new Error("no `git fetch ... github.base_ref` line before check:e2e-touched in ci.yml");
-    const filled = line.replaceAll("${{ github.base_ref }}", baseRef).replaceAll("${{ github.sha }}", sha);
-    return filled.split(/\s+/).slice(1).map((a) => a.replace(/^"|"$/g, ""));
+  /** The `run:` of the ci.yml step that runs `check:e2e-touched` in the merge group's `e2e (0)`
+   *  (since 18/12/2026 a pull request runs no e2e shard; its `pr-screens` job diffs against the PR base), and its GROUP_BASE expression. */
+  function ciTouchedStep(): { run: string; groupBase: string } {
+    type Step = { run?: string; env?: Record<string, string> };
+    const doc = (Bun as unknown as { YAML: { parse(t: string): { jobs: Record<string, { steps?: Step[] }> } } }).YAML.parse(
+      readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
+    );
+    const steps = (doc.jobs.e2e?.steps ?? []).filter((st) => st.run?.includes("check:e2e-touched"));
+    if (steps.length !== 1) throw new Error(`${steps.length} steps of the e2e job run check:e2e-touched, expected one`);
+    return { run: steps[0]!.run!, groupBase: steps[0]!.env?.GROUP_BASE ?? "" };
   }
 
-  test("a one-commit-deep merge checkout has no merge base: null, and the CI fetch makes it readable", () => {
+  test("the step diffs against the merge group's base", () => {
+    const step = ciTouchedStep();
+    expect(step.groupBase).toBe("${{ github.event.merge_group.base_sha }}");
+    expect(step.run).toContain('bun run check:e2e-touched --base="$GROUP_BASE"');
+  });
+
+  test("a one-commit-deep group checkout has no merge base: null, and the CI fetch makes it readable", () => {
     const root = mkdtempSync(join(tmpdir(), "e2e-touched-shallow-"));
     const origin = join(root, "origin");
     const clone = join(root, "clone");
@@ -201,30 +205,55 @@ describe("changedFiles on the pull request checkout (run 34969697363: 32 files c
       writeFileSync(join(origin, "base.ts"), "export const a = 1;\n");
       gitIn(origin, "add", "-A");
       gitIn(origin, "commit", "-q", "-m", "base");
-      gitIn(origin, "checkout", "-q", "-b", "card");
-      for (const f of ["one.ts", "two.ts", "three.ts"]) writeFileSync(join(origin, f), `export const ${f.split(".")[0]} = 1;\n`);
-      gitIn(origin, "add", "-A");
-      gitIn(origin, "commit", "-q", "-m", "card work");
-      gitIn(origin, "checkout", "-q", "main");
       writeFileSync(join(origin, "base.ts"), "export const a = 2;\n");
       gitIn(origin, "commit", "-q", "-am", "main moves on");
-      // What GitHub tests on a pull request: the merge of the card into main.
-      gitIn(origin, "checkout", "-q", "-b", "pull-merge");
-      gitIn(origin, "merge", "-q", "--no-ff", "-m", "merge", "card");
+      const base = gitIn(origin, "rev-parse", "HEAD");
+      // What the merge queue tests: the squashed pull request on top of the group's base.
+      gitIn(origin, "checkout", "-q", "-b", "gh-readonly-queue/main/pr-1");
+      for (const f of ["one.ts", "two.ts", "three.ts"]) writeFileSync(join(origin, f), `export const ${f.split(".")[0]} = 1;\n`);
+      gitIn(origin, "add", "-A");
+      gitIn(origin, "commit", "-q", "-m", "card work (squashed)");
       const sha = gitIn(origin, "rev-parse", "HEAD");
       gitIn(origin, "checkout", "-q", "main");
 
-      // actions/checkout: one commit deep, plus the old --depth=100 fetch of the base.
-      gitIn(root, "clone", "-q", "--depth=1", "--branch", "pull-merge", `file://${origin}`, clone);
-      gitIn(clone, "fetch", "-q", "--no-tags", "--depth=100", "origin", "main");
-      expect(changedFiles("FETCH_HEAD", clone)).toBeNull();
+      // actions/checkout: one commit deep.
+      gitIn(root, "clone", "-q", "--depth=1", "--branch", "gh-readonly-queue/main/pr-1", `file://${origin}`, clone);
+      expect(changedFiles(base, clone)).toBeNull();
 
-      gitIn(clone, ...ciFetchArgs("main", sha));
-      const diff = changedFiles("origin/main", clone);
+      // The step's own script, `bun` stubbed: what is left is its fetch.
+      const r = Bun.spawnSync(["bash", "-eo", "pipefail", "-c", `bun() { :; }\n${ciTouchedStep().run}`], {
+        cwd: clone, env: { ...env, GROUP_BASE: base, GITHUB_SHA: sha }, stdout: "pipe", stderr: "pipe",
+      });
+      expect(r.exitCode, r.stderr.toString()).toBe(0);
+      const diff = changedFiles(base, clone);
       expect(diff?.committed).toBe(3);
       expect(diff?.files.sort()).toEqual(["one.ts", "three.ts", "two.ts"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("specs red in the merge group", () => {
+  test("a red spec ranks first even with 64 other related specs outside the cap", () => {
+    const many = Array.from({ length: 64 }, (_, i) => spec(`sidebar-${i}.spec.ts`, ""));
+    const red = spec("question-panel-fit.spec.ts", "");
+    const picked = selectSpecs(
+      ["client/src/components/Sidebar/TopicItem.tsx"],
+      [...many, red],
+      () => "",
+      ["tests/e2e/question-panel-fit.spec.ts"],
+    );
+    expect(picked.length).toBe(65);
+    expect(picked[0]?.file).toBe("tests/e2e/question-panel-fit.spec.ts");
+  });
+
+  test("a log names only the red specs, not the passed ones", () => {
+    const log = "  ✓  1 [chromium] › tests/e2e/ok.spec.ts:3:1 › a\n  ✘  2 [chromium] › tests/e2e/bad.spec.ts:9:1 › b";
+    expect(specsInLog(log)).toEqual(["tests/e2e/bad.spec.ts"]);
+  });
+
+  test("names the specs found in a failed log", () => {
+    expect(specsInLog("✘ x tests/e2e/a.spec.ts:3 y tests/e2e/a.spec.ts")).toEqual(["tests/e2e/a.spec.ts"]);
   });
 });

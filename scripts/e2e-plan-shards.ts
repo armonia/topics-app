@@ -45,6 +45,7 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "fs";
 import { execFileSync } from "child_process";
 import { resolve } from "path";
+import { queueSpecs } from "./e2e-quarantine.ts";
 
 const DURATIONS_PATH = resolve(import.meta.dir, "e2e-durations.json");
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -199,6 +200,9 @@ if (import.meta.main) {
     console.error("[plan] nessuna spec elencata.");
     process.exit(1);
   }
+  // The merge queue tier (E2E_TIER=pr) leaves out the quarantined specs (scripts/e2e-quarantine.json);
+  // the nightly has no tier and keeps them.
+  if (process.env.E2E_TIER === "pr") files = queueSpecs(files);
   if (only) files = restrictToOnly(files, only);
   // Più shard che file significherebbe secchi vuoti, e uno shard senza elenco
   // non ha modo di dire "non eseguire niente": tornerebbe alla ripartizione

@@ -11,13 +11,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
 import { decideCloudPermission } from "./permission-policy";
-import { cloudConfigDirs, pickDirLogin } from "./creds";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
 import { parseBridgeRequests, type ActionResult, type BridgeRequest } from "../../services/mac-bridge";
+import { newestClaudeId } from "../native/model-catalog";
 
 /**
  * The Mac bridge as the cloud node sees it (`services/mac-bridge.ts`): present only while it is on.
@@ -40,39 +41,22 @@ export const CLOUD_NODE_NAME = "Cloud Claude";
 /** The lane refuses a node without a token: for the cloud, authentication is the Claude Code login. */
 export const CLOUD_NODE_TOKEN = "claude-cloud";
 
-/**
- * Is the cloud reachable from this machine? Claude Code's own login in the Keychain, the
- * same credential `claude --cloud` uses. `TOPICS_CLAUDE_CLOUD=0` switches it off.
- */
-export function cloudCredentialsPresent(): boolean {
-  if (process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // Dedicated login folders (setting): the Keychain is not involved, so any platform will do.
-  if (cloudConfigDirs().length > 0) return pickDirLogin(cloudConfigDirs()) !== null;
-  if (process.platform !== "darwin" || process.env.TOPICS_CLAUDE_CLOUD === "0") return false;
-  // The test server does not read the login Keychain (test-server.ts): no cloud there.
-  if (process.env.TOPICS_CREDENTIALS_KEYCHAIN === "0") return false;
-  // Synchronous and once only, at boot (server.ts, providers/index.ts): decides whether the row exists.
-  const probe = Bun.spawnSync(["security", "find-generic-password", "-s", "Claude Code-credentials"], { stdout: "ignore", stderr: "ignore", timeout: 5_000 });
-  return probe.exitCode === 0;
-}
-
 export function isCloudBaseUrl(baseUrl: string | null | undefined): boolean {
   return !!baseUrl && baseUrl.startsWith(CLOUD_NODE_BASE_URL);
 }
 
-const MODEL_ALIASES: Record<string, string> = {
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
-  haiku: "claude-haiku-5-5",
+/** The newest id of each family (live list, `CLAUDE_NEWEST` as the floor): a release needs no edit here. */
+const MODEL_ALIASES: Record<string, () => string> = {
+  opus: () => newestClaudeId("opus"),
+  sonnet: () => newestClaudeId("sonnet"),
+  haiku: () => newestClaudeId("haiku"),
 };
-/** Quality first: without an explicit Claude model on the card, Opus. */
-export const CLOUD_DEFAULT_MODEL = "claude-opus-5-5";
-
-/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-5» → full id; a non-Claude model → default. */
+/** «claude-code:sonnet», «sonnet», «claude-sonnet-5-6» → full id; a non-Claude model → the newest Opus (quality first). */
 export function cloudModelFor(selection: string | null | undefined): string {
   const raw = (selection ?? "").split(":").at(-1)!.trim().toLowerCase();
-  if (MODEL_ALIASES[raw]) return MODEL_ALIASES[raw];
-  return raw.startsWith("claude-") ? raw : CLOUD_DEFAULT_MODEL;
+  const alias = MODEL_ALIASES[raw];
+  if (alias) return alias();
+  return raw.startsWith("claude-") ? raw : newestClaudeId("opus");
 }
 
 /**
@@ -238,6 +222,8 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
 }
 
 const ORIGIN_RETRIES = 10;
+/** What a session writes when GitHub refuses its push. */
+const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
 
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
@@ -388,8 +374,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   let currentAccount: string | null = null;
   let accountAskedAt = -Infinity;
   /** Refusals about one repository, per «account + repository», each with its expiry. */
-  const repoRefusals = new Map<string, number>();
-  const repoRefusalMs = deps.repoRefusalMs ?? 6 * 3_600_000;
+  const repoRefusals = createRepoRefusals({ now, holdMs: deps.repoRefusalMs });
   /** Causes already announced to the owner and still true. */
   const announced = new Set<string>();
   // The seats: measured against the account, lowered by a quota refusal, raised again after the window.
@@ -405,14 +390,13 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A probe repository the GitHub app cannot reach says nothing about the seats: it is that
       // repository's answer, not the account's. Remember it, forget it as the probe, measure later.
       if (r.accepted === 0 && r.refusalError instanceof CloudRepoAccessError) {
-        repoRefusals.set(refusalKey(r.refusalError.account ?? currentAccount, repo), now() + repoRefusalMs);
+        repoRefusals.refuse(r.refusalError.account ?? currentAccount, repo);
         if (probeRepo === repo) probeRepo = null;
         return null;
       }
       return r;
     },
   });
-  const refusalKey = (account: string | null, slug: string) => `${account ?? "?"}\n${slug}`;
 
   function announce(key: string, title: string, body: string) {
     if (announced.has(key)) return;
@@ -529,13 +513,16 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     slots: cloudSlots,
     /** A repository the account reaches, learned from the cards: the measurement opens its probe sessions on it. */
     noteRepo(slug: string): void {
-      const until = repoRefusals.get(refusalKey(currentAccount, slug));
-      if (until === undefined || until <= now()) probeRepo = slug;
+      if (repoRefusals.live(currentAccount, slug) === null) probeRepo = slug;
     },
-    /** Is this repository known to be refused by the account that would launch? (memory with expiry) */
+    /** Refused by EVERY account that may launch (the rotation's, else the one login), or null (`repo-refusals.ts`). */
+    repoRefusal(slug: string): RepoRefusal | null {
+      const candidates = deps.rotation?.order() ?? [];
+      return repoRefusals.ofAll(candidates.length > 0 ? candidates : [currentAccount], slug);
+    },
+    /** Is this repository refused by every account that may launch? (memory with expiry) */
     repoRefused(slug: string): boolean {
-      const until = repoRefusals.get(refusalKey(currentAccount, slug));
-      return until !== undefined && until > now();
+      return client.repoRefusal(slug) !== null;
     },
     /** Ask again, at most every `everyMs`: the heartbeat calls it on every beat. */
     probeEnvironment(everyMs = 5 * 60_000): Promise<void> {
@@ -586,7 +573,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const candidates = deps.rotation?.order() ?? [];
       if (candidates.length > 0) {
         let last: unknown = null;
+        // An account that already refused this repository is not asked again until its refusal expires.
+        const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
         for (const account of candidates) {
+          if (skipped.includes(account)) continue;
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
@@ -602,11 +592,15 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             // A repository the GitHub app cannot reach is about THIS card, not the account:
             // blocking the account would take its seats away from every other repository.
             if (err instanceof CloudRepoAccessError) {
-              if (slug) repoRefusals.set(refusalKey(account, slug), now() + repoRefusalMs);
+              if (slug) repoRefusals.refuse(account, slug);
             } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
           }
+        }
+        if (last === null && slug && skipped.length > 0) {
+          // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
+          throw Object.assign(new Error(repoRefusedMessage(slug, skipped.join(", "))), { reason: "cloud_repo" });
         }
         if (last instanceof CloudRepoAccessError && slug) {
           const words = repoRefusedMessage(slug, last.account);
@@ -628,7 +622,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (err instanceof CloudRepoAccessError && slug) {
           const account = err.account ?? currentAccount;
           syncAccount(account);
-          repoRefusals.set(refusalKey(account, slug), now() + repoRefusalMs);
+          repoRefusals.refuse(account, slug);
           const words = repoRefusedMessage(slug, account);
           announce(`repo:${account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
           throw Object.assign(new Error(words), { reason: err.reason });
@@ -746,6 +740,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       });
       if (!branch && unreachable) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_origin_unreachable", comments, reason: `origin non risponde, e il ramo \`${run.branch}\` non si è potuto cercare`, ...EMPTY };
+      }
+      // The session says GitHub refused its push (403): the work stays in the VM and no branch name
+      // can fix it. The account cannot write to this repository, so remember it: the next launch
+      // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
+      if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
+        const slug = await resolveGithubSlug(run.originUrl);
+        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length

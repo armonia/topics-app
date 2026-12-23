@@ -18,6 +18,7 @@
 #   release.sh status          current, previous and the ready releases
 #   release.sh adopt [rev]     first switch of production to release mode (default origin/main)
 #   release.sh leave           back to running the checkout (its public/ is refreshed first)
+#   release.sh smoke <dir>     only the boot smoke, on a tree that has its public/ built
 #
 # Why (10/12): production ran from the live git checkout that agents and scripts also touch.
 # A branch moved by a native turn, an unignored cache, a stray file: four refused releases in
@@ -169,7 +170,16 @@ smoke() { # smoke <dir> <bun>
   port=$(( 20000 + RANDOM % 20000 ))
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke.XXXXXX")
   entry=$(/usr/bin/grep -o '/assets/index-[^"]*\.js' "$d/public/index.html" | head -1)
-  ( cd "$tmp" && BUN_PORT=$port DATA_DIR="$tmp/data" TOPICS_PUBLIC_DIR="$d/public" NO_TLS=1 \
+  # The deploy runs as a child of the production server and inherits its environment: its
+  # fixed listeners (tunnel, plaintext tunnel, model and external proxy) and its outside
+  # connections (relay, primary lease, replica). On 18/12 the smoke died on "Is port 3434 in
+  # use?". Dropped here and not in start-test-server.sh, because the e2e harness sets
+  # TOPICS_TUNNEL_PORT on purpose there; TOPICS_QUIET=1 keeps every other outside start off.
+  # The bridge sockets (and the logs named after them) go in $tmp, removed below, not in /tmp.
+  ( cd "$tmp" && env -u TOPICS_TUNNEL_PORT -u TOPICS_TUNNEL_HTTP_PORT -u TOPICS_MODEL_PROXY_PORT \
+      -u TOPICS_EXTERNAL_PROXY_PORT -u TOPICS_RELAY_URL -u TOPICS_SECRETS_DIR TOPICS_QUIET=1 \
+      TOPICS_PTY_SOCKET="$tmp/pty.sock" TOPICS_AI_BRIDGE_SOCKET="$tmp/ai.sock" \
+      BUN_PORT=$port DATA_DIR="$tmp/data" TOPICS_PUBLIC_DIR="$d/public" NO_TLS=1 \
       PATH="$(dirname "$bun"):$PATH" bash "$d/scripts/start-test-server.sh" ) >"$tmp/smoke.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 "${RELEASE_SMOKE_S:-90}"); do
@@ -393,6 +403,8 @@ case "${1:-}" in
   status) cmd_status;;
   adopt) cmd_adopt "${2:-}";;
   leave) cmd_leave;;
-  *) sed -n '2,20p' "$0"; exit 2;;
+  smoke) [ -d "${2:-}" ] || die 2 "smoke: cartella mancante"
+         smoke "$2" "$("$2/scripts/pinned-bun.sh" 2>/dev/null || command -v bun)";;
+  *) sed -n '2,21p' "$0"; exit 2;;
 esac
 }; exit

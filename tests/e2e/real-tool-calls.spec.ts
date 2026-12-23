@@ -148,7 +148,7 @@ test.describe.serial("Real Tool Call & Media Rendering", () => {
     await expect(badge).toBeVisible({ timeout: 15_000 });
 
     const name = badge.locator('[data-testid="tool-call-name"]');
-    await expect(name).toContainText("Read");
+    await expect(name).toContainText(/Lettura|Read/);
   });
 
   test("REAL-TC-01b: tool call badge expands to show args and result", async ({ page }) => {

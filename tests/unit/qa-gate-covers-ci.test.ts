@@ -48,6 +48,7 @@ const DELIBERATELY_OUT: Record<string, string> = {
   "check:demo": "needs the landing demo built (bun run build:landing) and a browser",
   "check:route-latency": "a TIME gate: on a loaded machine it measures the machine",
   "check:ink": "a TIME gate",
+  "check:inp-shell": "a TIME gate (WebKit interaction p95)",
   "check:drag": "a TIME gate",
   "check:growth": "a TIME gate",
   "check:scroll-fluidity": "a TIME gate",
@@ -59,8 +60,12 @@ const DELIBERATELY_OUT: Record<string, string> = {
 // the bar does not, i.e. a red accusing the bar of a hole it never had. The
 // first gate with a digit in its name is what surfaced this; with no digits
 // around it had never shown.
+// CI also runs everything in `gates:fast` (the step calls it), so its guards count as CI's.
+const FAST_CHAIN: string = (
+  JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }
+).scripts["gates:fast"]!;
 const ciGates: Set<string> = new Set(
-  [...CI.matchAll(/bun run (check:[a-z0-9-]+)/g)].map((m) => m[1]!),
+  [...`${CI}\n${FAST_CHAIN}`.matchAll(/bun run (check:[a-z0-9-]+)/g)].map((m) => m[1]!),
 );
 
 /**

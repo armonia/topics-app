@@ -3,8 +3,9 @@ import { existsSync, statSync, readFileSync } from "fs";
 import { join } from "path";
 import net from "net";
 import type { AppContext, RouteHandler } from "../types";
-import { readAvailableMemoryMb } from "../lib/available-memory";
-import { freeDiskGB } from "../services/dispatch-capacity";
+import { readAvailableMemoryMbOffLoop } from "../lib/available-memory";
+import { buildNodeVersionReport } from "../lib/node-version-report";
+import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { getFleetUsage } from "../lib/fleet-usage";
 import { machineSharesNow } from "../services/dispatch-capacity";
 import { serverSpawnCounts } from "../lib/spawn-metrics";
@@ -244,14 +245,15 @@ export function createStatusRouter(ctx: AppContext): RouteHandler {
     // `worktreeStandard: 1` tells a primary this server speaks the worktree routes
     // (`routes/nodes-worktrees.ts`); a node without it is skipped, never asked.
     if (method === "GET" && pathname === "/api/version") {
-      // Left out when the platform has no reliable figure: the primary then keeps the declared seats.
-      const freeMemoryMb = readAvailableMemoryMb();
-      // Free GB of the volume holding the app data: the primary stops sending cards to a node whose disk is nearly full.
-      const freeDiskGb = freeDiskGB(os.homedir());
-      // CPU busy %: the primary stops sending cards to a node over its CPU threshold (MACHINE-35).
-      // `resourceReport: 1` declares this daemon reports RAM and CPU, so the primary fails closed without them.
-      const cpuBusyPercent = await readNodeCpuBusy();
-      return new Response(JSON.stringify({ version: readAppVersion(), worktreeStandard: 1, hostname: os.hostname(), ...(freeMemoryMb !== null ? { freeMemoryMb } : {}), ...(freeDiskGb !== null ? { freeDiskGb: Math.round(freeDiskGb * 10) / 10 } : {}), ...(cpuBusyPercent !== null ? { cpuBusyPercent } : {}), resourceReport: 1 }), {
+      // The body and why its disk figure is the worktree volume: `lib/node-version-report.ts`.
+      const report = buildNodeVersionReport({
+        version: readAppVersion(),
+        hostname: os.hostname(),
+        freeMemoryMb: await readAvailableMemoryMbOffLoop(),
+        cpuBusyPercent: await readNodeCpuBusy(),
+        diskRoots: nodeWorktreeDiskRoots(ctx),
+      });
+      return new Response(JSON.stringify(report), {
         headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
       });
     }

@@ -19,7 +19,7 @@ const REMEMBER_REPLACED_BRANCH =
   "THEN past_delivery_branches " +
   "ELSE TRIM(COALESCE(past_delivery_branches, '') || ' ' || delivery_branch) END";
 
-export function createDeliveryMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "deliverToReviewBySystem" | "retirePreview" | "sweepReviewPreviews" | "recordDelivery" | "setDeliveryStat" | "setDeliveryBranch"> {
+export function createDeliveryMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "deliverToReviewBySystem" | "retirePreview" | "sweepReviewPreviews" | "recordDelivery" | "setDeliveryStat" | "setDeliveryBranch" | "rememberAttemptBranch"> {
   const {
     agentAskOnThread,
     duplicatePreviewOf,
@@ -531,6 +531,16 @@ setDeliveryBranch(taskId: string, branch: string): void {
       // sparisca. Toccare commit/diffstat/landing_state sarebbe distruttivo.
       db.prepare(`UPDATE tasks SET past_delivery_branches = ${REMEMBER_REPLACED_BRANCH}, delivery_branch = ? WHERE id = ?`)
         .run(branch, branch, taskId);
+    },
+
+rememberAttemptBranch(taskId: string, branch: string): void {
+      const name = branch.trim();
+      if (name === "") return;
+      db.prepare(
+        "UPDATE tasks SET past_delivery_branches = TRIM(COALESCE(past_delivery_branches, '') || ' ' || ?) " +
+        "WHERE id = ? AND delivery_branch IS NOT ? " +
+        "AND instr(' ' || COALESCE(past_delivery_branches, '') || ' ', ' ' || ? || ' ') = 0",
+      ).run(name, taskId, name, name);
     }
   };
 }

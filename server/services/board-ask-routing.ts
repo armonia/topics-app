@@ -358,6 +358,14 @@ export function pendingRoutedAsk(taskId: string): { sessionKey: string; isChild:
   return r ? { sessionKey: r.sessionKey, isChild: r.isChild, askId: r.askId } : null;
 }
 
+/**
+ * Is the open question a send/write confirmation (it offers the confirm word)? Its answer is the person's,
+ * signed: the board's comment route reads this before it lets a reply count as the yes.
+ */
+export function routedAskIsConfirmation(taskId: string): boolean {
+  return routed.get(taskId)?.options.includes("Conferma") ?? false;
+}
+
 /** How an attempt to answer a routed question ended. */
 export interface RoutedAnswer {
   /** The answer reached whoever was waiting. */

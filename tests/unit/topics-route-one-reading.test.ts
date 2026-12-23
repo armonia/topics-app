@@ -122,7 +122,8 @@ const READERS = new Set([
   "server/services/task-dispatcher-launch.ts",
   "server/services/task-dispatcher-claim.ts",
   "client/src/lib/topicsRoutingGate.ts",
-  "client/src/components/Chat/ProviderModelPicker.tsx",
+  "client/src/components/Chat/SessionProfilePill.tsx",
+  "client/src/components/Shared/ModelSelector/RoutingBand.tsx",
   "client/src/components/Shared/ModelSelector/ModelList.tsx",
   "client/src/components/Modals/TopicSettingsModal.tsx",
   "client/src/components/Board/Card.tsx",
@@ -132,6 +133,7 @@ const PASSAGES = new Set([
   "server/utils.ts", "server/services/tasks.ts", "server/services/tasks/shared.ts", "server/services/tasks/status.ts",
   "server/services/tasks/shared-task-mapping.ts", // row -> task mapping, moved out of tasks/shared.ts
   "server/routes/topics.ts", "server/routes/topics-update.ts", "server/routes/tasks-board.ts",
+  "server/routes/tasks-board-settings.ts", // board settings routes, moved out of tasks-board.ts
   "server/services/task-dispatcher-types.ts", // dispatcher contract types, moved out of task-dispatcher.ts
   "server/routes/task-patch.ts", "server/routes/chat.ts", "server/routes/chat-provider.ts", "server/services/task-shapes.ts", "server/boot/dispatcher.ts",
   "shared/board.ts", "shared/board-contract.ts", "shared/types.ts", "client/src/types/index.ts", "client/src/lib/board.ts",
@@ -151,7 +153,7 @@ const ALLOWED_COERCIONS = [
 describe("the closed list of design §2.1", () => {
   const root = join(import.meta.dir, "../..");
   const search = (args: string[]) => {
-    try { return execFileSync("git", ["grep", ...args, "--", "server", "shared", "client/src", "server.ts", ":!*.test.*", ":!**/fixtures.ts"], { env: gitEnv(), cwd: root, encoding: "utf8" }); }
+    try { return execFileSync("git", ["grep", ...args, "--", "server", "shared", "client/src", "server.ts", ":!*.test.*", ":!**/fixtures.ts", ":!**/__fixtures__/**"], { env: gitEnv(), cwd: root, encoding: "utf8" }); }
     catch (error) { return (error as { stdout?: string }).stdout ?? ""; }
   };
 

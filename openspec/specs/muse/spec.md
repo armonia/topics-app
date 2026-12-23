@@ -26,6 +26,13 @@ entry.
 - **THEN** no `muse` entry exists in the snapshot and the picker shows no
   Muse row
 
+#### Scenario: launcher uninstalled while the server runs
+- **GIVEN** the `muse` launcher resolved once and the server kept running
+- **WHEN** the launcher file is removed from disk
+- **THEN** the next resolution drops the cached path and probes again, so
+  the provider reads as not connected and no fallback routes chats to it,
+  without a server restart
+
 ### Requirement: MUSE-02 — A turn streams text and tools, then closes with usage
 
 A chat turn on provider `muse` SHALL stream assistant text deltas and tool

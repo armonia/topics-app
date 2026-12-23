@@ -1,0 +1,72 @@
+#!/bin/bash
+# Guard for the basins that eat the disk (a drop of ~50 GB in under a day happened):
+#   1. finished worktrees (clean, idle, commit on a remote) left around;
+#   2. the expanded disk of a desktop VM (rootfs.img) left after use;
+#   3. tracked images copied in full in every worktree instead of cloned (dedup-worktree-clones);
+#   4. throw-away staging folders in ~/.cache;
+#   5. a free-space loss rate with no name yet.
+# DISK_BASINS_REPOS (newline-separated repo paths) is the list of repos to check; empty = skip 1 and 3.
+# Exits 1 when a basin grew back past its ceiling, that is when the cleaning at the source does not run.
+# Ceilings: finished worktrees idle for 2 days = 0; rootfs.img idle for 2 days = absent.
+set -u
+fail=0
+here=$(dirname "$0")
+# --rate: only basin 5 (rate), light, meant for a scheduler every 30 min.
+RATE_ONLY=0; [ "${1:-}" = "--rate" ] && RATE_ONLY=1
+if [ "$RATE_ONLY" = 0 ]; then
+repos=${DISK_BASINS_REPOS-}
+left=$(printf '%s\n' "$repos" | tr '\n' '\0' | xargs -0 "$here/prune-worktrees" --dry-run --days 2 2>/dev/null | sort -u)
+if [ -n "$left" ]; then
+  echo "FAIL worktree finiti fermi da 2 giorni ancora sul disco: $(printf '%s\n' "$left" | wc -l | tr -d ' ')"
+  printf '%s\n' "$left" | head -5; fail=1
+fi
+img="$HOME/Library/Application Support/Claude/vm_bundles/claudevm.bundle/rootfs.img"
+if [ -n "$(find "$img" -mtime +2 -print 2>/dev/null)" ]; then
+  echo "FAIL VM di Claude desktop: rootfs.img $(du -sh "$img" | cut -f1) fermo da 2 giorni"; fail=1
+fi
+# 3. Full copies of tracked images across worktrees. Ceiling 500 MB not yet cloned: a post-checkout hook
+#    or a nightly step brings them back to 0.
+for r in $repos; do
+  dup=$(nice "$here/dedup-worktree-clones" --report "$r" 2>/dev/null || echo 0)
+  if [ "${dup:-0}" -gt "${DEDUP_CAP_MB:-500}" ]; then
+    echo "FAIL copie piene fra i worktree di $r: ${dup} MB non clonati"; fail=1
+  fi
+done
+# 4. Throw-away staging in ~/.cache (a bisect writing a full copy per step: 13 GB in 37 minutes).
+#    Ceiling: no folder of ~/.cache above CACHE_CAP_GB idle for more than 1 day. DISK_BASINS_CACHE replaces ~/.cache.
+cache=${DISK_BASINS_CACHE:-$HOME/.cache}
+for d in "$cache"/*/; do
+  [ -d "$d" ] || continue
+  [ -n "$(find "$d" -newermt '-1 day' -print -quit 2>/dev/null)" ] && continue
+  gb=$(du -sg "$d" 2>/dev/null | cut -f1)
+  if [ "${gb:-0}" -gt "${CACHE_CAP_GB:-5}" ]; then
+    echo "FAIL ~/.cache: ${d%/} ${gb} GB fermo da 1 giorno"; fail=1
+  fi
+done
+fi
+# 5. The basin with no name yet: disk loss rate. Each run notes the free GB; FAIL if in the last hour
+#    (runs between 50 and 130 minutes ago) more than RATE_CAP_GB vanished. A new basin rings within a run
+#    instead of waiting for the absolute threshold. DISK_BASINS_LEDGER is where the numbers are kept.
+ledger=${DISK_BASINS_LEDGER:-$HOME/.cache/disk-basins/disk-free.tsv}
+mkdir -p "${ledger%/*}"
+now=${DISK_BASINS_NOW:-$(date +%s)}
+free=${DISK_BASINS_FREE_MB:-$(df -m /System/Volumes/Data | awk 'NR==2{print $4}')}
+prev=$(awk -v n="$now" '$1<=n-3000 && $1>=n-7800 {p=$0} END{print p}' "$ledger" 2>/dev/null)
+if [ -n "$prev" ]; then
+  set -- $prev
+  lost=$(( ($2 - free) * 3600 / (now - $1) ))
+  if [ "$lost" -gt $(( ${RATE_CAP_GB:-2} * 1024 )) ]; then
+    echo "FAIL disco: persi $((lost / 1024)) GB/ora (da $(( $2 / 1024 )) a $(( free / 1024 )) GB liberi), bacino senza nome: born-scan in logs/born-scan.log"; fail=1
+    # The culprit is still writing now: photograph who, detached so the 30-min round is not held.
+    if [ -z "${DISK_BASINS_NOW:-}" ]; then
+      ( echo "== $(date '+%F %T') persi $((lost / 1024)) GB/ora"; nice -n 15 "$here/born-scan" 60 ) >> "${ledger%/*}/born-scan.log" 2>&1 &
+    fi
+  fi
+fi
+# Columns 3-4: MB held by deleted-but-still-open files (this user's processes) and swap in use.
+# Space a cleaner cannot free and born-scan cannot see: a reboot can give back tens of GB.
+held=$(LC_ALL=C lsof -nP +L1 2>/dev/null | awk 'NR>1 && $5=="REG" {k=$2" "$NF; if (!(k in s)) {s[k]=1; t+=$7}} END{printf "%d", t/2^20}')
+swap=$(sysctl -n vm.swapusage 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="used") {v=$(i+2); sub(/M$/,"",v); printf "%d", v}}')
+[ -z "${DISK_BASINS_NOW:-}" ] && { echo "$now $free ${held:-0} ${swap:-0}" >> "$ledger"; tail -200 "$ledger" > "$ledger.t" && mv "$ledger.t" "$ledger"; }
+[ "$fail" = 0 ] && echo "ok: bacini worktree, copie fra worktree, VM Claude, ~/.cache e velocita' sotto controllo"
+exit $fail

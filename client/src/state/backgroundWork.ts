@@ -54,14 +54,18 @@ export function composerStopsWork(tasks: ReadonlyArray<BackgroundTaskSummary>): 
   return tasks.length === 0 || tasks.some((t) => t.type !== 'command');
 }
 
+/** Kinds whose Stop is not the composer's: a `run_command`, a sub-agent, and the waits outside the CLI (BGVIS-11). */
+const NOT_STOPPED_BY_COMPOSER = new Set(['command', 'subagent', 'card-wait', 'mail', 'scheduled']);
+
 /**
  * The same rule on the attention state's tasks: the composer's Stop applies
  * when one of them is the CLI's own (not a `run_command`, whose Stop is in the
- * Processes pane). No task, no Stop: unlike the poll's row, an empty task list
- * here means nothing is running.
+ * Processes pane, nor a card, a mail or a scheduled job the chat waits on,
+ * which no Stop of the CLI ends). No task, no Stop: unlike the poll's row, an
+ * empty task list here means nothing is running.
  */
 export function composerStopsTasks(tasks: ReadonlyArray<{ kind: string }>): boolean {
-  return tasks.some((t) => t.kind !== 'command' && t.kind !== 'subagent');
+  return tasks.some((t) => !NOT_STOPPED_BY_COMPOSER.has(t.kind));
 }
 
 /**
@@ -69,17 +73,34 @@ export function composerStopsTasks(tasks: ReadonlyArray<{ kind: string }>): bool
  * (BGVIS-10). The glyph of a closed turn must not read as «writing»: it says
  * WHAT is awaited, in this order of what the person would act on first.
  *
- *   subagent  a `spawn_agent` child works for the chat (its answer wakes it)
- *   process   a `run_command` process will wake the chat at its end
- *   job       the CLI's own task (an Agent, a Bash, a Monitor, a Workflow)
- *   resuming  nothing is named: a report is waking the chat right now
+ *   subagent   a `spawn_agent` child works for the chat (its answer wakes it)
+ *   process    a `run_command` process will wake the chat at its end
+ *   card       a board card the chat waits on (task kind `card-wait`)
+ *   mail       a reply by mail the chat waits for (task kind `mail`)
+ *   scheduled  a wake the chat scheduled for itself (task kind `scheduled`)
+ *   job        the CLI's own task (an Agent, a Bash, a Monitor, a Workflow)
+ *   resuming   nothing is named: a report is waking the chat right now
+ *
+ * Every one of them is the `pending` loader (`loaderState.ts`): the chat waits
+ * on something that is not the person. The server names the last three task
+ * kinds; an older server never sends them and they fold into `job`.
  */
-export type WaitingOn = 'subagent' | 'process' | 'job' | 'resuming';
+export type WaitingOn = 'subagent' | 'process' | 'card' | 'mail' | 'scheduled' | 'job' | 'resuming';
+
+/** The task kind the server writes for each named wait (`shared/attention` `AttentionTask.kind`). */
+const KIND_OF_WAIT: ReadonlyArray<readonly [string, WaitingOn]> = [
+  ['subagent', 'subagent'],
+  ['command', 'process'],
+  ['card-wait', 'card'],
+  ['mail', 'mail'],
+  ['scheduled', 'scheduled'],
+];
 
 export function waitingOnOf(tasks: ReadonlyArray<{ kind: string; recurring?: boolean }>): WaitingOn {
   const counting = tasks.filter((t) => !t.recurring);
-  if (counting.some((t) => t.kind === 'subagent')) return 'subagent';
-  if (counting.some((t) => t.kind === 'command')) return 'process';
+  for (const [kind, on] of KIND_OF_WAIT) {
+    if (counting.some((t) => t.kind === kind)) return on;
+  }
   if (counting.some((t) => t.kind !== 'wake')) return 'job';
   return 'resuming';
 }

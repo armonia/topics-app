@@ -33,15 +33,15 @@ import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { ensureIsolatedWorkspace, sessionWorkspace } from "./production-isolation";
-import { topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
+import { topicsToolNames, topicsToolSpecs, type TopicsToolContext } from "./topics-tools";
 import { ensureMcpFleet, mcpFleetStatus, mcpToolSpecs, closeMcpFleet } from "./mcp-fleet";
 import { homedir } from "node:os";
 import { readAgents, registryHome, resolveAgentIdForWorkspace } from "../../agents/registry";
 import { compactAtTokensFor, readAgentEngineSettings } from "../../lib/agent-engine-settings";
 import { turnToolSpecsFor } from "../../agents/tool-filter";
 import { readAgentToolsSettings } from "../../lib/agent-tools-settings";
-import { hasCredentials, getAccessToken, readCredentials, unsavedCredentialsError } from "./auth";
-import { readClaudeSubscription, type ClaudeSubscription } from "../claude/subscription";
+import { hasCredentials, getAccessToken, readCredentialsOffLoop, unsavedCredentialsError } from "./auth";
+import { readClaudeSubscription, refreshClaudeSubscription, type ClaudeSubscription } from "../claude/subscription";
 import { aiBridgeEnabled, topicsAppBaseUrl } from "../claude-code";
 import { providerHold } from "../../lib/provider-hold";
 import { getTopicWorkspaceForSession } from "../../lib/agent-workspace";
@@ -87,11 +87,16 @@ import {
   type ReattachOutcome,
 } from "./detached-turn";
 import type { TurnSpec } from "./turn-host";
+import type { RustHostExtras } from "./turn-spec";
+import { hostGuards } from "./host-guards";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
+import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
 import { getAiBridgeClient } from "../../lib/ai-bridge-client";
 import { createDelegationTracker, delegationPolicy } from "../../lib/delegation-policy";
 import { quietSkip } from "../../lib/quiet-mode";
+import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
+import { cachedLiveModels, declaredWindows, liveModelIds, nativeCatalog, newestClaudeId, servedModelId } from "./model-catalog";
 
 /**
  * The model we start from when nobody asks for one.
@@ -101,7 +106,7 @@ import { quietSkip } from "../../lib/quiet-mode";
  * the guard in `routes/chat.ts` dropped every override to the 5 family, this
  * value was not the default: it was EVERYONE's model.
  */
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL: string = CLAUDE_NEWEST.sonnet;
 
 /**
  * DA QUANTO FERMA UNA SESSIONE PUÒ ESSERE SFRATTATA DALLA MEMORIA.
@@ -231,7 +236,19 @@ const NO_WORKSPACE_NOTE =
  *
  * Re-read on every turn, like effort and model: a language change applies
  * from the next message.
+ *
+ * THE WORKING RULES: a chat with a project runs commands on real files, and the
+ * prompt said nothing about how. In the 22/12 pilot a first command opened a
+ * database before anyone had looked at it and the engine lost the file
+ * (bench/terminal-bench/README.md).
  */
+const WORKING_RULES = [
+  "How to work with files and commands:",
+  "- Look at what a command will delete or overwrite before running it. A program that opens a file can rewrite it, even to only read it: when you could not recreate the file, inspect its bytes or work on a copy first.",
+  "- When a result can be checked by running something, check it before you state it, installing what is missing if the machine allows it.",
+  "- Report outcomes as they are: a failed step or a skipped check is said, with its output.",
+].join("\n");
+
 export function nativeSystemPrompt(args: {
   base?: string;
   /** The chat has a project: no note about missing tools. */
@@ -244,68 +261,9 @@ export function nativeSystemPrompt(args: {
 }): string {
   const note = args.workspace || args.globalOrchestrator ? undefined : NO_WORKSPACE_NOTE;
   const policy = args.delegate && args.workspace && !args.globalOrchestrator ? delegationPolicy() : undefined;
-  return [args.base, note, policy, args.language ?? languageDirective()].filter(Boolean).join("\n\n");
+  const rules = args.workspace && !args.globalOrchestrator ? WORKING_RULES : undefined;
+  return [args.base, note, rules, policy, args.language ?? languageDirective()].filter(Boolean).join("\n\n");
 }
-
-/**
- * I modelli che questo runtime sa usare.
- *
- * Lista dichiarata e non scoperta: l'API non espone un catalogo sull'endpoint
- * OAuth, e inventarne uno interrogando `/v1/models` con credenziali da
- * abbonamento darebbe una lista che non corrisponde a ciò che l'abbonamento
- * copre. Meglio pochi nomi veri che un elenco lungo e sbagliato.
- *
- * ── Perché la famiglia 5 è arrivata in ritardo, e cosa è costata ──────────
- * Questa lista non è cosmetica: `routes/chat.ts` la usa come GUARDIA. Un
- * modello richiesto che non compare qui viene scartato con
- * `Dropping stale model override`, e la sessione cade su {@link DEFAULT_MODEL}.
- *
- * Finché la lista si è fermata alla generazione 4-6, ogni card della board che
- * chiedeva `claude-opus-5[1m]` — cioè tutte — è girata in silenzio su
- * `claude-sonnet-4-6`. Il picker diceva Opus 5, la barra sotto al composer
- * diceva Opus 5, e il turno era Sonnet. Il 18/08 quella riga di scarto compare
- * a raffica nel log, e `agent-loop.ts` sapeva già eseguire il suffisso `[1m]`
- * (vedi `long-window.ts`, atterrato il 17/08): mancava solo il permesso.
- *
- * Gli id qui sotto sono PROVATI, non dedotti: una richiesta da 1 token per id
- * sull'endpoint OAuth con gli stessi header del loop, tutti 200 (19/08/2026).
- * Se un domani se ne aggiunge uno, si prova allo stesso modo prima di scriverlo.
- * The 5.5 family was probed on 2026-09-23 through runAgentTurn: 200 once the
- * user-agent follows the installed CLI (cli-user-agent.ts), 400 at 2.1.0.
- *
- * Today the guard is the Topics routing switch: `isTopicsModelServed`
- * (shared/task-coding-models.ts) disables the switch for any model missing
- * here, so a model Claude Code offers and this list lacks cannot be routed.
- * Probed on 2026-09-28 through runAgentTurn, max_tokens 1, user-agent
- * claude-cli/2.1.284, against the Claude Code catalog of that day:
- * 200 for claude-fable-5-1 (claude-fable-5-2 added 2026-11, the one Claude Code
- * 2.1.322 ships as "Fable 5.2"; same family and price as 5-1, not probed here), claude-opus-4-8, claude-opus-4-8[1m],
- * claude-sonnet-5-5, claude-sonnet-5-5[1m] (added below) and claude-haiku-4-5
- * (an alias of the dated id, see NATIVE_MODEL_ALIASES). Left out:
- * claude-sonnet-4-6[1m] answered 429 "Usage credits are required for long
- * context requests", claude-haiku-3-55 answered 404 not_found_error.
- * claude-haiku-5-5 probed on 2026-10-11 on the same OAuth endpoint, no beta:
- * 200 at max_tokens 1, and 200 on a 780k-token request (a million is its
- * standard window, see shared/context-window.ts).
- */
-const MODELS = [
-  "claude-opus-5-5[1m]",
-  "claude-opus-5-5",
-  "claude-opus-5[1m]",
-  "claude-opus-5",
-  "claude-sonnet-5-5[1m]",
-  "claude-sonnet-5-5",
-  "claude-sonnet-5",
-  "claude-fable-5-2",
-  "claude-fable-5-1",
-  "claude-fable-5",
-  "claude-opus-4-8[1m]",
-  "claude-opus-4-8",
-  "claude-opus-4-6",
-  "claude-sonnet-4-6",
-  "claude-haiku-5-5",
-  "claude-haiku-4-5-20251001",
-];
 
 interface NativeSession {
   history: AgentMessage[];
@@ -631,10 +589,32 @@ export class NativeProvider implements AIProvider {
     return built;
   }
 
+  /**
+   * The folder a session's tools work in, as the topic says NOW: its ready
+   * worktree, else its project, else the configured root. Never the
+   * production checkout: its own checkout instead, which `sendChat` makes
+   * before every turn (production-isolation.ts).
+   */
+  private resolveWorkspace(sessionKey: string): string | null {
+    const bound = getTopicWorkspaceForSession(sessionKey) || this.config.defaultWorkspace || null;
+    return sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+  }
+
   /** `messageRows`: how many of the thread's last user rows the message about to be sent is made of (see `sendChat`'s options). */
   private sessionFor(sessionKey: string, messageRows = 1): NativeSession {
     const existing = this.sessions.get(sessionKey);
-    if (existing) { existing.lastUsedAt = Date.now(); return existing; }
+    if (existing) {
+      existing.lastUsedAt = Date.now();
+      // THE FOLDER IS READ AGAIN AT EVERY TURN, NOT KEPT FROM THE FIRST ONE.
+      // A topic with a ready worktree works in it, and that worktree can go
+      // (GC, land, discard) while the session lives in memory for days. Kept,
+      // the dead path stayed the cwd of every `bash`: Bun answered
+      // "ENOENT ... posix_spawn '/usr/sbin/taskpolicy'", naming the binary and
+      // not the folder, while `run_command` (which resolves the topic on every
+      // call) kept working from the same chat (18/12, coordinator topic).
+      existing.workspace = this.resolveWorkspace(sessionKey);
+      return existing;
+    }
     contextEpochs.set(sessionKey, (contextEpochs.get(sessionKey) ?? 0) + 1);
     // La radice: il progetto della topic, poi quella dichiarata a config.
     //
@@ -645,13 +625,7 @@ export class NativeProvider implements AIProvider {
     // credendo di essere altrove: ha cercato il file che gli avevo chiesto con
     // un `find /` (osservato il 2026-08-16), e la volta che lo trova lo
     // modifica pure. Meglio un turno che fallisce con un motivo leggibile.
-    const bound =
-      getTopicWorkspaceForSession(sessionKey)
-      || this.config.defaultWorkspace
-      || null;
-    // Never the production checkout: its own checkout instead, which `sendChat`
-    // makes before the first turn (production-isolation.ts).
-    const workspace = sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT);
+    const workspace = this.resolveWorkspace(sessionKey);
     // UNA SESSIONE FRESCA NON È UNA CONVERSAZIONE NUOVA.
     //
     // Questa Map muore col processo, e su una macchina con
@@ -825,14 +799,21 @@ export class NativeProvider implements AIProvider {
     this.strayWaits.set(sessionKey, wait);
     this.detachedLive.add(sessionKey);
     try {
+      let startedAt: number | undefined;
       const end = await awaitStrayTurn(sessionKey, {
         onUsage: (u, model) => recordTurnUsage(sessionKey, u, model ?? session.model ?? DEFAULT_MODEL),
+        onFound: (store) => { startedAt = store.createdAt; },
       });
       // Adopted even when a Stop ended the wait: the turn's work up to the
       // Stop is in its `end`, and the store is gone once read.
       if (end) {
         const kept = endHistory(end);
         if (kept) session.history = kept;
+        // Its answer goes on its own row too: adopting only the conversation
+        // left the model with a final text the chat never showed (card b0fb391e).
+        // A turn a person stopped is not answered for them.
+        const text = end.stoppedByPerson ? null : finalTextOfHistory(kept);
+        if (text) deliverStrayAnswer({ sessionKey, text, startedAt });
         if (end.calibration) session.calibration = end.calibration as Calibration;
         if (end.delegation) session.delegation = createDelegationTracker(undefined, end.delegation);
       }
@@ -981,7 +962,7 @@ export class NativeProvider implements AIProvider {
       // altrimenti cambiare il modello in Impostazioni non ha effetto finche' il
       // server non riparte — che e' esattamente il difetto che `resolveClaudeCodeModel`
       // ha gia' pagato una volta per claude-code (vedi il suo commento).
-      const turnModel = nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? DEFAULT_MODEL);
+      const turnModel = servedModelId(nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet")));
       // L'effort si rilegge a ogni turno, come l'autonomia: chi muove lo slider
       // se lo aspetta dal messaggio dopo, non dalla prossima chat.
       const turnEffort = resolveClaudeEffort(this.topicEffort(sessionKey));
@@ -1069,7 +1050,7 @@ export class NativeProvider implements AIProvider {
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
       if (nativeDetachedEnabled()) {
-        const spec: TurnSpec = {
+        const spec: TurnSpec & RustHostExtras = {
           v: 1,
           sessionKey,
           model: turnModel,
@@ -1092,8 +1073,10 @@ export class NativeProvider implements AIProvider {
           autonomy: turnOpts.autonomy,
           workspace: workspace ?? "",
           topics: topics ?? null,
+          ...(topics ? { topicsTools: topicsToolNames() } : {}),
           server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() },
           hold: providerHold(),
+          guards: hostGuards(),
         };
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));
@@ -1360,6 +1343,8 @@ export class NativeProvider implements AIProvider {
         signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
         history,
         tools: () => [],
+        // Sent once, never continued: no cache write on the last message.
+        cacheMode: "oneShot",
         toolContext: { workspace: this.config.defaultWorkspace ?? "" },
         onRoundUsage: (round) => {
           const usd = apiCallCostUsd(model, round);
@@ -1395,7 +1380,7 @@ export class NativeProvider implements AIProvider {
 
   /** The model `complete()` runs: the one asked for, else the configured one. */
   completionModel(options?: CompletionOptions): string {
-    return nativeModelId(options?.model ?? this.config.model ?? DEFAULT_MODEL);
+    return servedModelId(nativeModelId(options?.model ?? this.defaultModel()));
   }
 
   /**
@@ -1474,11 +1459,17 @@ export class NativeProvider implements AIProvider {
   }
 
   async listModels(): Promise<string[]> {
-    return [...MODELS];
+    return nativeCatalog(await liveModelIds());
   }
 
+  /** Reads the live setting, as every turn does: the copy taken at boot stays old when the setting moves to a newer model. */
   defaultModel(): string {
-    return this.config.model ?? DEFAULT_MODEL;
+    return resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet");
+  }
+
+  /** The windows `/v1/models` declares for this catalog: they beat the table (1M for a bare 5.6, not 200K). */
+  contextWindows(): Record<string, number> {
+    return declaredWindows(nativeCatalog(), cachedLiveModels());
   }
 
   /** The Claude plan this runtime signs in with: the same credentials as the
@@ -1489,8 +1480,13 @@ export class NativeProvider implements AIProvider {
     return readClaudeSubscription();
   }
 
+  /** The snapshot asks this before `subscription()`: the plan is read off the loop, with a deadline. */
+  refreshSubscription(): Promise<void> {
+    return refreshClaudeSubscription();
+  }
+
   async diagnose(): Promise<ProviderDiagnostic> {
-    const creds = readCredentials();
+    const creds = await readCredentialsOffLoop();
     const requirements = [
       {
         key: "claude-oauth",

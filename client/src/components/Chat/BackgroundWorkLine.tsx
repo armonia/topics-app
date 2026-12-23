@@ -136,8 +136,9 @@ function Line({ work, turnOpen }: { work: TopicBackgroundWork; turnOpen: boolean
     >
       <div className={`${CHAT_STRIP_ROW} flex-wrap gap-y-0.5`}>
         <span className="flex min-w-0 items-center gap-2">
-          <span className={`flex flex-shrink-0 ${isStale ? 'opacity-70' : ''}`}>
-            <SparkLoader size={12} activity="tool" className="flex-shrink-0" />
+          <span className={`flex flex-shrink-0 ${isStale ? 'opacity-70' : ''}`} data-loader-state={turnOpen ? 'working' : 'pending'}>
+            {/* The turn closed, the chat waits on this work: pending, the indigo orbit. */}
+            <SparkLoader size={12} state={turnOpen ? 'working' : 'pending'} activity={turnOpen ? 'tool' : undefined} className="flex-shrink-0" />
           </span>
           <span className="min-w-0 truncate text-compact text-app-text-secondary">
             {n === 0

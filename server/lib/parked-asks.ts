@@ -144,6 +144,49 @@ export function chatsParkedOnQuestion(
   decode: (v: unknown) => string | null,
   opts: { now: number; ttlMs: number; fastPathKeys: readonly string[] },
 ): string[] {
+  const walk = walkParkedChats(db, decode, opts);
+  for (;;) {
+    const step = walk.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Rows decoded between two hand-backs of the turn to the event loop. */
+export const PARKED_DECODE_SLICE = 50;
+
+const parkedInFlight = new WeakMap<AskRowReader, Promise<string[]>>();
+
+/**
+ * Same answer as `chatsParkedOnQuestion`, without holding the event loop: the walk gives the turn back every
+ * `PARKED_DECODE_SLICE` decoded rows ([LAG] profile 2026-12-19: `whatIsStillWorking` blocked the loop for seconds at
+ * load 70-81, the full pass decoding two days of blobs in one go). Callers that overlap share one walk, since the walk
+ * mutates the row cache.
+ */
+export function chatsParkedOnQuestionAsync(
+  db: AskRowReader,
+  decode: (v: unknown) => string | null,
+  opts: { now: number; ttlMs: number; fastPathKeys: readonly string[] },
+): Promise<string[]> {
+  const running = parkedInFlight.get(db);
+  if (running) return running;
+  const p = (async () => {
+    const walk = walkParkedChats(db, decode, opts);
+    for (;;) {
+      const step = walk.next();
+      if (step.done) return step.value;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  })().finally(() => { parkedInFlight.delete(db); });
+  parkedInFlight.set(db, p);
+  return p;
+}
+
+function* walkParkedChats(
+  db: AskRowReader,
+  decode: (v: unknown) => string | null,
+  opts: { now: number; ttlMs: number; fastPathKeys: readonly string[] },
+): Generator<void, string[]> {
+  let decoded = 0;
   let parked: string[] = [];
   const archived = archivedSessionKeys(db);
   try {
@@ -204,6 +247,7 @@ export function chatsParkedOnQuestion(
         // fallback 0 marks "waiting, no timestamp": a real startedAt is > 0.
         const at = fullRow ? waitingAskStartedAt(decode(fullRow.tool_calls), decode(fullRow.blocks), 0, { liveOnly: true }) : null;
         cache.rows.set(r.id, { sig, sessionKey: r.session_key, ts: r.ts ?? null, startedAt: at === 0 ? "now" : at });
+        if (++decoded % PARKED_DECODE_SLICE === 0) yield;
       }
     }
     // A waiting row the delta pass no longer finds was deleted (a cancelled

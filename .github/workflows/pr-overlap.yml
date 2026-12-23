@@ -32,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The append guard diffs against the merge base, so it needs history.
+          fetch-depth: 0
           # The list names single files: cone mode only takes directories and fails on them.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -39,6 +41,7 @@ jobs:
             scripts/pr-overlap.ts
             scripts/pr-overlap-lib.ts
             scripts/check-req-ids.ts
+            scripts/check-spec-append.ts
             scripts/pr-overlap-lib.test.ts
             openspec
       - uses: oven-sh/setup-bun@v2
@@ -49,6 +52,8 @@ jobs:
         run: bun test ./pr-overlap-lib.test.ts
       - name: Requirement ids are unique in this tree
         run: bun run scripts/check-req-ids.ts
+      - name: New requirements go in their own file, not at the end of spec.md
+        run: bun run scripts/check-spec-append.ts --base origin/${{ github.base_ref }}
       - name: Overlap with other open PRs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

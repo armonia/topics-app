@@ -45,6 +45,7 @@ const CLOSE_BUTTON = clsx(
  * A modal window: a title with a close button, a body that scrolls, an
  * optional footer for the actions. Escape and a click on the veil close it.
  * It takes focus when it opens, unless a control inside already did.
+ * @knipignore the shipped app reaches this module through `ConfirmDialog` only; the screens use this one.
  */
 export function Dialog({ title, children, footer, onClose, size = 'md', closeLabel }: {
   title: string;

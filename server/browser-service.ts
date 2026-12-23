@@ -8,6 +8,7 @@ import { pushNetworkEntry, completeNetworkEntry, type NetworkEntry } from "./bro
 import { existsSync, mkdirSync, writeFileSync, readFileSync, statSync, readdirSync } from "fs";
 import { join } from "path";
 import { loadStorageState, saveStorageState, debouncedSaver, saveLastUrl, loadLastUrl, readLastUrlEntry, shouldForgetLastUrl, clearLastUrl, type BrowserStorageState } from "./browser-state-store";
+import { withSharedSessions, publishSharedSessionsSafe } from "./browser-shared-sessions";
 import { seedSharedFromNative } from "./browser-session-handoff";
 import { toServableUrl } from "./browser-local-file-url";
 import { resolveAppDataDir } from "./lib/data-dir";
@@ -1456,7 +1457,9 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
 
       // Load persisted storageState if available (cookies + localStorage).
       // null is fine — newContext accepts undefined storageState.
-      const persistedState = await loadStorageState(id);
+      // Per-site sessions shared across topics (card 3f468723): a login proven
+      // valid in any topic is laid over this one's own state.
+      const persistedState = withSharedSessions(await loadStorageState(id));
       const stealthUA = typeof b.version === "function" ? reducedChromeUserAgent(b.version()) : undefined;
       const context = await b.newContext({
         viewport,
@@ -1538,7 +1541,11 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
         // they'd wake up logged OUT even after cookies restored. Playwright
         // captures IndexedDB into storageState only when asked, and newContext
         // replays it automatically on load (createContext passes this state).
-        const saver = debouncedSaver(id, async () => context.storageState({ indexedDB: true }), 30_000);
+        const saver = debouncedSaver(id, async () => {
+          const state = await context.storageState({ indexedDB: true });
+          publishSharedSessionsSafe(state);
+          return state;
+        }, 30_000);
         // Dirty-check: only serialize+write storageState when the context has
         // seen activity since the last save. A parked/idle context (no nav, no
         // clicks) skips the 30s storageState() serialize + disk write entirely.
@@ -1597,7 +1604,9 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       // sidecar), come già dice destroyContext.
       if (!entry || entry.engine === "chromium") return false;
       try {
-        await saveStorageState(id, await entry.context.storageState({ indexedDB: true }));
+        const state = await entry.context.storageState({ indexedDB: true });
+        await saveStorageState(id, state);
+        publishSharedSessionsSafe(state);
         return true;
       } catch (err: any) {
         console.warn(`[BrowserService] flushStorageState(${id}) failed:`, err?.message ?? err);
@@ -1661,6 +1670,7 @@ export async function createBrowserService(opts: BrowserServiceOptions = {}): Pr
       try {
         const finalState = await entry.context.storageState({ indexedDB: true });
         await saveStorageState(id, finalState);
+        publishSharedSessionsSafe(finalState);
       } catch (err: any) {
         console.warn(`[BrowserService] Final state save failed for ${id}:`, err.message);
       }

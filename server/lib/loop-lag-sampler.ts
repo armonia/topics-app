@@ -197,6 +197,8 @@ export function startLoopLagSampler(deps: {
   cpuMs?: () => number;
   /** Drains the JS profile collected since the last tick (`loop-lag-profile.ts`); a stall prints it. */
   profile?: (() => StallTrace[]) | null;
+  /** Called with the load1 of every stall line; the load-top reporter decides whether to snapshot. */
+  onStall?: (load1: number) => void;
 }): ReturnType<typeof setInterval> {
   const tickMs = deps.tickMs ?? LOOP_LAG_TICK_MS;
   const thresholdMs = deps.thresholdMs ?? LOOP_LAG_THRESHOLD_MS;
@@ -222,6 +224,7 @@ export function startLoopLagSampler(deps: {
     const traces = deps.profile ? deps.profile() : [];
     if (line !== null) {
       deps.log(line);
+      deps.onStall?.(taken.load1);
       // At most PROFILE_LINES_PER_HOUR a hour: at 350 stalls an hour the first
       // dozens already name the phase, the rest would only grow the log.
       if (profileHourStart === null || at - profileHourStart >= 3_600_000) { profileHourStart = at; profileLines = 0; }

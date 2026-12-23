@@ -76,13 +76,13 @@ export function createLateCommentGate(
       return true;
     },
     /** One service note per replaced run, on a replacement slot. */
-    writeNote(taskId: string, runId: string): void {
+    writeNote(taskId: string): void {
       if (!requeued.delete(taskId)) return;
       try {
         svc.addComment({
           taskId, author: "system", kind: "service",
           replaces: NODE_COMMENT_NOTE,
-          content: `${NODE_COMMENT_NOTE} \`${runId.slice(0, 8)}\`.`,
+          content: `${NODE_COMMENT_NOTE}.`,
         });
       } catch { /* best-effort */ }
     },

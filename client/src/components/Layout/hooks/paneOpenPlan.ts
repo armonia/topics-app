@@ -73,3 +73,18 @@ export function planOpenPane(
 
   return { kind: 'append', pane: newPane, groupId: targetGroup.id };
 }
+
+/**
+ * What opening a file asks of the planner: a real tab, matched by path so an
+ * open file is reactivated instead of duplicated, and never a preview that the
+ * next file would replace.
+ */
+export function openFileRequest(path: string, id: string, title: string): {
+  pane: Pane;
+  opts: { matchExisting: (p: Pane) => boolean };
+} {
+  return {
+    pane: { id, type: 'file', filePath: path, title, preview: false },
+    opts: { matchExisting: p => p.type === 'file' && p.filePath === path },
+  };
+}

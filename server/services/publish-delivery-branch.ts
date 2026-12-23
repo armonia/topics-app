@@ -61,18 +61,40 @@ export async function openDraftPullRequest(
   if (!pr.ok && /no commits between/i.test(pr.error)) return { ok: true, url: "" };
   if (!pr.ok) return { ok: false, error: pr.error };
   // Fire and forget: the review answer never waits on the cleanup of earlier rounds.
-  if (taskId && branch !== CI_BASE_BRANCH) {
+  // Once per (card, draft): each run lists up to 200 open pull requests twice, and the
+  // checks gate re-enters here every 25 s while a card waits for its checks.
+  const supersedeKey = taskId ? `${taskId}|${pr.value.number}` : "";
+  if (taskId && branch !== CI_BASE_BRANCH && !supersededRounds.has(supersedeKey)) {
+    remember(supersededRounds, supersedeKey);
     void tagAndSupersede(port, repoPath, repo.value, branch, taskId, pr.value.number)
-      .catch((err) => console.warn("[publish-delivery] cleanup of earlier rounds failed", err));
+      .then((done) => { if (!done) supersededRounds.delete(supersedeKey); })
+      .catch((err) => {
+        supersededRounds.delete(supersedeKey);
+        console.warn("[publish-delivery] cleanup of earlier rounds failed", err);
+      });
   }
   return { ok: true, url: pr.value.url };
 }
 
-/** Housekeeping after the draft exists: never throws, never refuses the review. */
-async function tagAndSupersede(port: GithubPort, cwd: string, repo: string, branch: string, taskId: string, keep: number): Promise<void> {
+/** `${taskId}|${keep}` of the cleanups already done (or running): a failed one is forgotten, so it is retried. */
+const supersededRounds = new Set<string>();
+const REMEMBER_CAP = 2000;
+
+/** Adds a key to a bounded set: past the cap the oldest keys go (a Set iterates in insertion order). */
+function remember(set: Set<string>, key: string): void {
+  set.add(key);
+  for (const old of set) {
+    if (set.size <= REMEMBER_CAP) break;
+    set.delete(old);
+  }
+}
+
+/** Housekeeping after the draft exists: never throws, never refuses the review. `true` = done without problems. */
+async function tagAndSupersede(port: GithubPort, cwd: string, repo: string, branch: string, taskId: string, keep: number): Promise<boolean> {
   try {
     const tag = cardTag(taskId);
     const open = await port.openPullRequests(cwd, repo);
+    if (!open.ok) return false;
     const mine = open.ok ? open.value.find((p) => p.number === keep && p.headRefName === branch) : undefined;
     if (mine && !mine.title.includes(tag) && port.setPullRequestTitle) {
       await port.setPullRequestTitle(cwd, repo, keep, `${mine.title} ${tag}`);
@@ -81,10 +103,49 @@ async function tagAndSupersede(port: GithubPort, cwd: string, repo: string, bran
       cwd, repo, taskId, branch, baseBranch: CI_BASE_BRANCH, keep,
       comment: `Superseded by #${keep}: the card went to review again on \`${branch}\`.`,
     });
-    if (out.problems.length) console.warn(`[publish-delivery] cleanup of earlier rounds of ${taskId.slice(0, 8)}: ${out.problems.join("; ")}`);
+    if (out.problems.length) {
+      console.warn(`[publish-delivery] cleanup of earlier rounds of ${taskId.slice(0, 8)}: ${out.problems.join("; ")}`);
+      return false;
+    }
+    return true;
   } catch (err) {
     console.warn("[publish-delivery] cleanup of earlier rounds failed", err);
+    return false;
   }
+}
+
+/**
+ * SUCCESSES OF `publishDeliveryBranch`, BY TIP.
+ *
+ * While a card waits for its checks, the gate's long-poll re-enters the publish
+ * check every 25 s, and each pass cost about five GitHub calls (two `ls-remote`,
+ * up to three `gh pr list`). With 8-10 deliveries waiting that was ~100
+ * connections a minute from one machine: on 18/12/2026 the home router blocked
+ * GitHub for an hour and every land stopped. A success is remembered for
+ * PUBLISH_CACHE_TTL_MS under its exact local tip: a new commit changes the key,
+ * so the next pass checks origin again. Refusals are never remembered.
+ */
+export const PUBLISH_CACHE_TTL_MS = 10 * 60_000;
+const publishSuccesses = new Map<string, { outcome: PublishOutcome; at: number }>();
+
+function cachedSuccess(key: string, now: number): PublishOutcome | null {
+  const hit = publishSuccesses.get(key);
+  if (!hit) return null;
+  if (now - hit.at < PUBLISH_CACHE_TTL_MS) return { ...hit.outcome };
+  publishSuccesses.delete(key);
+  return null;
+}
+
+function rememberSuccess(key: string, outcome: PublishOutcome, now: number): void {
+  if (outcome.refusal !== null) return;
+  for (const [k, v] of publishSuccesses) if (now - v.at >= PUBLISH_CACHE_TTL_MS) publishSuccesses.delete(k);
+  publishSuccesses.set(key, { outcome: { ...outcome }, at: now });
+}
+
+/** @internal Test seam: forgets every remembered success and cleanup. */
+export function resetPublishCachesForTests(): void {
+  publishSuccesses.clear();
+  supersededRounds.clear();
 }
 
 export async function publishDeliveryBranch(
@@ -113,6 +174,10 @@ export async function publishDeliveryBranch(
       ? { refusal: null }
       : { refusal: `the commits of \`${branch}\` are not on the local main, and this project is published from main. merge them there and run the project's publish script, THEN set status='review'` };
   }
+  // Same tip already published and its draft found within the TTL: no GitHub call at all.
+  const cacheKey = [repoPath, branch, tip.stdout.trim(), commit ?? "", taskId ?? ""].join("|");
+  const hit = cachedSuccess(cacheKey, Date.now());
+  if (hit) return hit;
   // No `origin` at all (a local-only project): there is nowhere to publish to.
   if ((await run(repoPath, ["remote", "get-url", "origin"])).code !== 0) return { refusal: null };
   const base = (await run(repoPath, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"])).code === 0
@@ -135,7 +200,9 @@ ${result.guard}` : ""}. ` +
   if (unreachable.refusal) return unreachable;
   const pr = await openPr(repoPath, branch, taskId);
   if (!pr.ok) return { refusal: `the branch \`${branch}\` is on origin but its pull request could not be opened: ${pr.error}. fix that, THEN set status='review'` };
-  return pr.url ? { refusal: null, prUrl: pr.url } : { refusal: null };
+  const outcome: PublishOutcome = pr.url ? { refusal: null, prUrl: pr.url } : { refusal: null };
+  rememberSuccess(cacheKey, outcome, Date.now());
+  return outcome;
 }
 
 /** Refuses when the card's recorded delivery commit is not on the origin branch (nor on origin/main). */

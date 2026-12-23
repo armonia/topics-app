@@ -24,6 +24,7 @@ import { commitIsIn, listOwnCommits, type GitRunner } from "./own-commits";
 import { SPAWN_TIMEOUT, runBounded } from "../lib/bounded-spawn";
 import { changeUndoneOn, someHunkUndoneOn } from "./change-undone";
 import { runGit } from "../lib/run-git";
+import { integrationBranch } from "./integration-branch";
 
 /** Generated, build-output, lockfile and lockstep-version paths — never unique work. */
 const NOISE_RE =
@@ -55,9 +56,6 @@ export async function gitExit(cwd: string, args: string[], run?: GitRunner): Pro
   return (await runGit(cwd, args, { timeoutMs: SPAWN_TIMEOUT.query })).code;
 }
 
-/** The published main, when the repo has an origin that has one. */
-export const ORIGIN_MAIN = "refs/remotes/origin/main";
-
 /**
  * The main a landing verdict is asked of. "Landed" means on origin/main: a
  * merge that only sits on this disk's main (card 48588f6e, 2026-11-12) is not
@@ -65,8 +63,10 @@ export const ORIGIN_MAIN = "refs/remotes/origin/main";
  * with no origin main has no published one, and its local main is the product.
  */
 export async function publishedMainRef(repoPath: string, run?: GitRunner): Promise<string> {
-  if (await publishMainDisabled(repoPath, run)) return "main";
-  return (await gitExit(repoPath, ["rev-parse", "--verify", "--quiet", `${ORIGIN_MAIN}^{commit}`], run)) === 0 ? ORIGIN_MAIN : "main";
+  const trunk = await integrationBranch(repoPath, run);
+  if (await publishMainDisabled(repoPath, run)) return trunk;
+  const remote = `refs/remotes/origin/${trunk}`;
+  return (await gitExit(repoPath, ["rev-parse", "--verify", "--quiet", `${remote}^{commit}`], run)) === 0 ? remote : trunk;
 }
 
 /**

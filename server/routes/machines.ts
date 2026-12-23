@@ -112,6 +112,7 @@ const UPSTREAM_STATUS: Record<NodeFailureReason, number> = {
   rejected: 502,
   model_rejected: 502,
   paused: 409,
+  blocked_copy: 502,
   not_found: 502,
   server_error: 502,
 };

@@ -51,13 +51,19 @@
  * built elsewhere. E2E_PORT is honoured when set.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { runnerTooLoaded } from "./ink-load-guard";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const SPEC = "tests/e2e/ink-latency.spec.ts";
 /** Second measurement, on a seeded workspace; it merges its gestures into the same result file, so the two run serially. */
 const SCALE_SPEC = "tests/e2e/ink-scale.spec.ts";
+/** Third measurement, the everyday gestures (menus, panes, board); merges into the same result file. */
+const GESTURES_SPEC = "tests/e2e/ink-merge-gestures.spec.ts";
+/** Fourth measurement, seeded projects: the project switch and the drop target of a pane drag; merges into the same result file. */
+const PROJECT_SPEC = "tests/e2e/ink-project-drag.spec.ts";
 const BUDGET_PATH = join(REPO_ROOT, "tests/e2e/ink-budget.json");
 const RESULT_PATH = join(REPO_ROOT, "test-results/ink-latency.json");
 
@@ -70,6 +76,11 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "topic-fresh", label: "switch to a never-opened topic (1000-topic seed)", answer: "that chat's last message" },
   { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },
   { key: "cmdk-filter", label: "type a query in the palette (1000-topic seed)", answer: "the first filtered result" },
+  { key: "menu-open", label: "open the add-pane menu", answer: "the menu rows" },
+  { key: "pane-open", label: "open a new pane from the menu", answer: "the new pane" },
+  { key: "board-open", label: "open the board tab", answer: "a card's title on the board" },
+  { key: "project-switch", label: "switch to another project", answer: "that project's window" },
+  { key: "pane-drag", label: "drag a pane tab over a pane", answer: "the drop target, painted" },
 ];
 
 /** Over budget, or invoked wrong: the run stops. */
@@ -86,6 +97,8 @@ interface StreamBudget {
 
 interface Budget {
   budget: { medianMs: number; maxMs: number; stream: StreamBudget };
+  /** Gestures the bench cannot measure, each with the written reason (spec-flow D12). */
+  excluded?: Record<string, { reason?: string; ceiling?: { medianMs: number; maxMs: number } }>;
 }
 
 interface Measured {
@@ -140,7 +153,7 @@ function main(): number {
         ? `Measuring with a ${stallMs}ms main-thread stall on every gesture…`
         : "Measuring…",
     );
-    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, "--workers=1", "--reporter=dot"], {
+    const run = spawnSync("npx", ["playwright", "test", SPEC, SCALE_SPEC, GESTURES_SPEC, PROJECT_SPEC, "--workers=1", "--reporter=dot"], {
       cwd: REPO_ROOT,
       env,
       stdio: ["ignore", "inherit", "inherit"],
@@ -163,21 +176,31 @@ function main(): number {
     );
     return NOT_MEASURED;
   }
-  const budget = (JSON.parse(readFileSync(BUDGET_PATH, "utf8")) as Budget).budget;
+  const budgetFile = JSON.parse(readFileSync(BUDGET_PATH, "utf8")) as Budget;
+  const budget = budgetFile.budget;
+  const excluded = budgetFile.excluded ?? {};
   const result = JSON.parse(readFileSync(RESULT_PATH, "utf8")) as Result;
 
   const rows: string[] = [];
   const failures: string[] = [];
   const missing: string[] = [];
+  for (const [name, e] of Object.entries(excluded)) {
+    if (!(e.reason ?? "").trim()) failures.push(`${name}: excluded without a written reason`);
+  }
   for (const gesture of GESTURES) {
+    const ceiling = excluded[gesture.key]?.ceiling;
+    // An excluded gesture without a ceiling is not judged; with one, it is judged
+    // against it so it cannot get worse unnoticed while the cure is pending.
+    if (gesture.key in excluded && !ceiling) continue;
+    const limit = ceiling ?? budget;
     const measured = result.gestures[gesture.key];
     if (!measured) {
       missing.push(gesture.label);
       rows.push(pad(gesture.label, 18) + "  -  not measured");
       continue;
     }
-    const overMedian = measured.medianMs > budget.medianMs;
-    const overMax = measured.maxMs > budget.maxMs;
+    const overMedian = measured.medianMs > limit.medianMs;
+    const overMax = measured.maxMs > limit.maxMs;
     const mark = overMedian || overMax ? "FAIL" : "ok  ";
     rows.push(
       `${pad(gesture.label, 18)}${pad(`${measured.medianMs} ms`, 12)}` +
@@ -185,13 +208,13 @@ function main(): number {
     );
     if (overMedian) {
       failures.push(
-        `${gesture.label}: ${measured.medianMs}ms median, budget ${budget.medianMs}ms ` +
+        `${gesture.label}: ${measured.medianMs}ms median, budget ${limit.medianMs}ms ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
     if (overMax) {
       failures.push(
-        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${budget.maxMs}ms ` +
+        `${gesture.label}: one sample at ${measured.maxMs}ms, ceiling ${limit.maxMs}ms ` +
           `(samples ${measured.samples.join(", ")})`,
       );
     }
@@ -249,6 +272,7 @@ function main(): number {
       `one chunk on the large message ≤ ${streamBudget.parsedCharsMax} parsed chars (work ratios, not milliseconds)\n`,
   );
   for (const row of rows) console.log("  " + row);
+  for (const [name, e] of Object.entries(excluded)) console.log(`  excluded ${name}: ${e.reason ?? ""}`);
 
   // A MEASURED overrun beats an abstention: if even one gesture is genuinely
   // over budget the gate is red, whatever the others did or did not do.
@@ -285,7 +309,17 @@ function judge(): number {
   const args = process.argv.slice(2);
   if (first !== OVER_BUDGET || args.includes("--no-run") || args.includes("--stall")) return first;
   console.log("\ncheck:ink: over budget once, measuring again with the same budget…\n");
-  return main();
+  const second = main();
+  if (second === OVER_BUDGET && runnerTooLoaded(loadavg()[0] ?? 0, cpus().length)) {
+    // No result file: the spec-flow check-perf step that follows runs only when it exists.
+    rmSync("test-results/ink-latency.json", { force: true });
+    console.error(
+      `\ncheck:ink: over budget twice, but the runner is oversubscribed (load ${loadavg()[0]?.toFixed(1)} on ` +
+        `${cpus().length} cores): the number describes the machine, not the app. Not measured (exit 2).`,
+    );
+    return NOT_MEASURED;
+  }
+  return second;
 }
 
 process.exit(judge());

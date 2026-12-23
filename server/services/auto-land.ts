@@ -41,6 +41,7 @@
  *      owner's rule of 09/11 turned it: technical cards close themselves, with
  *      the whole bar green on the commit that lands.
  */
+import { autoLandedNote } from "../../shared/person-copy";
 import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
@@ -456,8 +457,7 @@ export function createAutoLander(deps: AutoLanderDeps) {
       try {
         deps.note(
           taskId,
-          `Atterrata da sola: la barra della board è verde per intero sul commit consegnato (\`${commit.slice(0, 8)}\`), niente richiede una persona ` +
-            "e la card non fa domande. Si chiude solo a merge confermato su main; se il ramo si è mosso o è rimasto indietro non lo tocco e resta in review.",
+          autoLandedNote(),
         );
       } catch (err) { log(`[auto-land] nota non scritta per ${taskId}: ${String(err)}`); }
       return null;

@@ -21,9 +21,19 @@
  */
 
 import { getDatabase } from "../db";
+import { normalizePreJobAwakeMinutes } from "./power-schedule";
 import { warnDeprecatedEnv } from "../lib/env-alias";
-import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
 import { SUBAGENT_MODELS } from "../lib/subagent-launch";
+import {
+  OUTPUT_LANGUAGES,
+  type OutputLanguage,
+  DISCORD_DETAIL_LEVELS,
+  type DiscordDetailLevel,
+  AGENT_RUNTIMES,
+  DEFAULT_AGENT_RUNTIME,
+  type AgentRuntime,
+} from "../../shared/types";
+import { normalizeWorktreeRoot } from "../lib/worktree-root-setting";
 import { parseReservedAskClasses, type AskClass } from "../../shared/ask-class";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import {
@@ -47,142 +57,22 @@ import {
   type GcForeignMode,
 } from "../../shared/worktree-settings";
 import {
-  OUTPUT_LANGUAGES,
-  type OutputLanguage,
-  DISCORD_DETAIL_LEVELS,
-  type DiscordDetailLevel,
-  AGENT_RUNTIMES,
-  DEFAULT_AGENT_RUNTIME,
-  type AgentRuntime,
-} from "../../shared/types";
+  DEFAULT_MEM_GATE_COMPRESSOR_PCT,
+  DEFAULT_MEM_GATE_FREE_MB,
+  DEFAULT_MEM_GATE_PRESSURE_LEVEL,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MB,
+  DEFAULT_MEM_GATE_SWAP_GROWTH_MIN,
+  MEM_GATE_COMPRESSOR_PCT_RANGE,
+  MEM_GATE_FREE_MB_RANGE,
+  MEM_GATE_PRESSURE_LEVEL_RANGE,
+  MEM_GATE_SWAP_GROWTH_MB_RANGE,
+  MEM_GATE_SWAP_GROWTH_MIN_RANGE,
+} from "../../shared/memory-gate-settings";
+import type { MacMemoryPressureThresholds } from "./mac-memory-pressure-gate";
 
-/** Config dei provider AI. Omonimo ma NON parente dell'`AppSettings` del
- *  client (`client/src/types/index.ts`), che sono le preferenze della UI. */
-export interface AppSettings {
-  aiProvider: string | null;
-  claudeModel: string | null;
-  claudeMaxTokens: number | null;
-  claudeEffort: string | null;
-  openaiModel: string | null;
-  openaiMaxTokens: number | null;
-  codexModel: string | null;
-  codexReasoningEffort: string | null;
-  museModel: string | null;
-  claudeCodePermissionMode: string | null;
-  codexApprovalMode: string | null;
-  claudeCodeEnabled: boolean | null;
-  /** La lingua in cui il modello deve rispondere (migration 087). NULL = «auto»,
-   *  cioè nessuna direttiva: il modello sceglie come ha sempre fatto. */
-  outputLanguage: string | null;
-  /** Topics pubblica il tuo stato su Discord (migration 102). NULL = mai
-   *  toccato = SPENTO: si veda il commento della migration sul perché il
-   *  default non può essere acceso. */
-  discordPresenceEnabled: boolean | null;
-  /** Quanto di quello stato si vede (`DiscordDetailLevel`). NULL = il default
-   *  del codice, `activity`. */
-  discordDetailLevel: string | null;
-  /** Con quale meccanica si esegue un agente: `cli` (una CLI per sessione) o
-   *  `jcode` (sessioni ACP dentro un demone condiviso). NULL = mai toccato =
-   *  `cli`, il sistema storico. Vedi la migration `agent-runtime` per i numeri
-   *  che giustificano l'esistenza dell'interruttore. */
-  agentRuntime: string | null;
-  /** Mostrare la spesa in dollari sulla pagina pubblica del profilo.
-   *  DEFAULT false: la spesa e' un dato personale e non compare senza consenso
-   *  esplicito. Chi la vuole visibile la attiva manualmente. */
-  profilePublishCost: boolean | null;
-  /** Token opaco nel percorso della pagina pubblica del profilo.
-   *  NULL = pagina spenta (404). Non-null = pagina attiva a /public/profile/<token>.
-   *  Generato dal server al primo click su «Pubblica», azzerato con «Revoca». */
-  profileShareToken: string | null;
-  /** Topics snapshots the tree BEFORE every turn, onto a dedicated ref
-   *  (`refs/topics/checkpoints/<session>/<seq>`, see
-   *  `services/turn-checkpoints.ts`). NULL = never touched = OFF: it writes git
-   *  objects into somebody else's repository on every turn, so it has to arrive
-   *  without touching anyone until they switch it on. */
-  turnCheckpointsEnabled: boolean | null;
-  /** Hold off idle sleep while an agent works. NULL = never touched = ON. */
-  keepAwakeEnabled: boolean | null;
-  /** The calendar feed the sidebar reads (card aa641133). NULL = never touched
-   *  = OFF, and nothing is fetched: see the migration on why an integration
-   *  cannot start reading a calendar just because the app was installed. */
-  calendarEnabled: boolean | null;
-  /** The iCalendar address. A SECRET (whoever holds it reads that calendar),
-   *  so it stays in the local database and never travels in an agenda. */
-  calendarFeedUrl: string | null;
-  /** Maximum age of the cached agenda, in minutes. NULL = the code default. */
-  calendarRefreshMinutes: number | null;
-  /** How far ahead the agenda looks, in days. NULL = the code default. */
-  calendarHorizonDays: number | null;
-  /** LEVEL 1 of the cleanup of closed browsers' data
-   *  (`shared/browser-store-reap.ts`): empty the cache of the idle orphan
-   *  stores, keep the logins. NULL = never touched = ON; only an explicit
-   *  false stops it. */
-  browserStoreCacheReapEnabled: boolean | null;
-  /** LEVEL 2: remove the whole store too (logins, cookies, local storage).
-   *  NULL = never touched = OFF; only an explicit true turns it on, and it
-   *  counts only while level 1 is on. */
-  browserStoreReapEnabled: boolean | null;
-  /** Days without use before a closed browser's store is removed, 7..365.
-   *  NULL = the code default, 60. */
-  browserStoreReapAfterDays: number | null;
-  /** Where an agent CLI lives when the automatic probe cannot find it: a JSON
-   *  object keyed by agent id, `{"codex": "/abs/path"}` (migration
-   *  `agent-bin-paths`). NULL = nothing was ever pointed at by hand, which is
-   *  the normal case. Written by `POST /api/providers/cli/configure`, which
-   *  validates the path before it lands here. */
-  agentBinPaths: string | null;
-  /** When the first-run screen was seen on this installation. */
-  firstRunDoneAt: string | null;
-  /** Board that receives a card when a machine's security check goes red. NULL = no cards. */
-  securityAlertsProjectId: string | null;
-  /** Thresholds and declared proofs of the self-check round, as a JSON object (see `topics-check.ts`). NULL = defaults, no proofs. */
-  topicsCheck: string | null;
-  /** JSON: adapter command, owner destination, quiet hours and the agent-job mode (`server/schedule/deliver/settings.ts`). NULL = nothing configured. */
-  scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
-  mailboxes: string | null;
-  /** Folder every worktree is created in (`worktree-standard`, T1). NULL = `<topicsHome>/worktrees`. */
-  worktreeRoot: string | null;
-  /** Cap on the worktrees of one project. NULL = `DEFAULT_WORKTREE_MAX_PER_PROJECT`. */
-  worktreeMaxPerProject: number | null;
-  /** Free GB under which dispatch stops admitting cards. NULL = `DEFAULT_WORKTREE_DISK_FLOOR_GB`. */
-  worktreeDiskFloorGb: number | null;
-  /** `shared` | `per-worktree`. NULL = shared. */
-  cargoTargetMode: string | null;
-  /** `off` | `merged`: whether cleanup may remove worktrees made outside the root. NULL = off. */
-  gcForeign: string | null;
-  /** Days of silence before an unmerged branch's worktree counts as stale. NULL = the default, 7. */
-  worktreeAbandonDays: number | null;
-  /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. NULL = topics. */
-  claudeWorktreeHooks: string | null;
-  /** Days a ghost folder moved to `{root}/.quarantine` is kept before it is deleted. NULL = the default, 7. */
-  worktreeQuarantineDays: number | null;
-  /** Minutes a background `run_command` may run before the wrapper stops it (a service with a listening port is exempt). NULL = the default, 10; 0 = no cap. */
-  commandMaxMinutes: number | null;
-  /** The IANA time zone every time of day shown to the user is written in. NULL =
-   *  the device's own zone (`deviceTimeZone()`), which is the default that matters. */
-  timeZone: string | null;
-  productionCheckout: string | null; // folder served in production; NULL = no release after a land
-  /** The limit proposed when a person sets one for a project, written in `quotaDefaultUnit`. NULL = 10. */
-  quotaDefaultLimit: number | null;
-  /** `pct` | `points` | `currency`. NULL = pct (a share of one account's week). */
-  quotaDefaultUnit: string | null;
-  /** The model every sub-agent spawned inside a board task uses instead of its
-   *  agent profile's own choice (migration `app-settings-task-model`).
-   *  NULL = never touched = the profile decides, unchanged. One of
-   *  `SUBAGENT_MODELS` (`server/lib/subagent-launch.ts`); an explicit `model` on
-   *  the spawn call still wins over this. */
-  taskSubagentModel: string | null;
-  /** JSON list of the names a waits line of a card description may carry
-   *  (`shared/waits-on-person.ts`). NULL = none declared: the line names nobody and never counts. */
-  ownerNames: string | null;
-  /** JSON list of ask classes (`shared/ask-class.ts`). NULL = none: a `human_ask` needs no class.
-   *  Non-empty: a `human_ask` without a valid class is refused with a 400. */
-  reservedAskClasses: string | null;
-  dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
-  finishedSeenAfterHours: number | null; // NULL or 0 = never
-  finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
-}
+import type { AppSettings } from "./app-settings-shape";
+
+export type { AppSettings };
 
 const EMPTY: AppSettings = {
   aiProvider: null,
@@ -205,6 +95,8 @@ const EMPTY: AppSettings = {
   profileShareToken: null,
   turnCheckpointsEnabled: null,
   keepAwakeEnabled: null,
+  preJobAwakeMinutes: null,
+  scheduleWakeEnabled: null,
   calendarEnabled: null,
   calendarFeedUrl: null,
   calendarRefreshMinutes: null,
@@ -230,12 +122,28 @@ const EMPTY: AppSettings = {
   timeZone: null, productionCheckout: null,
   quotaDefaultLimit: null,
   quotaDefaultUnit: null,
+  subagentCapUnit: null,
+  subagentChildCap: null,
+  subagentChainCap: null,
+  subagentParentCap: null,
   taskSubagentModel: null,
+  sessionDefaultProvider: null,
+  sessionDefaultModel: null,
+  sessionDefaultEffort: null,
+  sessionDefaultFast: null,
   ownerNames: null,
   reservedAskClasses: null,
   dockCount: null,
   finishedSeenAfterHours: null,
   finishedSessionPhrases: null,
+  machineHealth: null,
+  processReaper: null,
+  agentDeletableFolders: null,
+  memGateCompressorPct: null,
+  memGatePressureLevel: null,
+  memGateFreeMb: null,
+  memGateSwapGrowthMb: null,
+  memGateSwapGrowthMin: null,
 };
 
 interface Row {
@@ -259,6 +167,8 @@ interface Row {
   profile_share_token: string | null;
   turn_checkpoints_enabled: number | null;
   keep_awake_enabled: number | null;
+  pre_job_awake_minutes: number | null;
+  schedule_wake_enabled: number | null;
   calendar_enabled: number | null;
   calendar_feed_url: string | null;
   calendar_refresh_minutes: number | null;
@@ -284,12 +194,28 @@ interface Row {
   time_zone: string | null; production_checkout: string | null;
   quota_default_limit: number | null;
   quota_default_unit: string | null;
+  subagent_cap_unit: string | null;
+  subagent_child_cap: number | null;
+  subagent_chain_cap: number | null;
+  subagent_parent_cap: number | null;
   task_subagent_model: string | null;
+  session_default_provider: string | null;
+  session_default_model: string | null;
+  session_default_effort: string | null;
+  session_default_fast: number | null;
   owner_names_json: string | null;
   reserved_ask_classes_json: string | null;
   dock_count: string | null;
   finished_seen_after_hours: number | null;
   finished_session_phrases: string | null;
+  machine_health_json: string | null;
+  process_reaper_json: string | null;
+  agent_deletable_folders: string | null;
+  mem_gate_compressor_pct: number | null;
+  mem_gate_pressure_level: number | null;
+  mem_gate_free_mb: number | null;
+  mem_gate_swap_growth_mb: number | null;
+  mem_gate_swap_growth_min: number | null;
 }
 
 function rowToSettings(r: Row): AppSettings {
@@ -319,6 +245,9 @@ function rowToSettings(r: Row): AppSettings {
       r.turn_checkpoints_enabled == null ? null : r.turn_checkpoints_enabled === 1,
     keepAwakeEnabled:
       r.keep_awake_enabled == null ? null : r.keep_awake_enabled === 1,
+    preJobAwakeMinutes: r.pre_job_awake_minutes ?? null,
+    scheduleWakeEnabled:
+      r.schedule_wake_enabled == null ? null : r.schedule_wake_enabled === 1,
     calendarEnabled: r.calendar_enabled == null ? null : r.calendar_enabled === 1,
     calendarFeedUrl: r.calendar_feed_url ?? null,
     calendarRefreshMinutes: r.calendar_refresh_minutes ?? null,
@@ -347,12 +276,28 @@ function rowToSettings(r: Row): AppSettings {
     productionCheckout: r.production_checkout ?? null,
     quotaDefaultLimit: r.quota_default_limit ?? null,
     quotaDefaultUnit: r.quota_default_unit ?? null,
+    subagentCapUnit: r.subagent_cap_unit ?? null,
+    subagentChildCap: r.subagent_child_cap ?? null,
+    subagentChainCap: r.subagent_chain_cap ?? null,
+    subagentParentCap: r.subagent_parent_cap ?? null,
     taskSubagentModel: r.task_subagent_model ?? null,
+    sessionDefaultProvider: r.session_default_provider ?? null,
+    sessionDefaultModel: r.session_default_model ?? null,
+    sessionDefaultEffort: r.session_default_effort ?? null,
+    sessionDefaultFast: r.session_default_fast == null ? null : r.session_default_fast === 1,
     ownerNames: r.owner_names_json ?? null,
     reservedAskClasses: r.reserved_ask_classes_json ?? null,
     dockCount: r.dock_count ?? null,
     finishedSeenAfterHours: r.finished_seen_after_hours ?? null,
     finishedSessionPhrases: r.finished_session_phrases ?? null,
+    machineHealth: r.machine_health_json ?? null,
+    processReaper: r.process_reaper_json ?? null,
+    agentDeletableFolders: r.agent_deletable_folders ?? null,
+    memGateCompressorPct: r.mem_gate_compressor_pct ?? null,
+    memGatePressureLevel: r.mem_gate_pressure_level ?? null,
+    memGateFreeMb: r.mem_gate_free_mb ?? null,
+    memGateSwapGrowthMb: r.mem_gate_swap_growth_mb ?? null,
+    memGateSwapGrowthMin: r.mem_gate_swap_growth_min ?? null,
   };
 }
 
@@ -376,15 +321,17 @@ export function readAppSettings(): AppSettings {
                 claude_code_permission_mode, codex_approval_mode, claude_code_enabled,
                 output_language, discord_presence_enabled, discord_detail_level,
                 agent_runtime, profile_publish_cost, profile_share_token,
-                turn_checkpoints_enabled, keep_awake_enabled, agent_bin_paths,
+                turn_checkpoints_enabled, keep_awake_enabled, pre_job_awake_minutes, schedule_wake_enabled, agent_bin_paths,
                 calendar_enabled, calendar_feed_url,
                 calendar_refresh_minutes, calendar_horizon_days,
                 browser_store_cache_reap_enabled, browser_store_reap_enabled,
                 browser_store_reap_after_days, first_run_done_at, security_alerts_project_id, topics_check_json, scheduled_delivery_json, mailboxes_json,
                 worktree_root, worktree_max_per_project, worktree_disk_floor_gb,
                 cargo_target_mode, gc_foreign, worktree_abandon_days, claude_worktree_hooks,
-                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, task_subagent_model,
-                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases
+                worktree_quarantine_days, command_max_minutes, time_zone, quota_default_limit, quota_default_unit, subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap, task_subagent_model,
+                session_default_provider, session_default_model, session_default_effort, session_default_fast,
+                owner_names_json, reserved_ask_classes_json, dock_count, finished_seen_after_hours, production_checkout, finished_session_phrases, machine_health_json, process_reaper_json, agent_deletable_folders,
+                mem_gate_compressor_pct, mem_gate_pressure_level, mem_gate_free_mb, mem_gate_swap_growth_mb, mem_gate_swap_growth_min
            FROM app_settings WHERE id = 1`,
     )
     .get() as Row | null;
@@ -427,6 +374,8 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   profileShareToken: "profile_share_token",
   turnCheckpointsEnabled: "turn_checkpoints_enabled",
   keepAwakeEnabled: "keep_awake_enabled",
+  preJobAwakeMinutes: "pre_job_awake_minutes",
+  scheduleWakeEnabled: "schedule_wake_enabled",
   calendarEnabled: "calendar_enabled",
   calendarFeedUrl: "calendar_feed_url",
   calendarRefreshMinutes: "calendar_refresh_minutes",
@@ -453,17 +402,34 @@ const COLUMNS: Record<keyof AppSettings, string> = {
   productionCheckout: "production_checkout",
   quotaDefaultLimit: "quota_default_limit",
   quotaDefaultUnit: "quota_default_unit",
+  subagentCapUnit: "subagent_cap_unit",
+  subagentChildCap: "subagent_child_cap",
+  subagentChainCap: "subagent_chain_cap",
+  subagentParentCap: "subagent_parent_cap",
   taskSubagentModel: "task_subagent_model",
+  sessionDefaultProvider: "session_default_provider",
+  sessionDefaultModel: "session_default_model",
+  sessionDefaultEffort: "session_default_effort",
+  sessionDefaultFast: "session_default_fast",
   ownerNames: "owner_names_json",
   reservedAskClasses: "reserved_ask_classes_json",
   dockCount: "dock_count",
   finishedSeenAfterHours: "finished_seen_after_hours",
   finishedSessionPhrases: "finished_session_phrases",
+  machineHealth: "machine_health_json",
+  processReaper: "process_reaper_json",
+  agentDeletableFolders: "agent_deletable_folders",
+  memGateCompressorPct: "mem_gate_compressor_pct",
+  memGatePressureLevel: "mem_gate_pressure_level",
+  memGateFreeMb: "mem_gate_free_mb",
+  memGateSwapGrowthMb: "mem_gate_swap_growth_mb",
+  memGateSwapGrowthMin: "mem_gate_swap_growth_min",
 };
 
 const BOOLEAN_KEYS = new Set<keyof AppSettings>([
   "claudeCodeEnabled", "discordPresenceEnabled", "profilePublishCost", "turnCheckpointsEnabled",
-  "keepAwakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "keepAwakeEnabled", "scheduleWakeEnabled", "calendarEnabled", "browserStoreCacheReapEnabled", "browserStoreReapEnabled",
+  "sessionDefaultFast",
 ]);
 
 /** Patch the singleton row: only keys in `patch` change, `null` clears one (back to env/default). */
@@ -706,6 +672,31 @@ export function resolveKeepAwakeEnabled(s = getAppSettings()): boolean {
   return s.keepAwakeEnabled !== false;
 }
 
+/** Minutes of keep-awake before the next scheduled job: NULL is 0 (off), clamped to the maximum. */
+export function resolvePreJobAwakeMinutes(s = getAppSettings()): number {
+  return normalizePreJobAwakeMinutes(s.preJobAwakeMinutes);
+}
+
+/** Scheduled wake switch: only an explicit yes turns it on (it runs pmset through sudo). */
+export function resolveScheduleWakeEnabled(s = getAppSettings()): boolean {
+  return s.scheduleWakeEnabled === true;
+}
+
+
+/**
+ * The model that overrides a sub-agent's profile when it is spawned inside a
+ * board task (`resolveSubagentLaunch`'s `taskSubagentModel` input). Null when
+ * never set, or set to something `SUBAGENT_MODELS` does not know: an
+ * installation typing a stale alias into Settings must not silently floor
+ * every card's sub-agent onto the CLI default instead.
+ */
+export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
+  const raw = (s.taskSubagentModel ?? "").trim();
+  if (!raw) return null;
+  return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
+}
+
+// The worktree, owner-name, ask-class and command-cap resolvers live in their own module.
 // ---------------------------------------------------------------------------
 // Worktree settings (change worktree-standard, T1). Like `resolveTurnCheckpoints
 // Enabled`, none has an env fallback: they are machine preferences taken from
@@ -732,6 +723,17 @@ export function resolveWorktreeMaxPerProject(s = getAppSettings()): number {
 /** Free GB under which the dispatcher stops admitting cards (replaces the old constant, which is now the default). */
 export function resolveWorktreeDiskFloorGb(s = getAppSettings()): number {
   return clampInto(s.worktreeDiskFloorGb, WORKTREE_DISK_FLOOR_RANGE, DEFAULT_WORKTREE_DISK_FLOOR_GB);
+}
+
+/** The macOS pressure gate's thresholds: each setting, else its default (`shared/memory-gate-settings.ts`). */
+export function resolveMacMemoryGateThresholds(s = getAppSettings()): MacMemoryPressureThresholds {
+  return {
+    pressureLevel: clampInto(s.memGatePressureLevel, MEM_GATE_PRESSURE_LEVEL_RANGE, DEFAULT_MEM_GATE_PRESSURE_LEVEL),
+    freeMB: clampInto(s.memGateFreeMb, MEM_GATE_FREE_MB_RANGE, DEFAULT_MEM_GATE_FREE_MB),
+    compressorPct: clampInto(s.memGateCompressorPct, MEM_GATE_COMPRESSOR_PCT_RANGE, DEFAULT_MEM_GATE_COMPRESSOR_PCT),
+    swapGrowthMB: clampInto(s.memGateSwapGrowthMb, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB),
+    swapGrowthMin: clampInto(s.memGateSwapGrowthMin, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN),
+  };
 }
 
 export function resolveCargoTargetMode(s = getAppSettings()): CargoTargetMode {
@@ -789,17 +791,4 @@ export function resolveWorktreeAbandonDays(s = getAppSettings(), env: NodeJS.Pro
 export function resolveClaudeWorktreeHooks(s = getAppSettings()): ClaudeWorktreeHookMode {
   const raw = (s.claudeWorktreeHooks ?? "").trim().toLowerCase();
   return (CLAUDE_WORKTREE_HOOK_MODES as readonly string[]).includes(raw) ? (raw as ClaudeWorktreeHookMode) : DEFAULT_CLAUDE_WORKTREE_HOOK_MODE;
-}
-
-/**
- * The model that overrides a sub-agent's profile when it is spawned inside a
- * board task (`resolveSubagentLaunch`'s `taskSubagentModel` input). Null when
- * never set, or set to something `SUBAGENT_MODELS` does not know: an
- * installation typing a stale alias into Settings must not silently floor
- * every card's sub-agent onto the CLI default instead.
- */
-export function resolveTaskSubagentModel(s = getAppSettings()): string | null {
-  const raw = (s.taskSubagentModel ?? "").trim();
-  if (!raw) return null;
-  return (SUBAGENT_MODELS as readonly string[]).includes(raw.toLowerCase()) ? raw.toLowerCase() : null;
 }

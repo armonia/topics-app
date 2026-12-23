@@ -3,10 +3,10 @@
  * `todo` + `waiting` report. The card must end in `todo` with a deferral and a closed node run,
  * the way a local turn's wait does, instead of sitting `in_progress` with nobody working on it.
  *
- * @covers KANBAN-117
+ * @covers KANBAN-117, MACHINE-50
  */
-import { describe, expect, it } from "bun:test";
-import { TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
+import { afterEach, describe, expect, it } from "bun:test";
+import { MACHINE, TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
 
 describe("a node run closed with a declared wait", () => {
   it("puts the card in todo with a future deferral and closes the node run", async () => {
@@ -35,5 +35,32 @@ describe("a card held by the cloud spending pace", () => {
     const row = h.db.query("SELECT status, dispatch_error AS err, dispatch_deferred_until AS until FROM tasks WHERE id = ?").get(TASK) as { status: string; err: string | null; until: string | null };
     expect(row.err).toBe("pace: 3 pt/h over 1 allowed");
     expect(row.until).not.toBeNull();
+  });
+});
+
+describe("a card pinned on the cloud and held by the pace for too long", () => {
+  const prior = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+  afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
+
+  it("loses the machine with a note and skips the cloud once the wait passes the limit", async () => {
+    process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = "0";
+    const h = harness({ cloudPaceHold: () => "pace: 3 pt/h over 1 allowed" });
+    h.seed();
+    h.db.run("UPDATE tasks SET overflowed_at = ? WHERE id = ?", [new Date().toISOString(), TASK]);
+    await dispatch(h);
+    const t = h.task();
+    expect(t).toMatchObject({ status: "todo", machineId: null });
+    expect(t.overflowedAt).toBeUndefined();
+    expect(t.overflowSkipMachines).toContain(MACHINE);
+    const notes = h.db.query("SELECT content FROM task_comments WHERE task_id = ?").all(TASK) as { content: string }[];
+    expect(notes.some((n) => n.content.includes("Tolta dal cloud sopra il ritmo"))).toBe(true);
+  });
+
+  it("keeps the card on the machine before the limit", async () => {
+    delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
+    const h = harness({ cloudPaceHold: () => "pace: 3 pt/h over 1 allowed" });
+    h.seed();
+    await dispatch(h);
+    expect(h.task().machineId).toBe(MACHINE);
   });
 });

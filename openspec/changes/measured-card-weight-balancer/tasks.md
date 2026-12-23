@@ -9,5 +9,5 @@
 - [x] 2.1 `cardWeights` nel payload di capacità; chip `card-live-weight` su `Card.tsx`.
 
 ## T3 Fasi successive (card a parte)
-- [ ] 3.1 Albero di processi per card anche senza check (bun per card); CPU, disco, rete.
-- [ ] 3.2 Coda separata fuori dal Mac per i check pesanti.
+- [x] 3.1 Finding of the 50 MB process measured (stdio MCP bridge, PSS ~20 MB) and alternatives in design.md; network per card decided against; HTTP MCP transport is the follow-up card.
+- [x] 3.2 Queue weight in the capacity payload and a chip in the In progress column (placement itself is `remote-check` on main).

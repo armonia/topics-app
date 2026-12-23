@@ -11,7 +11,7 @@
 import type { Database } from "bun:sqlite";
 
 export const PATH_CATEGORY = "landing-path";
-export type PathEvent = "entered" | "ci_green" | "landed";
+export type PathEvent = "entered" | "ci_green" | "landed" | "approved";
 
 /** A card in the path with no word on its thread for this long is a fault that surfaces by itself. */
 export const STALL_MINUTES = 60;
@@ -25,6 +25,19 @@ export function recordPathEvent(db: Database, taskId: string, event: PathEvent):
       [crypto.randomUUID(), new Date().toISOString(), PATH_CATEGORY, event, taskId],
     );
   } catch (err) { console.warn("[landing-path] mark not written:", (err as Error)?.message || err); }
+}
+
+/**
+ * When a person or the crew last approved the card through the review route, ISO, or null.
+ * `approved` is written there and nowhere else: a re-delivery of the same commit, a sweep or an
+ * automatic land never writes it, so it is the one clock that says "approved after the removal".
+ */
+export function lastApprovalAt(db: Database, taskId: string): string | null {
+  try {
+    const row = db.query("SELECT MAX(timestamp) AS at FROM activity_log WHERE category = ? AND title = 'approved' AND entity_type = 'task' AND entity_id = ?")
+      .get(PATH_CATEGORY, taskId) as { at: string | null } | null;
+    return row?.at ?? null;
+  } catch { return null; }
 }
 
 export interface PathCard {

@@ -140,6 +140,33 @@ describe('sfratto', () => {
     clearNativePaneMemoryNotice('ctx-task');
   });
 
+  test('oltre il tetto le webview browser nascoste più vecchie vengono scaricate, e tornando visibile una si ricarica', () => {
+    // Card 7a61541d: with no memory pressure and no ten idle minutes, every
+    // browser pane visited stayed alive.
+    const keys = Array.from({ length: RESIDENCY_BUDGET.native + 3 }, (_, i) => `browser:b${i}`);
+    for (const k of keys) {
+      reportSurface('s1', nativeBrowser(...keys), [k]);
+      ck.advance(MIN_DWELL_MS + 1);
+    }
+    settle();
+    // The last one is visible; the RESIDENCY_BUDGET.native most recent hidden ones stay.
+    const kept = keys.slice(-(RESIDENCY_BUDGET.native + 1));
+    const unloaded = keys.slice(0, keys.length - kept.length);
+    expect(snap()).toEqual([...kept].sort());
+    for (const k of unloaded) {
+      expect(isResident(k)).toBe(false);
+      expect(hasNativePaneMemoryNotice(k.slice('browser:'.length))).toBe(true);
+    }
+    // The oldest becomes visible again: it is admitted AT ONCE (it remounts,
+    // and the pane reopens its page), with no timer to wait for.
+    reportSurface('s1', nativeBrowser(...keys), [unloaded[0]!]);
+    expect(isResident(unloaded[0]!)).toBe(true);
+    // The cap still holds: after the delay the least recent hidden one falls.
+    settle();
+    expect(getResidencySnapshot().size).toBe(RESIDENCY_BUDGET.native + 1);
+    for (const k of keys) clearNativePaneMemoryNotice(k.slice('browser:'.length));
+  });
+
   test('l’impostazione spenta mantiene la pane nativa sotto pressione', () => {
     setNativePaneMemoryEvictionEnabled(false);
     dispatchFrame({ type: 'memory:pressure', pressure: true });
@@ -264,6 +291,28 @@ describe('hold', () => {
     release();
     settle();
     expect(isResident('b0')).toBe(false);
+  });
+
+  test('una pane browser trattenuta resta residente con 30 pane native e tetto 4 (card 7a61541d)', () => {
+    expect(RESIDENCY_BUDGET.native).toBe(4);
+    const keys = Array.from({ length: 30 }, (_, i) => `browser:b${i}`);
+    // b0 holds a login typed halfway (or an agent drives it): held, then left.
+    const release = holdKey(keys[0]!);
+    for (const k of keys) {
+      reportSurface('s1', nativeBrowser(...keys), [k]);
+      ck.advance(MIN_DWELL_MS + 1);
+    }
+    settle();
+    // The least recent of all, and still loaded; the cap bit everyone else.
+    expect(isResident(keys[0]!)).toBe(true);
+    expect(hasNativePaneMemoryNotice('b0')).toBe(false);
+    expect(snap()).toEqual([keys[0]!, ...keys.slice(-(RESIDENCY_BUDGET.native + 1))].sort());
+    // Released, it falls under the cap like the others.
+    release();
+    settle();
+    expect(isResident(keys[0]!)).toBe(false);
+    expect(getResidencySnapshot().size).toBe(RESIDENCY_BUDGET.native + 1);
+    for (const k of keys) clearNativePaneMemoryNotice(k.slice('browser:'.length));
   });
 
   test('refcount: due hold, e la pane si libera solo con il secondo rilascio', () => {

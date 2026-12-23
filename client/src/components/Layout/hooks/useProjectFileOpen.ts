@@ -32,7 +32,7 @@ import type { Pane, PaneGroup } from '../../../types';
 import { createPaneId } from '../../../state/pane/adapters';
 import { basename } from '../../../lib/path-utils';
 import { shouldHandleOpenFile, shouldHandleOpenDiff } from '../fileOpenScope';
-import { planOpenPane } from './paneOpenPlan';
+import { openFileRequest, planOpenPane } from './paneOpenPlan';
 
 export interface UseProjectFileOpenArgs {
   /** Id della pane sotto cui questa ProjectWindow è montata nel layout padre. */
@@ -108,19 +108,8 @@ export function useProjectFileOpen({
   );
 
   const openFile = useCallback((path: string) => {
-    applyPlan(
-      {
-        id: createPaneId('file'),
-        type: 'file',
-        filePath: path,
-        title: basename(path) || path,
-        preview: true,
-      },
-      {
-        matchExisting: p => p.type === 'file' && p.filePath === path,
-        replacePreviewOfType: 'file',
-      },
-    );
+    const req = openFileRequest(path, createPaneId('file'), basename(path) || path);
+    applyPlan(req.pane, req.opts);
   }, [applyPlan]);
 
   const openDiff = useCallback((filePath: string, diffProjectPath: string) => {

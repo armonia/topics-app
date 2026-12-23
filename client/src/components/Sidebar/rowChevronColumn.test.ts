@@ -24,93 +24,51 @@
  * around the empty box in the tree rows is the rule, not the defect this file
  * was written against (that one was a chevron with NO else branch at all).
  *
+ * SINCE card 7a60e80e the column exists only on a row that HAS an accordion.
+ * The project chevron moved to the right of its name (#3026), so the empty box
+ * at the top of the tree aligned chats, terminals, browsers and utility rows
+ * with nothing: they started 16px right of the project names and of the nav
+ * tiles, and read as children of the project above them. No row reserves an
+ * empty box any more.
+ *
  * @covers LAYOUT-26
  */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_GAP } from '../../lib/selectionStyles';
+import { ROW_CHEVRON, ROW_CHEVRON_SLOT } from '../../lib/selectionStyles';
 
 /** Tailwind's spacing scale: `n` is `n x 0.25rem`, i.e. `n x 4px`. */
 const STEP_PX = 4;
 
-/** The pixels a class of the shape `w-3` / `gap-2` / `w-[18px]` is worth. */
-function px(classes: string, prop: 'w' | 'gap'): number {
+/** The pixels a class of the shape `w-3` / `w-[18px]` is worth. */
+function px(classes: string): number {
   for (const cls of classes.split(/\s+/).filter(Boolean)) {
-    const m = new RegExp(`^${prop}-(?:\\[(\\d+)px\\]|(\\d+))$`).exec(cls);
+    const m = /^w-(?:\[(\d+)px\]|(\d+))$/.exec(cls);
     if (!m) continue;
     return m[1] !== undefined ? Number(m[1]) : Number(m[2]) * STEP_PX;
   }
-  throw new Error(`no '${prop}-' measure readable in "${classes}"`);
+  throw new Error(`no 'w-' measure readable in "${classes}"`);
 }
 
 const HERE = import.meta.dir;
 
-/**
- * The row families of the sidebar that have NO accordion of their own, and
- * therefore have to reserve its box explicitly. The list is the point: a new
- * row family added to one of these files makes this test red, which is the
- * moment to decide where its content starts instead of discovering it later in
- * a column that no longer lines up.
- */
-const RESERVED_BY_HAND: Record<string, string[]> = {
-  'TopicItem.tsx': ['chat row without children'],
-  'TopicTree.tsx': ['terminal row', 'browser row', 'utility row'],
-  // Not the board row and not the pinned tile, in either form: neither sits
-  // in the list of the project rows, so the box aligned them with nothing
-  // (card 058ea722, 2026-09-03). And the families above reserve it only at
-  // the TOP of the tree (`depth === 0`): below it nothing opens.
-};
+/** The files that draw the rows of the tree. */
+const ROW_FILES = ['TopicItem.tsx', 'TopicTree.tsx'];
 
 function source(file: string): string {
   return readFileSync(join(HERE, file), 'utf8');
 }
 
-/** The text of every `{cond && (...)}` JSX block, with its condition. */
-function guardedBlocks(src: string): { condition: string; body: string }[] {
-  const blocks: { condition: string; body: string }[] = [];
-  const opener = /\{\s*([^{}()]*?)&&\s*\(/g;
-  let m: RegExpExecArray | null;
-  while ((m = opener.exec(src)) !== null) {
-    let depth = 0;
-    let i = m.index + m[0].length - 1;
-    const start = i;
-    for (; i < src.length; i++) {
-      if (src[i] === '(') depth++;
-      else if (src[i] === ')') {
-        depth--;
-        if (depth === 0) break;
-      }
-    }
-    blocks.push({ condition: m[1].trim(), body: src.slice(start, i + 1) });
-  }
-  return blocks;
-}
-
 describe('the accordion column of the sidebar', () => {
-  test('no chevron slot lives inside a condition without an else branch', () => {
-    for (const file of Object.keys(RESERVED_BY_HAND)) {
-      for (const block of guardedBlocks(source(file))) {
-        expect(
-          block.body.includes('ROW_CHEVRON_SLOT'),
-          `${file}: the accordion slot is rendered only when \`${block.condition}\` holds. ` +
-            'A row that fails that condition then reserves nothing, and its content starts ' +
-            `${px(ROW_CHEVRON_SLOT, 'w') + px(ROW_GAP, 'gap')}px left of its sisters. ` +
-            'Use a ternary and render the empty box in the else branch.',
-        ).toBe(false);
-      }
-    }
-  });
-
-  test('every row family without an accordion reserves its box', () => {
-    for (const [file, families] of Object.entries(RESERVED_BY_HAND)) {
+  test('no row reserves an empty accordion box', () => {
+    for (const file of ROW_FILES) {
       const reserved = source(file).match(/data-row-chevron-slot="empty"/g) ?? [];
       expect(
         reserved.length,
-        `${file} should reserve the accordion box on ${families.length} row ` +
-          `famil${families.length === 1 ? 'y' : 'ies'} (${families.join(', ')}), ` +
-          `found ${reserved.length}`,
-      ).toBe(families.length);
+        `${file} draws ${reserved.length} empty accordion box(es): a row with nothing to open ` +
+          'starts 16px right of the project names above it and reads as their child.',
+      ).toBe(0);
     }
   });
 
@@ -135,6 +93,6 @@ describe('the accordion column of the sidebar', () => {
   test('the reserved box is the chevron box, not a second measure', () => {
     // If the empty box drifted from the box the chevron sits in, the column
     // would be back to two alignments - just with a smaller gap between them.
-    expect(px(ROW_CHEVRON_SLOT, 'w')).toBe(ROW_CHEVRON);
+    expect(px(ROW_CHEVRON_SLOT)).toBe(ROW_CHEVRON);
   });
 });

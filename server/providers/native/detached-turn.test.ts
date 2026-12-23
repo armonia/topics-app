@@ -33,7 +33,7 @@ delete process.env.TOPICS_NATIVE_DETACHED;
 // written in settings.json and send the fake token to the real API.
 delete process.env.ANTHROPIC_BASE_URL;
 
-const { runDetachedTurn, reattachDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
+const { runDetachedTurn, reattachDetachedTurn, abortDetachedTurn, liveDetachedSessions, awaitStrayTurn, brokerIdFor, forwardHostLog, steerDetachedTurn } = await import("./detached-turn");
 const { offerSteer, openSteerTarget, resetTurnSteer, setSteerSink, steerState } = await import("../../lib/turn-steer");
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
 const { clearProviderHold, holdForApiDown, providerHold, setProviderHold } = await import("../../lib/provider-hold");
@@ -410,4 +410,51 @@ describe("detached native turn", () => {
     expect(toStdout).toEqual([`[native-detached] native:topic:x: ${round}`]);
     expect(toStderr).toEqual(["[native-detached] native:topic:x: [turn-host 1] start"]);
   }, 30_000);
+});
+
+describe("pooled hosts", () => {
+  const hostPids = async (keys: string[]) => {
+    const list = await getAiBridgeClient().list();
+    return keys.map((k) => list.find((x) => x.id === brokerIdFor(k))?.pid);
+  };
+
+  test("turns share host processes up to the cap, and a Stop ends only its own turn", async () => {
+    const keys = ["topic:pl000001", "topic:pl000002", "topic:pl000003", "topic:pl000004", "topic:pl000005", "topic:pl000006"];
+    const prevMax = process.env.TOPICS_NATIVE_HOST_POOL_MAX;
+    process.env.TOPICS_NATIVE_HOST_POOL_MAX = "5";
+    try {
+      const recorders = keys.map(() => recorder());
+      const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), recorders[i].handler, {}));
+      await until(async () => (await hostPids(keys)).every((p) => p !== undefined));
+      const pids = await hostPids(keys);
+      // Five share a host, the sixth gets the next.
+      expect(new Set(pids).size).toBe(2);
+      expect(new Set(pids.slice(0, 5)).size).toBe(1);
+      await until(() => recorders[1].text().length > 0);
+      await abortDetachedTurn(keys[0], "user");
+      const [first, ...others] = await Promise.all(runs);
+      expect(first.terminal?.e).toBe("aborted");
+      for (const r of others) expect(r.terminal?.e).toBe("done");
+      for (const one of recorders.slice(1)) expect(one.text()).toBe(pieceTexts(PIECES).join(""));
+    } finally {
+      if (prevMax === undefined) delete process.env.TOPICS_NATIVE_HOST_POOL_MAX; else process.env.TOPICS_NATIVE_HOST_POOL_MAX = prevMax;
+    }
+  }, 40_000);
+
+  test("a host reattached after a server restart still delivers each turn once", async () => {
+    const keys = ["topic:pl000011", "topic:pl000012"];
+    const first = keys.map(() => recorder());
+    const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), first[i].handler, {}));
+    void runs.map((r) => r.catch(() => undefined));
+    await until(() => first.every((r) => r.text().length > 0));
+    // The server dies: its client goes away, the host does not.
+    __resetAiBridgeClientForTests();
+    await new Promise((r) => setTimeout(r, 300));
+    const second = keys.map(() => recorder());
+    const re = await Promise.all(keys.map((k, i) => reattachDetachedTurn(k, second[i].handler)));
+    for (const r of re) expect(["live", "completed"]).toContain(r.outcome);
+    const results = await Promise.all(re.map((r) => r.done));
+    for (const r of results) expect(r.terminal?.e).toBe("done");
+    for (const one of second) expect([...one.text().matchAll(/«(\d+)»/g)].map((m) => Number(m[1]))).toEqual(Array.from({ length: PIECES }, (_, i) => i + 1));
+  }, 40_000);
 });

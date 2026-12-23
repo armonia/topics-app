@@ -4,12 +4,14 @@
 # nessuno toglieva (cura alla fonte in ~/bin/offload-hetzner del Mac: la copia privata si toglie a fine giro).
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
-#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo
+#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
+#               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
-#               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, cache dei runner fermi
-#               (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
+#               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
+#               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
-# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree, primary-precopy), /root, sistema.
+# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
+# primary-precopy), /root, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
@@ -19,7 +21,10 @@ THRESHOLD=${NODE_DISK_SOGLIA:-25}
 TARGET=${NODE_DISK_OBIETTIVO:-40}
 STATE=${NODE_DISK_STATE:-/var/lib/node-disk-guard/state.json}
 DRY=${NODE_DISK_DRY:-}
-OFF=/srv/offload
+OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
+CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
+TMP_ROOT=${NODE_DISK_TMP:-/tmp}
+SRV=${NODE_DISK_SRV:-/srv}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -63,7 +68,7 @@ preview_copies() {  # giorni
     drop anteprime "$k"; [ -z "$DRY" ] && rm -f "$k.sid" "$k.install.log" "$f"
   done
 }
-runner_dirs() { ls -d /srv/*runner* /srv/runner-* 2>/dev/null | sort -u; }
+runner_dirs() { ls -d "$SRV"/*runner* "$SRV"/runner-* 2>/dev/null | sort -u; }
 # 07/12: tenere solo l'ultima revisione toglieva i browser di Playwright 1.64.1 (chromium-1248, webkit-2370) mentre le copie
 # offload di Zeno li usavano: 1.65 ne ha di piu' nuovi, e i test di zeno-api fallivano con «Executable doesn't exist» 15 minuti
 # dopo l'install. Qui la stessa regola del GC di Playwright: una revisione resta finche' un pacchetto installato (link vivo in
@@ -88,6 +93,39 @@ playwright_old() {  # tiene l'ultima versione di ogni browser per cartella, e og
     for fam in $(ls "$pw" | sed -n 's/-[0-9]*$//p' | sort -u); do
       while read -r d; do printf '%s\n' "$used" | grep -qxF -- "$d" || drop playwright "$d"; done < <(ls -d "$pw/$fam"-[0-9]* 2>/dev/null | sort -V | head -n -1)
     done
+  done
+}
+
+# Cargo target/ inside the shared offload copies (17/12: 32 GB of test binaries in topics-app services/channels)
+# and the Topics node's shared CARGO_TARGET_DIR (worktrees/_cache/cargo): a shared copy stays alive as long as runs
+# use it, so the 7-day rule never fires, and cargo never collects the artifacts of past builds.
+# 18/12: the 10 GB cap alone never fired (targets of 2.7, 4.8 and 6.4 GB, untouched for 1 to 4 days, 14 GB together):
+# what matters is age, not size. A target nobody wrote for TARGET_IDLE_H hours (24) is no longer a warm build, so it
+# goes at any size; a busy one keeps the TARGET_CAP_GB cap (10). Below the threshold the idle window drops to 3 hours,
+# before the CI caches: those rebuild in seconds, then come back and keep the disk on the threshold (the churn the
+# rate alarm kept reporting as a new basin).
+# Only with no process inside the copy and nothing written in target/ for 30 minutes; the next build recreates it.
+cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
+  local t c
+  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$CARGO_SHARED"/*; do
+    [ -f "$t/CACHEDIR.TAG" ] || continue
+    case "$t" in "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}" ;; *) c=$t ;; esac
+    busy "$c" && continue
+    idle_min "$t" 30 3 || continue
+    if ! idle_min "$t" "$2" 3; then
+      [ "$1" -gt 0 ] && [ "$(du -xsm "$t" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
+    fi
+    drop cargo-target "$t"
+  done
+}
+
+# Scratch folders the topics-app test preload makes under /tmp (topics-tt-*, one per bun process, plus the test data
+# and no-home folders): a process killed before its exit hook leaves one behind. 17/12: 11,437 of them (1.7 GB) in
+# one day, while the OOM loop killed test processes. Always, one day after the last write, never with a process inside.
+test_scratch() {
+  local d
+  for d in "$TMP_ROOT"/topics-tt-* "$TMP_ROOT"/topics-test-data-* "$TMP_ROOT"/topics-test-no-home-*; do
+    [ -d "$d" ] && idle_min "$d" 1440 1 && drop test-tmp "$d"
   done
 }
 
@@ -122,6 +160,47 @@ docker_basin() {
   return 0
 }
 
+# Diagnostic logs of the GitHub runners (_diag: Runner_*.log, Worker_*.log, pages/, blocks/): the runner never prunes
+# them. 20/12: 9.7 GB over 14 runners, ~100 MB a day each, the base that kept the disk near the threshold so every CI
+# wave crossed it. The job logs are already on GitHub; a file nobody wrote for DIAG_DAYS days (3) goes.
+runner_diag() {
+  local r n mb
+  for r in $(runner_dirs); do [ -d "$r/_diag" ] || continue
+    n=$(find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" 2>/dev/null | wc -l); [ "$n" -gt 0 ] || continue
+    mb=$(find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}')
+    BASIN[runner-diag]=$(( ${BASIN[runner-diag]:-0} + mb )); FREED=$((FREED + mb))
+    if [ -n "$DRY" ]; then log "toglierei runner-diag ${mb}M $r/_diag ($n file)"
+    else log "tolgo runner-diag ${mb}M $r/_diag ($n file)"; find "$r/_diag" -type f -mtime +"${DIAG_DAYS:-3}" -delete 2>/dev/null; fi
+  done
+}
+
+# Every runner user carries its own copy of the same Playwright browsers, runner externals (node20/24), Rust
+# toolchains and setup-* tool cache. 20/12: 28 GB of identical files over 39 runner folders, so the disk sat at 73%
+# and a CI wave of 15-20 GB crossed the threshold, the guard dropped the CI caches and they came back (the churn the
+# rate alarm read as a new basin). Once a day identical files of at least 1 MB (same content and mode) become hard
+# links; the shared inode goes to root and read-only, so no runner user can change what another one runs. A user can
+# still delete or replace its own copy (the folder is its own), and a new download simply gets linked the next day.
+DEDUP_STAMP=${STATE%/*}/dedup.stamp
+runner_dedup() {
+  [ -n "$DRY" ] || [ -z "$(find "$DEDUP_STAMP" -mmin -1380 2>/dev/null)" ] || return 0
+  command -v hardlink >/dev/null 2>&1 || return 0
+  local dirs=() d before after n
+  for d in "$SRV"/*/.cache/ms-playwright "$SRV"/*/externals "$SRV"/*/.rustup/toolchains "$SRV"/*/_work/_tool; do
+    [ -d "$d" ] && dirs+=("$d"); done
+  [ ${#dirs[@]} -gt 1 ] || return 0
+  if [ -n "$DRY" ]; then
+    n=$(hardlink -n -o -t -s 1M "${dirs[@]}" 2>/dev/null | awk '/^Linked:/{print $2}')
+    log "unirei ${n:-0} file uguali fra i runner"; return 0
+  fi
+  before=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  n=$(hardlink -o -t -s 1M "${dirs[@]}" 2>/dev/null | awk '/^Linked:/{print $2}')
+  find "${dirs[@]}" -type f -links +1 -size +1023k ! -user root -exec chown root:root {} + -exec chmod a-w {} + 2>/dev/null
+  after=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  [ "$after" -gt "$before" ] && { BASIN[dedup]=$(( after - before )); FREED=$((FREED + after - before)); }
+  log "uniti ${n:-0} file uguali fra i runner, liberati $(( after - before )) MB"
+  touch "$DEDUP_STAMP"
+}
+
 BEFORE=$(free_pct)
 # --- sempre ---
 docker_basin
@@ -132,6 +211,10 @@ for r in $(runner_dirs); do runner_idle "$r" || continue
   for t in "$r"/_work/_temp/*; do [ -e "$t" ] && idle_min "$t" 120 && drop runner-temp "$t"; done; done
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
+cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
+test_scratch
+runner_diag
+runner_dedup
 
 # --- sotto soglia: fino all'obiettivo, dal meno costoso ---
 PRESSURE=0
@@ -141,6 +224,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   ok_now || preview_copies 1
   ok_now || for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
+  ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0
   ok_now || for w in /home/topics/.topics/worktrees/*/*/node_modules; do [ -d "$w" ] && idle_min "$(dirname "$w")" 10080 1 && drop worktree-moduli "$w"; done
   ok_now || for r in $(runner_dirs); do for w in "$r"/_work/*/; do w=${w%/}; case "$w" in */_temp|*/_actions|*/_tool) continue ;; esac

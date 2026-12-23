@@ -712,3 +712,27 @@ MISURA: `tests/unit/check-bloat-ratchet.test.ts`.
 #### Scenario: file nuovo di 801 righe senza eccezione
 - **WHEN** si lancia `--update-baseline`
 - **THEN** il cancello esce non zero e la baseline non cambia
+
+### Requirement: CARD-EVIDENCE-01 — Le foto e i video dei test arrivano sulla card dalla CI
+
+Le immagini e i clip che una spec scrive in `test-results/card-evidence/`, e in
+una pull request anche quelli che le spec toccate dalla PR scrivono dove li mette
+Playwright (`testInfo.outputPath`, `video.webm` sotto `test-results/artifacts*`),
+SHALL essere caricati dal job e2e come artifact `card-evidence-<shard>`, e quando la CI
+della card è verde il server SHALL scaricarli e allegarli alla card come file,
+senza gesti dell'agente, anche se l'agente lavora su un nodo il cui scratchpad
+non è raggiungibile. Senza run o senza artifact la card resta com'è.
+
+MISURA: `server/services/ci-card-evidence.test.ts`, `scripts/collect-card-evidence.test.ts`.
+
+#### Scenario: la spec della card scrive con outputPath
+- **WHEN** la PR cambia `tests/e2e/x.spec.ts` e il test scrive `after-1440/375.png` e il suo `video.webm` nella cartella del test
+- **THEN** i due file finiscono nell'artifact `card-evidence-<shard>`, quelli delle altre spec no
+
+#### Scenario: la CI ha prodotto un PNG e un webm
+- **WHEN** la card diventa verde in CI e il run ha l'artifact
+- **THEN** il PNG e il webm compaiono nei file della card, gli altri formati no
+
+#### Scenario: nessun artifact
+- **WHEN** il run non ha l'artifact
+- **THEN** nessun file viene aggiunto e nessun errore arriva alla card

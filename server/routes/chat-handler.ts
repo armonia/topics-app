@@ -26,6 +26,7 @@ import { rememberCodexHoldLogin } from "../lib/codex-login-watch";
 import { nudgeResumeSoon } from "../lib/resume-sweep-clock";
 import type { ChatTurnScope } from "./chat-turn-scope";
 import { failedToolText } from "../lib/tool-finalize-status";
+import { missingFinalText, nativeResultText } from "../lib/final-text-tail";
 
 /** Builds the provider stream handler of a turn. */
 export function createStreamHandler(turn: ChatTurnScope): void {
@@ -767,17 +768,19 @@ export function createStreamHandler(turn: ChatTurnScope): void {
     onDone: (message?: any) => {
       // Extract final content from message if available
       if (message) {
-        const finalText = turn.extractFinalText(message);
-        if (finalText && finalText.length > turn.fullContent.length) {
-          const extra = finalText.slice(turn.fullContent.length);
-          if (extra) {
-            turn.fullContent = finalText;
-            if (extra) {
-              const extraChunk = { type: "stream:content_chunk" as const, sessionKey, topicId: matchedTopic?.id, content: extra };
-              if (matchedTopic?.id) broadcastToTopicSubscribers(matchedTopic.id, extraChunk);
-              else broadcastToAll(extraChunk);
-            }
-          }
+        // `result` is where the native runtime puts its final text; `text`/`content` are read first as before.
+        // What the stream did not carry joins the content AND the timeline:
+        // the client renders the blocks, and a text that reached only the
+        // content column was a turn that looked empty (card b0fb391e).
+        const finalText = turn.extractFinalText(message) ?? nativeResultText(turn.topicProvider.name, message);
+        const extra = missingFinalText(turn.fullContent, blocks, finalText);
+        if (extra) {
+          turn.fullContent += extra;
+          appendTextBlock(extra);
+          const extraChunk = { type: "stream:content_chunk" as const, sessionKey, topicId: matchedTopic?.id, content: extra };
+          if (matchedTopic?.id) broadcastToTopicSubscribers(matchedTopic.id, extraChunk);
+          else broadcastToAll(extraChunk);
+          writeSSE(JSON.stringify({ choices: [{ index: 0, delta: { content: extra } }] }));
         }
         turn.captureProviderUsage(message);
       }

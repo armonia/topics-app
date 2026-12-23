@@ -45,6 +45,12 @@ answer went into that thread with a pointer.
 - **WHEN** it posts a progress line
 - **THEN** the line SHALL go to that thread, never to the main channel, and the title SHALL NOT be cut inside a parenthesis
 
+#### Scenario: The outcome of a job with no thread opens one thread for the job
+<!-- @covers CHTHREAD-02 -->
+- **GIVEN** a background job whose own record and whose turn have no thread (18/12 night: a recap written in the main channel)
+- **WHEN** it posts its outcome or a progress line
+- **THEN** the line SHALL open one thread for that job, later lines SHALL reuse it, and the main channel SHALL stay free of it
+
 #### Scenario: A card born from another card's chat writes in the mother's thread
 <!-- @covers CHTHREAD-02 -->
 - **GIVEN** a card whose creator topic is the topic of another card
@@ -59,3 +65,17 @@ answer went into that thread with a pointer.
 - **WHEN** it is closed
 - **THEN** the jobs and notices SHALL move to the kept thread
 - **AND** a job with the same label as one already running or finished there SHALL be cancelled without notice
+
+### Requirement: CHTHREAD-04 — A recap of works that have their threads is split into them
+
+Born from the 18/12 night (outbox 25766): a recap sent with `send-to` from a
+turn of another channel opened a thread of its own in a work channel, while
+each work it summed up already had its thread there. The person asked why it
+was written there instead of in the threads of the works.
+
+#### Scenario: A send-to recap spanning several work threads is refused with them
+<!-- @covers CHTHREAD-04 -->
+- **GIVEN** a channel with two or more threads active in the last day, and a `send-to` with no thread whose text shares a topic word with the titles of two or more of them
+- **WHEN** it is queued
+- **THEN** it SHALL be refused, naming each of those threads with its id and title, and nothing SHALL be sent
+- **AND** a `send-to` that touches only one of those threads SHALL still open its own thread as before

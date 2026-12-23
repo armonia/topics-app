@@ -86,6 +86,10 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`server/lib/worktree-disk.ts`, MACHINE-36).
+  "bsize",
+  // fullest: the worktree volume with the least free space, the one the node disk floor reads (`server/lib/worktree-disk.ts`, MACHINE-36).
+  "fullest",
   // brotli: the HTTP compression format (`Content-Encoding: br`) the JSON answers use (`server/lib/compress-json.ts`, WIRE-02).
   "brotli",
   // cgroup: Linux control group v2, whose memory headroom caps what the primary on a Linux server reads as available (`server/lib/available-memory.ts`, MACHINE-25).
@@ -107,6 +111,15 @@ export const PROJECT_WORDS = new Set([
   "offload",
   // resync: the standard networking short form of "resynchronize", the catch-up phase after a reconnect (`client/src/lib/connectionProgress.ts`, CONNECTION-PROGRESS-01).
   "resync",
+  // meminfo, swapins: /proc/meminfo and the kernel swap-in counter, read by the memory history (`server/lib/memory-history.ts`, card 83439716).
+  "meminfo",
+  "swapins",
+  // plist, pmset: the macOS property-list format of LaunchAgents and its power-management CLI (`server/lib/machine-health-probes.ts`, `server/services/power-schedule.ts`).
+  "plist",
+  "pmset",
+  // sigterm, uid: the POSIX termination signal and user id, read by the health probes and the process reaper (`server/lib/process-reaper.ts`).
+  "sigterm",
+  "uid",
   // fseventsd: the macOS file-events daemon whose recorder alarm trims the agent seats (card c20661ce).
   "fseventsd",
   // nfd: Unicode Normalization Form D, the decomposed form a file name takes on macOS (`server/lib/primary-switch-files-citations.test.ts`).
@@ -467,6 +480,10 @@ export const PROJECT_WORDS = new Set([
   // (`~/.ssh`) the gate exists to keep out: a fixture called anything else
   // would stop naming the case it reproduces.
   "allowlist", "ssh",
+  // The vocabulary of GitHub's merge queue, read off its own API: a PR is
+  // enqueued and dequeued (`enqueuePullRequest`, the `dequeue` event), and the
+  // queue is driven through its GraphQL endpoint. The 1934 list carries none.
+  "dequeue", "dequeued", "dequeues", "requeue", "requeues", "requeued", "graphql",
 
   // the product and its parts. "org" is the schema's own word, not an
   // abbreviation someone chose in passing: the tables are `orgs` and

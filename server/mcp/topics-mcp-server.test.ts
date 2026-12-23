@@ -35,6 +35,7 @@ import {
   callUpdateGlobalTask,
   callCommentTask,
   callWaitForCondition,
+  callAskOpenQuestion,
   callAskUserQuestion,
   callSpawnAgent,
   callSendToAgent,
@@ -619,11 +620,14 @@ describe("handleMessage", () => {
       "get_goal",
       "close_goal",
       "set_goal",
+      "ask_open_question",
+      "withdraw_open_question",
       "update_goal_steps",
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
       "cancel_mail_wait",
+      "wait_for_pr",
       "read_mail",
       "search_mail",
       "label_task",
@@ -637,6 +641,7 @@ describe("handleMessage", () => {
       "delete_scheduled_job",
       "ask_user_question",
       "show_view", // GENUI-01: a designed view in the chat
+      "phone_test",
       // Il canale di permesso: pubblicato sempre. Lo designa
       // `--permission-prompt-tool`, e la CLI lo toglie da sé dall'elenco che
       // il modello vede — quindi non costa contesto, e non esiste una
@@ -718,6 +723,7 @@ describe("handleMessage", () => {
       // topic, progetti, chat. `browser_focus_tab` è qui di proposito: portare
       // una tab in primo piano cambia ciò che la persona ha davanti.
       "open_browser_pane", "request_login", "close_browser_pane", "browser_focus_tab", "import_chrome",
+      "phone_test",
       "browser_act", "browser_eval", "browser_save_state", "browser_load_state",
       "browser_upload",
       // It reloads or navigates the page before it reads it.
@@ -725,7 +731,8 @@ describe("handleMessage", () => {
       "run_script", "run_command", "stop_process",
       "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
-      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait",
+      "ask_open_question", "withdraw_open_question",
+      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
       "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
@@ -2071,6 +2078,18 @@ describe("callAskUserQuestion", () => {
     const qs = [{ question: "Q", images: [import.meta.path], options: [{ label: "A", image: import.meta.path }, { label: "B" }] }];
     await callAskUserQuestion({ baseUrl: "http://x", sessionKey: "s" }, { questions: qs }, fetchImpl);
     expect(JSON.parse(seen.body!).questions).toEqual(qs);
+  });
+
+  test("ask_open_question: a missing picture is refused by name, existing ones reach the server", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = stubFetch(async (_u, init) => { bodies.push(String(init?.body)); return new Response(JSON.stringify({ question: { id: "q1" } }), { status: 201 }); });
+    const ask = (toolArgs: Parameters<typeof callAskOpenQuestion>[1]) => callAskOpenQuestion({ baseUrl: "http://x", sessionKey: "s" }, toolArgs, fetchImpl);
+    await expect(ask({ question: "Q", images: ["/nowhere/ghost-cover.png"] })).rejects.toThrow("/nowhere/ghost-cover.png");
+    await expect(ask({ question: "Q", options: [{ label: "A", image: "/nowhere/ghost-a.png" }] })).rejects.toThrow("/nowhere/ghost-a.png");
+    expect(bodies).toEqual([]);
+    const sent = { question: "Q", images: [import.meta.path], options: [{ label: "A", image: import.meta.path }, { label: "B" }] };
+    await ask(sent);
+    expect(JSON.parse(bodies[0]!)).toEqual(sent);
   });
 
   test("carries metadata through when the server returns it", async () => {

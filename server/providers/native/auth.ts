@@ -62,7 +62,7 @@ const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
  * che la usa alza un server finto su 127.0.0.1, quindi il vincolo non gli costa
  * niente; a un attaccante toglie tutto.
  */
-function tokenUrlFromEnv(raw: string | undefined): string | null {
+function tokenUrlFromEnv(raw: string | undefined, name = "OAUTH_TOKEN_URL_OVERRIDE", secret = "il refresh token"): string | null {
   if (!raw) return null;
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
@@ -70,8 +70,8 @@ function tokenUrlFromEnv(raw: string | undefined): string | null {
   const loopback = host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "localhost";
   if (!loopback) {
     console.warn(
-      `[auth] OAUTH_TOKEN_URL_OVERRIDE ignorata: "${raw}" non punta al loopback. ` +
-      "Quell'indirizzo riceverebbe il refresh token.",
+      `[auth] ${name} ignorata: "${raw}" non punta al loopback. ` +
+      `Quell'indirizzo riceverebbe ${secret}.`,
     );
     return null;
   }
@@ -163,6 +163,7 @@ const defaultRunner: KeychainRunner = (cmd, args) => {
 // `status: null`, as it did from `spawnSync`.
 const defaultAsyncRunner: KeychainRunnerAsync = async (cmd, args) => {
   const r = await runBounded([cmd, ...args], { stdout: "pipe", stderr: "pipe", timeoutMs: 5_000 });
+  if (r.timedOut) console.warn("[auth] Keychain read skipped: no answer within 5 s");
   return { status: r.exitCode, stdout: r.stdout, stderr: r.stderr };
 };
 let _runner: KeychainRunner = defaultRunner;
@@ -316,8 +317,18 @@ export function writeKeychainCredentials(next: OAuthCredentials): void {
  * token vivo è l'unica prova non ambigua che quella catena di credenziali è
  * ancora buona.
  */
-export function readCredentials(): OAuthCredentials | null {
-  const kc = keychainEnabled() ? readKeychainCredentials() : null;
+export function readCredentials(opts: { keychain?: boolean } = {}): OAuthCredentials | null {
+  const kc = keychainEnabled() && opts.keychain !== false ? readKeychainCredentials() : null;
+  return pickCredentials(kc ? [kc, ...fileCredentials()] : fileCredentials());
+}
+
+/**
+ * `readCredentials` for the snapshot (provider diagnosis, plan labels): the same candidates in the
+ * same order, the Keychain asked without stopping the loop and with a deadline. A Keychain that does
+ * not answer reads as "no item" for this beat, and the skip is logged by the runner.
+ */
+export async function readCredentialsOffLoop(): Promise<OAuthCredentials | null> {
+  const kc = keychainEnabled() ? await readKeychainCredentialsAsync() : null;
   return pickCredentials(kc ? [kc, ...fileCredentials()] : fileCredentials());
 }
 
@@ -882,10 +893,58 @@ export async function recoverAfter401(staleToken: string): Promise<string | null
  * asked at least twice per turn (the topic's provider, the stream's transport)
  * and on every recompute of the default provider. The answer is the one of
  * `readCredentials() !== null`, "is there any candidate", so the files are asked
- * first: they cost no process, and the Keychain (a `spawnSync`) is asked only
- * when no file holds a pair.
+ * first: they cost no process, and the Keychain is answered from a memory
+ * refreshed asynchronously with a deadline (never a process on the caller's turn).
  */
 export function hasCredentials(): boolean {
   if (fileCredentials().length > 0) return true;
-  return keychainEnabled() && readKeychainCredentials() !== null;
+  if (!keychainEnabled()) return false;
+  // The Keychain is answered from memory: a `security` that hangs on a saturated Mac (20/12/2026)
+  // must not stop the loop from the `connected` getter. The reading is refreshed off the loop.
+  if (_keychainPresent === null || Date.now() - _keychainPresentAt > KEYCHAIN_PRESENCE_TTL_MS) void refreshKeychainPresence();
+  return _keychainPresent ?? false;
+}
+
+/** How long the remembered answer of "is there an item in the Keychain" counts as current. */
+const KEYCHAIN_PRESENCE_TTL_MS = 30_000;
+let _keychainPresent: boolean | null = null;
+let _keychainPresentAt = 0;
+let _keychainPresentInflight: Promise<boolean> | null = null;
+
+/**
+ * Asks the Keychain, without stopping the loop and with the runner's deadline, whether it holds a usable
+ * pair, and remembers the answer for `hasCredentials`. One question at a time. A question that does not
+ * answer reads as "no item" for this round, and the runner logs the skip.
+ */
+export function refreshKeychainPresence(): Promise<boolean> {
+  if (!keychainEnabled()) return Promise.resolve(false);
+  if (_keychainPresentInflight) return _keychainPresentInflight;
+  _keychainPresentInflight = readKeychainCredentialsAsync()
+    .then((kc) => kc !== null, () => false)
+    .then((present) => {
+      _keychainPresent = present;
+      _keychainPresentAt = Date.now();
+      return present;
+    })
+    .finally(() => { _keychainPresentInflight = null; });
+  return _keychainPresentInflight;
+}
+
+/**
+ * `hasCredentials` for BOOT ONLY (the provider registry, before the server listens): the Keychain is
+ * asked once, synchronously, and the answer primes the memory the getter reads afterwards.
+ */
+export function hasCredentialsAtBoot(): boolean {
+  if (fileCredentials().length > 0) return true;
+  if (!keychainEnabled()) return false;
+  _keychainPresent = readKeychainCredentials() !== null;
+  _keychainPresentAt = Date.now();
+  return _keychainPresent;
+}
+
+/** @internal */
+export function resetKeychainPresenceForTests(): void {
+  _keychainPresent = null;
+  _keychainPresentAt = 0;
+  _keychainPresentInflight = null;
 }

@@ -27,6 +27,7 @@
  * the tab every row: three numbers for one list (153, 104, 224 on 22/11).
  */
 import type { NeedsYouRow } from '../../../shared/needs-you';
+import type { OpenQuestion } from '../../../shared/open-questions';
 import type { InboxItem } from './inboxModel';
 import {
   firingAlerts, quotaLines, servicesDown, waitingItems,
@@ -60,7 +61,11 @@ export type BellEntry =
   | { source: 'alert'; key: string; alert: FiringAlert }
   | { source: 'account'; key: string; event: AccountEvent }
   | { source: 'contradiction'; key: string; item: Contradiction }
-  | { source: 'needs-you'; key: string; row: NeedsYouRow };
+  | { source: 'needs-you'; key: string; row: NeedsYouRow }
+  | { source: 'open-question'; key: string; question: OpenQuestion; chatName: string; sessionKey: string };
+
+/** An open question with the chat it was asked in: what the bell lists and answers. */
+export interface BellOpenQuestion { question: OpenQuestion; chatName: string; sessionKey: string }
 
 export interface BellGroup {
   key: BellGroupKey;
@@ -144,11 +149,19 @@ export function bellGroups(
   model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] },
   hub: BellHub,
   needsYou: readonly NeedsYouRow[] | null = null,
+  openQuestions: readonly BellOpenQuestion[] = [],
 ): BellGroup[] {
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
   const groups: BellGroup[] = [
-    { key: 'decide', entries: needsYou ? needsYouEntries(needsYou) : decideEntries(model.waiting, hub.waiting, hub.automations) },
+    {
+      key: 'decide',
+      entries: [
+        // A question an agent pinned is waiting for an answer right now: first, oldest first.
+        ...openQuestions.map((o): BellEntry => ({ source: 'open-question', key: `open-question:${o.question.id}`, question: o.question, chatName: o.chatName, sessionKey: o.sessionKey })),
+        ...(needsYou ? needsYouEntries(needsYou) : decideEntries(model.waiting, hub.waiting, hub.automations)),
+      ],
+    },
     {
       key: 'broken',
       entries: [

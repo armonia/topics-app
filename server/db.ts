@@ -5,6 +5,7 @@ import type { EmbeddedMigration } from "./db/migrations-embedded";
 import { MIGRATION_STEPS } from "./db/migration-steps";
 import { LIVE_DB_NAME, resolveDataDir, RETIRED_DB_NAME } from "./lib/data-dir";
 import { instrumentSlowStatements } from "./lib/db-slow-log";
+import { splitSql } from "./db/split-sql";
 
 let _db: Database | null = null;
 
@@ -51,11 +52,6 @@ export function initDatabase(baseDir: string, dataRoot: string = baseDir): Datab
     db.run("PRAGMA foreign_keys = ON");
     db.run("PRAGMA synchronous = NORMAL");
     db.run("PRAGMA cache_size = -64000"); // 64MB cache
-
-    // Registro delle migration applicate. La chiave è il NOME FILE, non il
-    // numero — vedi migrationRegistryByName() per il perché e per la conversione
-    // dei database che nascono con la vecchia forma.
-    db.run(REGISTRY_DDL);
 
     // Run pending migrations
     runMigrations(db, baseDir);
@@ -351,10 +347,15 @@ function resolveMigrations(migrationsDir: string): MigrationEntry[] {
  * Run all pending SQL migrations in order. Source is disk (dev/launchd) or the
  * embedded manifest (compiled sidecar) — see resolveMigrations.
  */
-function runMigrations(db: Database, baseDir: string): void {
+export function runMigrations(db: Database, baseDir: string): void {
   const migrationsDir = join(baseDir, "server", "db", "migrations");
   const migrations = resolveMigrations(migrationsDir);
   if (migrations.length === 0) return;
+
+  // Registro delle migration applicate. La chiave è il NOME FILE, non il
+  // numero — vedi migrationRegistryByName() per il perché e per la conversione
+  // dei database che nascono con la vecchia forma.
+  db.run(REGISTRY_DDL);
 
   // Chiave sul nome file, non sul numero: due migration che condividono il
   // numero devono applicarsi entrambe. La conversione dei database nati con la
@@ -428,7 +429,8 @@ function runMigrations(db: Database, baseDir: string): void {
     try {
       // Run the entire migration in a transaction
       db.transaction(() => {
-        db.exec(sql);
+        // One statement at a time, never `db.exec(sql)`: see db/split-sql.ts.
+        for (const statement of splitSql(sql)) db.run(statement);
         // What SQL cannot do (read a zstd blob): code keyed by this file name,
         // in the same transaction. See db/migration-steps.ts.
         MIGRATION_STEPS[file]?.(db);

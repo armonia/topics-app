@@ -1,5 +1,5 @@
 import { memo, useState, type MouseEvent } from 'react';
-import { AlarmClock, Clock, ExternalLink, Server, Square, SquareTerminal, X } from 'lucide-react';
+import { AlarmClock, ExternalLink, Server, Square, SquareTerminal, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
@@ -17,8 +17,7 @@ import { useDisclosureToggle } from './transcriptDisclosure';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
-import { shownChildState, useAgentsAtWork } from '../../state/childWork';
-import { useTerminalBackgroundTasks, useTopicBackgroundTasks } from '../../state/signals';
+import { childLoaderState, useAgentsAtWork } from '../../state/childWork';
 import { useSubagentResultIds } from './subagentResult';
 
 /**
@@ -93,13 +92,12 @@ function AgentRow({ row }: { row: LiveAgentRow }) {
   // A native child's id is its chat, a CLI child's its terminal: the loader plays what it is doing.
   const chatAction = useTopicAction(row.runtime === 'topics' ? id : undefined);
   const terminalAction = useTerminalAction(row.runtime === 'cli' ? id : undefined);
-  // A child that closed its turn while agents or a command of its own still
-  // run is at work, with the number of agents: the same answer as its own tab
-  // and its sidebar row (`shownChildState`). Nothing running: the clock.
+  // A child that closed its turn waits on its own work (agents, a command, a
+  // job, an owed result): the pending loader, the same answer as its own tab
+  // and its sidebar row (`childLoaderState`). Its agents work on their rows.
   const agents = useAgentsAtWork(row.runtime === 'topics' ? id : undefined);
-  const chatTasks = useTopicBackgroundTasks(row.runtime === 'topics' ? id : undefined);
-  const terminalTasks = useTerminalBackgroundTasks(row.runtime === 'cli' ? id : undefined);
-  const state = shownChildState(row.state, agents, row.runtime === 'topics' ? chatTasks : terminalTasks);
+  const glyph = childLoaderState(row.state);
+  const state = row.state;
   const title = state === 'working' ? tr('subagent.busy', { name })
     : state === 'waiting' ? tr('subagent.waiting', { name })
     : state === 'awaiting' ? tr('subagent.awaiting', { name })
@@ -114,21 +112,21 @@ function AgentRow({ row }: { row: LiveAgentRow }) {
     }
   };
   // A child waiting on its own work says so: its last line is the report it
-  // already gave. At work only through its agents, it says how many.
+  // already gave. With agents of its own at work, it says how many.
   const preview = state === 'ended' ? row.preview || tr('livework.finished')
+    : state === 'awaiting' && agents > 0 ? tr(agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: agents })
     : state === 'awaiting' ? tr('livework.awaiting')
-    : row.state === 'awaiting' && agents > 0 ? tr(agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: agents })
     : row.preview;
   return (
-    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
+    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
       <button type="button" onClick={open} title={title} aria-label={title} className={ROW}>
-        {state === 'working'
+        {glyph === 'working'
           ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
-          : state === 'waiting'
+          : glyph === 'waiting'
             ? <STATUS_ICON.wait size={11} aria-hidden="true" className={`${STATUS_INK.wait} flex-shrink-0`} />
             // Not the amber «your turn» mark: nobody has to act, its own work will wake it.
-            : state === 'awaiting'
-              ? <Clock size={11} aria-hidden="true" className="flex-shrink-0 text-app-text-muted" />
+            : glyph === 'pending'
+              ? <SparkLoader size={12} state="pending" className="flex-shrink-0" />
               : <STATUS_ICON.ok size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />}
         <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
         {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}

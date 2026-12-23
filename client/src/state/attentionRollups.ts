@@ -10,6 +10,7 @@
 import type { Topic, TerminalSessionInfo } from '../types';
 import type { Pane, SpaceMeta } from './pane/types';
 import { resolvePaneSpace } from './pane/reducers/spaces';
+import { cardsById } from '../lib/cardsById';
 import { getTerminalSessionFromPaneId } from './pane/adapters';
 import { liveTopicsOfProject } from './projectAttentionIndex';
 import { attentionOf, rollupAttention, type AttentionRows, type AttentionTier, type SubjectAttention } from './attention';
@@ -76,20 +77,6 @@ export function projectAttention(
   terminalSessions: readonly TerminalSessionInfo[],
 ): { tier: AttentionTier | null; count: number } {
   return rollupAttention(projectAttentionChildren(rows, projectPath, topics, terminalSessions).map((c) => c.attention));
-}
-
-/** How many children of a project are `working` (a turn open, or tasks still running): the closed folder's ring. */
-export function projectWorkingCount(
-  rows: AttentionRows,
-  projectPath: string,
-  topics: Record<string, Topic>,
-  terminalSessions: readonly TerminalSessionInfo[],
-): number {
-  let n = 0;
-  for (const c of projectChildSubjects(projectPath, topics, terminalSessions)) {
-    if (attentionOf(rows, c.subject).tier === 'working') n++;
-  }
-  return n;
 }
 
 /** «2 to look at: Render · build». Empty when nothing is lit. */
@@ -163,13 +150,12 @@ export function boardLitCards(
   /** One board, several (a parent plus the projects merged into it), or null for every board. */
   projectId: string | readonly string[] | null,
 ): BoardLitCard[] {
-  const byId = new Map<string, BoardCardRef>();
-  for (const c of cards ?? []) byId.set(c.id, c);
   const out: BoardLitCard[] = [];
   for (const [subject, row] of rows) {
     if (!subject.startsWith(TASK_SUBJECT_PREFIX)) continue;
     const id = subject.slice(TASK_SUBJECT_PREFIX.length);
-    const known = byId.get(id);
+    // The server writes both on every card's row: the feed is asked only for one that lacks them.
+    const known = cards && (row.projectId == null || row.cardTitle == null) ? cardsById(cards).get(id) : undefined;
     const project = row.projectId ?? known?.projectId ?? null;
     if (projectId !== null && !(typeof projectId === 'string' ? project === projectId : project !== null && projectId.includes(project))) continue;
     const attention = attentionOf(rows, subject);

@@ -132,6 +132,300 @@ class Realign(unittest.TestCase):
         self.assertZeroOnlyInsideARealign()
 
 
+class RealignOnlyWhenNodeCodeChanged(unittest.TestCase):
+    """The node restarts for a commit that changes what it runs, and at most once per REALIGN_MIN_S:
+    16 restarts in 12.5 h (one per main commit) cost 8-10 s of outage each and cut a card at 09:14 on 18/12."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "log", "changed_files")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
+        self.cmds, self.changed = [], ["server/app.ts"]
+        def fake_ssh(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "healthz" in cmd:
+                return R(0, '{"losslessRestart":true}')
+            return R(0)
+        np.ssh, np.slot_busy, np.log = fake_ssh, (lambda m, running_only=False: 0), (lambda m: None)
+        np.mac = lambda method, path, body=None, timeout=30: None
+        np.changed_files = lambda aligned, target: self.changed
+        self.sl = {"machine_id": "m1", "aligned": "old", "aligned_at": 1000, "slots": 3}
+
+    def run_at(self, t, c="new"):
+        np.align_permanent(self.sl, "1.2.3.4", "1", c, 0, now=t)
+
+    def restarts(self): return [c for c in self.cmds if "systemctl restart" in c]
+
+    def test_a_commit_that_only_touches_client_or_docs_never_realigns(self):
+        self.changed = ["client/src/App.tsx", "docs/notes.md", "openspec/changes/x/tasks.md", ".github/workflows/ci.yml"]
+        self.run_at(1000 + 10 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.sl["aligned"], "old", "the node did not move: the next lap diffs from its commit again")
+        self.assertEqual(self.sl["realign_deferred"], {"commit": "new", "why": "no-node-code"})
+        self.assertNotIn("behind_since", self.sl, "a deferred commit does not start the clock «behind»")
+
+    def test_tests_and_fixtures_inside_server_do_not_count(self):
+        self.changed = ["server/routes/x.test.ts", "server/fixtures/a.json", "docs/types.md", "README.md"]
+        self.run_at(1000 + 10 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+
+    def test_a_server_commit_after_the_interval_realigns(self):
+        self.run_at(1000 + 2 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(self.sl["aligned"], "new")
+        self.assertEqual(self.sl["aligned_at"], 1000 + 2 * self.HOUR)
+        self.assertNotIn("realign_deferred", self.sl)
+
+    def test_a_server_commit_inside_the_interval_is_deferred_and_picked_up_later(self):
+        self.run_at(1000 + 119 * 60)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(self.sl["realign_deferred"]["why"], "min-interval")
+        self.run_at(1000 + 121 * 60, c="newer")   # main moved meanwhile: the node jumps to the latest
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(self.sl["aligned"], "newer")
+
+    def test_a_commit_deferred_for_code_is_picked_up_with_the_next_one_that_changes_code(self):
+        self.changed = ["docs/a.md"]
+        self.run_at(1000 + 5 * self.HOUR, c="docs-only")
+        self.assertEqual(self.restarts(), [])
+        self.changed = ["docs/a.md", "package.json"]   # the diff is from the aligned commit: it sees both
+        self.run_at(1000 + 5 * self.HOUR + 60, c="deps")
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_git_that_cannot_say_realigns(self):
+        self.changed = None
+        self.run_at(1000 + 10)   # inside the interval but no verdict on the paths: only the interval holds it
+        self.assertEqual(self.restarts(), [])
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_node_with_no_realign_time_recorded_realigns(self):
+        del self.sl["aligned_at"]
+        self.run_at(1010)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_prose_inside_the_node_paths_counts_because_the_server_reads_it(self):
+        """server/agents/base/SOUL.md is read at runtime (server/agents/persona.ts): ignoring every .md would miss it."""
+        self.changed = ["server/agents/base/SOUL.md"]
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_migration_realigns_inside_the_interval(self):
+        self.changed = ["server/db/migrations/20261218000000-x.sql"]
+        self.run_at(1000 + 60)
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(self.sl["aligned"], "new")
+
+    def test_other_server_code_inside_the_interval_still_waits(self):
+        self.changed = ["server/app.ts", "server/db/schema.ts"]
+        self.run_at(1000 + 60)
+        self.assertEqual(self.restarts(), [])
+
+    def with_head(self, out):
+        base_ssh = np.ssh
+        np.ssh = lambda ip, cmd, timeout=120, inp=None: out if "rev-parse HEAD" in cmd else base_ssh(ip, cmd, timeout, inp)
+        self.addCleanup(setattr, np, "ssh", base_ssh)
+
+    def test_the_diff_base_is_the_saved_aligned_commit_even_when_the_node_head_reads_otherwise(self):
+        seen = []
+        np.changed_files = lambda aligned, target: seen.append(aligned) or self.changed
+        self.sl["checkout_head"] = "abc1234def"   # a realign of ours is under way: HEAD is ahead of the server
+        self.with_head(R(0, "abc1234def\n"))
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(seen[0], "old")
+
+    def test_a_head_that_is_not_ours_means_a_hand_move_and_realigns_inside_the_interval(self):
+        self.changed = ["docs/a.md"]
+        self.with_head(R(0, "abc1234def\n"))
+        self.run_at(1000 + 60)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_head_that_cannot_be_read_falls_back_to_the_saved_commit(self):
+        for out in (R(255, "", "ssh down"), R(0, "not a sha")):
+            seen = []
+            np.changed_files = lambda aligned, target: seen.append(aligned) or self.changed
+            self.with_head(out)
+            self.sl = {"machine_id": "m1", "aligned": "old", "aligned_at": 1000, "slots": 3}
+            self.run_at(1000 + 3 * self.HOUR)
+            self.assertEqual(seen[0], "old")
+
+    def test_a_hung_head_read_does_not_stop_the_lap(self):
+        def hang(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "rev-parse HEAD" in cmd:
+                self.assertEqual(timeout, np.NODE_HEAD_TIMEOUT_S)
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return R(0, '{"losslessRestart":true}') if "healthz" in cmd else R(0)
+        np.ssh = hang
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_the_checkout_commit_is_on_disk_before_head_moves_and_gone_after_the_restart(self):
+        seen = []
+        base_ssh = np.ssh
+        def watch(ip, cmd, timeout=120, inp=None):
+            if "checkout -q -B main" in cmd:
+                seen.append(self.sl.get("checkout_head"))
+            return base_ssh(ip, cmd, timeout, inp)
+        np.ssh = watch
+        self.run_at(1000 + 3 * self.HOUR)
+        self.assertEqual(seen, ["new"])
+        self.assertNotIn("checkout_head", self.sl)
+
+
+class RealignWithARealRepo(unittest.TestCase):
+    """changed_files against real git history: the tests above fake it, so a wrong range or a missing
+    --no-renames would stay green there."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "log", "APP_DIR")}
+        self.addCleanup(lambda: [setattr(np, k, v) for k, v in self.saved.items()])
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        np.APP_DIR = self.repo
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "t")
+        self.node_head = None
+        self.cmds = []
+        def fake_ssh(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "healthz" in cmd:
+                return R(0, '{"losslessRestart":true}')
+            if "rev-parse HEAD" in cmd:
+                return R(0, self.node_head + "\n") if self.node_head else R(255)
+            return R(0)
+        np.ssh, np.slot_busy, np.log = fake_ssh, (lambda m, running_only=False: 0), (lambda m: None)
+        np.mac = lambda method, path, body=None, timeout=30: None
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    def commit(self, files, remove=()):
+        for rel, body in files.items():
+            full = os.path.join(self.repo, rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as fh:
+                fh.write(body)
+        for rel in remove:
+            self.git("rm", "-q", rel)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def lap(self, sl, target, t):
+        np.align_permanent(sl, "1.2.3.4", "1", target, 0, now=t)
+
+    def restarts(self): return [c for c in self.cmds if "systemctl restart" in c]
+
+    def test_a_deferred_server_commit_is_recovered_by_the_next_docs_only_commit(self):
+        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        a = self.commit({"server/app.ts": "2"})
+        b = self.commit({"docs/a.md": "2"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        self.lap(sl, a, 1000 + 60)                 # A touches server/ but the node realigned a minute ago
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(sl["realign_deferred"]["why"], "min-interval")
+        self.lap(sl, b, 1000 + 3 * self.HOUR)      # B is docs only, yet the node still owes A
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(sl["aligned"], b)
+
+    def test_a_docs_only_range_never_realigns(self):
+        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        b = self.commit({"docs/a.md": "2", "client/x.tsx": "1"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        self.lap(sl, b, 1000 + 10 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+
+    def test_moving_a_node_file_out_of_the_node_paths_counts(self):
+        base = self.commit({"server/app.ts": "same file body\n" * 20})
+        moved = self.commit({"tools/app.ts": "same file body\n" * 20}, remove=["server/app.ts"])
+        self.assertIn("server/app.ts", np.changed_files(base, moved))
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        self.lap(sl, moved, 1000 + 10 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_node_moved_by_hand_realigns_even_when_the_range_since_aligned_is_docs_only(self):
+        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        s = self.commit({"server/app.ts": "2"})
+        d = self.commit({"docs/a.md": "2"})
+        sl = {"machine_id": "m1", "aligned": s, "aligned_at": 1000, "slots": 3}   # saved: s, but the checkout sits on base
+        self.node_head = base
+        self.lap(sl, d, 1000 + 3 * self.HOUR)
+        self.assertEqual(len(self.restarts()), 1)
+
+    def test_a_checkout_that_worked_with_a_deferred_restart_is_realigned_on_the_next_lap(self):
+        """The checkout moves HEAD to A, a card starts, the restart waits. HEAD is A, the server still runs
+        base: the next lap must diff base..A (server code), not A..A (empty, the server stays old forever)."""
+        base = self.commit({"server/app.ts": "1", "docs/a.md": "1"})
+        a = self.commit({"server/app.ts": "2"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        busy, checkouts = {"n": 0}, []
+        np.slot_busy = lambda m, running_only=False: busy["n"] if running_only else 0
+        self.addCleanup(setattr, np, "set_slots", np.set_slots)
+        np.set_slots = lambda sl, key, n: sl.__setitem__("slots", n) or True
+        def ssh_after_checkout(ip, cmd, timeout=120, inp=None):
+            self.cmds.append(cmd)
+            if "checkout -q -B main" in cmd:
+                self.node_head = a
+                busy["n"] = 0 if checkouts else 1    # a card starts between the count and the restart, once
+                checkouts.append(1)
+            if "healthz" in cmd:
+                return R(0, '{"losslessRestart":false}')   # not lossless: a restart waits for zero turns
+            if "rev-parse HEAD" in cmd:
+                return R(0, (self.node_head or base) + "\n")
+            return R(0)
+        np.ssh = ssh_after_checkout
+        self.node_head = base
+        self.lap(sl, a, 1000 + 3 * self.HOUR)
+        self.assertEqual(self.restarts(), [])
+        self.assertEqual(sl["aligned"], base)
+        self.assertEqual(sl.get("checkout_head"), a)
+        busy["n"] = 0
+        self.lap(sl, a, 1000 + 3 * self.HOUR + 60)
+        self.assertEqual(len(self.restarts()), 1)
+        self.assertEqual(sl["aligned"], a)
+
+    def test_a_restart_that_timed_out_after_the_checkout_is_not_forgotten(self):
+        base = self.commit({"server/app.ts": "1"})
+        a = self.commit({"server/app.ts": "2"})
+        b = self.commit({"docs/a.md": "2"})
+        sl = {"machine_id": "m1", "aligned": base, "aligned_at": 1000, "slots": 3}
+        self.node_head = base
+        real = np.ssh
+        def flaky(ip, cmd, timeout=120, inp=None):
+            if "checkout -q -B main" in cmd:
+                self.node_head = a
+            if "systemctl restart" in cmd:
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return real(ip, cmd, timeout, inp)
+        np.ssh = flaky
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.lap(sl, a, 1000 + 3 * self.HOUR)
+        np.ssh = real
+        self.lap(sl, b, 1000 + 6 * self.HOUR)    # docs only after A: the server still owes A
+        self.assertEqual(sl["aligned"], b)
+
+    def test_server_code_imports_nothing_the_node_checkout_would_not_pull(self):
+        """The list of paths is the contract: a client/ file imported by server code would be a change the node never gets."""
+        repo = os.path.abspath(os.path.join(HERE, "..", ".."))
+        files = subprocess.run(["git", "-C", repo, "ls-files", "server", "shared", "services", "native", "server.ts"],
+                               capture_output=True, text=True).stdout.split()
+        bad = []
+        for f in files:
+            if not re.search(r"\.[cm]?[jt]sx?$", f) or np.NODE_CODE_IGNORED.search(f) or not os.path.exists(os.path.join(repo, f)):
+                continue
+            with open(os.path.join(repo, f), errors="ignore") as fh:
+                for m in re.finditer(r"""(?:from|import\()\s*["']((?:\.\./)+)([^"']+)["']""", fh.read()):
+                    target = os.path.normpath(os.path.join(os.path.dirname(f), m.group(1) + m.group(2)))
+                    if not target.startswith("..") and not np.runs_on_node(target + ".ts") and not np.runs_on_node(target):
+                        bad.append(f"{f} -> {target}")
+        self.assertEqual(bad, [])
+
+
 class FakeNode:
     """A stateful stand-in for the permanent node: the unit's drop-in directory is a real folder, the
     drop-in script runs in real bash against it (with a fake systemctl), and the repo, the environment of
@@ -228,8 +522,9 @@ class LosslessRealign(unittest.TestCase):
         self.node = FakeNode(self.tmp)
         self.mac_commit, self.running = "mac1", 0
         self.patches, self.scp, self.logs = [], [], []
-        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR")}
+        self.saved = {k: getattr(np, k) for k in ("ssh", "mac", "slot_busy", "commit_of_mac", "tunnel_alive", "save_state", "log", "ST", "APP_DIR", "REALIGN_MIN_S")}
         self.saved_run = np.subprocess.run
+        np.REALIGN_MIN_S = 0   # these benches realign commit after commit: the interval has its own bench below
         np.ssh = self.node.ssh
         np.mac = lambda method, path, body=None, timeout=30: self.patches.append(body["slots"])
         np.slot_busy = lambda m, running_only=False: self.running
@@ -254,6 +549,8 @@ class LosslessRealign(unittest.TestCase):
         out = ""
         if args[0] == "git" and "rev-parse" in args:
             out = self.mac_commit + "\n"
+        elif args[0] == "git" and "diff" in args:
+            out = "server/app.ts\n"   # the Mac commits since the aligned one touch node code
         elif args[0] == "scp":
             self.scp.append(args)
         return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})()

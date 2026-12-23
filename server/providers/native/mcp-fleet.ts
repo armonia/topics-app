@@ -19,6 +19,7 @@
  * screen shows.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveInheritedMcp, type McpServerDef } from "../mcp-inheritance";
 import {
   connectMcpServer,
@@ -228,7 +229,8 @@ export async function remountMcpFleet(): Promise<void> {
  * the API refuses the whole turn for exceeding the cap.
  */
 export function mcpToolSpecs(): ToolSpec[] {
-  if (remote) return remote.specs().map((t) => ({ ...t }));
+  const proxy = activeRemote();
+  if (proxy) return proxy.specs().map((t) => ({ ...t }));
   return [...toolsByName.values()]
     .map((t) => ({ ...t.spec }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -307,13 +309,23 @@ export function mcpFleetStatus(): McpFleetStatus {
  * call's answer, so a child mounted mid-turn is callable on the next round)
  * and a call that goes to the server's `/api/mcp/call`.
  */
-interface RemoteFleet {
+export interface RemoteFleet {
   specs: () => ToolSpec[];
   call: (name: string, input: Record<string, unknown>) => Promise<ToolResult>;
 }
-let remote: RemoteFleet | null = null;
-export function setRemoteMcpFleet(fleet: RemoteFleet | null): void {
-  remote = fleet;
+
+/**
+ * The proxy is scoped to ONE turn, never to the process. A host serves several
+ * turns at once (`turn-host.ts`, pool mode), and each has its own tool list and
+ * its own Stop signal. The scope follows the turn's async calls; outside any
+ * scope the real fleet answers (the server).
+ */
+const remoteScope = new AsyncLocalStorage<RemoteFleet>();
+export function runWithRemoteMcpFleet<T>(fleet: RemoteFleet, fn: () => T): T {
+  return remoteScope.run(fleet, fn);
+}
+function activeRemote(): RemoteFleet | null {
+  return remoteScope.getStore() ?? null;
 }
 
 /**
@@ -324,7 +336,8 @@ export function setRemoteMcpFleet(fleet: RemoteFleet | null): void {
  * reads the reason and can go another way.
  */
 export async function executeMcpTool(name: string, input: Record<string, unknown>): Promise<ToolResult> {
-  if (remote) return remote.call(name, input);
+  const proxy = activeRemote();
+  if (proxy) return proxy.call(name, input);
   const mounted = toolsByName.get(name);
   if (!mounted) {
     return { content: `unknown MCP tool: ${name}`, isError: true };

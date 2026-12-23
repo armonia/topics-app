@@ -1,9 +1,9 @@
-import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus } from '../types';
+import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
 import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
-import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
+import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
 
 // Files API
 export const filesApi = {
@@ -16,6 +16,11 @@ export const filesApi = {
    */
   async list(path: string, depth = 3, signal?: AbortSignal): Promise<FileNode[]> {
     return request<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, { signal });
+  },
+
+  /** `list` for a caller that holds the previous answer: `null` when the tree is the same. */
+  async listIfChanged(path: string, depth: number, etag: string | null, signal?: AbortSignal): Promise<{ data: FileNode[]; etag: string | null } | null> {
+    return requestIfChanged<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, etag, { signal });
   },
 
   async content(path: string): Promise<string> {
@@ -637,6 +642,16 @@ export const goalApi = {
       method: 'PUT',
       body: JSON.stringify({ steps }),
     });
+  },
+};
+
+export const openQuestionApi = {
+  /** Every open question of every chat, for the bell. */
+  async listAll(): Promise<{ questions: OpenQuestion[] }> {
+    return request('/open-questions');
+  },
+  async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
+    return request(`/topics/${topicId}/open-questions`);
   },
 };
 

@@ -16,12 +16,20 @@ on:
     paths:
       - "services/channels/**"
       - ".github/workflows/channels.yml"
+  # Nightly on main: a dependency or the runner image can break the channels
+  # with nobody touching services/channels, and the path filter above would
+  # never run. 03:41 UTC, off the :00 mark and away from the e2e nightly.
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
 
 concurrency:
   group: channels-${{ github.ref }}
   cancel-in-progress: true
 
+# A red run on main (push or nightly) is read by the server's CI watch
+# (server/boot/dependency-audit-alert.ts, CHANNELS_CI_TOPIC), which opens a card
+# in "Ti aspetta" and closes it on the next green run. Nothing to do here.
 permissions:
   contents: read
 
@@ -65,3 +73,31 @@ jobs:
 
       - name: publish.sh default resolves to origin/main and runs origin's copy
         run: sh services/channels/tools/publish-which-test.sh
+
+  # The wall (sandbox-exec) exists only on macOS: the Linux green says nothing
+  # about it. These test files carry `#![cfg(target_os = "macos")]`, so on
+  # Linux they compile to nothing.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: services/channels
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            services/channels/target
+          key: channels-${{ runner.os }}-${{ hashFiles('services/channels/Cargo.lock') }}
+          restore-keys: channels-${{ runner.os }}-
+
+      - name: Cargo test, the wall tests that run only on macOS
+        run: >
+          cargo test --manifest-path services/channels/Cargo.toml
+          --test wall_reap --test muro_reap --test manifest --test handoff --test riavvio --test engine
+          --test tools_layout

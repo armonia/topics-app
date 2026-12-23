@@ -21,6 +21,8 @@ on:
       - "server/services/dispatch-card-weight*.ts"
       - "server/services/dispatch-topic-identity*.ts"
       - "server/providers/native/permissions*.ts"
+      - "server/providers/native/rm-guard*.ts"
+      - "tests/unit/native-permissions-rm-temp.test.ts"
 
 concurrency:
   group: mutation-${{ github.ref }}
@@ -62,7 +64,12 @@ jobs:
 
       - name: Ratchet against the baseline
         run: |
+          cp spec-flow.mutation-baseline.json "$RUNNER_TEMP/baseline-change.json"
           bash scripts/ci-state-file.sh get mutation-baseline.json spec-flow.mutation-baseline.json
+          # A module new in this change has no row on ci-state yet: its row comes from the change,
+          # every row ci-state already has stays ci-state's (the right side of `+` wins).
+          jq -s '.[0] * {scores: (.[1].scores + .[0].scores)}' spec-flow.mutation-baseline.json "$RUNNER_TEMP/baseline-change.json" > "$RUNNER_TEMP/baseline.json"
+          mv "$RUNNER_TEMP/baseline.json" spec-flow.mutation-baseline.json
           bun run check:mutation
 
       - name: Score rose, the baseline follows (main only, not PRs)

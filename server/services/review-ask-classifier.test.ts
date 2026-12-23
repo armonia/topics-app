@@ -59,6 +59,22 @@ describe("review ask classifier", () => {
     expect(openQuestionOf(null, "no question here")).toBe("");
   });
 
+  it("a delivery whose only option is the land action is no question; a mixed or technical block still is", () => {
+    expect(openQuestionOf(null, "Fatto.\n```question\nPronto?\n- Landa su main\n```")).toBe("");
+    expect(openQuestionOf(null, "```question\nPronto?\n- Landa su main\n- Aspetta, ho un dubbio\n```")).not.toBe("");
+    expect(openQuestionOf(null, "```question\nWhich order?\n- schema first\n- editor first\n```")).toContain("Which order?");
+  });
+
+  it("a technical question in a block goes to the model and comes back to the agent; the delivery never reaches it", async () => {
+    const asked: string[] = [];
+    const ask = (p: string) => { asked.push(p); return Promise.resolve("AGENT\ntechnical"); };
+    const delivery = openQuestionOf(null, "```question\nPronto?\n- Landa su main\n```");
+    expect(delivery).toBe("");
+    const real = openQuestionOf(null, "```question\nWhich order?\n- a\n- b\n```");
+    expect(await classifyAsk(real, undefined, { ask })).toBe("agent");
+    expect(asked.length).toBe(1);
+  });
+
   it("parses the verdict word and writes the note the sweep counts", () => {
     expect(parseOwner("  AGENT\nwhy")).toBe("agent");
     expect(parseOwner("PERSON")).toBe("person");

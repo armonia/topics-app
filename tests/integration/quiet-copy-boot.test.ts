@@ -140,7 +140,8 @@ async function boot(dataDir: string, extra: Record<string, string>): Promise<Boo
   for (const s of [child.stdout, child.stderr] as ReadableStream<Uint8Array>[]) {
     void (async () => { for await (const c of s) out += new TextDecoder().decode(c); })();
   }
-  for (let i = 0; i < 1200; i++) {
+  // 120 s: a loaded CI runner needed over 60 s to answer (flaked on the pull request of card 1559e9fe).
+  for (let i = 0; i < 2400; i++) {
     if (child.exitCode !== null) throw new Error(`server exited early:\n${out.slice(-3000)}`);
     try { if ((await fetch(`http://127.0.0.1:${port}/api/system/status`)).ok) return { child, port, log: () => out }; } catch { /* not yet */ }
     await Bun.sleep(50);

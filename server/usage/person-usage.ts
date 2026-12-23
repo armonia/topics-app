@@ -21,6 +21,7 @@
  * stay in the total with no author. Without the history the answer says so and
  * gives only the weighted tokens.
  */
+import { coveredByLedger, ledgerCoverage } from "./subagent-ledger";
 import type { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -221,8 +222,10 @@ export function collectCalls(db: Database, o: CollectOptions): Call[] {
       AND (EXISTS (SELECT 1 FROM topics t WHERE t.session_key = m.session_key AND t.provider = 'topics')
         OR EXISTS (SELECT 1 FROM subagents s WHERE s.session_key = m.session_key AND s.runtime = 'topics'))`)
     .all(iso(o.sinceMs), iso(o.untilMs)) as Array<{ sk: string; ts: string; p: number; o: number; cr: number; cw: number }>;
+  const coverage = ledgerCoverage(db);
   for (const m of msgs) {
     const ts = Date.parse(m.ts);
+    if (coveredByLedger(coverage, m.sk, ts)) continue;
     const weight = weighTokens({ input: Math.max(0, m.p - m.cr - m.cw), output: m.o, cacheWrite: m.cw, cacheRead: m.cr });
     calls.push(make(ts, weight, m.sk, authorAt(m.sk, ts), "native"));
   }
@@ -245,7 +248,7 @@ export function collectCalls(db: Database, o: CollectOptions): Call[] {
     FROM usage_records WHERE timestamp > ? AND timestamp <= ? AND measured = 1`)
     .all(o.sinceMs, o.untilMs) as Array<{ ts: number; sk: string; pid: string | null; purpose: string | null; label: string | null; i: number; o: number; cr: number; cw: number }>;
   for (const r of records) {
-    const weight = weighTokens({ input: r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr });
+    const weight = weighTokens({ input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr });
     const mark = r.pid ? null : authorAt(r.sk, r.ts);
     const c = make(r.ts, weight, r.sk, mark, "record", r.pid ?? mark?.personId ?? null);
     // the caller's label says what the call did; the purpose is only its kind

@@ -25,7 +25,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { useCopyTabLink } from '../../hooks/useCopyTabLink';
 import { describeTabTarget } from '../../../../shared/tab-link';
 import {
-  MODAL_BACKDROP, MODAL_PANEL, MODAL_LAYER,
+  MODAL_VEIL, MODAL_PANEL, MODAL_LAYER,
 } from '../../lib/modalStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -58,6 +58,8 @@ export interface CommandAction {
   _rawContent?: string;
   /** Sort timestamp used when mixing topics with recently-closed in the main list. */
   _ts?: number;
+  /** Lowercased label and description, built once with the row so a keystroke does not redo it for every topic. */
+  _hay?: string;
   /** Optional override for the row's title tooltip — used when the row
    *  carries a long path (cwd, file path) that we want fully revealed on
    *  hover, not just the truncated description. */
@@ -123,6 +125,9 @@ interface CommandPaletteProps {
    *  simply missing. */
   onOpenHistoryUrl?: (url: string) => void;
 }
+
+/** Most topic rows the palette mounts for one query. */
+const TOPIC_ROWS_MAX = 50;
 
 export function CommandPalette({
   isOpen,
@@ -418,6 +423,7 @@ export function CommandPalette({
           icon: null,
           category: 'topic' as const,
           _ts: ts,
+          _hay: `${topic.name}\n${description ?? ''}`.toLowerCase(),
           action: () => openTopicFromPalette(topic, onOpenTopic, onClose),
           prefetch: () => prefetchTopicTail(topic),
         };
@@ -544,10 +550,11 @@ export function CommandPalette({
   const filterByQuery = useCallback((arr: CommandAction[]) => {
     if (!deferredQuery.trim()) return arr;
     const q = deferredQuery.toLowerCase();
-    return arr.filter(a =>
-      a.label.toLowerCase().includes(q) ||
-      (a.description && a.description.toLowerCase().includes(q))
-    );
+    return arr.filter(a => {
+      if (a._hay !== undefined) return a._hay.includes(q);
+      return a.label.toLowerCase().includes(q) ||
+        (a.description && a.description.toLowerCase().includes(q));
+    });
   }, [deferredQuery]);
 
   const filteredProjects = useMemo(() => filterByQuery(projectItems), [projectItems, filterByQuery]);
@@ -558,7 +565,10 @@ export function CommandPalette({
     const frozen = topicOrderRef.current?.query === deferredQuery ? topicOrderRef.current.rank : null;
     const ordered = keepOrder(filterByQuery(topicItems), frozen);
     topicOrderRef.current = { query: deferredQuery, rank: rankOf(ordered) };
-    return ordered;
+    // A short query ("b") matches nearly every topic: mounting hundreds of rows
+    // per keystroke is what made typing slow on a big workspace. The most recent
+    // matches stay; typing more narrows the list to the one wanted.
+    return ordered.length > TOPIC_ROWS_MAX ? ordered.slice(0, TOPIC_ROWS_MAX) : ordered;
   }, [topicItems, filterByQuery, deferredQuery]);
   const filteredActions = useMemo(() => filterByQuery(actionItems), [actionItems, filterByQuery]);
   const filteredCreate = useMemo(() => filterByQuery(createItems), [createItems, filterByQuery]);
@@ -623,7 +633,14 @@ export function CommandPalette({
   useExitGhost(rootRef, isOpen, 'modal');
 
   // The highlighted result warms its chat tail, so Enter finds the read done.
-  useEffect(() => { allItems[selectedIndex]?.prefetch?.(); }, [allItems, selectedIndex]);
+  // Held back a beat: the row that appears under a keystroke is selected in the
+  // same commit, and a read started there competes with the frame that paints it.
+  useEffect(() => {
+    const item = allItems[selectedIndex];
+    if (!item?.prefetch) return;
+    const timer = setTimeout(() => item.prefetch?.(), 150);
+    return () => clearTimeout(timer);
+  }, [allItems, selectedIndex]);
 
   // Keyboard navigation
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -950,7 +967,7 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Command palette"
     >
-      {!isMobile && <div className={MODAL_BACKDROP} />}
+      {!isMobile && <div className={MODAL_VEIL} data-testid="command-palette-veil" />}
       {isMobile && <div className="fixed inset-0 bg-scrim modal-backdrop-enter" onClick={onClose} aria-hidden="true" />}
       {isMobile ? (
         // The phone: the bottom doors' one sheet (`DoorSheet`), the same frame

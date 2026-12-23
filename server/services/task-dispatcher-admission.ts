@@ -69,7 +69,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     }
   }
   /** What the board's cards weighed once they ran (`dispatch-card-weight.ts`), fed by the host's minute reading. */
-  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null });
+  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId) => deps.cardLastPeakGB?.(taskId) ?? null, store: deps.cardWeightStore });
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
@@ -79,6 +79,8 @@ export function createAdmission(ctx: DispatcherCtx) {
     board: (projectId) => deps.svc.getBoardSettings(projectId),
     taskOf: (taskId) => deps.svc.get(taskId)?.task,
     observedGB: (taskId) => deps.cardLiveTreeGB?.(taskId) ?? null,
+    liveGB: (taskId) => deps.cardLiveGB?.(taskId) ?? null,
+    burstGB: (taskId) => deps.cardCheckBurstGB?.(taskId) ?? null,
     ownPeakGB: (taskId) => deps.cardObservedPeakGB?.(taskId) ?? null,
     measuredPeaks: () => deps.measuredCardPeaksGB?.() ?? [],
   });
@@ -246,6 +248,7 @@ export function createAdmission(ctx: DispatcherCtx) {
    * same reservation for the turns still warming up: the panel cannot say
    * "would start" on numbers the gate did not decide on.
    */
+  let lastReservationLog = "";
   function budgetVerdict(
     gcap: GlobalDispatchCap,
     noCheckCandidateReservationGB?: number,
@@ -258,7 +261,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     share: number;
     /** Our footprint and its ceiling, from the very sample the verdict read
      *  (reservation included): the two numbers of the footprint clause. */
-    mem: { ourMemGB: number; usableMemGB: number };
+    mem: { ourMemGB: number; usableMemGB: number; reservedMemGB: number; reservedCards: number };
   } | null {
     const sample = sampleOverride === undefined ? deps.budgetSample?.() ?? null : sampleOverride;
     if (!sample) return null;
@@ -277,8 +280,8 @@ export function createAdmission(ctx: DispatcherCtx) {
     // launch instant, so the ledger is the in-flight map itself.
     const now = Date.now();
     const reservedCpu = reservedCost(localLaunches(), fullCost, now).coreUnits;
-    const reservedMemory = (nativeChild ? 0 : cardPrices.reservedMemGB(regularLocalLaunchEntries(), now))
-      + noCheckExemptions.reservationGB();
+    const perCard = nativeChild ? [] : cardPrices.reservationPerCard(regularLocalLaunchEntries(), now);
+    const reservedMemory = perCard.reduce((sum, [, gb]) => sum + gb, 0) + noCheckExemptions.reservationGB();
     // The exemption is for a machine with none of OUR work on it, and a
     // pre-review check run is our work: a queue behind an 11 GB shard run is not
     // a queue that never starts (see `firstAgentExempt`).
@@ -293,7 +296,14 @@ export function createAdmission(ctx: DispatcherCtx) {
     const verdict = admissionVerdict(gated, share, cost, shared.budgetGate);
     // Read off the same function the verdict read, on the same sample: not a
     // second copy of the arithmetic.
-    const mem = { ourMemGB: gated.ourMemGB, usableMemGB: machineBudget(gated, share).usableMemGB };
+    const mem = { ourMemGB: gated.ourMemGB, usableMemGB: machineBudget(gated, share).usableMemGB, reservedMemGB: reservedMemory, reservedCards: perCard.length };
+    if (verdict.blockedBy === "memory" && perCard.length > 0) {
+      const line = perCard.map(([id, gb]) => `${id.slice(0, 8)}=${gb.toFixed(1)}`).join(" ");
+      if (line !== lastReservationLog) {
+        lastReservationLog = line;
+        console.log(`[dispatch] memory reserve ${reservedMemory.toFixed(1)} GB for ${perCard.length} cards: ${line}`);
+      }
+    }
     return { verdict, sample, share, mem };
   }
   function noCheckBudgetDecision(reservationGB: number): { needed: boolean; allowed: boolean } {

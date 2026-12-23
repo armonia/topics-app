@@ -10,17 +10,25 @@ import { startMachineHealth } from "./machine-health";
 import { startTopicsCheck } from "../services/topics-check";
 import { runStayLocalSweep } from "../services/stay-local-sweep";
 import { createCures, cureDepsOf } from "../services/topics-check-cures";
+import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { startTopicsCheckDaily } from "../services/topics-check-daily";
 import { startMemoryWatch } from "../services/memory-footprint-watch";
 import { startMediaCleanup } from "../services/media-cleanup-service";
 import { startTempHygiene } from "../services/temp-hygiene-service";
 import { startBacklogTriage } from "../services/backlog-triage";
+import { startModelFollow } from "../services/model-follow-wiring";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
 import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/terminal";
 import { startExternalLimitResume } from "./external-limit-resume";
 import { startProjectQuotaSweep } from "./project-quota-sweep-start";
 import { bootProductionRelease } from "./production-release-wiring";
+import { startProcessReaper } from "../services/process-reaper";
+import { parseProcessReaperSettings } from "../lib/process-reaper";
+import { getAppSettings } from "../services/app-settings";
+import { listRunningScriptPids } from "../routes/processes-snapshot";
+import { getFleetSessionRefs } from "../routes/terminal-queries";
+import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRelay } from "./scope";
 
@@ -78,7 +86,7 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase 30 BROWSER-CHAT-01 — restore browser contexts in background.
   // Fire-and-forget: never blocks server startup. Errors are logged but
   // never thrown (matches restoreAllContexts contract).
-  browserService.restoreAllContexts(Object.values(ctx.loadTopics().topics))
+  browserService.restoreAllContexts(Object.values(ctx.loadTopics({ archived: false }).topics))
     .then(r => console.log(`[server] browser restore: ${r.restored} restored, ${r.failed} failed`))
     .catch(err => console.warn(`[server] browser restore failed (non-fatal):`, err.message));
 
@@ -173,6 +181,17 @@ export function bootPostListen(scope: AfterRelay) {
     setInterval(runPlannerStats, 24 * 60 * 60_000).unref?.();
   }, 60_000).unref?.();
 
+  // The opt-in reaper of leftover and runaway processes, every 5 minutes. Off
+  // unless turned on in Settings; the settings are read on every pass, so the
+  // switch works without a restart. Topics' own trees are always shielded.
+  // It signals processes outside this one, so quiet mode keeps it off.
+  if (!quietSkip("process reaper (signals leftover processes)")) startProcessReaper({
+    settings: () => parseProcessReaperSettings(getAppSettings().processReaper),
+    trackedPids: () => [...listRunningScriptPids(), ...getFleetSessionRefs().map((r) => r.pid)],
+    protectedPorts: () => [server.port ?? PORT],
+    listeners: () => getListeningPorts(),
+  });
+
   // Project daily limits: opens pauses and tells every window, the bell and the owner channel.
   if (!quietSkip("project quota sweep (owner alerts)")) startProjectQuotaSweep(ctx, `${proto}://localhost:${server.port ?? PORT}`);
 
@@ -181,7 +200,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
-  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher));
+  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, () => nodeWorktreeFreeGb(ctx)));
   // The cures change real cards: the e2e server keeps them off.
   // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
   if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {
@@ -199,9 +218,18 @@ export function bootPostListen(scope: AfterRelay) {
   if (process.env.TOPICS_E2E !== "1") {
     // Both spend tokens and write: never on a quiet copy, and with the lease configured only on the server
     // holding it, as the resume of cut turns (MACHINE-27); a secondary that acquires it starts them then.
-    whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body)));
+    whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body), (inv, f) => cures.openPerf(inv, f)));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
     whenResumeAllowed("backlog triage (model call)", () => startBacklogTriage(ctx.db, dispatcherSvc));
+    // Saved model choices follow the successor model (MSEL-14): it writes rows and probes the API, so primary only.
+    whenResumeAllowed("saved models follow the successor", () => startModelFollow({
+      db: ctx.db,
+      inFlightSessionKeys: () => [...scope.activeStreams.keys(), ...scope.turnLedger.snapshot().open.map((t) => t.sessionKey)],
+      getTopicById: (id) => ctx.getTopicById(id),
+      broadcastToAll: (m) => scope.broadcastToAll(m),
+      announceTask: (id) => { const t = dispatcherSvc.get(id)?.task; if (t) taskDispatcher.emitTask(t); },
+      announceBoard: (projectId) => scope.broadcastToAll({ type: "board:settings", projectId, settings: dispatcherSvc.getBoardSettings(projectId) }),
+    }));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }

@@ -50,6 +50,7 @@ import { CACHE_READ_WEIGHT } from "../../shared/token-cost";
 // `shared/` - and `check:deadcode` counts an export with no importer as debt,
 // which is the whole point of the gate.
 export type { ProjectUsageResult } from "../../shared/usage-shapes";
+import { LEDGER_JOIN, LEDGER_UNCOVERED } from "./subagent-ledger";
 import type { ProjectUsageRow, ProjectUsageResult, SideCallUsage } from "../../shared/usage-shapes";
 
 export interface ProjectUsageOptions {
@@ -108,7 +109,8 @@ export function projectUsage(db: Database, opts: ProjectUsageOptions = {}): Proj
               SUM(CASE WHEN m.cost_estimated = 1 AND m.cache_read_tokens IS NOT NULL THEN COALESCE(m.cost_cents, 0) ELSE 0 END) / 100.0 AS estimated_usd
          FROM messages m
          JOIN topics tp ON tp.session_key = m.session_key
-        WHERE tp.project_path IS NOT NULL AND tp.project_path <> ''${msgWindow}
+         ${LEDGER_JOIN}
+        WHERE tp.project_path IS NOT NULL AND tp.project_path <> '' AND ${LEDGER_UNCOVERED}${msgWindow}
         GROUP BY tp.project_path`,
     )
     .all(...arg) as MessageGroup[];

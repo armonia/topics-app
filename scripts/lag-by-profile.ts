@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// Also imported by the server daily check (server/services/topics-check-perf.ts): keep it free of top-level side effects.
 /**
  * WHICH PROFILE COSTS THE MOST LOOP TIME: the `[LAG]` ms of a server log,
  * summed per profile.
@@ -20,7 +21,7 @@
  *
  * Usage:
  *   bun run scripts/lag-by-profile.ts <log>... [--since ISO] [--until ISO]
- *                                     [--max-load 24] [--min-ms 1000] [--json]
+ *                                     [--max-load 24] [--min-ms 1000] [--min-cpu 0.8] [--json]
  * With no file it reads stdin.
  */
 
@@ -129,16 +130,20 @@ export interface LagSummary {
   realStalls: number;
   sleepStalls: number;
   overLoadStalls: number;
+  /** Stalls left out by `minCpuShare`: waiting, not server work. */
+  lowCpuStalls: number;
   byProfile: Array<{ profile: string; count: number; totalMs: number; maxMs: number }>;
 }
 
-export function summarize(entries: LagEntry[], opts: { since?: string | null; until?: string | null; maxLoad?: number; minMs?: number } = {}): LagSummary {
+export function summarize(entries: LagEntry[], opts: { since?: string | null; until?: string | null; maxLoad?: number; minMs?: number; minCpuShare?: number } = {}): LagSummary {
   const maxLoad = opts.maxLoad ?? 24;
   const minMs = opts.minMs ?? 1000;
+  const minCpuShare = opts.minCpuShare ?? 0;
   const since = opts.since ? Date.parse(opts.since) : null;
   const until = opts.until ? Date.parse(opts.until) : null;
   let sleepStalls = 0;
   let overLoadStalls = 0;
+  let lowCpuStalls = 0;
   const sums = new Map<string, { count: number; totalMs: number; maxMs: number }>();
   for (const e of entries) {
     const t = Date.parse(e.at);
@@ -146,6 +151,9 @@ export function summarize(entries: LagEntry[], opts: { since?: string | null; un
     if (until !== null && t >= until) continue;
     if (e.lagMs <= minMs) continue;
     if (isSleep(e)) { sleepStalls++; continue; }
+    // Only stalls the server's own synchronous work explains: CPU burned is
+    // at least this share of the stall (a line with no cpu reading stays out).
+    if (minCpuShare > 0 && (e.cpuMs === null || e.cpuMs < e.lagMs * minCpuShare)) { lowCpuStalls++; continue; }
     if (e.load1 >= maxLoad) { overLoadStalls++; continue; }
     const name = classify(e.under);
     const s = sums.get(name) ?? { count: 0, totalMs: 0, maxMs: 0 };
@@ -160,6 +168,7 @@ export function summarize(entries: LagEntry[], opts: { since?: string | null; un
     realStalls: byProfile.reduce((n, p) => n + p.count, 0),
     sleepStalls,
     overLoadStalls,
+    lowCpuStalls,
     byProfile,
   };
 }
@@ -169,7 +178,7 @@ function render(s: LagSummary): string {
   return [
     `window: ${s.window.since ?? "start"} .. ${s.window.until ?? "end"}, [LAG] > ${s.window.minMs} ms at load1 < ${s.window.maxLoad}`,
     ...rows,
-    `real stalls: ${s.realStalls}  (left out: ${s.sleepStalls} sleep, ${s.overLoadStalls} at load1 >= ${s.window.maxLoad})`,
+    `real stalls: ${s.realStalls}  (left out: ${s.sleepStalls} sleep, ${s.overLoadStalls} at load1 >= ${s.window.maxLoad}, ${s.lowCpuStalls} below the cpu share)`,
   ].join("\n");
 }
 
@@ -180,11 +189,12 @@ if (import.meta.main) {
   const until = flag("--until");
   const maxLoad = Number(flag("--max-load") ?? 24);
   const minMs = Number(flag("--min-ms") ?? 1000);
+  const minCpuShare = Number(flag("--min-cpu") ?? 0);
   const asJson = args.includes("--json");
   const files = args.filter((a) => a !== "--json");
   const text = files.length
     ? (await Promise.all(files.map((f) => Bun.file(f).text()))).join("\n")
     : await new Response(Bun.stdin.stream()).text();
-  const summary = summarize(parseLagLog(text), { since, until, maxLoad, minMs });
+  const summary = summarize(parseLagLog(text), { since, until, maxLoad, minMs, minCpuShare });
   console.log(asJson ? JSON.stringify(summary, null, 2) : render(summary));
 }

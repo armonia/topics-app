@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot } from "../../shared/types";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
@@ -51,11 +52,11 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();
 
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
 
     // Focus has to STAY in the popover. This was the real fault behind this
@@ -117,11 +118,11 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();
 
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0, { timeout: 5_000 });
@@ -146,10 +147,10 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const picker = page.getByTestId("provider-model-picker");
+    const picker = page.getByTestId("session-profile-pill");
     await picker.waitFor({ state: "visible", timeout: 10_000 });
     await picker.click();
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
 
     // With claude-code not ready there is nothing to assert, so the test skips
@@ -194,8 +195,13 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     const expectedDefault = (process.env.TOPICS_CLAUDE_EFFORT || process.env.CLAUDE_EFFORT || "xhigh")
       .trim()
       .toLowerCase();
-    const badge = page.getByTestId("chat-session-config").getByTestId("session-effort-badge");
-    await expect(badge).toHaveText(expectedDefault, { timeout: 5_000 });
-    await expect(badge).toHaveAttribute("data-effort-source", "default");
+    // The effort badge left the composer row (card 2e4d42e3): the default tier
+    // is read in the profile panel, on the button marked data-default and pressed.
+    await page.getByTestId("session-profile-pill").click();
+    await unfoldProfile(page);
+    const def = page.getByTestId("session-profile-panel").getByTestId(`session-profile-effort-${expectedDefault}`);
+    await expect(def).toHaveAttribute("data-default", "true", { timeout: 5_000 });
+    await expect(def).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("session-profile-pill-effort")).toHaveCount(0);
   });
 });

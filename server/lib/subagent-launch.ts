@@ -11,11 +11,12 @@
  */
 import type { AgentProfile } from "./agent-profiles";
 import { SUBAGENT_MODELS, SUBAGENT_EFFORTS } from "../../shared/subagent-models";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 export { SUBAGENT_MODELS, SUBAGENT_EFFORTS };
 
 /** Where the model came from: the call, the board task floor, the profile, the role default, the parent (`inherit`), or nowhere (CLI default). */
-export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default" | "role";
+export type ModelSource = "call" | "taste" | "task" | "profile" | "parent" | "default" | "role" | "plain";
 
 /**
  * Mechanical roles (sweeps, search, bulk reading): without an explicit model
@@ -84,16 +85,24 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 /**
  * Taste work: what a person looks at and judges (graphics, layout, copy,
  * a logo, a slide). It never runs below Opus, whatever the profile says.
- * Matched on the prompt of a sub-agent spawned inside a board task.
+ * Matched on the prompt of any sub-agent, inside a board task or in a chat.
  */
-const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|stile|stilistic\w*|tipograf\w*|palette|colori|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|copywriting)\b/i;
+const TASTE_WORK = /\b(grafic\w*|design\w*|layout|logo|slide|mockup|wireframe|stile|stilistic\w*|tipograf\w*|palette|colori|visual\w*|illustrazion\w*|redesign|restyl\w*|graphics?|typograph\w*|styling|copywriting|landing page|user interface|interfaccia utente|customer[- ]facing|newsletter)\b/i;
 
-export function isTasteWork(prompt: string | null | undefined): boolean {
-  return typeof prompt === "string" && TASTE_WORK.test(prompt);
+/**
+ * Outside a board card, one word is not enough: "layout migration",
+ * "newsletter cron job" or "designated owners" are mechanical. A chat prompt is
+ * taste work only when it carries at least two different clues.
+ */
+export function isTasteWork(prompt: string | null | undefined, opts: { strict?: boolean } = {}): boolean {
+  if (typeof prompt !== "string") return false;
+  if (!opts.strict) return TASTE_WORK.test(prompt);
+  const hits = new Set((prompt.match(new RegExp(TASTE_WORK.source, "gi")) ?? []).map((w) => w.toLowerCase()));
+  return hits.size >= 2;
 }
 
 export function resolveSubagentLaunch(input: {
-  /** The sub-agent's opening prompt; a taste task inside a card is pinned to Opus. */
+  /** The sub-agent's opening prompt; a taste task is pinned to Opus. */
   prompt?: string | null;
   call: { model?: unknown; agentType?: unknown; effort?: unknown };
   profiles: ReadonlyMap<string, AgentProfile>;
@@ -160,8 +169,8 @@ export function resolveSubagentLaunch(input: {
   // convention's Sonnet, say) is tuned for a human-watched chat, not for the
   // work a card hands a sub-agent. An explicit call model still wins over it.
   const configuredTaskModel = str(input.taskSubagentModel);
-  const taskModel = parent.belongsToTask && configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
-  const tasteInCard = parent.belongsToTask === true && isTasteWork(input.prompt);
+  const taskModel = configuredTaskModel && configuredTaskModel !== "inherit" ? configuredTaskModel : null;
+  const taste = isTasteWork(input.prompt, { strict: !parent.belongsToTask });
   if (callModel && callModel !== "inherit") {
     model = callModel;
     modelSource = "call";
@@ -171,6 +180,17 @@ export function resolveSubagentLaunch(input: {
   } else if (!callModel && profileModel) {
     model = profileModel;
     modelSource = "profile";
+  } else if ((!callModel || callModel === "inherit") && !agentType && isClaudeModel(parent.model)) {
+    // A bare spawn (no model, no profile) used to inherit the parent's model,
+    // so an Opus parent fanned out Opus children. Cheap by default: Opus only
+    // when asked for in words (model "opus", or a profile that names it), never
+    // the [1m] variant. An explicit "inherit" without a profile counts as the
+    // default too: models pass the enum value out of habit, not as a choice.
+    // Taste work is lifted back to Opus below, whatever got us here.
+    // The concrete id, not the CLI alias: price and context window are read from it.
+    // The newest Sonnet served (live list, `CLAUDE_NEWEST` as the floor).
+    model = newestClaudeId("sonnet");
+    modelSource = "plain";
   } else if (isMechanicalAgentType(agentType) && isClaudeModel(parent.model)) {
     // An explicit "inherit" on a mechanical role counts as the default: models
     // pass the enum value out of habit, not as a choice. Only under a Claude
@@ -178,8 +198,15 @@ export function resolveSubagentLaunch(input: {
     model = MECHANICAL_DEFAULT_MODEL;
     modelSource = "role";
   } else if (parent.model && isClaudeModel(parent.model)) {
-    model = parent.model;
+    // A profile that names no model follows the parent, but never onto the
+    // long-window Opus: that variant is the costliest read of cache there is.
+    model = /opus/i.test(parent.model) ? parent.model.replace(/\[1m\]$/i, "") : parent.model;
     modelSource = "parent";
+  } else if (!parent.model) {
+    // A parent whose model is not recorded (a chat on the engine's own default)
+    // must not hand its child that default, which can be Opus: cheap instead.
+    model = newestClaudeId("sonnet");
+    modelSource = "plain";
   } else {
     modelNote = parent.model
       ? `default (parent model ${parent.model} is not a Claude model)`
@@ -188,7 +215,7 @@ export function resolveSubagentLaunch(input: {
 
   // Taste work never runs below Opus: lift only the cheaper tiers (and an
   // unknown model), by alias or full id, so a higher pick such as `fable` is left alone.
-  if (tasteInCard && (!model || /sonnet|haiku/i.test(model))) {
+  if (taste && (!model || /sonnet|haiku/i.test(model))) {
     model = "opus";
     modelSource = "taste";
     modelNote = undefined;

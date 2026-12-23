@@ -6,15 +6,15 @@ import type { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
-import { TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
-import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
+import { applyUntilCardBlocker, resolveUntilCard, releaseWaitsOnBlocker, TaskServiceError, DELIVERY_SNAPSHOT_COLUMNS, STATUSES, branchStillAhead, clampInt, MACHINE_RETRY_BASE_MS, MACHINE_RETRY_CAP, GLOBAL_SETTINGS_KEY } from "./shared";
+import { ACTIVE_DISPATCH_STATES, PARKED_WAITED_OUT, UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, type TaskStatus, PARKED_STOPPED, readTaskWeight, WAIT_SERIES_MAX_MS, WAIT_STREAK_CAP, waitReasonKey, parseWaitUntil, WAIT_UNTIL_MAX_MINUTES, ARCHIVE_PARKED_LABEL, PARKED_REQUEUE_NOTE_LIKE, PROMOTE_PARKED_LABEL, REQUEUE_PARKED_LABEL, TAKE_OVER_PARKED_LABEL, noteParkedChildrenResolved, type GlobalDispatchCap, type GlobalCapPatch, budgetShare, clampGlobalCap, missingReviewCardFields } from "../../../shared/board";
 import { type Task } from "../task-shapes";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
 import { liveAgentCount } from "../agent-census";
-import { agentWaitWindowMinutes } from "../../../shared/agent-wait-cap";
+import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { readGlobalCap, readSpendCaps, readChecksMemFloorGB } from "../dispatch-capacity";
@@ -22,6 +22,8 @@ import { projectIsPaused } from "../project-pause";
 import { isNodeChildRun } from "../node-child-run";
 import { checksMemFloorGB } from "../../../shared/checks-memory-floor";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
+import { reportClosesItself } from "../../schedule/recurring-report";
+import { waitNote, waitedOutNote } from "../../../shared/person-copy";
 
 /**
  * A run that holds no seat on its machine: in progress, and its chip says it
@@ -236,22 +238,7 @@ function assertParentValid(taskId: string, parentId: string): void {
     // La durata detta come sta: il tetto sul CONTEGGIO può scattare in pochi
     // minuti (attese corte una dietro l'altra), e scrivere «da un'ora» lì
     // sarebbe una bugia sulla sola cosa che l'umano userà per decidere.
-    const ore = Math.round(serieMs / 3_600_000);
-    const minuti = Math.round(serieMs / 60_000);
-    const quanto = serieMs >= 3_600_000
-      ? `da circa ${ore} ${ore === 1 ? "ora" : "ore"}`
-      : minuti >= 1
-        ? `da ${minuti} ${minuti === 1 ? "minuto" : "minuti"}`
-        : "da meno di un minuto";
-    // La parola «fallito» non compare, e non per delicatezza: qui non è
-    // successa nessuna delle cose che quella parola descrive. Nemmeno
-    // negata («non è un fallimento») ci va, perché nominarla la mette in
-    // testa a chi legge la card. Si dice cosa è successo e cosa fare.
-    const nota =
-      `Sono ${streak} ${streak === 1 ? "attesa" : "attese"} di fila per la stessa ragione, ${quanto}` +
-      (detto ? `: ${detto}.` : ".") +
-      " La condizione non sta arrivando da sola, quindi la decisione torna a te. " +
-      "Rimetti il task in Todo per farlo riprovare, oppure sistema ciò che sta aspettando.";
+    const nota = waitedOutNote(streak, serieMs, detto);
     try { svc.addComment({ taskId, author: "system", content: nota }); } catch { /* dedupe/best-effort */ }
     const rimborso = args.refundAttempt ? "dispatch_attempts = MAX(dispatch_attempts - 1, 0)," : "";
     // Parcheggiato in backlog senza finestra: non deve ripartire da solo,
@@ -1009,6 +996,13 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (patch.status === "done" && current !== "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
+      if (patch.status === "done" && current !== "done") releaseWaitsOnBlocker(db, taskId, now());
+      // A recurring agent card that only reports closes itself: review is for a question or for code (SCHED-11).
+      if (patch.status === "review" && current !== "review" && actor === "agent" && !systemAction && !row.parent_task_id
+        && reportClosesItself(db, taskId, { hasRealQuestion: !!humanAsk && !askFromFallback, summary: patch.summary }) && !hasActiveChildren(taskId)) {
+        return this.update({ taskId, actor: "agent", by: "system", patch: { status: "done" }, projectId, statusReason: "recurring report with no question",
+          systemAction: { reason: "recurring_report", closeProof: (patch.summary ?? "").trim() } });
+      }
       return rowToTask(getTaskRow(taskId));
     },
 
@@ -1020,18 +1014,33 @@ liveAgents(scope): number {
       return liveAgentCount(db, scope?.projectId ?? null);
     },
 
-overflowToMachine({ taskId, machineId, localMachineId }): Task | null {
+overflowToMachine({ taskId, machineId, localMachineId, resume }): Task | null {
       const ts = now();
-      const res = db.prepare(
-        `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?
-          WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND archived = 0
+      const guards = `AND archived = 0
             AND (stay_local = 0 OR (stay_local_until IS NOT NULL AND stay_local_until <= ?))
             AND (machine_id IS NULL OR machine_id = ?)
             AND delegated_start_capability_id IS NULL
             AND (claude_task_id IS NULL OR claude_task_id NOT LIKE 'node-run:%')
-            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0`,
-      ).run(machineId, ts, ts, taskId, ts, localMachineId ?? "");
+            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0`;
+      let res: { changes: number };
+      let from = "todo";
+      if (resume) {
+        // A RESUME LEAVES IN ONE WRITE: topic link, queue and machine change together or not at all;
+        // a refusal leaves the card in progress on its topic. `prior_branch` = the branch the node starts from (it reads `delivery_branch` first, hence nulled).
+        from = "in_progress";
+        res = db.prepare(
+          `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?, status = 'todo', assigned_topic_id = NULL,
+              assigned_agent_id = NULL, dispatch_state = 'queued', dispatch_error = NULL, prior_branch = ?, delivery_branch = NULL
+            WHERE id = ? AND status = 'in_progress' AND assigned_topic_id IS NOT NULL ${guards}`,
+        ).run(machineId, ts, ts, resume.priorBranch, taskId, ts, localMachineId ?? "");
+      } else {
+        res = db.prepare(
+          `UPDATE tasks SET machine_id = ?, overflowed_at = ?, updated_at = ?
+            WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL ${guards}`,
+        ).run(machineId, ts, ts, taskId, ts, localMachineId ?? "");
+      }
       if (res.changes === 0) return null;
+      if (from !== "todo") { logStatus(taskId, from, "todo", "dispatcher"); markReopened(taskId, from, "todo", "system", "dispatcher"); }
       const row = getTaskRow(taskId);
       return row ? rowToTask(row) : null;
     },
@@ -1063,7 +1072,10 @@ countOnMachine(machineId: string): number {
                          WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'done' AND bk.archived = 0)
                        OR EXISTS (
                         SELECT 1 FROM tasks bk
-                         WHERE bk.id = tasks.blocked_by_task_id AND bk.archived = 1)))
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.archived = 1)
+                       OR EXISTS (
+                        SELECT 1 FROM tasks bk
+                         WHERE bk.id = tasks.blocked_by_task_id AND bk.status = 'review' AND bk.landing_state = 'landed')))
             )
             AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId) as { n: number } | null;
@@ -1072,7 +1084,7 @@ countOnMachine(machineId: string): number {
 
 countRunningOnMachine(machineId: string, exceptTaskId?: string): number {
       const row = db.prepare(
-        `SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ?
+        `SELECT COUNT(*) AS n FROM tasks WHERE machine_id = ? AND status = 'in_progress' AND archived = 0 AND id != ? AND (node_run_open = 1 OR dispatch_state = 'starting')
            AND NOT (${RESTING_RUN_SQL})`,
       ).get(machineId, exceptTaskId ?? "") as { n: number } | null;
       return row?.n ?? 0;
@@ -1133,7 +1145,9 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
             AND scheduled_by IS NULL ${mailWaitHoldSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
-                   WHERE bk.id = tasks.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1)))`,
+                   WHERE bk.id = tasks.blocked_by_task_id
+                     AND (bk.status = 'done' OR bk.archived = 1
+                          OR (bk.status = 'review' AND bk.landing_state = 'landed'))))`,
       ).run(agentId ?? null, ts, ts, taskId, maxAttempts, ts);
       if (res.changes !== 1) return null; // lost the race / not todo / attempts exhausted
       logStatus(taskId, "todo", "in_progress", "dispatcher");
@@ -1162,7 +1176,12 @@ isDispatchBlocked(taskId): boolean {
         `SELECT 1 AS b FROM tasks t
           WHERE t.id = ? AND t.blocked_by_task_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM tasks bk
-                             WHERE bk.id = t.blocked_by_task_id AND (bk.status = 'done' OR bk.archived = 1))`,
+                             WHERE bk.id = t.blocked_by_task_id
+                               AND (bk.status = 'done' OR bk.archived = 1
+                                    -- Delivered and already on the integration branch (the landing audit
+                                    -- compares the delivery commit with main): the work exists, so a
+                                    -- blocker still parked in review must not hold its dependents.
+                                    OR (bk.status = 'review' AND bk.landing_state = 'landed')))`,
       ).get(taskId);
       return !!r;
     },
@@ -1242,7 +1261,7 @@ release(this: TaskService, { taskId, requeue, reason, by, parkState, rollbackAtt
       return rowToTask(getTaskRow(taskId));
     },
 
-deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId }): Task {
+deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, mailWaitId, untilTaskId }): Task {
       const row = getTaskRow(taskId);
       if (!row) throw new TaskServiceError("not_found", `task ${taskId} not found`);
       // A done card waits for nothing: same rule as `release`.
@@ -1272,8 +1291,8 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
         return rowToTask(getTaskRow(taskId));
       }
-      const askedMins = clampInt(minutes ?? 15, 1, 1440);
-      const ts = now();
+      const untilCard = untilTaskId?.trim() ? resolveUntilCard(db, taskId, untilTaskId) : null; // before any write: a bad id is an error, not a half wait
+      const askedMins = clampInt(minutes ?? 15, 1, 1440), ts = now();
       const detto = reason && reason.trim() ? reason.trim() : "";
       // The count: same reason ⇒ it goes on, new reason ⇒ it restarts from one.
       // `waitReasonKey` normalizza, perché un turno nuovo riscrive a mano quasi
@@ -1304,19 +1323,16 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       // itself (`sweepMachineWaitedOut`). Written before the caps so the park
       // right below reads it too.
       db.prepare("UPDATE tasks SET wait_source = ? WHERE id = ?").run(source === "machine" ? "machine" : "agent", taskId);
-      // A machine wait still parks at its caps (it comes back by itself). An
-      // agent wait never parks: it stays in todo and the window GROWS with
-      // each repeat instead of landing in backlog.
       const isMachine = source === "machine";
-      if (isMachine && (streak > WAIT_STREAK_CAP || serieMs >= WAIT_SERIES_MAX_MS)) {
+      if (streak > (isMachine ? WAIT_STREAK_CAP : AGENT_WAIT_STREAK_CAP) || (isMachine && serieMs >= WAIT_SERIES_MAX_MS)) {
         return parkWaitedOut(this, { row, streak, serieMs, chiave, since, detto, ts, refundAttempt: true });
       }
-      const mins = isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak));
+      // A wait naming its own date sleeps once until then.
+      const untilMs = parseWaitUntil(detto, Date.parse(ts));
+      const dated = untilMs && Math.min(Math.ceil((untilMs - Date.parse(ts)) / 60_000), WAIT_UNTIL_MAX_MINUTES);
+      const mins = dated ?? (isMachine ? askedMins : Math.max(askedMins, agentWaitWindowMinutes(streak)));
 
-      const note =
-        (detto ? `In attesa: ${detto}. ` : "In attesa di una condizione esterna. ") +
-        `Rilascio lo slot, il task torna in coda e riprovo tra ~${mins} min` +
-        (streak > 1 ? ` (attesa ${streak}).` : ".");
+      const note = waitNote(detto, mins, streak);
       // Note first (author = the agent by default) so the "perché è fermo" trail
       // survives clearing the topic link.
       try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
@@ -1340,6 +1356,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
             wait_streak = ?, wait_reason = ?, wait_since = ?, updated_at = ?
           WHERE id = ?`,
       ).run(note, new Date(Date.parse(ts) + mins * 60_000).toISOString(), ownBranch, streak, chiave || null, since, ts, taskId);
+      if (untilCard) applyUntilCardBlocker(db, taskId, untilCard);
       if (row.status !== "todo") logStatus(taskId, row.status, "todo", by ?? "agent");
       markReopened(taskId, row.status, "todo", "agent", by ?? "agent");
       return rowToTask(getTaskRow(taskId));

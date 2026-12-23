@@ -10,7 +10,7 @@
  * no hub and no jarvis-channels.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight, Pause, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronRight, Pause, Repeat, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { boardApi, type BoardProjectRef } from '../../lib/board';
@@ -85,12 +85,15 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
   const tr = useT();
   const when = useDateWords();
   const [open, setOpen] = useState(false);
+  const [converting, setConverting] = useState(false);
   const last = job.lastRun;
   const editable = isEditable(job);
+  // Same limits as the server: only an agent job that does not run as a registry agent becomes a card.
+  const canConvert = !job.shadow && job.action.kind === 'agent' && !job.action.agentId;
   const schedule = job.schedule;
   const rule = schedule.kind === 'cron' ? `${schedule.expr} · ${schedule.tz}` : schedule.kind === 'every' ? tr('sj.everyN', { n: schedule.minutes }) : when(schedule.at);
   return (
-    <li data-testid="sj-row" data-job-id={job.id} data-enabled={job.enabled} className="border-b border-app-border-subtle last:border-b-0">
+    <li data-testid="sj-row" data-job-id={job.id} data-enabled={job.enabled} data-action={job.action.kind} className="border-b border-app-border-subtle last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
         <span data-testid="sj-toggle" data-open={open}><IconButton icon={open ? ChevronDown : ChevronRight} label={tr('sj.history', { name: job.name })} pressed={open} onClick={() => setOpen((v) => !v)} /></span>
         <div className="min-w-0 flex-1 basis-48">
@@ -106,12 +109,51 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
         <span className="ml-auto flex flex-none items-center gap-1">
           {!job.shadow && <span data-testid="sj-run"><Button icon={Zap} onClick={() => { void data.runNow(job.id).then(() => setOpen(true)); }}>{tr('sj.runNow')}</Button></span>}
           {!job.shadow && <span data-testid="sj-pause"><IconButton icon={job.enabled ? Pause : Play} label={tr(job.enabled ? 'sj.pause' : 'sj.resume', { name: job.name })} onClick={() => { void data.update(job.id, { enabled: !job.enabled }); }} /></span>}
+          {canConvert && <span data-testid="sj-convert"><IconButton icon={Repeat} label={tr('sj.convert', { name: job.name })} onClick={() => setConverting((v) => !v)} /></span>}
           {editable && !job.shadow && <span data-testid="sj-edit"><IconButton icon={Pencil} label={tr('sj.edit', { name: job.name })} onClick={onEdit} /></span>}
           {!job.shadow && <span data-testid="sj-delete"><IconButton icon={Trash2} label={tr('sj.deleteNamed', { name: job.name })} onClick={onRemove} /></span>}
         </span>
       </div>
+      {converting && canConvert && <ConvertToCard job={job} data={data} onDone={() => setConverting(false)} />}
       {open && <RunHistory job={job} data={data} />}
     </li>
+  );
+}
+
+/** Loads the board projects once; empty until they arrive or when the call fails. */
+function useBoardProjects(): BoardProjectRef[] {
+  const [projects, setProjects] = useState<BoardProjectRef[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void boardApi.projects().then((r) => { if (alive) setProjects(r.projects); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return projects;
+}
+
+/** Asks the destination board and confirms: the server turns the job into a recurring card on it. */
+function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: ScheduledJobsData; onDone(): void }) {
+  const tr = useT();
+  const projects = useBoardProjects();
+  const [projectId, setProjectId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const options = [{ value: '', label: tr('sj.convert.pick') }, ...projects.map((p) => ({ value: p.projectId, label: p.name }))];
+  const confirmConvert = async () => {
+    setBusy(true);
+    const ok = await data.convertToCard(job.id, projectId);
+    setBusy(false);
+    if (ok) onDone();
+  };
+  return (
+    <div className="grid gap-2 px-3 pb-2" data-testid="sj-convert-form" role="group" aria-label={tr('sj.convert', { name: job.name })}>
+      <p className="m-0 text-mini text-app-text-secondary">{tr('sj.convert.body')}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={projectId} options={options} ariaLabel={tr('sj.convert.board')} testId="sj-convert-board" onChange={setProjectId} />
+        <Button onClick={() => { data.clearError(); onDone(); }}>{tr('sj.cancel')}</Button>
+        <span data-testid="sj-convert-confirm"><Button variant="primary" onClick={busy || !projectId ? false : () => { void confirmConvert(); }}>{tr('sj.convert.confirm')}</Button></span>
+      </div>
+      {data.error && <p role="alert" className="m-0 text-mini text-red-600 dark:text-red-400" data-testid="sj-convert-error">{data.error}</p>}
+    </div>
   );
 }
 
@@ -171,12 +213,7 @@ function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string 
   const when = useDateWords();
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
-  const [projects, setProjects] = useState<BoardProjectRef[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void boardApi.projects().then((r) => { if (alive) setProjects(r.projects); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
+  const projects = useBoardProjects();
   const set = <K extends keyof JobDraft>(key: K, value: JobDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
   // The preview is read from the shared schedule module on every keystroke: it is the same arithmetic the server does.
   const preview = useMemo(() => previewOccurrences(scheduleOf(draft), new Date(), id === null), [draft, id]);

@@ -249,7 +249,7 @@ export const PREVIEW_RULE = [
  * it writes the sentence, so the claim and the command that backs it travel together.
  */
 export const MAIN_CLAIM_RULE =
-  "BEFORE YOU WRITE THAT WORK IS \"ALREADY ON MAIN\" OR THAT NO LAND IS NEEDED: prove it, do not assume it from your worktree (it may have started from another card's branch). Run `git fetch origin main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = yes, exit 1 = no) and put that command with its exit code in the delivery comment. Two deliveries said \"already on main\" in the same hour (27/11) for commits `origin/main` did not have, carrying real unlanded work.";
+  "BEFORE YOU WRITE \"ALREADY ON MAIN\" or that no land is needed, prove it: `git fetch origin main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = yes), command and exit code in the comment.";
 
 /**
  * The pre-review realign used to be the first place a branch met current main, so every merge
@@ -257,7 +257,15 @@ export const MAIN_CLAIM_RULE =
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
-  "BEFORE update_task(status=\"review\"), BRING MAIN INTO YOUR BRANCH AND RE-RUN THE FAST GATES THERE: `git fetch origin main && git merge origin/main` in your worktree (always `origin/main`: on a node the local `main` is old and hides the conflict), resolve and commit, then run the project's fast static gates (here `bun run gates:fast`) and fix what they reject. Most of them are ratchets against a baseline main keeps moving, so a branch green on its own base can be red once merged. Merging main INTO your branch is allowed; merging or pushing TOWARDS main stays forbidden. The server realigns again at delivery as a net, and a red there costs you a round.";
+  "BEFORE status=\"review\", REBASE ON MAIN: `git fetch origin main && git rebase origin/main` (never merge main into the branch), then `git push --force-with-lease` if already pushed, and run the project's pre-delivery gates (the ones the project names). PASTE the command and its exit code in the thread.";
+
+/**
+ * A fix that reads data owned by another module is proven on what that module really
+ * produces. Hand-written fixtures with an invented shape or starting state kept turning
+ * green tests into inert fixes (recurrence of card cf1033f5).
+ */
+export const REAL_DATA_RULE =
+  "A fix reading another module's data is tested on a real sample or the producer's builder, from the production state.";
 
 /**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
@@ -281,15 +289,8 @@ export const MAIN_SYNC_RULE =
  * loro nomi. I comandi che il server esegue davvero restano quelli dichiarati
  * per board (`reviewChecks`) — questa stringa non li sostituisce, li precede.
  */
-export const CODE_GATES_RULE = [
-  "THE SEVEN CODE GATES, and ALL of them hold before you deliver — the script names you read in `package.json`, the gates you do not: types (`bun run typecheck`), lint (`bun run lint`), dead code (`bun run check:deadcode`), unit tests (`bun run test:touched`, which picks the tests of your diff by itself: the test files you changed plus every test that imports what you changed, and the whole suite when you touched config, lockfile or test setup; do not choose them by hand; the FULL `bun run test:unit` is what the board measures when you deliver, in your worktree or on the pull request CI as the UNIT line further down says, and its verdict comes back in the `update_task` result: do not run the whole suite yourself, and never in the background with nohup, because under a fleet it is the single heaviest thing on this machine and on 2026-09-04 two orphaned copies of it, left by a cut turn, drove the load to 115 on 12 cores), prose (`bun run check:emdash`), comment language (`bun run check:comment-language`), identifier language (`bun run check:identifier-language`: every NEW name you declare, constants and test fixtures included, must be an English word or go into PROJECT_WORDS with a reason; on 2026-09-04 thirty-five Italian test names landed green through the other six and turned main red).",
-  "The fifth one is new and it surprises people: `check:emdash` rejects the long dash in ANY text in the repo, protocol strings and the comments you write in the code included. You do not replace it with a short dash: the sentence the dash was holding together was two sentences, and they split. If the character IS the data, the line ends with `// allow-emdash: <reason>`.",
-  "THE REPO IS ENGLISH, and that includes the comments you write. `bun run check:comment-language` is a ratchet: it does not ask you to translate what is already there, it fails when a file gains a NEW Italian comment line. So write the comment in English the first time, because a comment written in Italian will not land. When the Italian IS the subject (a quoted message, a term of art, someone's exact words), the line ends with `allow-italian: <reason>`. This is about the CODE. What you write to the person on the board follows the language line above, which is a separate question.",
-  "The third one is the one everybody forgets: for the dead-code gate, a file NOBODY IMPORTS is dead code. So a script you run by hand (a probe, a bench, a measurement) has to be DECLARED among the project entries in the same commit that adds it — with knip: the entry with the `!` suffix in `knip.jsonc` (like `scripts/disk-report.ts!`), and next to it the comment line that says how it is run.",
-  "E2E NEVER RUNS ON THIS MACHINE (decided 2026-09-15): do not run `bun run check:e2e-touched` (only `--list`, which launches nothing), `playwright test` in any form, or a client build meant for e2e, and never install or launch a browser, in the foreground or in the background. In 15 hours on 2026-09-15 agents ran 21 `check:e2e-touched`, 71 raw `playwright test` and 27 client builds by themselves, 99 of those 119 backgrounded with `&`, while the board re-ran the e2e at delivery anyway. Write or change the e2e spec under `tests/e2e/` and commit it; whether this board measures it when you deliver is said by the E2E line further down. Targeted `bun test <file>` stays allowed.",
-  "FOUR MORE CHECKS THAT SENT CARDS BACK IN REVIEW (night of 29-30/11), each runs BEFORE you deliver: (1) `bun run check:spec-coverage`: duplicate spec ids and `@covers` tags that point at no requirement. (2) If you added a migration: regenerate the manifest (`bun run scripts/gen-migrations-manifest.ts`, or let `bun run migration:new` do it) and run `bun run check:migrations`, which also catches two migrations sharing the same timestamp prefix. In the review thread, say that the card carries a migration. (3) A NEW test must be RED on the base: remove the part of your diff that is not test code and watch the test fail. And it enters through the real entry point (the HTTP route, the boot, the mounted component), never through a helper that the real path may not call. (4) Every card id and commit sha you cite in the delivery must exist: `git cat-file -e <sha>` and a GET on the task. Never write one from memory. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review.",
-  "WHEN THE PROJECT HAS SPEC-FLOW (a `spec-flow.config.json` or an `openspec/` folder at the root), WHAT YOU ARE TOLD BECOMES A TESTED SPEC: every behaviour the card, its description or a later comment asks for (\"it must do X\", \"never Y\", \"when Z then W\") is written as a requirement with a scenario under `openspec/specs/<capability>/spec.md` (or in the card's change), covered by a test tagged `@covers <id>` that enters through the real entry point and is RED on the base. `bun run check:spec-coverage` must stay green. It applies when it makes sense: a typo, a rename, a one-off chore, a visual taste call or a decision that is not a behaviour is not a spec, and you do not invent one. A requirement you chose not to write because it does not make sense is not mentioned; one you could not test goes in the delivery's **Prova** line with the reason.", // allow-italian: heading matched verbatim
-].join("\n");
+export const CODE_GATES_RULE =
+  "CODE GATES, ALL of them hold before you deliver and YOU run them (names in `package.json`): `typecheck`, `lint`, `check:deadcode`, `check:emdash`, `check:comment-language`, `check:identifier-language`, `check:spec-coverage`, `check:migrations`, `test:touched` for your diff (never the full `test:unit`). A board with declared checks re-runs them at delivery and refuses the review on red; the others re-run nothing, so a red you leave is found by the human. Nothing else refuses these: (1) comments and NEW identifiers in English; no long dash in any text, and never swap it for a short one: the sentence it held together was two (`// allow-emdash: <reason>`); `check:comment-language` is a ratchet: do not translate what exists, but a new Italian comment will not land (`allow-italian: <reason>` when quoted); it covers the CODE, not what you write to the person; (2) a script you run by hand needs its knip entry (`scripts/x.ts!` in `knip.jsonc`) in the same commit; (3) a NEW test must be RED on the base: remove the part of your diff that is not test code and watch it fail, and it enters through the real entry point; (4) a migration: regenerate the manifest (`bun run migration:new`) and say so in the thread; (5) every card id and sha you cite exists: `git cat-file -e <sha>` and a GET on the task, never from memory; (6) E2E NEVER RUNS ON THIS MACHINE: no `check:e2e-touched` (only `--list`), `playwright test` in any form, e2e client build, and never install or launch a browser, foreground or background; commit the spec under `tests/e2e/`; targeted `bun test <file>` stays allowed; (7) WITH SPEC-FLOW (`spec-flow.config.json` or `openspec/`) WHAT YOU ARE TOLD BECOMES A TESTED SPEC: every behaviour the card or a LATER COMMENT asks for is a requirement + scenario in `openspec/specs/<capability>/spec.md`, test tagged `@covers <id>` RED on the base; not for typos, renames, chores, taste calls; one you chose not to write is not mentioned, one you could not test goes in **Prova**. Full text: docs/board-protocol.md.";
 
 // end-allow-emdash
 
@@ -308,7 +309,7 @@ export const CODE_GATES_RULE = [
  * and the second wait is the real one.
  */
 export const OUTBOUND_TOOLS_RULE =
-  "MAIL AND GOOGLE ARE TOOLS, and the confirmation is NOT yours to run. `send_mail(to, subject, body, account?, attachments?)` sends from one of the mailboxes this installation declares; `google_call(service, resource, method, params?, body?)` reads and writes Drive, Calendar, Sheets, Docs, Tasks, People and Gmail through one door. Call them with the FINAL text: the server opens the confirmation itself, in this card's thread, and nothing is spawned until a person answers, ONE answer per message (a yes never covers the next one). So do not ask in the thread first and do not wait for a comment before calling: that makes the person answer twice. Google reads run with no question; anything that writes asks. Every send and every write leaves a one-line trace on the card, without the body. Attachments must be paths inside your workspace, and their BYTES are frozen when the question is asked: the person is shown name, size and fingerprint, changing the file afterwards changes nothing except that you are asked again, and a frozen copy that does not match what was confirmed stops the send instead of leaving. That check runs right before the spawn and does NOT make the send tamper-proof: anything running as this machine's user is already inside the boundary and can call the mail CLI without Topics at all, so the confirmation is worth exactly two things - it stops MISTAKES and it leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason - come back when it is closed, do not open a second one. SENDING MAIL IS NOT ON THE GOOGLE DOOR: every Gmail call that puts a message on the wire is refused there, use `send_mail`; that door takes API names (letters, digits, dot, underscore) in its four fields and nothing else.";
+  "MAIL AND GOOGLE ARE TOOLS: `send_mail(to, subject, body, account?, attachments?)`, `google_call(service, resource, method, params?, body?)`. Call them with the FINAL text: the server opens the confirmation in this card's thread, so do not ask first.";
 
 /**
  * Il bump di versione è UN GESTO, non quattro modifiche a mano.
@@ -337,7 +338,54 @@ export const OUTBOUND_TOOLS_RULE =
  * per release, at landing, by whoever lands.
  */
 export const VERSION_BUMP_RULE =
-  "A VERSION BUMP IS ONE COMMAND, never the files by hand. The name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, and `bun run bump sync` to realign a tree that already drifted). The number is written in SEVERAL places and one of them is a GENERATED file (a lockfile): it is the only one nobody ever opens by hand, so it is the only one a manual bump forgets. It has already happened twice in one night. AND ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing, by whoever lands. Read on 2026-09-04: with fourteen cards in flight, the first one delivered carried its own bump, and every card bumping in parallel collides on all four files at land time.";
+  "A VERSION BUMP IS ONE COMMAND, never the files by hand: the name you read in `package.json` (here `bun run bump [patch|X.Y.Z]`, `bun run bump sync` to realign). ON A CARD YOU DO NOT BUMP AT ALL: the number moves once per release, at landing.";
+
+/**
+ * Working rule of the Topics repository: Topics is a product for anybody, so no single
+ * person's data is hard-coded. Part of TOPICS_APP_KICKOFF_RULES: on a personal board it
+ * would be wrong. `docs/board-protocol.md` carries the human copy.
+ */
+export const GENERIC_PRODUCT_RULE =
+  "Topics is a product for ANYONE: never write one person's names, paths, IPs, accounts or servers into the code. " +
+  "What varies between users lives in settings, in the machines table or in a configurable adapter. " +
+  "Does a personal value look needed? It goes into configuration, with an empty default that works.";
+
+/** A kickoffRules value as kickoff lines: blank lines dropped, indented lines kept as continuations, every other line made a bullet. */
+export function formatKickoffRules(rules: string): string[] {
+  return rules.split("\n").filter((l) => l.trim()).map((l) => (/^\s/.test(l) || l.startsWith("- ") ? l : `- ${l}`));
+}
+
+export const GENERIC_GATES_RULE =
+  "BEFORE YOU DELIVER, run the project's own checks (typecheck, lint, tests) for the code you changed: read their names in `package.json` or the project's docs, prefer targeted tests over the full suite, and fix every red you leave. A board with declared checks re-runs them at delivery and refuses the review on red.";
+
+/** The public-repo rule of the Topics repository itself: a project-specific rule, so it travels in `kickoffRules`. */
+const PUBLIC_REPO_RULE =
+  "THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file."; // allow-emdash: text copied verbatim from the envelope the agents already read
+
+/**
+ * The rules of the Topics repository itself (its gates, scripts, public repo,
+ * protocol doc). They used to ride in every kickoff of every board; now they are
+ * the value this repo's own board stores in `kickoffRules`, and any other board
+ * starts with that setting empty.
+ */
+export const TOPICS_APP_KICKOFF_RULES = [
+  GENERIC_PRODUCT_RULE,
+  PUBLIC_REPO_RULE,
+  CODE_GATES_RULE,
+  VERSION_BUMP_RULE,
+  "PRE-DELIVERY GATES of this repo: `bun run gates:deliver`.",
+  "UNIT TESTS of this repo: do not run `bun run test:unit` on this machine; `bun run test:touched` picks the tests of your diff by itself (the changed tests plus every test that imports what you changed, the whole suite on config) and is how you check your change before delivering; do not choose the files by hand.",
+  "E2E and unit results of this repo come from its public CI: the repo is public, so your commits become public when the board pushes the branch.",
+  "Details of the board protocol: docs/board-protocol.md (mail and Google tools: section 5-ter).",
+].map((r) => `- ${r}`).join("\n");
+
+/**
+ * spec-flow D24 (KANBAN-WORK-REF-01): work enters from a requirement. The CI `gates` job runs
+ * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
+ * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
+ */
+export const WORK_REF_RULE =
+  "WITH `openspec/`, end every commit message with `Req: <ID>` (a `### Requirement:`) or `Change: <name>` (an `openspec/changes/` folder): CI refuses work without one. None fits: write the requirement first.";
 
 /**
  * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in

@@ -32,6 +32,8 @@ function parseHeads(stdout: string): JobHead[] | null {
   });
 }
 
+export const NEWEST_RUN_SQL = "SELECT MAX(run_at) AS t FROM cron_runs WHERE job_id = ?";
+
 /**
  * Copies finished runs from the scheduler into `cron_runs`. A job is fetched only when its
  * last run is newer than the newest one stored, so a quiet cycle costs one `list` call.
@@ -43,10 +45,9 @@ export async function syncCronRuns(db: Database, cli: CronCli): Promise<{ ok: tr
   const heads = parseHeads(listed.stdout);
   if (!heads) return { ok: false, message: "cron list: the answer is not a job list" };
 
-  const newest = new Map<string, number>(
-    (db.query("SELECT job_id, MAX(run_at) AS t FROM cron_runs GROUP BY job_id").all() as { job_id: string; t: number }[]).map((r) => [r.job_id, r.t]),
-  );
-  const stale = heads.filter((h) => h.lastRunAtMs !== null && h.lastRunAtMs > (newest.get(h.id) ?? 0));
+  // One seek per job on the primary key: a GROUP BY walks every run ever stored (DBSLOW-07).
+  const newest = db.query(NEWEST_RUN_SQL);
+  const stale = heads.filter((h) => h.lastRunAtMs !== null && h.lastRunAtMs > ((newest.get(h.id) as { t: number | null }).t ?? 0));
 
   const insert = db.query(
     `INSERT OR IGNORE INTO cron_runs (job_id, job_name, run_at, ended_at, duration_ms, status, error, output) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,

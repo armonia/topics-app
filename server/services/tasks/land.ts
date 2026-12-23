@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
-import { DELIVERY_SNAPSHOT_COLUMNS, TaskServiceError } from "./shared";
+import { DELIVERY_SNAPSHOT_COLUMNS, TaskServiceError, releaseWaitsOnBlocker } from "./shared";
 import { type Task } from "../task-shapes";
 import { type TaskStatus, isAgentWorking, DEPLOY_ACTION_LABEL } from "../../../shared/board";
 import { markTargetNotificationsSeen } from "../../db/notification-log";
@@ -124,6 +124,8 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       if (target === "done" && row.parent_task_id) {
         childLeftFlight(row.parent_task_id as string, by, this);
       }
+      // This door writes `done` in raw SQL too: a wait that named this card is released here as in `update()`.
+      if (target === "done") releaseWaitsOnBlocker(db, taskId, ts);
       return rowToTask(getTaskRow(taskId));
     },
 
@@ -360,6 +362,7 @@ settleLanded({ taskId, by, reason }): Task | null {
       // (il task non è più in review e `reviewDecision` lo rifiuta) — la stessa
       // perdita che la migration 068 ha dovuto ripulire.
       settleReviewApproval(taskId, "approved", by ?? "system", ts);
+      releaseWaitsOnBlocker(db, taskId, ts);
       if (row.status !== "done") logStatus(taskId, row.status, "done", by ?? "system", reason);
       return rowToTask(getTaskRow(taskId));
     },

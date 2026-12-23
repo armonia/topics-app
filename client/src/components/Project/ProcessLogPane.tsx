@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { Square, X } from 'lucide-react';
 import { scriptsApi, type ScriptOutput } from '../../lib/api';
 import type { WSMessage } from '../../types';
@@ -247,8 +248,8 @@ export function ProcessLogPane({ processId, scriptName, onMessage, onClose }: Pr
             nothing follows but the Stop button, so appearing and disappearing
             here moves nothing. */}
         {status === 'running' && (
-          <span className="flex items-center gap-1.5 text-mini text-app-text-muted">
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+          <span className="flex items-center gap-1.5 text-mini text-app-text-muted" data-loader-state="working">
+            <SparkLoader size={10} activity="tool" className="flex-shrink-0" />
             {tr('processlog.lines', { n: offset })}
           </span>
         )}

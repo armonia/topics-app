@@ -260,3 +260,73 @@ configurazione l'agenda SHALL restare vuota invece di fallire.
 #### Scenario: la coda dei promemoria scarta le richieste non valide
 - **WHEN** `reminders_act.py` trova in coda un id che non è un UUID e un `add` verso una lista sconosciuta
 - **THEN** nessuna delle due arriva a `remindctl`, i file finiscono in `queue/failed` e la richiesta valida viene eseguita
+
+### Requirement: HEAVY-REMOTE-01 — I check pesanti possono girare su un nodo remoto, con ricaduta in locale
+
+Con `TOPICS_HEAVY_CHECK_QUEUE` impostato (modello con `{cwd}` e `{cmd}`), e2e e suite SHALL girare tramite quel comando; vuoto, tutto gira in locale. Un nodo che non risponde entro circa 30 secondi o un contatto che esce con errore SHALL far girare il check in locale. Un check fallito su un nodo che ha risposto SHALL restare fallito, senza rilancio. L'esito SHALL dire dove è girato.
+
+#### Scenario: il contatto esce 255
+- **WHEN** il comando di contatto esce 255
+- **THEN** il check gira in locale e l'esito dice `local`
+
+#### Scenario: il nodo non risponde
+- **WHEN** il contatto non risponde entro il tempo breve
+- **THEN** il check gira in locale entro quel tempo, non dopo il timeout del check
+
+#### Scenario: il check fallisce sul nodo
+- **WHEN** il nodo risponde e il check esce con errore
+- **THEN** l'esito è fallito, `remote`, senza rilancio in locale
+
+#### Scenario: un check mandato al nodo non aspetta la memoria del Mac
+- **WHEN** la coda remota è impostata e il check è pesante
+- **THEN** il check parte senza l'attesa della memoria locale; se ricade in locale, quell'attesa la paga
+
+#### Scenario: un check remoto non abbassa la riserva della card
+- **WHEN** un giro ha un check girato sul nodo
+- **THEN** il picco del giro non viene registrato e la riserva resta quella misurata in locale
+
+#### Scenario: una card i cui check pesanti vanno al nodo non si prezza come locale
+- **WHEN** la coda remota è impostata e ogni check della board è una prova della CI o un check pesante mandato al nodo
+- **THEN** la card è leggera e paga l'agente, non il listino dei check locali; una card segnata pesante paga sempre il listino
+
+### Requirement: PERSON-COPY-01 — I commenti di sistema per le persone non portano hash, path, ore ISO né nomi di tool
+
+I testi che il sistema scrive nel thread di una card per una persona dicono cosa è cambiato e cosa serve, in parole; gli identificativi restano nei campi del commento, non nella frase.
+
+#### Scenario: un testo per persone con un hash, un path, un'ora ISO o un tool tra apici è rifiutato dal test
+- **WHEN** un template di commento di sistema produce un testo con un hash esadecimale, un path assoluto, un'ora ISO o un nome di tool tra apici inversi
+- **THEN** il test sui template inventariati fallisce
+
+### Requirement: HEAVY-REMOTE-02 — Il contatto del check remoto può usare un comando leggero a parte
+
+Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando invece del modello della coda; il comando vero resta quello del modello. Vuoto, il contatto resta quello di oggi.
+
+#### Scenario: il comando vero è lento a partire
+- **WHEN** il comando leggero risponde e il modello della coda impiegherebbe più del tempo di contatto a partire
+- **THEN** il check pesante gira sul nodo e l'esito dice `remote`
+
+### Requirement: CI-DYNAMIC-01 — Il secondo server della CI nasce con la coda lunga, dentro un budget mensile rigido
+
+Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti), cancellato a coda vuota, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
+
+#### Scenario: attesa sotto e sopra soglia
+- **WHEN** l'attesa più lunga è sotto, poi sopra la soglia
+- **THEN** il server è creato solo nel secondo caso
+
+#### Scenario: tetto rigido e server già presente
+- **WHEN** un'altra ora non sta nel budget del mese o nella quota del giorno, oppure un server esiste già
+- **THEN** non si crea nulla; un server acceso si cancella prima dell'ora che non ci sta
+
+#### Scenario: ripiego e cancellazione
+- **WHEN** il tipo preferito non è disponibile, poi la coda si svuota
+- **THEN** si usa il tipo successivo col suo prezzo, e alla cancellazione si registra la spesa prima e si deregistrano i runner
+
+#### Scenario: 403 resource_limit_exceeded
+- **WHEN** Hetzner risponde 403 `resource_limit_exceeded` alla creazione (il progetto è al suo limite di server o di core)
+- **THEN** il giro SHALL registrare l'avviso, scrivere nel file di stato (`CI_DYNAMIC_STATE_FILE`) lo stato `limit_reached` con motivo e ora, e finire con exit 0 senza eccezione; gli altri errori di creazione (500, 503, 401, 403 diverso) restano errori
+- **WHEN** una creazione successiva riesce
+- **THEN** il file di stato SHALL tornare a `ok`
+
+#### Scenario: finestra di spegnimento, cancellazione fallita, runner e prezzi
+- **WHEN** il giro dello scheduler è più lento del previsto, una cancellazione fallisce, un runner col prefisso è online, o nessun runner entra entro 30 minuti
+- **THEN** la finestra segue il ritmo reale dei giri; il server resta nel conto finché Hetzner non lo conferma cancellato e si riprova; si deregistrano solo i runner offline col prefisso; senza runner online il server si cancella e si avvisa; i prezzi sono lordi con IPv4 da GET /pricing e lo scheduler vive su una macchina sempre accesa

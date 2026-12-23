@@ -1,6 +1,6 @@
 # Proposta per `armonia/spec-flow` — D24 Usabilità (regole controllabili)
 
-> **Stato:** bozza pronta da portare in `armonia/spec-flow` come PR su `STANDARD.md`.
+> **Stato:** PR aperta su `armonia/spec-flow`: https://github.com/armonia/spec-flow/pull/37 (`STANDARD.md`).
 > Nata dalla card bc16fce8 (rifinitura usabilità di topics-app, segnalazioni di Attilio del
 > 17/12/2026: «mi aspetto grosse cose, con cui definire un criterio grosso di usabilità da parte
 > dei nostri software, che magari può essere in specflow stesso»).

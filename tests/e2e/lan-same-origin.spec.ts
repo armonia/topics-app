@@ -20,6 +20,8 @@
 import { test, expect } from "./fixtures/test-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { request as httpRequest } from "node:http";
+import { randomBytes } from "node:crypto";
 
 // Il presidio `tests/unit/e2e-hermetic-coverage.test.ts` lo pretende da OGNI
 // spec, anche da una che parla solo con l'API: dimenticarlo non rompe niente
@@ -112,33 +114,49 @@ test.describe("LAN-OPEN-01 · gate d'origine", () => {
     expect(acao === undefined || acao === "" || acao !== FOREIGN).toBe(true);
   });
 
-  test("un upgrade WS da un'origine forestiera è respinto, da una same-origin no", async ({ page }) => {
+  test("un upgrade WS da un'origine forestiera è respinto, da una same-origin no", async () => {
     test.info().annotations.push({ type: "spec", description: "LANGATE-01" });
-    // L'handshake WS non è raggiungibile con l'APIRequestContext: l'Origin lo
-    // mette il browser, e coincide con quella del documento. Si prova quindi da
-    // due documenti diversi — uno sull'origine del server, uno su un'origine
-    // forestiera servita da un route handler — e si guarda chi apre.
-    const openFrom = async (origin: string): Promise<boolean> => {
-      await page.route(`${origin}/__ws-probe`, (route) =>
-        route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>probe</title>" }),
-      );
-      await page.goto(`${origin}/__ws-probe`);
-      const wsUrl = `${E2E_BASE.replace(/^http/, "ws")}/ws`;
-      return page.evaluate(
-        (url) =>
-          new Promise<boolean>((resolve) => {
-            const ws = new WebSocket(url);
-            const done = (v: boolean) => { try { ws.close(); } catch { /* già chiusa */ } resolve(v); };
-            ws.onopen = () => done(true);
-            ws.onerror = () => done(false);
-            ws.onclose = () => done(false);
-            setTimeout(() => done(false), 5000);
-          }),
-        wsUrl,
-      );
-    };
-
-    expect(await openFrom(sameOrigin())).toBe(true);
-    expect(await openFrom(FOREIGN)).toBe(false);
+    // The handshake is a real HTTP upgrade request with a hand-written `Origin`,
+    // not a browser. It used to be a synthetic page (`page.route` +
+    // `route.fulfill`) calling `new WebSocket(...)`: to Chrome that document is
+    // not on loopback, and Local Network Access denies it `ws://localhost`
+    // (`net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`) BEFORE the server sees
+    // anything. The verdict depended on the Chromium build's policy, and the
+    // "foreign" case was refused by that block, not by the gate. Here the
+    // refusal is asserted on the gate's own 403.
+    const sameOpen = await wsHandshake(sameOrigin());
+    expect(sameOpen).toEqual({ kind: "upgraded" });
+    const foreign = await wsHandshake(FOREIGN);
+    expect(foreign).toEqual({ kind: "refused", status: 403 });
   });
 });
+
+type HandshakeResult = { kind: "upgraded" } | { kind: "refused"; status: number };
+
+/** One real WS upgrade request to `/ws` with the given `Origin`; resolves when the server answers. */
+function wsHandshake(origin: string): Promise<HandshakeResult> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      `${E2E_BASE}/ws`,
+      {
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+          Origin: origin,
+        },
+      },
+      (res) => {
+        res.resume();
+        resolve({ kind: "refused", status: res.statusCode ?? 0 });
+      },
+    );
+    req.on("upgrade", (_res, socket) => {
+      socket.destroy();
+      resolve({ kind: "upgraded" });
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}

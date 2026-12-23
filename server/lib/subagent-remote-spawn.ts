@@ -22,6 +22,8 @@ export interface RemoteChildSpawnInput {
   effort: string | null;
   runtime?: "topics" | "claude-code" | null;
   macOnlyResource?: MacOnlyResource | null;
+  machine?: "local" | "node" | null;
+  localPlace?: string | null;
   isGitRepo: boolean;
   /** `git remote get-url origin` of `cwd`, or null when the repo has none yet. */
   originUrl: string | null;
@@ -105,7 +107,7 @@ export const REMOTE_CHILD_ANSWER_RULE = [
 ].join("\n");
 
 export async function spawnRemoteChild(input: RemoteChildSpawnInput): Promise<RemoteChildSpawnResult | null> {
-  const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource });
+  const decision = decideRemoteSpawn({ runtime: input.runtime, isGitRepo: input.isGitRepo, macOnlyResource: input.macOnlyResource, machine: input.machine, localPlace: input.localPlace });
   if (!decision.remote) return null;
   if (!input.originUrl) return null;
   const node = pickNodeForChild(input.nodes);

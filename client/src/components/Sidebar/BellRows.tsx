@@ -15,7 +15,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react';
 import {
   ArrowLeftRight, ArrowUpCircle, Bot, Check, ChevronRight, CircleDashed, CircleX, Clock, Clock3, Cpu, CreditCard, Eye, Gauge, History, KeyRound, Layers, Megaphone,
-  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, User, UserCog, Workflow, Wrench, type LucideIcon,
+  ChevronsDown, ChevronsUp, Copy, ExternalLink, MessageCircle, MessageCircleQuestion, MonitorOff, PieChart, RotateCw, Scale, ServerCrash, Settings2, SkipForward, User, UserCog, Workflow, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -36,6 +36,9 @@ import { useSharedNow } from '../../state/useSharedNow';
 import { Spinner } from '../Shared/Spinner';
 import { useObjectMenu, useCopyWithToast, type ObjectMenuEntry, type ObjectMenuOptions } from '../Shared/ObjectMenu';
 import { openExternalOnce } from '../../lib/openExternal';
+import { answerOpenQuestion } from '../../lib/openQuestionAnswer';
+import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
+import { PicturesButton } from '../Chat/AskImages';
 
 /** A row's own verbs for its right-click menu, beside the ones `RowShell` derives (open, unfold, copy). */
 type RowVerbs = ObjectMenuOptions['items'];
@@ -309,6 +312,34 @@ export function HubRow({ entry, first, onNavigate, onShowAccounts, jarvis }: {
                 {tr('bell.done')}
               </button>
             </>
+          )}
+        />
+      );
+    }
+    case 'open-question': {
+      // A question an agent pinned in a chat: answered here as in the chat (options and «Other»).
+      const { question, chatName, sessionKey } = entry;
+      return (
+        <RowShell
+          attrs={{ ...attrs, 'data-open-question': question.id }}
+          icon={MessageCircleQuestion}
+          tint={WARNING_TEXT}
+          first={first}
+          title={question.question}
+          at={Date.parse(question.createdAt)}
+          full={question.question}
+          second={<span className="min-w-0 truncate" data-testid="bell-open-question-chat">{tr('openQuestion.inChat', { chat: chatName })}</span>}
+          aside={<PicturesButton question={question} />}
+          actions={(
+            <OpenQuestionAnswer
+              question={question}
+              pictures={false}
+              className="flex"
+              onAnswer={async (answer) => {
+                const sent = await answerOpenQuestion(question, sessionKey, answer);
+                if (!sent) throw new Error('not sent');
+              }}
+            />
           )}
         />
       );

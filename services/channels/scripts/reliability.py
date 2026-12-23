@@ -9,7 +9,10 @@ un messaggio WhatsApp senza ricevuta di consegna dopo un'ora, eventi Discord arr
 rimaste vive: 20 messaggi o più), una conversazione ferma sull'ultimo messaggio del proprietario (non una presa d'atto),
 una promessa aperta senza seguito, un lavoro annunciato e non registrato.
 
-Uso: reliability.py [--days 7] [--list-days 3] [--thresholds] [--db PATH] [--config PATH]
+Con `--thresholds --board URL --board-project ID` (o TOPICS_URL e TOPICS_BOARD_PROJECT) ogni voce rossa diventa una card in
+revisione sulla board di Topics, cioè una voce del «Ti aspetta», una per problema; quando la voce torna verde la card si chiude.
+
+Uso: reliability.py [--days 7] [--list-days 3] [--thresholds] [--db PATH] [--config PATH] [--board URL --board-project ID]
 """
 import argparse
 import json
@@ -17,9 +20,11 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import time
 from collections import defaultdict
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 APP = os.path.expanduser("~/Library/Application Support/jarvis-channels")
 MIN = 60_000
@@ -28,7 +33,7 @@ REPLY_PREFIXES = ("turno", "invio", "manda")
 TURN_REF = re.compile(r"^turno:(\d+)(?=$|[\s:])")
 # righe del registro scritte quando il turno si chiude: la fine del turno è la più tarda (gli `invio:<id>` possono partire
 # ore dopo, da un lavoro staccato che eredita l'id del turno, e non dicono quando la chat si è liberata)
-CLOSE_MARKS = ("testo_finale_privato", "ospite_senza_risposta", "risposta_in_streaming", "bg_registrati", "bg_staccato",
+CLOSE_MARKS = ("testo_finale_privato", "ospite_senza_risposta", "risposta_in_streaming", "bg_staccato",
                "bg_staccato_non_letto", "bg_non_letto", "risposta_a_voce", "voce_non_riuscita", "invito_privato",
                "ripresa_fallita", "scaduto_dopo_invio", "quota:in_attesa", "quota:lasciato", "richiesta_a_jarvis",
                "richiesta_al_proprietario", "richiesta_senza_novita")
@@ -231,7 +236,8 @@ def analyse(args):
         xs = []
         for r in out.get(tid, []):
             xs += [x for x in (r["created"], r["sent_at"]) if x]
-        xs += [x for x, _, _ in logs.get(tid, [])]
+        # Background launches can be registered long after the chat turn closes.
+        xs += [x for x, what, _ in logs.get(tid, []) if what != "bg_registrati"]
         return xs
 
     def close_of(tid):
@@ -404,17 +410,114 @@ def analyse(args):
     recent = [x for x in chat_long if x[1] > 30 * MIN and x[3] >= day]
     bad = []
     if miss > 0.02:
-        bad.append(f"risposta mancante al proprietario {100 * miss:.1f}% > 2%")
+        bad.append(("risposta_mancante", f"risposta mancante al proprietario {100 * miss:.1f}% > 2%"))
     if p90 > 10 * MIN:
-        bad.append(f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m")
+        bad.append(("p90_prima_risposta", f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m"))
     if recent:
-        bad.append(f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})")
+        bad.append(("turno_fermo", f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
     for label, ids in delivery_last_day(args.db, now):
-        print(f"{label}: {len(ids)}" + (f"  ({', '.join(map(str, ids[:8]))})" if ids else ""))
+        refs = f" ({', '.join(map(str, ids[:8]))})" if ids else ""
+        print(f"{label}: {len(ids)}{refs}")
         if label.startswith("eventi Discord") and len(ids) >= 20 or not label.startswith("eventi Discord") and ids:
-            bad.append(f"{len(ids)} {label}")
-    print("\nSoglie: " + ("ROSSO: " + "; ".join(bad) if bad else "verde"))
+            bad.append((slug(label), f"{len(ids)} {label}{refs}"))
+    print("\nSoglie: " + ("ROSSO: " + "; ".join(t for _, t in bad) if bad else "verde"))
+    if args.thresholds and args.board:
+        try:
+            api = board_api(args.board, os.environ.get("TOPICS_TOKEN"))
+            for line in sync_board(bad, args.board_project, args.board_state, api):
+                print(line)
+        except (OSError, ValueError) as error:
+            print(f"Sincronizzazione con «Ti aspetta» fallita: {error}", file=sys.stderr)
+            return 2
     return 1 if (args.thresholds and bad) else 0
+
+
+def slug(label):
+    """Chiave stabile di una voce di consegna: le etichette in codice (`senza_risposta`) restano, le frasi diventano uno slug."""
+    return label if re.fullmatch(r"[a-z_]+", label) else re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:48]
+
+
+BOARD_FINGERPRINT = "channel-reliability:"
+BOARD_TITLES = {
+    "risposta_mancante": "Canali: troppi messaggi del proprietario senza risposta",
+    "p90_prima_risposta": "Canali: la prima risposta al proprietario è lenta",
+    "turno_fermo": "Canali: un turno di chat è fermo da oltre 30 minuti",
+    "senza_risposta": "Canali: una conversazione è ferma sull'ultimo messaggio del proprietario",
+    "promessa_senza_seguito": "Canali: una promessa fatta in chat non ha avuto seguito",
+    "lavoro_non_seguito": "Canali: un lavoro annunciato in chat non è stato seguito",
+}
+
+
+def board_api(base, token):
+    def call(method, path, body=None):
+        headers = {"Content-Type": "application/json", "X-Topics-Agent": "channel-reliability"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        req = Request(base.rstrip("/") + path, method=method, headers=headers,
+                      data=json.dumps(body).encode() if body is not None else None)
+        with urlopen(req, timeout=20) as r:
+            result = json.loads(r.read())
+        if not isinstance(result, dict):
+            raise ValueError("Topics ha restituito una risposta non valida.")
+        return result
+    return call
+
+
+def sync_board(bad, project, state_path, api):
+    """Track a card ID for each active threshold until it turns green."""
+    try:
+        with open(state_path, encoding="utf-8") as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        state = {}
+    except (OSError, ValueError):
+        state = None
+    rebuild = not isinstance(state, dict) or not all(isinstance(tid, str) and tid for tid in state.values())
+    if rebuild:
+        state = {}
+    lines, red = [], dict(bad)
+    base_path = f"/api/boards/{quote(project, safe='')}/tasks"
+    since = time.strftime("%Y-%m-%d %H:%M %z")
+    for key, text in red.items():
+        if key in state:
+            continue
+        ask = f"{text}. Rosso dal {since}."
+        card = api("POST", base_path, {
+            "text": BOARD_TITLES.get(key, f"Canali: {text}")[:200],
+            "description": f"{ask} Si chiude da sola quando la soglia torna verde.",
+            "status": "review", "fingerprint": BOARD_FINGERPRINT + key, "createdBy": "cron:channel-reliability",
+            "human_ask": ask, "human_ask_class": "decision",
+            "bar": "reliability.py --thresholds non elenca più questa voce",
+        })
+        tid = card.get("id")
+        if not isinstance(tid, str) or not tid:
+            raise ValueError("Topics non ha restituito l'ID della card.")
+        # A recurring card reopens in Todo. Restore the question that makes it visible in Ti aspetta.
+        if card.get("status") != "review":
+            api("PATCH", f"{base_path}/{quote(tid, safe='')}",
+                {"status": "review", "human_ask": ask, "human_ask_class": "decision"})
+        state[key] = tid
+        save_board_state(state_path, state)
+        lines.append(f"voce nel «Ti aspetta»: {key} -> {tid}")
+    for key in state.keys() - red.keys():
+        api("PATCH", f"{base_path}/{quote(state[key], safe='')}", {"status": "done"})
+        del state[key]
+        save_board_state(state_path, state)
+        lines.append(f"voce chiusa (verde): {key}")
+    if rebuild and not red:
+        save_board_state(state_path, state)
+    return lines
+
+
+def save_board_state(path, state):
+    with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(os.path.abspath(path)), delete=False) as temp:
+        try:
+            json.dump(state, temp)
+            temp.close()
+            os.replace(temp.name, path)
+        finally:
+            if os.path.exists(temp.name):
+                os.unlink(temp.name)
 
 
 def delivery_last_day(db_path, now):
@@ -513,9 +616,15 @@ def main():
     ap.add_argument("--list-days", type=float, default=3, help="giorni per l'elenco dei messaggi del proprietario senza risposta")
     ap.add_argument("--thresholds", action="store_true", help="esce 1 se una soglia è superata")
     ap.add_argument("--max-rows", type=int, default=25)
+    ap.add_argument("--board", default=os.environ.get("TOPICS_URL"), help="URL del server Topics: con --thresholds, il rosso diventa una voce del «Ti aspetta» (token in TOPICS_TOKEN)")
+    ap.add_argument("--board-project", default=os.environ.get("TOPICS_BOARD_PROJECT"), help="id della board che riceve le voci")
+    ap.add_argument("--board-state", default=os.path.join(APP, "reliability-board.json"))
     ap.add_argument("--db", default=os.path.join(APP, "channels.sqlite"))
     ap.add_argument("--config", default=os.path.join(APP, "config.json"))
-    sys.exit(analyse(ap.parse_args()))
+    args = ap.parse_args()
+    if args.thresholds and bool(args.board) != bool(args.board_project):
+        ap.error("Per sincronizzare «Ti aspetta» servono sia --board sia --board-project.")
+    sys.exit(analyse(args))
 
 
 if __name__ == "__main__":

@@ -93,7 +93,7 @@ async function clickNotification(sw: ReturnType<typeof loadServiceWorker>, actio
 
 const ANSWER_ID = "answer:Landa%20su%20main";
 const PAYLOAD = {
-  title: "❓ L'agent ti sta chiedendo una cosa",
+  title: "❓ L'agente ti sta chiedendo una cosa",
   body: "Lando su main?",
   tag: "task-review-t9",
   url: "/task/t9",

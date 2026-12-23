@@ -30,5 +30,10 @@
       "spreadMs": "10.2-15.7",
       "what": "press Enter in the composer -> the sent message is readable in the list"
     }
+  },
+  "excluded": {
+    "menu-close": {
+      "reason": "Closing removes content, and the probe only recognises a PAINTED target (a missing element is not ink). The close shares the render path of menu-open, which is measured."
+    }
   }
 }

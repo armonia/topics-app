@@ -39,8 +39,9 @@
  * last 72 hours prices the next one at what they measured. A heavy card still
  * pays the list.
  */
-import { estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
+import { AGENT_COST_FLOOR_MEM_GB as AGENT_COST_FLOOR, estimatedAgentMemCost, isCiEvidenceCheck, reservedCost, type ReviewCheck } from "../../shared/board";
 import { boardHasNoLocalChecks, reservationForRuntime } from "./dispatch-no-check-exemption";
+import { HEAVY_QUEUE_ENV, runsRemotely } from "../lib/remote-check";
 
 /** Fewest completed measurements before the gate leaves the list for the measured price. */
 export const MIN_MEASURED_CARDS = 3;
@@ -74,11 +75,20 @@ export interface CardPriceBoard {
  * A worktree board with NO declared check keeps the dearer price: it says
  * nothing about where its gates run, so the repo gates are assumed local.
  * A board with a local check runs it on this machine, in place or not.
+ *
+ * With the remote queue set (`TOPICS_HEAVY_CHECK_QUEUE`), a heavy check bound
+ * for the node is not local either: a worktree board whose checks all leave
+ * this machine (CI evidence or the node) is light, like a CI-only board.
  */
-export function cardWeightOf(board: CardPriceBoard | null | undefined, dispatchWeight?: string | null): CardWeight {
+export function cardWeightOf(
+  board: CardPriceBoard | null | undefined,
+  dispatchWeight?: string | null,
+  remoteTemplate: string = process.env[HEAVY_QUEUE_ENV] ?? "",
+): CardWeight {
   if (!board || dispatchWeight === "heavy") return "standard";
-  if (!boardHasNoLocalChecks(board.reviewChecks)) return "standard";
-  return !board.dispatchUseWorktree || board.reviewChecks.some(isCiEvidenceCheck) ? "light" : "standard";
+  if (!boardHasNoLocalChecks(board.reviewChecks, remoteTemplate)) return "standard";
+  const declaredElsewhere = board.reviewChecks.some((c) => isCiEvidenceCheck(c) || runsRemotely(remoteTemplate, c.cmd));
+  return !board.dispatchUseWorktree || declaredElsewhere ? "light" : "standard";
 }
 
 export function createCardPrices(deps: {
@@ -97,6 +107,20 @@ export function createCardPrices(deps: {
    * excludes these pages, so the reserve must not charge them a second time.
    */
   observedGB?(taskId: string): number | null;
+  /**
+   * The card's live weight (`card-live-weight.ts`): what its whole session
+   * holds now and the most it held, in GB, or null while it was never read.
+   * A measured card reserves only the growth back to its own peak: what it
+   * holds now is already out of the kernel's available memory, and the peak
+   * is the most it showed it can take again.
+   */
+  liveGB?(taskId: string): { nowGB: number; peakGB: number; samples: number } | null;
+  /**
+   * The peak of the card's completed check rounds on THIS machine, in GB. A
+   * measured card reserves the larger of its headroom to its peak and this
+   * burst; null = no round measured (`unknownBurstGB`, never under the floor).
+   */
+  burstGB?(taskId: string): number | null;
   /** Highest footprint ever read on THIS card's tree, or null while unmeasured. */
   ownPeakGB?(taskId: string): number | null;
   /** Measured per-card peaks (live trees and check rounds), in GB. */
@@ -163,12 +187,52 @@ export function createCardPrices(deps: {
    * What the local turns in flight have reserved, each at the price of its own
    * board and for the whole life of the turn (`reservedCost` says why).
    */
-  function reservedMemGB(launches: readonly (readonly [taskId: string, at: number])[], now: number): number {
-    // Per card: its price minus what ITS OWN tree already shows in the measure,
-    // never below zero and never credited to another card. A card with no
-    // measured tree keeps its full price.
-    let total = 0;
+  /**
+   * A check that stays here unmeasured: the median of the check peaks this
+   * machine recorded (a measure), and only with none recorded the card's price.
+   */
+  function unknownBurstGB(taskId: string): number {
+    let task: CardPriceTask | null | undefined = null;
+    try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
+    // The board's own measured card weight beats the machine-wide median: a
+    // board whose cards peak at 0,7 GB must not be charged the 4 GB floor. A
+    // card flagged heavy keeps the full price (an 11 GB shard stays held).
+    if (task?.projectId && task.dispatchWeight !== "heavy") {
+      let measured: number | null = null;
+      try { measured = deps.measured?.(task.projectId) ?? null; } catch { /* unmeasured */ }
+      if (measured != null && Number.isFinite(measured) && measured > 0) return measured;
+    }
+    const peaks = safePeaks().filter((g) => Number.isFinite(g) && g > 0).sort((a, b) => a - b);
+    // Never under the 4 GB floor: a bare median of a few light rounds would reserve less than main did.
+    if (peaks.length > 0) return Math.max(AGENT_COST_FLOOR, peaks[Math.floor(peaks.length / 2)]!);
+    return priceFor(task?.projectId, task?.dispatchWeight);
+  }
+
+  /** What each local turn in flight reserves, in GB, card by card. */
+  function reservationPerCard(launches: readonly (readonly [taskId: string, at: number])[], now: number): [taskId: string, gb: number][] {
+    // Per card: a card whose session was read reserves its headroom to its own
+    // peak, no price involved. A card not read yet (the first beat after its
+    // start) keeps its price minus what ITS OWN check tree already shows, never
+    // below zero and never credited to another card.
+    const out: [string, number][] = [];
     for (const [taskId, at] of launches) {
+      let live: { nowGB: number; peakGB: number; samples: number } | null = null;
+      try { live = deps.liveGB?.(taskId) ?? null; } catch { /* unmeasured: priced below */ }
+      // Under MIN_MEASURED_CARDS readings the card keeps its full price, as on main: one reading is not a measure.
+      if (live && Number.isFinite(live.nowGB) && Number.isFinite(live.peakGB) && live.peakGB > 0 && live.samples >= MIN_MEASURED_CARDS) {
+        // MEASURED: the true sum is already in the kernel's reading; reserve the headroom back to the
+        // observed peak, or the burst its local checks are measured to add on top, whichever is larger.
+        const valid = (g: number | null | undefined): g is number => g != null && Number.isFinite(g) && g > 0;
+        let completed: number | null = null;
+        try { completed = deps.burstGB?.(taskId) ?? null; } catch { /* no burst known: priced below */ }
+        let inFlight: number | null = null;
+        try { inFlight = deps.ownPeakGB?.(taskId) ?? null; } catch { inFlight = null; }
+        // The larger of the two: a finished light round must not hide the peak of the round in flight.
+        let burst = Math.max(valid(completed) ? completed : 0, valid(inFlight) ? inFlight : 0);
+        if (burst <= 0) burst = unknownBurstGB(taskId);
+        out.push([taskId, Math.max(0, live.peakGB - live.nowGB, burst)]);
+        continue;
+      }
       let task: CardPriceTask | null | undefined = null;
       try { task = deps.taskOf(taskId); } catch { /* an unknown card reads standard */ }
       let own: number | null = null;
@@ -178,10 +242,14 @@ export function createCardPrices(deps: {
       let observed: number | null = null;
       try { observed = deps.observedGB?.(taskId) ?? null; } catch { /* unmeasured: full price */ }
       const seen = observed != null && Number.isFinite(observed) && observed > 0 ? observed : 0;
-      total += reservedCost([at], { coreUnits: 0, memGB: Math.max(0, price - seen) }, now).memGB;
+      out.push([taskId, reservedCost([at], { coreUnits: 0, memGB: Math.max(0, price - seen) }, now).memGB]);
     }
-    return total;
+    return out;
   }
 
-  return { weightFor, priceFor, reservedMemGB };
+  function reservedMemGB(launches: readonly (readonly [taskId: string, at: number])[], now: number): number {
+    return reservationPerCard(launches, now).reduce((sum, [, gb]) => sum + gb, 0);
+  }
+
+  return { weightFor, priceFor, reservedMemGB, reservationPerCard };
 }

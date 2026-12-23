@@ -1,3 +1,4 @@
+import { sessionChangedNote } from "../../../shared/person-copy";
 import type { Database } from "bun:sqlite";
 import { markSystemChat } from "../../lib/wake-adoption";
 import type { ServiceOpts, TaskService } from "../tasks";
@@ -184,7 +185,7 @@ bindTopic(this: TaskService, { taskId, topicId, freshSession, ownChat }): Task {
           if (c.status === "review") settleReviewApproval(c.id, "expired", "system", ts);
         }
         if (archiviati.length > 0 || ereditati.length > 0) {
-          const lines: string[] = [`Sessione cambiata (topic \`${oldTopicId}\` -> \`${topicId}\`).`];
+          const lines: string[] = [sessionChangedNote()];
           if (archiviati.length > 0) {
             lines.push(
               `${archiviati.length} ${archiviati.length === 1 ? "sottotask completato archiviato" : "sottotask completati archiviati"}: ` +

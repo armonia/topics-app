@@ -17,8 +17,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { composerStopsTasks, composerStopsWork, mergeBackgroundWork, readStreamingSnapshot, waitingOnOf, type TopicBackgroundWork } from "./backgroundWork";
-import { projectWorkingCount } from "./attentionRollups";
-import { signalsActions, useSignalsStore } from "./signals";
+import { projectWorkFrom, signalsActions, useSignalsStore } from "./signals";
 import type { Topic } from "../types";
 
 const twoTasks = [
@@ -90,36 +89,6 @@ describe("mergeBackgroundWork", () => {
   });
 });
 
-describe("projectWorkingCount: the closed folder's ring, from the attention state", () => {
-  const bgRow = (subject: string) => ({
-    subject, state: "working" as const, reason: null, outcome: null, detail: null, since: "", epoch: 0, seenEpoch: 0,
-    lit: false, unread: 0, turnUnseen: false, lastTurnAt: null, background: [{ id: "b", kind: "bash", label: "x", startedAt: "" }],
-  });
-
-  test("counts the children of the project at work, a job left running included", () => {
-    const topics = {
-      a: { id: "a", projectPath: "/p" },
-      b: { id: "b", projectPath: "/p" },
-      c: { id: "c", projectPath: "/q" },
-    } as unknown as Record<string, Topic>;
-    const rows = new Map(["topic:a", "topic:c", "topic:gone"].map((s) => [s, bgRow(s)]));
-    expect(projectWorkingCount(rows, "/p", topics, [])).toBe(1);
-    expect(projectWorkingCount(rows, "/q", topics, [])).toBe(1);
-    expect(projectWorkingCount(rows, "/none", topics, [])).toBe(0);
-  });
-
-  test("an archived chat does not light the folder: no row, no tab and no agent row would name it", () => {
-    const topics = {
-      a: { id: "a", projectPath: "/p", archived: true },
-      b: { id: "b", projectPath: "/p" },
-    } as unknown as Record<string, Topic>;
-    const rows = new Map(["topic:a", "topic:b"].map((s) => [s, bgRow(s)]));
-    expect(projectWorkingCount(rows, "/p", topics, [])).toBe(1);
-    rows.delete("topic:b");
-    expect(projectWorkingCount(rows, "/p", topics, [])).toBe(0);
-  });
-});
-
 describe("the signals store keeps only the poll's DETAIL", () => {
   afterEach(() => {
     signalsActions.setBackgroundDetail(new Map());
@@ -144,6 +113,11 @@ describe("composerStopsTasks: the Stop on the attention state's tasks", () => {
     expect(composerStopsTasks([{ kind: "command" }])).toBe(false);
     expect(composerStopsTasks([])).toBe(false);
   });
+
+  test("a card, a mail or a scheduled job the chat waits on is no work of the CLI: no Stop (BGVIS-11)", () => {
+    expect(composerStopsTasks([{ kind: "card-wait" }, { kind: "mail" }, { kind: "scheduled" }])).toBe(false);
+    expect(composerStopsTasks([{ kind: "card-wait" }, { kind: "bash" }])).toBe(true);
+  });
 });
 
 describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () => {
@@ -151,6 +125,18 @@ describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () =
     expect(waitingOnOf([{ kind: 'bash' }, { kind: 'command' }, { kind: 'subagent' }])).toBe('subagent');
     expect(waitingOnOf([{ kind: 'bash' }, { kind: 'command' }])).toBe('process');
     expect(waitingOnOf([{ kind: 'monitor' }])).toBe('job');
+  });
+
+  test("a card, a mail and a schedule are named after a process and before the CLI's own job", () => {
+    expect(waitingOnOf([{ kind: 'bash' }, { kind: 'card-wait' }])).toBe('card');
+    expect(waitingOnOf([{ kind: 'mail' }, { kind: 'scheduled' }])).toBe('mail');
+    expect(waitingOnOf([{ kind: 'scheduled' }, { kind: 'monitor' }])).toBe('scheduled');
+    expect(waitingOnOf([{ kind: 'command' }, { kind: 'card-wait' }])).toBe('process');
+    expect(waitingOnOf([{ kind: 'subagent' }, { kind: 'mail' }])).toBe('subagent');
+  });
+
+  test("a recurring schedule is not a wait, as a recurring cron is not", () => {
+    expect(waitingOnOf([{ kind: 'scheduled', recurring: true }])).toBe('resuming');
   });
 
   test("a queued wake, or nothing named, is the chat about to resume", () => {
@@ -165,5 +151,53 @@ describe("waitingOnOf: what a chat with no turn open waits for (BGVIS-10)", () =
   test("the composer's Stop is not offered for a sub-agent alone: its stop is the strip's", () => {
     expect(composerStopsTasks([{ kind: 'subagent' }])).toBe(false);
     expect(composerStopsTasks([{ kind: 'subagent' }, { kind: 'bash' }])).toBe(true);
+  });
+});
+
+describe("projectWorkFrom: the closed folder's loader, split into active and pending (BGVIS-10)", () => {
+  const bgRow = (subject: string) => ({
+    subject, state: "working" as const, reason: null, outcome: null, detail: null, since: "", epoch: 0, seenEpoch: 0,
+    lit: false, unread: 0, turnUnseen: false, lastTurnAt: null, background: [{ id: "b", kind: "bash", label: "x", startedAt: "" }],
+  });
+  const quiet = { live: new Set<string>(), hydrated: new Set<string>(), term: new Set<string>(), phaseActive: new Set<string>(), phaseResting: new Set<string>() };
+
+  test("a child waiting on its job makes the folder pending, a child mid reply makes it produce", () => {
+    const topics = {
+      a: { id: "a", projectPath: "/p" },
+      b: { id: "b", projectPath: "/p" },
+      c: { id: "c", projectPath: "/q" },
+    } as unknown as Record<string, Topic>;
+    const rows = new Map(["topic:a", "topic:c", "topic:gone"].map((s) => [s, bgRow(s)]));
+    expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ active: [], pending: true });
+    expect(projectWorkFrom("/p", topics, [], { ...quiet, live: new Set(["b"]) }, rows)).toEqual({ active: ["b"], pending: true });
+    // The child mid reply is not counted twice as waiting.
+    expect(projectWorkFrom("/q", topics, [], { ...quiet, hydrated: new Set(["c"]) }, rows)).toEqual({ active: ["c"], pending: false });
+    expect(projectWorkFrom("/none", topics, [], quiet, rows)).toEqual({ active: [], pending: false });
+  });
+
+  test("a child at work with no task known is a turn just started: it works, the folder is not pending", () => {
+    const topics = { b: { id: "b", projectPath: "/p" } } as unknown as Record<string, Topic>;
+    const rows = new Map([["topic:b", { ...bgRow("topic:b"), background: [] }]]);
+    expect(projectWorkFrom("/p", topics, [], quiet, rows)).toEqual({ active: ["b"], pending: false });
+  });
+
+  test("an archived chat does not light the folder: no row, no tab and no agent row would name it", () => {
+    const topics = {
+      a: { id: "a", projectPath: "/p", archived: true },
+      b: { id: "b", projectPath: "/p" },
+    } as unknown as Record<string, Topic>;
+    const rows = new Map(["topic:a", "topic:b"].map((s) => [s, bgRow(s)]));
+    expect(projectWorkFrom("/p", topics, [], quiet, rows).pending).toBe(true);
+    rows.delete("topic:b");
+    expect(projectWorkFrom("/p", topics, [], quiet, rows).pending).toBe(false);
+  });
+
+  test("a plain shell never rolls up, a Claude Code terminal busy on its pty produces", () => {
+    const terms = [
+      { id: "sh", type: "shell", cwd: "/p" },
+      { id: "cc", type: "claude-code", cwd: "/p/sub" },
+    ] as unknown as Parameters<typeof projectWorkFrom>[2];
+    const busy = { ...quiet, term: new Set(["sh", "cc"]) };
+    expect(projectWorkFrom("/p", {}, terms, busy, new Map())).toEqual({ active: ["cc"], pending: false });
   });
 });

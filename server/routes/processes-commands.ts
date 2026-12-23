@@ -34,7 +34,10 @@ import { type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScript
 export function finishCommand(sp: ScriptProcess, how: { foundDead?: boolean } = {}): void {
   const cmd = sp.cmd;
   if (!cmd || sp.status !== "running") return;
-  if ((cmd.closing && !cmd.stopped) || cmd.stopFailed) return;
+  // A failed stop only holds the row while the process is still there: once the pid is
+  // gone nothing can be retried, and a row left «running» forever is re-sent to every
+  // window in each `scripts:updated` snapshot (card feebaa55: 1303 dead rows, 500 KB a frame).
+  if ((cmd.closing && !cmd.stopped) || (cmd.stopFailed && sp.pid && isPidAlive(sp.pid))) return;
   pumpTail(sp); // the last lines it wrote before exiting
   sp.tail = undefined;
   endFollow(sp);
@@ -206,6 +209,18 @@ export function stopCommand(sp: ScriptProcess): void {
   saveState();
   if (!sp.pid || !isPidAlive(sp.pid)) finishCommand(sp);
   else void killProcessTree(sp.pid, 5000, { group: true });
+}
+
+/** Closes the command rows whose stop failed and whose process is gone since. True when a row closed. */
+export function settleDeadStopFailedCommands(): boolean {
+  let closedAny = false;
+  for (const sp of [...runningScripts.values()]) {
+    if (sp.status !== "running" || !sp.cmd?.stopFailed || sp.cmd.closing) continue;
+    if (sp.pid && isPidAlive(sp.pid)) continue;
+    finishCommand(sp);
+    if (sp.status !== "running") closedAny = true;
+  }
+  return closedAny;
 }
 
 function processForGroup(processId: string): ScriptProcess | undefined {

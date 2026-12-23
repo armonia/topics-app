@@ -14,9 +14,49 @@ import { CHIP_QUEUED, PLAN_SPENT_NOTE } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
 import { createFallback } from "./task-dispatcher-fallback";
 
+/** How long `taskPlanWait` reuses a board's routing switch and the "a runtime is free" answer. */
+export const HOLD_READ_TTL_MS = 5_000;
+
 export function createProviderHold(ctx: DispatcherCtx) {
   const { clock, deps, log, shared } = ctx.core;
   const fallback = createFallback(ctx);
+
+  // The two reads every card repeats on the hot path while a wall is up: the
+  // board's routing switch (a settings row) and "is a runtime free" (the
+  // provider snapshot). The tick, the queue chip and every resume ask them per
+  // card. A later profile pinned the 62% self time under `taskPlanWait` on
+  // `liveClientTurn` (one task SELECT per live stream, per card), memoised
+  // below too (card 63b071f3). Both change only when a person edits a
+  // setting or a provider flips, so a few seconds of lag is harmless.
+  const routingMemo = new Map<string, { at: number; value: boolean | null }>();
+  function boardRouting(projectId: string): boolean | null {
+    const now = clock();
+    const hit = routingMemo.get(projectId);
+    if (hit && now >= hit.at && now - hit.at < HOLD_READ_TTL_MS) return hit.value;
+    let value: boolean | null = null;
+    try { value = deps.svc.getBoardSettings(projectId).dispatchTopicsRouting; } catch { /* no board row: the task decides */ }
+    if (routingMemo.size >= 200) routingMemo.clear();
+    routingMemo.set(projectId, { at: now, value });
+    return value;
+  }
+  let liveChat: { at: number; value: boolean } | null = null;
+  function clientChatLive(): boolean {
+    const now = clock();
+    if (liveChat && now >= liveChat.at && now - liveChat.at < HOLD_READ_TTL_MS) return liveChat.value;
+    let value = false;
+    try { value = deps.liveClientTurn?.() === true; } catch { /* unsure: no chat */ }
+    liveChat = { at: now, value };
+    return value;
+  }
+  let freeRuntime: { at: number; value: boolean } | null = null;
+  function runtimeIsFree(): boolean {
+    if (!deps.automaticModelAvailable) return false;
+    const now = clock();
+    if (freeRuntime && now >= freeRuntime.at && now - freeRuntime.at < HOLD_READ_TTL_MS) return freeRuntime.value;
+    const value = deps.automaticModelAvailable();
+    freeRuntime = { at: now, value };
+    return value;
+  }
 
   /** Whole days between now and the end of a hold, rounded up: past
    *  `HOLD_ASKS_A_PERSON_MS` this is always two or more, so both sentences that
@@ -32,7 +72,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
    * 31be77d3). The approaching-limit early warning stays Claude-only: it
    * comes from the five-hour usage window, which only Claude's plan reports.
    */
-  function taskPlanWait(task: Task, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex" } | null {
+  function taskPlanWait(task: Task, model?: string | null, starting = false, quiet = false): { untilMs?: number; reason: string; asksAPerson?: true; slot?: string; provider: "claude" | "codex"; brake?: true } | null {
     const claudeHold = providerHold() ?? providerHold(Date.now(), BOARD_HOLD_KEY);
     const codexHold = providerHold(Date.now(), "codex");
     // The early stop at PLAN_DISPATCH_HOLD_AT, unless a person lifted it for this window.
@@ -43,8 +83,7 @@ export function createProviderHold(ctx: DispatcherCtx) {
     if (starting && !window) {
       const strict = claudeEarlyStop(Date.now(), PLAN_CLIENT_MARGIN_AT);
       if (strict) {
-        let chatLive = false;
-        try { chatLive = deps.liveClientTurn?.() === true; } catch { /* unsure: no chat */ }
+        const chatLive = clientChatLive();
         let exempt = false;
         if (!chatLive) {
           try { exempt = task.priority >= PLAN_PRIORITY_CARD_MIN || deps.isClientProject?.(task.projectId) === true; } catch { /* unsure: not exempt */ }
@@ -64,12 +103,10 @@ export function createProviderHold(ctx: DispatcherCtx) {
       const selected = model ?? task.model;
       const selection = taskModelSelection(selected);
       // Same switch the launch reads: the task's, then the board's, then the legacy prefix.
-      let boardRouting: boolean | null = null;
-      try { boardRouting = deps.svc.getBoardSettings(task.projectId).dispatchTopicsRouting; } catch { /* no board row: the task decides */ }
-      const topicsRouting = effectiveTopicsRouting(task.topicsRouting ?? boardRouting, selected, "task", task.createdAt);
+      const topicsRouting = effectiveTopicsRouting(task.topicsRouting ?? boardRouting(task.projectId), selected, "task", task.createdAt);
       // MSEL-06: the switch no longer narrows the Automatic ballot (GPT stays a
       // candidate with it ON), so a free runtime elsewhere is a way out either way.
-      if (!topicId && !selection.model && !selection.provider && deps.automaticModelAvailable?.()) return null;
+      if (!topicId && !selection.model && !selection.provider && runtimeIsFree()) return null;
       try { provider = deps.resolveTaskProvider?.(selected, topicsRouting) ?? taskModelSelection(selected).provider ?? "topics"; }
       catch { return null; } // Unavailable routing is reported by createTopic, not disguised as quota.
     }
@@ -134,9 +171,9 @@ export function createProviderHold(ctx: DispatcherCtx) {
       const why = margin === "chat"
         ? "c'e' una chat cliente in corso e il margine e' suo"
         : "parte solo il lavoro dei clienti e le card urgenti";
-      return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}% (soglia ${PLAN_CLIENT_MARGIN_AT}%): ${why}. Attesa del reset delle ${at}.` }; // allow-italian: task queue reason
+      return { untilMs, provider: holdKey, brake: true, reason: `${label}: finestra di 5 ore al ${pct}% (soglia ${PLAN_CLIENT_MARGIN_AT}%): ${why}. Attesa del reset delle ${at}.` }; // allow-italian: task queue reason
     }
-    return { untilMs, provider: holdKey, reason: `${label}: finestra di 5 ore al ${pct}%. Nuovi task in attesa del reset delle ${at}.` }; // allow-italian: task queue reason
+    return { untilMs, provider: holdKey, brake: true, reason: `${label}: finestra di 5 ore al ${pct}%. Nuovi task in attesa del reset delle ${at}.` }; // allow-italian: task queue reason
   }
 
   function markPlanWait(task: Task, reason: string): void {
@@ -197,9 +234,14 @@ export function createProviderHold(ctx: DispatcherCtx) {
     return hardRoutingBlock(error);
   }
 
+  /** MACHINE-70: whether the card runs on the native engine, with the switch the launch reads (task, then board). */
+  function nativeEngine(task: Task, selected: string | null | undefined): boolean {
+    return effectiveTopicsRouting(task.topicsRouting ?? boardRouting(task.projectId), selected ?? task.model, "task", task.createdAt);
+  }
+
   function deferPendingProvider(taskId: string, reason: string): void {
     const queued = ctx.queue.releaseAndEmit({ taskId, requeue: true, rollbackAttempt: true, reason });
     markPlanWait(queued, reason);
   }
-  return { fallback, deferHeldLaunch, deferPendingProvider, markPlanWait, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
+  return { fallback, deferHeldLaunch, deferPendingProvider, markPlanWait, nativeEngine, pendingProviderReason, permanentSetupBlock, queueChip, taskPlanWait };
 }

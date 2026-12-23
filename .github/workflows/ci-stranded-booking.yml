@@ -1,0 +1,44 @@
+name: Cancel merge groups stranded on a booking
+
+# A merge group run whose jobs wait on a booking label (pn-*) that no runner online and free
+# carries is cancelled by scripts/ci-stranded-booking.sh (the rule and the 18/12/2026 incident are
+# in its header), so the queue builds the group again with a fresh choice of lane.
+#
+# Every 5 minutes (GitHub's shortest schedule; it may fire late under load). On a GitHub-hosted
+# runner, never on a bookable one: those can all be taken, and that is when this must run.
+# Not a check anyone requires: it always ends green, and a sweep that cannot read the runners
+# cancels nothing.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ci-stranded-booking
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: cancel stranded merge groups
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci-stranded-booking.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Cancel the merge groups no runner can serve
+        env:
+          # Runners need repository admin; runs, jobs and the cancel need only this run's token.
+          GH_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          JOBS_TOKEN: ${{ github.token }}
+          # Thresholds: minutes a job may wait on a booking label, and the booking label prefix.
+          STRANDED_MIN: ${{ vars.STRANDED_MIN || '10' }}
+          BOOKING_PREFIX: ${{ vars.BOOKING_PREFIX || 'pn-' }}
+        run: bash scripts/ci-stranded-booking.sh sweep || true

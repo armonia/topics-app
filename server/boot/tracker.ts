@@ -11,13 +11,15 @@ import { tryGetProvider } from "../providers";
 import { sessionAttentionBackground } from "../providers/background-probes";
 import { ClaudeCodeProvider } from "../providers/claude-code";
 import { commandWakeState, isChatServerTask, settleEndedShells } from "../routes/processes";
-import { configureAttentionStore, getAttention, processEnded } from "../attention/store";
+import { configureAttentionStore, getAttention, processEnded, subjectsWithExternalWaits } from "../attention/store";
+import { configureExternalWaits, externalWaitsOf, readExternalWaits, withExternalWaits } from "../attention/external-waits";
+import { late } from "./late";
 import { withCommandTask, withSubagentTask } from "../attention/background-tasks";
 import { subagentWakeState } from "../lib/subagent-runtime";
 import { observeSubagentWaitChanged } from "../lib/subagent-wait-events";
 import { observeCommandChanged } from "../lib/command-background";
 import { chatBackgroundChanged, chatSubjectOfSession } from "../attention/wire";
-import { terminalSubject } from "../../shared/attention";
+import { terminalSubject, topicIdOfSubject } from "../../shared/attention";
 import { createClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { noticeOwedChanges, postBackgroundNotice } from "../lib/background-notice";
 import type { AfterBrowser } from "./scope";
@@ -119,8 +121,29 @@ export function bootTracker(scope: AfterBrowser) {
     const base = work?.tasks ?? Object.fromEntries(getAttention(subject).background.map(({ id, ...t }) => [id, t]));
     const at = new Date().toISOString();
     const withCommands = withCommandTask(base, commandWakeState(sessionKey), at).tasks;
-    chatBackgroundChanged(sessionKey, withSubagentTask(withCommands, subagentWakeState(sessionKey), at).tasks);
+    const withSubagents = withSubagentTask(withCommands, subagentWakeState(sessionKey), at).tasks;
+    chatBackgroundChanged(sessionKey, withExternalWaits(withSubagents, externalWaitsOf(sessionKey)));
   }
+
+  /** Every window refetches the chat's background now (BGVIS-06), not at its next poll. */
+  function announceBackgroundChanged(sessionKey: string): void {
+    const topic = ctx.getTopicBySessionKey(sessionKey);
+    if (topic) ctx.broadcastToAll({ type: "background:changed", topicId: topic.id, sessionKey });
+  }
+
+  // The waits of a chat that live outside its CLI (BGVIS-11): its card, its mails, its kept scheduled job.
+  // Read from the database, so a restart rebuilds them (`rebuildExternalWaits`, after the attention's boot reread).
+  configureExternalWaits({
+    read: (now) => readExternalWaits(ctx.db, now, { isChecksRunning: late.checksGateIsRunning }),
+    changed: (sessionKey) => { syncChatBackgroundTasks(sessionKey); announceBackgroundChanged(sessionKey); },
+    persisted: () => subjectsWithExternalWaits()
+      .map((subject) => topicIdOfSubject(subject))
+      .flatMap((topicId) => {
+        if (!topicId) return [];
+        const topic = ctx.getTopicById(topicId);
+        return topic?.sessionKey ? [topic.sessionKey] : [];
+      }),
+  });
 
   // A task listed or gone, a Monitor recognised: every window refetches the
   // status route now instead of at its next 15 s poll (BGVIS-06).
@@ -137,7 +160,8 @@ export function bootTracker(scope: AfterBrowser) {
   // A chat's server (a port seen or gone) goes through here too, and leaves or rejoins the map.
   observeCommandChanged(syncChatBackgroundTasks);
   // A sub-agent of a chat started, opened or closed a turn, ended, or left a result: the same map, with the children folded in (BGVIS-10).
-  observeSubagentWaitChanged(syncChatBackgroundTasks);
+  // The windows hear it too, as for the CLI's own tasks: until now the children travelled only on `attention:updated`.
+  observeSubagentWaitChanged((sessionKey) => { syncChatBackgroundTasks(sessionKey); announceBackgroundChanged(sessionKey); });
 
   // A background Bash of a chat that listens on a port is its server, never a task it waits for (BGVIS-09).
   configureAttentionStore({ isServerTask: isChatServerTask });

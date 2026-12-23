@@ -128,8 +128,16 @@ export function createLaunch(ctx: DispatcherCtx) {
         resolveProvider: (value) => deps.resolveTaskProvider?.(value, false),
       });
       if (free.note) log(`task ${taskId}: ${free.note}`);
-      const requestedSelection = free.selection;
-      const requested = taskModelSelection(requestedSelection);
+      let requestedSelection = free.selection;
+      let requested = taskModelSelection(requestedSelection);
+      // A pinned model the runtime's discovered catalog no longer offers never
+      // parks the card: it runs on the board's automatic model and says so.
+      let pinFallbackNote: string | null = null;
+      if (!reuseTopicId && requested.provider && requested.model && deps.pinnedModelMissing?.(requested.provider, requested.model)) {
+        pinFallbackNote = `Il modello fissato ${requested.model} non è offerto da ${requested.provider}: la card parte sul modello automatico della board.`;
+        requestedSelection = undefined;
+        requested = {};
+      }
       let chosenModel: string | undefined = requested.model;
       let chosenProvider: string | undefined = requested.provider;
       const reusedSession = reuseTopicId ? deps.topicModelSelection?.(reuseTopicId) : null;
@@ -190,7 +198,20 @@ export function createLaunch(ctx: DispatcherCtx) {
 
       if (ctx.hold.deferHeldLaunch(task, chosenModel)) return;
 
-      if (!reuseTopicId && settings.useWorktree) {
+      // A card that names a registry agent runs in that agent's own workspace, never in a worktree of the board.
+      let agentCwd: string | null = null;
+      if (task.agentId) {
+        agentCwd = deps.agentWorkspace?.(task.agentId) ?? null;
+        if (!agentCwd) {
+          ctx.queue.releaseAndEmit({
+            taskId, requeue: false, parkState: CHIP_BLOCKED,
+            reason: `Auto-dispatch fermato: l'agente "${task.agentId}" non è nel registro.`, // allow-italian: text a person reads
+          });
+          return;
+        }
+      }
+
+      if (!reuseTopicId && !agentCwd && settings.useWorktree) {
         if (!deps.createWorktree || !resolved.projectStoreId) {
           // Worktree required but impossible → park with a clear, actionable error
           // rather than run the agent in the live repo alongside the human's WIP.
@@ -223,6 +244,14 @@ export function createLaunch(ctx: DispatcherCtx) {
         }
       }
 
+      // Saved only once no deferral is left (both checks above, the worktree
+      // one included), so a postponed launch never repeats it; it names the
+      // model that really started.
+      if (pinFallbackNote) {
+        const started = chosenProvider && chosenModel ? taskModelValue(chosenProvider, chosenModel) : chosenModel ?? "automatico";
+        try { deps.svc.addComment({ taskId, author: "system", content: `${pinFallbackNote} Modello partito: ${started}.` }); } catch { /* the note never blocks the launch */ }
+      }
+
       let kickoff = ctx.kickoff.buildKickoff(task);
       if (carriedBranch) kickoff = carryOverKickoffNote(carriedBranch, carriedUncommitted) + kickoff;
       if (carriedBranch && carriedConflict.length) kickoff = mergeConflictNote(carriedBranch, task.baseBranch || "main", carriedConflict) + "\n\n" + kickoff;
@@ -243,8 +272,8 @@ export function createLaunch(ctx: DispatcherCtx) {
       // own splittable workspace claim the agent's browser panes. `standalone`
       // must be read from the catch-all decision, NOT post-override path
       // equality (which the per-task dir would make false → phantom project).
-      const isCatchAll = !!deps.catchAllProjectPath && resolved.path === deps.catchAllProjectPath;
-      const cwd = isCatchAll && deps.catchAllTaskDir ? deps.catchAllTaskDir(taskId) : resolved.path;
+      const isCatchAll = !agentCwd && !!deps.catchAllProjectPath && resolved.path === deps.catchAllProjectPath;
+      const cwd = agentCwd ?? (isCatchAll && deps.catchAllTaskDir ? deps.catchAllTaskDir(taskId) : resolved.path);
 
       const { topicId, sessionKey } = reuseTopicId
         ? { topicId: reuseTopicId, sessionKey: "topic:" + reuseTopicId.slice(0, 8) }
@@ -327,6 +356,9 @@ export function createLaunch(ctx: DispatcherCtx) {
       // quattro (misurato il 18/08 su `eef64e32`: tre dispatch, tre topic, e al
       // terzo la sessione aveva due messaggi).
       deps.svc.bindTopic({ taskId, topicId, freshSession: !reuseTopicId, ownChat: !reuseTopicId });
+      // The automatic pick is saved so a retry keeps its paired effort, but the
+      // next launch checks it against the catalog like any pin: when the model
+      // left it, the launch falls back to Auto again (pinnedModelMissing above).
       if (chosenModel && !reuseTopicId) {
         deps.svc.setModel({
           taskId,
@@ -500,7 +532,20 @@ export function createLaunch(ctx: DispatcherCtx) {
       try {
         const failTask = deps.svc.get(taskId)?.task;
         const cap = failTask ? attemptCap(failTask) : DEFAULT_RETRY_CAP;
-        const exhausted = (failTask?.dispatchAttempts ?? cap) >= cap;
+        // A base branch that origin lacks is a condition outside the card (the
+        // branch is pushed, or the card is moved, and the next round works):
+        // parked in backlog nobody sees it, so it goes back to Todo with a note.
+        const baseMissing = isBaseBranchMissing(err);
+        const exhausted = !baseMissing && (failTask?.dispatchAttempts ?? cap) >= cap;
+        if (baseMissing) {
+          try {
+            deps.svc.addComment({
+              taskId,
+              author: "system",
+              content: `Il ramo base non è su origin: la card resta in Todo e riparte quando il ramo è pubblicato. Motivo: ${startErrorText(err)}`,
+            });
+          } catch { /* the note is best-effort, the requeue is not */ }
+        }
         ctx.queue.releaseAndEmit({
           taskId,
           requeue: !exhausted,
@@ -518,6 +563,12 @@ export function createLaunch(ctx: DispatcherCtx) {
     }
   }
   return { launch };
+}
+
+/** `resolveBranchBaseRef`'s refusal: the branch a run must start from is not on origin. */
+function isBaseBranchMissing(err: unknown): boolean {
+  const text = err instanceof Error ? err.message : String(err);
+  return /base branch '[^']*' is not on origin/.test(text);
 }
 
 /** The message of a start failure, trimmed to what fits a card chip. */

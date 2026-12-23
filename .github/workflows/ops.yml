@@ -1,0 +1,54 @@
+name: ops
+
+# The checks of the scripts/ops module, and only when it changes. The scripts have
+# no build and are never part of the app release: their proof is the tests next to
+# them. They target macOS (APFS clones, BSD date and stat, lldb), so this job runs
+# on a macOS runner.
+
+on:
+  pull_request:
+    paths:
+      - "scripts/ops/**"
+      - ".github/workflows/ops.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ops/**"
+      - ".github/workflows/ops.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ops-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ops:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ops
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Syntax
+        run: |
+          set -e
+          cd scripts/ops
+          for f in *.sh finished-worktrees prune-worktrees disk-basins-check zombie-reap born-scan; do bash -n "$f"; done
+          for f in ci-failed-specs.py dedup-clones dedup-worktree-clones gates-ci-local jcode-log-expire projects-check; do
+            python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f"
+          done
+          node --check ui-audit.js
+
+      - name: Tests
+        run: |
+          set -e
+          cd scripts/ops
+          for t in *-test.sh; do bash "$t"; done

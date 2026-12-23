@@ -13,7 +13,7 @@ import { readNodeToken } from "../services/node-client";
 import type { WorktreeGcRunner } from "../services/worktree-gc-runner";
 import { createWorktreeSummarySource } from "../services/worktree-summary";
 import { toPlanPayload } from "../services/worktree-plan-payload";
-import { freeDiskGB } from "../services/dispatch-capacity";
+import { readVolume } from "../lib/worktree-disk";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { validateSettingsPatch } from "../routes/app-settings";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
@@ -32,7 +32,8 @@ export function createWorktreeReportDeps(ctx: AppContext, opts: {
   const summary = createWorktreeSummarySource({
     plan: ({ weigh }) => plan(weigh),
     root: () => ctx.worktreeManager.worktreesDir(),
-    freeGb: freeDiskGB,
+    // Read on the volume the root is born on, even before the folder exists (`lib/worktree-disk.ts`).
+    freeGb: (root) => readVolume(root)?.freeGb ?? null,
     log: (message, err) => console.warn(`[worktree-summary] ${message}`, err),
   });
 

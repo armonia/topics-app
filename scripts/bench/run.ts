@@ -161,6 +161,12 @@ const SOURCES: Array<Omit<SourceRef, "present" | "error">> = [
     kind: "report",
     rerun: "E2E_PORT=13540 TOPICS_E2E_BUNDLE_DIR=<bundle> bun run scripts/bench/ai-latency.ts",
   },
+  {
+    tag: "first-request",
+    file: "bench/results/first-request.json",
+    kind: "report",
+    rerun: "bun run scripts/bench/first-request.ts",
+  },
   { tag: "ink", file: "tests/e2e/ink-budget.json", kind: "gate", rerun: "bun run check:ink" },
   { tag: "drag", file: "scripts/drag-frames-baseline.json", kind: "gate", rerun: "bun run check:drag" },
   { tag: "scroll", file: "scripts/scroll-fluidity-baseline.json", kind: "gate", rerun: "bun run check:scroll-fluidity" },
@@ -196,6 +202,7 @@ export function collect(root: string): Collected {
   const lat = get("latency");
   const str = get("streaming");
   const turn = get("turn");
+  const first = get("first-request");
   const ink = get("ink");
   const drag = get("drag");
   const scroll = get("scroll");
@@ -228,6 +235,14 @@ export function collect(root: string): Collected {
   const turnMachine = text(turn, "machine", MACHINE_NOT_RECORDED);
   const turnDate = day(turn, "measured_at");
   const turnRow = maker("turn", turnMachine, turnDate, absent("turn"));
+
+  const firstMachine = text(first, "machine", MACHINE_NOT_RECORDED);
+  const firstDate = day(first, "measured_at");
+  const firstRow = maker("first-request", firstMachine, firstDate, absent("first-request"));
+  // The references were read off session logs on one day and are not re-run
+  // here: same source tag, their own day, and a note that says so.
+  const refRow = maker("first-request", "session logs", REFERENCES_DAY, absent("first-request"));
+  const firstKind: RowKind = text(first, "method", "") === "measured" ? "measured" : "estimated";
 
   // The four older baselines never wrote down the box they were taken on. That
   // is a real gap and it prints as one: "not recorded" is a machine nobody can
@@ -360,6 +375,34 @@ export function collect(root: string): Collected {
       ],
     },
     {
+      title: "THE FIRST REQUEST, tokens before the conversation",
+      metric: "tokens of the first request a new chat sends: system prompt + tool schemas + context",
+      blurb:
+        "What every agent pays before the person has said anything. Topics native is built in process by the provider's own functions on a new chat of this repo; " +
+        "the other rows are medians recorded from session logs.",
+      rows: [
+        firstRow("Topics native", num(first, "native.total"), "tokens", {
+          kind: firstKind,
+          note: firstNote(first),
+        }),
+        firstRow("Topics native, no user config", num(first, "native_clean.total"), "tokens", {
+          kind: firstKind,
+          note: "the same chat on an empty home (no global rules, memory index or skills): what Topics itself adds.",
+        }),
+        refRow("Topics native before this change", num(first, "references.topics_native_before"), "tokens", {
+          note: REFERENCE_NOTE,
+        }),
+        refRow("Claude Code, empty folder", num(first, "references.claude_code_empty_folder"), "tokens", {
+          note: REFERENCE_NOTE,
+        }),
+        refRow("jcode, user config", num(first, "references.jcode_user_config"), "tokens", { note: REFERENCE_NOTE }),
+        refRow("jcode, clean", num(first, "references.jcode_clean"), "tokens", { note: REFERENCE_NOTE }),
+        refRow("Codex, median of 38 sessions", num(first, "references.codex_median_38_sessions"), "tokens", {
+          note: REFERENCE_NOTE,
+        }),
+      ],
+    },
+    {
       title: "FRAMES AND BYTES, from the gates that already measure them",
       blurb: "These are baselines a check compares against. This command reads them; it never re-measures them, and it never re-judges them.",
       rows: [
@@ -455,6 +498,17 @@ function memoryScenarioRows(mem: unknown, row: ReturnType<typeof maker>): BenchR
       note: procs === null ? undefined : `${procs} process${procs === 1 ? "" : "es"} in the tree`,
     });
   });
+}
+
+const REFERENCES_DAY = "2026-12-21";
+const REFERENCE_NOTE = "recorded 2026-12-21 from session logs, not re-run by this command.";
+
+function firstNote(first: unknown): string {
+  const parts = ["tools", "system", "context"]
+    .map((p) => `${p} ${num(first, `native.${p}`) ?? "?"}`)
+    .join(", ");
+  const method = text(first, "method", "?") === "measured" ? "counted by the API" : "characters / 3.5, no API key";
+  return `${parts}; ${num(first, "native.tools_deferred") ?? "?"} tools deferred behind tool_search. ${method}.`;
 }
 
 function stepsNote(mem: unknown): string {

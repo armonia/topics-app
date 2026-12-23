@@ -184,6 +184,20 @@ async function currentBranch(cwd: string): Promise<string> {
   return short.text.trim() || "HEAD";
 }
 
+/**
+ * The branch a worktree's branch is measured against: what `origin/HEAD`
+ * points at, else `main`, else `master`. `undefined` when none exists.
+ */
+export async function baseBranchOf(cwd: string): Promise<string | undefined> {
+  const head = await git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  const named = head.code === 0 ? head.text.trim().replace(/^origin\//, "") : "";
+  if (named) return named;
+  for (const candidate of ["main", "master"]) {
+    if ((await git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${candidate}`])).code === 0) return candidate;
+  }
+  return undefined;
+}
+
 /** Does this repository have a commit to diff against? */
 async function hasHead(cwd: string): Promise<boolean> {
   return (await git(cwd, ["rev-parse", "--verify", "HEAD"])).code === 0;
@@ -430,15 +444,16 @@ async function rangeChanges(
   // The rest is asked of git only in the tree the range reads, the live
   // worktree: a landed range reads the shared checkout, where `src/a.ts` of a
   // wrong-tree write would come back as a second row named like the range's.
-  const [outside, branch] = await Promise.all([
+  const [outside, branch, base] = await Promise.all([
     !rest.length ? [] : range.live ? toolCallFiles(root, rest).then((r) => r.files) : rest.map(uncounted),
     live?.branch ?? wt?.branchName ?? taskBranch ?? currentBranch(range.cwd),
+    baseBranchOf(range.cwd),
   ]);
   // No `dirty`: the range does not ask which of its files are still
   // uncommitted, and nothing reads that number to pay a git call per turn.
   return {
     files: outside.length ? [...files, ...outside].sort(newestFirst) : files,
-    git: { root, branch },
+    git: { root, branch, ...(base ? { base } : {}) },
     taskId: task.id,
   };
 }
@@ -517,8 +532,8 @@ export async function computeTopicChanges(
     return { ...listed, revs };
   }
   const root = target.cwd;
-  const [branch, { files, dirty }, revs] = await Promise.all([currentBranch(root), toolCallFiles(root, touched), revsOfTarget(target)]);
+  const [branch, base, { files, dirty }, revs] = await Promise.all([currentBranch(root), baseBranchOf(root), toolCallFiles(root, touched), revsOfTarget(target)]);
   // `dirty` counts the topic's OWN files that git still reports as changed,
   // not the dirt of the whole repository: the panel is about this topic.
-  return { files, git: { root, branch, dirty }, revs };
+  return { files, git: { root, branch, ...(base ? { base } : {}), dirty }, revs };
 }

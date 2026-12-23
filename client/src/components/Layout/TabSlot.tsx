@@ -27,7 +27,9 @@ import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
 import { useChildRow, useTopicAtWork } from '../../state/childWork';
-import { loaderArcClass } from './loaderState';
+import { loaderArcClass, type LoaderState } from './loaderState';
+import { useTopicLoaderState } from '../../state/agentActionHooks';
+import { WorkCountChips } from '../Sidebar/BoardTileCounts';
 import { childBasis, runningLine, workLine } from '../../lib/workLine';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
@@ -44,13 +46,12 @@ import {
 } from '../../state/signals';
 import { deriveSubjectTime, formatElapsedCompact } from '../../state/workLongevity';
 import { ensurePaneUsageFresh } from '../../lib/paneUsage';
-import { STATUS_LABEL } from '../../lib/board';
 import { ROW_ACTION_BOX, ROW_ACTION_GLYPH, ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 import {
   TopicStreamingSpinner, ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpinner,
-  SparkLoader, LoaderSlot,
+  SparkLoader,
 } from './StreamingIndicator';
-import { useBoardAttention, useBoardRunning, useBoardTabCounts } from './BoardTabCounts';
+import { useBoardAttention, useBoardRunning, useBoardWorkCounts } from './BoardTabCounts';
 
 /** The slot's width, in px. Fixed and always reserved (TABSLOT-02). */
 const SLOT_PX = 20;
@@ -97,12 +98,15 @@ function ChatSlot(props: TabSlotProps) {
   const { atWork, agents } = useTopicAtWork(props.topicId);
   // Parked on a question for the user: a bell on the tab face, not only in the tooltip.
   const waiting = useSessionActivity(props.topicId ?? undefined)?.tier === 'input';
+  // The ring around its agents' number: the chat that waits for them is pending, not working.
+  const ringState = useTopicLoaderState(props.topicId ?? undefined) ?? 'working';
   return (
     <SlotView
       {...props}
       waiting={waiting}
       working={atWork}
       agents={agents}
+      ringState={ringState === 'waiting' ? 'working' : ringState}
       canStop={loading && !!props.onStop}
       glyph={<TopicStreamingSpinner topicId={props.topicId} onFill={props.onFill} />}
     />
@@ -133,43 +137,48 @@ function BrowserSlot(props: TabSlotProps) {
 }
 
 /**
- * A board says what asks for you (its lit cards: review, parked, a wait
- * mid-turn, ATTN-16) as the number and what is being worked on (cards in
- * progress) as the ring. The exact counts are in the tooltip: the slot has
- * room for one number.
+ * A board says its three numbers (`boardWorkCounts`), the same chips as the
+ * sidebar's Board tile and project sub-tab: what needs you (its lit cards:
+ * review, parked, a wait mid-turn, ATTN-16) with the still amber mark, what
+ * works with the working loader, what waits on something that is not you
+ * (checks, the land queue, a condition) with the pending loader. No single
+ * generic loader any more: one ring could not say which of the three it was.
+ * The tooltip says what each number is made of.
  */
 function BoardSlot(props: TabSlotProps) {
   const tr = useT();
   const projectPath = props.type === 'kanban' ? props.boardProjectPath : undefined;
-  const counts = useBoardTabCounts(projectPath);
   const lit = useBoardAttention(projectPath);
-  const inProgress = counts.find((c) => c.status === 'in_progress')?.n ?? 0;
+  const counts = useBoardWorkCounts(projectPath, lit.count);
+  const working = counts.find((c) => c.kind === 'working')?.n ?? 0;
+  const pending = counts.find((c) => c.kind === 'pending')?.n ?? 0;
   const timeLeft = runningLine(tr, useBoardRunning(projectPath));
-  // The tooltip says what the NUMBER is made of: the same lit cards, by why
-  // they wait (steps included), then the cards in progress the ring stands for.
   const summary = [
     ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
-    ...(inProgress > 0 ? [`${STATUS_LABEL.in_progress}: ${inProgress}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
+    ...(working > 0 ? [`${tr('board.counts.working', { n: working })}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
+    ...(pending > 0 ? [tr('board.counts.pending', { n: pending })] : []),
   ].join(' · ');
   return (
     <SlotView
       {...props}
-      attention={lit.count}
-      attentionTitle={summary || undefined}
-      attentionTestId="tab-board-count-review"
-      working={inProgress > 0}
-      workingTestId="tab-board-count-in_progress"
-      workingCount={inProgress}
-      glyph={<LoaderSlot title={summary} />}
+      working={false}
+      counts={counts.length > 0 ? (
+        <span title={summary || undefined}><WorkCountChips counts={counts} testIdPrefix="tab-board" /></span>
+      ) : undefined}
+      glyph={null}
     />
   );
 }
 
 function SlotView({
   paneId, type, label, freeze, attention, attentionTitle, onFill, closable, onClose, onStop,
-  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount,
+  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount, counts, ringState = 'working',
 }: TabSlotProps & {
   working: boolean;
+  /** A board's per-state numbers: they take the signal's place, and the slot grows to hold them. */
+  counts?: ReactNode;
+  /** The state of the ring drawn around the agents' number (`useTopicLoaderState`). */
+  ringState?: LoaderState;
   /** Agents at work for this tab's subject: the number in the ring when nothing asks for you. */
   agents?: number;
   canStop?: boolean;
@@ -184,7 +193,8 @@ function SlotView({
 }) {
   const tr = useT();
   const pendingStatus = usePanePendingStatus(paneId);
-  const signal = tabSlotSignal({ frozen: !!freeze, working, attention, agents });
+  const signal = tabSlotSignal({ frozen: !!freeze, working, attention: counts ? 0 : attention, agents });
+  const showCounts = !!counts && signal.kind !== 'freeze';
   const command = tabSlotCommand({ canStop, closable, isProject: type === 'project' });
   const display = signal.kind === 'working' || signal.kind === 'attention'
     ? (signal.count > 99 ? '99+' : String(signal.count))
@@ -193,8 +203,9 @@ function SlotView({
   return (
     // Divs, not spans, for every box around the signal: a text locator on the
     // tab ("the span that reads 3") must find the number and nothing else.
-    <div className="tab-slot" data-testid="pane-tab-slot" data-signal={signal.kind} data-command={command ?? undefined}>
+    <div className="tab-slot" data-testid="pane-tab-slot" data-signal={showCounts ? 'counts' : signal.kind} data-command={command ?? undefined} data-wide={showCounts ? '' : undefined}>
       <div className="tab-slot-signal">
+        {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}
         {signal.kind === 'working' && signal.count === 0 && signal.agents === 0 && (
           <div className="inline-flex" data-testid={workingTestId} data-count={workingCount}>{glyph}</div>
@@ -206,16 +217,16 @@ function SlotView({
           <div
             className="relative inline-flex items-center justify-center"
             style={{ width: SLOT_PX, height: SLOT_PX }}
-            data-loader-state="working"
+            data-loader-state={ringState}
             data-testid="pane-tab-agents"
             data-agents={signal.agents}
             title={tr(signal.agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: signal.agents })}
           >
             <div className="absolute inset-0 flex">
-              <SparkLoader size={SLOT_PX} onFill={onFill} hollow />
+              <SparkLoader size={SLOT_PX} state={ringState} onFill={onFill} hollow />
             </div>
             <span
-              className={`relative ${signal.agents > 99 ? 'text-nano tracking-tight' : 'text-mini'} font-semibold leading-none tabular-nums cap-box ${loaderArcClass('working', onFill)}`}
+              className={`relative ${signal.agents > 99 ? 'text-nano tracking-tight' : 'text-mini'} font-semibold leading-none tabular-nums cap-box ${loaderArcClass(ringState, onFill)}`}
               aria-label={tr(signal.agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: signal.agents })}
             >
               {signal.agents > 99 ? '99+' : signal.agents}

@@ -43,6 +43,18 @@ export function verdictOf(results: readonly Pick<PartResult, "code">[]): number 
   return results.find((r) => r.code !== 0)?.code ?? 0;
 }
 
+/**
+ * How many pieces run at once. An explicit `--jobs` wins; else the `PARALLEL_JOBS`
+ * environment ceiling (set by the workflow, never a machine value in the code);
+ * else the cores. A ceiling above the cores does not raise it. Invalid env = ignored.
+ */
+export function resolveJobs(flag: number | undefined, env: string | undefined, cores: number): number {
+  if (flag !== undefined) return flag;
+  const cap = Number(env);
+  if (env !== undefined && env.trim() !== "" && Number.isInteger(cap) && cap >= 1) return Math.min(cap, cores);
+  return cores;
+}
+
 /** Runs a shell command and collects its whole output (stdout + stderr). */
 function runOne(cmd: string): Promise<PartResult> {
   return new Promise((resolve) => {
@@ -80,12 +92,12 @@ export async function runAll(cmds: readonly string[], jobs: number): Promise<Par
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  let jobs = cpus().length;
+  let flagJobs: number | undefined;
   const cmds: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--jobs") {
-      jobs = Number(args[++i]);
-      if (!Number.isInteger(jobs) || jobs < 1) {
+      flagJobs = Number(args[++i]);
+      if (!Number.isInteger(flagJobs) || flagJobs < 1) {
         console.error("parallel: --jobs wants an integer >= 1");
         process.exit(2);
       }
@@ -96,6 +108,8 @@ if (import.meta.main) {
     process.exit(2);
   }
 
+  const jobs = resolveJobs(flagJobs, process.env.PARALLEL_JOBS, cpus().length);
+  console.log(`parallel: at most ${Math.min(jobs, cmds.length)} process(es) at once (${cmds.length} commands)`);
   const results = await runAll(cmds, jobs);
   const green = results.filter((r) => r.code === 0);
   const red = results.filter((r) => r.code !== 0);

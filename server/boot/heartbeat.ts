@@ -26,7 +26,7 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 import type { AfterRouters2 } from "./scope";
 
 export async function bootHeartbeat(scope: AfterRouters2) {
-  const { PUBLIC_DIR, broadcastToAll, cloudEnabled, cloudNode, ctx, dispatcherSvc, listSelectableProjectDirs, retirementConsequences } = scope;
+  const { PUBLIC_DIR, broadcastToAll, cloudEnabled, cloudGate, cloudNode, ctx, dispatcherSvc, listSelectableProjectDirs, retirementConsequences } = scope;
   // Phase D — heartbeat ticker. Upserts the local machine row every 30 s
   // and flips other machines that haven't checked in for 5 minutes to
   // `offline`. Cheap (one indexed UPDATE + one indexed SELECT per tick).
@@ -69,7 +69,9 @@ export async function bootHeartbeat(scope: AfterRouters2) {
       // And only while the account has an active cloud environment: without one the node
       // answers but can start nothing (30/10: the Keychain login moved to an account with no
       // environments), and "online" sent cards there. Asked from here, at most every 5 minutes.
-      const cloud = cloudEnabled && probeOutside ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
+      // While the cloud is off, one Keychain read per beat (none within a minute of a locked answer).
+      if (probeOutside) cloudGate.recheck();
+      const cloud = cloudEnabled() && probeOutside ? ctx.machineStore.getByHostname(CLOUD_NODE_HOST) : null;
       if (cloud && isCloudBaseUrl(cloud.baseUrl)) {
         void cloudNode.probeEnvironment();
         void cloudNode.slots.measureIfDue();

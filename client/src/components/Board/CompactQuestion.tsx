@@ -1,9 +1,12 @@
 import { stripMarkdown } from '../../lib/stripMarkdown';
+import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
+import { cardQuestion } from './cardQuestion';
 
 /**
  * COMPACT CARD, A QUESTION WAITING FOR AN ANSWER: the sentence is always
  * there, because it is what the card is waiting on. Quick replies, when the
- * agent offered usable ones, come with it: buttons with no sentence to answer
+ * agent offered usable ones, come with it (the same answer component as the
+ * chat deck, without its free field): buttons with no sentence to answer
  * would be worse than none. A question whose only options are the card's own
  * review choices (e.g. «land on main», which the full card draws as a choice
  * row) has no reply buttons here, but the sentence still says what is asked;
@@ -20,15 +23,14 @@ export function CompactQuestion({ question, options, busy, onAnswer }: {
   return (
     <div className="mt-1 space-y-1" data-testid="card-compact-question">
       <p className="line-clamp-2 break-words text-compact leading-snug text-app-text" title={text}>{text}</p>
-      {options.length > 0 && <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-        {options.map((opt, i) => (
-          <button
-            key={i} type="button" disabled={busy}
-            data-testid="card-compact-reply"
-            onClick={() => onAnswer(opt)}
-            className="rounded-md bg-black/5 dark:bg-white/10 px-2 py-1 text-compact leading-4 text-app-text hover:bg-black/10 dark:hover:bg-white/20 disabled:opacity-50 coarse:min-h-11"
-          >{opt}</button>
-        ))}
+      {options.length > 0 && <div onClick={(e) => e.stopPropagation()}>
+        <OpenQuestionAnswer
+          question={cardQuestion('card-compact', text, options)}
+          allowOther={false}
+          disabled={busy}
+          optionTestId="card-compact-reply"
+          onAnswer={async (answer) => { onAnswer(answer); }}
+        />
       </div>}
     </div>
   );

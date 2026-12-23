@@ -5,12 +5,12 @@ import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/di
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
 import type { MachineWorktreeLine } from '../../../shared/worktree-summary';
-import type { McpFleetStatus } from '../../../shared/session-environment';
-import type { SessionEnvironment } from '../../../shared/session-environment';
+import type { McpFleetStatus, SessionEnvironment } from '../../../shared/session-environment';
 import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
+import type { SessionDefaultSettings } from './apiSessionDefaults';
 import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
@@ -211,10 +211,16 @@ export interface CliAgentPresence {
 // NON-secret defaults; `null` on any field means "not set → env/default wins".
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface AppBehaviorSettings {
+export interface AppBehaviorSettings extends SessionDefaultSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  agentDeletableFolders: string | null;
+  memGateCompressorPct: number | null;
+  memGatePressureLevel: number | null;
+  memGateFreeMb: number | null;
+  memGateSwapGrowthMb: number | null;
+  memGateSwapGrowthMin: number | null;
   aiProvider: string | null;
   claudeModel: string | null;
   claudeMaxTokens: number | null;
@@ -249,6 +255,8 @@ export interface AppBehaviorSettings {
   turnCheckpointsEnabled: boolean | null;
   /** Hold off idle sleep while an agent works. `null` = on. */
   keepAwakeEnabled: boolean | null;
+  preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
+  scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;
@@ -274,8 +282,7 @@ export interface AppBehaviorSettings {
   securityAlertsProjectId: string | null;
   topicsCheck: string | null;
   scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
-  mailboxes: string | null;
+  mailboxes: string | null; // JSON list of declared mailboxes, one list to receive and to send; `null` = none declared
   /** Folder every worktree is created in. `null` = `<Topics home>/worktrees`. */
   worktreeRoot: string | null;
   /** Worktrees one project may keep before cleanup starts. `null` = 20. */
@@ -297,7 +304,7 @@ export interface AppBehaviorSettings {
   /** Folder of the checkout served in production; the release after a land works there. `null` = no release. */
   productionCheckout: string | null;
   quotaDefaultLimit: number | null;
-  quotaDefaultUnit: string | null;
+  quotaDefaultUnit: string | null; subagentCapUnit: string | null; subagentChildCap: number | null; subagentChainCap: number | null; subagentParentCap: number | null; // sub-agent ceilings (card af683036)
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
@@ -344,6 +351,9 @@ export const appSettingsApi = {
   async update(patch: Partial<AppBehaviorSettings>): Promise<AppBehaviorSettings> {
     const r = await request<{ ok: boolean; settings: AppBehaviorSettings }>('/app-settings', {
       method: 'PUT',
+      // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's:
+      // the server takes it only from the interface, so every write from here carries the mark.
+      headers: { 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(patch),
     });
     return r.settings;

@@ -14,6 +14,7 @@ import os from "node:os";
 import type { AppContext, RouteHandler } from "../types";
 import type { MachineMetrics, MachineOverview, MachineOverviewRow, MachineSample } from "../../shared/machine-overview";
 import { readLocalMetrics } from "../lib/machine-metrics";
+import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { readMachineAgents } from "../services/machine-agents";
@@ -139,7 +140,7 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
       let reason: string | null = null;
       let identity: Identity | undefined;
       let freshness: { stale: boolean; ageMs: number | null } | null = null;
-      if (isLocal) metrics = readLocalMetrics(now());
+      if (isLocal) metrics = readLocalMetrics(now(), nodeWorktreeDiskRoots(ctx));
       else if (!m.baseUrl || isCloudBaseUrl(m.baseUrl)) reason = "not_a_node";
       else {
         const r = await readRemote(m.id, m.baseUrl);
@@ -177,7 +178,7 @@ export function createMachinesOverviewRoute(ctx: AppContext, opts: { registry?: 
   return async function machinesOverviewRouter(req, _url, pathname, method) {
     if (method === "GET" && pathname === "/api/machines/overview") return json(await overview());
     if (method === "GET" && pathname === "/api/system/machine-metrics") {
-      return json({ metrics: readLocalMetrics(now()), hostname: os.hostname(), publicIps: localPublicAddresses() });
+      return json({ metrics: readLocalMetrics(now(), nodeWorktreeDiskRoots(ctx)), hostname: os.hostname(), publicIps: localPublicAddresses() });
     }
     const tokenRoute = matchRoute(pathname, "/api/machines/providers/:id/token");
     if (tokenRoute && method === "PUT") {

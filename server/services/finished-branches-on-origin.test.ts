@@ -13,6 +13,8 @@ import {
   branchLives,
   readBranchLives,
   sweepFinishedBranchesOnOrigin,
+  sweepFinishedBranchesAcross,
+  resetFinishedBranchMemory,
   sweepGit,
   type BranchLife,
 } from "./finished-branches-on-origin";
@@ -252,4 +254,40 @@ describe("vita di un ramo secondo la board", () => {
     expect(lifeOf("topics/shared")).toBe("open");
     expect(lifeOf("topics/never")).toBeNull();
   });
+});
+
+describe("meno git per giro", () => {
+  test("un repo senza rami topics/* non fa nemmeno ls-remote; tra i repo visitati passa la pausa", async () => {
+    const calls: string[] = [];
+    const run: GitRunner = async (cwd, args) => {
+      calls.push(`${cwd}:${args[0]}`);
+      if (args[0] === "for-each-ref") return { code: 0, stdout: cwd === "empty" ? "" : "refs/heads/topics/x\n", stderr: "" };
+      return { code: 1, stdout: "", stderr: "" };
+    };
+    const t0 = Date.now();
+    await sweepFinishedBranchesAcross(["a", "empty", "b", "c"], () => () => null, { run, pauseMs: 80 });
+    const elapsed = Date.now() - t0;
+    expect(calls.filter((c) => c.endsWith(":ls-remote")).map((c) => c.split(":")[0])).toEqual(["a", "b", "c"]);
+    expect(elapsed).toBeGreaterThanOrEqual(150);
+  });
+
+  test("un tip che non è della card chiusa si giudica una volta sola: il giro dopo non lo rilegge", async () => {
+    resetFinishedBranchMemory();
+    const { root, work } = setup();
+    try {
+      const old = branch(work, "topics/reused");
+      git(work, "push", "-q", "origin", "--delete", "topics/reused");
+      const live = branch(work, "topics/reused-2");
+      git(work, "push", "-q", "origin", `${live}:refs/heads/topics/reused`);
+      const rows = [{ finished: true, branches: ["topics/reused"], commits: [old] }];
+      let calls = 0;
+      const counting: GitRunner = (cwd, args) => { calls++; return sweepGit(cwd, args); };
+      await sweepFinishedBranchesOnOrigin(work, () => branchLives(rows, true), counting);
+      const first = calls;
+      calls = 0;
+      await sweepFinishedBranchesOnOrigin(work, () => branchLives(rows, true), counting);
+      expect(first).toBeGreaterThan(2);
+      expect(calls).toBeLessThanOrEqual(2); // ls-remote and the default tip check
+    } finally { resetFinishedBranchMemory(); rmSync(root, { recursive: true, force: true }); }
+  }, REPO_TEST_TIMEOUT_MS);
 });

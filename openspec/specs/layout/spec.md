@@ -1512,34 +1512,45 @@ in un posto solo.
 - **GIVEN** una cella che ospita testo denso
 - **THEN** il fondo SHALL restare opaco
 
-### Requirement: LAYOUT-26 — La colonna dell'accordion esiste dove qualcosa si apre: in cima all'albero, non sotto, non sulle tessere, non sulla bacheca
+### Requirement: LAYOUT-26 — Il riquadro dell'accordion esiste solo dove qualcosa si apre: nessuna riga riserva un riquadro vuoto
 
-In cima all'albero (profondità 0), dove le righe di progetto si aprono, lo spazio
-del chevron SHALL essere riservato da OGNI riga sorella, anche da quelle che non
-hanno niente da aprire (chat senza figli, terminale, browser, righe di utilità):
-una riga che non lo riserva fa cominciare il proprio contenuto 16px prima di
-quello della riga di progetto accanto, e nella stessa colonna convivono due
-incolonnamenti.
+Dal #3026 la freccia del progetto sta a DESTRA del suo nome: in cima all'albero
+nessuna colonna di accordion si apre più a sinistra. Una riga che non ha niente
+da aprire (chat senza figli, terminale, browser, righe di utilità) NON SHALL
+riservare il riquadro vuoto dell'accordion: con quel riquadro partiva 16px a
+destra dei nomi di progetto e delle tessere in cima (Board, Agenti,
+Automazioni) e si leggeva come figlia del progetto sopra di lei (card
+7a60e80e). Fino ad allora (card 150ebafb, 058ea722) il riquadro vuoto era
+riservato da ogni riga in cima all'albero, accanto a una freccia di progetto
+che stava ancora a sinistra.
 
-Sotto (profondità 1 e oltre) niente si apre — i sotto-agenti di una chat o di un
-terminale si annidano senza accordion — e NESSUNA riga SHALL riservarlo: fino al
-03/09/2026 (card 058ea722) il riquadro vuoto stava su ogni riga annidata, cioè
-16px d'aria prima di ogni nome, e il rientro di profondità resta leggibile dal
-margine della riga (LAYOUT-30), non dal riquadro.
+Una riga che SI apre (una chat o un terminale con sotto-agenti) SHALL aprirsi
+con il riquadro dell'accordion, e quel riquadro SHALL essere lo STESSO del
+chevron, non una seconda misura.
+
+Sotto (profondità 1 e oltre) il rientro di profondità resta leggibile dal
+margine della riga (LAYOUT-30), non da un riquadro.
 
 La riga della bacheca e la tessera fissata, in forma di RIGA come di GRIGLIA,
-NON SHALL riservarlo: non stanno nella lista delle righe di progetto, nessuna
-riga accanto a loro si apre in quella colonna, e il riquadro le allineava a
-niente.
+NON SHALL riservarlo.
 
-Il riquadro riservato SHALL essere lo STESSO del chevron, non una seconda misura.
+Le righe chiuse che non appartengono a nessun progetto (browser, pagine di
+utilità, chat e terminali aperti fuori da un progetto) NON SHALL avere un
+progetto come genitore e SHALL chiudere la lista in un blocco loro, dopo le
+righe di progetto, ciascun lato nell'ordine che aveva.
 
 La verifica NON SHALL essere a occhio: le `left` delle etichette della colonna
-SHALL avere UN solo valore per ciascun livello di profondità.
+SHALL avere UN solo valore per ciascun livello di profondità fra le righe che
+non si aprono.
 
-#### Scenario: due righe sorelle in cima all'albero, una con accordion e una senza
+#### Scenario: una riga di progetto e una chat senza figli, in cima all'albero
 - **GIVEN** una riga di progetto e una chat senza figli allo stesso livello, in cima
-- **THEN** le due SHALL aprirsi con lo STESSO riquadro dell'accordion
+- **THEN** nessuna delle due SHALL aprirsi con un riquadro vuoto dell'accordion
+
+#### Scenario: una riga chiusa senza progetto sotto un progetto chiuso
+- **GIVEN** un progetto chiuso e, chiusi dopo, un browser e una chat che non stanno in nessun progetto
+- **THEN** browser e chat NON SHALL essere figli del progetto
+- **AND** SHALL stare in un blocco loro, dopo la riga del progetto
 
 #### Scenario: una riga annidata
 - **GIVEN** una chat, un terminale o un browser sotto un progetto
@@ -2301,8 +2312,8 @@ dell'icona mancante.
 spazio inutile» fra l'accordion e il nome. Un progetto senza favicon adesso NON
 disegna la scatola del glifo e parte dalla stessa x di una chat, cioè PRIMA di
 un progetto che la favicon ce l'ha: la regola in vigore è ROWGLYPH-01. Di
-questa resta la parte ancora vera: la colonna dell'ACCORDION è una sola, e ogni
-riga la apre con lo stesso riquadro (LAYOUT-26).
+questa resta la parte ancora vera: una riga che si apre lo fa con il riquadro
+dell'accordion, e nessuna riga ne riserva uno vuoto (LAYOUT-26).
 
 #### Scenario: un progetto senza icona (dal 03/09/2026)
 - **GIVEN** due progetti, uno con icona e uno senza
@@ -2310,7 +2321,7 @@ riga la apre con lo stesso riquadro (LAYOUT-26).
 
 #### Scenario: la colonna dell'accordion
 - **GIVEN** le righe in cima all'albero
-- **THEN** SHALL aprirsi con lo STESSO riquadro dell'accordion; le righe annidate, la bacheca e le tessere non lo riservano (LAYOUT-26, dal 03/09/2026)
+- **THEN** solo quelle che si aprono SHALL aprirsi col riquadro dell'accordion; nessuna riga riserva un riquadro vuoto (LAYOUT-26, card 7a60e80e)
 
 ### Requirement: PINALIGN-01 — Il blocco dei fissati ha UN allineamento per forma, e nessuno spinto a destra
 
@@ -4572,7 +4583,7 @@ During a drag exactly one indicator SHALL be painted: on an edge, the area the p
 
 When a surface holds more than one cell and the tabs are on the side, every cell SHALL carry a header with the pane's icon and name, the header of the focused cell SHALL be lit, a click on a header SHALL focus its cell, and the header SHALL drag like a tab. With one cell the header SHALL be lit for no cell and carry no cell commands. Cells SHALL be counted on screen: a cell the saved layout keeps for a closed pane SHALL NOT make a lone pane a split cell.
 
-With the tabs on the side the title of the pane in front SHALL be its tab, in a split or alone: the same tab the strip draws, alone, so everything a tab shows comes with it (a browser's icon and commands, the countdown of a close, the loaders and badges); at rest it SHALL read as a title with no fill, under the pointer it SHALL take the tab's fill, and it SHALL drag into a split. A project's window SHALL then draw no bar of its own while it holds one group: its tabs are rows of the column, the project's commands SHALL sit on the title row with the column open or closed, with no "+" (the project's row in the column has it) and with their badges whole, and its body SHALL start under the title with no empty band. The column's sections SHALL be islands: each a card of its own, the column with no ground or edge of its own.
+With the tabs on the side the title of the pane in front SHALL be its tab, in a split or alone: the same tab the strip draws, alone, so everything a tab shows comes with it (a browser's icon and commands, the countdown of a close, the loaders and badges); at rest it SHALL read as a title with no fill, under the pointer it SHALL take the tab's fill, and it SHALL drag into a split. A project's window SHALL then draw no bar of its own while it holds one group: its tabs are rows of the column, the project's commands SHALL sit on the title row with the column open or closed, with no "+" (the project's row in the column has it) and with their badges whole, and its body SHALL start under the title with no empty band. Divided into more than one group, each cell of the project SHALL carry only its tab in front, as a title, never the group's other tabs (they are rows of the column); with the tabs on top the cell's bar SHALL list every tab of its group. The column's sections SHALL be islands: each a card of its own, the column with no ground or edge of its own.
 
 #### Scenario: due celle, due testate
 - **GIVEN** a grid split in two with tabs on the side
@@ -4581,6 +4592,13 @@ With the tabs on the side the title of the pane in front SHALL be its tab, in a 
 #### Scenario: a cell kept for a closed pane
 - **GIVEN** one open chat and a saved layout that still names a cell for a closed one
 - **THEN** no title is lit and none carries the cell commands
+
+#### Scenario: a divided project names one tab per cell
+- **GIVEN** a project with three chats, divided in two cells, the left one holding two of them
+- **WHEN** the tabs are on the side
+- **THEN** each cell's bar holds exactly one tab, the one in front
+- **WHEN** the tabs are on top
+- **THEN** the left cell's bar holds both its tabs and the right one its one
 
 #### Scenario: a project's window has only its title
 - **GIVEN** the tabs on the side and a project in front, with a chat open inside and its column closed
@@ -4723,3 +4741,17 @@ dal centro della sua voce.
 - **THEN** c'è un solo chip di card in tutta la barra, nella riga di quella chat, che
   conta 2; aperto, mostra sotto la riga le due card aperte e non quella chiusa, e
   nessuna riga esce dalla card del progetto
+
+### Requirement: LAYOUT-44 — The CI regenerates only the screen baselines a PR declared
+
+A card branch whose `screens` job is red for pixel differences SHALL have its baselines rewritten by the CI only when every changed screen is listed in `tests/visual/expected-changes.txt`. A changed screen outside the list SHALL leave `screens` red and every baseline untouched.
+
+#### Scenario: A diff outside the declared list
+- **GIVEN** a PR that declares `visual-phone/board.png` and also changes `visual-phone/chat.png`
+- **WHEN** the regeneration classifies the changed screens
+- **THEN** nothing is regenerated and `screens` stays red
+
+#### Scenario: Only declared screens differ
+- **GIVEN** a PR that declares `visual-phone/board.png` and only that screen changes
+- **WHEN** the regeneration classifies the changed screens
+- **THEN** that baseline is rewritten, committed on the branch, and the comparison restarts

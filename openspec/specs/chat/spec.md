@@ -4462,6 +4462,39 @@ SHALL comportarsi come prima.
 - **WHEN** il database la rifiuta come occupato
 - **THEN** il rifiuto SHALL diventare un avviso, non un rifiuto non gestito
 
+### Requirement: CHAT-PERSIST-03 — Il testo finale dopo i tool arriva sulla riga
+
+Il testo che il modello scrive dopo una o più chiamate di tool SHALL arrivare
+nel `content` della riga e in un blocco `text` della sua timeline, e la lettura
+della chat (`GET /api/history/:sessionKey`) SHALL restituirlo. Il runtime
+nativo SHALL consegnare all'handler ogni carattere di ogni blocco di testo del
+giro, anche quello che non arriva come `text_delta` (un `content_block_start`
+che lo porta già). La route SHALL leggere il testo finale anche da
+`ProviderDoneMessage.result` e aggiungere a contenuto e timeline solo la parte
+che manca, quando dove va è certo; altrimenti non aggiunge niente. Il 18/12
+(card b0fb391e) tre risposte di una chat erano righe di soli ragionamento e
+tool, con `content` vuoto, dopo un testo che il modello aveva scritto.
+
+#### Scenario: un giro di tool, poi il testo
+- **GIVEN** un turno nativo che chiama un tool e poi scrive il testo finale
+- **THEN** la riga chiusa ha quel testo nel `content`, l'ultimo blocco è `text` con quel testo, e la history lo restituisce
+
+#### Scenario: due giri di tool, poi il testo
+- **GIVEN** un turno nativo con due giri di tool e poi il testo finale
+- **THEN** la riga chiusa e la history portano quel testo, una volta sola
+
+#### Scenario: il testo finale arriva solo nella fine del turno
+- **GIVEN** un turno nativo il cui testo finale non è passato dallo stream ma è nel `result` di `onDone`
+- **THEN** la riga e la history portano quel testo, una volta sola
+
+#### Scenario: la riga è già chiusa da fuori quando il turno finisce
+- **GIVEN** una riga chiusa da fuori (spazzino, watchdog, fine di un riattacco) mentre il turno nativo era vivo, e un `onDone` il cui `result` ha il testo finale che la riga non ha
+- **THEN** quel testo è aggiunto a `content` e alla timeline della riga del turno; un `onDone` il cui testo la riga ha già non scrive niente, e il `result` di un provider diverso dal nativo non è mai preso
+
+#### Scenario: il turno finisce senza nessun server che lo segue
+- **GIVEN** la riga di un turno nativo chiusa da fuori (`closed-outside` o `cut-by-restart`) mentre il suo processo continuava, che poi chiama altri tool e scrive il testo finale senza che nessun server lo segua, e il messaggio dopo che adotta quel turno
+- **THEN** il testo finale della sua conversazione è aggiunto a `content` e alla timeline di quella riga, una volta sola, e la history lo restituisce; una riga `done` o `stopped`, o un turno più vecchio della riga, non sono toccati
+
 ### Requirement: CHAT-INT-01 — Un turno interrotto dice perché, e offre una via d'uscita
 
 Quando il sistema chiude un turno che non è arrivato in fondo, il messaggio SHALL
@@ -5984,11 +6017,31 @@ per tutta la vita del server.
 La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
-sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il movimento è
-quello lento di `wait` e il tooltip dice cosa si aspetta e che la chat è libera.
-Con un turno aperto il glifo è quello di chi scrive (`data-waiting-on` assente);
-a lavoro finito non resta niente, né sulla tab né sulla riga.
+sveglierà), `card` (una card della board, compito `card-wait`), `mail` (una
+risposta per mail, compito `mail`), `scheduled` (una sveglia programmata,
+compito `scheduled`), `job` (un compito della CLI: un Agent, un Bash, un
+Monitor) o `resuming` (un report la sta già svegliando), in quest'ordine.
+
+Tre stati di lavoro, uno per significato, su OGNI superficie
+(`client/src/components/Layout/loaderState.ts`, `lib/statusVisual.ts`):
+
+- **lavora** (`data-loader-state="working"`, blu): qualcosa produce adesso, col
+  movimento dell'azione;
+- **aspetta** (`data-loader-state="pending"`, indaco, movimento lento `sync`,
+  icona statica `Hourglass`): aspetta qualcosa che NON è la persona, il tempo
+  passa da solo;
+- **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
+
+La chat col turno chiuso che aspetta il suo lavoro SHALL avere il loader
+**aspetta**; il lavoro dei FIGLI SHALL essere **lavora** sulle loro righe (dal
+20/12 sostituisce la regola del 23/11 «il lavoro che gira è lavoro», per cui una
+chat che aspettava un sottoagente si leggeva identica a una che scrive). Un
+turno APERTO il cui strumento in corso è un'attesa (`classifyToolAction` →
+`wait`: `wait_for_process`, `wait_for_agent`…) SHALL avere anche lui
+**aspetta**. Precedenza, su una riga e nei roll-up: serve te > lavora > aspetta
+(se un figlio lavora, il progetto lavora). Il tooltip dice cosa aspetta, quanti
+agenti, e che la chat è libera. A lavoro finito non resta niente, né sulla tab
+né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -6005,9 +6058,11 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
 - La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «Aspetta un sottoagente», «Aspetta un processo», «Aspetta un
-  lavoro in background», «Sta per riprendere» (`topic-waiting-on`, con lo stesso
-  `data-waiting-on` del glifo). Con un turno aperto non c'è.
+  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
+  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
+  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
+  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
+  glifo). Con un turno aperto non c'è.
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
@@ -6017,12 +6072,24 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 #### Scenario: la tab dice cosa aspetta e si ferma quando tutto è finito
 - **GIVEN** una chat il cui turno ha lasciato un Bash in background, e un figlio
   di `spawn_agent` vivo
-- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio
+- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio,
+  con `data-loader-state="pending"`
 - **WHEN** un messaggio apre un turno
-- **THEN** il glifo è quello di chi scrive, senza `data-waiting-on`
+- **THEN** il glifo è quello di chi scrive (`working`), senza `data-waiting-on`
 - **WHEN** il turno chiude, il lavoro riporta e il figlio è fermato
 - **THEN** né la tab né la riga hanno `data-waiting-on` né `data-loader-state`
   (`tests/e2e/tab-waiting-on-work.spec.ts`)
+
+#### Scenario: tre stati fianco a fianco, e la board coi suoi tre numeri
+- **GIVEN** una chat che scrive, una col turno chiuso che aspetta un sottoagente,
+  una ferma su una domanda, e una board con card in review, al lavoro e in attesa
+  dei controlli
+- **THEN** le tre righe hanno `data-loader-state` `working`, `pending`, `waiting`
+- **AND** la tab Board mostra tre numeri senza zeri: serve te (`CircleAlert`
+  ambra), lavora (loader `working`), aspetta (loader `pending`), e nessun loader
+  generico unico; la striscia dei sottoagenti disegna un figlio che aspetta il
+  proprio lavoro col loader `pending`, non con un orologio grigio
+  (`tests/e2e/loader-states.spec.ts`)
 
 ### Requirement: CHAT-NTOOL-04 — Il `bash` nativo manda la coda del suo output mentre gira
 
@@ -6962,7 +7029,7 @@ Un handler WS che lancia, un frame malformato, il reload della history che falli
 
 ### Requirement: CHAT-TASK-CARD-01 — A chat sees the board cards it uses, and hears how they end
 
-A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title, its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read.
+A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title, its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
 
 #### Scenario: A card goes from todo to review under the reader
 - **GIVEN** a chat whose transcript holds its `create_task` call

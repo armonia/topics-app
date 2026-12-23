@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// Also imported by the server daily check (server/services/topics-check-perf.ts): keep it free of top-level side effects.
 /**
  * THE INTERACTION RESPONSIVENESS GATE.
  *

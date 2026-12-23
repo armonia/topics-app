@@ -2,7 +2,8 @@
  * MACHINE-20: what a machine can do, and what a piece of work needs.
  *
  * A machine declares its operating system, the tools on its PATH (from a
- * closed list) and the NAMES of the secrets in its store, never their values.
+ * closed list, plus any it declares in TOPICS_DECLARED_TOOLS) and the NAMES
+ * of the secrets in its store, never their values.
  * A card or a scheduled job declares what it needs as a list of tokens:
  *
  *   os:macos | os:linux | os:windows
@@ -110,18 +111,23 @@ export const KNOWN_TOOLS = [
   "playwright", "launchctl", "security", "osascript", "xcodebuild", "systemctl", "age", "litestream", "ffmpeg",
 ] as const;
 
-/**
- * Tools a machine has only when its owner says so: being on the PATH proves nothing (every
- * Windows and Linux box has `ssh`, few hold the keys a card needs). The machine lists them in
- * `TOPICS_DECLARED_TOOLS` (comma separated); a name outside this list or not on the PATH is ignored.
- * The Mac declares `ssh` by default: it is the owner's machine and holds his keys.
- */
-export const DECLARED_TOOLS = ["ssh"] as const;
+/** A tool name as the `tool:<name>` token allows it. */
+const TOOL_NAME = /^[a-z0-9][a-z0-9._+-]{0,63}$/;
 
-/** The declared tools from the environment value, kept only when valid and on the PATH. */
-export function declaredTools(raw: string | undefined, which: (name: string) => string | null): string[] {
-  const asked = new Set((raw ?? "").split(",").map((t) => t.trim()).filter(Boolean));
-  return DECLARED_TOOLS.filter((t) => asked.has(t) && (() => { try { return !!which(t); } catch { return false; } })());
+/**
+ * The tools a machine declares in `TOPICS_DECLARED_TOOLS` (comma separated): any valid tool
+ * name, the closed list or not. An explicit declaration is the owner's word, so it counts even
+ * when the PATH lookup misses the command (a service manager such as launchd starts the server
+ * with a short PATH). A tool outside the closed list, such as `ssh` (every Windows and Linux
+ * box has it, few hold the keys a card needs), is never reported from the PATH alone, only
+ * when declared. `implicit` names declared by default rather than by the owner (the Mac's
+ * `ssh`): those count only when found on the PATH. Invalid names are ignored.
+ */
+export function declaredTools(raw: string | undefined, which: (name: string) => string | null, implicit: readonly string[] = []): string[] {
+  const out = new Set((raw ?? "").split(",").map((t) => t.trim()).filter((t) => TOOL_NAME.test(t)));
+  const onPath = (t: string) => { try { return !!which(t); } catch { return false; } };
+  for (const t of implicit) if (TOOL_NAME.test(t) && onPath(t)) out.add(t);
+  return [...out].sort();
 }
 
 /** Secret NAMES present in this machine's store. Never a value: on macOS the attribute lookup has no `-w`. */
@@ -167,13 +173,11 @@ export function localCapabilities(opts: {
   const platform = opts.platform ?? process.platform;
   return {
     os: osOfPlatform(platform),
-    tools: [
+    tools: [...new Set([
       ...KNOWN_TOOLS.filter((t) => { try { return !!which(t); } catch { return false; } }),
-      ...declaredTools(
-        [("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS) ?? "", platform === "darwin" ? "ssh" : ""].join(","),
-        which,
-      ),
-    ],
+      // The Mac declares `ssh` by default: it is the owner's machine and holds the owner's keys.
+      ...declaredTools("declared" in opts ? opts.declared : process.env.TOPICS_DECLARED_TOOLS, which, platform === "darwin" ? ["ssh"] : []),
+    ])],
     secrets: [...(opts.secretNames ?? [])].sort(),
   };
 }

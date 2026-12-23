@@ -5,6 +5,7 @@ import type { TaskStatus, TaskLabel, QueueReason, QueueTone } from '../../lib/bo
 import type { ProjectCounts } from '../../lib/projectTaskCounts';
 import type { LabelSource } from '../../../../shared/task-labels';
 import { STATUS_ICON_COLOR, DISPATCH_CHIP } from './constants';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { chipKey } from './chipKey';
 import { queueReasonText } from '../../../../shared/queue-reason-text';
 import { memorableId } from '../../lib/memorableId';
@@ -203,13 +204,14 @@ export function DispatchChip({ state, error, deliveredBy, hasWork = true }: { st
       // della card può pescarlo dal titolo o da un commento. Qui è indirizzabile.
       data-testid="dispatch-chip"
       data-state={state}
+      data-loader-state={chip.pending ? 'pending' : undefined}
       className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${chip.cls}`}
       // Il buco si dichiara: uno stato di park senza `dispatch_error` è una card
       // ferma di cui NESSUNO ha scritto il motivo, e un tooltip assente si legge
       // come «non c'è niente da sapere». C'è, e non lo sappiamo.
       title={chip.titleKey ? tr(chip.titleKey) : error ?? tr(state === 'needs_input' ? 'board.card.needsInputWhy' : 'task.dispatch.noReason')}
     >
-      {Icon && <Icon className="h-3 w-3" aria-hidden />}
+      {chip.pending ? <SparkLoader size={12} state="pending" className="shrink-0" /> : Icon && <Icon className="h-3 w-3" aria-hidden />}
       {tr(chip.textKey)}
     </span>
   );

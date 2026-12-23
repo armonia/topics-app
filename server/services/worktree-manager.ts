@@ -55,7 +55,8 @@ import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
 import { copyWorktreeIncludes, readWorktreeProjectConfig, runWorktreeCommand, worktreePort, type WorktreeSetupResult } from "./worktree-ready";
 import { defaultRunGit } from "./own-commits";
 import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
-import { lockLiftRule, lockOwned, unlockOwned, writeOwnerMarker } from "./worktree-owner";
+import { lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
+import { restoreCheckout } from "./archived-worktree";
 import { resolveWorktreeAbandonDays } from "./app-settings";
 
 export class WorktreeRefusalError extends Error {
@@ -123,6 +124,7 @@ export interface WorktreeManager {
    * `awaitMaterialisation(id)` for tests.
    */
   create(input: CreateWorktreeInput): Promise<Worktree>;
+  restoreArchivedCheckout(row: Worktree, ref: string): Promise<void>;
   delete(id: string, opts?: DeleteWorktreeOptions): Promise<boolean>;
   /** Resolves once the `pending` row of `id` has reached a terminal status. */
   awaitMaterialisation(id: string, timeoutMs?: number): Promise<Worktree>;
@@ -449,7 +451,7 @@ export function createWorktreeManager(
       try {
         const result = await materialiseOnDisk(project.path, absPath, branchName, input, row.id);
         setupResults.set(row.id, result);
-        await markOwned(project.path, absPath, row);
+        await markOwned(defaultRunGit, project.path, absPath, row);
         // Wrap the DB write: when this async runs AFTER `closeDatabase()`
         // (e.g. a peer test in the same process has torn down the
         // singleton between scheduling and execution), the prepared
@@ -486,16 +488,6 @@ export function createWorktreeManager(
 
     try { gcDeps.afterCreate?.(input.projectId); } catch { /* the cap check is a courtesy, never a reason to fail a create */ }
     return row;
-  }
-
-  /** Marker + lock of a worktree Topics made (see `worktree-owner.ts`). Best effort: without them the checkout is merely unprotected. */
-  async function markOwned(projectPath: string, absPath: string, row: Worktree): Promise<void> {
-    try {
-      writeOwnerMarker(absPath, { worktreeId: row.id, projectId: row.projectId, createdAt: row.createdAt });
-      await lockOwned(defaultRunGit, projectPath, absPath, row.name);
-    } catch (err) {
-      console.warn(`[WorktreeManager] owner marker/lock failed { worktree: ${absPath} }`, err);
-    }
   }
 
   async function materialiseOnDisk(
@@ -673,6 +665,7 @@ export function createWorktreeManager(
     const project = deps.projectStore.get(wt.projectId);
     // Even if project is gone (defensive), proceed with row delete.
     return chainOnProjectQueue(wt.projectId, async () => {
+      if (!opts.discard && deps.worktreeStore.get(id)?.archivedCheckoutRef) return false;
       // NOT OURS TO REMOVE: a folder outside the worktree root came in by
       // adopting a session that already worked there (Claude Desktop's
       // `<repo>/.claude/worktrees/`, a `git worktree add` by hand). Topics
@@ -786,6 +779,12 @@ export function createWorktreeManager(
 
   return {
     create,
+    restoreArchivedCheckout: (row, ref) => chainOnProjectQueue(row.projectId, async () => {
+      const project = deps.projectStore.get(row.projectId);
+      if (!project) throw new Error("The project checkout is unavailable.");
+      await restoreCheckout(project.path, row.absPath, ref, addWorktree);
+      await markOwned(defaultRunGit, project.path, row.absPath, row);
+    }),
     delete: del,
     awaitMaterialisation,
     isMaterialising: (id) => buildInFlight.has(id),

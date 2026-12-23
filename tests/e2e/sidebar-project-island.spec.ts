@@ -323,7 +323,7 @@ test.describe("sidebar: an open project is one card", () => {
         const t = el.getBoundingClientRect();
         return Array.from(el.querySelectorAll<HTMLElement>('[data-testid^="board-count-"]')).map((c) => {
           const r = c.getBoundingClientRect();
-          return { id: c.dataset.testid, icon: !!c.querySelector("svg"), n: c.textContent?.trim() ?? "", out: Math.max(t.left - r.left, r.right - t.right, t.top - r.top, r.bottom - t.bottom) };
+          return { id: c.dataset.testid, icon: !!c.querySelector("svg, canvas"), n: c.textContent?.trim() ?? "", out: Math.max(t.left - r.left, r.right - t.right, t.top - r.top, r.bottom - t.bottom) };
         });
       });
       expect(counts.length, `at most two counts: ${JSON.stringify(counts)}`).toBeLessThanOrEqual(2);

@@ -128,7 +128,7 @@ describe("edit/regenerate erediteranno i blocchi che ricostruiva a mano", () => 
     // Il blocco load-bearing: dove sta lavorando. La vecchia ricostruzione in
     // edit.ts emetteva i template ma NON la frase di awareness col cwd.
     expect(systemText).toContain("You are working in the project");
-    expect(systemText).toContain("# Progetto");
+    expect(systemText).not.toContain("# Progetto");
     expect(systemText).toContain("sei un assistente");
   });
 

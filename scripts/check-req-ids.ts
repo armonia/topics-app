@@ -11,7 +11,7 @@ function specFiles(dir: string): string[] {
   for (const e of entries) {
     const p = join(dir, e);
     if (statSync(p).isDirectory()) out = out.concat(specFiles(p));
-    else if (e === "spec.md") out.push(p);
+    else if (e.endsWith(".md")) out.push(p);
   }
   return out;
 }

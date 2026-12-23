@@ -77,7 +77,8 @@ function getMimeType(p: string): string {
     ".csv": "text/csv", ".zip": "application/zip", ".m4a": "audio/mp4",
     ".js": "application/javascript",
   };
-  return types[extname(p).toLowerCase()] || "application/octet-stream";
+  const type = types[extname(p).toLowerCase()] || "application/octet-stream";
+  return /^text\/|^application\/(json|javascript)$/.test(type) ? `${type}; charset=utf-8` : type;
 }
 
 /** La tabella CIECA: è la condizione reale per ogni estensione che il server

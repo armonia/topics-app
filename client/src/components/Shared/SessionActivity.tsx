@@ -349,7 +349,8 @@ export function SessionActivityBar({ subjectId, className = '' }: { subjectId: s
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 border-b border-app-border bg-surface flex-shrink-0 ${className}`}>
       {activity.working || activity.tier === 'input'
-        ? <SparkLoader className="flex-shrink-0" state={activity.working ? 'working' : 'waiting'} activity={activity.working ? loaderActivityForAction(action) : undefined} />
+        // A turn at work on a wait tool waits on something that is not you: pending.
+        ? <SparkLoader className="flex-shrink-0" state={activity.working ? (action === 'wait' ? 'pending' : 'working') : 'waiting'} activity={activity.working ? loaderActivityForAction(action) : undefined} />
         : <span className={`w-2 h-2 rounded-full flex-shrink-0 ${dot}`} />}
       <SessionActivity subjectId={subjectId} className="!text-compact" />
     </div>

@@ -51,6 +51,7 @@ async function setup() {
     { key: `task:${card.id}`, source: "card", title: "Release the build", reason: "question", class: null, due: null, since: 1, link: null, taskId: card.id },
     { key: "topic:t9", source: "chat", title: "A chat asks", reason: "chat", class: null, due: null, since: 2, link: null, taskId: null },
   ];
+  const clock = { at: "2026-12-09T09:10:00Z" };
   const digest = createDigestService({
     settings: () => parseDeliverySettings(settingsJson, {}),
     rows,
@@ -62,7 +63,7 @@ async function setup() {
     stateFile: join(dir, "decision-digest.json"),
     send: async (request) => { sent.push(request); return "delivered"; },
     postCardComment: boardCommentPoster(tasksRouter),
-    now: () => new Date("2026-12-09T09:10:00Z"),
+    now: () => new Date(clock.at),
   });
   const router = createDigestRouter({ json: (d: unknown, status = 200) => Response.json(d, { status }), readJSON: (req: Request) => req.json() } as never, { digest });
   const hit = async (method: string, path: string, body?: unknown) => {
@@ -70,7 +71,7 @@ async function setup() {
     const res = await router(req, new URL(req.url), path, method);
     return { status: res!.status, body: (await res!.json()) as any };
   };
-  return { card, asked, session, sent, hit, digest, db };
+  return { card, asked, session, sent, hit, digest, db, clock };
 }
 
 describe("digest routes", () => {
@@ -100,6 +101,18 @@ describe("digest routes", () => {
     const again = await hit("POST", "/api/digest/reply", { text: "ok" });
     expect(again.body.ok).toBe(false);
     expect(again.body.errors[0]).toContain("1.1 changed since the digest");
+    expect(again.body.understood).toBe(false); // @covers HOLD-45: the second «ok» goes on to whoever listens
+    cancelAsk(session, "end of test");
+  });
+
+  // @covers HOLD-45
+  test("an ok four hours after the digest is not a reply and the question stays open", async () => {
+    const { session, hit, clock, db, card } = await setup();
+    await hit("POST", "/api/digest/send");
+    clock.at = "2026-12-09T13:30:00Z";
+    const late = await hit("POST", "/api/digest/reply", { text: "ok" });
+    expect(late.body.understood).toBe(false);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author = 'user'").get(card.id)).toEqual({ n: 0 });
     cancelAsk(session, "end of test");
   });
 

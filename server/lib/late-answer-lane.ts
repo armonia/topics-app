@@ -34,6 +34,7 @@ import type { OutboundMessage } from "../../shared/ws-outbound";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { avvisoPerTurno, outageCutNotResent, resumesByItself } from "./cancelled-notice";
 import { isWantedStop } from "./abort-cause";
+import { missingFinalText } from "./final-text-tail";
 
 interface Slot { get: () => string; set: (value: string) => void }
 
@@ -132,8 +133,28 @@ export function createLateAnswerLane(opts: LateAnswerLaneOptions): LateAnswerLan
       appendText(finalText.slice(lateText.length));
     }
   };
-  const trailing = (how: string): boolean => {
+  // An end with no late text before it can still carry the final answer: the
+  // closer (sweeper, watchdog, a leg ending) wrote the row while the turn ran
+  // on, and the turn's text reached the row only here, in `result`. What the
+  // closed row lacks is kept; an end whose text the row already has stays
+  // "the turn ending twice" and is left alone (card b0fb391e).
+  const rescueFinalText = (message?: ProviderDoneMessage): boolean => {
+    if (open || ended || !message) return false;
+    const finalText = opts.finalText(message);
+    if (!finalText || !finalText.trim()) return false;
+    adopt();
+    // `adopt` runs only on a closed turn; without it the lane has no row to read.
+    if (!adopted) return false;
+    const extra = missingFinalText(opts.content.get(), opts.blocks, finalText);
+    if (!extra) return false;
+    open = true;
+    opts.onOpen();
+    appendText(extra);
+    return true;
+  };
+  const trailing = (how: string, message?: ProviderDoneMessage): boolean => {
     if (open) return false;
+    if (rescueFinalText(message)) return false;
     console.warn(`[StreamWS] ${sessionKey}: ${how} after the close of ${opts.rowId()} with nothing late before it, the turn's own end: left alone`);
     return true;
   };
@@ -167,7 +188,7 @@ export function createLateAnswerLane(opts: LateAnswerLaneOptions): LateAnswerLan
     // and gets the notice a live turn gets: without it that text sat after
     // the cut as an answer, and the sweep read the message as answered.
     onDone: (message?: ProviderDoneMessage) => {
-      if (trailing("onDone")) return;
+      if (trailing("onDone", message)) return;
       takeTail(message);
       const info = message?.turnEnd;
       const notice = info?.end === "error"

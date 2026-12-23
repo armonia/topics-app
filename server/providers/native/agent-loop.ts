@@ -19,6 +19,7 @@
  * simple and one more dependency on a path this central is paid for forever.
  */
 
+import { isBlankForApi } from "./blank-text";
 import { AllAccountsExhaustedError, switchAccountAfterExhaustion, getAccessToken, recoverAfter401 } from "./auth";
 import { claudeCliUserAgent } from "./cli-user-agent";
 import {
@@ -32,10 +33,13 @@ import { detectUserInputRequest } from "../ask-user-detector";
 import { PARTIAL_ARGS_EMIT_MS, extractPrimaryToolArg } from "../partial-tool-input";
 import type { ProviderUsage } from "../types";
 import { decide, DEFAULT_AUTONOMY, recordTurnCreatedPaths, turnTempDir, type TurnScope } from "./permissions";
+import { worktreeRootDir } from "../../services/worktree-root";
+import { getAppSettings } from "../../services/app-settings";
+import { splitErasableFolders } from "../../lib/deletable-folders";
 import { PRODUCTION_CHECKOUT_ROOT } from "../../lib/live-checkout-branch-guard";
 import { randomUUID } from "crypto";
 import { resolve } from "path";
-import { applyPromptCache } from "../prompt-cache";
+import { applyPromptCache, type PromptCacheMode } from "../prompt-cache";
 import {
   windowFor, clipToolResult, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS,
   estimateChars, DEFAULT_CHARS_PER_TOKEN, enforceImageHistoryBudget,
@@ -46,7 +50,7 @@ import {
 import { normalizeImage } from "./image-normalize";
 import { isTopicsTool, executeTopicsTool, type TopicsToolContext } from "./topics-tools";
 import { isMcpTool, executeMcpTool } from "./mcp-fleet";
-import { runToolSearch, TOOL_SEARCH_NAME, withDeferredMcp } from "./tool-deferral";
+import { isDeferrableTool, runToolSearch, TOOL_SEARCH_NAME, withDeferredMcp } from "./tool-deferral";
 import type { AutonomyLevel } from "../../../shared/types";
 import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
@@ -90,6 +94,13 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  * fondo alla corsa: 3 finestre da 300 sono 900 giri prima che una card paghi
  * qualcosa. Regolabile senza ricompilare per il caso raro che sfora davvero.
  */
+/** Resumes after a round cut by the output cap, per turn. */
+export const MAX_TOKENS_RETRIES = 3;
+/** The ceiling a raised cap may reach: haiku stops at the default (64k), the others at `clampMaxTokens`' top. */
+const outputCeiling = (model: string): number => (model.includes("haiku") ? DEFAULT_MAX_TOKENS : 128_000);
+const MAX_TOKENS_RESUME_PROMPT =
+  "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
+  + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
 export const MAX_ITERATIONS = Number(process.env.TOPICS_MAX_TOOL_ROUNDS) || 300;
 
 export interface Block {
@@ -152,6 +163,12 @@ export interface AgentTurnOptions {
   toolContext: ToolContext;
   /** La conversazione finora. Viene ESTESA in place: è la memoria della sessione. */
   history: AgentMessage[];
+  /**
+   * How the prompt cache is marked (`prompt-cache.ts`). Default `conversation`:
+   * a session turn, continued later. `oneShot` for `complete()`, which is sent
+   * once and never continued, so writing its last message to the cache is pure cost.
+   */
+  cacheMode?: PromptCacheMode;
   /** Cosa l'agente può fare su questa macchina. Vedi `permissions.ts`. */
   autonomy?: AutonomyLevel;
   /**
@@ -350,12 +367,12 @@ export function buildRoundRequest(opts: RoundRequestOptions): { body: Record<str
   // cache_control may be provided. Found 5». Un turno che muore al quinto giro
   // per un'ottimizzazione di costo: il modo peggiore di risparmiare.
   stripMessageCacheMarks(opts.history);
-  applyPromptCache(body as never);
+  applyPromptCache(body as never, { mode: opts.cacheMode });
   return { body, longWindow };
 }
 
 /** What a request body is made of: the loop's options, or the keep-alive's copy of them. */
-export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools">;
+export type RoundRequestOptions = Pick<AgentTurnOptions, "model" | "effort" | "maxTokens" | "system" | "history" | "tools" | "cacheMode">;
 
 function apiHeaders(token: string, longWindow: boolean, workspace?: string | null): Record<string, string> {
   return {
@@ -411,9 +428,15 @@ export async function pingPromptCache(
     ...m,
     content: Array.isArray(m.content) ? m.content.map((b) => ({ ...b })) : m.content,
   }));
+  // The tools as the turn sent them: `runAgentTurn` defers the MCP schemas
+  // behind `tool_search`, and a ping with them loaded is another prefix, a
+  // cache write instead of a read. Callers pass the offered list, as the turn
+  // receives it.
+  const offered = opts.tools;
+  const tools = () => withDeferredMcp(offered?.() ?? CODING_TOOLS, history);
   // max_tokens is not part of the cache key; a legacy thinking budget keeps
   // it above the budget, as the loop does.
-  const { body, longWindow } = buildRoundRequest({ ...opts, history, maxTokens: 1 });
+  const { body, longWindow } = buildRoundRequest({ ...opts, history, tools, maxTokens: 1 });
   body.messages = [...history, { role: "user", content: KEEP_ALIVE_PROMPT }];
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), KEEP_ALIVE_TIMEOUT_MS);
@@ -446,6 +469,28 @@ export async function pingPromptCache(
   } finally {
     clearTimeout(timer);
     abort.abort();
+  }
+}
+
+/**
+ * One 1-token request on `model` with the loop's own headers and body, the
+ * proof a model answers on this account before saved choices move to it
+ * (`services/model-follow.ts`): a model the API lists can still be refused,
+ * Sonnet 5.5 answered 400 in September until the user-agent followed the CLI.
+ * Returns the HTTP status, 0 when there is no token or no answer.
+ */
+export async function probeModel(model: string, timeoutMs = 30_000): Promise<number> {
+  const token = await getAccessToken().catch(() => null);
+  if (!token) return 0;
+  const { body, longWindow } = buildRoundRequest({ model, history: [{ role: "user", content: "ping" }], maxTokens: 1 });
+  try {
+    const res = await fetch(anthropicMessagesUrl(), {
+      method: "POST", headers: apiHeaders(token, longWindow), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    return res.status;
+  } catch {
+    return 0;
   }
 }
 
@@ -553,6 +598,27 @@ async function streamOnce(
   const partialArgs = new Map<number, { at: number; value?: string }>();
   /** Indexes of the reasoning blocks announced and not closed yet, to close the right one. */
   const openThinking = new Set<number>();
+  /**
+   * Per text block: how many of its characters the handler has been given.
+   *
+   * THE HANDLER IS THE ONLY DOOR TO THE ROW. The chat route writes what
+   * `onTextDelta` hands it and nothing else, while the round's `blocks` go to
+   * the history. Text that reached a block by any way other than a
+   * `text_delta` (a `content_block_start` that already carries it) went to the
+   * history and never to the row: the model had answered, the chat showed an
+   * empty message after the tools (card b0fb391e). Every text block is
+   * therefore delivered whole, at its start, on every delta and at its stop.
+   */
+  const deliveredText = new Map<number, number>();
+  const deliverText = (index: number) => {
+    const block = blocks[index];
+    if (block?.type !== "text") return;
+    const text = block.text ?? "";
+    const sent = deliveredText.get(index) ?? 0;
+    if (text.length <= sent) return;
+    deliveredText.set(index, text.length);
+    handler.onTextDelta(text.slice(sent), currentText(blocks));
+  };
   let stopReason: string | null = null;
   let stopDetails: StopDetails | null = null;
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
@@ -611,6 +677,7 @@ async function streamOnce(
               partialJson.set(ev.index, "");
               handler.onToolStart(b.id, b.name, {});
             }
+            deliverText(ev.index);
             break;
           }
 
@@ -618,8 +685,10 @@ async function streamOnce(
             const d = ev.delta ?? {};
             const block = blocks[ev.index];
             if (d.type === "text_delta") {
-              if (block) block.text = (block.text ?? "") + d.text;
-              handler.onTextDelta(d.text, currentText(blocks));
+              if (block) {
+                block.text = (block.text ?? "") + d.text;
+                deliverText(ev.index);
+              } else handler.onTextDelta(d.text, currentText(blocks));
             } else if (d.type === "thinking_delta") {
               if (block) block.thinking = (block.thinking ?? "") + d.thinking;
               // The sign the client reserves the reasoning row on, with the FIRST
@@ -665,6 +734,7 @@ async function streamOnce(
 
           case "content_block_stop": {
             if (openThinking.delete(ev.index)) handler.onThinkingEnd?.();
+            deliverText(ev.index);
             const raw = partialJson.get(ev.index);
             if (raw !== undefined && blocks[ev.index]) {
               // TRUNCATED ARGUMENTS ARE REPORTED, NOT FAKED INTO AN EMPTY OBJECT.
@@ -723,6 +793,8 @@ async function streamOnce(
     );
   }
 
+  // A stream that ended without closing a text block still owes its text.
+  blocks.forEach((_, index) => deliverText(index));
   return { blocks: blocks.filter(Boolean), stopReason, stopDetails, usage };
 }
 
@@ -850,9 +922,8 @@ export function forApi(blocks: Block[]): Block[] {
  * closes with `end_turn` and no `tool_use` block, so this never touches it.
  *
  * `max_tokens` keeps its own end even with tool blocks: the output cap cut it,
- * which is a different (and honest) sentence. The dispatcher marks that end as
- * failed; it does not compact or resume it, so the cap itself has to be high
- * enough for the work (see `DEFAULT_MAX_TOKENS`).
+ * which is a different (and honest) sentence. `runAgentTurn` resumes it a capped
+ * number of times (`MAX_TOKENS_RETRIES`) before this end is reported.
  */
 /** Esportata per il test: e' la funzione che decide il verdetto di un giro, e
  *  il difetto del 21/09 (un rifiuto senza `cause`, quindi senza banner) viveva
@@ -1061,8 +1132,12 @@ export async function runAgentTurn(
   // What THIS turn may `rm` beyond the generic `/tmp` exception (RT-07): its
   // scratch folder plus what it creates, grown below and read by the NEXT `decide`.
   const turnCreatedPaths = new Set<string>();
-  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT };
+  const turnScope: TurnScope = { tempDir: turnTempDir(randomUUID()), createdPaths: turnCreatedPaths, productionRoot: PRODUCTION_CHECKOUT_ROOT, worktreeRoot: worktreeRootDir(),
+    deletableFolders: splitErasableFolders(getAppSettings().agentDeletableFolders) };
   let compactedForNextRequest = false;
+  let maxTokensRetries = 0;
+  // Prose of rounds cut by the cap and resumed: the final text is all of it, not the last piece.
+  let resumedText = "";
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     if (opts.signal?.aborted) {
@@ -1201,8 +1276,45 @@ export async function runAgentTurn(
     if (prosaDelGiro.trim()) finalText = prosaDelGiro;
 
     const toolUses = round.blocks.filter((b) => b.type === "tool_use");
+    if (round.stopReason === "max_tokens" && maxTokensRetries < MAX_TOKENS_RETRIES) {
+      // THE OUTPUT CAP CUT THE ROUND: RESUME, THE WAY CLAUDE CODE DOES.
+      // A cut inside a tool call leaves arguments nobody can run, and an
+      // assistant turn with a `tool_use` and no result is refused by the API:
+      // that round is dropped and asked again with a higher cap (doubled, up to
+      // the model ceiling). A cut inside prose is kept and the model is told to
+      // go on. The count caps both, so the loop cannot spin forever.
+      if (toolUses.length > 0) {
+        const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
+        if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
+          maxTokensRetries++;
+          // The cut calls were already announced at content_block_start and
+          // will never run: close each as an error, or the turn ends with a
+          // green tick on a call nobody executed.
+          for (const t of toolUses) {
+            handler.onToolResult(t.id!, "Tool call discarded: the output token limit cut it off; asking again.", true);
+          }
+          // The prose of the discarded round was already streamed: keep it in
+          // the history and ask the model to go on, so it is not written twice.
+          const kept = round.blocks.filter((b) => b.type === "text" && !isBlankForApi(b.text ?? ""));
+          opts.history.pop();
+          if (kept.length > 0) {
+            opts.history.push({ role: "assistant", content: forApi(kept) });
+            opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
+            resumedText += currentText(kept);
+          }
+          opts = { ...opts, maxTokens: raised };
+          i--; // same round, higher cap
+          continue;
+        }
+      } else if (round.blocks.length > 0) {
+        maxTokensRetries++;
+        resumedText += prosaDelGiro;
+        opts.history.push({ role: "user", content: MAX_TOKENS_RESUME_PROMPT });
+        continue;
+      }
+    }
     if (round.stopReason !== "tool_use" || toolUses.length === 0) {
-      finalText = currentText(round.blocks);
+      finalText = resumedText + currentText(round.blocks);
       const end = roundEnd(round.stopReason, toolUses.length, round.blocks.length, round.stopDetails);
       // IN THE LOG TOO. This death used to leave exactly one line behind —
       // «Empty response» from the route — which named the symptom and not the
@@ -1306,7 +1418,7 @@ export async function runAgentTurn(
         : hookVeto && !hookVeto.ok
           ? { content: hookVeto.reason, isError: true }
         : t.name === TOOL_SEARCH_NAME
-          ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isMcpTool(x.name)))
+          ? runToolSearch((t.input ?? {}) as Record<string, unknown>, (offeredTools?.() ?? []).filter((x) => isDeferrableTool(x.name)))
         : isMcpTool(t.name!)
           ? await executeMcpTool(t.name!, (t.input ?? {}) as Record<string, unknown>)
           : opts.topics && isTopicsTool(t.name!)

@@ -35,6 +35,8 @@ pub fn register(db: &Db, j: &NewJob) -> Option<i64> {
 /// l'agente (parametro `retry_of` di `run_command`), mai l'orario: un `retry_of` che non è nel registro non lega niente.
 pub fn register_in_chain(db: &Db, j: &NewJob, retry_of: Option<i64>) -> Option<i64> {
     let c = db.lock().unwrap();
+    // read before the row of a finished task of the same agent is replaced below: that row is the work being continued
+    let joined = work_to_join(&c, j, retry_of);
     // un pid si riusa dopo qualche giorno: la riga vecchia e chiusa dello stesso numero non deve fermare il lavoro nuovo.
     // I processId di Topics non tornano mai, lì una riga chiusa che si ripresenta è lo stesso lavoro già gestito.
     // Un agente invece torna con lo stesso id a ogni incarico in più (`send_to_agent`): l'incarico nuovo prende il posto della
@@ -66,6 +68,15 @@ pub fn register_in_chain(db: &Db, j: &NewJob, retry_of: Option<i64>) -> Option<i
         return None;
     }
     let id = c.last_insert_rowid();
+    if let Some(w) = joined {
+        let started = w.started.min(j.started);
+        // an estimate given at launch (`jc bg start --eta`) counts from this job's start: the work's clock started earlier
+        let own_eta = j.eta_min.map(|e| e + (j.started - started).max(0) / 60_000);
+        let _ = c.execute(
+            "UPDATE bg_jobs SET work_started = ?2, work_label = ?3, eta_min = ?4, eta_inherited = ?5, said_eta = ?6, said_left = ?7, said_at = ?8 WHERE id = ?1",
+            rusqlite::params![id, started, w.label, own_eta, w.eta, w.said_eta, w.said_left, w.said_at],
+        );
+    }
     // ogni lavoro nasce radice della propria catena (tentativo 1); il rilancio dichiarato entra in quella di chi rilancia.
     // Il numero d'ordine è quello dopo l'ultimo della catena, non dopo quello dichiarato: l'agente ripete spesso l'unico id
     // che gli è stato dato (la radice), e il terzo tentativo diventava «il secondo» (08/11, verifica del quinto giro)
@@ -87,6 +98,45 @@ pub fn register_in_chain(db: &Db, j: &NewJob, retry_of: Option<i64>) -> Option<i
         }
     }
     Some(id)
+}
+
+/// How close a new job must start to the end of the previous one of the same group chat to be the same work.
+pub const WORK_GAP_MS: i64 = 30 * 60_000;
+
+/// The work a new job continues, as the person sees it.
+struct Joined {
+    started: i64,
+    label: String,
+    eta: Option<i64>,
+    said_eta: Option<i64>,
+    said_left: Option<i64>,
+    said_at: Option<i64>,
+}
+
+/// The work in progress that a new job belongs to, if any. Same work = launched by the same turn, a relaunch (`retry_of`),
+/// the same agent given a new task, or, in a group chat (a project channel or thread), any job of that chat still running
+/// or ended less than `WORK_GAP_MS` before. 18/12, Consorzio thread: «Revisione offerta» and «Revisore offerta» were new rows
+/// each time and every ⏳ line said «15 min, stima non data» after the estimate had been given. A private chat with the
+/// owner mixes unrelated requests, so there time alone does not join two jobs.
+fn work_to_join(c: &rusqlite::Connection, j: &NewJob, retry_of: Option<i64>) -> Option<Joined> {
+    let by_time = j.chat_type == "group";
+    let row = c.query_row(
+        "SELECT COALESCE(work_started, started), COALESCE(work_label, label), COALESCE(eta_min, eta_inherited), said_eta, said_left, said_at, label
+         FROM bg_jobs
+         WHERE channel = ?1 AND chat = ?2 AND COALESCE(thread, '') = COALESCE(?3, '')
+           AND (turn_id = ?4 OR id = ?5
+                OR (((topic_id = ?6 AND ref = ?7) OR ?8) AND (state = 'running' OR COALESCE(ended, started) >= ?9 - ?10)))
+         ORDER BY (turn_id = ?4 OR id = ?5) DESC, state = 'running' DESC, COALESCE(ended, started) DESC, id
+         LIMIT 1",
+        rusqlite::params![j.channel, j.chat, j.thread, j.turn_id, retry_of.unwrap_or(-1), j.topic_id, j.reference, by_time, j.started, WORK_GAP_MS],
+        |r| {
+            let label: String = r.get(1)?;
+            // a work registered before its agent had a name keeps the name the agent has now
+            let label = if crate::tick::is_weak_label(&label) { r.get(6)? } else { label };
+            Ok(Joined { started: r.get(0)?, label, eta: r.get(2)?, said_eta: r.get(3)?, said_left: r.get(4)?, said_at: r.get(5)? })
+        },
+    );
+    row.ok()
 }
 
 /// L'id del lavoro già registrato con questo (topic, riferimento).

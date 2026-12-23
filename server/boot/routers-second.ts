@@ -16,6 +16,7 @@ import { createAppSettingsRouter } from "../routes/app-settings";
 import { createReasoningTranslationRouter } from "../routes/reasoning-translation";
 import { createReadableViewRouter } from "../routes/readable-view";
 import { createCalendarRouter } from "../routes/calendar";
+import { createConnectionsRouter } from "../routes/connections";
 import { createTopicsCheckRouter } from "../routes/topics-check";
 import { createHeavySlotRouter } from "../routes/heavy-slot";
 import { createScheduledJobsRouter } from "../routes/scheduled-jobs";
@@ -47,7 +48,7 @@ import { receiveChecksFor, restartThisServerSoon } from "../lib/primary-fence";
 import { createMachineWorktreesRouter } from "../routes/machine-worktrees";
 import { createWorktreeReportDeps } from "./worktree-node-wiring";
 import { createDelegatedRevocationRetry } from "../services/delegated-revocation-retry";
-import { internalRequest, STOP_CAUSE_HEADER } from "../lib/abort-cause";
+import { createDelegatedBoardDelete } from "../lib/delegated-board-delete";
 import type { AfterTasksRouter } from "./scope";
 import { late } from "./late";
 import { bootDigest } from "./digest-wiring";
@@ -99,6 +100,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   // L'agenda del calendario configurato, e la prova di un indirizzo prima di salvarlo.
   const calendarRouter = createCalendarRouter(ctx);
+  const connectionsRouter = createConnectionsRouter(ctx);
   const topicsCheckRouter = createTopicsCheckRouter(ctx);
 
   // The machine-wide queue for heavy commands, asked by every harness on this Mac.
@@ -235,11 +237,7 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
   // goes through the board's own route so "stop the agent, then archive" has one
   // implementation: a second copy here would be the one that forgets the stop.
   // The revocation is the machine's, and the stop it causes says so (card C9).
-  const deleteDelegatedBoardTask = (projectId: string, taskId: string) => {
-    const url = new URL(`http://localhost/api/boards/${projectId}/tasks/${taskId}`);
-    const req = internalRequest(url, { method: "DELETE", headers: { [STOP_CAUSE_HEADER]: "superseded" } });
-    return tasksRouter(req, url, url.pathname, "DELETE");
-  };
+  const deleteDelegatedBoardTask = createDelegatedBoardDelete(tasksRouter);
 
   const delegatedRevocations = createDelegatedRevocationRetry({
     db: ctx.db,
@@ -275,5 +273,5 @@ export function bootRoutersSecond(scope: AfterTasksRouter) {
 
   void delegatedRevocations.tick({ force: true }).catch((err) => console.error("[delegated-revoke] boot retry failed", err));
 
-  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
+  return { agentChannelsRouter, agentConfigRouter, agentPermissionsRouter, agentsRouter, appSettingsRouter, calendarRouter, connectionsRouter, claudeHooksRouter, clientTraceRouter, delegatedRevocations, digestRouter, e2eRouter, harnessStartupRouter, toolSourcesRouter, mailRulesRouter, heavySlotRouter, machineWorktreesRouter, machinesRouter, memoryStoresRouter, scheduledJobsRouter, systemHealthRouter, nodePrimaryRouter, nodeWorktreesRouter, nodesRouter, notificationsRouter, openRouter, profileRouter, projectsRouter, providersRouter, publicProfileHandler, pushRouter, readableViewRouter, reasoningTranslationRouter, tabsRouter, topicsCheckRouter, uiStateRouter, viewsRouter, worktreesRouter };
 }

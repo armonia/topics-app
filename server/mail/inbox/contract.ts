@@ -5,8 +5,8 @@
  *     -> {"messages":[Message...],"cursor":<text|null>,"more":<bool>,"expired":<bool>}
  *   {"op":"read","id":"..."}  -> {"body":"..."}
  *   {"op":"draft","key":"...","replyTo":"<message id>"} -> {"id":"..."}   (optional; the key never repeats a draft)
+ *   {"op":"watch"}  -> a long running process: one {"changed":true} line per change (optional; a doorbell, the cursor stays the truth)
  *
- *   {"op":"watch"} -> a process that stays up and writes one line `{"changed":true}` each time the mailbox changes (optional).
  *     A bell only brings the next read forward: the cursor stays the truth, and the 60 s round stays as the net.
  *
  * `expired: true` means the cursor is no longer known to the provider: the core

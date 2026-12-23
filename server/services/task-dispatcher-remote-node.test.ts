@@ -42,9 +42,11 @@ import type { TaskFile } from "../../shared/task-labels";
 import { NODE_RUN_BODY_LIMIT_BYTES, NodeError, type NodeRunReport } from "./node-client";
 
 import { wakeBreaker, nodeBlocked } from "./wake-breaker";
-import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE } from "./red-bounce";
+import { RED_BOUNCE_NOTE, SCHEDULED_BOUNCE_NOTE, REVIEWER_ANSWER_NOTE, NODE_PRE_REVIEW_RED_NOTE, MAX_AUTO_BOUNCES } from "./red-bounce";
+import { workRefReason } from "./work-ref-gate";
 import { hangBreaker } from "./task-dispatcher-remote-node";
 import { PID, TASK, MACHINE, BASE_URL, report, delegatedPolicy, harness, flush, poll, dispatch } from "./task-dispatcher-remote-node-test-support";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 
 // Both breakers are shared singletons across every test in this file: a burial
 // in one `it` must never leave the next one looking at a node the test itself
@@ -137,7 +139,10 @@ describe("la card parte sul nodo, non qui", () => {
   it("payload sopra il limite del nodo: scartato prima dell'invio, la card torna in coda senza macchina fissa", async () => {
     let sent = 0;
     const h = harness({ createRun: () => { sent++; return Promise.resolve({ runId: "r1" }); } });
-    h.seed(TASK, "x".repeat(NODE_RUN_BODY_LIMIT_BYTES + 1024));
+    // The limit is on WIRE bytes: JSON writes this control character as six of them. A sixth of the
+    // limit in memory crosses it, where a plain 200 MB string cost 3.9 GB of copies and, on a runner
+    // short of memory, more than the whole test timeout (36 s against 1.5 s on an idle machine).
+    h.seed(TASK, "\u0001".repeat(Math.ceil(NODE_RUN_BODY_LIMIT_BYTES / 6) + 1024));
 
     await dispatch(h);
 
@@ -147,7 +152,8 @@ describe("la card parte sul nodo, non qui", () => {
     expect(t.machineId ?? null).toBeNull();
     const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
     expect(notes).toContain("troppo grande");
-  });
+    // Still the heaviest case of the file, and its cost is memory: the deadline is wide on purpose.
+  }, 120_000);
 
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 400: Il modello scelto non è nel catalogo attuale"), { reason: "rejected" })) });
@@ -1354,7 +1360,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     // ONE note only, and it names the node.
     const note = h.comments().filter((c) => c.content.includes("Portatile"));
     expect(note.length).toBeGreaterThanOrEqual(1);
-    expect(h.comments().some((c) => c.content.includes("piantato in questo checkout"))).toBe(true);
+    expect(h.comments().some((c) => c.content.includes("è arrivato in questo checkout"))).toBe(true);
     // A planted branch asks nobody anything: no `human_ask`, or it would never land alone nor bounce on a red.
     expect(t.humanAsk).toBeUndefined();
     // The slot is released: the run is over.
@@ -1408,7 +1414,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
 
     await poll(h);
 
-    expect(h.task().status).toBe("review");
+    expect(h.task().status).not.toBe("review");
     expect(h.task().deliveryBranch).toBeNull();
     expect(h.comments().some((c) => c.content.includes("il commit di base 1234abcd non è in questo checkout"))).toBe(true);
   });
@@ -1422,7 +1428,7 @@ describe("lo specchio: stato, commenti e il ramo che torna", () => {
     h.seed();
     await dispatch(h);
     await poll(h);
-    expect(h.task().status).toBe("review");
+    expect(h.task().status).not.toBe("review");
     expect(h.comments().some((c) => c.content.includes("il bundle non è arrivato dal nodo"))).toBe(true);
   });
 
@@ -1492,9 +1498,9 @@ describe("review senza ramo: il nodo scrive lo stato e poi il ramo", () => {
       expect(h.task().status).toBe("in_progress");
     }
     await poll(h);
-    expect(h.task().status).toBe("review");
-    expect(h.comments().some((c) => c.content.includes("il nodo non ha consegnato nessun ramo"))).toBe(true);
-    expect(h.dispatcher.busyIds()).not.toContain(TASK);
+    // Card b9ad8ee1: no branch and no commit means the card goes back in the queue, never to review.
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.startsWith("Ramo non consegnato dal nodo") && c.content.includes("il nodo non ha consegnato nessun ramo"))).toBe(true);
   });
 
   it("un motivo dichiarato (il cloud) non aspetta", async () => {
@@ -1505,8 +1511,8 @@ describe("review senza ramo: il nodo scrive lo stato e poi il ramo", () => {
     await dispatch(h);
 
     await poll(h);
-    expect(h.task().status).toBe("review");
-    expect(h.comments().some((c) => c.content.includes("la sessione cloud è finita con un errore"))).toBe(true);
+    expect(h.task().status).not.toBe("review");
+    expect(h.comments().some((c) => c.content.startsWith("Ramo non consegnato dal nodo") && c.content.includes("la sessione cloud è finita con un errore"))).toBe(true);
   });
 });
 
@@ -1532,8 +1538,8 @@ describe("il bundle presuppone il commit di base", () => {
     });
 
     expect(out.planted).toBe(false);
-    expect(out.reason).toContain("abcdef01");
-    expect(out.reason).toContain("fetch di origin");
+    expect(out.reason).toContain("aggiornato da origin");
+    expect(out.reason).not.toContain("abcdef01");
     // The rule (cd9f7cfed8): ONE bounded fetch of origin when this clone is behind,
     // the check asked again, and never a whole-history bundle nor a second fetch.
     expect(ranGit.map((a) => a[0])).toEqual(["cat-file", "fetch", "cat-file"]);
@@ -1676,8 +1682,8 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     // How many commits the planted branch carries above its base: what `plantBranch`
     // itself would measure on the branch, independent of this run's own commits.
     commitCount = own.commit ? 1 : 0,
-    measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>,
-    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null> } = {},
+    measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>,
+    hostExtra: { measureBeforeReviewCeilingMs?: number; publishBeforeReview?: (taskId: string) => Promise<string | null>; workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>; log?: (msg: string, err?: unknown) => void } = {},
     // While `hold.on` is set the cancel of the previous run never answers: a launch stays open with the old run id still on the card.
     hold: { on: boolean } = { on: false },
     prove?: (taskId: string, branch: string) => Promise<string | null>,
@@ -1686,12 +1692,14 @@ describe("la consegna del nodo è una consegna come le altre", () => {
     let capture: DeliveryCapture | null = null;
     const asked: string[] = [];
     const measured: Array<{ taskId: string; commit: string | null }> = [];
+    // The tip the node reports and the one the board plants: `newTip` moves both to stand for a new delivery.
+    const tip = { reported: "deadbeefdeadbeef", planted: { planted: true, commit: "c0ffeec0ffee", commitCount, reason: null } };
     const h = harness({
       bundle: new Uint8Array([1, 2, 3]),
-      planted: { planted: true, commit: "c0ffeec0ffee", commitCount, reason: null },
+      planted: tip.planted,
       createRun: () => Promise.resolve({ runId: `run-${++created}` }),
       cancelRun: () => (hold.on ? new Promise<void>(() => {}) : Promise.resolve()),
-      readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: BRANCH, deliveryCommit: "deadbeefdeadbeef", baseSha: "abcdef0123456789", ...(dispatchError ? { dispatchError } : {}) })),
+      readRun: () => Promise.resolve(report({ status: "review", deliveryBranch: BRANCH, deliveryCommit: tip.reported, baseSha: "abcdef0123456789", ...(dispatchError ? { dispatchError } : {}) })),
     }, {
       captureDelivery: (id) => (capture ? capture(id) : Promise.resolve(false)),
       measureDelivery: async (id) => { measured.push({ taskId: id, commit: h.task().deliveryCommit }); },
@@ -1707,7 +1715,8 @@ describe("la consegna del nodo è una consegna come le altre", () => {
       ownCommitFiles: async () => { throw new Error("no worktree to read"); },
       ownBranchFiles: async (repoPath, branch) => { asked.push(`${repoPath}#${branch}`); return own.files; },
     });
-    return { h, asked, measured };
+    const newTip = (reported: string, planted: string) => { tip.reported = reported; tip.planted.commit = planted; };
+    return { h, asked, measured, newTip };
   }
 
   it("etichette dai commit propri del ramo piantato e barra chiesta sul commit piantato", async () => {
@@ -1924,13 +1933,97 @@ describe("la consegna del nodo è una consegna come le altre", () => {
   });
 
   it("a measure past the wall-clock ceiling is dropped and the card goes on to review", async () => {
-    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, () => new Promise(() => {}), { measureBeforeReviewCeilingMs: 5 });
+    // The ceiling counts from the slot the meter gives the measure (`onSlot`): this one gets it and then hangs.
+    const hangsInItsSlot = (_taskId: string, opts?: MeasureBeforeReviewOpts) => { opts?.onSlot?.(); return new Promise<string | null>(() => {}); };
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, hangsInItsSlot, { measureBeforeReviewCeilingMs: 5 });
     h.seed();
     await dispatch(h);
     await poll(h);
     await new Promise((r) => setTimeout(r, 30));
     await flush();
     expect(h.task().status).toBe("review");
+  });
+
+  it("a node delivery whose branch declares no requirement goes back to the agent, and one that does reaches review (D24)", async () => {
+    const asked: string[] = [];
+    const red = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
+      workRefBeforeReview: async (_id, branch) => { asked.push(branch); return "add a commit with `Req: <ID>` or `Change: <name>`"; },
+    });
+    red.h.seed(); await dispatch(red.h); await poll(red.h);
+    expect(asked).toEqual([BRANCH]);
+    expect(red.h.task().status).not.toBe("review");
+    expect(red.h.svc.get(TASK)?.comments.some((c) => c.author === "system" && c.content.includes("Req: <ID>"))).toBe(true);
+
+    const green = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { workRefBeforeReview: async () => null });
+    green.h.seed(); await dispatch(green.h); await poll(green.h);
+    expect(green.h.task().status).toBe("review");
+  });
+
+  /** The refusal exactly as the board writes it: spec-flow's output through `workRefReason`. */
+  const WORK_REF_RED = workRefReason("commit c0ffeec: no `Req:` or `Change:` trailer");
+  const preReviewNotes = (h: ReturnType<typeof harness>) => h.comments().filter((c) => c.author === "system" && c.content.startsWith(NODE_PRE_REVIEW_RED_NOTE));
+  /** One full round: the card is dispatched to the node, the node delivers, the board concludes. */
+  const round = async (h: ReturnType<typeof harness>) => { await dispatch(h); await poll(h); await flush(); };
+  /** A node delivery whose work-ref check answers `red()`: the refusal text, or null for green. */
+  const workRefHarness = (red: () => string | null = () => WORK_REF_RED) =>
+    plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, { workRefBeforeReview: async () => red() });
+
+  it("the work-ref refusal reaches the agent: the rerun's brief carries the check's own text (18/12, 806f17f3 and seven more)", async () => {
+    const { h } = workRefHarness();
+    h.seed();
+    await round(h);
+    expect(preReviewNotes(h)).toHaveLength(1);
+    await dispatch(h);
+    const rerun = (h.created.at(-1)!.body as { description: string }).description;
+    for (const part of [`${NODE_PRE_REVIEW_RED_NOTE} (1 di ${MAX_AUTO_BOUNCES})`, "no `Req:` or `Change:` trailer", "git commit --allow-empty"]) expect(rerun).toContain(part);
+  });
+
+  it("with the refusals spent and work-ref still red the delivery does not enter review: the card is parked with one readable line", async () => {
+    const { h } = workRefHarness();
+    h.seed();
+    for (let i = 0; i < MAX_AUTO_BOUNCES; i++) await round(h);
+    expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
+    expect(h.task().status).not.toBe("review");
+    await round(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchState).toBe("blocked");
+    expect(h.task().dispatchError).toMatch(new RegExp(`^[^\n]*rifiutata ${MAX_AUTO_BOUNCES} volte[^\n]*no commit of your branch declares the requirement[^\n]*$`));
+    // No fourth refusal is written: the card waits for a person, it is not sent round again.
+    expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
+  });
+
+  it("after a reviewer sends the card back, the new delivery has its refusals again", async () => {
+    let red = true;
+    const { h, newTip } = workRefHarness(() => (red ? WORK_REF_RED : null));
+    h.seed();
+    for (let i = 0; i < MAX_AUTO_BOUNCES; i++) await round(h);
+    expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES);
+    red = false;
+    await round(h);
+    expect(h.task().status).toBe("review");
+    // The reviewer's send-back as the board route makes it for a node card: reject, then back to todo (`requeueUnboundReject`).
+    h.svc.reviewDecision({ taskId: TASK, by: "user", decision: "reject", comment: "manca il test del caso vuoto" });
+    h.svc.update({ taskId: TASK, actor: "human", by: "user", projectId: PID, patch: { status: "todo" } });
+    expect(h.task().status).toBe("todo");
+    red = true; newTip("feedfacefeedface", "5eed5eed5eed");
+    // A review round takes minutes, not milliseconds: past the 10 s window in which `addComment` drops an identical note.
+    h.db.run("UPDATE task_comments SET created_at = ? WHERE task_id = ?", [new Date(Date.now() - 3_600_000).toISOString(), TASK]);
+    await round(h);
+    expect(h.task().status).not.toBe("review");
+    expect(h.task().dispatchState).not.toBe("blocked");
+    expect(preReviewNotes(h)).toHaveLength(MAX_AUTO_BOUNCES + 1);
+    expect(preReviewNotes(h).at(-1)!.content.startsWith(`${NODE_PRE_REVIEW_RED_NOTE} (1 di ${MAX_AUTO_BOUNCES})`)).toBe(true);
+  });
+
+  it("a node delivery whose work-ref check errors still reaches review, and the failure is logged (D24 fails open, loudly)", async () => {
+    const logs: string[] = [];
+    const { h } = plantedHarness({ commit: "c0ffeec0ffee", files: [{ path: "server/x.ts", added: false }] }, undefined, 1, undefined, {
+      workRefBeforeReview: async () => { throw new Error("spec-flow exploded"); },
+      log: (msg) => { logs.push(msg); },
+    });
+    h.seed(); await dispatch(h); await poll(h);
+    expect(h.task().status).toBe("review");
+    expect(logs.some((m) => m.includes("controllo work-ref"))).toBe(true);
   });
 
   it("a node delivery with the publish check not wired never enters review", async () => {

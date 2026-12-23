@@ -23,6 +23,7 @@ import { notificationTargetUrl } from '../../../shared/notification-log';
 import { attentionOf, type AttentionRows } from '../state/attention';
 import { chromeAttentionSubjects } from '../state/attentionTotal';
 import { familyLabelForPath } from './boardProjectsStore';
+import { cardsById } from './cardsById';
 
 export type InboxKind = 'chat' | 'terminal' | 'card' | 'job';
 
@@ -57,6 +58,8 @@ export interface InboxQuietItem {
   /** The first task in flight, to say what it is waiting on («Agent: verify render»). */
   firstTask: AttentionTask | null;
   url: string | null;
+  /** Its turn is closed and it waits on that work: the pending loader, not the working one. */
+  pending?: boolean;
 }
 
 export interface InboxModel {
@@ -71,21 +74,27 @@ interface CardRef {
   text: string;
 }
 
-function nameOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>, cards: ReadonlyMap<string, CardRef>): { title: string; project: string | null } | null {
+/** The name of a subject, or null for a chat that is gone or archived. */
+function titleOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>, cards: readonly CardRef[]): string | null {
   if (kind === 'chat') {
     const t = topics[id];
-    if (!t || t.archived) return null;
-    return { title: t.name || id, project: t.projectPath && !t.standalone ? familyLabelForPath(t.projectPath) : null };
+    return !t || t.archived ? null : t.name || id;
   }
-  if (kind === 'terminal') {
-    const s = terminals.get(id);
-    return { title: s?.name || id, project: s?.cwd ? familyLabelForPath(s.cwd) : null };
-  }
+  if (kind === 'terminal') return terminals.get(id)?.name || id;
   // A failed job has no name here: its row says what failed (the attention detail).
-  if (kind === 'job') return { title: id, project: null };
-  const c = cards.get(id);
+  if (kind === 'job') return id;
+  return cardsById(cards).get(id)?.text?.split('\n')[0]?.trim() || id;
+}
+
+/** The project a row names. Asked for the lit rows only: a row at work does not show it. */
+function projectOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>): string | null {
+  if (kind === 'chat') {
+    const t = topics[id];
+    return t?.projectPath && !t.standalone ? familyLabelForPath(t.projectPath) : null;
+  }
   // A card's board is named on the card itself, in its drawer: the row says the card.
-  return { title: c?.text?.split('\n')[0]?.trim() || id, project: null };
+  const cwd = kind === 'terminal' ? terminals.get(id)?.cwd : null;
+  return cwd ? familyLabelForPath(cwd) : null;
 }
 
 /** Where Enter takes you: a deep link for a chat or a card; a terminal opens by session. */
@@ -119,19 +128,18 @@ export function inboxModel(
   cards: readonly CardRef[],
 ): InboxModel {
   const terminals = new Map(terminalSessions.map((t) => [t.id, t]));
-  const cardById = new Map(cards.map((c) => [c.id, c]));
   const waiting: InboxItem[] = [];
   const finished: InboxItem[] = [];
   for (const s of chromeAttentionSubjects(rows, topics, terminalSessions)) {
     const a = attentionOf(rows, s.key);
-    const named = nameOf(s.kind, s.id, topics, terminals, cardById);
-    if (!named || !a.lit) continue;
+    const title = titleOf(s.kind, s.id, topics, terminals, cards);
+    if (title === null || !a.lit) continue;
     const item: InboxItem = {
       subject: s.key,
       kind: s.kind,
       id: s.id,
-      title: s.kind === 'job' ? a.detail || named.title : named.title,
-      project: named.project,
+      title: s.kind === 'job' ? a.detail || title : title,
+      project: projectOf(s.kind, s.id, topics, terminals),
       since: a.since,
       tier: a.tier as InboxItem['tier'],
       reason: a.reason,
@@ -147,15 +155,15 @@ export function inboxModel(
   finished.sort((x, y) => y.since - x.since);
 
   const working: InboxQuietItem[] = [];
-  for (const subject of rows.keys()) {
+  for (const [subject, row] of rows) {
+    if (row.state !== 'working') continue;
     const a = attentionOf(rows, subject);
-    if (a.tier !== 'working') continue;
     const k = kindOf(subject);
     if (!k) continue;
-    const named = nameOf(k.kind, k.id, topics, terminals, cardById);
-    if (!named) continue;
+    const title = titleOf(k.kind, k.id, topics, terminals, cards);
+    if (title === null) continue;
     const item: InboxQuietItem = {
-      subject, kind: k.kind, id: k.id, title: named.title,
+      subject, kind: k.kind, id: k.id, title,
       firstTask: a.background.find((t) => !t.recurring) ?? a.background[0] ?? null,
       url: urlOf(k.kind, k.id),
     };
@@ -170,7 +178,7 @@ export function inboxModel(
  * waits on. One rule for «who is at work», whoever asks (`state/atWork`).
  */
 export function quietItemsOf(
-  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string }[],
+  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string; pending?: boolean }[],
   attention: AttentionRows,
 ): InboxQuietItem[] {
   return rows.map((r) => {
@@ -181,6 +189,7 @@ export function quietItemsOf(
       subject, kind, id: r.id, title: r.label || r.id,
       firstTask: a.background.find((t) => !t.recurring) ?? a.background[0] ?? null,
       url: urlOf(kind, r.id),
+      ...(r.pending ? { pending: true } : {}),
     };
   });
 }

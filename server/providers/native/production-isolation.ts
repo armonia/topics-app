@@ -11,12 +11,25 @@
  * session, reused across turns and restarts. Never swept at boot (a chat's work
  * may be in it): only `native-chat-sweep.ts` removes one, idle, clean and on a
  * remote branch, and the next turn makes it again here.
+ *
+ * Written size: a NEW chat first tries to TAKE OVER the checkout of a chat gone
+ * quiet (`adoptIdleCheckout`) instead of writing ~157 MB of its own: 13-19 new
+ * checkouts an hour on 19/12 were most of the GiB in `_scratch`. The takeover
+ * uses the sweep's own guards (no live turn, clean, HEAD on a remote branch,
+ * nothing claimed it), only with a shorter quiet time; the folder is moved to
+ * the new chat's id and put at origin/main (only the files that differ are
+ * written), so two chats never share a folder. The old chat, if it comes back,
+ * gets a fresh checkout, exactly as after a sweep. Nothing to take: a full checkout, as before.
  */
 import { existsSync, realpathSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureScratchDir, scratchId } from "../../services/worktree-scratch";
 import { spawnBounded } from "../../lib/bounded-spawn";
-import { claimNativeChat, withNativeChatLock } from "../../services/native-chat-lock";
+import { claimNativeChat, isNativeChatLive, lastNativeChatClaim, withNativeChatLock } from "../../services/native-chat-lock";
+import { reasonToKeep } from "../../services/native-chat-sweep";
+import { defaultRunGit } from "../../services/own-commits";
+import { worktreeRepoOf } from "../../lib/worktree-discard";
 
 export type IsolationGit = (cwd: string, args: string[]) => Promise<{ code: number; stderr: string }>;
 
@@ -25,6 +38,48 @@ const defaultGit: IsolationGit = async (cwd, args) => {
   const stderr = await new Response(p.stderr).text();
   return { code: (await p.exited) ?? 1, stderr };
 };
+
+/** A checkout quiet for this long may be taken over by a new chat (the sweep waits 12 h before removing). */
+export const NATIVE_CHAT_ADOPT_IDLE_MS = 30 * 60_000;
+/** Checkouts judged per new chat at most: each judgement walks the tree and runs git. */
+const ADOPT_MAX_JUDGED = 6;
+
+/**
+ * Moves an idle, clean checkout of another chat to `path` and puts it at `ref`.
+ * True when `path` is now a checkout of the new chat; false (nothing changed) otherwise.
+ */
+async function adoptIdleCheckout(path: string, productionRoot: string, git: IsolationGit, now: number): Promise<boolean> {
+  const parent = join(path, "..");
+  let names: string[];
+  try { names = await readdir(parent); } catch { return false; }
+  const own = path.split("/").pop();
+  const since = now - NATIVE_CHAT_ADOPT_IDLE_MS;
+  const refreshed = new Map<string, Promise<boolean>>();
+  let judged = 0;
+  for (const name of names) {
+    if (name === own || judged >= ADOPT_MAX_JUDGED) continue;
+    const from = join(parent, name);
+    if (!existsSync(join(from, ".git"))) continue;
+    if (isNativeChatLive(name) || lastNativeChatClaim(name) > since) continue;
+    const repo = worktreeRepoOf(from);
+    if (!repo || !same(repo, productionRoot)) continue;
+    judged++;
+    if (await reasonToKeep(defaultRunGit, from, since, repo, refreshed)) continue;
+    // Judging took seconds: decide again under the candidate's lock, as the sweep does.
+    const taken = await withNativeChatLock(name, async () => {
+      if (isNativeChatLive(name) || lastNativeChatClaim(name) > since) return false;
+      if ((await git(repo, ["worktree", "move", from, path])).code !== 0) return false;
+      for (const ref of ["origin/main", "main"]) {
+        if ((await git(path, ["checkout", "-q", "--detach", ref])).code === 0) return true;
+      }
+      // Could not be put at main: give the folder back untouched.
+      await git(repo, ["worktree", "move", path, from]);
+      return false;
+    });
+    if (taken) return true;
+  }
+  return false;
+}
 
 function same(a: string, b: string): boolean {
   try { return realpathSync(a) === realpathSync(b); } catch { return false; }
@@ -66,6 +121,7 @@ export async function ensureIsolatedWorkspace(
     claimNativeChat(id);
     if (existsSync(join(path, ".git"))) return path;
     const git = opts.git ?? defaultGit;
+    if (await adoptIdleCheckout(path, productionRoot!, git, Date.now()).catch(() => false)) return path;
     let r = await git(productionRoot!, ["worktree", "add", "--detach", path, "origin/main"]);
     if (r.code !== 0) r = await git(productionRoot!, ["worktree", "add", "--detach", path, "main"]);
     if (r.code !== 0) {

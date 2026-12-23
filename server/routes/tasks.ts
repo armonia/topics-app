@@ -18,6 +18,7 @@
  * tasks on the project it named/owns (no cross-project IDOR).
  */
 import { existsSync } from "node:fs";
+import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
 import { homedir } from "node:os";
 import type { AppContext, RouteHandler } from "../types";
@@ -34,6 +35,7 @@ import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
 import { absorbRepeatedRequest } from "../services/card-dedupe";
 import { logActivity } from "../db/activity-log";
+import { readTaskByRef } from "../lib/task-id-prefix";
 import { handleMailRead } from "../mail/read/route";
 import { listPickerProjects, loadRegisteredProjects } from "../services/project-display-name";
 
@@ -98,9 +100,11 @@ import { gitRunner, runGitCap } from "./tasks-git";
 import { captureWithin, announceDelivery, emitReviewReadyEdge, requestCardProcessStop } from "./tasks-shared";
 import { matchGuestTaskAction } from "./tasks-guests";
 import { resolveBoardPath } from "../lib/board-alias";
-import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support";
+import { MIRROR_KEY_PREFIX } from "../services/task-dispatcher-support"; import { NODE_RUN_CREATE_REFUSAL, topicIsNodeRun } from "../lib/node-run-create-gate";
 import { WaitRefused } from "../mail/waits/store";
+import { PrWaitRefused } from "../pr-waits/service";
 import { parseRequires } from "../services/machine-capabilities";
+import { mapLimit } from "../lib/map-limit";
 
 /** The mirror-card sign is reserved: only the node-run handoff may mint it, never a caller-chosen key. */
 function reservedKeyRejection(body: { idempotency_key?: unknown } | null): { error: string; code: string } | null {
@@ -166,6 +170,8 @@ const AGENT_COMMENT_MAX_CHARS = 600;
 
 /** `/api/all-boards/publish-status` answers from here for a short while; a publish empties it. */
 const PUBLISH_STATUS_TTL_MS = 30_000;
+/** Projects whose git state is read at once: each one spawns up to twenty git processes. */
+const PUBLISH_STATUS_CONCURRENCY = 3;
 let publishStatusCache: { key: string; until: number; body: { projects: unknown[] } } | null = null;
 
 
@@ -246,7 +252,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
 
   const guards = createTasksGuards(core, late);
   Object.assign(late, guards);
-  const { filterMedia, acceptPreview, rejectDeliveryPatch, provenSession, provenGlobalOrchestrator, resolveGlobalTask, resolveExplicitGlobalBoard, rejectUnexpectedGlobalFields, asTaskStatus, fail, checksRedGate, fanOutGate, reviewDeliveryGate, patchGlobalOrchestratorTask } = guards;
+  const { filterMedia, acceptPreview, rejectDeliveryPatch, resolveSession, provenSession, provenGlobalOrchestrator, resolveGlobalTask, resolveExplicitGlobalBoard, rejectUnexpectedGlobalFields, asTaskStatus, fail, checksRedGate, fanOutGate, reviewDeliveryGate, patchGlobalOrchestratorTask } = guards;
   const guests = createTasksGuests(core);
   Object.assign(late, guests);
   const { handleGuestComment, handleGuestEdit } = guests;
@@ -256,7 +262,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
     emitReviewReadyEdge, titoloInSottofondo, resolveBoardId, sweepRemoteDelivery, captureDelivery, capturaConsegna,
     triggerUrlProbe, cutLiveTurn, enqueueLand, enqueueLandOnDone, enterCiPhase, landDirect, proposeDeployIfConfigured, runDeploy,
     publishProject, filterMedia, acceptPreview, rejectDeliveryPatch, asTaskStatus, fail, checksRedGate,
-    holdDoneForSilentCi,
+    holdDoneForSilentCi, boardOfSession: (sessionKey) => resolveSession(sessionKey)?.projectId ?? null,
   });
   const tasksRouter = async function tasksRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     // An old board id (project folder moved, symlink left behind) is rewritten
@@ -579,7 +585,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       const cacheKey = dirs.join("\n");
       const hit = publishStatusCache;
       if (hit && hit.key === cacheKey && hit.until > Date.now()) return json(hit.body);
-      const projects = (await Promise.all(dirs.map(async (path) => {
+      const projects = (await mapLimit(dirs, PUBLISH_STATUS_CONCURRENCY, async (path) => {
         const branch = (await runGitCap(path, ["symbolic-ref", "--short", "HEAD"])).out.trim();
         const remotes = (await runGitCap(path, ["remote"])).out.trim();
         if (!branch || !remotes) return null; // detached HEAD or no remote → not publishable
@@ -600,7 +606,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           });
         }
         return { projectId: projectIdForPath(path), name: basename(path), branch, ahead: Number.isFinite(ahead) ? ahead : 0, commits };
-      }))).filter((p): p is NonNullable<typeof p> => !!p);
+      })).filter((p): p is NonNullable<typeof p> => !!p);
       publishStatusCache = { key: cacheKey, until: Date.now() + PUBLISH_STATUS_TTL_MS, body: { projects } };
       return json({ projects });
     }
@@ -1228,7 +1234,6 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // un cancello che non si può scavalcare diventa un cancello che si
         // aggira scrivendo il titolo storto. La differenza è che scavalcarlo
         // ora è una SCELTA scritta nella richiesta.
-        //
         // Vale solo per le card di PRIMO LIVELLO, e per due motivi. Il primo è
         // di merito: i sottotask sono i passi di un lavoro, e passi identici
         // sotto padri diversi sono la norma, non un doppione ("cancelli",
@@ -1237,6 +1242,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // come ha sempre fatto, e un cancello che parla per primo trasformava
         // quel 404 in un 409 (preso da `tasks.test.ts`, che era verde).
         const wantsParent = typeof body?.parent_task_id === "string" && body.parent_task_id;
+        if (!wantsParent && topicIsNodeRun(db, sess.topicId ?? resolveSession(sk)?.topicId ?? null)) return json(NODE_RUN_CREATE_REFUSAL, 409); // a node run's top-level card would be lost in the node's DB; steps stay local; the topic comes from the session key so a tokenless caller is gated too
         const verdict = wantsParent ? null : absorbRepeatedRequest(svc, {
           projectId: sess.projectId,
           text: typeof body?.text === "string" ? body.text : "",
@@ -1468,6 +1474,24 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       broadcastToAll({ type: "mail-wait:changed", waitId: wait.id });
       return json({ waitId: wait.id, status: "open", parked: !!taskId, expiresAt: wait.expiresAt });
     }
+    // POST /api/sessions/:sessionKey/pr-waits: a chat declares "I resume when this pull request reaches this event" (card 162b9a37).
+    const prWaitRoute = matchRoute(pathname, "/api/sessions/:sessionKey/pr-waits");
+    if (prWaitRoute && method === "POST") {
+      const sk = decodeURIComponent(prWaitRoute.sessionKey);
+      const sess = provenSession(req, sk);
+      if (sess instanceof Response) return sess;
+      const prWaits = opts?.prWaits?.();
+      if (!prWaits) return json({ error: "the pull request waits are not running", code: "unavailable" }, 503);
+      const body = (await readJSON(req)) as Record<string, unknown> | null;
+      const expiresAt = typeof body?.expires_at === "string" && body.expires_at ? body.expires_at : typeof body?.expires_in_minutes === "number" ? new Date(Date.now() + body.expires_in_minutes * 60_000).toISOString() : "";
+      try {
+        const wait = prWaits.create({ sessionKey: sk, repo: String(body?.repo ?? ""), prNumber: Number(body?.number), until: String(body?.until ?? ""), expiresAt });
+        return json({ waitId: wait.id, status: "open", expiresAt: wait.expiresAt });
+      } catch (e) {
+        if (e instanceof PrWaitRefused) return json({ error: e.message, code: "wait_refused" }, 400);
+        return fail(e);
+      }
+    }
     // POST /api/sessions/:sessionKey/mail/read and /mail/search: the two reading tools (change posta-per-gli-agenti, P7).
     const mailReadRoute = matchRoute(pathname, "/api/sessions/:sessionKey/mail/:op");
     if (mailReadRoute && method === "POST" && (mailReadRoute.op === "read" || mailReadRoute.op === "search")) {
@@ -1510,15 +1534,20 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (typeof body?.reason !== "string" || !body.reason.trim()) {
         return json({ error: "'reason' (string) is required", code: "invalid_input" }, 400);
       }
-      // Same project guard as every other agent write: only defer a task on this
-      // session's board.
-      const owned = svc.get(deferRoute.taskId, { projectId: sess.projectId })?.task;
+      // Same project guard as every other agent write: only defer a task on this session's board.
+      const ownedRow = svc.get(deferRoute.taskId, { projectId: sess.projectId });
+      const owned = ownedRow?.task;
       if (!owned) return json({ error: "task not found", code: "not_found" }, 404);
+      if (isMergeWaitAfterFailedLand(ownedRow.comments ?? [], body.reason)) {
+        return json({ error: MERGE_WAIT_REFUSED, code: "merge_wait_after_failed_land" }, 409);
+      }
       const minutes = typeof body?.minutes === "number" && Number.isFinite(body.minutes) ? body.minutes : undefined;
+      // Only the explicit field makes a block on another card; free text in `reason` never does.
+      const untilTaskId = typeof body?.until_task_id === "string" && body.until_task_id.trim() ? body.until_task_id.trim() : undefined;
       try {
         const task = dispatcher
-          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes)
-          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent" });
+          ? dispatcher.deferWait(deferRoute.taskId, body.reason, minutes, "agent", undefined, untilTaskId)
+          : svc.deferForWait({ taskId: deferRoute.taskId, reason: body.reason, minutes, by: "agent", untilTaskId });
         if (!dispatcher) {
           broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
           // Anche l'host degradato annuncia il park: qui la board è l'unico
@@ -1542,9 +1571,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
       if (sess instanceof Response) return sess;
 
       if (method === "GET") {
-        const got = svc.get(item.taskId, { projectId: sess.projectId });
-        if (!got) return json({ error: "task not found", code: "not_found" }, 404);
-        return json(got);
+        return readTaskByRef(db, item.taskId, sess.projectId, (id) => svc.get(id, { projectId: sess.projectId }), json);
       }
       if (method === "PATCH") {
         const gatedPatch = fanOutGate(item.taskId, "do NOT change the task's status, title or assignee");

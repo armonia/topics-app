@@ -7,7 +7,9 @@ import { releaseLock } from "../services/daemon-state";
 import { giroIdleGc, IDLE_GC_EVERY_MS } from "../lib/idle-gc";
 import { runIncrementalVacuum, INCREMENTAL_VACUUM_EVERY_MS } from "../lib/db-incremental-vacuum";
 import { createKeepAwake } from "../services/keep-awake";
-import { resolveKeepAwakeEnabled } from "../services/app-settings";
+import { resolveKeepAwakeEnabled, resolvePreJobAwakeMinutes, resolveScheduleWakeEnabled } from "../services/app-settings";
+import { createWakeScheduler, nextDueInstant, shouldHoldForJob } from "../services/power-schedule";
+import { createLoadTopReporter } from "../lib/load-top";
 import { readSelfMemory, startLoopLagSampler } from "../lib/loop-lag-sampler";
 import { startStallProfiler } from "../lib/loop-lag-profile";
 import { startHeapCensus } from "../lib/heap-census";
@@ -19,6 +21,7 @@ import { stopAllProviders } from "../providers";
 import { closeGateway } from "../mcp/gateway";
 import type { AfterRelay } from "./scope";
 import { late } from "./late";
+import { quietSkip } from "../lib/quiet-mode";
 
 export function bootTimersShutdown(scope: AfterRelay) {
   const { activeStreams, browserService, budgetGovernor, ctx, dispatchTimer, heartbeatTimer, macBridge, landingAuditBoot, landingAuditTimer, openBrokerChatTurns, previewBrowser, relayLicenzaTimer, scheduleEngine, stopUiStateBackup, swapFreezer, taskDispatcher, webrtcBridge, whatIsStillWorking, worktreeGcBoot, worktreeGcTimer, wsHeartbeatTimer } = scope;
@@ -99,12 +102,27 @@ export function bootTimersShutdown(scope: AfterRelay) {
   const keepAwake = createKeepAwake({
     enabled: () => resolveKeepAwakeEnabled(),
     working: async () => (await whatIsStillWorking()).working,
+    // Opt-in lead time before a scheduled job (0 = off, the default).
+    dueSoon: () => {
+      const lead = resolvePreJobAwakeMinutes();
+      if (lead === 0) return false;
+      const now = new Date();
+      return shouldHoldForJob(nextDueInstant(ctx.db, now), now, lead);
+    },
+    log: (line) => console.log(line),
+  });
+  // Opt-in one-shot pmset wake before the next scheduled job (macOS, sudo -n only).
+  // It changes the machine's power schedule, so quiet mode keeps it off.
+  const wakeScheduler = quietSkip("pmset wake before scheduled jobs") ? null : createWakeScheduler({
+    enabled: () => resolveScheduleWakeEnabled(),
+    leadMinutes: () => resolvePreJobAwakeMinutes(),
+    nextDue: (now) => nextDueInstant(ctx.db, now),
     log: (line) => console.log(line),
   });
   // Every 30 s, not 5: each tick runs the whole `whatIsStillWorking` census
   // (profiled 2026-12-04 at ~7% of a core on an idle server at 5 s), and the
   // Mac's idle sleep is measured in minutes, so 30 s of lag costs nothing.
-  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); }, 30_000);
+  const keepAwakeTimer = setInterval(() => { void keepAwake.tick(); void wakeScheduler?.tick(); }, 30_000);
   keepAwakeTimer.unref?.();
 
 
@@ -118,7 +136,7 @@ export function bootTimersShutdown(scope: AfterRelay) {
    * `/api/people`, which is four queries over ten rows. The rest of the reasoning
    * is in `server/lib/loop-lag-sampler.ts`.
    */
-  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line), profile: startStallProfiler() });
+  const loopLagTimer = startLoopLagSampler({ log: (line) => console.log(line), profile: startStallProfiler(), onStall: createLoadTopReporter({ log: (line) => console.log(line) }) });
 
   // What the footprint is made of, logged once per 2/4/8/16 GB crossed: the
   // reasoning is in `server/lib/heap-census.ts`.

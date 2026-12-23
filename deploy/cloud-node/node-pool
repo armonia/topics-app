@@ -50,7 +50,7 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import base64, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
+import base64, re, shlex, datetime, json, math, os, signal, ssl, subprocess, sys, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
@@ -104,6 +104,30 @@ CI_REPO = "armonia/topics-app"
 # Behind the Mac commit longer than this with no lossless restart: take no NEW cards (slots follow the
 # running ones, never 0 for hours) until the node realigns
 BEHIND_S = int(os.environ.get("NODE_POOL_BEHIND_MIN", "360")) * 60
+
+# A realign restarts the node's server: 8-10 s of outage and, without the lossless drop-in, cut turns
+# (measured 18/12: 16 restarts in 12.5 h, one per new main commit). So the node realigns only when the
+# commits since the last aligned one touch something the node RUNS, and at most once per this interval.
+# A skipped commit is not lost: the next lap diffs from the aligned commit again, so it is picked up as
+# soon as the interval allows. The node does not gate on its version (nothing compares it with the
+# primary's: capabilities are declared flags, see the PR notes), so a node a few hours behind is safe.
+NODE_HEAD_TIMEOUT_S = 15   # reading the node checkout HEAD must never hold the lap
+REALIGN_MIN_S = int(os.environ.get("NODE_POOL_REALIGN_MIN_MIN", "120")) * 60
+# What the node's server executes, read from its checkout (prefixes, or an exact file name). Anything
+# else (client/, docs/, openspec/, tests/, .github/, deploy/, landing/, the desktop shell) never reaches
+# the node: deploy/ files are pushed by scp from the Mac, not read from the node's checkout, and the
+# client bundle is a deploy artefact (start-prod builds it only when public/ is empty). A test in
+# test_node_pool.py checks that server code imports nothing outside this list.
+NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "scripts/",
+                   "desktop-tauri/pty-bridge/", "package.json", "bun.lock", "bunfig.toml", ".bun-version",
+                   "tsconfig.server.json")
+# Inside those paths: tests, fixtures and test harnesses are not executed by the server. Prose is NOT
+# ignored here: the server reads some .md files at runtime (the agents' persona under server/agents/),
+# so a .md counts inside these paths and is ignored only outside them (the list above already does that).
+NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
+# A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
+# primary hand-over and its DB must not run on a schema older than the code that is about to write to it.
+NODE_URGENT_PATHS = ("server/db/migrations/",)
 
 
 def log(msg):
@@ -896,6 +920,57 @@ def node_lossless(ip):
     return ok
 
 
+def runs_on_node(path):
+    """True when a changed file is something the node's server executes."""
+    if NODE_CODE_IGNORED.search(path):
+        return False
+    return any(path == p or (p.endswith("/") and path.startswith(p)) for p in NODE_CODE_PATHS)
+
+
+def changed_files(aligned, target):
+    """Paths that differ between two Mac commits, or None when git cannot say (unknown commit, no
+    repo): the caller then realigns, because not knowing is not a reason to stay behind. `--no-renames`
+    lists both sides of a move, so moving a node file out of the node's paths still counts."""
+    if not aligned or not target:
+        return None
+    r = subprocess.run(["git", "-C", APP_DIR, "diff", "--name-only", "--no-renames", f"{aligned}..{target}"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return [x for x in r.stdout.splitlines() if x]
+
+
+def node_head(ip):
+    """The commit the node's checkout is on, read over ssh, or None when it cannot be read."""
+    try:
+        r = ssh(ip, "su - topics -c 'cd topics-app && git rev-parse HEAD'", timeout=NODE_HEAD_TIMEOUT_S)
+    except (subprocess.TimeoutExpired, OSError):
+        return None   # a hung read must not stop the lap: the saved commit decides
+    out = (getattr(r, "stdout", "") or "").strip()
+    return out if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{7,40}", out) else None
+
+
+def realign_deferral(sl, target, now, ip=None):
+    """Why the node should NOT realign to `target` yet, or None when it should: "no-node-code" when nothing the
+    node runs changed since the commit it runs, "min-interval" when it realigned less than REALIGN_MIN_S ago.
+    The base of the diff is always `aligned`, the commit the server really restarted on: a checkout that
+    succeeded while its restart was deferred (a card started) or timed out leaves HEAD ahead of the running
+    server, and a diff from HEAD would be empty forever. The checkout HEAD only tells that someone moved the
+    node by hand: HEAD is neither `aligned` nor the commit a realign of ours is checking out (`checkout_head`)."""
+    base = sl.get("aligned")
+    head = node_head(ip) if ip else None
+    if head and head != base and head != sl.get("checkout_head"):
+        return None
+    changed = changed_files(base, target)
+    if changed is not None and not any(runs_on_node(x) for x in changed):
+        return "no-node-code"
+    if changed is not None and any(x.startswith(NODE_URGENT_PATHS) for x in changed):
+        return None
+    at = sl.get("aligned_at")
+    if isinstance(at, (int, float)) and now - at < REALIGN_MIN_S:
+        return "min-interval"
+    return None
+
+
 def commit_on_origin(ip, c):
     """(True, "") when `c` is on the node's origin/main after a fetch. The node serves production only from
     there: start-prod refuses a checkout with commits that are not on origin/main (a land merge of the Mac
@@ -962,9 +1037,18 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     no new cards from the first lap and a restart as soon as no turn is in flight (`lossless_pending`);
     without the drop-in the 6 hours of BEHIND_S stay the safety net."""
     now = now or time.time()
+    deferred = None
+    if c and sl.get("aligned") != c and sl.get("align_failed") != c:
+        deferred = realign_deferral(sl, c, now, ip)
+        if deferred is None:
+            sl.pop("realign_deferred", None)
+        elif (sl.get("realign_deferred") or {}).get("why") != deferred or sl["realign_deferred"].get("commit") != c:
+            log(f"posto {key}: riallineamento a {c[:10]} rimandato ({deferred})")
+            sl["realign_deferred"] = {"commit": c, "why": deferred}
     # «aligned», not HEAD: a checkout that worked with a failed `bun install` moves HEAD
-    # while the running node is still the old one
-    if not c or sl.get("aligned") == c or sl.get("align_failed") == c:
+    # while the running node is still the old one. A deferred commit leaves the node as it is: no seat
+    # moves and the clock «behind» does not start.
+    if not c or sl.get("aligned") == c or sl.get("align_failed") == c or deferred:
         # the last realign of this commit failed partway: the checkout may be at `c` with a failed
         # `bun install`, and a restart would start that half-installed code. The realign retry does it.
         failed_here = sl.get("align_failed") == c and sl.get("aligned") != c
@@ -1026,6 +1110,9 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
     # (every realign from 10/12 failed, the node stayed on 2.5.90), and start-prod refuses to serve
     # one, running an isolated fallback with no daemon state, so the pool restarted it every minute
     # (13/12). main is moved to the Mac commit instead, a commit already on origin/main.
+    sl["checkout_head"] = c   # on disk before HEAD moves: a lap that finds HEAD here is our own realign, not a hand move
+    if persist:
+        persist()
     a = ssh(ip, "su - topics -c 'cd topics-app && git checkout -q -B main " + c +
             " && export PATH=\"$HOME/.topics/bun/$(tr -d \"[:space:]\" < .bun-version):$PATH\" && bun install >/dev/null 2>&1'",
             timeout=600)
@@ -1040,6 +1127,9 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         sl["align_error"] = err.strip()[-300:]   # why, for whoever reads the state next; the clock behind keeps running
     else:
         sl["aligned"] = c
+        sl["aligned_at"] = now
+        sl.pop("realign_deferred", None)
+        sl.pop("checkout_head", None)
         sl.pop("align_failed", None)
         sl.pop("align_error", None)
         sl.pop("behind_since", None)

@@ -72,4 +72,46 @@ describe("the boot's orphan sweep window", () => {
     finalizeOrphanedRunningTools(getDatabase(), new Set());
     expect(stillRunning(old)).toBe(false);
   });
+
+  test("the mute-turn repair stays inside the window: an old closed turn is left, a recent one is explained", () => {
+    const closed = (session: string, ageMs: number) => {
+      const id = `mute-${++n}`;
+      const blocks = [{ kind: "tool", toolCall: { id: `t${n}`, name: "Bash", status: "error", error: "Interrotto: il server si e' riavviato" } }];
+      getDatabase().run(
+        `INSERT INTO messages (id, session_key, role, content, tool_calls, blocks, partial, timestamp, sort_order)
+         VALUES (?, ?, 'assistant', 'prosa', NULL, ?, 0, ?, ?)`,
+        [id, session, JSON.stringify(blocks), new Date(Date.now() - ageMs).toISOString(), n],
+      );
+      return id;
+    };
+    const explained = (id: string) => String((getDatabase().query("SELECT blocks FROM messages WHERE id = ?").get(id) as { blocks: unknown }).blocks).includes('"kind":"error"');
+    const recent = closed("topic:mute-recent", 2 * HOUR);
+    const old = closed("topic:mute-quiet", 3 * 24 * HOUR);
+    orphan("topic:mute-trigger", HOUR); // the later passes run only when the first one found a row
+    finalizeOrphanedRunningTools(getDatabase(), new Set(), { since: new Date(Date.now() - 24 * HOUR).toISOString(), sessions: [] });
+    expect(explained(recent)).toBe(true);
+    expect(explained(old)).toBe(false);
+  });
+
+  test("a failure mid-sweep still logs a breakdown with no negative time", () => {
+    const real = getDatabase();
+    const failing = new Proxy(real, {
+      get(t, k) {
+        if (k === "prepare") return (sql: string) => { if (sql.includes("SELECT id, session_key")) for (const t0 = performance.now(); performance.now() - t0 < 8;); if (/^UPDATE messages SET content = \?, tool_calls/.test(sql)) throw new Error("boom"); return t.prepare(sql); };
+        const v = Reflect.get(t, k);
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    orphan("topic:failing", HOUR);
+    const lines: string[] = [];
+    const log = console.log, warn = console.warn;
+    console.log = (...a: unknown[]) => { lines.push(a.join(" ")); };
+    console.warn = () => {};
+    try { finalizeOrphanedRunningTools(failing, new Set(), { since: new Date(Date.now() - 24 * HOUR).toISOString(), sessions: [] }); }
+    finally { console.log = log; console.warn = warn; }
+    const line = lines.find((l) => l.startsWith("[boot] orphans:"));
+    expect(line).toBeDefined();
+    expect(line).not.toMatch(/ -\d/);
+    expect(line).toContain("UPDATE");
+  });
 });

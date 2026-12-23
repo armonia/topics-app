@@ -440,15 +440,24 @@ describe("sharedProjectQuota", () => {
     expect(first?.at).toBe(t0);
     expect(calls.n).toBe(1);
 
-    const started = performance.now();
+    // No stopwatch: the call is synchronous and the runner is a 1 s timer, so what a reader that computed on its own
+    // thread would change is WHAT it returns (a fresh reading, not the old one) and whether the recompute ran behind it.
     const served = sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS); // expired
-    expect(performance.now() - started).toBeLessThan(50);
     expect(served).toBe(first); // the old reading, not a wait
     expect(calls.n).toBe(2); // the recompute started
     sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 1); // joins the one in flight
     expect(calls.n).toBe(2);
     await refreshProjectQuota(db, t0); // joins too, and waits for it
     expect(sharedProjectQuota(db, t0 + PROJECT_QUOTA_TTL_MS + 2)?.at).toBe(t0 + PROJECT_QUOTA_TTL_MS);
+  });
+
+  test("a database closed while the run was in flight resolves null, it never rejects", async () => {
+    const db = makeDb();
+    setProjectQuotaRunnerForTests(async () => {
+      db.close(); // the run finishes after the database is gone: applying the limits then throws
+      return { quotaHistory: false, projects: [{ projectId: "p1", projectPath: "/proj/p1" } as never] };
+    });
+    expect(await refreshProjectQuota(db, 1_800_000_000_000)).toBeNull();
   });
 
   test("a fresh reading is reused, one per database", async () => {

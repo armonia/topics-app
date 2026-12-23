@@ -61,6 +61,8 @@ export type BranchScan =
   | { kind: "not-a-repo" }
   | { kind: "no-path" };
 
+/** Most `rev-list --count` spawns in flight at once. */
+const COUNT_CONCURRENCY = 4;
 const BASE_CANDIDATES = ["main", "master"] as const;
 
 export async function run(cwd: string, args: string[], runGit?: GitRunner): Promise<{ code: number; stdout: string }> {
@@ -96,11 +98,20 @@ export async function scanBranchesOutsideBase(
   const listed = await run(projectPath, ["for-each-ref", "--format=%(refname:short)", `--no-merged=${base}`, "refs/heads"], runGit);
   if (listed.code !== 0) return { kind: "not-a-repo" };
   const names = listed.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
-  const branches = await Promise.all(names.map(async (name) => {
-    const counted = await run(projectPath, ["rev-list", "--count", `${base}..${name}`], runGit);
-    const n = Number(counted.stdout.trim());
-    return { name, ahead: Number.isFinite(n) ? n : 0 };
-  }));
+  // A few counters at a time: one spawn per branch, all at once, held the
+  // server loop for seconds on a repo with hundreds of branches (fork cost).
+  const branches: { name: string; ahead: number }[] = new Array(names.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < names.length) {
+      const i = next++;
+      const name = names[i]!;
+      const counted = await run(projectPath, ["rev-list", "--count", `${base}..${name}`], runGit);
+      const n = Number(counted.stdout.trim());
+      branches[i] = { name, ahead: Number.isFinite(n) ? n : 0 };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(COUNT_CONCURRENCY, names.length) }, worker));
   return { kind: "ok", base, branches };
 }
 

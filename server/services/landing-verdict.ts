@@ -52,6 +52,9 @@ import { defaultRunGit, listOwnCommits, type GitRunner } from "./own-commits";
  */
 export const RIGA_DISTINTIVA_MIN = 60;
 
+/** Lines of `git grep` output processed before `indiceRigheMain` yields to the loop. */
+const LINES_PER_SLICE = 5_000;
+
 /** Sotto tre impronte il campione non regge un verdetto: si dice «non lo so». */
 export const RIGHE_MINIME = 3;
 
@@ -126,9 +129,18 @@ export async function indiceRigheMain(
   // `-I` salta i binari, `-h` toglie il prefisso col nome del file.
   const res = await runGit(repoPath, ["grep", "-h", "-I", "-e", "", mainRef]);
   if (res.code !== 0) return indice;
-  for (const riga of res.stdout.split("\n")) {
-    const t = riga.trim();
+  // The tree is ~150k lines: walk it in slices and hand the loop back between
+  // them, so building the index never holds the server for seconds.
+  const out = res.stdout;
+  let da = 0;
+  let righe = 0;
+  while (da < out.length) {
+    let a = out.indexOf("\n", da);
+    if (a === -1) a = out.length;
+    const t = out.slice(da, a).trim();
     if (t.length >= RIGA_DISTINTIVA_MIN) indice.add(t);
+    da = a + 1;
+    if (++righe % LINES_PER_SLICE === 0) await new Promise<void>((resolve) => setImmediate(resolve));
   }
   return indice;
 }

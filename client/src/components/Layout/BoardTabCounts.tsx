@@ -1,25 +1,19 @@
 /**
- * HOW MUCH WORK SITS BEHIND A BOARD TAB, by status.
+ * HOW MUCH WORK SITS BEHIND A BOARD TAB, by state of work.
  *
- * A board tab used to say nothing about the work behind it while the sidebar
- * "Board" row always did. The statuses are `SUMMARY_STATUSES`
- * (`lib/boardTabCounts`, shared with the sidebar): review, which waits for you,
- * and in progress, where agents are working. The numbers come from
- * `boardTasksStore`, the same list the sidebar reads: tab bars are one per
- * split group, so a fetch per reader would mean N fetches.
- *
- * They are no longer drawn as a row of glyphs and numbers in the tab: that row
- * took the label's width (TABSLOT-01). The tab's one slot carries them instead:
- * in progress as the ring (TABSLOT-02), the exact counts in its tooltip. The
- * NUMBER is not one of these counts: it is the lit cards of the attention state
- * (`useBoardAttention`, ATTN-16), never read from a local cache.
+ * The three numbers (`boardWorkCounts` in `lib/boardTabCounts`): what needs
+ * you (the lit cards of the attention state, `useBoardAttention`, ATTN-16),
+ * what works and what waits on something that is not you. The tab, the
+ * sidebar's Board tile and a project's Board sub-tab read the same hooks. The
+ * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
+ * are one per split group, so a fetch per reader would mean N fetches.
  */
 import { useEffect, useMemo } from 'react';
-import { boardTabCounts, type StatusCount } from '../../lib/boardTabCounts';
+import { boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
 import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
-import { rollupAttention, useAttentionRows } from '../../state/attention';
+import { rollupAttention, useLitAttentionRows } from '../../state/attention';
 import { boardLitCards } from '../../state/attentionRollups';
 import { trayLitGroups, type TrayGroup } from '../../../../shared/tray-board';
 import type { AttentionTier } from '../../types';
@@ -35,17 +29,16 @@ const norm = (p: string): string => p.replace(/\/+$/, '');
  * reload, 2026-09-03. What is cached is the RESULT (a handful of numbers per
  * tab), never the feed; the live rows replace it as soon as they exist.
  */
-const COUNTS_CACHE_PREFIX = 'topics-board-tab-counts:';
-function readCachedCounts(key: string): StatusCount[] {
+function readCachedCounts(key: string): WorkCount[] {
   try {
     const raw = localStorage.getItem(key);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
-    return Array.isArray(parsed) ? (parsed as StatusCount[]) : [];
+    return Array.isArray(parsed) ? (parsed as WorkCount[]) : [];
   } catch {
     return [];
   }
 }
-function rememberCounts(key: string, counts: StatusCount[]): void {
+function rememberCounts(key: string, counts: readonly WorkCount[]): void {
   try {
     if (counts.length === 0) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(counts));
@@ -98,7 +91,7 @@ const NOTHING_LIT: BoardAttention = { tier: null, count: 0, groups: [] };
  * says nothing rather than every board's total.
  */
 export function useBoardAttention(projectPath?: string): BoardAttention {
-  const rows = useAttentionRows();
+  const rows = useLitAttentionRows();
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
@@ -110,23 +103,28 @@ export function useBoardAttention(projectPath?: string): BoardAttention {
   }, [rows, tasks, projectId, ownId, projectPath]);
 }
 
-export function useBoardTabCounts(projectPath?: string): StatusCount[] {
+const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
+
+/**
+ * The three numbers of a board (`boardWorkCounts`): needs you (`lit`, the
+ * caller's rollup of the attention state), working, pending. The tab, the
+ * global tile and a project's sub-tab read this one hook, so the same board
+ * cannot say two numbers in two places. Remembered on this device, so a
+ * reload does not blink the trail away before the feed arrives.
+ */
+export function useBoardWorkCounts(projectPath: string | undefined, lit: number): WorkCount[] {
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
   const live = useMemo(
-    // Finché il percorso non è risolto in un board id NON si conta: mostrare
-    // intanto il totale di TUTTI i progetti sarebbe un numero sbagliato che si
-    // corregge da solo dopo un giro — e nel frattempo è indistinguibile da uno
-    // giusto. Meglio niente per un istante che una cifra che mente.
-    () => (projectPath && !ownId ? [] : boardTabCounts(tasks, projectId)),
-    [tasks, projectId, ownId, projectPath],
+    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId, lit)),
+    [tasks, projectId, ownId, projectPath, lit],
   );
-  // Live only once BOTH inputs exist: the feed, and — for a project tab — its
+  // Live only once BOTH inputs exist: the feed, and, for a project tab, its
   // board id. Before that the live value is an empty list that means «not yet»,
   // not «zero», and remembering it would erase a real count.
   const loaded = useBoardTasksLoaded() && (!projectPath || projectId !== null);
-  const cacheKey = COUNTS_CACHE_PREFIX + (projectPath ? norm(projectPath) : 'all');
+  const cacheKey = WORK_CACHE_PREFIX + (projectPath ? norm(projectPath) : 'all');
   const cached = useMemo(() => readCachedCounts(cacheKey), [cacheKey]);
   useEffect(() => { if (loaded) rememberCounts(cacheKey, live); }, [loaded, live, cacheKey]);
   return loaded ? live : cached;

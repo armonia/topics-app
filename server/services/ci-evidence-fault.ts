@@ -41,3 +41,4 @@ export function reportStepFault(
   if (!isBoardFault(reason)) return;
   try { onFault?.(step, reason); } catch { /* a report must never change the outcome */ }
 }
+export { attachCardEvidence } from "./ci-card-evidence";

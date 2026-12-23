@@ -54,7 +54,7 @@
  *   bun run scripts/slot.ts test:unit -- 'bun run scripts/test-unit-shards.ts'
  */
 
-import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, lstatSync } from "fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from "fs";
 import { resolve, join } from "path";
 import { tmpdir, loadavg, cpus } from "os";
 import { randomBytes } from "crypto";
@@ -64,6 +64,8 @@ import { TIME_SLACK_ENV, timeSlack, timeSlackNote } from "../shared/test-time-sl
 import { TEST_RUN_ENV, newTestRunId, reportAndEndStrays, strayAiBridges } from "./stray-ai-bridges.ts";
 import { gitIsolationEnv } from "../tests/setup/git-isolation";
 import { PRIVATE_SCRATCH_ENV } from "../tests/setup/test-tmp-dirs.ts";
+import { OUTER_TEMP_ROOTS, escapedTempEntries, snapshotEntries } from "./escaped-temp-entries.ts";
+export { isOtherRunRoot, isOtherUsersEntry, isSystemTempEntry, newEntries, snapshotEntries } from "./escaped-temp-entries.ts";
 import { parseState } from "../shared/ci-quarantine.ts";
 import { MAX_ATTEMPTS, QUARANTINE_BASE_ENV, QUARANTINE_EVENTS_ENV, QUARANTINE_FILE_ENV, QUARANTINE_MAIN_ENV, judgeReds, watchedIds, type RedFile, type Event } from "./ci-quarantine-rules.ts";
 
@@ -518,62 +520,6 @@ export function shuffleSeedOf(argv: readonly string[]): number | null {
   return Number.isInteger(given) && given >= 0 ? given : randomBytes(4).readUInt32BE(0);
 }
 
-/** The short base `testTmpDir` uses on purpose (a unix socket path must stay under 104 characters on macOS). */
-const TEST_TMP_BASE = "/tmp/topics-test";
-const TEST_TMP_BASE_NAME = "topics-test";
-
-/**
- * Where a test can leave something in spite of the private `TMPDIR` of its
- * file: the real temp folder (a hard-coded path) and the base of `testTmpDir`,
- * which is a fixed path and not `os.tmpdir()`.
- */
-const OUTER_TEMP_ROOTS: readonly string[] = [tmpdir(), TEST_TMP_BASE];
-
-/** The names directly under `dir`, or none when it cannot be read. */
-export function snapshotEntries(dir: string): Set<string> {
-  try {
-    return new Set(readdirSync(dir));
-  } catch {
-    return new Set();
-  }
-}
-
-/** The names under `dir` now that were not in `before`, sorted. */
-export function newEntries(before: ReadonlySet<string>, dir: string): string[] {
-  return [...snapshotEntries(dir)].filter((name) => !before.has(name)).sort();
-}
-
-/**
- * Entries a self-hosted runner's own system services leave in the real temp
- * folder, not a test: `systemd-private-*` is `PrivateTmp` for a systemd unit
- * (e.g. systemd-timedated), `snap-private-tmp` is the snap equivalent. A
- * agent CLIs running on the same runner (`cc-socks`, `claude-<uid>`). A
- * closed, name-only list (rule zero): no machine name, and an unlisted entry
- * still fails the check.
- */
-const SYSTEM_TEMP_ENTRY_PATTERNS: readonly RegExp[] = [/^systemd-private-/, /^snap-private-tmp/, /^cc-socks$/, /^claude-\d+$/];
-
-/** Whether `name` is a known system entry (a CI runner's own service), not a test leak. */
-export function isSystemTempEntry(name: string): boolean {
-  return SYSTEM_TEMP_ENTRY_PATTERNS.some((pattern) => pattern.test(name));
-}
-
-/**
- * Whether `path` belongs to another user. The tests run as the runner's user and cannot create an entry
- * owned by someone else, so such an entry is another tenant of the server: on 13/12 the Topics node on
- * the same host wrote `/tmp/topics-mcp` (user `topics`) during a merge-queue run and failed it.
- * An entry that cannot be read stays judged (false): it may be a test's. The entry itself is asked
- * (`lstat`), never what a symlink points to: a test's link to a root-owned file is still the test's.
- */
-export function isOtherUsersEntry(path: string, userId: number | undefined = process.getuid?.()): boolean {
-  if (userId === undefined) return false;
-  try {
-    return lstatSync(path).uid !== userId;
-  } catch {
-    return false;
-  }
-}
-
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (import.meta.main) {
   const argv = process.argv.slice(2);
@@ -610,6 +556,11 @@ if (import.meta.main) {
   }
   // Every file inherits it, and so does every daemon a test starts: the check
   // at the end finds this run's leftovers by it (scripts/stray-ai-bridges.ts).
+  // A run started from inside a test of ANOTHER run inherits that run's marker:
+  // the shared temp roots are then the outer run's to judge (it sees whatever
+  // this one leaves behind), not this one's, which would blame the outer run's
+  // sibling tests for entries they write at the same time.
+  const nestedInRun = Boolean(process.env[TEST_RUN_ENV]);
   const runId = newTestRunId();
   process.env[TEST_RUN_ENV] = runId;
 
@@ -705,24 +656,6 @@ if (import.meta.main) {
     writeFileSync(junitOut, mergeJUnit(results));
     console.log(`  junit: ${results.length} file → ${junitOut}`);
   }
-  // What reached the REAL temp folder in spite of the private one: a test that
-  // writes to a hard-coded path. Judged only where nobody else is writing to
-  // it (a CI runner); on a developer machine other programs add entries all the time.
-  // `CI` alone is not that: the board's pre-review checks set `CI=1` on the developer
-  // machine too, and there the hub and native builds wrote into the real temp folder
-  // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
-  // and `CI` stays required so a caller that unsets it still switches the check off.
-  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true"
-    ? OUTER_TEMP_ROOTS.flatMap((dir, i) =>
-        newEntries(outerBefore[i]!, dir)
-          // The short base `testTmpDir` makes on purpose: what is INSIDE it is judged by the second root.
-          .filter((name) => !(dir === tmpdir() && name === TEST_TMP_BASE_NAME))
-          // A self-hosted runner is a whole server with its own services.
-          .filter((name) => !isSystemTempEntry(name))
-          .map((name) => join(dir, name))
-          .filter((path) => !isOtherUsersEntry(path)))
-    : [];
-
   // Reprint the output of the red files: the bar must see WHICH tests failed.
   // The first MAX_REPRINT in full; the names of all of them below.
   const MAX_REPRINT = 20;
@@ -750,14 +683,24 @@ if (import.meta.main) {
     }
     if (reds.length > MAX_NAMED) console.error(`  … e altri ${reds.length - MAX_NAMED}`);
   }
-  if (escaped.length) {
-    console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
-    for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
-  }
   // Last on stderr for the same reason as the names above. A daemon the run
   // left alive turns a green run red.
   const strays = await strayAiBridges(runId);
   await reportAndEndStrays(strays);
+  // What reached the REAL temp folder in spite of the private one: a test that
+  // writes to a hard-coded path. Judged only where nobody else is writing to
+  // it (a CI runner); on a developer machine other programs add entries all the time.
+  // `CI` alone is not that: the board's pre-review checks set `CI=1` on the developer
+  // machine too, and there the hub and native builds wrote into the real temp folder
+  // and turned card 8e9c2873 red with no test at fault. `GITHUB_ACTIONS` is set only by a runner,
+  // and `CI` stays required so a caller that unsets it still switches the check off.
+  // The snapshot is taken only now: the children of this run (a daemon, a test
+  // server) are closed above, so none of them can create an entry after it.
+  const escaped = process.env.CI && process.env.GITHUB_ACTIONS === "true" && !nestedInRun ? escapedTempEntries(runId, outerBefore) : [];
+  if (escaped.length) {
+    console.error(`voci apparse nella cartella temporanea vera durante il giro (${escaped.length}): un test scrive fuori da TMPDIR`);
+    for (const name of escaped.slice(0, MAX_NAMED)) console.error(`  ✗ ${name}`);
+  }
   const overrun = budgetOverrun(totalWallS, scaledBudget(wallBudgetOf(argv), slack), results);
   if (overrun) console.error(`TIME BUDGET EXCEEDED: ${overrun}`);
   const verdict = aggregateVerdict([...results.map((r) => (spared.has(r.file) ? 0 : r.code)), escaped.length > 0 ? 1 : 0, strays.length > 0 ? 1 : 0, overrun ? 1 : 0]);

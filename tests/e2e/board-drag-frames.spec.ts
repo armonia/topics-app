@@ -97,6 +97,8 @@ interface Point {
 interface RawPass {
   gaps: number[];
   longtasks: number[];
+  /** Who ran inside each long frame (Long Animation Frames scripts), for the log only. */
+  attribution: string[];
 }
 
 interface Pass {
@@ -127,6 +129,7 @@ interface Pass {
 interface DragRecorder {
   gaps: number[];
   longtasks: number[];
+  attribution: string[];
   running: boolean;
 }
 type RecorderWindow = Window & { __topicsDragRecorder?: DragRecorder };
@@ -219,7 +222,7 @@ async function nextFrame(page: Page): Promise<void> {
 async function startRecorder(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as RecorderWindow;
-    const rec: DragRecorder = { gaps: [], longtasks: [], running: true };
+    const rec: DragRecorder = { gaps: [], longtasks: [], attribution: [], running: true };
     w.__topicsDragRecorder = rec;
     let observer: PerformanceObserver | null = null;
     try {
@@ -232,12 +235,31 @@ async function startRecorder(page: Page): Promise<void> {
       // A browser with no longtask support must not kill the frame measurement.
       // The gate sees it as `longtask_count === 0` on an otherwise janky pass.
     }
+    let loaf: PerformanceObserver | null = null;
+    try {
+      loaf = new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+          const frame = e as PerformanceEntry & {
+            scripts?: { sourceURL: string; sourceFunctionName: string; invoker: string; duration: number }[];
+          };
+          if (e.duration < 50) continue;
+          const who = (frame.scripts ?? [])
+            .map((sc) => `${sc.invoker}:${sc.sourceFunctionName || "anon"}@${sc.sourceURL.split("/").pop()} ${Math.round(sc.duration)}ms`)
+            .join(" | ");
+          rec.attribution.push(`${Math.round(e.duration)}ms frame: ${who || "no script (style, layout or paint)"}`);
+        }
+      });
+      loaf.observe({ type: "long-animation-frame", buffered: false });
+    } catch {
+      // Long Animation Frames is Chromium only and optional: the log line is just empty.
+    }
     let last = 0;
     const tick = (t: number) => {
       if (last > 0) rec.gaps.push(t - last);
       last = t;
       if (!rec.running) {
         observer?.disconnect();
+        loaf?.disconnect();
         return;
       }
       requestAnimationFrame(tick);
@@ -252,7 +274,7 @@ async function stopRecorder(page: Page): Promise<RawPass> {
     const rec = w.__topicsDragRecorder;
     if (!rec) throw new Error("the frame recorder was never installed");
     rec.running = false;
-    return { gaps: rec.gaps.slice(), longtasks: rec.longtasks.slice() };
+    return { gaps: rec.gaps.slice(), longtasks: rec.longtasks.slice(), attribution: rec.attribution.slice() };
   });
 }
 
@@ -418,6 +440,8 @@ test.describe("@nightly Kanban drag - frame time bench", () => {
       await nextFrame(page);
       await nextFrame(page);
       const raw = await stopRecorder(page);
+      for (const line of raw.attribution) console.log(`drag-longtask: ${line}`);
+      console.log(`drag-longtask: ${raw.longtasks.length} long tasks, ${raw.attribution.length} long frames, ${Math.round(raw.longtasks.reduce((a, b) => a + b, 0))} ms`);
       const after = await busyTime();
 
       // Polled by hand rather than with `expect.poll`, because "the drop did not

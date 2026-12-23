@@ -35,7 +35,7 @@ import { join } from "node:path";
 
 export const MAX_BY_CWD = 20;
 
-const GUARD = String.raw`#!/bin/bash
+export const GUARD = String.raw`#!/bin/bash
 # Signal guard for the Topics native engine (see signal-guard.ts).
 me=$(basename "$0")
 dir=$(cd "$(dirname "$0")" && pwd)
@@ -128,7 +128,7 @@ esac
 echo "topics signal guard: unknown entry $me" >&2; exit 1
 `.replace(/\$\\\{/g, "${").replace("__MAX__", String(MAX_BY_CWD));
 
-const PREAMBLE = String.raw`# Sourced by the native bash tool before the agent's command, and through
+export const PREAMBLE = String.raw`# Sourced by the native bash tool before the agent's command, and through
 # BASH_ENV by every non-interactive bash below it (so 'bash -c' children too).
 __tsg_self=$\{BASH_SOURCE[0]}
 case "$0" in "$(dirname "$__tsg_self")"/*) return 0 ;; esac  # the guard scripts themselves

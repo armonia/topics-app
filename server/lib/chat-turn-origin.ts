@@ -47,6 +47,12 @@ export function isMachineBody(body: Record<string, unknown>): boolean {
   return continuationSource(body) !== null;
 }
 
+/** True when a channel body declares `sender.kind: "person"`: a real person's message relayed as a dispatch. The caller still checks the sender is trusted. */
+export function isPersonSender(body: Record<string, unknown>): boolean {
+  const s = body.sender;
+  return !!s && typeof s === "object" && (s as Record<string, unknown>).kind === "person";
+}
+
 /**
  * True when the body is a wake the machine sends by itself: a command's end, the
  * results of sub-agents, a card's outcome. Narrower than `isMachineBody` (no

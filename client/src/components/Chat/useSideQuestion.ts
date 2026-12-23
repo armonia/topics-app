@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Topic } from '../../types';
 import { topicsApi } from '../../lib/api';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { errMessage } from '../../lib/errMessage';
 import { updateMessages } from '../../state/messageStore';
 import type { Translate } from '../../../../shared/queue-reason-text';
@@ -25,7 +26,11 @@ export function useSideQuestion({ topic, loadHistory, sendMessage, getSessionMes
   const settle = (token: number, patch: Partial<SideQuestionState>) =>
     setState((current) => current?.token === token ? { ...current, ...patch, busy: false } : current);
 
+  // Read when the question is asked: capturing these would link this callback to
+  // the pane's old renders and retain their `topics` maps.
+  const paramsRef = useRefMirror({ topic, loadHistory, sendMessage, getSessionMessages, tr });
   const ask = useCallback(async (question: string) => {
+    const { topic, loadHistory, sendMessage, getSessionMessages, tr } = paramsRef.current;
     abortRef.current?.abort();
     const token = ++tokenRef.current;
     const controller = new AbortController();
@@ -52,7 +57,7 @@ export function useSideQuestion({ topic, loadHistory, sendMessage, getSessionMes
       // `runSideQuestionFork` closes and removes the local transcript in one finally path.
       if (abortRef.current === controller) abortRef.current = null;
     }
-  }, [topic.id, topic.sessionKey, loadHistory, sendMessage, getSessionMessages, tr]);
+  }, [paramsRef]);
 
   const close = useCallback(() => {
     tokenRef.current++;

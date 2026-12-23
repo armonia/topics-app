@@ -8,8 +8,11 @@ import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
+import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
+import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
+import { AskApprovedCards } from './AskApprovedCards';
 
 /** Extract a human-readable message from a rejected submit. `onSubmit`
  *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
@@ -23,6 +26,8 @@ function errorMessage(err: unknown): string | undefined {
 }
 
 interface Props {
+  /** Drawn inside the questions deck: the deck card already says who waits and frames the form. */
+  inDeck?: boolean;
   /** The structured request the provider made. Shape is one of three
    *  flavours; the form renders accordingly. */
   schema: UserInputSchema;
@@ -41,6 +46,11 @@ interface Props {
    * from a trimmed copy would offer a truncated plan for approval.
    */
   planText?: string;
+  /**
+   * The chat that asked: the cards an option approves (`approve_task_ids`) are read for it and
+   * listed under the option. Without it the ids are not resolved and nothing is listed.
+   */
+  sessionKey?: string;
 }
 
 /**
@@ -57,7 +67,7 @@ interface Props {
  * agent) is severe, so every branch is straightforward and tested
  * separately.
  */
-export function ToolInputForm({ schema, onSubmit, toolCallId, planText }: Props) {
+export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey, inDeck }: Props) {
   const tr = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +109,9 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText }: Props)
       <QuestionsForm
         questions={schema.questions}
         toolCallId={toolCallId}
+        sessionKey={sessionKey}
         planText={planText}
+        inDeck={inDeck}
         submitting={submitting}
         error={error}
         onSubmit={(response) => submitAndForget(response)}
@@ -151,10 +163,12 @@ const OTHER_LABEL_KEY = 'ask.other';
 // already given needs the same clean label.
 
 function QuestionsForm({
-  questions, toolCallId, submitting, error, onSubmit, planText,
+  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
 }: {
+  inDeck?: boolean;
   questions: AskUserQuestionItem[];
   toolCallId: string;
+  sessionKey?: string;
   submitting: boolean;
   error: string | null;
   onSubmit: (response: ToolUserResponse) => Promise<void>;
@@ -266,7 +280,7 @@ function QuestionsForm({
   return (
     <form
       ref={formRef}
-      style={room !== null ? { maxHeight: room } : undefined}
+      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? '65dvh' : 'min(24rem, 35dvh)' } : room !== null ? { maxHeight: room } : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (submitting) return;
@@ -292,18 +306,19 @@ function QuestionsForm({
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className="flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={inDeck ? 'flex flex-col gap-3 min-h-0 min-w-0 max-w-full' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
       data-testid={`tool-input-form-${toolCallId}`}
     >
-      <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        <HelpCircle size={12} />
-        <span>{tr('tool.agentWaits')}</span>
+      {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
+      {(!inDeck || stepped) && <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+        {!inDeck && <HelpCircle size={12} />}
+        {!inDeck && <span>{tr('tool.agentWaits')}</span>}
         {stepped && (
           <span className="ml-auto normal-case tracking-normal text-app-text-muted" data-testid="ask-step-progress">
             {step + 1} di {questions.length}
           </span>
         )}
-      </div>
+      </div>}
       <div data-testid="ask-form-body" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1">
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
@@ -345,13 +360,13 @@ function QuestionsForm({
         const qIdx = questions.indexOf(q);
         const inputType = q.multiSelect ? 'checkbox' : 'radio';
         return (
-        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5">
+        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5 min-w-0 max-w-full">
           {/* Type scale: the question and its options are the CHAT's content —
               something to read and act on — so they sit at the message body
               size (13px, see MessageBubble), not at the 10-11px log chrome the
               surrounding tool row uses. Only the eyebrow/header/hint stay
               small, because those are labels about the content, not content. */}
-          <legend className="text-prose leading-snug font-medium text-app-text">
+          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-prose leading-snug font-medium text-app-text">
             {/* Una domanda su più righe è una domanda più il suo CONTESTO: il
                 permesso mette sotto al nome dello strumento gli argomenti con
                 cui verrebbe eseguito. Renderizzate di fila collasserebbero in
@@ -374,8 +389,9 @@ function QuestionsForm({
               </div>
             )}
           </legend>
-          {q.images && q.images.length > 0 && <QuestionImages images={q.images} />}
-          <div className="space-y-0.5">
+          <QuestionImages question={q} />
+          <div className="@container space-y-0.5">
+            <div className={optionsInRow(q) ? PHOTO_ROW : 'space-y-0.5'}>
             {(() => {
               // Il consiglio è UNO: la prima opzione marcata vince, le altre
               // tornano opzioni normali. Tre «consigliato» non consigliano.
@@ -385,7 +401,8 @@ function QuestionsForm({
                 const showRec = rec.isRecommended && !already;
                 if (showRec) already = true;
                 return (
-              <label key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>
+              <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -397,7 +414,7 @@ function QuestionsForm({
                 />
                 <div className="flex-1 min-w-0">
                   <div className="text-app-text flex items-center gap-1.5 flex-wrap">
-                    <span>{rec.label}</span>
+                    <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]">{rec.label}</span>
                     {showRec && (
                       <span
                         data-testid="ask-recommended"
@@ -411,14 +428,22 @@ function QuestionsForm({
                   {/* Wraps instead of truncating: the description is often the
                       only thing that distinguishes two options. */}
                   {opt.description && (
-                    <div className="text-compact leading-snug text-app-text-muted">{opt.description}</div>
+                    <div className="text-compact leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
                   )}
-                  {opt.image && <OptionImage image={opt.image} label={rec.label} />}
                 </div>
+                {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
               </label>
+              {/* Outside the label: following a card's link must not pick the option. */}
+              {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
+                <div className="pl-7 pr-1.5 pb-1">
+                  <AskApprovedCards sessionKey={sessionKey} taskIds={opt.approve_task_ids} />
+                </div>
+              )}
+              </div>
                 );
               });
             })()}
+            </div>
             {/* «Altro» — sempre disponibile, come vuole il contratto della SDK,
                 e con la casella SEMPRE APERTA: la risposta che le opzioni non
                 prevedono è quella che costa di più da dare, e farla precedere
@@ -434,7 +459,7 @@ function QuestionsForm({
                 ragione per cui il composer non accetta prosa su questa domanda
                 (`answerFromText`): qui la si prende premendo. */}
             {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
-            <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+            <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
               <input
                 type={inputType}
                 name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}

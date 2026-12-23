@@ -25,15 +25,15 @@ describe("a node that lacks the card's model", () => {
     expect(machineLacksModel(node({ models: ["claude-opus-5"] }), "claude-code:claude-sonnet-5-5")).toBe(true);
   });
 
-  it("reads a prefixed model against the list, and leaves Codex and Muse cards alone", () => {
-    const n = node({ models: ["claude-sonnet-5-5"] });
+  it("reads a prefixed model against the list, and leaves Codex and Muse cards to the runtime check", () => {
+    const n = node({ models: ["claude-sonnet-5-5"], runtimes: ["claude-code", "codex", "muse"] });
     expect(machineLacksModel(n, "claude-code:claude-sonnet-5-5")).toBe(false);
     expect(machineLacksModel(n, "codex:gpt-5")).toBe(false);
     expect(machineLacksModel(n, "muse:whatever")).toBe(false);
   });
 
   it("reads values without a prefix the way the runner does", () => {
-    const n = node({ models: ["claude-sonnet-5-5"] });
+    const n = node({ models: ["claude-sonnet-5-5"], runtimes: ["claude-code", "codex"] });
     expect(machineLacksModel(n, "gpt-5.1-codex")).toBe(false);
     expect(machineLacksModel(n, "codex")).toBe(false);
     expect(machineLacksModel(n, "claude-opus-5-5")).toBe(true);

@@ -274,12 +274,9 @@ export interface CheckRun {
   code: number | null;
   ms: number;
   timedOut: boolean;
-  /**
-   * Il comando ha DICHIARATO di non aver misurato (uscita 97): `tsc` o `eslint`
-   * non c'erano, cioè un worktree senza `bun install` in client/. Campo suo e
-   * non `timedOut`, perché dire «fermato oltre il tempo massimo» di un binario
-   * che non esiste sarebbe una bugia, e il testo del commento la ripeterebbe.
-   */
+  /** Where a heavy check ran when a remote queue is set; absent = no queue. */
+  ranOn?: "local" | "remote";
+  /** Dichiarato non misurato (uscita 97): `tsc`/`eslint` assenti (worktree senza `bun install`). Non è `timedOut`: sarebbe una bugia. */
   notMeasured?: boolean;
   /**
    * A CI evidence row with nothing of its own to measure: the delivery's
@@ -289,6 +286,12 @@ export interface CheckRun {
    * `ciSkipped` in `ci-evidence.ts`.
    */
   skipped?: boolean;
+  /**
+   * With `skipped`: the pull request CI did not run this row's jobs because the
+   * merge group runs them before main moves (the e2e suite since 18/12/2026,
+   * `ciDeferredToQueue` in `ci-evidence.ts`). Not "no commit of its own".
+   */
+  deferredToQueue?: boolean;
   /**
    * Time the command spent queueing for a gate slot before it started (read
    * from the line `slot.ts` prints, see shared/slot-acquired.ts). Not counted
@@ -470,6 +473,12 @@ export interface BoardSettings {
    * minuti — un default così verrebbe spento il primo giorno).
    */
   reviewChecks: ReviewCheck[];
+  /**
+   * Project-specific rules appended to the kickoff of every card of this board
+   * (its gates, script names, repo conventions). Empty by default: the kickoff
+   * itself carries only rules that hold for any project.
+   */
+  kickoffRules: string;
   /**
    * Modalità notturna: dispaccia la coda solo mentre la macchina è scarica, e
    * si ferma a `nightModeUntil`. La accende una PERSONA — il senso è «vado

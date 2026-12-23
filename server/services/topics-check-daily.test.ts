@@ -14,6 +14,8 @@ import type { Database } from "bun:sqlite";
 import { zonedWallToMs } from "../lib/device-time-zone";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { logActivity, logStreamError, logStreamHardTimeout } from "../db/activity-log";
+import { createTaskService } from "./tasks";
+import { createCures } from "./topics-check-cures";
 import { createTopicsCheck, parseSettings, type Runner, type Sample } from "./topics-check";
 import type { AIProvider, CompletionOptions } from "../providers/types";
 import {
@@ -73,7 +75,7 @@ function harness(answer: string | Error = "GREEN: all regular", extra: Partial<D
     ask: async (prompt, model) => { prompts.push(prompt); models.push(model); if (answer instanceof Error) throw answer; return answer; },
     openCard: (inv, title) => { cards.push({ boardId: inv.boardId, perDay: inv.perDay, title }); return extra.opened ?? { outcome: "opened", cardId: "card-1" }; },
     settings: () => ({
-      daily: { hour: 7, model: "" }, language: null,
+      daily: { hour: 7, model: "", perfLogs: [], ciRepo: "" }, language: null,
       checkRaw: { ...parseSettings(null), checks: extra.checks ?? [], investigation: { boardId: "board-1", perDay: 3 } },
     }),
     ...extra,
@@ -252,13 +254,13 @@ describe("what the reading carries", () => {
   });
 
   test("the round asks with the model of the settings", async () => {
-    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "cheap-model-x" }, language: null, checkRaw: parseSettings(null) }) });
+    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "cheap-model-x", perfLogs: [], ciRepo: "" }, language: null, checkRaw: parseSettings(null) }) });
     await runDaily(d, h.deps);
     expect(h.models).toEqual(["cheap-model-x"]);
   });
 
   test("the sentence is asked in the app's output language", async () => {
-    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "" }, language: "it", checkRaw: parseSettings(null) }) });
+    const h = harness("GREEN: ok", { settings: () => ({ daily: { hour: 7, model: "", perfLogs: [], ciRepo: "" }, language: "it", checkRaw: parseSettings(null) }) });
     await runDaily(d, h.deps);
     expect(h.prompts[0]).toContain('language with code "it"');
   });
@@ -318,8 +320,8 @@ describe("the verdict line and the settings", () => {
   });
 
   test("the model setting is empty by default and the hour is range-checked", () => {
-    expect(parseDailySettings(null)).toEqual({ hour: 7, model: "" });
-    expect(parseDailySettings(JSON.stringify({ dailyHour: 24, dailyModel: " m " }))).toEqual({ hour: 7, model: "m" });
+    expect(parseDailySettings(null)).toEqual({ hour: 7, model: "", perfLogs: [], ciRepo: "" });
+    expect(parseDailySettings(JSON.stringify({ dailyHour: 24, dailyModel: " m " }))).toEqual({ hour: 7, model: "m", perfLogs: [], ciRepo: "" });
   });
 });
 
@@ -370,5 +372,53 @@ describe("the route", () => {
     const body = await get(NOW);
     expect(body.voices.length).toBe(3);
     expect(body.daily).toBeNull();
+  });
+});
+
+describe("the performance voices", () => {
+  const lag = (n: number, ms: number) => Array.from({ length: n }, (_, i) => {
+    const t = iso(NOW - (i + 1) * 60_000);
+    return `${t} [LAG] loop stopped ${ms}ms load1=2.0 cpu=+${ms}ms\n${t} [LAG-PROFILE] x | under: loadTopics 90%`;
+  }).join("\n");
+  const withLog = (serverLog: string) => (now: number) => ({ serverLog, memoryLog: "", now });
+
+  test("20 stalls of 2 s in loadTopics open one cure card in Todo, and the next day's round reopens that same card", async () => {
+    const svc = createTaskService(d);
+    const cures = createCures({ db: d, svc, emit: () => {}, reassign: () => false });
+    const h = harness("GREEN: ok", { perfInput: withLog(lag(20, 2000)), openCure: (inv, f) => cures.openPerf(inv, f) });
+    const v = await runDaily(d, h.deps);
+    expect(v?.perf?.map((p) => p.key)).toEqual(["lag:loadTopics"]);
+    const cards = () => d.query("SELECT id, status FROM tasks WHERE claude_task_id = 'topics-check:lag:loadTopics' OR fingerprint = 'topics-check:lag:loadTopics'").all() as { id: string; status: string }[];
+    expect(cards().map((c) => c.status)).toEqual(["todo"]);
+    await runDaily(d, { ...h.deps, now: () => NOW + DAY, perfInput: withLog(lag(20, 2000).replaceAll(iso(NOW).slice(0, 10), iso(NOW + DAY).slice(0, 10))) });
+    expect(cards().length).toBe(1);
+  });
+
+  test("[LOAD-TOP] lines in the log open the load:overload card with the groups inside", async () => {
+    const seen: { key: string; body: string }[] = [];
+    const top = `${iso(NOW - 60_000)} [LOAD-TOP] load1=300.00 git x40:900%:server bun x5:300%:session:abc`;
+    const h = harness("GREEN: ok", { perfInput: withLog(top), openCure: (_i, f) => { seen.push(f); return { outcome: "opened", cardId: "x" }; } });
+    await runDaily(d, h.deps);
+    expect(seen.map((f) => f.key)).toEqual(["load:overload"]);
+    expect(seen[0]!.body).toContain("git x40:900%:server");
+  });
+
+  test("20 stalls at load1=300 open one stable overload card in Todo", async () => {
+    const svc = createTaskService(d);
+    const cures = createCures({ db: d, svc, emit: () => {}, reassign: () => false });
+    const heavy = Array.from({ length: 20 }, (_, i) => `${iso(NOW - (i + 1) * 60_000)} [LAG] loop stopped 2000ms load1=300.0 cpu=+2000ms`).join("\n");
+    const h = harness("GREEN: ok", { perfInput: withLog(heavy), openCure: (inv, f) => cures.openPerf(inv, f) });
+    const v = await runDaily(d, h.deps);
+    expect(v?.perf?.map((p) => p.key)).toEqual(["load:overload"]);
+    const rows = d.query("SELECT status FROM tasks WHERE claude_task_id = 'topics-check:load:overload' OR fingerprint = 'topics-check:load:overload'").all() as { status: string }[];
+    expect(rows.map((c) => c.status)).toEqual(["todo"]);
+  });
+
+  test("a log without stalls opens nothing", async () => {
+    const opened: string[] = [];
+    const h = harness("GREEN: ok", { perfInput: withLog(""), openCure: (_i, f) => { opened.push(f.key); return { outcome: "opened", cardId: "x" }; } });
+    const v = await runDaily(d, h.deps);
+    expect(opened).toEqual([]);
+    expect(v?.perf).toBeUndefined();
   });
 });

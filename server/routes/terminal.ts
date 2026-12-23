@@ -14,12 +14,13 @@ import { renderScreen, screenToText } from "../lib/terminal-screen";
 import type { ClaudeSessionTracker } from "../lib/claude-session-tracker";
 import { normalizePromptSnippet } from "../lib/claude-subagent-transcript";
 import { resolveSubagentLaunch, withDirectWorkPreamble } from "../lib/subagent-launch";
-import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, setSubagentState } from "../lib/subagent-store";
+import { endedSubagents, getSubagent, insertSubagent, isAdoptedSubagent, resumeVerdict, runningSubagents, setSubagentState } from "../lib/subagent-store";
 import { stopRemoteChild } from "../lib/subagent-remote-stop";
 import { emptyRemoteChildLog, readRemoteChild, type RemoteChildLog } from "../lib/subagent-remote-read";
 import { createRemoteSubagentWiring } from "../lib/subagent-remote-wiring";
 import { decodeLogSince, encodeLogOffset, randomLogEpoch } from "../lib/subagent-remote-log-epoch";
 import { readNodeToken } from "../services/node-client";
+import { raiseSpendCap } from "../lib/native-subagent-spend";
 import { childRuntimeFor, engineLaunchOf, liveNativeChildren, moveCliChildToEngine, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject, readNativeChildOutput, sendToNativeChild, spawnNativeChild, stopNativeChild } from "../lib/native-subagents";
 import { FOREGROUND_WAIT_MS, bootChildSweep, childPhase, holdForeground, noteChildSeeded, noteChildSteered, chatParentModel, parentTranscriptModel, readAgentOutput, releaseForeground, startChildWatch, subagentLimitRefusal, waitForegroundLeg } from "../lib/subagent-runtime";
 import { promptAsPaste } from "../lib/subagent-seed";
@@ -28,11 +29,12 @@ import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type Gate
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
 import { holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
-import { resolveTaskSubagentModel } from "../services/app-settings";
+import { resolveSubagentModelFor } from "../lib/session-defaults";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { createAgentWorktree, resolveAgentProject, worktreeReadyMs } from "../services/worktree-for-agent";
 import { agentWorkspaceForSession } from "../lib/agent-workspace";
+import { ARCHIVED_WORKTREE_ERROR_CODE } from "../services/archived-worktree";
 import { type TerminalSession, reloadingSessionIds, revivingSessions, sessionSockets, sessions, terminalActivity, terminalMemPressure } from "./terminal-state";
 import { agentProfilesFor, boardAgentCap, boardSpawnMode, childrenBeingResumed, endedChildForRead, isCodexBridgeOnlyTopic, resolveOwnedChild, seedAgentPrompt, seedPromptFingerprintForSession, spawnedAgentDepth, stopLiveCliChild, subAgentNotFound } from "./terminal-children";
 import { scheduleClaudeSubAgentIdCapture } from "./terminal-subagent-transcript";
@@ -344,7 +346,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       // terminal under a code block, CHAT-RUN-05). The paired-device gate below
       // applies to the resolved folder exactly as to one sent by hand.
       const cwdOf = typeof body.cwdOf === "string" && body.cwdOf ? body.cwdOf : null;
-      const suppliedCwd = typeof body.cwd === "string" && body.cwd ? body.cwd : cwdOf ? agentWorkspaceForSession(cwdOf) : null;
+      const requestedCwd = typeof body.cwd === "string" && body.cwd ? body.cwd : null;
+      const worktreeId = !requestedCwd && cwdOf ? ctx.getTopicBySessionKey(cwdOf)?.worktreeId : null;
+      if (worktreeId && ctx.worktreeStore.get(worktreeId)?.archivedCheckoutRef) {
+        return json({ error: "Reopen the chat to restore its worktree before opening a terminal.", code: ARCHIVED_WORKTREE_ERROR_CODE }, 409);
+      }
+      const suppliedCwd = requestedCwd ?? (cwdOf ? agentWorkspaceForSession(cwdOf) : null);
       // A cwd sent by a PAIRED DEVICE must sit inside a known project (or be
       // the broad default). The cwd of every terminal session becomes a root
       // of the file-route allowlist (`services/known-project-dirs.ts`, source
@@ -782,13 +789,24 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             effort: resolveClaudeEffort(topicEffortFor(getDatabase(), parentTopic?.id ?? parent?.topicId)),
             belongsToTask: boardTaskForSession(getDatabase(), parentKey) !== null,
           },
-          taskSubagentModel: resolveTaskSubagentModel(),
+          // The default profile's sub-agent model: the project the child works
+          // in, else the global setting. Chats and cards alike, below `call.model`.
+          taskSubagentModel: resolveSubagentModelFor(getDatabase(), (() => {
+            try { return projectIdOfFolder(getDatabase(), cwd); } catch { return launcherProjectId(parentKey, launcherCwd); }
+          })()),
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;
         prompt = withDirectWorkPreamble(prompt, launch.agent);
-        const refusal = subagentLimitRefusal(parentKey, { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) });
+        // The memory gate is this machine's: it waits until we know the child stays here.
+        const spawnLive = { depth: spawnedAgentDepth(parentKey), childIds: liveChildrenOf(parentKey).map((c) => c.id) };
+        const refusal = subagentLimitRefusal(parentKey, spawnLive, { skipMemory: true });
         if (refusal) return errorResponse(429, refusal);
+        const localMemoryGate = (): Response | null => {
+          const memoryRefusal = subagentLimitRefusal(parentKey, spawnLive);
+          return memoryRefusal ? errorResponse(429, memoryRefusal) : null;
+        };
+        let machineBudgetRefusal: Response | null = null;
         // Il governo della board, e vale SOLO per chi appartiene a un task: una
         // chat dell'umano passa di qui senza che questo blocco la veda. Chi
         // invece è la sessione di un task dispatchato spende il tetto di
@@ -798,8 +816,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           const boardRefusal = boardSpawnRefusal(getDatabase(), { parentSessionKey: parentKey, cap: boardAgentCap(), ...boardSpawnMode() });
           if (!boardRefusal.ok) {
             if (boardRefusal.code === "depth") return errorResponse(429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own");
-            if (boardRefusal.code === "machine") return errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
-            return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
+            if (boardRefusal.code === "machine") machineBudgetRefusal = errorResponse(429, `machine budget reached${boardRefusal.blockedBy ? ` (${boardRefusal.blockedBy})` : ""}: no room for another sub-agent`);
+            else return errorResponse(429, `board concurrency cap reached (${boardRefusal.live}/${boardRefusal.cap} live agents)`);
           }
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
@@ -828,6 +846,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             model: launch.model, modelSource: launch.modelSource, modelNote: launch.modelNote,
             effort: launch.effort, agentType: launch.agent,
             runtime: body.runtime,
+            machine: body.machine === "local" || body.machine === "node" ? body.machine : null,
             runtimeReason: body.runtime === "topics" ? "asked" : "default",
             parentSessionKey: parentKey,
           });
@@ -844,6 +863,9 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             });
           }
         }
+        // From here the child runs on this machine: its memory is what the gates price.
+        const localGate = machineBudgetRefusal ?? localMemoryGate();
+        if (localGate) return localGate;
         // subagent-nativi: the engine, and the CLI only when the call asks for it.
         const choice = childRuntimeFor(body.runtime, () => isolation === "worktree"
           ? { ok: true, projectPath: null, worktreeId: null } // decided once the worktree exists
@@ -962,8 +984,12 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
       if (listM && method === "GET") {
         if (!agentAuthOk(req)) return errorResponse(401, "unauthorized");
         const parentKey = decodeURIComponent(listM.sessionKey);
+        // Where the child runs: this machine, or the name of the node that holds its run.
+        const machineOf = (remoteMachineId: string | null | undefined): string =>
+          remoteMachineId ? (ctx.machineStore.list().find((m) => m.id === remoteMachineId)?.name ?? remoteMachineId) : "local";
         const live = liveChildrenOf(parentKey).map(s => ({
           agentId: s.id,
+          machine: "local",
           name: getSubagent(getDatabase(), s.id)?.name ?? s.name,
           cwd: s.cwd,
           // An isolated child's branch, re-read from its directory: the parent
@@ -974,12 +1000,17 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
           state: "running",
           phase: childPhase(s.id),
         }));
-        live.push(...(liveNativeChildren(parentKey) as typeof live));
+        live.push(...liveNativeChildren(parentKey).map(({ remoteMachineId, ...a }) => ({ ...a, machine: machineOf(remoteMachineId) })) as typeof live);
+        // A child running on a node has no PTY here and is no native chat: only its row says it is alive.
+        for (const r of runningSubagents(getDatabase(), parentKey)) {
+          if (!r.remoteMachineId || live.some((a) => a.agentId === r.id)) continue;
+          live.push({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: null, busy: true, state: "running", phase: null } as unknown as (typeof live)[number]);
+        }
         // Ended children stay listed for 24 hours: `send_to_agent` brings them back.
         const liveIds = new Set(live.map((a) => a.agentId));
         const ended = endedSubagents(getDatabase(), parentKey)
           .filter((r) => !liveIds.has(r.id))
-          .map((r) => ({ agentId: r.id, name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
+          .map((r) => ({ agentId: r.id, machine: machineOf(r.remoteMachineId), name: r.name, cwd: r.cwd, branch: r.branch, claudeSessionId: r.claudeSessionId, busy: false, state: r.state, phase: null }));
         return json({ agents: [...live, ...ended] });
       }
 
@@ -1039,7 +1070,7 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
               const refusal = subagentLimitRefusal(owner, { depth: spawnedAgentDepth(owner), childIds: liveChildrenOf(owner).map((c) => c.id) });
               if (refusal) return errorResponse(429, refusal);
             }
-            const sent = await sendToNativeChild(row, input);
+            const sent = await (body.raiseCap === true ? raiseSpendCap(getDatabase(), owner) : 0, sendToNativeChild(row, input));
             if (!sent.ok) return errorResponse(sent.status, sent.error);
             return json({ ok: true, sent: Buffer.byteLength(input, "utf8"), ...(sent.resumed ? { resumed: true } : {}), ...(owner !== parentKey ? { wakes: owner } : {}) });
           }

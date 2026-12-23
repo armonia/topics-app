@@ -1,0 +1,303 @@
+//! What the native runtime refuses to run in `bash` before anything starts,
+//! in the order `decide` (`permissions.ts`) applies it: the kill guard
+//! (`kill-guard.ts`) and the live checkout guard (`live_checkout.rs`) at every
+//! level but `ask`, then, outside `yolo`, the named destructive commands and
+//! the rm guard (`rm_guard.rs`).
+//!
+//! Messages are byte for byte the server's: the model reads them.
+
+use crate::js_text::{js_len, words};
+use regex::Regex;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+/// Stack of the thread the gate runs on. The parser and the walk recurse once
+/// per nesting level, up to `MAX_OPEN` levels: 32 MiB held them in a debug
+/// build, and only the pages touched are ever committed.
+pub const GATE_STACK: usize = 256 << 20;
+
+const KILLERS: &[&str] = &["pkill", "pgrep", "killall"];
+const WRAPPERS: &[&str] = &["sudo", "doas", "env", "xargs", "timeout", "nice", "nohup", "command", "exec", "time", "setsid"];
+
+fn arg_opts(name: &str) -> &'static str {
+    match name {
+        "pkill" => "FGPUcgtu",
+        "pgrep" => "FGPUcdgtu",
+        _ => "cjtu",
+    }
+}
+
+fn tokenize(segment: &str) -> Vec<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| crate::js_text::regex(r#""((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)"#));
+    re.captures_iter(segment)
+        .map(|c| c.get(1).or(c.get(2)).or(c.get(3)).map(|m| m.as_str().to_string()).unwrap_or_default())
+        .collect()
+}
+
+fn base_name(w: &str) -> &str {
+    w.rsplit('/').next().unwrap_or(w)
+}
+
+fn check_segment(segment: &str) -> Option<String> {
+    static ASSIGN: OnceLock<Regex> = OnceLock::new();
+    let assign = ASSIGN.get_or_init(|| crate::js_text::regex(r"^\w+="));
+    let words = tokenize(segment);
+    let mut i = 0;
+    while i < words.len()
+        && (assign.is_match(&words[i])
+            || WRAPPERS.contains(&base_name(&words[i]))
+            || (i > 0 && words[i].starts_with('-') && WRAPPERS.contains(&words[i - 1].as_str())))
+    {
+        i += 1;
+    }
+    let name = base_name(words.get(i)?);
+    if !KILLERS.contains(&name) {
+        return None;
+    }
+    let with_arg = arg_opts(name);
+    let mut pattern_seen = false;
+    let mut j = i + 1;
+    while j < words.len() {
+        let w = &words[j];
+        if w == "--" {
+            pattern_seen = true;
+        } else if w.starts_with('-') && js_len(w) > 1 {
+            if pattern_seen {
+                return Some(format!("{name}: option {w} after the pattern"));
+            }
+            // A letter that takes an argument consumes the rest of the cluster, or the next word when it ends it.
+            // The server compares a code point index with a UTF-16 length: an astral letter shifts them apart.
+            let letters = &w[1..];
+            if let Some(k) = letters.chars().position(|c| with_arg.contains(c)) {
+                if k + 1 == js_len(letters) {
+                    j += 1;
+                }
+            }
+        } else {
+            pattern_seen = true;
+        }
+        j += 1;
+    }
+    None
+}
+
+/// `killGuardReason`: `pkill`, `pgrep` and `killall` with options after the pattern.
+pub fn kill_guard_reason(command: &str) -> Option<String> {
+    let flat = command.replace("$(", ";").replace('`', ";").replace(')', ";");
+    for seg in flat.split(|c| matches!(c, ';' | '&' | '|' | '\n')) {
+        if let Some(hit) = check_segment(seg) {
+            return Some(format!(
+                "Comando bloccato ({hit}): su macOS pkill, pgrep e killall non riordinano le opzioni, quindi tutto ciò che segue il primo pattern diventa un pattern e il filtro sparisce, uccidendo processi altrui. Scrivi prima tutte le opzioni, poi il pattern: pkill -f -P 1 ... non \"pkill pattern -P 1\"."
+            ));
+        }
+    }
+    None
+}
+
+fn destructive() -> &'static [(Regex, &'static str)] {
+    static D: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    D.get_or_init(|| {
+        [
+            (r"\bgit\s+reset\s+--hard\b", "git reset --hard"),
+            (r"\bgit\s+clean\s+-[a-zA-Z]*f", "git clean -f"),
+            (r"\bgit\s+push\b.*(--force\b|-f\b)", "git push forzato"),
+            (r"\bgit\s+branch\s+-D\b", "cancellazione forzata di un ramo"),
+            (r"\b(mkfs|dd)\s", "scrittura diretta su disco"),
+            (r"\bchmod\s+-R\s+777\b", "chmod -R 777"),
+            (r"\bgit\s+rm\b[^;&|\n]*\s(-[a-zA-Z]*f[a-zA-Z]*|--force)\b", "git rm forzato"),
+            (r">\s*/dev/(sd|disk)", "scrittura su un device"),
+        ]
+        .into_iter()
+        .map(|(re, what)| (crate::js_text::regex(re), what))
+        .collect()
+    })
+}
+
+/// What THIS turn may remove beyond the generic temp folders, and the server's facts the gate reads (`TurnScope`).
+pub struct Scope<'a> {
+    /// The `bash` call's own cwd.
+    pub cwd: &'a Path,
+    /// Absolute paths this turn created itself: cleaning its own work is allowed.
+    pub created: &'a HashSet<PathBuf>,
+    /// `/tmp/topics-turn-<id>`, one per turn.
+    pub temp_dir: &'a Path,
+    /// The checkout the production server runs from (`PRODUCTION_CHECKOUT_ROOT`).
+    pub production_root: Option<&'a str>,
+    /// Folder every Topics worktree lives in.
+    pub worktree_root: Option<&'a str>,
+    /// The `agentDeletableFolders` setting.
+    pub deletable: &'a [String],
+}
+
+/// The server's half of the scope, read once from the turn spec (`guards`).
+#[derive(Default, Clone)]
+pub struct ServerScope {
+    pub production_root: Option<String>,
+    pub worktree_root: Option<String>,
+    pub deletable: Vec<String>,
+    pub temp_dir: PathBuf,
+    /// The server's `native-write-roots.json`, read again at every write.
+    pub write_roots_file: Option<String>,
+}
+
+impl ServerScope {
+    pub fn from_spec(spec: &serde_json::Value) -> Self {
+        let g = &spec["guards"];
+        let text = |k: &str| g[k].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        let deletable = g["deletableFolders"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        Self { production_root: text("productionRoot"), worktree_root: text("worktreeRoot"), deletable, temp_dir: turn_temp_dir(), write_roots_file: text("writeRootsFile") }
+    }
+
+    /// The verdict on a `bash` call, off the reactor: the gate may ask git about the checkout and follows symlinks on disk.
+    pub fn bash(&self, input: &serde_json::Value, autonomy: &str, cwd: PathBuf, created: &HashSet<PathBuf>) -> tokio::task::JoinHandle<Option<String>> {
+        let (command, level, owned, server) = (input["command"].as_str().unwrap_or("").to_string(), autonomy.to_string(), created.clone(), self.clone());
+        tokio::task::spawn_blocking(move || {
+            // The parser recurses once per nesting level: a blocking thread's 2 MiB is not enough for 256 of them.
+            let gate = std::thread::Builder::new().stack_size(GATE_STACK).spawn(move || bash_refusal(&command, &level, &server.scope(&cwd, &owned)));
+            match gate.map(|g| g.join()) {
+                Ok(Ok(verdict)) => verdict,
+                _ => Some(format!("Comando bloccato ({}): {AUTONOMY_REFUSAL}", crate::rm_guard::REASON_UNPARSED)),
+            }
+        })
+    }
+
+    pub fn scope<'a>(&'a self, cwd: &'a Path, created: &'a HashSet<PathBuf>) -> Scope<'a> {
+        Scope { cwd, created, temp_dir: &self.temp_dir, production_root: self.production_root.as_deref(), worktree_root: self.worktree_root.as_deref(), deletable: &self.deletable }
+    }
+}
+
+/// `turnTempDir`: `<os tmp>/topics-turn-<id>`, an id of its own per turn.
+fn turn_temp_dir() -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let id = format!("{:x}-{:x}-{:x}", nanos, std::process::id(), N.fetch_add(1, Ordering::Relaxed));
+    let tmp = std::env::var("TMPDIR").ok().filter(|t| !t.is_empty()).unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(crate::js_path::resolve("/", &format!("{}/topics-turn-{id}", tmp.trim_end_matches('/'))))
+}
+
+const AUTONOMY_REFUSAL: &str = "è un'operazione che non si annulla, e questa conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.";
+
+/// `decide` for a `bash` call past the `ask` gate: the message the model reads, or none.
+pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<String> {
+    // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
+    if let Some(r) = kill_guard_reason(command) {
+        return Some(r);
+    }
+    if let Some(root) = scope.production_root {
+        if let Some(r) = crate::live_checkout::refusal(command, scope.cwd, root) {
+            return Some(format!("{r} ({root} is the checkout the Topics server runs from.)"));
+        }
+    }
+    if autonomy == "yolo" {
+        return None;
+    }
+    // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
+    if let Some((_, what)) = destructive().iter().find(|(re, _)| re.is_match(command)) {
+        return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
+    }
+    let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
+    Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL} rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso."))
+}
+
+/// `recordTurnCreatedPaths`: the turn now owns what a successful call made.
+pub fn record_created(created: &mut HashSet<PathBuf>, tool: &str, input: &serde_json::Value, workspace: &Path, bash_cwd: &Path) {
+    match tool {
+        "write_file" | "edit_file" => {
+            if let Some(p) = input["path"].as_str().filter(|p| !p.is_empty()) {
+                created.insert(PathBuf::from(crate::js_path::resolve(&workspace.to_string_lossy(), p)));
+            }
+        }
+        "bash" => created.extend(paths_created_by(input["command"].as_str().unwrap_or(""), &bash_cwd.to_string_lossy())),
+        _ => {}
+    }
+}
+
+/// `pathsCreatedBy`: paths a successful `bash` call just made (`mkdir`, `git worktree add`), absolute.
+pub fn paths_created_by(command: &str, cwd: &str) -> Vec<PathBuf> {
+    static MKDIR: OnceLock<Regex> = OnceLock::new();
+    static WORKTREE: OnceLock<Regex> = OnceLock::new();
+    let mkdir = MKDIR.get_or_init(|| crate::js_text::regex(r"\bmkdir\b([^;&|\n]*)"));
+    let worktree = WORKTREE.get_or_init(|| crate::js_text::regex(r"\bgit\s+worktree\s+add\s+([^;&|\n]*)"));
+    let abs = |a: &str| PathBuf::from(crate::js_path::resolve(cwd, a));
+    let mut found = Vec::new();
+    for m in mkdir.captures_iter(command) {
+        found.extend(words(&m[1]).filter(|a| !a.starts_with('-')).map(abs));
+    }
+    for m in worktree.captures_iter(command) {
+        // An empty argument list yields "", which the server skips as falsy: no path, never the cwd.
+        if let Some(p) = words(&m[1]).find(|a| !a.starts_with('-')) {
+            found.push(abs(p));
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refuse(cmd: &str) -> Option<String> {
+        let created = HashSet::new();
+        let server = ServerScope { temp_dir: PathBuf::from("/tmp/topics-turn-test"), ..Default::default() };
+        bash_refusal(cmd, "auto-apply", &server.scope(Path::new("/work/p"), &created))
+    }
+
+    #[test]
+    fn pkill_with_an_option_after_the_pattern_is_refused() {
+        assert!(kill_guard_reason("pkill -f foo -P 1").unwrap().contains("option -P after the pattern"));
+        assert!(kill_guard_reason("pkill -f -P 1 foo").is_none());
+        assert!(kill_guard_reason("ls").is_none());
+    }
+
+    #[test]
+    fn rm_outside_temp_is_refused_and_inside_it_is_not() {
+        assert!(refuse("rm -rf /home/x/project").unwrap().contains("Comando bloccato (rm ricorsivo o forzato)"));
+        // The real path of a target is read from the file system. On Windows the
+        // host sees no `/tmp` (that name exists only inside Git Bash), so a POSIX
+        // temp path cannot be proved a temp folder and is refused: the safe side.
+        #[cfg(unix)]
+        assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_none());
+        #[cfg(windows)]
+        assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_some());
+        assert!(refuse("rm -rf /tmp/../etc").is_some());
+        assert!(refuse("rm -rf /").unwrap().contains("rm sulla radice o sulla home"));
+        assert!(refuse("echo rm -rf").is_none());
+        assert!(refuse("rm file.txt").is_none());
+        assert!(refuse("cd /opt && rm -rf x").is_some());
+        #[cfg(unix)]
+        assert!(refuse("cd /tmp && rm -rf x").is_none());
+        #[cfg(windows)]
+        assert!(refuse("cd /tmp && rm -rf x").is_some());
+        assert!(refuse("sudo rm -rf /opt/x").is_some());
+        assert!(refuse("bash -c 'rm -rf /opt/x'").is_some());
+        assert!(refuse("echo 'unterminated").unwrap().contains("comando che non si riesce ad analizzare"));
+    }
+
+    #[test]
+    fn a_path_the_turn_wrote_may_be_removed() {
+        let mut created = HashSet::new();
+        created.insert(PathBuf::from("/work/p/out"));
+        let server = ServerScope::default();
+        let scope = server.scope(Path::new("/work/p"), &created);
+        assert!(bash_refusal("rm -rf out", "auto-apply", &scope).is_none());
+        assert!(bash_refusal("rm -rf other", "auto-apply", &scope).is_some());
+    }
+
+    #[test]
+    fn destructive_git_is_refused_except_in_yolo() {
+        let created = HashSet::new();
+        let server = ServerScope::default();
+        let scope = server.scope(Path::new("/w"), &created);
+        assert!(bash_refusal("git reset --hard HEAD~1", "auto-apply", &scope).unwrap().contains("git reset --hard"));
+        assert!(bash_refusal("git reset --hard", "yolo", &scope).is_none());
+        assert!(bash_refusal("rm -rf /", "yolo", &scope).is_none());
+    }
+
+    #[test]
+    fn mkdir_and_worktree_add_are_owned() {
+        assert_eq!(paths_created_by("mkdir -p a b && git worktree add ../wt -b x", "/w/p"), vec![PathBuf::from("/w/p/a"), PathBuf::from("/w/p/b"), PathBuf::from("/w/wt")]);
+    }
+}

@@ -18,14 +18,14 @@
  *  7. the two-minute clock measures an UNBROKEN hold: a round in which another
  *     wait held the card, or a trip out of Todo, starts it again;
  *  8. a machine at its slots takes nothing more, and a round moves at most
- *     `OVERFLOW_MAX_PER_ROUND` cards.
+ *     `OVERFLOW_MAX_PER_ROUND` cards per machine.
  *
  * Harness: the node fake and the injected floor of
  * `task-dispatcher-remote-node-floor.test.ts`, with a clock the test moves.
  * It lives in `task-dispatcher-overflow.harness.ts`: a new scenario goes in a
  * sibling test file that imports it, not here (check:bloat ceiling).
  *
- * @covers KANBAN-76
+ * @covers KANBAN-76 MACHINE-71
  */
 import { describe, it, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -403,7 +403,7 @@ describe("overflow: il ramo della card, l'origin, il modello", () => {
   });
 
   it("modello non Claude (Codex): niente Cloud, la card va sul PC", async () => {
-    const h = harness();
+    const h = harness({ pcRuntimes: ["claude-code", "codex"] });
     h.seed(CARD, { model: "codex:gpt-5.5" });
     await settleTwoRounds(h);
     expect(h.task(CARD).machineId).toBe(PC);
@@ -513,7 +513,7 @@ describe("a node that cannot reach origin: the carried branch rides with the run
 
 describe("overflow: il modello predefinito della board", () => {
   it("board con dispatchModel Codex e card senza modello: niente Cloud, va sul PC", async () => {
-    const h = harness();
+    const h = harness({ pcRuntimes: ["claude-code", "codex"] });
     h.svc.updateBoardSettings(PID, { dispatchModel: "codex:gpt-5.5" });
     h.seed(CARD);
     await settleTwoRounds(h);
@@ -833,14 +833,14 @@ describe("overflow: senza un posto libero da nessuna parte la card resta sul Mac
 });
 
 describe("overflow: lo spazio sulle altre macchine", () => {
-  it("un giro sposta al massimo OVERFLOW_MAX_PER_ROUND card", async () => {
+  it("un giro sposta al massimo OVERFLOW_MAX_PER_ROUND card per macchina, su tutte le macchine con posto", async () => {
     const h = harness();
-    const ids = ["c-1", "c-2", "c-3"];
-    for (const id of ids) h.seed(id);
+    const ids = ["c-1", "c-2", "c-3", "c-4", "c-5"]; ids.forEach((id) => h.seed(id));
     await settleTwoRounds(h);
-    expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(OVERFLOW_MAX_PER_ROUND);
+    const on = (m: string) => ids.filter((id) => h.task(id).machineId === m).length;
+    expect([on(PC), on(CLOUD)]).toEqual([OVERFLOW_MAX_PER_ROUND, OVERFLOW_MAX_PER_ROUND]);
     await h.tick();
-    expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(3);
+    expect(ids.filter((id) => h.task(id).machineId !== null)).toHaveLength(5);
   });
 
   it("il PC pieno ai suoi posti non prende la terza card", async () => {
@@ -871,7 +871,7 @@ describe("overflow: le due regole pure", () => {
 
   it("Cloud solo con origin GitHub e modello Claude: altrimenti il PC", () => {
     expect(pickOverflowMachine(both, { ...ok, githubOrigin: false })?.id).toBe("pc");
-    expect(pickOverflowMachine(both, { ...ok, model: "codex:gpt-5.5" })?.id).toBe("pc");
+    expect(pickOverflowMachine(both.map((x) => ({ ...x, runtimes: ["codex"] })), { ...ok, model: "codex:gpt-5.5" })?.id).toBe("pc");
     expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "claude-code:sonnet" })?.id).toBe("cloud");
     expect(pickOverflowMachine([m("cloud", "cloud", true)], { ...ok, model: "codex" })).toBeNull();
   });
@@ -1648,7 +1648,7 @@ describe("a remote run that rests gives its seat back", () => {
       ...(opts.pcSlots !== undefined ? { pcSlots: opts.pcSlots } : {}),
       runReport: (taskId) => ({ dispatchState: chips.get(taskId) ?? "working" }),
     });
-    /** Ticks enough rounds for every free seat to be taken (`OVERFLOW_MAX_PER_ROUND` moves per round). */
+    /** Ticks enough rounds for every free seat to be taken (`OVERFLOW_MAX_PER_ROUND` moves per machine per round). */
     const settle = async () => { for (let i = 0; i < 4; i++) { await h.tick(); h.advance(60_000); } };
     /** The node reports `chip` for these cards, and the origin mirrors it. */
     const report = async (chip: string, ...ids: string[]) => {

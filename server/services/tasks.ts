@@ -331,6 +331,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         bornAutoMergeIntent,
       );
       if (input.requires != null) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(input.requires), id);
+      if (input.agentId?.trim()) db.prepare("UPDATE tasks SET agent_id = ? WHERE id = ?").run(input.agentId.trim(), id);
       const bornFingerprint = (input.fingerprint ?? "").trim();
       if (bornFingerprint) db.prepare("UPDATE tasks SET fingerprint = ? WHERE id = ?").run(bornFingerprint.slice(0, 200), id);
       // The gap list is a label on the card (`createdMissing`), never a thread comment.
@@ -363,6 +364,17 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       const comments = db.query("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC").all(taskId) as any[];
       const [task] = withSubtaskCounts([rowToTask(row)]);
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
+    },
+
+    framingMark(taskId) {
+      const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;
+      if (!row) return null;
+      // Same reading as `rowToComment`: a kind it does not know is a plain comment.
+      const words = db.query(
+        "SELECT COUNT(*) AS n FROM task_comments WHERE task_id = ? AND author != 'system' AND kind NOT IN ('status', 'review-note', 'service', 'delivery')",
+      ).get(taskId) as { n: number };
+      const kids = db.query("SELECT COUNT(*) AS n FROM tasks WHERE parent_task_id = ? AND archived = 0").get(taskId) as { n: number };
+      return { text: row.text, priorityAuto: row.priority_auto == null ? true : !!row.priority_auto, marks: words.n + kids.n };
     },
 
     list(input: ListTasksInput): Task[] {
@@ -428,6 +440,18 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       ).all(projectId) as Array<{ id: string; text: string | null }>;
       const hit = rows.find((r) => normalizeTaskText(r.text ?? "") === wanted);
       return hit ? rowToTask(getTaskRow(hit.id)) : null;
+    },
+
+    findClosedTwin({ projectId, fingerprint, sinceMs, rootsOnly }): Task | null {
+      const cause = (fingerprint ?? "").trim();
+      if (!projectId || !cause) return null;
+      const since = new Date(sinceMs).toISOString();
+      const rootClause = rootsOnly ? " AND parent_task_id IS NULL" : "";
+      // Only a card an automation or agent closed, still on the board: a person's close and an archive are decisions.
+      const row = db.prepare(
+        `SELECT id FROM tasks WHERE project_id = ? AND archived = 0 AND status = 'done' AND (done_actor IS NULL OR done_actor <> 'human') AND fingerprint = ? AND completed_at >= ?${rootClause} ORDER BY completed_at DESC LIMIT 1`,
+      ).get(projectId, cause, since) as { id: string } | undefined;
+      return row ? rowToTask(getTaskRow(row.id)) : null;
     },
 
     isArchived(taskId: string): boolean {
@@ -832,6 +856,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
         requireApprovalForDone: r ? !!r.require_approval_for_done : false,
         requireReviewBeforeDone: r ? !!r.require_review_before_done : false,
         reviewChecks: parseReviewChecks(r?.review_checks),
+        kickoffRules: r?.kickoff_rules ?? "",
         // Assente o illeggibile = NON in pausa: e' il verso giusto in cui
         // sbagliare, perche' l'errore opposto fermerebbe in silenzio una coda
         // che nessuno ha chiesto di fermare.
@@ -927,6 +952,7 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       // NULL, non `[]`: "gate spento" è UNO stato solo, e due modi di scriverlo
       // sono due modi di leggerlo sbagliato.
       if (patch.reviewChecks !== undefined) { sets.push("review_checks = ?"); params.push(serializeReviewChecks(patch.reviewChecks)); }
+      if (patch.kickoffRules !== undefined) { sets.push("kickoff_rules = ?"); params.push(String(patch.kickoffRules ?? "").trim().slice(0, 8000) || null); }
       if (sets.length) db.prepare(`UPDATE board_settings SET ${sets.join(", ")} WHERE project_id = ?`).run(...params, projectId);
       return this.getBoardSettings(projectId);
     },

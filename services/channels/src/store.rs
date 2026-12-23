@@ -67,6 +67,10 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
          -- Scritte insieme alle righe: un riavvio che rifà la chiusura del lavoro non rimanda ciò che è già in coda
          CREATE TABLE IF NOT EXISTS outbox_once (key TEXT PRIMARY KEY, t INTEGER NOT NULL);
          -- Claude senza quota (quota.rs): un blocco per percorso del motore, con l'ora del ritorno e se è già stato detto
+         CREATE TABLE IF NOT EXISTS probes (
+           id INTEGER PRIMARY KEY, t INTEGER NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, ok INTEGER NOT NULL,
+           latency_ms INTEGER NOT NULL, cause TEXT, detail TEXT);
+         CREATE INDEX IF NOT EXISTS probes_target ON probes(target, kind, id);
          CREATE TABLE IF NOT EXISTS quota (
            path TEXT PRIMARY KEY, since INTEGER NOT NULL, until INTEGER NOT NULL, known INTEGER NOT NULL, why TEXT,
            told INTEGER NOT NULL DEFAULT 0);",
@@ -94,6 +98,8 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     let _ = c.execute("ALTER TABLE turns ADD COLUMN error TEXT", []);
     // chi sta eseguendo il turno (pid): `resume` da riga di comando lo esegue nel suo processo e, se muore, il turno resta «pending» (05/11, turno 990388)
     let _ = c.execute("ALTER TABLE turns ADD COLUMN runner INTEGER", []);
+    // set to 'voluto' by a turn that ended in a silence it chose (NO_REPLY): a quiet end without it counts as lost in health
+    let _ = c.execute("ALTER TABLE turns ADD COLUMN silence TEXT", []);
     // quando il lavoro è entrato nel registro, cioè a fine del turno che l'ha lanciato: serve a dire se è finito prima o dopo di lui
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN registered INTEGER", []);
     // il pid del processo di un comando, letto da Topics finché lo vede: se poi sparisce dall'elenco, un processo ancora vivo non è perso (08/11)
@@ -130,6 +136,13 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // l'ultimo segno di vita letto di un sottoagente (l'ora del suo ultimo messaggio, `Probe::agent_last_activity`): il fermo
     // si decide da qui, non dalla frase di live-work, e si rilegge solo quando sono passate due ore anche da questo
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN activity_at INTEGER", []);
+    // The work as the person sees it (18/12, Consorzio thread): every sub-job and every new task handed to the same agent was
+    // a fresh row, so the ⏳ line restarted at «15 min» and lost the estimate («stima non data» in 35 of 87 lines). A job that
+    // joins a work in progress carries its start, its name and its estimate (`bg::register_in_chain`); `said_*` is what the
+    // last ⏳ line of that work told the chat, so a later line can say «stima rivista» or skip a repeat (`tick::progress_text`).
+    for col in ["work_started INTEGER", "work_label TEXT", "eta_inherited INTEGER", "said_eta INTEGER", "said_left INTEGER", "said_at INTEGER"] {
+        let _ = c.execute(&format!("ALTER TABLE bg_jobs ADD COLUMN {col}"), []);
+    }
     // ciò che si vede in una chat, da chiunque arrivi (16/11): l'ospite nel muro, i turni del proprietario e il lavoro di Jarvis
     // hanno sessioni diverse nella stessa chat e non si vedevano. In #owner-with-jarvis il muro non sapeva che il proprietario
     // aveva autorizzato un ospite e ha taciuto al suo «fammi sapere». Il testo resta qui due giorni, non oltre
@@ -137,8 +150,18 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
         "CREATE TABLE IF NOT EXISTS chat_log (channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT, t INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS chat_log_chat ON chat_log(channel, chat, t);",
     );
+    // One-off data fixes, each run once per database: the row in `once_done` is the marker.
+    let _ = c.execute("CREATE TABLE IF NOT EXISTS once_done (name TEXT PRIMARY KEY, t INTEGER NOT NULL)", []);
+    // The lost jobs the code before the self-relaunch already handled (told, or closed in silence: `notified` other than 1)
+    // must not get the new one line: with no round in their past it would read a false «non sono riuscito a rilanciarlo».
+    // A lost job still waiting for its round (`notified = 1`) gets the new flow like any later loss.
+    if c.execute("INSERT OR IGNORE INTO once_done (name, t) VALUES ('lost_told_backfill', ?1)", [now_ms()]).unwrap_or(0) == 1 {
+        let _ = c.execute("INSERT OR IGNORE INTO bg_notes (job_id, mark) SELECT id, 'lost_told' FROM bg_jobs WHERE state = 'lost' AND COALESCE(notified, 0) <> 1", []);
+    }
     // i thread aperti per un discorso nuovo (threads.rs, 09/11)
     crate::threads::init(&c);
+    // the owner's Discord mentions, read by local apps (mentions.rs)
+    crate::mentions::init(&c);
     crate::card_reply::init(&c)?;
     Ok(Arc::new(Mutex::new(c)))
 }

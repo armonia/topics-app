@@ -178,7 +178,15 @@ export function decideWorktreeReap(input: WorktreeReapInput): WorktreeReapDecisi
   // ospitarla. Committata lì, la cartella smette di essere l'unico appiglio —
   // ed è parola per parola il ragionamento che questo file fa venti righe più
   // sotto per i commit non landati. Senza il mezzo per farlo, si tiene.
+  //
+  // A CARD that is done or archived is the exception (card 06f34e5c, 18/12):
+  // its checkout with uncommitted files stays where it is, untouched. Somebody
+  // closed that card and can still open the folder and decide what those files
+  // are; sealing them in a commit and removing the folder is not the GC's call.
+  // Only an orphan (no card claims it) has its residue saved on the branch.
   if (input.hasRealDirt) {
+    const orphan = input.taskStatus === null && !input.taskArchived;
+    if (!orphan) return { action: "keep", reason: "modifiche non committate (junk escluso)" };
     if (input.canCommitResidue && input.mode === "branch" && !input.branchGone) {
       return { action: "commit-residue", reason: "modifiche non committate: si salvano sul branch, poi il checkout è una copia in più" };
     }

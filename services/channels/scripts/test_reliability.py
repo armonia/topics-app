@@ -59,6 +59,7 @@ def main():
     code, out = run(turns, [])
     assert code == 1 and "risposta mancante al proprietario" in out, out
     test_delivery_checks(now)
+    test_background_registration_after_turn_closed(now)
     print("ok")
 
 
@@ -76,6 +77,21 @@ def build(schema, sql):
 
 def checks(db, now):
     return dict(reliability.delivery_last_day(db, now))
+
+
+def test_background_registration_after_turn_closed(now):
+    """A later background registration does not keep a finished chat turn open."""
+    origin = now - 60 * 60_000
+    turns = [(1, "discord:c", "discord", "c", "t", "group", "test", "done", origin, '{"owner": true}')]
+    outbox = [(1, "discord", "c", "t", "turno:1", "sent", origin + 30_000, origin + 30_000)]
+    logs = [(origin + 30_000, "testo_finale_privato", "turno:1"), (origin + 50 * 60_000, "bg_registrati", "turno:1")]
+    db = build(SCHEMA, [
+        ("INSERT INTO turns (id, key, channel, chat, thread, chat_type, text, status, created, meta) VALUES (?,?,?,?,?,?,?,?,?,?)", turns),
+        ("INSERT INTO outbox (id, channel, chat, thread, origin, status, created, sent_at) VALUES (?,?,?,?,?,?,?,?)", outbox),
+        ("INSERT INTO log VALUES (?,?,?)", logs),
+    ])
+    code, out = run_db(db)
+    assert code == 0 and "Soglie: verde" in out, out
 
 
 def test_delivery_checks(now):

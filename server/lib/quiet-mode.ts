@@ -29,6 +29,21 @@ export function isQuietMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
+/**
+ * `TOPICS_QUIET_KEEP`: comma-separated fragments of a start's name that stay ON
+ * in quiet mode. For profiling a copy with the read-only polls alive (CI
+ * status, usage sampling) without letting it act: never list a start that
+ * writes outside the copy.
+ */
+export const QUIET_KEEP_ENV = "TOPICS_QUIET_KEEP";
+
+function quietKeeps(what: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env[QUIET_KEEP_ENV];
+  if (!raw) return false;
+  const lower = what.toLowerCase();
+  return raw.split(",").some((f) => f.trim() !== "" && lower.includes(f.trim().toLowerCase()));
+}
+
 const said = new Set<string>();
 
 /**
@@ -37,6 +52,7 @@ const said = new Set<string>();
  */
 export function quietSkip(what: string): boolean {
   if (!isQuietMode()) return false;
+  if (quietKeeps(what)) return false;
   if (!said.has(what)) {
     said.add(what);
     console.log(`[quiet] ${what}: off (${QUIET_ENV}=1)`);

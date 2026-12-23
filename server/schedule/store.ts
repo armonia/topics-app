@@ -31,8 +31,23 @@ export interface AgentJobAction {
   model?: string;
 }
 
+/**
+ * What a `card` job makes: a card on the job's board each occurrence. With a `prompt` it is a recurring
+ * agent card (SCHED-10): the prompt is the card's description and `model` its model.
+ */
+export interface CardJobAction {
+  kind: "card";
+  text: string;
+  status: ScheduledStatus;
+  labels: string[];
+  prompt?: string;
+  model?: string;
+  /** The registry agent each card runs as: in its workspace, with no worktree. */
+  agentId?: string;
+}
+
 export type JobAction =
-  | { kind: "card"; text: string; status: ScheduledStatus; labels: string[] }
+  | CardJobAction
   | CommandJobAction
   | AgentJobAction;
 

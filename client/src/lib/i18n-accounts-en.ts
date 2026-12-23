@@ -224,6 +224,7 @@ const ACCOUNTS_EN: Dict = {
   'accounts.expiring.one': '{name}: {left} unused, ends {date} (in {n} d)',
   'accounts.access.toggle': 'Login and spending',
   'accounts.access.link': 'Open the subscription page',
+  'accounts.access.payLink': 'Pay the overdue invoice',
   'accounts.top.title': 'Who spent the last 24 hours',
   'accounts.top.none': 'Nothing spent in the last 24 hours',
   'accounts.login.chip': 'log in again',

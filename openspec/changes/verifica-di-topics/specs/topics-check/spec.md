@@ -50,6 +50,12 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 - **GIVEN** tetto 3 e tre card d'indagine già aperte oggi
 - **THEN** il quarto problema SHALL NOT aprire una card e la riga SHALL dirlo
 
+#### Scenario: attesa della card mentre il pavimento della macchina è attivo
+- **GIVEN** una card in Todo con un motivo di coda registrato per la card, per esempio l'attesa di una macchina con uno strumento o di un pacchetto, mentre è attivo il pavimento di disco o RAM
+- **THEN** la Verifica SHALL usare il motivo della card e SHALL NOT attribuirle la causa `resources`
+- **AND** se il motivo è registrato dopo il campionamento, la cura SHALL rileggere la card e SHALL NOT aprire l'indagine `resources`
+- **AND** una card ferma per il pavimento SHALL aprire l'indagine solo se la misura corrente conferma che il pavimento è ancora attivo
+
 ### Requirement: CHECK-04 — Una volta al giorno, gli stessi conti e una sola lettura AI
 
 Una volta al giorno il giro SHALL ricalcolare le voci sulle 24 ore e fare una sola chiamata al
@@ -62,3 +68,9 @@ MISURA: `bun test server/services/topics-check-daily.test.ts` con modello finto:
 #### Scenario: firma d'errore già vista
 - **GIVEN** una firma d'errore presente anche nei 7 giorni prima
 - **THEN** SHALL NOT entrare nella lettura del giorno
+
+#### Scenario: molti blocchi, nessun profilo pesante da solo
+- **GIVEN** almeno 10 blocchi reali sopra 1 s nelle 24 ore, sparsi fra profili sotto soglia
+- **WHEN** girano le voci di prestazione
+- **THEN** SHALL uscire un solo ritrovamento `lag:stalls`
+

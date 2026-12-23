@@ -101,6 +101,8 @@ export function harness(opts: {
   pcWakeable?: boolean;
   /** The PC's declared slots (0 = being drained). */
   pcSlots?: number;
+  /** The PC reports its resources (read on every machines() call, so a test can move the reading). */
+  pcResources?: () => Partial<OverflowMachine>;
   /** What `createRun` throws instead of answering (a cloud account without environments). */
   createRunError?: () => Error | null;
   /** What `readRun` throws instead of answering, while set (a live run's account refused). */
@@ -130,12 +132,18 @@ export function harness(opts: {
   localCaps?: MachineCapabilities;
   /** The classifier's verdict on whether a card must touch this machine's own files (absent = no classifier wired). */
   localFilesVerdict?: () => boolean | null;
+  /** The live worktree of a held resume (`liveWorktree`): absent = none. */
+  liveWorktree?: (taskId: string) => { dirty: boolean | null; branch: string | null } | null | Promise<{ dirty: boolean | null; branch: string | null } | null>;
   /** MACHINE-20: what the PC reported. */
   pcCaps?: MachineCapabilities;
+  /** MACHINE-45: the coding runtimes the PC reported ready (absent = not reported). */
+  pcRuntimes?: string[];
   /** The card's project checkout on this machine (`repoPathOfTask`). */
   repoPath?: string;
   /** The Mac bridge's verdict (absent = bridge off, the default). */
   macBridge?: DispatcherDeps["macBridge"];
+  /** What the cloud answers on the project's repository refusal (absent = not wired). */
+  cloudRefusal?: DispatcherDeps["cloudRefusesProject"];
 } = {}) {
   const db = freshDb();
   const svc: TaskService = createTaskService(db);
@@ -152,7 +160,7 @@ export function harness(opts: {
   const runCard = new Map<string, string>();
   const machines = (): OverflowMachine[] => [
     { id: CLOUD, name: NAME[CLOUD], kind: "cloud", online: opts.cloudOnline ?? true, capabilities: { os: "linux", tools: [], secrets: [] } },
-    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) },
+    { id: PC, name: NAME[PC], kind: "node", online: opts.pcOnline ?? true, wakeable: opts.pcWakeable ?? false, ...(opts.pcSlots !== undefined ? { slots: opts.pcSlots } : {}), ...(opts.pcResources ? { resourceReport: true as const, ...opts.pcResources() } : {}), ...(opts.pcCaps ? { capabilities: opts.pcCaps } : {}) , ...(opts.pcRuntimes ? { runtimes: opts.pcRuntimes } : {}) },
   ];
 
   const deps: DispatcherDeps = {
@@ -219,10 +227,12 @@ export function harness(opts: {
     },
     overflowMachines: machines,
     ...(opts.macBridge ? { macBridge: opts.macBridge } : {}),
+    ...(opts.liveWorktree ? { liveWorktree: async (taskId: string) => opts.liveWorktree!(taskId) } : {}),
     ...(opts.localFilesVerdict ? { classifyLocalFiles: async () => opts.localFilesVerdict!() } : {}),
     ...(opts.localCaps ? { localCapabilities: () => opts.localCaps! } : {}),
     ...(opts.repoPath ? { repoPathOfTask: () => opts.repoPath! } : {}),
     githubOriginOf: async () => opts.github ?? true,
+    ...(opts.cloudRefusal ? { cloudRefusesProject: opts.cloudRefusal } : {}),
     ...(opts.paceReason ? { cloudPaced: () => true, cloudPaceReason: () => opts.paceReason! } : {}),
     ...(opts.realCredit ? {} : { cloudCredit: () => opts.cloudCredit ?? true }),
     // Default `unknown`: the previous order, so a test asks for cloud-first explicitly.

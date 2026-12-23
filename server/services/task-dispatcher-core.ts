@@ -6,6 +6,7 @@
  * `state`, and the small config helpers (retry cap, backoff, delegated policy).
  * Other parts read these members from the shared context.
  */
+import { createPublishBlocks } from "./node-publish-block";
 import { type Task } from "./tasks";
 import { type AdmissionVerdict, type BudgetGateState } from "../../shared/board";
 import { decideNight, deadlineFrom } from "./night-mode";
@@ -293,6 +294,7 @@ export function createDispatcherCore(deps: DispatcherDeps) {
   const memoryHeldCards = new Map<string, { projectId: string; round: number }>();
   /** Per board: how many dispatch rounds have begun. Bumped first thing, before any early return. */
   const overflowRounds = new Map<string, number>();
+  const publishBlocks = createPublishBlocks();
   // Per project: does it have the git origin the remote lane finds it by (a card
   // moved without one would be parked over there), and is that origin on GitHub
   // (the only host Cloud Claude clones from: elsewhere it refuses the run and the
@@ -505,5 +507,5 @@ export function createDispatcherCore(deps: DispatcherDeps) {
     reconciling: null as Promise<void> | null,
   };
 
-  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, backoffMs, beginDelegated, capHeldNoted, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
+  return { RECONCILE_GRACE_MS, admissionCountingSince, attemptCap, backoffMs, beginDelegated, capHeldNoted, clock, commandWaits, delegatedPolicy, deps, evaluateNight, externallyHeldNoted, fanOutBlockedNoted, floorBlockSent, floorHeldNoted, graceMs, graceTimers, heavyHeldNoted, heavyHoldSince, heldOffNoted, heldWritten, inFlight, liveTurns, livenessGraceMs, log, memoryHeldCards, noCheckExemptions, overflowBranch, overflowBranchPending, overflowOrigin, overflowOriginPending, overflowRounds, pendingResume, planHeldNoted, projectPauseHeldNoted, providerErrors, publishBlocks, recentlyEnded, recordDelegated, remoteClaimDeclinedNoted, retryWaits, shared, slotWaits, spendHeldNoted, usageLedgers, waitingForSlot };
 }

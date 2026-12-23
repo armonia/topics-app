@@ -25,6 +25,9 @@ mod shortcuts_generated;
 /// outside the tests.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
+mod person_key;
+#[cfg(target_os = "macos")]
+mod person_key_se;
 mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
@@ -151,6 +154,9 @@ mod menu_chords_win;
 /// e il comando con cui la UI li ritira. Il trasporto sta lì, la decisione su
 /// cosa aprire sta in `shared/os-open-path.ts`.
 mod os_open;
+
+/// `/task/<id>` and `/topic/<id>` links handed over by other processes.
+mod deep_link;
 
 /// Is the app beside the binaries it was built with? An installer that cannot
 /// overwrite a RUNNING sidecar skips it and still reports success, so "app.exe
@@ -406,6 +412,9 @@ pub fn run() {
             // consegnandoci i suoi argomenti: nessun avvio a freddo, nessun
             // server da riattaccare, il path arriva a una app che ha già tutto
             // in memoria.
+            for arg in args.iter().skip(1) {
+                deep_link::open_link(app, arg);
+            }
             let paths = os_open::open_paths_from_args(&args);
             deliver_os_open_paths(app, paths);
         }))
@@ -518,9 +527,18 @@ pub fn run() {
         // but `run_menu_action` is also the body the keyboard chords run
         // (`menu_chords_win`), and this handler is inert without a menu.
         .on_menu_event(|app, event| run_menu_action(app, event.id().0.as_str()))
-        .setup(move |app| sidecar_boot::app_setup(app, dev_serve))
+        .setup(move |app| {
+            // Open the signing key at launch so the keychain is asked once, early.
+            person_key::warm_up(app.handle().clone());
+            sidecar_boot::app_setup(app, dev_serve)
+        })
         .invoke_handler(tauri::generate_handler![
             perf_metrics::perf_metrics,
+            person_key::person_public_key,
+            person_key::person_sign,
+            person_key::person_sign_enroll,
+            person_key::person_key_status,
+            person_key::person_key_replace,
             window_focus::window_focus_state,
             window_chrome::set_traffic_lights,
             window_chrome::set_theme,
@@ -596,6 +614,7 @@ pub fn run() {
             window_chrome::window_is_maximized,
             window_chrome::window_set_floating,
             os_open::take_os_open_paths,
+            deep_link::take_deep_link_tokens,
             // The boot verdict, for the single-page app's own offline state: the reconnect page
             // says it too, but only a document navigation ever reaches that page.
             boot_degraded::boot_degraded,

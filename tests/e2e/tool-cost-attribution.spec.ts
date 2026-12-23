@@ -109,14 +109,14 @@ test.describe.serial("Costo per-azione sulle righe di tool", () => {
     const readRow = page.locator('[data-testid="tool-call-row-tc-read-big"]');
     const bashRow = page.locator('[data-testid="tool-call-row-tc-bash-tiny"]');
     await expect(readRow).toBeVisible({ timeout: 10_000 });
-    await expect(readRow.locator('[data-testid="tool-cost"]')).toContainText("$0.03");
-    await expect(bashRow.locator('[data-testid="tool-cost"]')).toContainText("$0.0012");
+    await expect(readRow.locator('[data-testid="tool-cost"]')).toContainText("0,03 $");
+    await expect(bashRow.locator('[data-testid="tool-cost"]')).toContainText("<0,01 $");
 
     // Gruppo: UNA riga col costo sommato delle sue azioni (1.5+1.1+2.4 = $0.05).
     const group = page.locator('[data-testid="tool-group-row"]');
     await expect(group).toBeVisible();
     await expect(group).toContainText("3 azioni");
-    await expect(group.locator('[data-testid="tool-group-cost"]')).toContainText("$0.05");
+    await expect(group.locator('[data-testid="tool-group-cost"]')).toContainText("0,05 $");
 
     // Evidenza di review, allegata al risultato del test.
     //

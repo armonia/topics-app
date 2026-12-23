@@ -640,7 +640,45 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
       // the new run gets a fresh card. Without the release the UNIQUE index
       // would make every rerun after a DELETE (KANBAN-77) fail with a
       // constraint error instead of starting.
+      // Everything that can refuse the run before a card is created, run once. The
+      // repoint below needs it ahead of the unhook: a refusal after the unhook would
+      // leave a node-born card without its blocker.
+      let preflightDone: { resp: Response } | { baseBranch: string | null } | undefined;
+      const preflight = async () => {
+        if (preflightDone) return preflightDone;
+        // PROJECT PAUSE. A node does not start the run of a paused project: the
+        // origin says its own pause in the body, and this node's project for the
+        // same repository is asked through the one turn gate. Nothing is created,
+        // so the origin card simply waits for "Continua" on its side.
+        if (body.originPaused === true || !turnGate(db, automation("node-run"), projectIdForPath(project.path)).allowed) {
+          return (preflightDone = { resp: json({ error: "project paused", code: "project_paused" }, 409) });
+        }
+
+        // The branch the run starts from, when the origin card already has one: a
+        // ref name and nothing else, since it ends up as `origin/<name>` in git.
+        const baseBranch = nodeRunBaseBranch(body.baseBranch);
+        if (baseBranch === undefined) return (preflightDone = { resp: errorResponse(400, "baseBranch must be a branch name") });
+
+        // A node that cannot reach origin (no GitHub access, by choice) cannot start from
+        // the branch by itself: the origin board sends it as a bundle, or is told to.
+        if (baseBranch) {
+          if (typeof body.branchBundle === "string" && body.branchBundle) {
+            const planted = await plantCarriedBranch(project.path, baseBranch, new Uint8Array(Buffer.from(body.branchBundle, "base64")), runGit);
+            if (!planted.ok) return (preflightDone = { resp: errorResponse(400, `branchBundle: ${planted.reason}`) });
+          } else {
+            const fetched = await runGit(project.path, ["fetch", "--no-tags", "origin", baseBranch]);
+            if (fetched.code !== 0) {
+              return (preflightDone = { resp: json({ error: "branch_unreachable", code: "branch_unreachable", baseBranch }, 409) });
+            }
+            // Origin answered: a copy planted by an earlier bundle must not shadow it.
+            await runGit(project.path, ["update-ref", "-d", carriedRef(baseBranch)]);
+          }
+        }
+        return (preflightDone = { baseBranch });
+      };
+
       const key = RUN_KEY_PREFIX + originTaskId;
+      let repointBlockers: string[] = [];
       const prior = db.query("SELECT id, project_id, archived, status, dispatch_state, text, base_branch FROM tasks WHERE claude_task_id = ?").get(key) as
         | { id: string; project_id: string; archived: number; status: string; dispatch_state: string | null; text: string; base_branch: string | null }
         | null;
@@ -676,39 +714,34 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           // those two statuses the refusal is an error and no new copy is
           // created. A `review`/`done` copy is not reclaimable that way, so
           // leaving it unarchived and starting the new run anyway is safe.
-          if (code !== "blocks_live_dependent" || prior.status === "todo" || prior.status === "backlog") return resp;
+          const claimable = prior.status === "todo" || prior.status === "backlog";
+          if (code !== "blocks_live_dependent") return resp;
+          if (claimable) {
+            // A blocker born only on this node (no mirror key) has no origin card to
+            // disagree with: unhook it, archive the stale copy, and the new copy
+            // takes its place below. A mirrored blocker stays a refusal.
+            const dependents = db.query("SELECT id, claude_task_id FROM tasks WHERE blocked_by_task_id = ? AND archived = 0").all(prior.id) as
+              Array<{ id: string; claude_task_id: string | null }>;
+            const nativeOnly = dependents.length > 0 && dependents.every((d) => !d.claude_task_id?.startsWith(RUN_KEY_PREFIX));
+            if (!nativeOnly) return resp;
+            // A refusal found after the unhook would strand the node-born card: ask first.
+            const early = await preflight();
+            if ("resp" in early) return early.resp;
+            for (const d of dependents) db.run("UPDATE tasks SET blocked_by_task_id = NULL WHERE id = ?", [d.id]);
+            const retry = await opts.deleteBoardTask(prior.project_id, prior.id);
+            if (!retry?.ok) {
+              for (const d of dependents) db.run("UPDATE tasks SET blocked_by_task_id = ? WHERE id = ?", [prior.id, d.id]);
+              return retry ?? resp;
+            }
+            repointBlockers = dependents.map((d) => d.id);
+          }
         }
       }
       if (prior) db.run("UPDATE tasks SET claude_task_id = NULL WHERE id = ?", [prior.id]);
 
-      // PROJECT PAUSE. A node does not start the run of a paused project: the
-      // origin says its own pause in the body, and this node's project for the
-      // same repository is asked through the one turn gate. Nothing is created,
-      // so the origin card simply waits for "Continua" on its side.
-      if (body.originPaused === true || !turnGate(db, automation("node-run"), projectIdForPath(project.path)).allowed) {
-        return json({ error: "project paused", code: "project_paused" }, 409);
-      }
-
-      // The branch the run starts from, when the origin card already has one: a
-      // ref name and nothing else, since it ends up as `origin/<name>` in git.
-      const baseBranch = nodeRunBaseBranch(body.baseBranch);
-      if (baseBranch === undefined) return errorResponse(400, "baseBranch must be a branch name");
-
-      // A node that cannot reach origin (no GitHub access, by choice) cannot start from
-      // the branch by itself: the origin board sends it as a bundle, or is told to.
-      if (baseBranch) {
-        if (typeof body.branchBundle === "string" && body.branchBundle) {
-          const planted = await plantCarriedBranch(project.path, baseBranch, new Uint8Array(Buffer.from(body.branchBundle, "base64")), runGit);
-          if (!planted.ok) return errorResponse(400, `branchBundle: ${planted.reason}`);
-        } else {
-          const fetched = await runGit(project.path, ["fetch", "--no-tags", "origin", baseBranch]);
-          if (fetched.code !== 0) {
-            return json({ error: "branch_unreachable", code: "branch_unreachable", baseBranch }, 409);
-          }
-          // Origin answered: a copy planted by an earlier bundle must not shadow it.
-          await runGit(project.path, ["update-ref", "-d", carriedRef(baseBranch)]);
-        }
-      }
+      const checked = await preflight();
+      if ("resp" in checked) return checked.resp;
+      const baseBranch = checked.baseBranch;
 
       // On the BOARD, not the store UUID: see the delegated route above.
       const boardId = projectIdForPath(project.path);
@@ -726,6 +759,7 @@ export function createNodesRouter(ctx: AppContext, opts: NodesRouterOpts): Route
           idempotencyKey: key,
         });
         if (nodeCaller) recordNodeRunCaller(db, task.id, nodeCaller);
+        for (const id of repointBlockers) db.run("UPDATE tasks SET blocked_by_task_id = ? WHERE id = ?", [task.id, id]);
         svc.addComment({
           taskId: task.id,
           author: "system",

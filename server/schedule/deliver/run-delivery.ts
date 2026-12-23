@@ -24,6 +24,8 @@ const NO_REPLY = "NO_REPLY";
 const AUTOMATION_FAILED = "AUTOMATION_FAILED";
 /** Runs that finished longer ago than this are history, not something to send now (a first start after an upgrade). */
 const FRESH_MS = 24 * 3_600_000;
+/** A run that made a card waits for the card's delivery: it stays deliverable for a week. */
+const CARD_FRESH_MS = 7 * FRESH_MS;
 const COUNTED_STATUSES = "'ok','error','timeout','failed_to_start'";
 
 export interface RunDeliveryOptions {
@@ -56,6 +58,24 @@ export function textToSend(run: Pick<RunRow, "status" | "stdout_tail" | "exit_co
   return null;
 }
 
+/**
+ * The outcome of a run that made a recurring agent card (a `card` job with a prompt): "open" while the card
+ * is worked, then its delivery summary, with the question when it waits for a person. `undefined` for any
+ * other run, which keeps its own text.
+ */
+export function cardOutcome(db: Database, job: Pick<ScheduledJobRow, "action_json">, taskId: string): string | null | "open" | undefined {
+  const action = JSON.parse(job.action_json) as { kind?: string; prompt?: string };
+  if (action.kind !== "card" || !action.prompt?.trim()) return undefined;
+  const task = db.query("SELECT status, human_ask, archived FROM tasks WHERE id = ?").get(taskId) as { status: string; human_ask: string | null; archived: number } | null;
+  if (!task || task.archived === 1) return null;
+  if (task.status !== "done" && task.status !== "review") return "open";
+  const summary = (db.query("SELECT content FROM task_comments WHERE task_id = ? AND kind = 'delivery' ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(taskId) as { content: string } | null)?.content.trim() ?? "";
+  const ask = task.status === "review" ? task.human_ask?.trim() ?? "" : "";
+  const text = [summary, ask ? `Question: ${ask}` : ""].filter(Boolean).join("\n\n");
+  return text ? text.slice(0, DELIVERED_CHARS) : null;
+}
+
 export function createRunDelivery(options: RunDeliveryOptions) {
   const { db } = options;
   const now = options.now ?? (() => new Date());
@@ -69,15 +89,19 @@ export function createRunDelivery(options: RunDeliveryOptions) {
 
   async function deliverRuns() {
     const since = new Date(now().getTime() - FRESH_MS).toISOString();
+    const cardSince = new Date(now().getTime() - CARD_FRESH_MS).toISOString();
     const rows = db.query(`SELECT r.* FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
-      WHERE j.deliver_json IS NOT NULL AND r.finished_at IS NOT NULL AND r.finished_at > ?
+      WHERE j.deliver_json IS NOT NULL AND r.finished_at IS NOT NULL AND (r.finished_at > ? OR (r.task_id IS NOT NULL AND r.finished_at > ?))
         AND r.status IN ('ok','error','timeout','cancelled')
         AND j.awaiting_owner = 0 AND (j.deliver_since IS NULL OR r.finished_at > j.deliver_since)
-        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.key = r.id) ORDER BY r.finished_at, r.rowid`).all(since) as RunRow[];
+        AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.key = r.id) ORDER BY r.finished_at, r.rowid`).all(since, cardSince) as RunRow[];
     const settings = options.settings();
     for (const run of rows) {
       const job = db.query("SELECT * FROM scheduled_jobs WHERE id = ?").get(run.job_id) as ScheduledJobRow;
-      const text = textToSend(run, job.name, previousWasOk(run));
+      // A recurring agent card speaks when its card is delivered, not when it is born (SCHED-11).
+      const card = run.task_id ? cardOutcome(db, job, run.task_id) : undefined;
+      if (card === "open") continue;
+      const text = card !== undefined ? card : textToSend(run, job.name, previousWasOk(run));
       if (text === null) {
         // `record` keeps its answer: a run with nothing to say is closed here once.
         const registry = options.sender.registry;

@@ -22,6 +22,8 @@ import { bootTimerDelay } from "../lib/boot-timer-delay";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { dayOf, zonedParts } from "../lib/device-time-zone";
+import { topicsHome } from "./daemon-state";
+import { ciAbstentions, perfFindings, readPerfInput, realGh, type GhRun, type PerfFinding, type PerfInput } from "./topics-check-perf";
 import {
   CAUSE_TEXT, SAMPLE_INTERVAL_MS, parseSettings, readSamples, runProofs, voices,
   type InvestigationSettings, type Runner, type Sample, type TopicsCheckSettings, type Voice,
@@ -40,7 +42,7 @@ const CHECK_EVERY_MS = 10 * 60_000;
 /** The cheap tier, named only for the provider that has one (the others answer with their own default). */
 const CHEAP_MODEL: Record<string, string> = { "claude-code": "claude-haiku-4-5" };
 
-export interface DailySettings { hour: number; model: string }
+export interface DailySettings { hour: number; model: string; /** Server log files the performance voices read; empty = the app's own `logs/topics-server.log`. */ perfLogs: string[]; /** `owner/name` of the repo whose CI speed checks are read; empty = off. */ ciRepo: string }
 
 /** `reading`: claimed, the call is out. `interrupted`: the server restarted mid-call, a new try follows. */
 export type DailyReason = "reading" | "interrupted" | "unreachable" | "unreadable";
@@ -56,6 +58,8 @@ export interface DailyVerdict {
   cardId: string | null;
   /** Why a red verdict has no card: the day's cap was reached, or the card could not be created. */
   cardNote: "capped" | "failed" | null;
+  /** Performance voices that were red: key and the cure card (null when capped or no board). Never a question. */
+  perf?: { key: string; cardId: string | null }[];
 }
 
 export interface Listed<T> { items: T[]; more: number }
@@ -69,13 +73,20 @@ export interface DailyDeps {
   settings?: () => { daily: DailySettings; language: string | null; checkRaw: TopicsCheckSettings };
   /** Runs the `daily`-tier proofs. */
   run?: Runner;
+  /** Opens the cure card of a red performance voice (straight into Todo). */
+  openCure?: (inv: InvestigationSettings, finding: PerfFinding) => { outcome: "opened" | "capped" | "off"; cardId: string | null };
+  /** What the performance voices read: the logs' text. */
+  perfInput?: (now: number, daily: DailySettings) => PerfInput | Promise<PerfInput>;
+  /** GitHub GET for the CI voice. */
+  gh?: GhRun;
 }
 
 export function parseDailySettings(raw: string | null | undefined): DailySettings {
-  let o: { dailyHour?: unknown; dailyModel?: unknown } = {};
+  let o: { dailyHour?: unknown; dailyModel?: unknown; perfLogs?: unknown; ciRepo?: unknown } = {};
   try { o = raw ? (JSON.parse(raw) as typeof o) ?? {} : {}; } catch { /* defaults */ }
   const hour = typeof o.dailyHour === "number" && Number.isInteger(o.dailyHour) && o.dailyHour >= 0 && o.dailyHour <= 23 ? o.dailyHour : DEFAULT_DAILY_HOUR;
-  return { hour, model: typeof o.dailyModel === "string" ? o.dailyModel.trim() : "" };
+  const perfLogs = Array.isArray(o.perfLogs) ? o.perfLogs.filter((p): p is string => typeof p === "string" && p.trim() !== "") : [];
+  return { hour, model: typeof o.dailyModel === "string" ? o.dailyModel.trim() : "", perfLogs, ciRepo: typeof o.ciRepo === "string" ? o.ciRepo.trim() : "" };
 }
 
 /** The model a provider is asked for: the setting wins, else the provider's cheap tier, else its own default. */
@@ -155,6 +166,7 @@ export function buildPrompt(input: {
   jobs: Listed<{ name: string; lastStatus: string; lastReason: string | null }>;
   stuck: Listed<{ id: string; hours: number; cause: string }>;
   language: string | null;
+  perf?: string[];
 }): string {
   const section = (title: string, l: Listed<unknown> & { lines: string[] }) =>
     `## ${title}\n${l.lines.length ? l.lines.join("\n") : "(none)"}${l.more ? `\n...and ${l.more} more` : ""}`;
@@ -168,6 +180,7 @@ export function buildPrompt(input: {
     section("Error signatures never seen in the 7 days before", { ...input.errors, lines: input.errors.items.map((e) => `${e.count}x ${e.signature}`) }),
     ...(short ? [`Note: the log holds only ${input.errors.baselineDays} full day(s) before the last 24 hours, so "never seen" is relative to that.`] : []),
     section("Scheduled jobs without a proof, last outcome", { ...input.jobs, lines: input.jobs.items.map((j) => `${j.name}: ${j.lastStatus}${j.lastReason ? ` (${j.lastReason})` : ""}`) }),
+    ...(input.perf?.length ? [`## Performance voices already opened as cure cards\n${input.perf.join("\n")}`] : []),
     section("Stuck cards, with the cause written by the 5-minute round", { ...input.stuck, lines: input.stuck.items.map((c) => `${c.id}: ${c.hours} h, ${c.cause}`) }),
   ].join("\n");
 }
@@ -233,6 +246,22 @@ export async function runDaily(db: Database, deps: DailyDeps = {}): Promise<Dail
 
   let verdict: DailyVerdict = { day, at: now, color: "unread", reason: null, line: "", cardId: null, cardNote: null };
   let prompt = "";
+  // The performance voices come first and never depend on the model: an unreachable one must not hide a stall.
+  const perf: NonNullable<DailyVerdict["perf"]> = [];
+  let findings: PerfFinding[] = [];
+  if (deps.perfInput || deps.openCure) try {
+    const home = topicsHome();
+    findings = [
+      ...perfFindings(await (deps.perfInput ?? ((n, dl) => readPerfInput(home, dl.perfLogs, n)))(now, daily)),
+      ...(daily.ciRepo ? await ciAbstentions(daily.ciRepo, deps.gh ?? realGh) : []),
+    ];
+    for (const f of findings) {
+      try { perf.push({ key: f.key, cardId: (deps.openCure ?? (() => ({ outcome: "off" as const, cardId: null })))(checkRaw.investigation, f).cardId }); } catch { perf.push({ key: f.key, cardId: null }); }
+    }
+  } catch (e) {
+    console.warn("[topics-check] performance voices failed:", e instanceof Error ? e.message : e);
+  }
+  if (perf.length) verdict.perf = perf;
   try {
     const samples = readSamples(db, now - DAY_MS - SAMPLE_INTERVAL_MS);
     // The proofs of the daily tier run here (nobody else runs them) and count in the proofs voice of the day.
@@ -244,7 +273,7 @@ export async function runDaily(db: Database, deps: DailyDeps = {}): Promise<Dail
       { ...(last ?? { at: now, todo: 0, machines: [], stuck: [], moves: [] }), checks: [...(last?.checks ?? []), ...dailyProofs] },
     ];
     const dayVoices = voices(withProofs, { ...checkRaw, thresholds: { ...checkRaw.thresholds, seatsWindowHours: 24 } });
-    prompt = buildPrompt({ voices: dayVoices, errors: newErrorSignatures(db, now), jobs: jobsWithoutProof(db, checkRaw.checks.map((c) => c.name)), stuck: stuckWithCause(last), language });
+    prompt = buildPrompt({ voices: dayVoices, errors: newErrorSignatures(db, now), jobs: jobsWithoutProof(db, checkRaw.checks.map((c) => c.name)), stuck: stuckWithCause(last), language, perf: findings.map((f) => f.title) });
     const parsed = parseVerdict(await (deps.ask ?? makeAsk())(prompt, daily.model));
     verdict = parsed ? { ...verdict, ...parsed } : { ...verdict, reason: "unreadable" };
   } catch (e) {
@@ -267,8 +296,8 @@ export async function runDaily(db: Database, deps: DailyDeps = {}): Promise<Dail
  * Boot: look every 10 minutes whether today's reading is due; a failure is logged and never reaches the 5-minute
  * round. The caller keeps this off in the e2e server, where a call to a model costs money.
  */
-export function startTopicsCheckDaily(db: Database, openCard: DailyDeps["openCard"]): void {
-  const safeRun = () => void runDaily(db, { openCard }).catch((e) => console.warn("[topics-check] daily failed:", e instanceof Error ? e.message : e));
+export function startTopicsCheckDaily(db: Database, openCard: DailyDeps["openCard"], openCure?: DailyDeps["openCure"]): void {
+  const safeRun = () => void runDaily(db, { openCard, openCure }).catch((e) => console.warn("[topics-check] daily failed:", e instanceof Error ? e.message : e));
   setTimeout(() => {
     safeRun();
     setInterval(safeRun, CHECK_EVERY_MS).unref?.();

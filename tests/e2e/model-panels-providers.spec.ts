@@ -71,12 +71,12 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
-  const picker = page.getByTestId("provider-model-picker");
+  const picker = page.getByTestId("session-profile-pill");
   await picker.waitFor({ state: "visible", timeout: 10_000 });
   return { picker, writes };
 }
 
-const popover = (page: Page) => page.getByTestId("provider-model-popover");
+const popover = (page: Page) => page.getByTestId("session-profile-panel");
 const models = (page: Page) => page.getByTestId("model-selector-panel");
 const level = (page: Page) => page.getByTestId("providers-level");
 const card = (page: Page, name: string) => level(page).getByTestId(`provider-card-${name}`);
@@ -266,7 +266,7 @@ test.describe("desktop 1440 × 900, the list and the detail", () => {
     await openAiGroup.locator('[data-testid="model-row"][data-model="gpt-5.5"]').first().click();
     await expect(popover(page)).toHaveCount(0);
     await expect(picker).toHaveAttribute("data-model", "gpt-5.5");
-    await expect(page.getByTestId("provider-model-picker-label")).toHaveText(/^GPT-5\.5 · via /);
+    await expect(page.getByTestId("session-profile-pill-label")).toHaveText("GPT-5.5");
     const video = page.video();
     const dir = process.env.MSEL_SHOTS_DIR;
     if (video && dir) {
@@ -524,3 +524,44 @@ test.describe("phone 390 × 844", () => {
     expect(await axeViolations(page, '[data-testid="providers-level"]'), "dark").toEqual([]);
   });
 });
+
+// The attachments cleanup lists what would leave now; a long list scrolls, so it takes the
+// focus from the keyboard, is named by the count above it and shows its ring (axe
+// scrollable-region-focusable). The pending files are stubbed long enough to scroll; every
+// width saves its shot under `test-results/visual-proof/`, the folder CI uploads.
+const REASONS = ["test-video", "old-proof", "duplicate", "junk-folder"] as const;
+for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 3440, height: 1440 }]) {
+  test.describe(`the attachments cleanup list, ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("a long pending list scrolls, takes the keyboard focus with its ring, and axe finds nothing", async ({ page, request }) => {
+      const pending = Array.from({ length: 30 }, (_, i) => ({ path: `/media/topic-${i % 4}/proof-${String(i).padStart(2, "0")}.mp4`, size: (i + 1) * 3_000_000, reason: REASONS[i % REASONS.length] }));
+      await page.route("**/api/media-cleanup", (route) => route.fulfill({
+        json: {
+          rule: { enabled: true, proofDays: 30, videoDays: 14, dedupe: true, junkFolders: true },
+          pending, pendingCount: pending.length, pendingBytes: pending.reduce((n, p) => n + p.size, 0), lastRun: null,
+        },
+      }));
+      const { picker } = await openChat(page, request, KEYS);
+      await openProvidersLevel(page, picker);
+      await card(page, "topics").getByTestId("provider-card-open").click();
+      const topics = page.getByTestId("provider-detail-topics");
+      const list = topics.getByTestId("media-cleanup-list");
+      await expect(list.locator("li")).toHaveCount(30);
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await expect(list).toHaveAccessibleName(/30/);
+      // Every reason reads in words, never as its key.
+      await expect(list).not.toContainText("settings.mediaCleanup");
+      // From the field above, one Tab lands on the list, the way a keyboard user reaches it.
+      await topics.getByTestId("media-cleanup-videoDays").focus();
+      await page.keyboard.press("Tab");
+      await expect(list).toBeFocused();
+      expect(await list.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+      expect(await list.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+      expect(await axeViolations(page, '[data-testid="provider-detail-topics"]')).toEqual([]);
+      await list.scrollIntoViewIfNeeded();
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: `test-results/visual-proof/media-cleanup-list-focus-${viewport.width}.png` });
+    });
+  });
+}

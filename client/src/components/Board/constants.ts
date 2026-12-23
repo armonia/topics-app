@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { CalendarClock, PackageCheck, Square, TimerOff } from 'lucide-react';
+import { PackageCheck, Square, TimerOff } from 'lucide-react';
 import { MAX_FANOUT, PARKED_STOPPED, PARKED_WAITED_OUT } from '../../lib/board';
 import type { TaskLabel, TaskStatus } from '../../lib/board';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
@@ -97,7 +97,7 @@ export const STATUS_ICON_COLOR: Record<TaskStatus, string> = {
 // tint under it being the same `-500/15` in both themes. Light reads `-800`,
 // dark keeps the `-300` it always had. Same rule on every chip of the card
 // (`Card.tsx`, `CardLive.tsx`, `atoms.tsx`).
-export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; titleKey?: string; Icon?: LucideIcon }> = {
+export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; titleKey?: string; Icon?: LucideIcon; pending?: boolean }> = {
   // RIPIEGO, non la voce principale: da quando ogni card in `todo` porta la sua
   // ragione (`task.queueReason`, risolta dal server) questi due si disegnano solo
   // se quella manca — cioè se il server non è riuscito a calcolarla. Restano
@@ -112,7 +112,10 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // CONTRARIO — «altri aspettano questa» (vedi `waitingOnThisChip`) — e due
   // fatti opposti non possono condividere un'etichetta, qualunque cosa dica il
   // tooltip. Un tooltip, poi, su un telefono non esiste.
-  waiting: { textKey: 'board.dispatch.waiting', cls: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300', titleKey: 'board.dispatch.waiting.title', Icon: CalendarClock },
+  //
+  // Its glyph is the PENDING loader (`loaderState.ts`), the slow indigo orbit:
+  // the card waits on something that is not you, and time passes by itself.
+  waiting: { textKey: 'board.dispatch.waiting', cls: STATUS_CHIP.pending, titleKey: 'board.dispatch.waiting.title', pending: true },
   starting: { textKey: 'board.dispatch.starting', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
   working: { textKey: 'board.dispatch.working', cls: STATUS_CHIP.working },
   // Both live in Review, but they ask different things of the human:
@@ -285,7 +288,7 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
  * Perché sul contenitore e non sul viewport: queste barre vivono dentro una
  * pane, e una pane può essere molto più stretta di qualunque breakpoint `sm:`
  * — che guarda la finestra e quindi non scatta mai. Stesso schema del composer
- * della chat (`ChatInput.tsx` + `ProviderModelPicker.tsx`).
+ * della chat (`ChatInput.tsx` + `SessionProfilePill.tsx`).
  */
 export const CHIP_LABEL = 'truncate @max-[28rem]:hidden';
 

@@ -32,6 +32,9 @@ import { claudeProjectsRoot, topSessions } from "../usage/top-sessions";
 import { sendToSession } from "../usage/top-sessions-send";
 import type { WaitingStore } from "../attention/waiting-items";
 import type { TopSessionsResult } from "../../shared/top-sessions";
+import type { CardLiveWeightsAnswer } from "../../shared/card-live-weight";
+import { cardLiveWeights } from "../lib/card-live-weight";
+import { cpus } from "node:os";
 import { authorForSender, mergeChannelPerson, parseSender, senderAllowed, type Sender } from "../lib/person-identities";
 
 /**
@@ -121,6 +124,13 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
      */
     if (method === "GET" && pathname === "/api/usage/consumption") {
       return json(await getSessionConsumption(ctx).read());
+    }
+
+    // GET /api/usage/live-weights: what every card in flight weighs, measured
+    // on the dispatcher's beat, and the CPU that measuring costs (MACHINE-44).
+    if (method === "GET" && pathname === "/api/usage/live-weights") {
+      const body: CardLiveWeightsAnswer = { cards: cardLiveWeights.list(), cost: cardLiveWeights.cost(cpus().length || 1), intervalMs: 10_000 };
+      return json(body);
     }
 
     // GET /api/usage/top-sessions: the heaviest sessions of the last 24 h, from the user's own transcripts.

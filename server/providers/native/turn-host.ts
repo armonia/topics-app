@@ -6,6 +6,14 @@
  * broker keeps the process and every line it writes, and the next server
  * reads them back and follows the rest live.
  *
+ * POOL MODE (`--pool`, added by the broker). One process serves several turns
+ * at once, to keep the footprint of many live agents small. The broker
+ * multiplexes the pipes: every stdin and stdout line is `<id>\t<payload>`, one
+ * `id` per turn. A payload the host has no turn for is that turn's spec; a
+ * payload that starts with \x01 is a frame of the pipe itself (`\x01kill`
+ * in, `\x01exit <code>` out). The turn's own state (the MCP fleet proxy, its
+ * commands, its journal) is scoped to it, never to the process.
+ *
  * PROTOCOL. stdin: the first line is the turn's spec (`TurnSpec`); later lines
  * are controls (`HostControl` in `turn-effects.ts`: abort, and the freeze and
  * thaw of a command's deadline). stdout: the journal
@@ -23,10 +31,11 @@ import { runAgentTurn, type AgentMessage, type AgentTurnOptions } from "./agent-
 import { nativeCommandByPid } from "../../lib/native-command-registry";
 import type { ProviderHold } from "../../lib/provider-hold";
 import { journalHostEffects, type HostControl } from "./turn-effects";
+import { clearProviderHold } from "../../lib/provider-hold";
 import type { Calibration } from "./context-window";
 import type { ToolSpec, ToolResult } from "./tools";
 import type { TopicsToolContext } from "./topics-tools";
-import { setRemoteMcpFleet } from "./mcp-fleet";
+import { runWithRemoteMcpFleet } from "./mcp-fleet";
 import { journalingHandler, JOURNAL_VERSION, type RoundUsage } from "./turn-journal";
 import { bridgeAuthHeaders, loopbackInit } from "../../mcp/topics-http";
 import { defaultLifecycleHooks } from "../../services/lifecycle-hooks";
@@ -78,6 +87,10 @@ function log(msg: string): void {
 function writeLine(line: string): void {
   try { writeSync(1, line); } catch (err) { log(`stdout write failed: ${(err as Error).message}`); }
 }
+
+/** The pipe's own frames in pool mode (a payload that starts with this byte). */
+const FRAME = "\x01";
+const POOL_KILL = `${FRAME}kill`;
 
 /**
  * Errors that prove the request never reached a server: nothing listens yet
@@ -147,33 +160,24 @@ export async function callServerMcp(
   }
 }
 
-async function readSpecAndControls(onControl: (msg: Partial<HostControl> & { t?: string }) => void): Promise<TurnSpec> {
-  return new Promise((resolve, reject) => {
-    let pending = "";
-    let spec: TurnSpec | null = null;
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk: string) => {
-      pending += chunk;
-      let nl: number;
-      while ((nl = pending.indexOf("\n")) !== -1) {
-        const line = pending.slice(0, nl);
-        pending = pending.slice(nl + 1);
-        if (!line.trim()) continue;
-        let msg: unknown;
-        try { msg = JSON.parse(line); } catch { log("unparseable stdin line"); continue; }
-        if (!spec) { spec = msg as TurnSpec; resolve(spec); continue; }
-        onControl(msg as Partial<HostControl>);
-      }
-    });
-    process.stdin.on("end", () => { if (!spec) reject(new Error("stdin closed before the spec")); });
-  });
+export interface TurnHandle {
+  /** One control line for this turn (abort, steer, freeze, thaw). */
+  control(msg: Partial<HostControl> & { t?: string }): void;
+  /** Runs the turn to its `end` line. Never rejects. */
+  run(): Promise<void>;
 }
 
-export async function main(): Promise<void> {
+/**
+ * One turn, with its own abort signal, steer queue, journal and MCP proxy.
+ * `write` gets each journal line whole, newline included. Everything the turn
+ * touches that is not its own (the provider hold, the plan usage) is the
+ * process's, as before.
+ */
+export function createTurn(spec: TurnSpec, write: (line: string) => void, opts: { pooled?: boolean } = {}): TurnHandle {
   const abort = new AbortController();
   /** Steered messages the server sent, waiting for the next round boundary. */
   const steerWaiting: SteerItem[] = [];
-  const spec = await readSpecAndControls((msg) => {
+  const control: TurnHandle["control"] = (msg) => {
     const item = (msg as { item?: SteerItem }).item;
     if (msg.t === "steer" && typeof item?.id === "string" && typeof item.text === "string") {
       steerWaiting.push(item);
@@ -186,21 +190,39 @@ export async function main(): Promise<void> {
     } else if (msg.t === "thaw" && typeof msg.pid === "number") {
       nativeCommandByPid(msg.pid)?.onThaw(Number((msg as { frozenMs?: number }).frozenMs) || 0);
     }
-  });
-  const handler = journalingHandler(writeLine);
-  handler.emit({ e: "start", v: JOURNAL_VERSION, pid: process.pid, at: Date.now(), model: spec.model });
-  journalHostEffects(handler.emit, spec.hold ?? null);
+  };
+  const run = async (): Promise<void> => {
+    const handler = journalingHandler(write);
+    // A pooled host keeps its provider hold between turns: the server's view at
+    // this turn's spawn is the truth, so a hold it no longer has is dropped.
+    if (opts.pooled && !(spec.hold && spec.hold.untilMs > Date.now())) clearProviderHold();
+    handler.emit({ e: "start", v: JOURNAL_VERSION, pid: process.pid, at: Date.now(), model: spec.model });
+    const stopEffects = journalHostEffects(handler.emit, spec.hold ?? null, opts.pooled ? spec.sessionKey : undefined);
+    let mcpTools = spec.mcpTools ?? [];
+    const fleet = {
+      specs: () => mcpTools,
+      call: async (name: string, input: Record<string, unknown>) => {
+        const out = await callServerMcp(spec, name, input, abort.signal);
+        if (out.specs) mcpTools = out.specs;
+        return out.result;
+      },
+    };
+    try {
+      await runWithRemoteMcpFleet(fleet, () => runTurnBody(spec, handler, abort, steerWaiting, () => mcpTools));
+    } finally {
+      stopEffects();
+    }
+  };
+  return { control, run };
+}
 
-  let mcpTools = spec.mcpTools ?? [];
-  setRemoteMcpFleet({
-    specs: () => mcpTools,
-    call: async (name, input) => {
-      const out = await callServerMcp(spec, name, input, abort.signal);
-      if (out.specs) mcpTools = out.specs;
-      return out.result;
-    },
-  });
-
+async function runTurnBody(
+  spec: TurnSpec,
+  handler: ReturnType<typeof journalingHandler>,
+  abort: AbortController,
+  steerWaiting: SteerItem[],
+  currentMcpTools: () => ToolSpec[],
+): Promise<void> {
   const policy = spec.policy ? { allowed: spec.policy.allowed ? new Set(spec.policy.allowed) : null, noDelegation: spec.policy.noDelegation } : null;
   const { toolAllowedByPolicy } = await import("../../lib/subagent-tool-policy");
   const allowed = (name: string) => toolAllowedByPolicy(policy, name);
@@ -217,7 +239,7 @@ export async function main(): Promise<void> {
     compactAtTokens: spec.compactAtTokens,
     ...(delegation ? { delegation } : {}),
     tools: () => {
-      const all = [...spec.tools, ...mcpTools];
+      const all = [...spec.tools, ...currentMcpTools()];
       return policy ? all.filter((t) => allowed(t.name)) : all;
     },
     ...(policy ? { allowTool: allowed } : {}),
@@ -265,6 +287,96 @@ export async function main(): Promise<void> {
   });
 }
 
+/** Splits `<id>\t<payload>`; null for a line that is not tagged. */
+export function splitTagged(line: string): { id: string; payload: string } | null {
+  const tab = line.indexOf("\t");
+  if (tab <= 0) return null;
+  return { id: line.slice(0, tab), payload: line.slice(tab + 1) };
+}
+
+/** Reads stdin line by line; `onLine` gets each non-empty line without its newline. */
+function readLines(onLine: (line: string) => void, onEnd: () => void): void {
+  let pending = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    pending += chunk;
+    let nl: number;
+    while ((nl = pending.indexOf("\n")) !== -1) {
+      const line = pending.slice(0, nl);
+      pending = pending.slice(nl + 1);
+      if (line.trim()) onLine(line);
+    }
+  });
+  process.stdin.on("end", onEnd);
+}
+
+/** One turn, in a process of its own (the broker started it without `--pool`). */
+export async function main(): Promise<void> {
+  let turn: TurnHandle | null = null;
+  /** Controls that arrive in the same chunk as the spec, before the turn exists. */
+  const early: Array<Partial<HostControl> & { t?: string }> = [];
+  const spec = await new Promise<TurnSpec>((resolve, reject) => {
+    let got = false;
+    readLines((line) => {
+      let msg: unknown;
+      try { msg = JSON.parse(line); } catch { log("unparseable stdin line"); return; }
+      if (!got) { got = true; resolve(msg as TurnSpec); return; }
+      if (turn) turn.control(msg as Partial<HostControl>); else early.push(msg as Partial<HostControl>);
+    }, () => { if (!got) reject(new Error("stdin closed before the spec")); });
+  });
+  turn = createTurn(spec, writeLine);
+  for (const m of early.splice(0)) turn.control(m);
+  await turn.run();
+}
+
+/**
+ * Many turns in one process. The broker tags every line with the turn's id;
+ * a turn's `end` is followed by an exit frame, and the process itself stays
+ * until its stdin closes (the broker retires it once it serves no one).
+ */
+export async function mainPool(): Promise<void> {
+  const turns = new Map<string, TurnHandle>();
+  /** Ids the broker killed: whatever the turn still writes is dropped. */
+  const killed = new Set<string>();
+  const running = new Set<Promise<void>>();
+  const tagged = (id: string, payload: string) => writeLine(`${id}\t${payload}`);
+  const startTurn = (id: string, spec: TurnSpec): void => {
+    const turn = createTurn(spec, (line) => { if (!killed.has(id)) tagged(id, line); }, { pooled: true });
+    turns.set(id, turn);
+    const p = turn.run()
+      .catch((err: unknown) => {
+        log(`turn ${id} failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+        if (!killed.has(id)) tagged(id, JSON.stringify({ e: "error", msg: `turn host failed: ${err instanceof Error ? err.message : String(err)}` }) + "\n");
+      })
+      .finally(() => {
+        turns.delete(id);
+        running.delete(p);
+        if (!killed.has(id)) tagged(id, `${FRAME}exit 0\n`);
+        killed.delete(id);
+      });
+    running.add(p);
+  };
+  await new Promise<void>((resolve) => {
+    readLines((line) => {
+      const t = splitTagged(line);
+      if (!t) { log("untagged stdin line in pool mode"); return; }
+      const turn = turns.get(t.id);
+      if (t.payload === POOL_KILL) {
+        if (turn) { killed.add(t.id); turn.control({ t: "abort", cause: "killed" }); }
+        return;
+      }
+      let msg: unknown;
+      try { msg = JSON.parse(t.payload); } catch { log(`unparseable stdin line for ${t.id}`); return; }
+      if (turn) { turn.control(msg as Partial<HostControl>); return; }
+      if (killed.has(t.id)) return;
+      startTurn(t.id, msg as TurnSpec);
+    }, resolve);
+  });
+  // The broker closed stdin: whatever still runs has no one to answer to.
+  for (const turn of turns.values()) turn.control({ t: "abort", cause: "host-closed" });
+  await Promise.race([Promise.allSettled([...running]), new Promise((r) => setTimeout(r, 3_000))]);
+}
+
 if (import.meta.main) {
   // stdout IS the journal. The loop's own logs (`[native] round:`, which
   // `scripts/token-audit.ts` reads from the server log) go to stderr, which
@@ -273,9 +385,12 @@ if (import.meta.main) {
   console.log = toStderr;
   console.info = toStderr;
   console.debug = toStderr;
-  main().then(() => process.exit(0), (err) => {
+  const pool = process.argv.includes("--pool");
+  // Pool mode only: a turn's own `console.error` lines carry its tag too.
+  if (pool) { console.error = toStderr; console.warn = toStderr; }
+  (pool ? mainPool() : main()).then(() => process.exit(0), (err) => {
     log(`fatal: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
-    writeLine(JSON.stringify({ e: "error", msg: `turn host failed: ${err instanceof Error ? err.message : String(err)}` }) + "\n");
+    if (!pool) writeLine(JSON.stringify({ e: "error", msg: `turn host failed: ${err instanceof Error ? err.message : String(err)}` }) + "\n");
     process.exit(1);
   });
 }

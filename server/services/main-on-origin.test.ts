@@ -150,3 +150,16 @@ describe("main su origin, solo fast-forward", () => {
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
+
+describe("pausa tra i repo", () => {
+  test("tre repo distinti: tra un push e l'altro passa la pausa", async () => {
+    // A runner that answers "unrelated repo" to every question: the push path ends at once, only the pause is measured.
+    const run: GitRunner = async (cwd, args) => ({ code: args[0] === "rev-parse" ? 0 : 1, stdout: args[0] === "rev-parse" ? `/common/${cwd}` : "", stderr: "" });
+    const t0 = Date.now();
+    await sweepUnpushedMains(["r1", "r2", "r3"], () => {}, run, async () => "off" as const, 80);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(150);
+    const t1 = Date.now();
+    await sweepUnpushedMains(["r1", "r2", "r3"], () => {}, run, async () => "off" as const, 0);
+    expect(Date.now() - t1).toBeLessThan(100);
+  });
+});

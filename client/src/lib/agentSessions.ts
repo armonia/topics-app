@@ -15,6 +15,7 @@
  */
 import type { TerminalSessionInfo, Topic } from '../types';
 import { MAIN_AGENT, agentName, agentOfPath, isAgentPath } from '../../../shared/agent-home';
+import { topicList, topicsBySessionKey } from './topicList';
 
 // The criterion lives in `shared/agent-home.ts` (the server reads it too, for the
 // card's origin); re-exported so the client keeps importing it from here.
@@ -54,7 +55,8 @@ export function isErrorText(text: string | undefined): boolean {
   return !!text && /^\s*(?:⚠|API (?:Error|\d{3}))/.test(text);
 }
 
-export type AgentSessionState = 'working' | 'waiting' | 'idle';
+/** `pending`: its turn is closed or sits on a wait tool, and it waits on work that is not you (BGVIS-10). */
+export type AgentSessionState = 'working' | 'pending' | 'waiting' | 'idle';
 
 /** What the grouping reads of a terminal: the roster's fields, nothing more. */
 export type AgentTerminalInput = Pick<TerminalSessionInfo, 'id' | 'name' | 'createdAt' | 'type' | 'parentSessionKey'>;
@@ -93,6 +95,8 @@ export interface AgentGroup {
   /** Every session, sub-agents included. */
   total: number;
   working: number;
+  /** Sessions that wait on their own work (`pending`), apart from the ones at work. */
+  pending: number;
   waiting: number;
   errors: number;
   lastActivity: number;
@@ -100,7 +104,7 @@ export interface AgentGroup {
   state: AgentSessionState;
 }
 
-const RANK: Record<AgentSessionState, number> = { waiting: 2, working: 1, idle: 0 };
+const RANK: Record<AgentSessionState, number> = { waiting: 3, working: 2, pending: 1, idle: 0 };
 
 function stamp(t: Topic): number {
   const v = Date.parse(t.updatedAt || t.createdAt);
@@ -125,13 +129,14 @@ export function groupAgentSessions(
   waiting: ReadonlySet<string>,
   errored: ReadonlySet<string> = new Set(),
   terminals: ReadonlyArray<AgentTerminalInput> = [],
+  pending: ReadonlySet<string> = new Set(),
 ): AgentGroup[] {
   const agentIds = agentTopicIds(topics);
-  const own = Object.values(topics).filter((t) => !t.archived && agentIds.has(t.id));
+  const own = topicList(topics).filter((t) => !t.archived && agentIds.has(t.id));
   const byKey = new Map(own.map((t) => [t.sessionKey, t]));
   const node = (t: Topic): AgentSession => ({
     topic: t,
-    state: waiting.has(t.id) ? 'waiting' : working.has(t.id) ? 'working' : 'idle',
+    state: waiting.has(t.id) ? 'waiting' : pending.has(t.id) ? 'pending' : working.has(t.id) ? 'working' : 'idle',
     lastActivity: stamp(t),
     error: errored.has(t.id),
     children: [],
@@ -142,7 +147,7 @@ export function groupAgentSessions(
   const groupOf = (id: string): AgentGroup => {
     let g = groups.get(id);
     if (!g) {
-      g = { id, name: agentName(id), sessions: [], terminals: [], total: 0, working: 0, waiting: 0, errors: 0, lastActivity: 0, state: 'idle' };
+      g = { id, name: agentName(id), sessions: [], terminals: [], total: 0, working: 0, pending: 0, waiting: 0, errors: 0, lastActivity: 0, state: 'idle' };
       groups.set(id, g);
     }
     return g;
@@ -150,6 +155,7 @@ export function groupAgentSessions(
   const count = (g: AgentGroup, state: AgentSessionState, at: number) => {
     g.total++;
     if (state === 'working') g.working++;
+    if (state === 'pending') g.pending++;
     if (state === 'waiting') g.waiting++;
     g.lastActivity = Math.max(g.lastActivity, at);
     if (RANK[state] > RANK[g.state]) g.state = state;
@@ -167,14 +173,13 @@ export function groupAgentSessions(
   // terminal that did (its key is its id); a chat no longer listed leaves them
   // at the top of the parent's agent, so they stay reachable.
   const agentTerms = agentTerminalIds(topics, terminals);
-  const allByKey = new Map<string, Topic>();
-  for (const t of Object.values(topics)) if (t.sessionKey) allByKey.set(t.sessionKey, t);
+  const allByKey = topicsBySessionKey(topics);
   const termNodes = new Map<string, AgentTerminal>();
   for (const t of terminals) {
     if (!agentTerms.has(t.id)) continue;
     termNodes.set(t.id, {
       terminal: t,
-      state: waiting.has(t.id) ? 'waiting' : working.has(t.id) ? 'working' : 'idle',
+      state: waiting.has(t.id) ? 'waiting' : pending.has(t.id) ? 'pending' : working.has(t.id) ? 'working' : 'idle',
       lastActivity: terminalStamp(t),
       children: [],
     });
@@ -235,11 +240,12 @@ export function groupAgentSessions(
 }
 
 /** The tail of the row: sessions at work and sessions waiting on you, across agents. */
-export function agentTotals(groups: AgentGroup[]): { working: number; waiting: number } {
+export function agentTotals(groups: AgentGroup[]): { working: number; pending: number; waiting: number } {
   let working = 0;
+  let pending = 0;
   let waiting = 0;
-  for (const g of groups) { working += g.working; waiting += g.waiting; }
-  return { working, waiting };
+  for (const g of groups) { working += g.working; pending += g.pending; waiting += g.waiting; }
+  return { working, pending, waiting };
 }
 
 /**
@@ -262,10 +268,9 @@ export function agentTopicIds(topics: Record<string, Topic>): Set<string> {
 }
 
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
-  const byKey = new Map<string, Topic>();
-  for (const t of Object.values(topics)) if (t.sessionKey) byKey.set(t.sessionKey, t);
+  const byKey = topicsBySessionKey(topics);
   const ids = new Set<string>();
-  for (const t of Object.values(topics)) {
+  for (const t of topicList(topics)) {
     const parent = t.subagentOf ? byKey.get(t.subagentOf) : undefined;
     if (isAgentPath(t.projectPath) || isAgentPath(parent?.projectPath)) ids.add(t.id);
   }

@@ -273,8 +273,10 @@ test.describe("card 058ea722: spacing, pinned names, attachments, ghost card", (
         return row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft) - left;
       });
       expect(Math.abs(finance!.gutter - financeRowPad), `the name opens its row: ${JSON.stringify(finance)} vs ${financeRowPad}`).toBeLessThanOrEqual(1);
-      // A chat keeps its leading accordion column, one box and a gap further in.
-      expect(darkroom!.gutter - finance!.gutter, "a chat's name sits one accordion box after a project's").toBeGreaterThan(0);
+      // LAYOUT-26: a chat with no sub-agents reserves no empty accordion box, so
+      // its name opens the row flush with a project's (it used to sit one box
+      // further in and read as the project's child). Changed on purpose.
+      expect(Math.abs(darkroom!.gutter - finance!.gutter), `a chat's name opens its row like a project's: ${JSON.stringify({ darkroom, finance })}`).toBeLessThanOrEqual(1);
       // The Board is a tile of the nav row (LAYOUT-43): its glyph sits OVER its name.
       // Under 210px of nav row the label steps aside and the tile is named by aria-label.
       const boardTile = await page.getByTestId("sidebar-board-generale").evaluate((tile) => {

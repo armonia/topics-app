@@ -1,0 +1,1215 @@
+{
+ "at": 1792936800000,
+ "units": [
+  {
+   "id": "launchd:com.jarvis.channels",
+   "name": "Jarvis · canali e lavori",
+   "type": "servizio",
+   "owner": {
+    "kind": "launchd",
+    "label": "com.jarvis.channels"
+   },
+   "ageS": 7200,
+   "use": {
+    "clients": 0,
+    "text": "nessun client adesso"
+   },
+   "returns": "riparte da solo se si ferma",
+   "verb": "Ferma servizio",
+   "closable": true,
+   "memMB": 1600,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    500,
+    501
+   ],
+   "label": "com.jarvis.channels",
+   "gateway": true
+  },
+  {
+   "id": "dev:220",
+   "name": "Server di sviluppo · astro :4444 · armonia-site",
+   "type": "devserver",
+   "owner": {
+    "kind": "app",
+    "label": "Topics",
+    "ref": "/Applications/Topics Host.app"
+   },
+   "ageS": 93600,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 1300,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    220
+   ],
+   "ports": [
+    4444
+   ],
+   "cwd": "/Users/tester/Projects/armonia-site",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "app:/Applications/Beeper.app",
+   "name": "Beeper",
+   "type": "app",
+   "owner": {
+    "kind": "login",
+    "label": "elemento di login"
+   },
+   "ageS": 259200,
+   "use": {
+    "hours14d": 25.9,
+    "text": "usata 25,9 h in 14 giorni"
+   },
+   "returns": "riparte al login",
+   "verb": "Chiudi app",
+   "closable": true,
+   "memMB": 525,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 3,
+   "pids": [
+    200,
+    201,
+    250
+   ],
+   "bundle": "/Applications/Beeper.app"
+  },
+  {
+   "id": "agent:300",
+   "name": "Claude · armonia-site",
+   "type": "sessione",
+   "owner": {
+    "kind": "terminale",
+    "label": "terminale"
+   },
+   "ageS": 172800,
+   "use": {
+    "text": "aperta da 2 giorni"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi sessione",
+   "closable": true,
+   "memMB": 504,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 3,
+   "pids": [
+    300,
+    301,
+    302
+   ],
+   "sessionId": "8f9fde7a-f737-4a6d-b15a-d5a37738ed0f",
+   "cwd": "/Users/tester/Projects/armonia-site"
+  },
+  {
+   "id": "mcp:wigolo",
+   "name": "MCP wigolo",
+   "type": "mcp",
+   "owner": {
+    "kind": "gateway",
+    "label": "gateway MCP"
+   },
+   "ageS": 300,
+   "use": {
+    "calls": 13,
+    "clients": 0,
+    "text": "13 chiamate nel log del gateway"
+   },
+   "returns": "torna da solo alla prossima chiamata",
+   "verb": "Parcheggia MCP",
+   "closable": true,
+   "memMB": 500,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    601
+   ],
+   "mcp": "wigolo"
+  },
+  {
+   "id": "macos",
+   "name": "macOS",
+   "type": "macos",
+   "owner": {
+    "kind": "sistema",
+    "label": "macOS"
+   },
+   "ageS": null,
+   "use": {},
+   "returns": "lo gestisce macOS",
+   "verb": null,
+   "closable": false,
+   "memMB": 382,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 5,
+   "pids": [
+    1,
+    100,
+    101,
+    102,
+    103
+   ]
+  },
+  {
+   "id": "app:/Applications/Topics Host.app",
+   "name": "Topics",
+   "type": "app",
+   "owner": {
+    "kind": "utente",
+    "label": "la apri tu"
+   },
+   "ageS": 777600,
+   "use": {
+    "hours14d": 40,
+    "text": "usata 40 h in 14 giorni"
+   },
+   "returns": "la riapri tu",
+   "verb": "Chiudi app",
+   "closable": true,
+   "memMB": 330,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 33,
+   "pids": [
+    210,
+    211,
+    1000,
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007,
+    1008,
+    1009,
+    1010,
+    1011,
+    1012,
+    1013,
+    1014,
+    1015,
+    1016,
+    1017,
+    1018,
+    1019,
+    1020,
+    1021,
+    1022,
+    1023,
+    1024,
+    1025,
+    1026,
+    1027,
+    1028,
+    1029,
+    310
+   ],
+   "bundle": "/Applications/Topics Host.app"
+  },
+  {
+   "id": "agent:510",
+   "name": "Claude in background · home · da 5 min",
+   "type": "lavoro",
+   "owner": {
+    "kind": "gateway",
+    "label": "Jarvis · canali e lavori",
+    "ref": 500
+   },
+   "ageS": 300,
+   "use": {
+    "text": "in corso da 5 min"
+   },
+   "returns": "finisce da solo",
+   "verb": "Ferma lavoro",
+   "closable": true,
+   "memMB": 305,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    510,
+    512
+   ]
+  },
+  {
+   "id": "agent:511",
+   "name": "Claude in background · home · da 5 min (2)",
+   "type": "lavoro",
+   "owner": {
+    "kind": "gateway",
+    "label": "Jarvis · canali e lavori",
+    "ref": 500
+   },
+   "ageS": 300,
+   "use": {
+    "text": "in corso da 5 min"
+   },
+   "returns": "finisce da solo",
+   "verb": "Ferma lavoro",
+   "closable": true,
+   "memMB": 250,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    511
+   ]
+  },
+  {
+   "id": "agent:311",
+   "name": "Claude in Topics · quadra",
+   "type": "sessione",
+   "owner": {
+    "kind": "app",
+    "label": "Topics",
+    "ref": "/Applications/Topics Host.app"
+   },
+   "ageS": 300,
+   "use": {
+    "text": "aperta da 5 min"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi sessione",
+   "closable": true,
+   "memMB": 222,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    311
+   ],
+   "sessionId": null,
+   "cwd": "/Users/tester/Projects/quadra"
+  },
+  {
+   "id": "topics:p-1",
+   "name": "Comando di Topics · Kling 4.0 con v350 come soggetto",
+   "type": "lavoro",
+   "owner": {
+    "kind": "card",
+    "label": "Darkroom: video del profilo",
+    "ref": "topic-darkroom"
+   },
+   "ageS": 600,
+   "use": {
+    "text": "in corso da 10 min"
+   },
+   "returns": "non torna",
+   "verb": "Ferma lavoro",
+   "closable": true,
+   "memMB": 205,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    320,
+    321
+   ],
+   "processId": "p-1"
+  },
+  {
+   "id": "dev:230",
+   "name": "Server di sviluppo · astro · wrapped",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 300,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 202,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    230,
+    231
+   ],
+   "ports": [],
+   "cwd": "/Users/tester/Projects/wrapped",
+   "restoBlock": [
+    "età 5 min, servono 120"
+   ]
+  },
+  {
+   "id": "launchd:com.jarvis.router",
+   "name": "Router Jarvis",
+   "type": "servizio",
+   "owner": {
+    "kind": "launchd",
+    "label": "com.jarvis.router"
+   },
+   "ageS": 172800,
+   "use": {
+    "clients": 0,
+    "text": "nessun client adesso"
+   },
+   "returns": "riparte da solo se si ferma",
+   "verb": "Ferma servizio",
+   "closable": true,
+   "memMB": 120,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    400
+   ],
+   "label": "com.jarvis.router",
+   "gateway": false
+  },
+  {
+   "id": "launchd:com.jarvis.mcp-gateway",
+   "name": "Gateway MCP",
+   "type": "servizio",
+   "owner": {
+    "kind": "launchd",
+    "label": "com.jarvis.mcp-gateway"
+   },
+   "ageS": 300,
+   "use": {
+    "clients": 0,
+    "text": "nessun client adesso"
+   },
+   "returns": "riparte da solo se si ferma",
+   "verb": "Ferma servizio",
+   "closable": true,
+   "memMB": 100,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    600
+   ],
+   "label": "com.jarvis.mcp-gateway",
+   "gateway": false
+  },
+  {
+   "id": "dev:322",
+   "name": "Server di sviluppo · vite :5173 · darkroom",
+   "type": "devserver",
+   "owner": {
+    "kind": "card",
+    "label": "Darkroom: video del profilo",
+    "ref": "topic-darkroom"
+   },
+   "ageS": 540,
+   "use": {
+    "clients": 2,
+    "text": "2 client collegati"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 80,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    322
+   ],
+   "ports": [
+    5173
+   ],
+   "cwd": "/Users/tester/Projects/darkroom"
+  },
+  {
+   "id": "altro:225",
+   "name": "bun · darkroom",
+   "type": "altro",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 345600,
+   "use": {
+    "clients": 1,
+    "text": "1 connessione attiva"
+   },
+   "returns": "non torna da sola",
+   "verb": null,
+   "closable": false,
+   "memMB": 70,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    225
+   ],
+   "cwd": "/Users/tester/Projects/darkroom",
+   "restoBlock": [
+    "1 connessione attiva",
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "mcp:airbnb",
+   "name": "MCP airbnb",
+   "type": "mcp",
+   "owner": {
+    "kind": "gateway",
+    "label": "gateway MCP"
+   },
+   "ageS": 300,
+   "use": {
+    "calls": 0,
+    "clients": 0,
+    "text": "nessuna chiamata nel log del gateway"
+   },
+   "returns": "torna da solo alla prossima chiamata",
+   "verb": "Parcheggia MCP",
+   "closable": true,
+   "memMB": 60,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    602
+   ],
+   "mcp": "airbnb"
+  },
+  {
+   "id": "dev:221",
+   "name": "Resto · Server statico · http.server :8777 · old-thing",
+   "type": "resto",
+   "owner": {
+    "kind": "app",
+    "label": "Topics",
+    "ref": "/Applications/Topics Host.app"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 40,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    221
+   ],
+   "ports": [
+    8777
+   ],
+   "cwd": "/Users/tester/Projects/old-thing",
+   "why": [
+    "server statico senza sessione nel progetto"
+   ]
+  },
+  {
+   "id": "job:513",
+   "name": "Lavoro pianificato · Avviso mail importanti",
+   "type": "lavoro",
+   "owner": {
+    "kind": "gateway",
+    "label": "Jarvis · canali e lavori",
+    "ref": 500
+   },
+   "ageS": 300,
+   "use": {
+    "text": "in corso da 5 min"
+   },
+   "returns": "torna alla prossima pianificazione",
+   "verb": "Ferma lavoro",
+   "closable": true,
+   "memMB": 35,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    513,
+    514
+   ]
+  },
+  {
+   "id": "dev:222",
+   "name": "Server statico · http.server :8778 · old-thing",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 1,
+    "text": "1 client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    222
+   ],
+   "ports": [
+    8778
+   ],
+   "cwd": "/Users/tester/Projects/old-thing",
+   "restoBlock": [
+    "1 connessione attiva"
+   ]
+  },
+  {
+   "id": "dev:266",
+   "name": "Server statico · http.server",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    266
+   ],
+   "ports": [],
+   "cwd": "",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "dev:267",
+   "name": "Server statico · http.server · old-thing",
+   "type": "devserver",
+   "owner": {
+    "kind": "app",
+    "label": "Topics",
+    "ref": "/Applications/Topics Host.app"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    267
+   ],
+   "ports": [],
+   "cwd": "/Users/tester/Projects/old-thing",
+   "restoBlock": [
+    "è figlio di un processo vivo, non orfano"
+   ]
+  },
+  {
+   "id": "dev:268",
+   "name": "Server statico · http.server · app",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    268
+   ],
+   "ports": [],
+   "cwd": "/Users/tester/work/repo/app",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "dev:270",
+   "name": "Server statico · http.server · shared",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    270
+   ],
+   "ports": [],
+   "cwd": "/Users/tester/Projects/shared/api",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "dev:277",
+   "name": "Server statico · http.server · rootsrv",
+   "type": "devserver",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 432000,
+   "use": {
+    "clients": 0,
+    "text": "nessun client collegato"
+   },
+   "returns": "si rilancia a mano",
+   "verb": "Ferma server",
+   "closable": true,
+   "memMB": 30,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    277
+   ],
+   "ports": [],
+   "cwd": "/Users/tester/Projects/rootsrv",
+   "restoBlock": [
+    "non è tuo"
+   ]
+  },
+  {
+   "id": "resto:224",
+   "name": "Resto · bash · cancellata",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 15,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    224
+   ],
+   "cwd": "/Users/tester/Projects/cancellata",
+   "why": [
+    "cartella cancellata"
+   ]
+  },
+  {
+   "id": "app:/Applications/Foo1.app",
+   "name": "Foo1",
+   "type": "app",
+   "owner": {
+    "kind": "utente",
+    "label": "la apri tu"
+   },
+   "ageS": 300,
+   "use": {
+    "hours14d": 0,
+    "text": "nessun tempo in primo piano in 14 giorni"
+   },
+   "returns": "la riapri tu",
+   "verb": "Chiudi app",
+   "closable": true,
+   "memMB": 10,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    240
+   ],
+   "bundle": "/Applications/Foo1.app"
+  },
+  {
+   "id": "app:/Applications/Foo2.app",
+   "name": "Foo2",
+   "type": "app",
+   "owner": {
+    "kind": "utente",
+    "label": "la apri tu"
+   },
+   "ageS": 300,
+   "use": {
+    "hours14d": 0,
+    "text": "nessun tempo in primo piano in 14 giorni"
+   },
+   "returns": "la riapri tu",
+   "verb": "Chiudi app",
+   "closable": true,
+   "memMB": 10,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    241
+   ],
+   "bundle": "/Applications/Foo2.app"
+  },
+  {
+   "id": "app:/Applications/Foo3.app",
+   "name": "Foo3",
+   "type": "app",
+   "owner": {
+    "kind": "utente",
+    "label": "la apri tu"
+   },
+   "ageS": 300,
+   "use": {
+    "hours14d": 0,
+    "text": "nessun tempo in primo piano in 14 giorni"
+   },
+   "returns": "la riapri tu",
+   "verb": "Chiudi app",
+   "closable": true,
+   "memMB": 10,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    242
+   ],
+   "bundle": "/Applications/Foo3.app"
+  },
+  {
+   "id": "altro:271",
+   "name": "bash · other4",
+   "type": "altro",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 1,
+    "text": "1 connessione attiva"
+   },
+   "returns": "non torna da sola",
+   "verb": null,
+   "closable": false,
+   "memMB": 6,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    271,
+    272
+   ],
+   "cwd": "/Users/tester/Projects/other4",
+   "restoBlock": [
+    "1 connessione attiva"
+   ]
+  },
+  {
+   "id": "resto:273",
+   "name": "Resto · bash · other3",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 6,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    273,
+    274
+   ],
+   "cwd": "/Users/tester/Projects/other3",
+   "why": [
+    "cartella cancellata"
+   ]
+  },
+  {
+   "id": "resto:275",
+   "name": "Resto · bash · other5",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 6,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 2,
+   "pids": [
+    275,
+    276
+   ],
+   "cwd": "/Users/tester/Projects/other5",
+   "why": [
+    "comando di Topics chiuso"
+   ]
+  },
+  {
+   "id": "altro:260",
+   "name": "bash · other · da 3 giorni",
+   "type": "altro",
+   "owner": {
+    "kind": "sessione",
+    "label": "Claude · armonia-site",
+    "ref": "8f9fde7a-f737-4a6d-b15a-d5a37738ed0f"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": null,
+   "closable": false,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    260
+   ],
+   "cwd": "/Users/tester/Projects/other",
+   "restoBlock": [
+    "padrone vivo: Claude · armonia-site"
+   ]
+  },
+  {
+   "id": "altro:261",
+   "name": "bash · foo",
+   "type": "altro",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": null,
+   "closable": false,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    261
+   ],
+   "cwd": "/private/tmp/claude-501/-Users-tester-Projects-foo/8f9fde7a-f737-4a6d-b15a-d5a37738ed0f/scratchpad",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "resto:262",
+   "name": "Resto · bash · foo",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    262
+   ],
+   "cwd": "/private/tmp/claude-501/-Users-tester-Projects-foo/aaaaaaaa-1111-2222-3333-444444444444/scratchpad",
+   "why": [
+    "cartella temporanea di una sessione chiusa"
+   ]
+  },
+  {
+   "id": "resto:263",
+   "name": "Resto · bash · other",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    263
+   ],
+   "cwd": "/Users/tester/Projects/other",
+   "why": [
+    "comando di Topics chiuso"
+   ]
+  },
+  {
+   "id": "altro:264",
+   "name": "bash · other · da 3 giorni (2)",
+   "type": "altro",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": null,
+   "closable": false,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    264
+   ],
+   "cwd": "/Users/tester/Projects/other",
+   "restoBlock": [
+    "nessun segnale che il padrone sia finito"
+   ]
+  },
+  {
+   "id": "resto:265",
+   "name": "Resto · bash",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 7200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    265
+   ],
+   "cwd": "",
+   "why": [
+    "cartella cancellata"
+   ]
+  },
+  {
+   "id": "resto:269",
+   "name": "Resto · bash · other2",
+   "type": "resto",
+   "owner": {
+    "kind": "nessuno",
+    "label": "nessun padrone"
+   },
+   "ageS": 259200,
+   "use": {
+    "clients": 0,
+    "text": "nessuna connessione"
+   },
+   "returns": "non torna da sola",
+   "verb": "Chiudi resto",
+   "closable": true,
+   "memMB": 5,
+   "gpuPct": null,
+   "netInBps": null,
+   "netOutBps": null,
+   "n": 1,
+   "pids": [
+    269
+   ],
+   "cwd": "/Users/tester/Projects/other2",
+   "why": [
+    "pid responsabile morto"
+   ]
+  }
+ ],
+ "summary": {
+  "processes": 87,
+  "zombies": 5,
+  "units": 39,
+  "memMB": 7109,
+  "byType": {
+   "servizio": {
+    "n": 3,
+    "procs": 4,
+    "memMB": 1820
+   },
+   "devserver": {
+    "n": 9,
+    "procs": 10,
+    "memMB": 1762
+   },
+   "app": {
+    "n": 5,
+    "procs": 39,
+    "memMB": 885
+   },
+   "sessione": {
+    "n": 2,
+    "procs": 4,
+    "memMB": 726
+   },
+   "mcp": {
+    "n": 2,
+    "procs": 2,
+    "memMB": 560
+   },
+   "macos": {
+    "n": 1,
+    "procs": 5,
+    "memMB": 382
+   },
+   "lavoro": {
+    "n": 4,
+    "procs": 7,
+    "memMB": 795
+   },
+   "altro": {
+    "n": 5,
+    "procs": 6,
+    "memMB": 91
+   },
+   "resto": {
+    "n": 8,
+    "procs": 10,
+    "memMB": 87
+   }
+  },
+  "gpuNetWindowS": null,
+  "netInBps": null,
+  "netOutBps": null,
+  "jarvis": {
+   "gatewayMB": 1600,
+   "jobsMB": 590,
+   "totalMB": 2190,
+   "jobs": 3
+  }
+ }
+}

@@ -40,8 +40,11 @@
  * caller's own local-merge-and-push path, which this module never replaces.
  */
 import { runGit } from "../lib/run-git";
-import type { GithubPort } from "./ci-evidence";
+import type { GithubPort, QueuedPullRequest } from "./ci-evidence";
 import { QUEUE_UNKNOWN_REASON } from "./merge-queue";
+import { classifyMergeGroup, groupRedReport } from "./merge-group-verdict";
+
+export { MERGE_GROUP_RED_INSTRUCTION } from "./merge-group-verdict";
 
 export type LandViaPrResult =
   /** `baseMoved` is set when the first parent of GitHub's merge commit is not the origin/main read at enable time: the tree is not the tested one. */
@@ -58,11 +61,14 @@ export type LandViaPrResult =
   /** The pull request's CI concluded and is not green (a red, a cancel, or no checks at all): nothing merges, not even locally. */
   | { status: "ci-not-green"; pr: number }
   /** Merge queue on: the pull request is in GitHub's queue (or armed to enter it at green). The card waits; a later land finds it merged. */
-  | { status: "queued"; pr: number }
+  | { status: "queued"; pr: number; /** Set when this land put back in the queue a pull request the queue had thrown out: `attempt` of `max` for this head. */ requeued?: { attempt: number; max: number; why?: string } }
   /** Nothing ever read about the merge queue (GitHub not answering): no local merge, no push, the card waits and the land retries. */
   | { status: "queue-unknown"; reason: string }
-  /** `noLocalMerge`: the merge queue guards main, so a local merge could never be published: the caller must stop, not fall back. */
-  | { status: "failed"; reason: string; noLocalMerge?: true };
+  /**
+   * `noLocalMerge`: the merge queue guards main, so a local merge could never be published: the caller must stop, not fall back.
+   * `ownRed`: the queue threw the pull request out for a red job of the card's own (`reason` names it, with its log): the agent fixes it.
+   */
+  | { status: "failed"; reason: string; noLocalMerge?: true; ownRed?: true; /** GitHub says the pull request cannot merge into main: the branch has to be redone on main, the caller names the files. */ conflict?: true };
 
 export type FastForwardMain = (cwd: string, commit: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
@@ -261,7 +267,9 @@ async function fastForwardAndReport(cwd: string, commit: string, fastForwardMain
  * Every decision reads the branch's latest pull request from GitHub, never a
  * memory of this process: after a restart a pull request the queue already
  * merged is recognized (no second pull request with work already on main), and
- * one the queue threw out is a failed land, not a new enqueue.
+ * one the queue threw out goes back in only when its own head is green and
+ * mergeable and its merge group went red on the runners only, at most twice per head
+ * (`requeueDequeued`); otherwise it is a failed land.
  */
 export async function landThroughQueue(
   input: { cwd: string; branch: string; mergeMessage: string; expectedHead: string },
@@ -302,10 +310,8 @@ export async function landThroughQueue(
     return { status: "failed", reason: `la PR #${last.number} è stata chiusa senza unione mentre era in coda: niente land` };
   }
   const open = last?.state === "OPEN" ? last : null;
-  if (open?.armed) return { status: "queued", pr: open.number };
-  if (open?.dequeued && isCard) {
-    return { status: "failed", reason: `la PR #${open.number} è uscita dalla merge queue senza essere unita (gruppo rosso o tolta a mano): niente land` };
-  }
+  if (open?.armed) return (await conflictingFailure(input.cwd, port, repo, open.number)) ?? { status: "queued", pr: open.number };
+  if (open?.dequeued && isCard) return requeueDequeued(input, port, repo, open);
 
   // Publish exactly the commit the land means (a realign, a pinned sha) before GitHub sees the branch.
   const remote = open?.headRefOid ?? null;
@@ -336,7 +342,75 @@ export async function landThroughQueue(
     const ready = await port.markReady(input.cwd, repo, pr);
     if (!ready.ok) return { status: "failed", reason: `cannot take pull request #${pr} out of draft: ${ready.error}` };
   }
+  // GitHub accepts auto-merge on a conflicting pull request and then never queues it: say it now, not never.
+  const conflicting = await conflictingFailure(input.cwd, port, repo, pr);
+  if (conflicting) return conflicting;
   const auto = await port.enableAutoMerge(input.cwd, repo, pr, input.mergeMessage, { queue: true });
   if (!auto.ok) return { status: "failed", reason: `cannot put pull request #${pr} in the merge queue: ${auto.error}` };
   return { status: "queued", pr };
+}
+
+/** A pull request GitHub reports CONFLICTING with main is a failed land for its agent, never a wait. Unreadable or UNKNOWN: no verdict here. */
+async function conflictingFailure(cwd: string, port: GithubPort, repo: string, pr: number): Promise<LandViaPrResult | null> {
+  if (!port.requeueState) return null;
+  const got = await port.requeueState(cwd, repo, pr).catch(() => null);
+  if (!got || !got.ok || got.value.mergeable !== "CONFLICTING") return null;
+  return { status: "failed", reason: `la PR #${pr} è in conflitto con main (GitHub: CONFLICTING): non entra in coda`, noLocalMerge: true, conflict: true };
+}
+
+/** Re-enqueues allowed for the same head: past this the queue's red is taken as the verdict. */
+export const MAX_REQUEUES_PER_HEAD = 1;
+
+/** The card's note when the land put its pull request back in the merge queue. */
+export function requeueNote(pr: number, requeued: { attempt: number; max: number; why?: string }): string {
+  const runners = requeued.why ? `, e il gruppo era rosso solo per i runner (${requeued.why})` : "";
+  return `La PR #${pr} è uscita dalla merge queue senza essere unita, ma è unibile, nessun controllo obbligatorio è rosso sulla sua testa${runners}: rimessa in coda (una sola volta per questa testa: se esce di nuovo il land fallisce).`;
+}
+
+/**
+ * The queue threw the card's pull request out without merging it. A merge group
+ * can go red on the runners and not on the card (#4327 and #4218: a Setup Node that
+ * hung): the pull request goes back in the queue, at most MAX_REQUEUES_PER_HEAD
+ * times for the same head, only when it is MERGEABLE, no required check is red on
+ * its own head AND every failed job of its latest `merge_group` run is the runners'
+ * (`classifyMergeGroup`). A green head says nothing: #4143 was red on its own
+ * `check:demo` in the group with a green head. A job red on a gate or a test is the
+ * card's: the land fails with that job, step and log tail, and the card goes back to
+ * its agent (`ownRed`). Beyond the limit, or with a red on the head, or a group
+ * nobody can read, the land fails as before. The count is GitHub's timeline
+ * (`dequeues`), so a restart neither forgets nor resets it.
+ */
+async function requeueDequeued(
+  input: { cwd: string; expectedHead: string },
+  port: GithubPort,
+  repo: string,
+  open: QueuedPullRequest,
+): Promise<LandViaPrResult> {
+  const pr = open.number;
+  const fail = (why: string): LandViaPrResult => ({ status: "failed", reason: `la PR #${pr} è uscita dalla merge queue senza essere unita (${why}): niente land` });
+  const dequeues = Math.max(1, open.dequeues ?? 1);
+  if (dequeues > MAX_REQUEUES_PER_HEAD) return fail(`${dequeues} uscite per la stessa testa, già rimessa in coda una volta`);
+  if (!port.requeueState || !port.enqueuePullRequest || !port.mergeGroupRun) return fail("gruppo rosso o tolta a mano");
+  const got = await port.requeueState(input.cwd, repo, pr);
+  if (!got.ok) return { status: "queue-unknown", reason: `PR #${pr} uscita dalla merge queue, stato illeggibile su GitHub (${got.error.slice(0, 160)}): il land riprova al giro successivo` };
+  const state = got.value;
+  if (state.headRefOid !== input.expectedHead) return fail(`la testa è ora ${String(state.headRefOid).slice(0, 9)}, non ${input.expectedHead.slice(0, 9)}`);
+  if (state.requiredRed.length) return fail(`controlli obbligatori rossi sulla testa: ${state.requiredRed.slice(0, 5).join(", ")}`);
+  // GitHub computes mergeability lazily: UNKNOWN is not an answer yet, the next land asks again.
+  if (state.mergeable === "UNKNOWN") return { status: "queue-unknown", reason: `PR #${pr} uscita dalla merge queue, GitHub sta ancora calcolando se è unibile: il land riprova al giro successivo` };
+  if (state.mergeable !== "MERGEABLE") return fail(`non unibile: ${state.mergeable}`);
+  const group = await port.mergeGroupRun(input.cwd, repo, pr);
+  if (!group.ok) return { status: "queue-unknown", reason: `PR #${pr} uscita dalla merge queue, job del gruppo illeggibili su GitHub (${group.error.slice(0, 160)}): il land riprova al giro successivo` };
+  // No readable group (out of the runs window, or the PR was taken out by hand): the head is MERGEABLE
+  // and green, so the queue gets it back rather than the card spinning (21/12, card bab67915).
+  const verdict: ReturnType<typeof classifyMergeGroup> = group.value ? classifyMergeGroup(group.value.jobs) : { kind: "infra" as const, why: "nessun gruppo merge_group leggibile" };
+  if (verdict.kind === "unknown") return fail(verdict.why);
+  if (verdict.kind === "own" && group.value) {
+    const first = verdict.failed[0]!.job;
+    const tail = port.jobLogTail ? await port.jobLogTail(input.cwd, repo, first.id) : null;
+    return { status: "failed", reason: groupRedReport(pr, group.value, verdict.failed, tail?.ok ? tail.value : null), ownRed: true };
+  }
+  const enqueued = await port.enqueuePullRequest(input.cwd, state.id, input.expectedHead);
+  if (!enqueued.ok) return fail(`rimessa in coda rifiutata da GitHub: ${enqueued.error.slice(0, 200)}`);
+  return { status: "queued", pr, requeued: { attempt: dequeues, max: MAX_REQUEUES_PER_HEAD, why: verdict.kind === "infra" ? verdict.why : undefined } };
 }

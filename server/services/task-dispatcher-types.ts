@@ -1,4 +1,5 @@
 /** Dispatcher contract: the injected dependencies and the public surface, split out of task-dispatcher.ts (types only). */
+import type { RepoRefusal } from "../providers/claude-cloud/repo-refusals";
 import type { DispatchCapacity } from "../../shared/board-contract";
 import { type Task, type TaskService } from "./tasks";
 import { type SessionUsage } from "./transcript-usage";
@@ -17,6 +18,7 @@ import type { MachineCapabilities } from "./machine-capabilities";
 import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
+import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -42,6 +44,8 @@ export interface DispatcherDeps {
    * tests / hosts without a workspace.
    */
   catchAllProjectPath?: string;
+  /** The workspace folder of a registry agent (null = not in the registry). A card that names an agent runs there, with no worktree. */
+  agentWorkspace?: (agentId: string) => string | null;
   /** Create a detached, project-bound chat topic (no focus steal). */
   createTopic: (opts: { name: string; projectPath: string; worktreeId?: string; systemPrompt: string; effort?: string; model?: string; provider?: string; /** AICTRL-01 routing switch */ topicsRouting?: boolean | null; standalone?: boolean; mcpPolicy?: string; autonomyLevel?: "ask" | "auto-apply" | "yolo" }) => {
     topicId: string;
@@ -68,11 +72,13 @@ export interface DispatcherDeps {
   measureDelivery?: (taskId: string) => Promise<void>;
   /** Writes the D20 visual proof on a planted node branch; answers the new branch tip, or `null` when nothing was added (`services/node-delivery-proof.ts`). */
   proveDelivery?: (taskId: string, branch: string) => Promise<string | null>;
-  /** The same bar measured before the card enters review: the red the agent must read, or null. */
-  measureBeforeReview?: (taskId: string) => Promise<string | null | undefined>;
+  /** D24 on a planted branch: the refusal text the agent must read (a commit with `Req:` or `Change:`), or null. */
+  workRefBeforeReview?: (taskId: string, branch: string) => Promise<string | null>;
+  /** The same bar measured before the card enters review: the red the agent must read, or null. `onSlot`: see `RemoteNodeHost.measureDeliveryRed`. */
+  measureBeforeReview?: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
   /** Publishes the planted branch of a node delivery (push, pull request): a refusal text keeps the card out of review. */
   publishBeforeReview?: (taskId: string) => Promise<string | null>;
-  /** Wall-clock ceiling of that measure (default 90 minutes). */
+  /** Wall-clock ceiling of that measure, from the slot it gets in the meter (default 90 minutes). */
   measureBeforeReviewCeilingMs?: number;
   /** Land one of a node's own attachments under this machine's own media. See `RemoteNodeHost.saveNodeMedia`. */
   saveNodeMedia?: (input: { taskId: string; commentId: string; nodePath: string; bytes: Uint8Array }) => string | null;
@@ -97,6 +103,14 @@ export interface DispatcherDeps {
    * il worktree c'e' ed e' davvero pulito.
    */
   uncommittedInWorktree?: (taskId: string) => Promise<string[] | null>;
+  /**
+   * The card's LIVE worktree, read before a held resume leaves for another machine (the move
+   * does not carry the worktree). `null` = there is none, so nothing is lost by leaving.
+   * `dirty` null = git could not tell: the card stays. `branch` = what the worktree has checked
+   * out with commits of its own, which can differ from the recorded `prior_branch`.
+   * Absent (tests, degraded host) = no live worktree.
+   */
+  liveWorktree?: (taskId: string) => Promise<{ dirty: boolean | null; branch: string | null } | null>;
   /**
    * IL PAVIMENTO: perché la MACCHINA non regge un altro agente adesso, o `null`
    * se lo regge. Non è il tetto — il tetto è una preferenza e può valere
@@ -151,6 +165,14 @@ export interface DispatcherDeps {
   cardCheckPeakGB?: (taskId: string) => number | null;
   /** What the card's own process tree holds now in GB (null: not measured). */
   cardLiveTreeGB?: (taskId: string) => number | null;
+  /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
+  cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
+  /** The highest session memory the card showed, even after its last reading expired, in GB. */
+  cardLastPeakGB?: (taskId: string) => number | null;
+  /** Where the card weight votes survive a restart; absent = memory only. */
+  cardWeightStore?: import("./dispatch-card-weight").CardWeightStore;
+  /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
+  cardCheckBurstGB?: (taskId: string) => number | null;
   /** Highest live reading of one card's tree, kept after the tree is gone. */
   cardObservedPeakGB?: (taskId: string) => number | null;
   /** Measured per-card peaks across the cards seen by this server. */
@@ -363,6 +385,12 @@ export interface DispatcherDeps {
    * are trusted as-is (the pre-existing behaviour).
    */
   topicExists?: (topicId: string) => boolean;
+  /**
+   * Does the topic still exist, archived or not? The boot reconcile of a card already at work asks this:
+   * a card's own topic is born archived (background), so «archived» there is the normal state, not a
+   * dead binding. Unset = `topicExists`.
+   */
+  topicPresent?: (topicId: string) => boolean;
   /** The actual binding inherited when a dependent reuses its blocker's session. */
   /** Is this card for a client? Marks the cards allowed to take the last quota of a fallback engine. Unset = no card is. */
   isClientCard?: (task: Task) => boolean;
@@ -380,6 +408,8 @@ export interface DispatcherDeps {
   /** Same coding-provider resolution as createTopic, including the live default
    *  and the Topics switch (with ON every selection runs on the native engine). */
   resolveTaskProvider?: (model?: string | null, topicsRouting?: boolean) => string;
+  /** True when the runtime's discovered catalog no longer offers the model a card pinned. Unwired or an undiscovered catalog = false (the card waits instead). */
+  pinnedModelMissing?: (provider: string, model: string) => boolean;
   /**
    * Il lavoro che questa card ha consegnato è già DENTRO il ramo d'integrazione
    * del suo repo?
@@ -530,8 +560,12 @@ export interface DispatcherDeps {
   cloudQuota?: () => import("./cloud-quota").CloudQuota;
   /** Is the project's origin a GitHub repository (the cloud clones nothing else)? Absent = no, Cloud is never chosen. */
   githubOriginOf?: (projectId: string) => Promise<boolean>;
-  /** The cloud account is known to be refused access to this project's repository: the overflow does not pick the cloud for it. */
-  cloudRefusesProject?: (projectId: string) => boolean;
+  /**
+   * Every cloud account that may launch is known to be refused access to this project's
+   * repository: the refusals, each account with its expiry; null = some account can clone it.
+   * The overflow does not pick the cloud for the project only while this answers non-null.
+   */
+  cloudRefusesProject?: (projectId: string) => CloudRepoRefusal | null;
   /** Live delegated authority. A marked task fails closed when this is absent. */
   delegatedPolicyForTask?: (taskId: string) => DelegatedRunPolicy | null;
   /** Node-local bindings stay delegated even after expiry makes their live policy disappear. */
@@ -594,10 +628,10 @@ export interface TaskDispatcher {
    * down; onTurnEnd sees the `waiting` chip and leaves it be, and the periodic
    * tick re-dispatches once the window elapses. Returns the updated task.
    * `source: "machine"` is a wait no agent declared (a silent node): its retry
-   * opens no turn, so it keeps the wide streak cap, while an agent's wait stops
-   * at the second one (`AGENT_WAIT_STREAK_CAP`).
+   * opens no turn, so it keeps the wide streak cap, while an agent's wait parks
+   * only after its window ladder is spent and repeated (`AGENT_WAIT_STREAK_CAP`).
    */
-  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }): Task;
+  deferWait(taskId: string, reason: string, minutes?: number, source?: "agent" | "machine", mail?: { until: string; waitId: string }, untilTaskId?: string): Task;
   /**
    * Lo stato della modalità notturna della board, per l'interfaccia. Sola
    * lettura, e passa dallo STESSO calcolo del gate del `tick`: la card delle
@@ -749,3 +783,6 @@ export interface TaskDispatcher {
   /** Cancel only queued or active work bound to one revoked capability. */
   revokeDelegatedCapability(capabilityId: string): Promise<number>;
 }
+
+/** The cloud refuses a repository with every account that may launch: who refused, until when (epoch ms). */
+export type CloudRepoRefusal = RepoRefusal;

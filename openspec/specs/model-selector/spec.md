@@ -395,3 +395,26 @@ l'indirizzo provato.
 - **GIVEN** `~/.claude/settings.json` con `env.ANTHROPIC_BASE_URL` = `http://127.0.0.1:3336`
 - **WHEN** il motore manda un turno
 - **THEN** la richiesta va a `http://127.0.0.1:3336/v1/messages`
+
+### Requirement: MSEL-12: Un modello fissato che il runtime non offre non ferma la card
+
+Una card con un modello fissato su un runtime SHALL restare in coda, senza
+parcheggio e senza consumare un tentativo, finché il catalogo di quel runtime
+non è pronto. Quando il catalogo è pronto e non offre il modello, la card SHALL
+partire sul modello automatico della board e un commento di sistema SHALL
+dirlo. Un modello offerto SHALL NOT cambiare nulla.
+
+#### Scenario: catalogo non ancora scoperto
+- **GIVEN** una card fissata su `claude-code:claude-haiku-5-5` e il catalogo di `claude-code` non pronto
+- **WHEN** il dispatcher la prende
+- **THEN** resta in coda e riparte sul modello fissato quando il catalogo è pronto
+
+#### Scenario: catalogo pronto senza il modello
+- **GIVEN** il catalogo pronto senza `claude-haiku-5-5`
+- **WHEN** il dispatcher la prende
+- **THEN** parte sul modello automatico e il commento lo dice
+
+#### Scenario: modello presente
+- **GIVEN** il catalogo pronto con `claude-haiku-5-5`
+- **WHEN** il dispatcher la prende
+- **THEN** parte sul modello fissato, senza commento

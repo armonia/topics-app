@@ -188,6 +188,10 @@ barra dei menu.
 
 ## Feedback di Attilio
 
+- 21/12 «avevamo messo lo strumento per fare domande e poi ne abbiamo messo uno che fa restare le
+  domande assieme.. è grave che l'hai fatto invece di aggiornare e fare meglio l'esistente»
+  (7843a323) → si migliora il componente che c'è, mai uno nuovo accanto: le domande (aperte e
+  bloccanti) stanno in un solo mazzo sopra il composer, card una sull'altra, una sola intera.
 - 04/08 «così come tutto, deve avere interfaccia di gestione / abilitazione ad hoc con ottima
   UI/UX» → interruttore più stato, calcolato dallo stesso codice del comportamento.
 - 23/10 «se questo è il criterio con cui migliora c'è da preoccuparsi» (rifatta la barra della
@@ -304,3 +308,16 @@ barra dei menu.
   porta (`DoorRow`): selezionate solo in primo piano, sfondo d'aperta quando aperte, cerchio che
   chiude, menu col tasto destro (Apri/Chiudi, Fissa per la Board). Ogni oggetto che si apre ha
   un menu col tasto destro; ciò che manca nel resto dell'app è sulla card 7f4cb1af.
+- 18/12 «sarebbe carino avere sulla barra del profilo utente gli FPS live con la history anche per
+  capire se topics sta laggando [...] mostrare nella barra utente bene anche che cos'è la %
+  indicata e il numero poi indicato dopo, penso dovremmo sviluppare in maniera adeguata il sistema
+  di icone. anche il pallino giallo non si capisce. inoltre dovremmo unire il tasto sistema
+  direttamente nel drop down dell'utente, non tenerlo come tasto a parte, riorganizzando al meglio
+  il menù» → nel piede ogni numero è icona più valore con una frase che dice di chi è (Topics o il
+  Mac), la fluidità ha il suo storico, e Sistema è una voce del menu utente col conto dei problemi
+  che resta visibile sulla card. Per Sistema supera la riga-porta nel piede del 10/12.
+- 22/12 «vedi ancora il banner "il telefono non ha approvato in tempo la chiave di firma", non un
+  codice.. messo anche male nella finestra app.. tremendo» → nessun avviso è una striscia in cima
+  alla finestra: sta in fondo alla barra laterale, dove stanno gli avvisi di aggiornamento, e si
+  chiude con la X. All'avvio non si chiede niente a nessuno: una conferma dal telefono parte solo da
+  un gesto, in un dialogo che dice cosa fare e, scaduto, si chiude e non torna.

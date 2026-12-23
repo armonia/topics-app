@@ -991,6 +991,85 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_goal_steps",
         "description": "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",
         "inputSchema": {
@@ -1133,7 +1212,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1148,6 +1227,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -1237,6 +1320,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -1384,7 +1512,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1432,7 +1560,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1689,7 +1817,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -2128,6 +2256,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -2217,7 +2403,7 @@
       },
       {
         "name": "spawn_agent",
-        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on this session's model unless you pass model or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
+        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on sonnet unless you pass model (\"inherit\" = this session's model) or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -2242,7 +2428,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "Omitted: sonnet (never the [1m] variant), and a mechanical agent_type (scout, explore, research, reader, search) is sonnet too. 'inherit' runs it on this session's model and 'opus' on opus: write them only when the task needs that. A profile that names a model keeps it. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -2270,6 +2456,14 @@
                 "worktree"
               ],
               "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+            },
+            "machine": {
+              "type": "string",
+              "enum": [
+                "local",
+                "node"
+              ],
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
             },
             "runtime": {
               "type": "string",
@@ -2304,6 +2498,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -3497,6 +3695,85 @@
         }
       },
       {
+        "name": "ask_open_question",
+        "description": "Ask the person a question WITHOUT stopping your work: it is pinned above the chat (same place as the goal) with its options until they answer, however long the chat grows. Their answer arrives as a normal message and wakes you if you are idle. Use it for a decision that does not block you (you can carry on with your recommended option); use ask_user_question only when you cannot proceed without the answer. Several can be open together. Put your pick first with recommended: true. When the question is about something to SEE, its pictures go HERE (`images` on the question, `image` on an option), never «look at my message above»: the question stays pinned while your message scrolls away, and the person does not find them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+            },
+            "images": {
+              "type": "array",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "description": "2 to 6 answers the person picks with one click.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "description": "Short answer."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "One line on what it implies."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Optional picture of this choice (absolute path of an existing image file). Tapping it enlarges it and the button under it answers, so give every option one when the options ARE pictures."
+                  },
+                  "recommended": {
+                    "type": "boolean",
+                    "description": "True on the option you would pick (at most one)."
+                  }
+                },
+                "required": [
+                  "label"
+                ]
+              }
+            }
+          },
+          "required": [
+            "question"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "withdraw_open_question",
+        "description": "Withdraw a question pinned with ask_open_question that is no longer needed (decided by yourself, or overtaken by events). The id is the one ask_open_question returned.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The open question id."
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_goal_steps",
         "description": "Rewrite the STEPS of the active goal: the whole list every time, with the status of each one, so the person sees where you are (done / doing / to do) with the progress count. Call it when you start a step and when you finish it, not once at the end: a plan updated at the end is a report. Needs an active goal (yours or the person's): with none, declare it with set_goal first.",
         "inputSchema": {
@@ -3639,7 +3916,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3654,6 +3931,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -3743,6 +4024,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -3890,7 +4216,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -3938,7 +4264,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4195,7 +4521,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -4634,6 +4960,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -4723,7 +5107,7 @@
       },
       {
         "name": "spawn_agent",
-        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on this session's model unless you pass model or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
+        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on sonnet unless you pass model (\"inherit\" = this session's model) or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4748,7 +5132,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "Omitted: sonnet (never the [1m] variant), and a mechanical agent_type (scout, explore, research, reader, search) is sonnet too. 'inherit' runs it on this session's model and 'opus' on opus: write them only when the task needs that. A profile that names a model keeps it. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -4776,6 +5160,14 @@
                 "worktree"
               ],
               "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+            },
+            "machine": {
+              "type": "string",
+              "enum": [
+                "local",
+                "node"
+              ],
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
             },
             "runtime": {
               "type": "string",
@@ -4810,6 +5202,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -6026,7 +6422,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6041,6 +6437,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -6130,6 +6530,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -6277,7 +6722,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6325,7 +6770,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6582,7 +7027,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -7021,6 +7466,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -7054,7 +7557,7 @@
       },
       {
         "name": "spawn_agent",
-        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on this session's model unless you pass model or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
+        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on sonnet unless you pass model (\"inherit\" = this session's model) or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7079,7 +7582,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "Omitted: sonnet (never the [1m] variant), and a mechanical agent_type (scout, explore, research, reader, search) is sonnet too. 'inherit' runs it on this session's model and 'opus' on opus: write them only when the task needs that. A profile that names a model keeps it. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -7107,6 +7610,14 @@
                 "worktree"
               ],
               "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+            },
+            "machine": {
+              "type": "string",
+              "enum": [
+                "local",
+                "node"
+              ],
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
             },
             "runtime": {
               "type": "string",
@@ -7141,6 +7652,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -8190,7 +8705,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8205,6 +8720,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -8294,6 +8813,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -8441,7 +9005,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8489,7 +9053,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -8746,7 +9310,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -9185,6 +9749,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -9218,7 +9840,7 @@
       },
       {
         "name": "spawn_agent",
-        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on this session's model unless you pass model or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
+        "description": "Spawn a NEW sub-agent and give it a task, the way the built-in Agent tool does, but visible: by default it runs on the Topics engine as a chat of its own in this project, which the user can open, read and write into (runtime:\"claude-code\" starts an interactive Claude Code CLI in a terminal pane instead, only when the person asked for one in words: the engine never falls back to the CLI by itself). It starts in this session's working directory (for a chat, its project or card worktree; your home directory when the chat has no project) unless you pass cwd, or unless you ask for isolation:\"worktree\", which gives it a git checkout and a branch of its own so two children cannot overwrite each other's files (that one answers only once the checkout is ready, and the answer names the branch). It runs on sonnet unless you pass model (\"inherit\" = this session's model) or an agent_type whose profile names one; the answer says which model, profile and effort really started. Never choose haiku on your own initiative: only when the user asks for it. By default it runs in the background: when its turn ends, a chat is woken with its result (you do not need to poll), while a terminal session reads it with read_agent. With run_in_background:false the call waits up to 10 minutes and returns the result itself. It stays alive after its turn for follow-ups with send_to_agent; after 15 idle minutes it is retired, and send_to_agent resumes it from where it was. stop_agent when you no longer need it.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9243,7 +9865,7 @@
                 "fable",
                 "haiku"
               ],
-              "description": "'inherit' (default) runs it on this session's model, except a mechanical agent_type (scout, explore, research, reader, search), which defaults to sonnet. Name another one only when the task or the user calls for it; never haiku unless the user asks."
+              "description": "Omitted: sonnet (never the [1m] variant), and a mechanical agent_type (scout, explore, research, reader, search) is sonnet too. 'inherit' runs it on this session's model and 'opus' on opus: write them only when the task needs that. A profile that names a model keeps it. Name another one only when the task or the user calls for it; never haiku unless the user asks."
             },
             "agent_type": {
               "type": "string",
@@ -9271,6 +9893,14 @@
                 "worktree"
               ],
               "description": "'inherit' (default) runs the child in the same directory as you. 'worktree' gives it its own checkout on its own branch, born from main: use it whenever two children could touch the same files. You read the result through the branch it returns, and nothing is merged for you."
+            },
+            "machine": {
+              "type": "string",
+              "enum": [
+                "local",
+                "node"
+              ],
+              "description": "Where the child runs. Omit it: a working directory of this machine (the server's own checkout, its data folder, /tmp) or a prompt that names 127.0.0.1 stays here, anything else may go to a paired node. 'local' forces this machine; 'node' asks for a paired node even from one of those places."
             },
             "runtime": {
               "type": "string",
@@ -9305,6 +9935,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -10392,7 +11026,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10407,6 +11041,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -10496,6 +11134,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -10643,7 +11326,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10691,7 +11374,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -10948,7 +11631,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -11387,6 +12070,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -11431,6 +12172,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -12480,7 +13225,7 @@
       },
       {
         "name": "wait_for_condition",
-        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog.",
+        "description": "Declare that YOUR task must WAIT for an external condition (a service to come back, machine load to drop, a time window) instead of holding your dispatch slot with a poller. The task goes back to the queue (todo) with your reason as a note and a 'waiting' chip, your slot is freed for other tasks, and the system re-dispatches this task automatically after `minutes`. Use this INSTEAD of sleeping/polling; do NOT move a waiting task to 'review': it produced nothing yet. A repeat for the same condition keeps the task in Todo with a LONGER window (15 min, 1 h, 6 h, 24 h), it never parks it in the backlog. IF YOU ARE WAITING FOR ANOTHER CARD TO CLOSE, pass its id in `until_task_id`: that card becomes your `blocked_by_task_id` and the wait ends the moment it is done (a written \"wait for card X\" in `reason` does nothing by itself: the text is only a note, and the window would run out its full length). Do not use it when the wait has a second condition (a time, a person, a service): then leave it out and let the window run. Ask the person only if the condition needs THEM (a login, a spend, a real person); a service or a load is not a question.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12495,6 +13240,10 @@
             "minutes": {
               "type": "number",
               "description": "Retry-after window in minutes (default 15, clamped 1–1440)."
+            },
+            "until_task_id": {
+              "type": "string",
+              "description": "Optional. The card (full id or 8-char prefix, same project, still open) whose closing is the ONLY thing you wait for: it becomes your blocker and the wait is released when it is done."
             }
           },
           "required": [
@@ -12584,6 +13333,51 @@
           "destructiveHint": false,
           "idempotentHint": false,
           "openWorldHint": false
+        }
+      },
+      {
+        "name": "wait_for_pr",
+        "description": "Declare that this chat resumes when a GitHub pull request reaches an event, instead of polling it with long commands. `until`: merged (landed), dequeued (thrown out of the merge queue) or checks_done (the head commit's checks finished). A merged or closed pull request ends any wait. The deadline is required (at most 30 days). The server watches GitHub and gives you ONE message in this chat with the outcome and the last queue state, or when the deadline passes. No model turn runs while it waits: end your turn after calling it.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "owner/name of the repository."
+            },
+            "number": {
+              "type": "number",
+              "description": "The pull request number."
+            },
+            "until": {
+              "type": "string",
+              "enum": [
+                "merged",
+                "dequeued",
+                "checks_done"
+              ],
+              "description": "The event to wait for."
+            },
+            "expires_at": {
+              "type": "string",
+              "description": "The deadline as an ISO time."
+            },
+            "expires_in_minutes": {
+              "type": "number",
+              "description": "The deadline as minutes from now, instead of expires_at."
+            }
+          },
+          "required": [
+            "repo",
+            "number",
+            "until"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
         }
       },
       {
@@ -12731,7 +13525,7 @@
       },
       {
         "name": "send_mail",
-        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body.",
+        "description": "Send an email from one of the mailboxes this installation declares. THE PERSON CONFIRMS EVERY MESSAGE: the server opens a confirmation before anything is spawned (in the card thread when you are working a task, as a panel in the chat otherwise) and nothing leaves until it is answered, one answer per message. You do not ask separately and you cannot pre-approve: call the tool with the final text and wait. The account is chosen by NAME from the declared roster; an unknown name is refused rather than swapped for another mailbox. Attachments are paths inside this session's workspace, and their BYTES are frozen when the question is asked: what leaves is what the person was shown the name, the size and the fingerprint of, whatever happens to the file afterwards - a frozen copy that no longer matches its fingerprint stops the send. They must be regular files, and there is a ceiling on the total, measured before anything is read. A successful send leaves a one-line trace on the card (who, to whom, subject, outcome) without the body. ONE CONFIRMATION PER CARD AT A TIME: if another session of this task already has one open, yours is refused with that reason; come back when it is closed, do not open a second one, and do not wait for a comment before calling.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12779,7 +13573,7 @@
       },
       {
         "name": "google_call",
-        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
+        "description": "One door onto Google Workspace through the `gws` CLI: drive, calendar, sheets, docs, tasks, people, gmail. Shape: service + resource (+ optional sub-resource) + method, with `params` (query) and `body` (request body) as JSON objects. Reads (list, get, search, ...) run straight away. WRITES ASK THE PERSON FIRST, the same one-per-action confirmation `send_mail` uses, and a method that cannot be classified counts as a write; the question shows the call in words, decoding a `raw` message instead of pasting base64 at it. SENDING MAIL IS NOT ON THIS DOOR: every Gmail call that puts a message on the wire is refused here (API paths and the `+send`/`+reply`/`+reply-all`/`+forward` helpers alike), use `send_mail`. The four fields are API NAMES - letters, digits, dot, underscore - and never command-line arguments: a field starting with a dash is refused. A successful write leaves a trace on the card. ONE CONFIRMATION PER CARD AT A TIME, as for `send_mail`: do not ask in the thread first and do not wait for a comment before calling. Examples: service='calendar', resource='events', method='list', params={calendarId:'primary'}; service='drive', resource='files', method='list'.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13036,7 +13830,7 @@
                           "items": {
                             "type": "string"
                           },
-                          "description": "Board card ids (cards in review) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. Name the cards in the label or description so the person sees what they approve. Never on a 'no' or 'later' option."
+                          "description": "Board card ids (cards in review on THIS chat's board) that picking THIS option approves. When the person picks it, the server writes their sight-ok on each card, signed by them, and starts its land: the only way an ok given in chat counts on a card. The panel lists each card under the option, title and link, before the click; a card not in review or of another board is shown as refused and gets no ok. Never on a 'no' or 'later' option."
                         }
                       },
                       "required": [
@@ -13475,6 +14269,64 @@
         }
       },
       {
+        "name": "phone_test",
+        "description": "Try a web page on a phone without the person's own phone. The system picks the backend and names it in the answer: on macOS the iOS Simulator (real iOS Safari, headless, no window); on Linux and Windows Playwright WebKit with an iPhone profile (NOT Safari on iOS); device='android' uses a running Android emulator through adb; backend='cloud' is for paid real devices (not configured by default). Actions: open (url; returns a screenshot), screenshot, record_start / record_stop (video, 120s cap, a heavy game heats the machine: on a Mac used by someone, run it only when the Mac is free), console (log of the page), close (shut the simulator), status. A non-real backend does not measure fps, heat or memory of a real iPhone: use it for crashes, correctness and WebKit behaviour. Screenshots and videos come back as [media: path] and show in chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "open",
+                "screenshot",
+                "record_start",
+                "record_stop",
+                "console",
+                "close",
+                "status"
+              ],
+              "description": "What to do."
+            },
+            "url": {
+              "type": "string",
+              "description": "For open: the page address (a localhost URL works on the simulator)."
+            },
+            "device": {
+              "type": "string",
+              "enum": [
+                "iphone",
+                "android"
+              ],
+              "description": "Default iphone."
+            },
+            "backend": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "ios-simulator",
+                "webkit-playwright",
+                "android-emulator",
+                "cloud"
+              ],
+              "description": "Default auto: the system picks."
+            },
+            "seconds": {
+              "type": "number",
+              "description": "Wait after load (open) or recording length (record_start, max 120)."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
         "name": "approval_prompt",
         "description": "INTERNO — canale di permesso di Topics. La CLI lo invoca al posto del prompt interattivo quando una modalità di permessi deve chiedere. Non chiamarlo: non è uno strumento di lavoro.",
         "inputSchema": {
@@ -13519,6 +14371,10 @@
             "input": {
               "type": "string",
               "description": "Text to send to the sub-agent."
+            },
+            "raise_cap": {
+              "type": "boolean",
+              "description": "Only when the sub-agent was stopped by its spend ceiling: unblock it and raise the ceilings of this chat's sub-agents for the next 24 hours (one more step each time)."
             }
           },
           "required": [
@@ -14061,6 +14917,7 @@
   },
   "handlers": [
     "approval_prompt",
+    "ask_open_question",
     "ask_user_question",
     "browser_act",
     "browser_console",
@@ -14105,6 +14962,7 @@
     "open_browser_pane",
     "open_project",
     "pause_scheduled_job",
+    "phone_test",
     "read_agent",
     "read_chat_messages",
     "read_mail",
@@ -14129,11 +14987,14 @@
     "update_task",
     "wait_for_condition",
     "wait_for_mail",
-    "wait_for_process"
+    "wait_for_pr",
+    "wait_for_process",
+    "withdraw_open_question"
   ],
   "allowed": {
     "default": [
       "approval_prompt",
+      "ask_open_question",
       "ask_user_question",
       "browser_act",
       "browser_console",
@@ -14174,6 +15035,7 @@
       "open_browser_pane",
       "open_project",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14197,7 +15059,9 @@
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
-      "wait_for_process"
+      "wait_for_pr",
+      "wait_for_process",
+      "withdraw_open_question"
     ],
     "dispatch": [
       "approval_prompt",
@@ -14232,6 +15096,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14251,6 +15116,7 @@
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
+      "wait_for_pr",
       "wait_for_process"
     ],
     "codex-dispatch": [
@@ -14286,6 +15152,7 @@
       "list_tasks",
       "open_browser_pane",
       "pause_scheduled_job",
+      "phone_test",
       "read_agent",
       "read_chat_messages",
       "read_mail",
@@ -14304,6 +15171,7 @@
       "update_task",
       "wait_for_condition",
       "wait_for_mail",
+      "wait_for_pr",
       "wait_for_process"
     ],
     "global-orchestrator": [

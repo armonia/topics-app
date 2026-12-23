@@ -306,6 +306,47 @@ test.describe("split, from zero", () => {
     }
   });
 
+  test("SPLIT-03h: with the tabs at the side a cell of a divided project carries only its tab in front", async ({ page, request }) => {
+    // 18/12: inside a divided project every group drew its bar with ALL its
+    // tabs, the same ones the column already lists. At the side a cell names
+    // only its pane in front; on top the bar keeps every tab of the group.
+    const projectPath = canonicalTmpDir("e2e-split-one-tab");
+    mkdirSync(projectPath, { recursive: true });
+    const projectName = projectPath.split("/").pop()!;
+    const stamp = Date.now();
+    const chats: Array<{ id: string; name: string }> = [];
+    for (const n of ["one", "two", "three"]) chats.push(await createTopic(request, `split-tab-${n}-${stamp}`, { projectPath, provider: "claude-code" }));
+    const [, two] = chats;
+    const win = page.getByTestId("project-window");
+    /** The tabs in each cell's bar, left to right. */
+    const tabsPerCell = () => win.evaluate((el) => [...el.querySelectorAll<HTMLElement>("[data-split-card]")]
+      .filter((c) => c.getBoundingClientRect().width > 0)
+      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+      .map((c) => c.querySelectorAll('[data-testid="panel-tab-bar"] [role="tab"], [data-testid="cell-title-tab"] [role="tab"]').length));
+    try {
+      await resetPaneStore(request, []);
+      await seedProjectPane(request, projectPath);
+      await seedProjectInnerChats(request, projectPath, chats.map((c) => c.id));
+      await goToApp(page);
+      await expect(projectRow(page, projectName)).toBeVisible({ timeout: 20_000 });
+      await expect(row(page, two.name)).toBeVisible({ timeout: 20_000 });
+      await openBeside(page, two.name, /^(Apri a destra|Open on the right)$/);
+      await expect(win.locator("[data-split-card]")).toHaveCount(2, { timeout: 10_000 });
+
+      // At the side: one tab per cell, the column has the rest.
+      await expect.poll(tabsPerCell).toEqual([1, 1]);
+
+      // On top: the bar is where the tabs are, so it lists the whole group.
+      await page.evaluate(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
+      await page.reload();
+      await expect(win.locator("[data-split-card]")).toHaveCount(2, { timeout: 20_000 });
+      await expect.poll(tabsPerCell).toEqual([2, 1]);
+    } finally {
+      for (const c of chats) await deleteTopic(request, c.id).catch(() => {});
+      removeTmpDir(projectPath);
+    }
+  });
+
   test("SPLIT-03d: a project's window shows only its title, which is its tab and drags into a split", async ({ page, request }) => {
     // 25/11: only the title on a project's window, the tab under the pointer on
     // the title, and the title is what drags into a split.
@@ -667,7 +708,6 @@ test.describe("split, from zero", () => {
         return {
           tab: box(q(`[role="treeitem"][aria-label="${chat}"]`)),
           board: box(q('[data-testid="sidebar-board-generale"]')),
-          system: box(q('[data-testid="sidebar-system"]')),
           me: box(q('[data-testid="identity-me-profile"]')),
           header: box(proc),
           island: box(proc?.closest("[data-section-island]")),
@@ -681,7 +721,7 @@ test.describe("split, from zero", () => {
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
         // The reference: an open tab has its ground, it is active.
         tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, system: row(NONE), me: row(NONE), header: row(NONE),
+        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
         // A closed island is only its header: no ground of its own either.
         island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
       });

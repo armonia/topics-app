@@ -653,8 +653,8 @@ fn last_bot_message(messages: &[Value]) -> Option<&Value> {
             && !is_progress(m["content"].as_str().unwrap_or(""))
     })
 }
-/// La riga automatica «⏳ Al lavoro…» (`turn.rs`) mostra il comando in corso: non è una mossa di nessuno. Il suo
-/// «echo exit=$?» si leggeva come domanda e riaccendeva 🟢 un thread chiuso (23/11).
+/// The automatic «⏳ Al lavoro…» line (`turn::progress_text`) tells the turn's steps: it is nobody's move. When it still
+/// showed the raw command, its «echo exit=$?» read as a question and lit 🟢 again on a closed thread (23/11).
 fn is_progress(content: &str) -> bool {
     content.trim_start().starts_with("⏳ Al lavoro")
 }

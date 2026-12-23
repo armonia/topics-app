@@ -64,6 +64,24 @@ fn in_health_job(home: &Path) -> bool {
     jobs.iter().any(|j| j.id == id && matches!(&j.run, crate::cron::Run::Command { argv, .. } if argv.iter().skip(1).any(|a| a == "health" || a == "salute")))
 }
 
+/// Threshold after which the first reply of a turn counts as slow (measured p50 10 s, p95 167 s).
+pub const SLOW_REPLY_MS: i64 = 180_000;
+
+/// Finished turns of chats (not cron or internal) with no outbox row of their own and no `silence` mark.
+pub const LOST_TURNS_SQL: &str = "SELECT '', t.id FROM turns t WHERE t.status = 'done' AND t.created > ?1 AND t.channel != '-'
+    AND t.silence IS NULL AND t.error IS NULL AND t.key NOT LIKE 'cron:%'
+    AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.origin IN ('turno:' || t.id, 'invio:' || t.id)
+                    OR (o.origin = 'manda:' || t.id AND o.channel = t.channel AND o.chat = t.chat))";
+
+/// Turns whose first reply left more than `SLOW_REPLY_MS` after the message arrived.
+pub fn slow_turns_sql() -> String {
+    format!(
+        "SELECT '', t.id FROM turns t WHERE t.created > ?1 AND t.key NOT LIKE 'cron:%' AND t.key NOT LIKE '{}%'
+         AND (SELECT MIN(o.created) FROM outbox o WHERE o.origin IN ('turno:' || t.id, 'invio:' || t.id)) - t.created > {SLOW_REPLY_MS}",
+        crate::turn::JARVIS_WORK_PREFIX
+    )
+}
+
 /// Un problema di adesso: la riga e i fatti che conta (righe della coda, turni, voci del log, lavori). Il testo da solo
 /// non basta a dire se è nuovo: «1 lavori senza esito» alle 11 e alle 12 può essere un lavoro diverso.
 struct Problem {
@@ -152,6 +170,10 @@ fn findings(home: &Path, now_ms_val: i64) -> Result<Vec<Problem>, String> {
         (all("SELECT '', rowid FROM log WHERE what = 'proprietario_ancora_senza_risposta' AND t > ?1", hour_ago), false, "messaggi del proprietario rimasti senza risposta anche dopo il giro in più nell'ultima ora"),
         (all("SELECT '', rowid FROM log WHERE what = 'proprietario_silenzio_condiviso' AND t > ?1", hour_ago), false, "messaggi del proprietario chiusi in silenzio dopo il lavoro in una chat con altre persone nell'ultima ora"),
         (all("SELECT '', id FROM turns WHERE status = 'failed' AND created > ?1", hour_ago), false, "turni falliti nell'ultima ora (perché: engine.log)"),
+        // a finished turn with no message in the outbox and no chosen silence is a lost reply, not a choice
+        (all(LOST_TURNS_SQL, hour_ago), false, "turni chiusi senza risposta e senza silenzio voluto nell'ultima ora"),
+        // first reply later than the slow threshold: the p95 over 14 days was 167 s and nothing fired before the timeout
+        (all(&slow_turns_sql(), hour_ago), false, "turni con la prima risposta oltre la soglia di lentezza nell'ultima ora"),
         (all("SELECT '', rowid FROM log WHERE what = 'ospite_senza_risposta' AND t > ?1", hour_ago), false, "turni di ospiti finiti senza nessun messaggio partito nell'ultima ora"),
         // una promessa che un giorno di battiti non ha chiuso (chat_beat.rs): fino al 22/11 quelle ai clienti restavano aperte
         // per giorni senza che nessuno le leggesse
@@ -241,7 +263,7 @@ fn role_findings(home: &Path, now_ms_val: i64) -> (Vec<Problem>, Option<crate::h
 
 /// Giù da oltre `LINK_GRACE_MS` (i segnali li scrive `channels::whatsapp::set_link`). Senza l'ora della caduta conta
 /// come giù da sempre.
-fn whatsapp_down(home: &Path, now_ms_val: i64) -> bool {
+pub(crate) fn whatsapp_down(home: &Path, now_ms_val: i64) -> bool {
     if !home.join("whatsapp.db").exists() || home.join("whatsapp-connected").exists() {
         return false;
     }

@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/Sidebar/MachineSecurityMark.tsx",
+    "widths": {
+      "375": "visual-proof/machine-health-checks-375.jpg",
+      "768": "visual-proof/machine-health-checks-768.jpg",
+      "1440": "visual-proof/machine-health-checks-1440.jpg",
+      "3440": "visual-proof/machine-health-checks-3440.jpg"
+    },
+    "reference": "visual-proof/machine-health-checks-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/MediaCleanupChoice.tsx",
+    "widths": {
+      "375": "visual-proof/media-cleanup-list-focus-375.jpg",
+      "768": "visual-proof/media-cleanup-list-focus-768.jpg",
+      "1440": "visual-proof/media-cleanup-list-focus-1440.jpg",
+      "3440": "visual-proof/media-cleanup-list-focus-3440.jpg"
+    },
+    "reference": "visual-proof/media-cleanup-list-focus-1440.jpg"
+  }
+]

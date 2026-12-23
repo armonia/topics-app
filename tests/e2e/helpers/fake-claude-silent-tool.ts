@@ -13,7 +13,10 @@
  * then one line ("PULSE-TEXT"), B more seconds of nothing, a second Bash
  * ("echo relit"), and "PULSE-DONE". "die N" starts a silent Bash and, N
  * seconds later, exits with code 3 while it is still open: a turn cut under a
- * running tool. Any other message gets a plain answer.
+ * running tool. "scene N" is the turn of the 17/12 report: two
+ * Shells (one ok, one failed), then a third with a long command that stays
+ * silent for N seconds while tokens and cost tick every second. Any other
+ * message gets a plain answer.
  */
 
 // A module, not a global script: the other fake CLIs in this folder declare
@@ -36,19 +39,54 @@ function finish(text: string): void {
   out({ type: "result", subtype: "success", is_error: false, num_turns: 1, stop_reason: "end_turn", session_id: SESSION_ID, result: text, duration_ms: 90, total_cost_usd: 0 });
 }
 
-function startSilentTool(seconds: number, afterSeconds = 0): void {
+function startSilentTool(seconds: number, afterSeconds = 0, live = false): void {
   out({ type: "system", subtype: "init", session_id: SESSION_ID, model: "claude-finto", tools: [], fast_mode_state: "off" });
   const speak = () => {
     assistant([{ type: "text", text: "Starting a silent tool." }]);
     assistant([{ type: "tool_use", id: "toolu_silent", name: "Bash", input: { command: `sleep ${seconds}` } }]);
+    // "live": a model call every second, so tokens and cost tick under the open tool like a real long turn.
+    let ticks = 0;
+    const meter = live
+      ? setInterval(() => {
+          ticks++;
+          out({ type: "assistant", session_id: SESSION_ID, message: { id: `msg_tick_${ticks}`, role: "assistant", model: "claude-finto", content: [], usage: { input_tokens: 1000 * ticks, output_tokens: 37 * ticks, cache_read_input_tokens: 5000, cache_creation_input_tokens: 0 } } });
+        }, 1000)
+      : null;
     working = setTimeout(() => {
       working = null;
+      if (meter) clearInterval(meter);
       out({ type: "user", session_id: SESSION_ID, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_silent", content: "" }] } });
       finish("SILENT-TOOL-DONE");
     }, seconds * 1000);
   };
   if (afterSeconds > 0) working = setTimeout(speak, afterSeconds * 1000);
   else speak();
+}
+
+const LONG_COMMAND = "cd /tmp && F=/tmp/media/vortex-cloud-1512/rays2-vs-series.png; W=$(sips -g pixelWidth $F | awk '/pixelW/{print $2}'); H=$(sips -g pixelHeight $F | awk '/pixelH/{print $2}'); echo $W $H; ffmpeg -v error -y -i $F -vf \"crop=iw/5:ih/2:3*iw/5:0\" /tmp/s1.png && sips -Z 900 /tmp/s1.png >/dev/null && echo ok";
+
+function startScene(seconds: number): void {
+  out({ type: "system", subtype: "init", session_id: SESSION_ID, model: "claude-opus-4-5", tools: [], fast_mode_state: "off" });
+  let calls = 0;
+  const say = (content: unknown[], usage?: unknown) => out({ type: "assistant", session_id: SESSION_ID, message: { id: `msg_scene_${++calls}`, role: "assistant", content, model: "claude-opus-4-5", ...(usage ? { usage } : {}) } });
+  const result = (id: string, content: string, isError = false) => out({ type: "user", session_id: SESSION_ID, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
+  say([{ type: "text", text: "I will crop the first panel, then go back to the last frames of the board." }]);
+  say([{ type: "tool_use", id: "toolu_scene_1", name: "Bash", input: { command: "ls /tmp/media/vortex-cloud-1512" } }]);
+  result("toolu_scene_1", "rays2-vs-series.png");
+  say([{ type: "tool_use", id: "toolu_scene_2", name: "Bash", input: { command: "sips -g pixelWidth /tmp/missing.png" } }]);
+  result("toolu_scene_2", "Error: file not found", true);
+  say([{ type: "tool_use", id: "toolu_silent", name: "Bash", input: { command: LONG_COMMAND } }]);
+  let ticks = 0;
+  const meter = setInterval(() => {
+    ticks++;
+    say([], { input_tokens: 937, output_tokens: 37, cache_read_input_tokens: 170_000 + 1_311 * ticks, cache_creation_input_tokens: 0 });
+  }, 1000);
+  working = setTimeout(() => {
+    working = null;
+    clearInterval(meter);
+    result("toolu_silent", "ok");
+    finish("SCENE-DONE");
+  }, seconds * 1000);
 }
 
 function startPulse(a: number, b: number): void {
@@ -102,12 +140,14 @@ process.stdin.on("data", (chunk: Buffer) => {
     pending = pending.slice(nl + 1);
     const text = line ? textOf(line) : null;
     if (text === null) continue;
-    const silent = /silent (\d+)(?: after (\d+))?/.exec(text);
+    const silent = /silent (\d+)(?: after (\d+))?(?: (live))?/.exec(text);
     const pulse = /pulse (\d+) (\d+)/.exec(text);
     const die = /die (\d+)/.exec(text);
-    if (silent) startSilentTool(Number(silent[1]), Number(silent[2] ?? 0));
+    const scene = /scene (\d+)/.exec(text);
+    if (silent) startSilentTool(Number(silent[1]), Number(silent[2] ?? 0), silent[3] === "live");
     else if (pulse) startPulse(Number(pulse[1]), Number(pulse[2]));
     else if (die) startDyingTool(Number(die[1]));
+    else if (scene) startScene(Number(scene[1]));
     else {
       out({ type: "system", subtype: "init", session_id: SESSION_ID, model: "claude-finto", tools: [], fast_mode_state: "off" });
       finish(`got: ${text.slice(0, 200)}`);

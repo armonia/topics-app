@@ -1,8 +1,18 @@
 # Provider LLM gratuiti (verifica del 07/12/2026)
 
-Cosa usa `free-router` (127.0.0.1:18791, codice in `~/.claude/setup/bin/free-router`) e cosa è rimasto fuori.
+Cosa usa `free-router` (dentro il server, /api/providers/endpoints/free-router/v1) e cosa è rimasto fuori.
 Ordine della catena `free-auto` = indice di intelligenza Artificial Analysis (`aa-top`, scala del 07/12).
 Chiavi solo nel Portachiavi (servizio tra parentesi), mai nei file.
+
+## Nel server
+
+La stessa catena gira dentro il server Topics (`server/providers/free-router/`), OpenAI-compatibile su
+`<server>/api/providers/endpoints/free-router/v1` (`chat/completions`, `models`, `usage`). I token si contano nel DB
+(`free_router_usage`, per canale e giorno UTC) e il selettore li legge da `GET /api/providers/endpoints/free-router/usage`.
+Le chiavi stanno nelle credenziali del server (`free-router-keys.json` nella cartella dei segreti, 0600):
+`bun run free-router:import-keys [--secrets-dir <dir>] [--cloudflare-account <id>]` le copia una volta dal Portachiavi
+(e da `openai-compatible.env` di jcode per NIM) senza stamparle. Nessun client passa da solo al router interno:
+finché l'endpoint `free-router` in Impostazioni e la base OpenAI-compatibile di jcode puntano al router esterno, serve quello.
 
 ## In catena
 

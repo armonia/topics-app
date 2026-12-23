@@ -16,6 +16,7 @@ import {
   noteUnreadChanged,
   openHold,
   recomposeAttentionOnBoot,
+  recomposeAttentionOnBootYielding,
   resetAttentionStore,
   setBackgroundTasks,
   setCard,
@@ -152,6 +153,22 @@ describe("the snapshot of a new socket", () => {
     expect(getAttention("topic:f")).toMatchObject({ state: "finished", epoch: 1, lit: true });
     expect(pushes).toHaveLength(0);
     expect(rows).toHaveLength(0);
+  });
+});
+
+describe("boot recomposition hands the loop back (card 85900bf0)", () => {
+  it("lets other work run between subjects and ends in the same state", async () => {
+    for (let i = 0; i < 50; i++) { turnStarted(`topic:y${i}`); turnEnded(`topic:y${i}`, { turnId: "m1", outcome: "done" }); }
+    resetAttentionStore({ keepRows: true });
+    configure();
+    let other = false;
+    setImmediate(() => { other = true; });
+    const seen: boolean[] = [];
+    await recomposeAttentionOnBootYielding({ liveProcess: () => { seen.push(other); return true; } }, 5);
+    expect(seen.length).toBeGreaterThan(10);
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
+    expect(getAttention("topic:y49")).toMatchObject({ state: "finished" });
   });
 });
 

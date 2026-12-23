@@ -1,0 +1,58 @@
+name: mcp
+
+# The checks of the mcp module, and only when it changes. The servers are
+# separate processes installed where they are wanted: the app release flow never
+# builds or copies them (tests/unit/release-flow-skips-modules.test.ts).
+
+on:
+  pull_request:
+    paths:
+      - "services/mcp/**"
+      - ".github/workflows/mcp.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/mcp/**"
+      - ".github/workflows/mcp.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: mcp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: services/mcp
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Syntax of every entry point
+        run: |
+          set -e
+          for f in $(find services/mcp -name '*.mjs' -not -path '*/node_modules/*'); do node --check "$f"; done
+          for f in $(find services/mcp -name '*.sh' -not -path '*/node_modules/*'); do bash -n "$f" || zsh -n "$f"; done
+
+      - name: Install jarvis-browser
+        run: npm install --no-audit --no-fund --prefix services/mcp/jarvis-browser
+
+      - name: Chromium
+        run: npx --prefix services/mcp/jarvis-browser playwright install --with-deps chromium
+
+      - name: Browser isolation and MCP front
+        env:
+          JARVIS_BROWSER_STATE_DIR: ${{ runner.temp }}/mcp-browser
+        run: |
+          set -e
+          cd services/mcp/jarvis-browser
+          node test/parallel-iso.mjs
+          node test/mcp-smoke.mjs

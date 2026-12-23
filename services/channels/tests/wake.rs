@@ -129,18 +129,19 @@ fn answer(id: &str, parent: &str, end: Option<&str>, text: &str, at: i64) -> Val
     m
 }
 
-/// Il blocco di una chiamata a `run_command` come Topics lo serve in `GET /api/topics/<id>/messages`: il risultato sta in
-/// `detail.result` e `toolCall.result` non c'è, perché `leanToolCall` (shared/lean-tool-call.ts) lo toglie quando `detail` ne
-/// porta una copia identica, e per `mcp__topics__run_command` la copia c'è sempre (shared/tool-detail.ts). `retry_of` è nei
-/// soli argomenti. Con la forma «vecchia» (risultato in `toolCall.result`) i rilanci non si leggevano mai (08/11, quinto giro).
+/// A `run_command` call as Topics serves it in `GET /api/topics/<id>/messages` (shape read from a live topic): name
+/// `run_command`, a shell detail with the text in `detail.output` (shared/tool-detail.ts), and no `toolCall.result`,
+/// because `leanToolCall` (shared/lean-tool-call.ts) drops it when `detail` carries the same string. `retry_of` is in the
+/// args only.
 fn run_command_block(process: &str, retry_of: Option<&str>) -> Value {
-    let mut args = json!({"command": "rsync -a dir/ host:dir/"});
+    let mut args = json!({"command": "rsync -a dir/ host:dir/", "description": "copy"});
     if let Some(r) = retry_of {
         args["retry_of"] = json!(r);
     }
     let result = format!("started · processId={process} · pid=4242 · this topic gets a message with the outcome when it ends, so you can end your turn");
-    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "mcp__topics__run_command", "args": args.clone(), "status": "success",
-        "detail": {"type": "mcp", "server": "topics", "tool": "run_command", "args": args, "result": result}}})
+    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "run_command", "args": args, "status": "success", "contentOffset": 0,
+        "startedAt": 1, "endedAt": 2, "inputStreaming": false,
+        "detail": {"type": "shell", "command": "rsync -a dir/ host:dir/", "description": "copy", "output": result}}})
 }
 
 /// La chiamata di `run_command` con cui l'agente rilancia il lavoro `retry_of`: una riga dell'assistente col blocco dello
@@ -1823,15 +1824,15 @@ fn failure_rounds(h: &Harness, label: &str) -> Vec<String> {
     engine_inputs(h).into_iter().filter(|c| c.contains(label) && (c.contains("NO_REPLY qui non è ammesso") || c.contains("è fallito") || c.contains("interrotto"))).collect()
 }
 
-/// `retries_in` legge `retry_of` dalla chiamata come la serve Topics (risultato solo in `detail.result`) e come la scrivono
-/// i test più vecchi (risultato in `toolCall.result`). Sulla prima forma leggeva `{}`: i rilanci non entravano mai nella catena.
+/// `retries_in` reads `retry_of` from the call as Topics serves it (outcome only in `detail.output`) and from the raw form
+/// (outcome in `toolCall.result`). On the first one it read `{}`: 4 relaunches out of 4 stayed out of their chain.
 #[test]
 fn the_declared_relaunch_is_read_from_the_result_wherever_topics_puts_it() {
     let wire = json!({"messages": [{"role": "assistant", "blocks": [run_command_block("p2", Some("p1"))]}]});
     assert!(wire["messages"][0]["blocks"][0]["toolCall"]["result"].is_null(), "la forma di Topics non ha toolCall.result");
     assert_eq!(jarvis_channels::launch::retries_in(&wire).get("p2").map(String::as_str), Some("p1"));
     let mut old = run_command_block("p3", Some("p2"));
-    let result = old["toolCall"]["detail"]["result"].clone();
+    let result = old["toolCall"]["detail"]["output"].clone();
     old["toolCall"].as_object_mut().unwrap().remove("detail");
     old["toolCall"]["result"] = result;
     let old = json!({"messages": [{"role": "assistant", "blocks": [old]}]});
@@ -2092,15 +2093,16 @@ fn zz6_script_ended(id: &str, status: &str, exit: Option<i64>, started: i64, com
     s
 }
 
-/// La chiamata `run_command` come la serve Topics (esito solo in `detail.result`, `retry_of` solo negli argomenti).
+/// The `run_command` call as Topics serves it (outcome only in `detail.output`, `retry_of` only in the args).
 fn zz6_run_block(process: &str, retry_of: Option<&str>) -> Value {
-    let mut args = json!({"command": "rsync -a dir/ host:dir/"});
+    let mut args = json!({"command": "rsync -a dir/ host:dir/", "description": "copy"});
     if let Some(r) = retry_of {
         args["retry_of"] = json!(r);
     }
     let result = format!("started · processId={process} · pid=4242 · this topic gets a message with the outcome when it ends, so you can end your turn");
-    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "mcp__topics__run_command", "args": args.clone(), "status": "success",
-        "detail": {"type": "mcp", "server": "topics", "tool": "run_command", "args": args, "result": result}}})
+    json!({"kind": "tool", "toolCall": {"id": format!("tc-{process}"), "name": "run_command", "args": args, "status": "success", "contentOffset": 0,
+        "startedAt": 1, "endedAt": 2, "inputStreaming": false,
+        "detail": {"type": "shell", "command": "rsync -a dir/ host:dir/", "description": "copy", "output": result}}})
 }
 
 fn zz6_answer_calls(id: &str, parent: &str, calls: Vec<Value>, text: &str, at: i64) -> Value {
@@ -3132,13 +3134,13 @@ async fn a_stale_agent_is_closed_even_when_the_hourly_notice_just_read_its_step(
 async fn an_agent_on_the_same_step_for_two_hours_is_closed_and_its_parent_is_asked_to_resume_it() {
     let h = Harness::new("stale", "printf 'Lo riprendo ora.'");
     let id = stale_agent(&h, "group", "Lancio i test.", "Lancio i test.", day() + 30 * MIN);
-    h.tick(day() + 2 * 60 * MIN + 29 * MIN).await;
+    h.tick(day() + 6 * 60 * MIN + 29 * MIN).await;
     assert_eq!(h.state(id).0, "running", "1 ora e 59: non ancora");
-    h.tick(day() + 2 * 60 * MIN + 31 * MIN).await;
+    h.tick(day() + 6 * 60 * MIN + 31 * MIN).await;
     assert_eq!(h.state(id).0, "closed", "chiuso al momento del giro, così un send_to_agent lo registra come lavoro nuovo");
     let calls = stale_calls(&h);
     assert_eq!(calls.len(), 1, "{:?}", h.calls());
-    assert!(calls[0].contains("«ricerca lunga»") && calls[0].contains("da 2 ore") && calls[0].contains("«Lancio i test.»"), "{}", calls[0]);
+    assert!(calls[0].contains("«ricerca lunga»") && calls[0].contains("da 6 ore") && calls[0].contains("«Lancio i test.»"), "{}", calls[0]);
     assert!(calls[0].contains("send_to_agent") && calls[0].contains("agent_id=a1") && calls[0].contains("retry_of=a1"), "{}", calls[0]);
     assert!(calls[0].contains("NO_REPLY qui non è ammesso"), "{}", calls[0]);
     // la risposta del padre scritta come testo arriva in chat; mai una ✅ sul lavoro non finito
@@ -3146,7 +3148,7 @@ async fn an_agent_on_the_same_step_for_two_hours_is_closed_and_its_parent_is_ask
     assert!(texts.iter().any(|t| t == "Lo riprendo ora."), "{texts:?}");
     assert!(!texts.iter().any(|t| t.starts_with("✅")), "{texts:?}");
     // il giro è uno solo, e dopo la chiusura niente più
-    h.tick(day() + 4 * 60 * MIN).await;
+    h.tick(day() + 8 * 60 * MIN).await;
     assert_eq!(stale_calls(&h).len(), 1);
     assert_eq!(h.logged("bg_fermo"), 1);
     h.done();
@@ -3157,7 +3159,7 @@ async fn an_agent_on_the_same_step_for_two_hours_is_closed_and_its_parent_is_ask
 async fn an_agent_with_a_new_step_or_under_two_hours_stays_open() {
     let h = Harness::new("stale-moving", "printf mai");
     let id = stale_agent(&h, "group", "Apro la PR.", "Lancio i test.", day() + 30 * MIN);
-    let at = day() + 3 * 60 * MIN;
+    let at = day() + 7 * 60 * MIN;
     // il passo nuovo viene da un messaggio nuovo della sua chat
     *h.probe.activity.lock().unwrap() = Ok(Some(at - 20 * MIN));
     h.tick(at).await;
@@ -3168,8 +3170,8 @@ async fn an_agent_with_a_new_step_or_under_two_hours_stays_open() {
     // lo stesso passo da un'ora e mezza: sotto la soglia, anche con il passo già letto da poco
     let h2 = Harness::new("stale-under", "printf mai");
     let id2 = stale_agent(&h2, "group", "Lancio i test.", "Lancio i test.", day() + 30 * MIN);
-    h2.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", (id2, day() + 2 * 60 * MIN)).unwrap();
-    h2.tick(day() + 2 * 60 * MIN + 10 * MIN).await;
+    h2.db.lock().unwrap().execute("UPDATE bg_jobs SET step_checked = ?2 WHERE id = ?1", (id2, day() + 6 * 60 * MIN)).unwrap();
+    h2.tick(day() + 6 * 60 * MIN + 10 * MIN).await;
     assert_eq!(h2.state(id2).0, "running");
     assert!(stale_calls(&h2).is_empty());
     h2.done();
@@ -3183,7 +3185,7 @@ async fn a_second_stale_close_in_the_same_chain_does_not_ask_to_relaunch() {
     let h = Harness::new("stale-second", "printf mai");
     let id = stale_agent(&h, "group", "Lancio i test.", "Lancio i test.", day() + 30 * MIN);
     h.db.lock().unwrap().execute("UPDATE bg_jobs SET attempt = 2 WHERE id = ?1", [id]).unwrap();
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     let calls = stale_calls(&h);
     assert_eq!(calls.len(), 1, "{:?}", h.calls());
     assert!(calls[0].contains("NON rilanciarlo di nuovo") && calls[0].contains("jc s"), "{}", calls[0]);
@@ -3194,7 +3196,7 @@ async fn a_second_stale_close_in_the_same_chain_does_not_ask_to_relaunch() {
     let id = stale_agent(&h, "group", "Lancio i test.", "Lancio i test.", day() + 30 * MIN);
     let topic: String = h.db.lock().unwrap().query_row("SELECT topic_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get(0)).unwrap();
     h.db.lock().unwrap().execute("INSERT INTO bg_stale_asked (topic_id, ref, at) VALUES (?1, 'a1', 1)", [topic]).unwrap();
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     let calls = stale_calls(&h);
     assert_eq!(calls.len(), 1, "{:?}", h.calls());
     assert!(calls[0].contains("NON rilanciarlo di nuovo") && !calls[0].contains("retry_of"), "{}", calls[0]);
@@ -3210,7 +3212,7 @@ async fn a_send_to_agent_after_the_stale_close_registers_the_resumed_agent_as_a_
     // la chiamata del padre parte durante il giro, che gira all'ora vera
     let real = store::now_ms();
     h.set_messages(vec![assistant_with("a1", "u1", vec![send_to_agent_block("a1", real + 2_000, true)], "Lo riprendo.", real + 2_000)]);
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     let rows: Vec<(i64, String, i64)> = {
         let c = h.db.lock().unwrap();
         let mut q = c.prepare("SELECT id, state, attempt FROM bg_jobs WHERE ref = 'a1'").unwrap();
@@ -3232,7 +3234,7 @@ async fn an_earlier_wake_of_the_agent_does_not_swallow_the_stale_close() {
     let h = Harness::new("stale-old-wake", "printf mai");
     let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
     h.set_messages(vec![wake_result("w1", "a1", "completed", "Ho aperto la PR, aspetto la CI.", day() + 40 * MIN), answer("a1", "w1", Some("done"), "NO_REPLY", day() + 41 * MIN)]);
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     assert_eq!(stale_calls(&h).len(), 1, "il padre riceve il giro sul fermo: {:?}", h.calls());
     let (state, wake) = h.state(id);
     assert_eq!((state.as_str(), wake), ("closed", None), "chiuso dal giro, non dal risveglio di prima");
@@ -3247,8 +3249,8 @@ async fn an_earlier_progress_wake_does_not_reopen_a_stale_close() {
     let h = Harness::new("stale-old-progress", "printf mai");
     let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
     h.set_messages(vec![wake_result("w1", "a1", "completed", "⏳ Cornice fatta, mancano le catture.", day() + 40 * MIN), answer("a1", "w1", Some("done"), "NO_REPLY", day() + 41 * MIN)]);
-    h.tick(day() + 3 * 60 * MIN).await;
-    h.tick(day() + 3 * 60 * MIN + MIN / 2).await;
+    h.tick(day() + 7 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN + MIN / 2).await;
     assert_eq!(h.state(id).0, "closed");
     assert!(!has_note(&h, id, "avanzamento"), "un avanzamento di prima non riapre il fermo");
     assert_eq!(h.logged("bg_fermo"), 1);
@@ -3263,7 +3265,7 @@ async fn an_earlier_progress_wake_does_not_reopen_a_stale_close() {
 async fn a_progress_after_the_stale_close_reopens_the_agent_for_good() {
     let h = Harness::new("stale-then-alive", "printf mai");
     let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
-    let now = day() + 3 * 60 * MIN;
+    let now = day() + 7 * 60 * MIN;
     // l'avanzamento è più recente della chiusura (che avviene a `now`): ora vera del tick + qualche secondo
     h.set_messages(vec![wake_result("w1", "a1", "completed", "⏳ Cornice fatta, mancano le catture.", now + 5_000), answer("a1", "w1", Some("done"), "NO_REPLY", now + 6_000)]);
     h.tick(now).await;
@@ -3280,11 +3282,11 @@ async fn a_progress_after_the_stale_close_reopens_the_agent_for_good() {
 async fn when_the_parent_says_nothing_the_fallback_line_for_a_stale_agent_is_not_a_check_mark() {
     let h = Harness::new("stale-fallback", "printf NO_REPLY");
     stale_agent(&h, "group", "Fatto, resta la tua scelta.", "Fatto, resta la tua scelta.", day() + 30 * MIN);
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     let texts = h.texts();
     let lines: Vec<&String> = texts.iter().filter(|t| t.contains("ricerca lunga") && t.contains("fermo da")).collect();
     assert_eq!(lines.len(), 1, "{texts:?}");
-    assert!(lines[0].starts_with("⏸️ ricerca lunga: fermo da 2 ore") && lines[0].contains("non so se è finito"), "{texts:?}");
+    assert!(lines[0].starts_with("⏸️ ricerca lunga: fermo da 6 ore") && lines[0].contains("non so se è finito"), "{texts:?}");
     assert!(!texts.iter().any(|t| t.starts_with("✅")), "{texts:?}");
     h.done();
 }
@@ -3297,10 +3299,10 @@ async fn a_stop_agent_sentence_alone_closes_nothing_and_silence_closes_it_as_sta
     let h = Harness::new("stale-stopped", "printf mai");
     let step = "Fermato prima di finire il turno: fermato con stop_agent";
     let id = stale_agent(&h, "group", step, step, day() + 30 * MIN);
-    h.tick(day() + 2 * 60 * MIN).await;
+    h.tick(day() + 5 * 60 * MIN).await;
     assert_eq!(h.state(id).0, "running", "un'ora e mezza senza messaggi: non ancora");
     assert!(!has_note(&h, id, "fermato"));
-    h.tick(day() + 3 * 60 * MIN).await;
+    h.tick(day() + 7 * 60 * MIN).await;
     assert_eq!(h.state(id).0, "closed");
     assert!(has_note(&h, id, "fermo") && !has_note(&h, id, "fermato"));
     assert_eq!(stale_calls(&h).len(), 1, "{:?}", h.calls());
@@ -3858,7 +3860,7 @@ async fn an_agent_without_a_step_and_silent_for_two_hours_is_closed() {
     }
     let started: i64 = h.db.lock().unwrap().query_row("SELECT started FROM bg_jobs WHERE id = ?1", [id], |r| r.get(0)).unwrap();
     *h.probe.activity.lock().unwrap() = Ok(Some(started));
-    h.tick(started + 2 * 60 * MIN + 10 * MIN).await;
+    h.tick(started + 6 * 60 * MIN + 10 * MIN).await;
     assert_ne!(h.state(id).0, "running", "{:?}", h.calls());
     assert_eq!(h.logged("bg_fermo"), 1);
     h.done();
@@ -3870,7 +3872,7 @@ async fn an_agent_whose_activity_cannot_be_read_is_not_closed() {
     let h = Harness::new("activity-unreadable", "printf mai");
     let id = stale_agent(&h, "group", "Lancio i test.", "Lancio i test.", day() + 30 * MIN);
     *h.probe.activity.lock().unwrap() = Err("Topics non risponde".into());
-    h.tick(day() + 4 * 60 * MIN).await;
+    h.tick(day() + 8 * 60 * MIN).await;
     assert_eq!(h.state(id).0, "running", "{:?}", h.calls());
     assert_eq!(h.logged("bg_fermo"), 0);
     h.done();
@@ -3882,7 +3884,7 @@ async fn an_agent_whose_activity_cannot_be_read_is_not_closed() {
 async fn a_stop_agent_sentence_with_recent_activity_does_not_close_the_agent() {
     let h = Harness::new("stop-sentence-alive", "printf mai");
     let said = "fermato prima di finire il turno: fermato con stop_agent";
-    let now = day() + 3 * 60 * MIN;
+    let now = day() + 7 * 60 * MIN;
     let id = stale_agent(&h, "dm", said, said, day() + 30 * MIN);
     *h.probe.activity.lock().unwrap() = Ok(Some(now - 10 * MIN));
     h.tick(now).await;
@@ -3924,7 +3926,7 @@ async fn an_agent_closed_as_stopped_by_a_person_that_writes_an_hour_later_return
 async fn an_agent_closed_as_stale_that_writes_again_returns_to_running() {
     let h = Harness::new("stale-then-writes", "printf mai");
     let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
-    let closed_at = day() + 3 * 60 * MIN;
+    let closed_at = day() + 7 * 60 * MIN;
     h.tick(closed_at).await;
     assert_eq!(h.state(id).0, "closed", "{:?}", h.calls());
     assert!(has_note(&h, id, "fermo"));
@@ -3936,5 +3938,32 @@ async fn an_agent_closed_as_stale_that_writes_again_returns_to_running() {
     // e non si richiude al tick dopo: l'attività letta conta come segno di vita
     h.tick(closed_at + 62 * MIN).await;
     assert_eq!(h.state(id).0, "running");
+    h.done();
+}
+
+/// Card 6653ccd5: tre ore di silenzio in chat non sono un fermo (un turno lungo non scrive), la soglia è sei ore.
+#[tokio::test]
+async fn an_agent_silent_for_three_hours_is_not_closed_as_stale() {
+    let h = Harness::new("silent-3h", "printf mai");
+    let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
+    *h.probe.activity.lock().unwrap() = Ok(Some(day() + 30 * MIN));
+    h.tick(day() + 30 * MIN + 3 * 60 * MIN).await;
+    assert_eq!(h.state(id).0, "running", "{:?}", h.calls());
+    assert_eq!(h.logged("bg_fermo"), 0);
+    h.done();
+}
+
+/// Card 6653ccd5: un messaggio a meno di due minuti dalla chiusura è il giro di ripresa stesso: non è un rientro.
+#[tokio::test]
+async fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return() {
+    let h = Harness::new("stale-resume-echo", "printf mai");
+    let id = stale_agent(&h, "group", "Aspetto la CI.", "Aspetto la CI.", day() + 30 * MIN);
+    let closed_at = day() + 7 * 60 * MIN;
+    h.tick(closed_at).await;
+    assert_eq!(h.state(id).0, "closed", "{:?}", h.calls());
+    *h.probe.activity.lock().unwrap() = Ok(Some(closed_at + MIN));
+    h.tick(closed_at + 2 * MIN).await;
+    assert_eq!(h.logged("bg_vivo_dopo_fermo"), 0);
+    assert!(has_note(&h, id, "fermo"));
     h.done();
 }

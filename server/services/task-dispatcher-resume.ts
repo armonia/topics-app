@@ -5,12 +5,13 @@
  * itself and the reattach of a turn that survived a restart.
  */
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
+import { ACCEPTANCE_BAR_RULE, PREVIEW_RULE, REAL_DATA_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE } from "../../shared/board";
 import { type ResourceFloorKind } from "./dispatch-capacity";
 import { daySpendSentence, heldResumeBlock, setHeldResumeBlock, type DispatchBlockKind } from "./dispatch-block-signal";
 import { classifyTurnError, type TurnEndInfo } from "../providers/stop-reason";
 import { runWithDelegatedDeadline } from "./task-dispatcher-delegated";
 import { isMirrorCard, userClockLine, WAITING_MEMORY, RESUME_SLOT_RETRY_MS, HELD_RESUME_REFRESH_MS, holdKey, RESUME_WAIT_OPENINGS, CHIP_QUEUED, CHIP_WORKING } from "./task-dispatcher-support";
+import { cloudPaceReleaseMs } from "./task-dispatcher-remote-node";
 import { warnIfBusy } from "../lib/sqlite-busy";
 import { onProjectResumed, type TurnOrigin } from "./turn-gate";
 import type { DispatcherCtx } from "./task-dispatcher-context";
@@ -20,6 +21,8 @@ export function createResume(ctx: DispatcherCtx) {
 
   /** Cards whose pending resume carries a person's message: the pause never holds it. */
   const personWrote = new Set<string>();
+  /** When each resume was first seen held by memory, pressure or the local cap; gone with the hold. */
+  const heldResumeSince = new Map<string, number>();
   const PAUSED_SENTENCE = "In pausa: limite del progetto";
 
   // When a pause closes, the held resumes of that project retry NOW instead of
@@ -67,6 +70,7 @@ export function createResume(ctx: DispatcherCtx) {
       // `docs/board-protocol.md` names the envelopes and the two `options`
       // descriptions as carriers of one string: the resume is an envelope.
       RECOMMENDED_OPTION_RULE,
+      `- ${REAL_DATA_RULE}`,
       // The clock of the person NOW: the agent comes back after hours, maybe after a border.
       userClockLine(),
       `If you committed landable code, offer ONLY options=["${LAND_ACTION_LABEL}"] → the system does the LOCAL merge onto main (no push). You never do a git merge/push. Publishing online is separate, the human does it from the board's "Pubblica" control: do NOT propose it. No option at all if there is no committed code.`,
@@ -235,7 +239,39 @@ export function createResume(ctx: DispatcherCtx) {
     // un posto «libero» ignorando i gate lancerebbe un agente in piu' proprio
     // mentre la macchina e' gia' al limite per i check.
     const resumeGateRuns = (() => { try { return deps.checksRunning?.() ?? 0; } catch { return 0; } })();
-    if (rampWait || floorBlock || inFlight.size + resumeGateRuns >= ctx.admission.currentCap()) {
+    // Only the turns on THIS machine fill its cap: a run on a node costs the Mac nothing (`localTurns`).
+    const capFull = ctx.admission.localTurns() + resumeGateRuns >= ctx.admission.currentCap();
+    if (rampWait || floorBlock || capFull) {
+      // A resume held by memory, pressure or the local cap for longer than the release window
+      // takes a free seat elsewhere, from its pushed branch (`overflowCardToFreeSeat` keeps the Mac-only cards here).
+      const movable = !rampWait && (floorBlock ? hold?.kind === "resources" || hold?.kind === "pressure" : capFull);
+      if (!movable) heldResumeSince.delete(taskId);
+      else {
+        const since = heldResumeSince.get(taskId) ?? clock();
+        heldResumeSince.set(taskId, since);
+        if (clock() - since >= cloudPaceReleaseMs()) {
+          let moved = false;
+          try {
+            // The worktree stays on this Mac: dirty (or unreadable) work keeps the card here, and the
+            // branch the worktree is on, not the recorded one, is what the node starts from.
+            const live = deps.liveWorktree ? await deps.liveWorktree(taskId) : null;
+            if (!live || live.dirty === false) {
+              const settings = deps.svc.getBoardSettings(t.projectId);
+              // The probe awaited: a second resume may have started the local turn, or the card left its topic.
+              const fresh = deps.svc.get(taskId)?.task;
+              if (inFlight.has(taskId) || !fresh || fresh.status !== "in_progress" || !fresh.assignedTopicId || fresh.assignedTopicId !== t.assignedTopicId) return;
+              moved = ctx.overflow.overflowCardToFreeSeat(fresh, settings, { no: ctx.overflow.beginOverflowRound(t.projectId), moved: 0 }, live?.branch ?? null);
+            }
+          } catch (err) { log(`resume overflow of ${taskId} failed`, err); }
+          if (moved) {
+            heldResumeSince.delete(taskId);
+            ctx.runs.clearSlotWait(taskId, false);
+            personWrote.delete(taskId);
+            setHeldResumeBlock(taskId, null);
+            return;
+          }
+        }
+      }
       // Il chip dice DOV'E': senza, la card resta `in_progress` con nessun turno
       // vivo — il tempo non scorre e sembra piantata, che è esattamente come si
       // vede dal di fuori una coda invisibile. `queued` è già lo stato «aspetta
@@ -343,6 +379,7 @@ export function createResume(ctx: DispatcherCtx) {
     // C'è posto: questo turno parte e si prende anche l'eredità di un'attesa
     // ancora pendente su questo task (il suo messaggio, non il suo timer).
     ctx.runs.clearSlotWait(taskId, true);
+    heldResumeSince.delete(taskId);
     personWrote.delete(taskId);
     const sessionKey = "topic:" + t.assignedTopicId.slice(0, 8);
     let delegatedDeadlineAt: number | undefined;
@@ -503,5 +540,5 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.runs.endRun(taskId, runId);
     }
   }
-  return { reattachTask, resume, resumeInBackground, dispose: () => { offResumed(); personWrote.clear(); } };
+  return { reattachTask, resume, resumeInBackground, buildResume, dispose: () => { offResumed(); personWrote.clear(); } };
 }

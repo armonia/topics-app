@@ -2,6 +2,7 @@ import { KanbanSquare } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
 import { openTaskInApp } from '@/lib/openTaskLink';
+import { openTopicInApp } from '@/lib/deepLinkEntry';
 import { PHASE_GLYPH, taskCardPhase } from '@/lib/taskCardState';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { COLUMN_GAP, ROW_INSET, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
@@ -61,11 +62,37 @@ const NEST_BUTTON = 'pointer-coarse:h-11 !font-normal !justify-start min-w-0';
 const BUTTON_PAD = 8;
 
 /**
+ * A card row opens the card on the board AND brings the focus to the chat that
+ * owns it (Attilio, 15/12: the tabs follow the cards). The chat goes last, so
+ * it is the tab left in front. The board drawer's own opening stays as it is:
+ * see board-card-vs-session.
+ */
+// Safety net: if the board never says it opened the card, the chat is asked anyway.
+const CHAT_FOCUS_FALLBACK_MS = 3000;
+
+function openCardWithChat(taskId: string, topicId: string): void {
+  // The board holds the focus until it announces the card is open
+  // (`topics:task-opened`): asking for the chat before that, the board wins.
+  let done = false;
+  const focusChat = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('topics:task-opened', focusChat);
+    clearTimeout(timer);
+    // One tick later, after the listener that releases the board's focus intent.
+    setTimeout(() => openTopicInApp({ topicId }), 0);
+  };
+  const timer = setTimeout(focusChat, CHAT_FOCUS_FALLBACK_MS);
+  window.addEventListener('topics:task-opened', focusChat);
+  openTaskInApp({ taskId });
+}
+
+/**
  * The open cards a chat opened, under that chat's row once the chat is opened
  * (its chevron or one of its chips), one level deeper like its sub-agents. Each row opens its card on the
  * board.
  */
-export function TopicCardRows({ cards, depth }: { cards: readonly BoardTask[]; depth: number }) {
+export function TopicCardRows({ cards, depth, topicId }: { cards: readonly BoardTask[]; depth: number; topicId: string }) {
   return (
     <>
       {cards.map((c) => {
@@ -81,7 +108,7 @@ export function TopicCardRows({ cards, depth }: { cards: readonly BoardTask[]; d
             className="flex min-w-0"
             style={{ marginInline: ROW_INSET, paddingLeft: depth * SIDEBAR_INDENT_STEP - BUTTON_PAD }}
           >
-            <Button variant="ghost" size="sm" onClick={() => openTaskInApp({ taskId: c.id })} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
+            <Button variant="ghost" size="sm" onClick={() => openCardWithChat(c.id, topicId)} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
               <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
                 {phase === 'working'
                   ? <TaskActionLoader taskId={c.id} size={12} className="flex-shrink-0" />

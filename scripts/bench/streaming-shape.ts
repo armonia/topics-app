@@ -319,8 +319,8 @@ export function buildStreamingReport(input: StreamingReportInput): Record<string
       ...input.protocol,
       note:
         "absorbed_per_s, cost_us_per_chunk, busy_ms and drain_ms are page-clock. " +
-        "handoff_per_s times the DRIVER, which returns before a frame has arrived, " +
-        "so it is a witness and never a verdict. busy_ms is a rate deficit against " +
+        "handoff_per_s times the call that STARTS the burst, whose frames are already " +
+        "in the page, so it is a witness and never a verdict. busy_ms is a rate deficit against " +
         "the idle probe rate measured on this same page while it was idle. The " +
         "occupancy probe is RESIDENT during every burst, so the absolute rates are " +
         "slightly pessimistic; the short-vs-long ratio is not, because it pays the " +

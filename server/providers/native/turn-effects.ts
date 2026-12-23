@@ -47,7 +47,12 @@ export type HostControl =
  * goes through can lift it here (`releaseHoldIfFreed` only re-reads the
  * windows while a hold is in force) and the lift reaches the server.
  */
-export function journalHostEffects(emit: (ev: JournalEvent) => void, seed: ProviderHold | null = null): () => void {
+export function journalHostEffects(
+  emit: (ev: JournalEvent) => void,
+  seed: ProviderHold | null = null,
+  /** Pool host only: the turn whose commands these are (a host serves several). */
+  sessionKey?: string,
+): () => void {
   if (seed && seed.untilMs > Date.now()) setProviderHold({ untilMs: seed.untilMs, window: seed.window, reason: seed.reason });
   // A lift names what it lifted: the host's copy can be stale (an api-down
   // seed while the server has since set a plan hold), and a bare "null" let
@@ -62,9 +67,16 @@ export function journalHostEffects(emit: (ev: JournalEvent) => void, seed: Provi
   const offUsage = onPlanUsage((u) => {
     if (u) emit({ e: "plan_usage", at: u.observedAtMs, u: { fiveHour: u.fiveHour, sevenDay: u.sevenDay } });
   });
+  const ownPids = new Set<number>();
   const offCommands = watchNativeCommands({
-    started: (c) => emit({ e: "cmd_start", pid: c.pid, command: c.command, at: c.startedAt }),
-    ended: (pid) => emit({ e: "cmd_end", pid }),
+    started: (c) => {
+      if (sessionKey !== undefined) {
+        if (c.sessionKey !== sessionKey) return;
+        ownPids.add(c.pid);
+      }
+      emit({ e: "cmd_start", pid: c.pid, command: c.command, at: c.startedAt });
+    },
+    ended: (pid) => { if (sessionKey === undefined || ownPids.has(pid)) { ownPids.delete(pid); emit({ e: "cmd_end", pid }); } },
   });
   return () => { offHold(); offUsage(); offCommands(); };
 }

@@ -2,7 +2,7 @@
  * The CRUD in front of the configured endpoints: what it refuses to save, and
  * what it refuses to hand back.
  *
- * @covers MP-DIRECT-01
+ * @covers MP-DIRECT-01, FREE-02
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,6 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDirectEndpointsRouter } from "./direct-endpoints";
 import { readEndpointSecret } from "../services/direct-endpoint-store";
+import { createFreeRouter, type FreeRouter } from "../providers/free-router/router";
+import { completion, scratchUsageStore } from "../providers/free-router/fixtures-test-support";
 
 const roots: string[] = [];
 let realFetch: typeof fetch;
@@ -26,9 +28,10 @@ function newRoot(): string {
   return root;
 }
 
-function router(root: string) {
+function router(root: string, freeRouter?: () => FreeRouter) {
   const synced: number[] = [];
   const handler = createDirectEndpointsRouter({
+    freeRouter,
     json: (body, status = 200) => new Response(JSON.stringify(body), {
       status,
       headers: { "Content-Type": "application/json" },
@@ -186,20 +189,39 @@ describe("the test button", () => {
 });
 
 describe("free-router usage", () => {
-  test("relays GET /v1/usage of the configured free-router, 404 when absent", async () => {
+  test("reads the in-server router's DB count when no external router is configured", async () => {
     const root = newRoot();
-    const r = router(root);
-    expect((await r.call("GET", "/api/providers/endpoints/free-router/usage"))?.status).toBe(404);
-    const { saveDirectEndpoint } = await import("../services/direct-endpoint-store");
-    saveDirectEndpoint({ id: "free-router", label: "Gratuiti", baseUrl: "http://127.0.0.1:18791/v1", auth: "none" }, root);
+    const { store } = scratchUsageStore();
+    store.record("groq-qwen3.8-27b", { prompt_tokens: 20, completion_tokens: 9 }, 0);
+    const fake = createFreeRouter({ usage: store, credential: () => undefined, fetch: (() => { throw new Error("no network"); }) as unknown as typeof fetch });
+    const r = router(root, () => fake);
     const asked: string[] = [];
-    globalThis.fetch = (async (url: string) => {
-      asked.push(String(url));
-      return new Response(JSON.stringify({ day: "2026-12-07", total_tokens: 29, channels: [] }), { status: 200 });
-    }) as unknown as typeof fetch;
+    globalThis.fetch = (async (url: string) => { asked.push(String(url)); return new Response("{}"); }) as unknown as typeof fetch;
     const res = await r.call("GET", "/api/providers/endpoints/free-router/usage");
     expect(res?.status).toBe(200);
-    expect(asked).toEqual(["http://127.0.0.1:18791/v1/usage"]);
+    expect(asked).toEqual([]);
     expect((res?.body.usage as { total_tokens: number }).total_tokens).toBe(29);
+
+    const { saveDirectEndpoint } = await import("../services/direct-endpoint-store");
+    saveDirectEndpoint({ id: "free-router", label: "Gratuiti", baseUrl: "http://127.0.0.1:3333/api/providers/endpoints/free-router/v1", auth: "none" }, root);
+    expect(((await r.call("GET", "/api/providers/endpoints/free-router/usage"))?.body.usage as { total_tokens: number }).total_tokens).toBe(29);
+    expect(asked).toEqual([]);
+  });
+
+  test("serves the OpenAI-compatible routes of the in-server router", async () => {
+    const { store } = scratchUsageStore();
+    const fake = createFreeRouter({
+      usage: store,
+      credential: () => "k",
+      fetch: (async () => new Response(completion("ok", { prompt: 3, completion: 4 }))) as unknown as typeof fetch,
+    });
+    const r = router(newRoot(), () => fake);
+    const models = await r.call("GET", "/api/providers/endpoints/free-router/v1/models");
+    expect((models?.body.data as Array<{ id: string }>)[0]!.id).toBe("free-auto");
+    const chat = await r.call("POST", "/api/providers/endpoints/free-router/v1/chat/completions", { model: "free-auto", messages: [] });
+    expect(chat?.status).toBe(200);
+    const usage = await r.call("GET", "/api/providers/endpoints/free-router/v1/usage");
+    expect(usage?.body.total_tokens).toBe(7);
+    expect((await r.call("POST", "/api/providers/endpoints/free-router/v1/chat/completions", [1]))?.status).toBe(400);
   });
 });

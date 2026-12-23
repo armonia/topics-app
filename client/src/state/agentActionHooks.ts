@@ -1,28 +1,34 @@
 /**
  * The action facade: WHAT a working subject is doing, for the loader.
  *
- * Kept out of `signals.ts` so the store module stays under its size ceiling and
- * does not import the action store: this module reads both, `signals.ts` reads
- * neither of the hooks here. Callers import the hooks from this module.
+ * Kept out of `signals.ts` so the store module stays under its size ceiling:
+ * this module reads both stores, `signals.ts` reads only the action store's
+ * tool names (the agents' rows tell a wait on work by them) and none of the
+ * hooks here. Callers import the hooks from this module.
  */
 import { useCallback, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { AgentAction } from '../../../shared/agent-action';
+import { isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { rollupAction, subjectActionFrom, useAgentActionStore, type ActionEntry } from './agentActions';
 import { useTaskTopicId } from './taskSessions';
 import { useTopicAtWork } from './childWork';
+import { loaderStateFor, subjectLoaderState, type LoaderState } from '../components/Layout/loaderState';
 import {
   terminalBelongsToProject,
   useProjectAwaitingInput,
   useProjectLoading,
+  useProjectWork,
   useSignalsStore,
+  useTerminalWork,
   useTerminalBackgroundTasks,
   useTerminalLoading,
   useTopicAwaitingInput,
   useTopicBackgroundTasks,
   useTopicLoading,
+  useTopicWaitingOn,
 } from './signals';
+import { topicList } from '../lib/topicList';
 
 // The loading hooks of `signals.ts` say WHETHER a subject works; these say which action
 // it is doing, so the loader plays the right movement. Each returns undefined
@@ -83,7 +89,7 @@ export function useProjectAction(projectPath: string | undefined): AgentAction |
   const childKeys = useMemo(() => {
     if (!projectPath || !loading || waiting) return '';
     const keys: string[] = [];
-    for (const t of Object.values(topics)) {
+    for (const t of topicList(topics)) {
       if (t.projectPath === projectPath && (live.has(t.id) || hydrated.has(t.id))) keys.push(t.id);
     }
     for (const ts of terminalSessions) {
@@ -136,4 +142,77 @@ export function useDominantAction(): AgentAction | undefined {
     }
     return rollupAction(working, { waitWins: false });
   }, [actions, live, hydrated, phaseActive]);
+}
+
+// ---- Loader states -----------------------------------------------------------
+//
+// WHICH GLYPH a subject draws (`loaderState.ts`): working, pending or waiting.
+// The rule is `subjectLoaderState`. The `wait` ACTION is the person's turn (a
+// question, a plan to approve, a permission): amber, never indigo. A turn open
+// on a tool that waits on work (`wait_for_process`, `wait_for_agent`,
+// `wait_for_condition`) is told by the tool's NAME, which the action does not
+// carry (`wait_for_process` is `run`): that one is `pending`, like a closed
+// turn waiting on work it is known to have.
+
+/** The name of the tool a subject runs: the chat's stream frame, else its hook phase. */
+function useSubjectTool(id: string | undefined): string | undefined {
+  const fromStream = useAgentActionStore((s) => (id ? s.tools.get(id) : undefined));
+  const fromPhase = useSignalsStore((s) => (id ? s.sessionActivity.get(id)?.tool : undefined));
+  return fromStream ?? fromPhase;
+}
+
+/** The loader state of a chat: its turn, the work its closed turn waits on, its agents. */
+export function useTopicLoaderState(topicId: string | undefined): LoaderState | null {
+  const turnOpen = useTopicLoading(topicId);
+  const needsYou = useTopicAwaitingInput(topicId);
+  const { atWork, agents } = useTopicAtWork(topicId);
+  const tasks = useTopicBackgroundTasks(topicId);
+  const action = useTopicAction(topicId);
+  const tool = useSubjectTool(topicId);
+  return subjectLoaderState({ turnOpen, needsYou, action, tool, atWork, knownWork: tasks.length > 0 || agents > 0 });
+}
+
+/** The loader state of a terminal: its pty or phase produces, or its closed turn waits on its tasks. */
+export function useTerminalLoaderState(sessionId: string | undefined): LoaderState | null {
+  const { active, pending } = useTerminalWork(sessionId);
+  const action = useTerminalAction(sessionId);
+  const tool = useSubjectTool(sessionId);
+  // `pending` here is already work it is known to wait on (its closed turn's tasks).
+  return subjectLoaderState({ turnOpen: active, needsYou: false, action, tool, atWork: pending, knownWork: pending });
+}
+
+/**
+ * The loader state of a project folder, the rollup of its children: one that
+ * waits for you makes it wait for you; else one that produces makes it work
+ * (a child parked on a wait tool does not produce); else one that waits on its
+ * work makes it pending.
+ */
+export function useProjectLoaderState(projectPath: string | undefined): LoaderState | null {
+  const { active, pending } = useProjectWork(projectPath);
+  const waiting = useProjectAwaitingInput(projectPath);
+  const phaseTools = useSignalsStore((s) => s.sessionActivity);
+  const { anyBusy, personWait } = useAgentActionStore(useShallow(useCallback((s: { actions: ReadonlyMap<string, ActionEntry>; tools: ReadonlyMap<string, string> }) => {
+    let busy = false;
+    let person = false;
+    for (const key of active ? active.split('\n') : []) {
+      if (s.actions.get(key)?.action === 'wait') person = true;
+      else if (!isToolWaitName(s.tools.get(key) ?? phaseTools.get(key)?.tool)) busy = true;
+    }
+    return { anyBusy: busy, personWait: person };
+  }, [active, phaseTools])));
+  return loaderStateFor({ inProgress: anyBusy || personWait, waiting: waiting || personWait, pending: pending || active !== '' });
+}
+
+/**
+ * What a chat waiting on its work waits on, as an i18n key (a sub-agent, a
+ * process): the closed turn's work (`useTopicWaitingOn`), else the wait tool
+ * its open turn sits on, else the bare pending word. The Agents pane and the
+ * agents-and-jobs level say it beside the indigo glyph.
+ */
+export function usePendingReasonKey(topicId: string | undefined): string {
+  const on = useTopicWaitingOn(topicId);
+  const tool = useSubjectTool(topicId);
+  const byTool = !isToolWaitName(tool) ? null : /agent/i.test(tool ?? '') ? 'subagent' : /process/i.test(tool ?? '') ? 'process' : null;
+  const what = on ?? byTool;
+  return what && what !== 'resuming' ? `topic.waitLine.${what}` : 'agents.state.pending';
 }
