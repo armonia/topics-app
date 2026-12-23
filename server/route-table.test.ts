@@ -21,6 +21,7 @@ const GOLDEN_ORDER = [
   "orchestratorSessionsRouter",
   "voiceRouter",
   "mediaRouter",
+  "diskSpaceRouter",
   "branchesRouter",
   "projectsRouter",
   "worktreesRouter",

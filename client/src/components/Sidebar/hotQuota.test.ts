@@ -1,5 +1,5 @@
 /**
- * The hot quota badge names its provider.
+ * The hottest quota, in the tail of «Account e quote», names its provider.
  *
  * @covers HUBBR-10
  */
