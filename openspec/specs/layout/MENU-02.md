@@ -39,3 +39,15 @@ lasciata, scorrimento compreso.
 - **GIVEN** una scheda del browser accanto alla colonna, dipinta dalla vista nativa
 - **WHEN** un livello di lato la attraversa
 - **THEN** la vista si fa da parte e il livello si vede; chiuso il livello, la pagina torna
+
+#### Scenario: le frecce sui passi del limite
+- **GIVEN** il menu di un progetto, coi passi del limite su due righe
+- **WHEN** premo destra più volte di fila
+- **THEN** il fuoco passa su ogni passo, e resta scelto l'ultimo
+- **WHEN** premo giù
+- **THEN** il fuoco va sulla seconda riga e poi sulla voce dopo, senza scegliere niente
+
+#### Scenario: una card che arriva mentre il dito tiene premuta la chat
+- **GIVEN** un telefono, col dito fermo sulla riga di una chat
+- **WHEN** la chat riceve la sua prima card
+- **THEN** al rilascio il menu della chat si apre

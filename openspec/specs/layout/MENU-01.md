@@ -31,6 +31,20 @@ riga, larga quanto la riga, col nome e il controllo da soli sulla prima.
 - **WHEN** apro col tasto destro il menu di un progetto a 1440 e a 375 px
 - **THEN** è largo 320 px, sta nella finestra, e ogni passo del limite si legge intero, su due righe
 
+Un menu contestuale aperto NON SHALL cambiare posizione. Si apre sotto e a destra
+del punto, si ribalta solo dove l'altro lato lo contiene intero, altrimenti sale
+di quanto manca. Ciò che arriva dopo lo allunga fino al suo limite (il margine
+della finestra, o il punto se è aperto verso l'alto) e da lì scorre dentro.
+
+#### Scenario: una voce che arriva in ritardo
+- **GIVEN** il menu di un progetto aperto a 1440x900 e a 1440x700, col limite e una voce ancora in lettura
+- **WHEN** arrivano
+- **THEN** `top` e `left` sono quelli dell'apertura, e l'ultima scelta si raggiunge scorrendo il menu
+
+#### Scenario: le scelte del profilo predefinito
+- **WHEN** apro il menu di un progetto
+- **THEN** Motore, Modello, Effort, Fast e Delega hanno l'etichetta a sinistra e la scelta a destra, tutte con la stessa x e la stessa larghezza, senza testo tagliato, e icone, titoli ed etichette partono dalla stessa x
+
 #### Scenario: un numero scritto in un punto d'uso
 - **GIVEN** un `<Menu>` con `minWidth`, un numero in `width` o una classe `w-…`
 - **THEN** `client/src/lib/menuWidth.test.ts` fallisce nominando file e riga

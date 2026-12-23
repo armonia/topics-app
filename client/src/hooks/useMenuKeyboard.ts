@@ -99,7 +99,11 @@ export function useMenuKeyboard({ panelRef, enabled = true }: UseMenuKeyboardOpt
         const items = reachable(panel, ITEM_SELECTOR);
         if (items.length === 0) return;
         e.preventDefault();
-        const idx = items.indexOf(document.activeElement as HTMLElement);
+        // A radio in focus without being the checked one is not a stop: its
+        // group is, and the arrows go on from there.
+        const active = document.activeElement as HTMLElement;
+        const group = active?.getAttribute('role') === 'radio' ? active.closest('[role="radiogroup"]') : null;
+        const idx = items.findIndex((el) => el === active || !!group?.contains(el));
         const target =
           e.key === 'Home' ? 0
           : e.key === 'End' ? items.length - 1

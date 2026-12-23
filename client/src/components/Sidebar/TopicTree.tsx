@@ -1282,11 +1282,12 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
-      // collapses the two `my-[3px]` into 3).
-      <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
+      // collapses the two `my-[3px]` into 3). Around a chat with no children
+      // too: wrapped only once its cards arrived, the row was mounted again and
+      // a finger holding it at that moment lost its menu.
+      <div key={item.id} className="flex flex-col" data-chat-children={toggle && (toggle.open ? 'open' : 'closed')}>
         {row}
         {/* The children unroll under the row and roll back into it (17/12:
             "the passage is smooth, with no jumps"): the transcript's own fold,
@@ -1294,10 +1295,10 @@ export function TopicTree({
             changes shape. Closed, they leave the tree: the chips on the row
             are all that is left of them. A flex column inside too, or the
             first child's margin would escape the clip and land at the end. */}
-        <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
           {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1384,12 +1385,12 @@ export function TopicTree({
           : undefined}
       />
     );
-    if (!toggle) return row;
     // Sub-agents (orchestrator-spawned) render nested one level deeper, opened from the row's chevron.
+    // Wrapped with none too, so the first one to arrive does not mount the row again.
     return (
       <div key={item.id} className="flex flex-col">
         {row}
-        {toggle.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
+        {toggle?.open && subAgents.map(child => renderSubAgentItem(child, depth + 1))}
       </div>
     );
   };
@@ -2634,7 +2635,7 @@ export function TopicTree({
           )}
           {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
           <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
-          <div className="border-t border-app-border px-2 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
         </ContextMenuPortal>
       )}
 
