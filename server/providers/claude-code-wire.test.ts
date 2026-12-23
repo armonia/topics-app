@@ -5,7 +5,7 @@
  * at most once per PARTIAL_ARGS_EMIT_MS (card cd66c3bd).
  * @covers CHAT-LIVE-TEXT-01
  */
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, setSystemTime } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ClaudeCodeProvider } from "./claude-code";
@@ -81,23 +81,32 @@ describe("real CLI stream through handleStreamEvent", () => {
 });
 
 describe("tool command throttle", () => {
-  test("a command written in many small pieces is sent at most once per interval", async () => {
+  // The clock is the test's own: a real one timed the callback, not the
+  // throttle's decision, and a stall between the two shortened the next gap
+  // (17 ms read against a floor of 30 in merge run 51204807131).
+  test("a command written in many small pieces is sent at most once per interval", () => {
     const { pp, feed } = makeProvider();
     const times: number[] = [];
     pp.streamHandler = handler({ onToolArgsUpdate: () => times.push(Date.now()) });
     const se = (event: unknown) => ({ type: "stream_event", event });
-    feed(se({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_w", name: "Bash", input: {} } }));
-    const json = '{"command":"cat > f <<EOF\\n' + "x".repeat(4000);
-    let pieces = 0;
-    for (let i = 0; i < json.length; i += 40) {
-      feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i, i + 40) } }));
-      pieces++;
-      await new Promise((r) => setTimeout(r, 5));
+    const step = 5;
+    let now = Date.UTC(2026, 0, 1);
+    try {
+      setSystemTime(new Date(now));
+      feed(se({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_w", name: "Bash", input: {} } }));
+      const json = '{"command":"cat > f <<EOF\\n' + "x".repeat(4000);
+      let pieces = 0;
+      for (let i = 0; i < json.length; i += 40) {
+        feed(se({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: json.slice(i, i + 40) } }));
+        pieces++;
+        setSystemTime(new Date((now += step)));
+      }
+      // One send with the first piece, then one each time the interval is up.
+      expect(times.length).toBe(Math.ceil(pieces / (PARTIAL_ARGS_EMIT_MS / step)));
+      const gaps = times.slice(1).map((t, i) => t - times[i]);
+      expect(new Set(gaps)).toEqual(new Set([PARTIAL_ARGS_EMIT_MS]));
+    } finally {
+      setSystemTime();
     }
-    expect(times.length).toBeGreaterThan(1);
-    expect(times.length).toBeLessThan(pieces / 2);
-    const gaps = times.slice(1).map((t, i) => t - times[i]);
-    // timer slack on a loaded runner (a gap of 36 ms was seen against 50)
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(PARTIAL_ARGS_EMIT_MS - 20);
-  }, 30000);
+  });
 });
