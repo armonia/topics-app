@@ -138,6 +138,20 @@ describe('fpsMonitor', () => {
     stop();
   });
 
+  it('on a 120 Hz display an idle burst asks for no more frames than at 60', () => {
+    const countBurst = (hz: number) => {
+      const seen: number[] = [];
+      const before = rafSeq;
+      const stop = subscribe(() => seen.push(now));
+      for (let i = 0; i < 600 && seen.length === 0; i++) frame(1000 / hz);
+      const asked = rafSeq - before;
+      expect(getFps()).toBe(hz);
+      stop();
+      return asked;
+    };
+    expect(countBurst(120)).toBeLessThanOrEqual(countBurst(60));
+  });
+
   it('smontato l\'ultimo subscriber non resta nulla in coda', () => {
     const stop = subscribe(() => {});
     expect(pendingRaf).not.toBeNull();

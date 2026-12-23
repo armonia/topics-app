@@ -110,6 +110,7 @@ mod browser_panes;
 mod shortcuts_menu;
 mod sidecar_boot;
 mod updater_background;
+mod refresh_rate;
 mod window_chrome;
 mod traffic_light_geometry;
 mod os_integration;
@@ -279,6 +280,7 @@ fn register_ui_webview(window: &tauri::WebviewWindow, label: &str) {
                 m.insert(ns_window, platform.inner() as usize);
             }
         });
+        refresh_rate::apply(&wv);
     }
 }
 
@@ -602,6 +604,8 @@ pub fn run() {
             updater_background::updater_note_activity,
             updater_background::updater_get_idle_minutes,
             updater_background::updater_set_idle_minutes,
+            refresh_rate::refresh_rate_get,
+            refresh_rate::refresh_rate_set,
             sidecar_boot::sidecar_integrity,
             window_chrome::window_detach,
             window_chrome::window_detach_space,
