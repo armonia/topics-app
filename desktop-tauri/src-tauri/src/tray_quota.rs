@@ -586,8 +586,7 @@ const DARK_INK: u8 = 28;
 pub fn system_is_light() -> bool {
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("defaults").args(["read", "-g", "AppleInterfaceStyle"]).output();
-        return out.map_or(true, |o| !String::from_utf8_lossy(&o.stdout).contains("Dark"));
+        return crate::mac_settings::system_is_light();
     }
     #[cfg(not(target_os = "macos"))]
     false

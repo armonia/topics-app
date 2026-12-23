@@ -72,6 +72,8 @@ mod tray_numbers;
 mod tray_menu_views;
 mod tray_menu_memory_sync;
 mod tray_quota;
+#[cfg(target_os = "macos")]
+mod mac_settings;
 mod tray_poller;
 #[cfg(target_os = "macos")]
 mod tray_coretext;
