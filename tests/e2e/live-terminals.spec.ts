@@ -49,7 +49,7 @@ test.describe.serial("Terminali vivi", () => {
     await goToApp(page);
 
     // The «+» at the end of the tab bar, then its «live terminals» branch.
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().click();
+    await page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi un pannello"]').first().click();
     await page.getByTestId("pane-add-menu").getByTestId("live-terminals").click();
     const menu = page.getByTestId("live-terminals-list");
     await expect(menu).toBeVisible();
@@ -78,7 +78,7 @@ test.describe.serial("Terminali vivi", () => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-02" });
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
-    const plus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
+    const plus = page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi un pannello"]').first();
     const branch = page.getByTestId("pane-add-menu").getByTestId("live-terminals");
 
     const level = await openUserMenuLevel(page, "view");

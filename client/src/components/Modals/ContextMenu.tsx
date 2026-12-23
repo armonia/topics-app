@@ -135,7 +135,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   // time, Esc and outside close, focus back on the right-clicked row. This
   // file used to carry its own copy of each, minus the focus.
   return (
-    <ContextMenuPortal open x={x} y={y} onClose={onClose} minWidth={200} ariaLabel={`Azioni per ${topic.name}`}>
+    <ContextMenuPortal open x={x} y={y} onClose={onClose} minWidth={200} ariaLabel={tr('names.actionsFor', { name: topic.name })}>
       {subMenu === 'none' && (
         <>
           {/* STOP FIRST, ARCHIVE AFTER: the trailing rail's order
@@ -283,7 +283,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
               <button
                 key={color}
                 onClick={() => handleColorChange(color)}
-                aria-label={`Colore ${color}`}
+                aria-label={tr('names.color', { color })}
                 aria-pressed={chosenColor === color}
                 className={`w-10 h-10 md:w-8 md:h-8 rounded-full border-2 transition-transform hover:scale-110 ${
                   chosenColor === color ? 'border-[#1a1a1a] dark:border-[#e5e5e5] scale-110' : 'border-transparent'

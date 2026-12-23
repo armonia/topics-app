@@ -125,7 +125,7 @@ export function ContextBudgetBar({ sources, totalTokens, budgetLimit, budgetPerc
                 width: `${Math.min(widthPercent, 100)}%`,
                 backgroundColor: CATEGORY_COLORS[source.category] || '#6b7280',
               }}
-              title={`${source.label}: ${formatTokens(source.tokens)} tokens`}
+              title={tr('names.sourceTokens', { label: source.label, n: formatTokens(source.tokens) })}
             />
           );
         })}

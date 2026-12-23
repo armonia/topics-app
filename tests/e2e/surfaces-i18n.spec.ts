@@ -140,7 +140,7 @@ test.describe.serial("le superfici seguono la lingua scelta", () => {
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible({ timeout: 5_000 });
     // Dirty it, so closing has something to lose and the confirmation fires.
-    const prompt = page.getByLabel("System prompt");
+    const prompt = page.getByLabel("Prompt di sistema");
     await expect(prompt).toBeVisible({ timeout: 5_000 });
     await prompt.fill(`sporco ${Date.now()}`);
     await page.keyboard.press("Escape");

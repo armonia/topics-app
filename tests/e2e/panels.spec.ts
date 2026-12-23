@@ -90,7 +90,7 @@ test.describe("Panels & Views", () => {
     await goToApp(page);
     await openTopic(page, /Web Search Test/);
 
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
     await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
     await addPaneBtn.click();
 

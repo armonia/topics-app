@@ -142,7 +142,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
         title={activeCount > 0 ? tr('downloads.active', { n: activeCount }) : tr('downloads.title')}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Download"
+        aria-label={tr('names.download')}
         data-testid={testId ?? 'browser-downloads-button'}
         data-active={activeCount > 0 || undefined}
       >
@@ -168,7 +168,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
         minWidth={280}
         className="max-w-95"
         testId="browser-downloads-menu"
-        ariaLabel="Download"
+        ariaLabel={tr('names.download')}
         owner={popoverOwner}
       >
         <div className="px-3 py-1 flex items-center justify-between gap-2">
@@ -232,7 +232,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
                       {d.filename}
                     </button>
                   ) : (
-                    <div className="text-compact text-app-text truncate" title={d.filename} data-testid="browser-download-item">
+                    <div className="text-compact text-app-text truncate" data-testid="browser-download-item">
                       {d.filename}
                     </div>
                   )}
@@ -260,7 +260,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
                       aria-valuenow={d.percent}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      aria-label={`Avanzamento di ${d.filename}`}
+                      aria-label={tr('names.downloadProgress', { name: d.filename })}
                       data-testid="browser-download-bar"
                     >
                       <div className="h-full bg-primary transition-[width] duration-base" style={{ width: `${d.percent}%` }} />

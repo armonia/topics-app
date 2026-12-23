@@ -22,7 +22,7 @@ const BASE = E2E_BASE;
 const TAB_STRIP = '[data-testid="panel-tab-bar"]';
 const PANE_TITLE = '[data-testid="mobile-pane-title"]';
 const BOARD = '[data-testid="mobile-chrome-board"]';
-const DRAWER_TOGGLE = '[aria-label="Toggle sidebar"]';
+const DRAWER_TOGGLE = '[aria-label="Mostra o nascondi la colonna"]';
 
 let alpha: { id: string; name: string };
 let beta: { id: string; name: string };

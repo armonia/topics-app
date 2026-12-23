@@ -40,7 +40,6 @@ function BreadcrumbSegment({ segment, parentDir, currentChild, isLast, isOpen, o
       <button
         ref={btnRef}
         onClick={onToggle}
-        title={segment}
         className={`text-mini hover:text-primary hover:underline transition-colors flex-shrink-0 ${
           isLast ? 'text-app-text-secondary' : 'text-app-text-muted'
         }`}

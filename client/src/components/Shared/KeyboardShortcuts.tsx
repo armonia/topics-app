@@ -30,7 +30,7 @@ export function KeyboardShortcuts({ isOpen, onClose }: KeyboardShortcutsProps) {
   if (!isOpen) return null;
 
   return (
-    <div ref={overlayRef} className={`fixed inset-0 ${MODAL_LAYER} flex items-center justify-center`} onClick={onClose} role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts">
+    <div ref={overlayRef} className={`fixed inset-0 ${MODAL_LAYER} flex items-center justify-center`} onClick={onClose} role="dialog" aria-modal="true" aria-label={t('names.shortcuts')}>
       <div className={MODAL_BACKDROP} />
       <div
         ref={panelRef}

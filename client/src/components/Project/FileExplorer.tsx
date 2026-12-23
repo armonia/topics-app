@@ -158,6 +158,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
 // recursive `<TreeNode>` below must reach the memoized component, not the bare
 // function a named function expression would bind.
 const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expandedDirs, loadingDirs, expandedOverflow, onToggleDir, onExpandOverflow, onSelectFile, focusedPath, onContextMenu, renamingPath, onRenameSubmit, onRenameCancel, newItemParent, newItemType, onNewItemSubmit, onNewItemCancel, gitFileMap, gitDirSet, selectedPaths, cutPaths, dragOverPath, isExternalDrag, onDragStart, onDragOver, onDragEnter, onDragLeave, onDrop, onDragEnd, onNewFile, onNewFolder, onCollapseDir }: TreeNodeProps) {
+  const tr = useT();
   // Il menu dei file esisteva solo col tasto destro: da telefono rinomina,
   // duplica e cestina erano irraggiungibili. Stesso gesto del resto dell'app.
   const { isTouch } = useMobile();
@@ -348,14 +349,14 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             {isDir && (
               <div className={`ml-auto flex items-center gap-0.5 flex-shrink-0 ${dirActionsReveal}`}
                    onClick={e => e.stopPropagation()}>
-                <button onClick={() => onNewFile?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="New File">
+                <button onClick={() => onNewFile?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('names.newFile')}>
                   <FilePlus size={12} />
                 </button>
-                <button onClick={() => onNewFolder?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="New Folder">
+                <button onClick={() => onNewFolder?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('names.newFolder')}>
                   <FolderPlus size={12} />
                 </button>
                 {isExpanded && (
-                  <button onClick={() => onCollapseDir?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title="Collapse">
+                  <button onClick={() => onCollapseDir?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('common.collapse')}>
                     <ChevronsDownUp size={12} />
                   </button>
                 )}
@@ -1663,28 +1664,28 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               <button
                 onClick={() => handleNewItem('file')}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="New file"
+                title={tr('names.newFile')}
               >
                 <FilePlus size={12} />
               </button>
               <button
                 onClick={() => handleNewItem('dir')}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="New folder"
+                title={tr('names.newFolder')}
               >
                 <FolderPlus size={12} />
               </button>
               <button
                 onClick={handleCollapseAll}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="Collapse All"
+                title={tr('names.collapseAll')}
               >
                 <ChevronsDownUp size={12} />
               </button>
               <button
                 onClick={loadFiles}
                 className="p-1 rounded hover:bg-app-hover text-app-text-tertiary hover:text-app-text-hover transition-colors"
-                title="Refresh"
+                title={tr('names.refresh')}
               >
                 <RefreshCw size={12} />
               </button>

@@ -59,8 +59,8 @@ export function SidebarHeader({
       onClick={() => { setSearchScope('all'); setShowSearch(true); }}
       className={`${TAB_BUTTON} gap-1.5 ${tabButton(false)} cursor-pointer app-no-drag`} {...NO_DRAG_REGION}
       style={{ pointerEvents: 'auto', ...GLYPH_KBD_PADDING }}
-      title={`Search (${shortcut('K')})`}
-      aria-label="Search, open the command palette"
+      title={tr('names.search', { keys: shortcut('K') })}
+      aria-label={tr('names.searchPalette')}
     >
       {/* 16 and not 14: next to a system icon (WhatsApp's «+» is the yardstick
           used) a 14 glyph reads as half a control. */}
@@ -95,7 +95,7 @@ export function SidebarHeader({
       presentation="palette"
       onNewChat={() => handleQuickCreateTopic()}
       onAddPane={handleStandaloneAddPane}
-      triggerTitle={`New (${shortcut('N')})`}
+      triggerTitle={tr('names.new', { keys: shortcut('N') })}
       triggerVariant="header"
       // Same reason as the `<kbd>` of Search just above: where the modifier is
       // Ctrl the hint does not fit in the row, and the `title` already says it.

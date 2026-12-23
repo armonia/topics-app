@@ -121,7 +121,7 @@ test.describe("Context, Memory & Settings", () => {
 
     // Click the disable button (Eye icon with title "Disable this source")
     const disableBtn = topicMemoryRow.locator(
-      'button[title="Disable this source"]',
+      'button[title="Spegni questa fonte"]',
     );
     await expect(disableBtn).toBeVisible();
 
@@ -188,7 +188,7 @@ test.describe("Context, Memory & Settings", () => {
 
     // Click the Edit button (Edit3 icon, title="Edit") directly
     // (clicking Edit also expands the row automatically)
-    const editBtn = topicMemoryRow.locator('button[title="Edit"]');
+    const editBtn = topicMemoryRow.locator('button[title="Modifica"]');
     await expect(editBtn).toBeVisible();
     await editBtn.click();
 
@@ -236,7 +236,7 @@ test.describe("Context, Memory & Settings", () => {
 
     const hubRow = inspector.locator("div.border-b").filter({ hasText: "~/.agents/AGENTS.md" });
     await expect(hubRow.first()).toBeVisible();
-    await expect(hubRow.locator('button[title="Edit"]')).toHaveCount(0);
+    await expect(hubRow.locator('button[title="Modifica"]')).toHaveCount(0);
 
     expect(globalWrites).toEqual([]);
   });

@@ -40,7 +40,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
-import { Tooltip } from '../Shared/Tooltip';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { homeTilde } from '../../lib/homeTilde';
 import { isProjectlessId, STATUS_LABEL, UNASSIGNED_PROJECT_ID, type BoardProjectRef, type BoardTask } from '../../lib/board';
@@ -189,14 +188,8 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
       if (!row) return;
       const avail = strip.clientWidth;
       let fit = 0;
-      // THE CHIPS, not the row's children. Ever since every chip is wrapped in
-      // the `Tooltip`, the direct children are `display: contents` wrappers: for
-      // the layout they do not exist (and that is the reason `contents` is
-      // used), but in the DOM they are there and their `offsetWidth` is ZERO.
-      // The measurement saw them as no wider than nothing, concluded they all
-      // fitted, and the chips in excess ended up beyond the right edge instead
-      // of inside the menu. `querySelectorAll` on the testid skips the wrappers
-      // and measures what is really seen.
+      // THE CHIPS, not the row's children: a `display: contents` wrapper around
+      // one measures zero wide, and the chips in excess end up past the edge.
       const chips = Array.from(row.querySelectorAll<HTMLElement>('[data-testid^="project-filter-chip-"]'));
       for (const chipEl of chips) {
         // +0.5: the widths are fractional, and half a pixel of rounding is not
@@ -234,21 +227,11 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
    */
   const countsTitle = (p: BoardProjectRef) => {
     const c = projectCounts[p.projectId];
-    return (
-      <div className="space-y-1">
-        <div className="font-medium">{p.name}</div>
-        {p.path ? (
-          // Monospace and wrapping on the path: a long path on one single line
-          // becomes unreadable, and it is exactly the datum you come looking for.
-          <div className="break-all font-mono text-mini text-app-text-muted">{homeTilde(p.path)}</div>
-        ) : (
-          // Why it is not there: without this line the tooltip of a vanished
-          // project just looks like a tooltip with a piece missing.
-          <div className="text-mini text-app-text-faint">{tr('board.filter.projectUnknown')}</div>
-        )}
-        {c && <div className="text-mini text-app-text-muted">{countsSummary(c, STATUS_LABEL)}</div>}
-      </div>
-    );
+    return [
+      p.name,
+      p.path ? homeTilde(p.path) : tr('board.filter.projectUnknown'),
+      c && countsSummary(c, STATUS_LABEL),
+    ].filter(Boolean).join('\n');
   };
 
   if (!showProjects) return null;
@@ -318,9 +301,9 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
             const on = selectedRowIds.includes(p.projectId);
             const shown = i < inlineProjects;
             return (
-              // The `key` sits on the Tooltip: it is the list's child now.
-              <Tooltip key={p.projectId} content={countsTitle(p)}>
               <button
+                key={p.projectId}
+                title={countsTitle(p)}
                 onClick={() => toggleProject(p)}
                 aria-hidden={!shown}
                 tabIndex={shown ? 0 : -1}
@@ -332,7 +315,6 @@ export function ProjectFilterPicker({ tasks, mode, selectedIds: selectedFilterId
                 {projectCounts[p.projectId] && <ProjectTaskCounts counts={projectCounts[p.projectId]!} />}
                 {on && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
               </button>
-              </Tooltip>
             );
           })}
         </div>

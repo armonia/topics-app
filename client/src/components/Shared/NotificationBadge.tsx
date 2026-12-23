@@ -1,4 +1,5 @@
-/**
+
+import { useT } from '../../hooks/useT';/**
  * NotificationBadge — small primary-coloured pill showing an unread or
  * activity count. Single canonical look across the app (sidebar topic
  * row, sidebar project row, sidebar section header, top tab bar).
@@ -55,6 +56,7 @@ interface NotificationBadgeProps {
 }
 
 export function NotificationBadge({ count, className = '', ariaLabel, title, variant = 'default', testId, compact = false }: NotificationBadgeProps) {
+  const tr = useT();
   if (count <= 0) return null;
   const display = formatBadgeCount(count, { compact });
   // Measured on WebKit: "13" at the mini step with `px-1` is 22.6px, "99+" 27;
@@ -122,7 +124,7 @@ export function NotificationBadge({ count, className = '', ariaLabel, title, var
       // di prima come fallback, stanno nella stessa regola apposta: separate,
       // a decidere sarebbe l'ordine dentro `@layer utilities`.
       className={`flex-shrink-0 ${tone} ${size} font-semibold rounded-full min-w-4 h-4 cap-box leading-4 tabular-nums ${className}`}
-      aria-label={ariaLabel ?? `${count} unread`}
+      aria-label={ariaLabel ?? tr('names.unread', { n: count })}
       title={title}
     >
       {display}

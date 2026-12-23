@@ -163,7 +163,7 @@ test.describe("Split Screen Sync & Correctness", () => {
     // Add 2 more panes for nested splits
     const startCount = await tabs.count();
     for (let n = 0; n < 2; n++) {
-      const addPaneBtn = page.getByTitle("Add pane");
+      const addPaneBtn = page.getByTitle("Aggiungi un pannello");
       if ((await addPaneBtn.count()) > 0) {
         await addPaneBtn.first().click();
         const addMenu = page.locator('[data-testid="pane-add-menu"]').first();

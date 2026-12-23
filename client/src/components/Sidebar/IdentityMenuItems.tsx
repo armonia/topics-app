@@ -250,7 +250,6 @@ function FriendsSection({ friends, width, onClose }: {
                 disabled={busy === p.id}
                 onClick={() => void answer(p.id, true)}
                 data-testid={`friend-accept-${p.id}`}
-                title={tr('profile.friend.accept')}
                 className="flex-shrink-0 rounded border border-primary px-1.5 py-0.5 text-mini text-primary hover:bg-primary/10 disabled:opacity-50"
               >
                 {tr('profile.friend.accept')}
@@ -260,7 +259,6 @@ function FriendsSection({ friends, width, onClose }: {
                 disabled={busy === p.id}
                 onClick={() => void answer(p.id, false)}
                 data-testid={`friend-decline-${p.id}`}
-                title={tr('profile.friend.decline')}
                 className="flex-shrink-0 rounded px-1.5 py-0.5 text-mini text-app-text-tertiary hover:bg-app-hover disabled:opacity-50"
               >
                 {tr('profile.friend.decline')}
