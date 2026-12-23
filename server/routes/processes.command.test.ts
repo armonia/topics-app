@@ -18,6 +18,7 @@ const previousDataDir = process.env.DATA_DIR;
 process.env.DATA_DIR = STATE;
 const { createProcessesRouter, listOwnedScripts, stopCardCommandProcesses } = await import("./processes");
 const { logPathOf } = await import("./processes-persist");
+const { flushState } = await import("./processes-persist");
 const {
   COMMAND_GROUP_CONFIRM_MS, COMMAND_GROUP_TERM_GRACE_MS, commandProcessGroup, processGroupAlive,
 } = await import("../lib/command-process-groups");
@@ -29,6 +30,7 @@ mkdirSync(join(PROJECT, "sub"));
 symlinkSync(tmpdir(), join(PROJECT, "out"));
 writeFileSync(join(PROJECT, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
 afterAll(() => {
+  flushState(); // a pending registry save must land before DATA_DIR moves back
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;
   rmSync(STATE, { recursive: true, force: true });
