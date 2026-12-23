@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { isPlacingRow, rowBody } from './placeRowAt';
+import { isJumpSettling, rowBody } from './placeRowAt';
 
 /** Below this height the line would eat the little there is to read (a phone with the keyboard up). */
 const MIN_READING_PX = 480;
@@ -92,7 +92,7 @@ export function useReadingPrompt({ scrollerEl, lineRef, edgePx, numberAt, lastNu
       const y = target ? rowBody(target).getBoundingClientRect().top : Infinity;
       const t = performance.now();
       if (cursorAt.current?.key !== s.cursorKey) cursorAt.current = { key: s.cursorKey, y, settled: t + CURSOR_SETTLE_MS };
-      if (t < cursorAt.current.settled || isPlacingRow(el!)) { cursorAt.current.y = y; schedule(); }
+      if (t < cursorAt.current.settled || isJumpSettling(el!)) { cursorAt.current.y = y; schedule(); }
       else if (!(Math.abs(y - cursorAt.current.y) <= CURSOR_MOVED_PX)) s.onCursorLost();
     }
     scheduleRef.current = schedule;
