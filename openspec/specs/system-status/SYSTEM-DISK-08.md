@@ -4,6 +4,12 @@ Finché la persona non sceglie, Topics SHALL misurare e mostrare senza togliere 
 persona SHALL poter liberare una voce subito, o accenderla perché si liberi da sola una volta
 al giorno; una scelta illeggibile SHALL valere come spenta.
 
+Accendere una voce e liberarla subito SHALL essere gesti della sola persona. Una richiesta con la
+credenziale di un agente, o senza credenziali, SHALL ricevere 403 `person_only` e non cambiare
+niente. Con una chiave registrata SHALL servire la firma; senza chiave SHALL bastare
+l'interfaccia, anche su macOS, salvo dove l'installazione pretende la firma. Spegnere, leggere e
+misurare SHALL restare aperti: non tolgono niente.
+
 SHALL uscire solo una voce che si rigenera, col comando di pulizia dello strumento e mai
 cancellando la sua cartella a mano. Una voce solo mostrata NON SHALL potersi liberare né
 accendere, anche quando il motivo compare dopo l'ultima misura.
@@ -21,6 +27,14 @@ due letture manca.
 #### Scenario: prima installazione
 - **GIVEN** nessuna scelta salvata
 - **THEN** nessun comando di pulizia SHALL partire, per quanto a lungo il server giri
+
+#### Scenario: un agente prova ad accendere o a liberare
+- **GIVEN** una richiesta col token di un agente, anche vestita da interfaccia
+- **THEN** la risposta SHALL essere 403, la voce SHALL restare spenta e nessun comando SHALL partire
+
+#### Scenario: finta interfaccia
+- **GIVEN** una chiave registrata e una richiesta col segno dell'interfaccia ma senza firma
+- **THEN** la risposta SHALL essere 403
 
 #### Scenario: un processo vive dentro la cache di npx
 - **GIVEN** due pezzi, uno con un processo dentro
