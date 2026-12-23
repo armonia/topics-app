@@ -132,7 +132,13 @@ export function createProjectStore(db: Database): ProjectStore {
   };
 
   /** Every link at once: a list of projects reads them in one query. */
-  const channelsByProject = () => Map.groupBy(db.query("SELECT project_id, chat FROM project_channels ORDER BY created_at, rowid").all() as Array<{ project_id: string; chat: string }>, (row) => row.project_id);
+  const channelsByProject = (): Map<string, string[]> => {
+    const byProject = new Map<string, string[]>();
+    for (const { project_id, chat } of db.query("SELECT project_id, chat FROM project_channels ORDER BY created_at, rowid").all() as Array<{ project_id: string; chat: string }>) {
+      byProject.set(project_id, [...(byProject.get(project_id) ?? []), chat]);
+    }
+    return byProject;
+  };
 
   function rowToProject(row: ProjectRow, channels = channelsByProject()): Project {
     return {
@@ -149,7 +155,7 @@ export function createProjectStore(db: Database): ProjectStore {
       parentId: row.parent_id ?? null,
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
-      channelChats: channels.get(row.id)?.map((link) => link.chat) ?? [],
+      channelChats: channels.get(row.id) ?? [],
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

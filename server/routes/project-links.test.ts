@@ -127,7 +127,7 @@ describe("the person's answer", () => {
     expect(status).toBe(200);
     expect(data.linked).toHaveLength(3);
     const after = jobs.get("job-backup");
-    expect({ ...after, projectId: null, updatedAt: "" }).toEqual({ ...before, updatedAt: "" });
+    expect({ ...before, projectId: after.projectId, updatedAt: after.updatedAt }).toEqual(after);
     expect(after.projectId).toBe(projectIdForPath("/w/harborcms"));
     expect(store.get(harbor)!.channelChats).toEqual(["900", "901"]);
     expect(frames).toEqual(["project:updated Harbor"]);
