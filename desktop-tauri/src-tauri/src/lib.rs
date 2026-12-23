@@ -111,6 +111,7 @@ mod shortcuts_menu;
 mod sidecar_boot;
 mod updater_background;
 mod window_chrome;
+mod window_handoff;
 mod window_spaces;
 mod window_tear_off;
 mod traffic_light_geometry;

@@ -1728,9 +1728,9 @@ pub(crate) async fn window_detach_space(
                 win.on_window_event(move |event| {
                     use tauri::Manager;
                     match event {
-                        tauri::WindowEvent::CloseRequested { .. } => {
-                            window_spaces::closed(&app_for_event, &space_for_event);
-                            evict_panes_of_window(&app_for_event, &label_for_event);
+                        tauri::WindowEvent::CloseRequested { api, .. } if !QUITTING.load(Ordering::Relaxed) => {
+                            api.prevent_close();
+                            window_spaces::close(&app_for_event, &space_for_event, &label_for_event);
                         }
                         tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                             if let Some(w) = app_for_event.get_window(&label_for_event) {
