@@ -881,7 +881,9 @@ Il numero globale (Dock, tray, badge PWA), il bottone della campanella e la tab 
 SHALL essere LO STESSO numero, a pannello chiuso come aperto: le righe che «Ora» elenca.
 Sono i soggetti accesi (ATTN-01), ognuno una volta sola, qualunque sia il numero dei
 suoi messaggi o delle sue righe di cronologia, più le righe dell'hub quando risponde
-(HUBBR-06: attese, automazioni che aspettano o rotte, quote, servizi). Una card in review
+(HUBBR-06: attese, automazioni che aspettano o rotte, quote, servizi) e i problemi del
+Sistema che chiedono qualcosa alla persona; gli altri problemi del Sistema «Ora» li elenca
+senza contarli. Una card in review
 o parcheggiata vale 1. Le righe di cronologia NON SHALL entrare nel numero. Le righe e le
 tab POSSONO mostrare il numero dei messaggi della chat accesa.
 
