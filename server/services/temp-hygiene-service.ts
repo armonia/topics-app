@@ -63,6 +63,17 @@ function readTempHygieneRule(dataDir: string): TempHygieneRule {
   } catch { return defaultTempHygieneRule(); }
 }
 
+/** The children the rule names, old or not: what the disk space page weighs. Listing them removes nothing. */
+export function tempHygieneFolders(dataDir: string): string[] {
+  return readTempHygieneRule(dataDir).targets.flatMap((t) => {
+    try {
+      return readdirSync(t.dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && t.prefixes.some((p) => e.name.startsWith(p)))
+        .map((e) => join(t.dir, e.name));
+    } catch { return []; }
+  });
+}
+
 /** Newest mtime and total size under `path`; symlinks are measured, not followed. */
 function measure(path: string): { newest: number; bytes: number } {
   let newest = 0;
