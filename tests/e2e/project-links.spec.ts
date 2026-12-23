@@ -101,7 +101,11 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   for (const width of [768, 375, 3440, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
-    await expect(proposed.first()).toBeVisible();
+    // The phone layout mounts the view again, folded.
+    await expect(async () => {
+      if ((await panel.getByTestId("pl-open").getAttribute("aria-expanded")) === "false") await panel.getByTestId("pl-open").click();
+      await expect(proposed).toHaveCount(3, { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), `no overflow at ${width}`).toBe(true);
     await page.screenshot({ path: `${SHOTS}/project-links-${width}.png` });
   }

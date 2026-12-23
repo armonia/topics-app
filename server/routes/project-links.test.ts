@@ -77,9 +77,9 @@ beforeEach(() => {
 });
 afterEach(() => { clearTestKey(); db.close(); rmSync(dir, { recursive: true, force: true }); });
 
-async function call(method: string, body?: unknown): Promise<{ status: number; data: any }> {
+async function call(method: string, body?: unknown, headers: Record<string, string> = INTERFACE_MARK): Promise<{ status: number; data: any }> {
   const url = new URL("http://x/api/project-links");
-  const res = await router(new Request(url, { method, headers: INTERFACE_MARK, ...(body ? { body: JSON.stringify(body) } : {}) }), url, url.pathname, method);
+  const res = await router(new Request(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) }), url, url.pathname, method);
   return { status: res!.status, data: await res!.json() };
 }
 const subjects = async () => (await call("GET")).data.subjects as Array<{ kind: string; id: string; suggestion: unknown; movesRun: boolean; service: string | null }>;
@@ -160,10 +160,12 @@ describe("the person's answer", () => {
   });
 
   test("an agent cannot answer for the person", async () => {
-    await enrollTestKey();
-    const { status } = await call("POST", { link: [{ kind: "job", id: "job-backup", projectId: harbor }] });
-    expect(status).toBe(403);
+    const link = [{ kind: "job", id: "job-backup", projectId: harbor }];
+    for (const headers of [{}, { ...INTERFACE_MARK, authorization: "Bearer daemon" }]) expect((await call("POST", { link }, headers)).status).toBe(403);
     expect(jobs.get("job-backup").projectId).toBeNull();
+    // The person is not asked for a fingerprint, even where the app holds a key.
+    await enrollTestKey();
+    expect((await call("POST", { link })).status).toBe(200);
   });
 
   test("a malformed answer is refused whole", async () => {

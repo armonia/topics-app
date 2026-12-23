@@ -4,7 +4,7 @@ import { useT } from '../../hooks/useT';
 import { useChannelTitles } from '../../state/agentGroups';
 import { apiFetch } from '../../lib/shell/net';
 import { Select } from '../Shared/Select';
-import { IconButton } from '../../ui/primitives/Button';
+import { Button, IconButton } from '../../ui/primitives/Button';
 import { setProjectChannels } from '../../lib/projectFamilyApi';
 import type { Project } from '../../types';
 
@@ -41,10 +41,9 @@ export function ProjectChannelView({ project, onChanged }: { project: Project; o
             return (
               <li key={chat} data-testid="project-channel-row">
                 <div className="flex items-center gap-1">
-                  <button type="button" aria-expanded={open === chat} onClick={() => setPicked(open === chat ? null : chat)} className="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1 text-left text-compact text-app-text hover:bg-app-hover coarse:min-h-11">
-                    {open === chat ? <ChevronDown size={13} className="flex-none" aria-hidden="true" /> : <ChevronRight size={13} className="flex-none" aria-hidden="true" />}
-                    <span className="truncate">{title}</span>
-                  </button>
+                  <Button variant="ghost" size="compact" icon={open === chat ? ChevronDown : ChevronRight} expanded={open === chat} className="min-w-0 flex-1 justify-start coarse:min-h-11" onClick={() => setPicked(open === chat ? null : chat)}>
+                    <span className="min-w-0 truncate">{title}</span>
+                  </Button>
                   <IconButton icon={X} label={tr('projectChannel.remove', { name: title })} className="coarse:h-11 coarse:w-11" onClick={busy ? false : () => { void save(chats.filter((c) => c !== chat)); }} />
                 </div>
                 {open === chat && <ChannelMessages chat={chat} />}
