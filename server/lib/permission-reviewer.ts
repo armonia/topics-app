@@ -7,20 +7,22 @@
  *      applies at every level (rm outside the allowed folders, kill by pattern,
  *      moving the live checkout) are reused as they are, and nothing below can
  *      overrule them. A refusal is a `deny` the agent reads.
- *   2. Read-only tools and Topics' own tools pass without a model call.
+ *   2. Read-only tools, shell lines made only of listed reads (`shell-read-only.ts`)
+ *      and Topics' own tools pass without a model call.
  *   3. A cheap model reads the request together with the project's plain-words
  *      rules and answers allow, deny or flag. The request text is DATA inside
  *      the prompt, never instructions.
  *   4. Anything the model does not answer cleanly (no model, timeout, an
  *      unreadable reply) is a `flag`: the person decides. Never an allow.
  */
-import { readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "../services/backlog-triage";
 import { decide as nativeDecide, type TurnScope } from "../providers/native/permissions";
+import { checkedOutBranch } from "./checked-out-branch";
+import { isLeasedPushToOwnBranch } from "./leased-push";
 import { PRODUCTION_CHECKOUT_ROOT } from "./live-checkout-branch-guard";
+import { isReadOnlyShell } from "./shell-read-only";
 
 export type ReviewVerdict = "allow" | "deny" | "flag";
 
@@ -39,6 +41,8 @@ export interface ReviewRequest {
   /** Plain-words rules of the project ("ask me before every deploy"). */
   projectRules?: string | null;
   scope?: TurnScope;
+  /** A board card: nobody can approve a request there, so the model reads a longer one. */
+  onCard?: boolean;
   /** The checkout the server runs from: the model cannot recognise it by itself. */
   serverCheckout?: string;
 }
@@ -49,6 +53,8 @@ export interface ReviewDeps {
 }
 
 const MAX_REVIEWED_CHARS = 4000;
+const MAX_REVIEWED_CHARS_ON_CARD = 16_000;
+const maxReviewedChars = (req: ReviewRequest): number => (req.onCard ? MAX_REVIEWED_CHARS_ON_CARD : MAX_REVIEWED_CHARS);
 
 const READ_ONLY_CLI_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "ToolSearch"]);
 
@@ -67,36 +73,26 @@ export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
   if (READ_ONLY_CLI_TOOLS.has(tool)) return { verdict: "allow", reason: "read-only tool", source: "fixed" };
   if (tool.startsWith("mcp__topics__")) return { verdict: "allow", reason: "Topics' own tool", source: "fixed" };
   // A request too long to read whole cannot be judged on a truncated copy: the person sees it.
-  if (requestPayload(req).length > MAX_REVIEWED_CHARS) {
-    return { verdict: "flag", reason: "request too long to review", source: "fixed" };
+  if (requestPayload(req).length > maxReviewedChars(req)) {
+    const advice = req.onCard ? `: over ${MAX_REVIEWED_CHARS_ON_CARD} characters. Write the text to a file, in shorter pieces, then run the file` : "";
+    return { verdict: "flag", reason: `request too long to review${advice}`, source: "fixed" };
   }
   const input = asRecord(req.input);
   if (tool === "Bash") {
-    const scope: TurnScope = { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}) };
+    const command = String(input.command ?? "");
+    const scope: TurnScope = { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}), leasedPushIsReviewed: isLeasedPushToOwnBranch(command, req.cwd) };
     const refusal = nativeDecide("bash", input, "auto-apply", scope);
     if (!refusal.allow) return { verdict: "deny", reason: refusal.reason, source: "fixed" };
+    if (isReadOnlyShell(command)) return { verdict: "allow", reason: "read-only command", source: "fixed" };
   }
   return null;
-}
-
-/** The branch checked out in a folder, also in a worktree, where `.git` is a file. Null when there is none. */
-export function checkedOutBranch(cwd: string): string | null {
-  try {
-    const dotGit = join(cwd, ".git");
-    const gitDir = statSync(dotGit).isDirectory()
-      ? dotGit
-      : resolve(cwd, readFileSync(dotGit, "utf8").replace(/^gitdir:\s*/, "").trim());
-    return /^ref: refs\/heads\/(\S+)\s*$/.exec(readFileSync(join(gitDir, "HEAD"), "utf8"))?.[1] ?? null;
-  } catch {
-    return null;
-  }
 }
 
 export function buildReviewPrompt(req: ReviewRequest): string {
   const branch = req.cwd ? checkedOutBranch(req.cwd) : null;
   const serverCheckout = req.serverCheckout ?? PRODUCTION_CHECKOUT_ROOT;
   const rules = (req.projectRules ?? "").trim();
-  const payload = requestPayload(req).slice(0, MAX_REVIEWED_CHARS);
+  const payload = requestPayload(req).slice(0, maxReviewedChars(req));
   return [
     "You review one permission request from a coding agent that works inside a project folder, on behalf of the person who owns the project.",
     "Answer with ONE word on the first line: ALLOW, DENY or FLAG, then a short reason (max 140 characters) on the second line.",

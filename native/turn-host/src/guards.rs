@@ -288,6 +288,16 @@ mod tests {
         assert!(bash_refusal("rm -rf /", "yolo", &scope).is_none());
     }
 
+    /// The server's permission reviewer may judge a leased push to the agent's own branch
+    /// (`server/lib/leased-push.ts`). Nobody judges it here, so it stays refused.
+    #[test]
+    fn a_push_with_a_lease_is_refused_here_too() {
+        for option in ["--force", "--force-with-lease", "--force --force-with-lease", "-f"] {
+            assert!(refuse(&format!("git push {option} origin HEAD")).unwrap().contains("git push forzato"), "{option}");
+        }
+        assert!(refuse("git push origin HEAD").is_none());
+    }
+
     #[test]
     fn mkdir_and_worktree_add_are_owned() {
         assert_eq!(paths_created_by("mkdir -p a b && git worktree add ../wt -b x", "/w/p"), vec![PathBuf::from("/w/p/a"), PathBuf::from("/w/p/b"), PathBuf::from("/w/wt")]);

@@ -86,6 +86,18 @@ describe("PERMPOL-05 a flagged request on a card nobody can approve is denied wi
     expect(modelCalls).toBe(before);
   });
 
+  test("a long command is read whole on a card, and flagged in a chat", async () => {
+    reviewerSays = "ALLOW\nfine";
+    const command = `node build.js ${"x".repeat(9000)}`;
+    expect(await ask("sk-card", "Bash", { command }, "tu-long-card")).toEqual({ decision: "allow" });
+    expect(lastPrompt).toContain(command);
+    const before = modelCalls;
+    const chat = await ask("sk-chat", "Bash", { command }, "tu-long-chat");
+    expect(chat.pending).toBe(true);
+    expect(modelCalls).toBe(before);
+    cancelPermission("sk-chat", "tu-long-chat");
+  });
+
   test("a deny from the reviewer reaches the agent as a cancellation with the reason", async () => {
     reviewerSays = "DENY\nwipes the home folder";
     const out = await ask("sk-chat", "Bash", { command: "echo hi" }, "tu-deny");

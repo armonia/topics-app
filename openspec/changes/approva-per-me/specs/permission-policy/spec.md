@@ -28,6 +28,21 @@ Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti d
 - **WHEN** il revisore la giudica
 - **THEN** risponde allow senza chiamare il modello
 
+#### Scenario: comando di pura lettura
+- **GIVEN** una riga di shell fatta solo di letture dell'elenco chiuso (`server/lib/shell-read-only.ts`), anche in pipe
+- **WHEN** il revisore giudica la richiesta
+- **THEN** passa senza modello; una redirezione verso file, una sostituzione, una variabile, un prefisso d'ambiente, un'opzione che esegue o scrive, o un percorso di segreti la mandano al modello
+
+#### Scenario: push con lease sul proprio ramo
+- **GIVEN** un solo push con `--force-with-lease` verso il ramo su cui sta la cartella dell'agente, che non è main, master né il ramo predefinito
+- **WHEN** il revisore giudica la richiesta
+- **THEN** decide il modello; con un'altra destinazione, un `+`, `--force` accanto o un secondo push resta un no fisso, e nel motore nativo, che non ha un revisore, è sempre un no
+
+#### Scenario: richiesta lunga
+- **GIVEN** una richiesta di una card fino a 16.000 caratteri
+- **WHEN** il revisore la giudica
+- **THEN** il modello la legge intera; oltre, l'agente riceve un no che dice di scrivere il testo in un file e poi eseguirlo
+
 ### Requirement: PERMPOL-04 — Senza un verdetto pulito decide la persona
 
 Il revisore SHALL leggere la richiesta come dato, insieme alle regole del progetto, e rispondere ALLOW, DENY o FLAG con una ragione. Un modello assente, scaduto o con una risposta che non comincia con una delle tre parole SHALL dare FLAG, mai ALLOW.
