@@ -52,4 +52,13 @@ describe("a turn that dies on a spent plan", () => {
     expect(applyUsageFallback({ error: "API 500", currentProvider: "codex", topic: other, candidates: all, isHeld: none })).toBeNull();
     expect(other).toEqual({ provider: "codex", model: "m" });
   });
+  test("a chat with a limited list of tools stays on its engine, even with an empty list", () => {
+    for (const tools of [["bash"], []]) {
+      const limited = { provider: "topics", model: "m", tools };
+      expect(applyUsageFallback({ error: "API 429: usage window exhausted", currentProvider: "topics", topic: limited, candidates: all, isHeld: none })).toBeNull();
+      expect(limited).toEqual({ provider: "topics", model: "m", tools });
+    }
+    const normal = { provider: "topics", model: "m", tools: null };
+    expect(applyUsageFallback({ error: "API 429: usage window exhausted", currentProvider: "topics", topic: normal, candidates: all, isHeld: none })).not.toBeNull();
+  });
 });

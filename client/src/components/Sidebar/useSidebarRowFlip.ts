@@ -74,12 +74,20 @@ interface Spot {
 interface FlipState {
   spots: WeakMap<Element, Spot>;
   running: WeakMap<Element, Animation>;
+  /** The height every fold body (`DisclosureBody`) had at the last pass. */
+  folds: Map<Element, number>;
 }
+
+const FOLD_SELECTOR = '[data-disclosure]';
+
+/** True while a fold body is opening or closing. */
+const foldMoves = (body: Element): boolean =>
+  body.getAnimations().some((a) => a.playState === 'running' || a.playState === 'paused');
 
 /**
  * One pass over the column: measure every unit, and when `animate` is set,
- * start the moves and fades against the previous pass. Returns the units, so
- * the caller can watch their size.
+ * start the moves and fades against the previous pass. Returns the units
+ * and the fold bodies, so the caller can watch their size.
  */
 function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay = 0): HTMLElement[] {
   const origin = column.getBoundingClientRect();
@@ -125,6 +133,30 @@ function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay
   // chats shown (262 rows, ~4500 nodes) one accordion toggle spent 520-590 ms
   // in getBoundingClientRect. Reading everything against the same, untouched
   // layout is also what the frame-relative arithmetic below assumes.
+  // A FOLD MOVES WHAT IS UNDER IT BY ITSELF, frame by frame, as its body changes
+  // height. What it moved since the last pass is not a move to play: played too,
+  // a commit in the middle of a fold would send the rows back and slide them twice.
+  const folds = new Map<Element, number>();
+  const shifts: { body: Element; by: number }[] = [];
+  for (const body of column.querySelectorAll(FOLD_SELECTOR)) {
+    const height = body.getBoundingClientRect().height;
+    folds.set(body, height);
+    const last = state.folds.get(body);
+    if (animate && last !== undefined && Math.abs(height - last) > 0.01) shifts.push({ body, by: height - last });
+  }
+  state.folds = folds;
+  const foldedBy = (el: HTMLElement, frame: HTMLElement | null): number => {
+    let sum = 0;
+    for (const { body, by } of shifts) {
+      const place = body.compareDocumentPosition(el);
+      const above = (place & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (place & Node.DOCUMENT_POSITION_CONTAINED_BY) === 0;
+      // A fold inside another one is already in the height of the outer.
+      const counted = above && shifts.some((o) => o.body !== body && o.body.contains(body) && !o.body.contains(el));
+      if (above && !counted && (!frame || frame.contains(body))) sum += by;
+    }
+    return sum;
+  };
+
   const moves: { el: HTMLElement; before: Spot | undefined; top: number; ty: number }[] = [];
   for (const el of units) {
     const r = rectOf(el);
@@ -137,13 +169,17 @@ function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay
     const top = frame
       ? r.top - rectOf(frame).top - ty
       : r.top - origin.top + scrollTop - ty;
-    const before = state.spots.get(el);
+    const last = state.spots.get(el);
+    const before = last && shifts.length > 0 ? { top: last.top + foldedBy(el, frame) } : last;
     state.spots.set(el, { top });
     if (animate) moves.push({ el, before, top, ty });
   }
 
   for (const { el, before, top, ty } of moves) {
     if (!before) {
+      // Unrolled by a fold, which already brings it in.
+      const body = el.closest(FOLD_SELECTOR);
+      if (body && foldMoves(body)) continue;
       // Appeared: fade in on the spot.
       state.running.get(el)?.cancel();
       track(el, animateEl(el, [{ opacity: 0 }, { opacity: 1 }], { duration: MOTION.fast, easing: EASE.standard }));
@@ -175,11 +211,11 @@ function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay
         : { duration: MOTION.base, easing: EASE.standard },
     ));
   }
-  return units;
+  return [...units, ...(folds.keys() as Iterable<HTMLElement>)];
 }
 
 export function useSidebarRowFlip(root: RefObject<HTMLElement | null>): void {
-  const state = useRef<FlipState>({ spots: new WeakMap(), running: new WeakMap() });
+  const state = useRef<FlipState>({ spots: new WeakMap(), running: new WeakMap(), folds: new Map() });
   const measured = useRef(false);
   const observer = useRef<ResizeObserver | null>(null);
   const observed = useRef(new Set<Element>());
