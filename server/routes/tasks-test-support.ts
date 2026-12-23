@@ -56,7 +56,7 @@ export function freshDb(): Database {
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_auto_merge INTEGER NOT NULL DEFAULT 0,
     delegate_sight_ok INTEGER NOT NULL DEFAULT 0,
-    max_agents_auto INTEGER, review_checks TEXT
+    max_agents_auto INTEGER, review_checks TEXT, dispatch_model TEXT, dispatch_fallback_order TEXT
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
