@@ -25,22 +25,23 @@ import type { TurnEndInfo } from "../stop-reason";
 import { journalReader, type JournalEvent, type JournalReader, type RoundUsage } from "./turn-journal";
 import { applyTurnEffects, type HostControl } from "./turn-effects";
 import type { TurnSpec } from "./turn-spec";
-import { hostSpawnFailedMessage, requireTurnHost, TurnHostStartError } from "./turn-host-binary";
+import { BROKER_OFF_MESSAGE, hostSpawnFailedMessage, requireTurnHost, TurnHostStartError } from "./turn-host-binary";
 import { steerLeftByHost, steerTaken, type SteerItem } from "../../lib/turn-steer";
 
 const PREFIX = "native:";
 
 /**
- * Whether native turns run in the turn host, under the broker: wherever the
- * broker runs, the same default as `aiBridgeEnabled` (off on Windows, where its
- * socket does not work yet). `TOPICS_NATIVE_DETACHED=0` turns it off for a
- * process that must start none (the test suite, a measuring copy).
+ * Whether there is a broker for native turns: on every system, unless
+ * `TOPICS_AI_BRIDGE=0` turns it off. A turn asked for without one fails and
+ * says so (`runDetachedTurn`): the broker is the only thing that starts a host.
  */
 export function nativeDetachedEnabled(): boolean {
-  if (process.env.TOPICS_NATIVE_DETACHED === "0") return false;
-  const bridge = process.env.TOPICS_AI_BRIDGE;
-  if (bridge === "1" || bridge === "true") return true;
-  return bridge !== "0" && process.platform !== "win32";
+  return !nativeTurnsInServer() && process.env.TOPICS_AI_BRIDGE !== "0";
+}
+
+/** The server's own loop (`agent-loop.ts`), which only the test suite can ask for: a real server has no way back to it. */
+export function nativeTurnsInServer(): boolean {
+  return process.env.TOPICS_NATIVE_DETACHED === "0" && process.env.NODE_ENV === "test";
 }
 
 export function brokerIdFor(sessionKey: string): string {
@@ -54,13 +55,13 @@ export function sessionKeyOfBrokerId(id: string): string | null {
 
 /**
  * How the hosts are shared. Turns of one machine run in a few processes, up to
- * `max` at a time each, instead of one process per turn. `TOPICS_NATIVE_HOST_POOL=0`
- * goes back to a process per turn; `TOPICS_NATIVE_HOST_POOL_MAX` sets the share.
+ * `max` at a time each, instead of one process per turn. `TOPICS_TURN_HOST_POOL=0`
+ * goes back to a process per turn; `TOPICS_TURN_HOST_POOL_MAX` sets the share.
  */
 export function hostPool(env: Record<string, string | undefined> = process.env): SpawnOpts["pool"] | undefined {
-  if (env.TOPICS_NATIVE_HOST_POOL === "0") return undefined;
-  const max = Number(env.TOPICS_NATIVE_HOST_POOL_MAX) || 5;
-  return { key: "native-turn-rust", max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+  if (env.TOPICS_TURN_HOST_POOL === "0") return undefined;
+  const max = Number(env.TOPICS_TURN_HOST_POOL_MAX) || 5;
+  return { key: "native-turn-rust", max, lifetime: Number(env.TOPICS_TURN_HOST_POOL_LIFETIME) || 40 };
 }
 
 export interface DetachedTurnResult {
@@ -242,6 +243,7 @@ export async function runDetachedTurn(
     onStarted?: () => void;
   },
 ): Promise<DetachedTurnResult> {
+  if (!nativeDetachedEnabled()) throw new TurnHostStartError(BROKER_OFF_MESSAGE);
   const client = getAiBridgeClient();
   const id = brokerIdFor(spec.sessionKey);
   await client.ensureConnected();

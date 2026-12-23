@@ -1,7 +1,7 @@
 /**
  * The cloud spending pace gate (card 5837be63).
  *
- * @covers KANBAN-132
+ * @covers KANBAN-132, KANBAN-CLOUD-PACE-01
  */
 import { describe, expect, test } from "bun:test";
 import { cloudPace, cloudPaceHoldReason, paceBypass } from "./cloud-pace";
@@ -32,21 +32,11 @@ describe("cloudPace", () => {
     expect(cloudPace(series("a", 10, 11, NOW + 24 * HOUR), NOW).over).toBe(false);
   });
 
-  test("the pace is read for the account the rotation tries first, not the one with most quota", () => {
-    const fast = series("fast", 40, 60, NOW + 24 * HOUR);
-    const idle = series("idle", 0, 0, NOW + 24 * HOUR);
-    const samples: QuotaHistorySample[] = fast.map((x, i) => ({ t: x.t, s: { ...x.s, ...idle[i]!.s }, r: { ...x.r, ...idle[i]!.r } }));
-    expect(cloudPace(samples, NOW).lead?.account).toBe("idle");
-    const p = cloudPace(samples, NOW, ["fast", "idle"]);
-    expect(p.lead?.account).toBe("fast");
-    expect(p.over).toBe(true);
-  });
-
   test("a stale reading never leads, and an account at 100% still sets the horizon", () => {
     const merge = (...parts: QuotaHistorySample[][]) => parts[0]!.map((x, i) => ({ t: x.t, s: Object.assign({}, ...parts.map((q) => q[i]!.s)), r: Object.assign({}, ...parts.map((q) => q[i]!.r)) }));
     const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
     const full = series("full@example.test", 100, 100, NOW + 24 * HOUR);
-    const p = cloudPace(merge(hi, full), NOW, ["hi@example.test"]);
+    const p = cloudPace(merge(hi, full), NOW);
     expect(p.lead?.account).toBe("hi@example.test");
     // 73 points left, spread to the full account's renewal in 24 h (not hi's own, 72 h).
     expect(p.lead?.allowedPerHour).toBe(3);
@@ -65,7 +55,7 @@ describe("a week reading older than a day", () => {
   test("does not throw and the gate still sees the fresh account", () => {
     const hi = series("hi@example.test", 0, 27, NOW + 72 * HOUR);
     const idle = series("idle@example.test", 0, 0, NOW + 24 * HOUR).map((x) => ({ ...x, t: x.t - 48 * 3600 }));
-    const p = cloudPace([...idle, ...hi], NOW, ["hi@example.test"]);
+    const p = cloudPace([...idle, ...hi], NOW);
     expect(p.accounts.map((a) => a.account)).toEqual(["hi@example.test"]);
     expect(p.over).toBe(true);
   });

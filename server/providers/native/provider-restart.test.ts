@@ -14,11 +14,11 @@ import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 
-const SOCK = join(tmpdir(), `native-restart-${process.pid}.sock`);
+const SOCK = testBridgeSocket("native-restart");
 const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const dataDir = mkdtempSync(join(tmpdir(), "native-restart-data-"));
@@ -250,8 +250,8 @@ describe("a turn whose host does not start", () => {
   test("broker up, no host binary: the chat gets the error with the path and how to build it, the turn does not run in the server", async () => {
     const sk = "topic:pr000006";
     const missing = join(dataDir, "no-such-turn-host");
-    const prev = process.env.TOPICS_NATIVE_HOST_BIN;
-    process.env.TOPICS_NATIVE_HOST_BIN = missing;
+    const prev = process.env.TOPICS_TURN_HOST_BIN;
+    process.env.TOPICS_TURN_HOST_BIN = missing;
     const provider = new NativeProvider(cfg());
     try {
       const r = recorder();
@@ -264,7 +264,7 @@ describe("a turn whose host does not start", () => {
       expect(fake.requests.filter((q) => q.scen === "host-missing")).toHaveLength(0);
     } finally {
       provider.stop();
-      if (prev === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = prev;
+      if (prev === undefined) delete process.env.TOPICS_TURN_HOST_BIN; else process.env.TOPICS_TURN_HOST_BIN = prev;
     }
   }, 30_000);
 

@@ -19,14 +19,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../scripts/stray-ai-bridges";
 import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../tests/e2e/helpers/fake-anthropic-api";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
 import type { AIProvider, StreamHandler } from "../providers/types";
 import type { AppContext, ContentBlock, Topic } from "../types";
 
 const ROOT = testTmpDir("chat-stray-turn-answer");
-const SOCK = join(tmpdir(), `stray-answer-${process.pid}.sock`);
+const SOCK = testBridgeSocket("stray-answer");
 const envKeys = ["TOPICS_AI_BRIDGE_SOCKET", "TOPICS_DATA_DIR", "TOPICS_AI_BRIDGE", "HOME", "TOPICS_CREDENTIALS_KEYCHAIN", "TOPICS_NATIVE_DETACHED", "ANTHROPIC_BASE_URL"] as const;
 const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const brokerDir = mkdtempSync(join(tmpdir(), "stray-answer-broker-"));
@@ -282,8 +282,8 @@ describe("the routes of a chat, on the real turn host", () => {
     const sk = topic("edited-no-host");
     ctx.appendLocalMessage(sk, "user", "before the edit");
     const provider = new NativeProvider(cfg());
-    const bin = process.env.TOPICS_NATIVE_HOST_BIN;
-    process.env.TOPICS_NATIVE_HOST_BIN = join(ws, "no-such-turn-host");
+    const bin = process.env.TOPICS_TURN_HOST_BIN;
+    process.env.TOPICS_TURN_HOST_BIN = join(ws, "no-such-turn-host");
     try {
       const first = ctx.loadLocalMessages(sk).find((m) => m.role === "user")!;
       const edit = createEditRouter(ctx, { resolveProvider: () => provider as unknown as AIProvider, updateUnreadCount: () => {} });
@@ -291,7 +291,7 @@ describe("the routes of a chat, on the real turn host", () => {
       expect(resp.status).toBe(502);
       expect(await resp.text()).toContain("no-such-turn-host");
     } finally {
-      if (bin === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = bin;
+      if (bin === undefined) delete process.env.TOPICS_TURN_HOST_BIN; else process.env.TOPICS_TURN_HOST_BIN = bin;
       provider.stop();
       __resetAiBridgeClientForTests();
     }

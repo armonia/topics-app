@@ -17,8 +17,6 @@ import { workCountText } from './workCountText';
 const CHIP_CLASS = 'flex-shrink-0 min-w-6 coarse:after:left-1/2 coarse:after:right-auto coarse:after:w-full coarse:after:min-w-11 coarse:after:-translate-x-1/2';
 /* Air between the chip and the row's hover commands. */
 const RAIL_GAP = 4;
-/* The `menu` role of the menus' width scale (`MENU_WIDTH`, #5194). */
-const MENU_WIDTH_PX = 240;
 
 interface Fit { full: boolean; minWidth: number }
 /** What the chip last looked like, per project: a chip drawn again starts from there. */
@@ -169,7 +167,7 @@ export function ProjectBoardChip({ projectPath, name, expanded, onOpen, onPressR
       {/* The panel is portalled, but its events still climb the React tree:
           they stop here, or a press in it would also press the project's row. */}
       <span className="contents" onClick={keepInChip} onDoubleClick={keepInChip} onContextMenu={keepInChip} onTouchStart={keepInChip} onPointerDown={keepInChip}>
-        <Menu open={menuOpen && hidesSome} anchorRef={anchorRef} onClose={() => setMenuOpen(false)} ariaLabel={tr('sidebar.projectBoard', { name })} testId="project-board-menu" minWidth={MENU_WIDTH_PX}>
+        <Menu open={menuOpen && hidesSome} anchorRef={anchorRef} onClose={() => setMenuOpen(false)} ariaLabel={tr('sidebar.projectBoard', { name })} testId="project-board-menu" minWidth={180}>
           {counts.map((c) => (
             <div key={c.kind} data-testid={`project-board-menu-${c.kind}`} className="flex items-center gap-2 px-3 py-1 text-mini tabular-nums text-app-text-secondary">
               <WorkCountGlyph kind={c.kind} />

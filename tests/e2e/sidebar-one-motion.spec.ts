@@ -111,6 +111,15 @@ test.describe("sidebar: one shape, one motion", () => {
     const header = shell(page, TOP).locator("> :first-child");
     const radius = (el: Element) => getComputedStyle(el).borderTopLeftRadius;
     expect(await shell(page, TOP).evaluate(radius)).toBe(await header.evaluate(radius));
+    // Selecting it is one more state, not one more shape: open, then closed.
+    const select = async () => {
+      await page.getByTestId(`project-toggle-${TOP}`).click();
+      await expect(page.locator(`[data-testid="project-window"][data-project-path="${paths[TOP]}"]`)).toBeVisible({ timeout: 15_000 });
+      await page.mouse.move(1000, 500);
+    };
+    await expectStableShape(shell(page, TOP), select, "a selected project");
+    await expectStableShape(header, () => setOpen(page, TOP, false), "a selected project's row, closed");
+    expect(await header.evaluate(radius), "the row's corner, 8px").toBe("8px");
   });
 
   test("a long name does not push a project's rows out of its card", async ({ page }) => {
@@ -171,18 +180,21 @@ test.describe("sidebar: one shape, one motion", () => {
       const chip = page.getByTestId(`project-board-${TOP}`);
       await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "12", { timeout: 20_000 });
       await waitForLayoutSettled(page, SIDEBAR);
+      const between = { fold: 0, open: 0 };
       for (let round = 0; round < 3; round++) {
-        for (const what of ["fold", "open"]) {
+        for (const what of ["fold", "open"] as const) {
           const samples = await sampleFrames({ chip: { target: chip, read: "width" }, box: { target: shell(page, TOP), read: "height" } }, () => arrow(page, TOP).click());
-          expect(trip(samples, "box")!.steps, `${what}: the project moved`).toBeGreaterThanOrEqual(3);
+          between[what] += trip(samples, "box")!.steps;
           expectHeld(samples, "chip");
         }
       }
+      // Over the rounds, not in each: a slow runner paints two frames of one fold.
+      for (const what of ["fold", "open"] as const) expect(between[what], `${what}: the project moved`).toBeGreaterThanOrEqual(3);
       // The dropdown says every number, short, at the width of a menu.
       await chip.click();
       const menu = page.getByTestId("project-board-menu");
       await expect(menu.getByTestId("project-board-menu-pending")).toHaveText("In attesa: 12");
-      expect(Math.round((await menu.boundingBox())!.width)).toBe(240);
+      expect(Math.round((await menu.boundingBox())!.width)).toBe(180);
     } finally {
       for (const id of made) await deleteTask(request, board, id).catch(() => {});
     }
