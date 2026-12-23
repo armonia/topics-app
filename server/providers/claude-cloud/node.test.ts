@@ -10,6 +10,7 @@ import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSl
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 import { runGit } from "../../lib/run-git";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const sh = (args: string[], cwd?: string) => {
   const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
@@ -141,7 +142,7 @@ describe("nodo cloud", () => {
     await node.readRun({ runId });
     const tags = Array.from({ length: 60 }, (_, i) => `refs/tags/bulk-${i}`);
     const updateTags = (lines: string[]) => {
-      const r = Bun.spawnSync(["git", "-c", "core.hooksPath=/dev/null", "update-ref", "--stdin"], { cwd: origin, stdin: Buffer.from(lines.join("")) });
+      const r = Bun.spawnSync(["git", "-c", "core.hooksPath=/dev/null", "update-ref", "--stdin"], { cwd: origin, stdin: Buffer.from(lines.join("")), env: gitEnv() });
       if (r.exitCode !== 0) throw new Error(`update-ref: ${r.stderr}`);
     };
     const hooks = join(root, "user-hooks");
