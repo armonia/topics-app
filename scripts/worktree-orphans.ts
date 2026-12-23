@@ -32,6 +32,10 @@
  *                                                  (reads the database read-only: --db, TOPICS_DB, DATA_DIR, or the
  *                                                  `data/topics.db` of this repo's main checkout)
  *
+ * `--apply` obeys the machine setting `worktree_gc_mode`, read from that database: with `list` (the
+ * default), or when it cannot be read, both passes print what they would do and remove nothing.
+ * Commits only a folder's reflog, autostash or private refs reach are put under a ref before it goes.
+ *
  * Only the folder goes (`trash`, never `rm`): the branch stays, and so does every commit on it.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -199,10 +203,13 @@ if (import.meta.main && process.argv.includes("--check")) {
 } else if (import.meta.main) {
   const repo = mainCheckout();
   const now = Date.now();
-  const apply = process.argv.includes("--apply");
+  const asked = process.argv.includes("--apply");
   // Topics' roots come from its database: a root set in Settings lives anywhere, and its
   // checkouts are worktree-gc's, never this script's. Without a database, only the default.
   const { dbPath } = findDatabase();
+  const { worktreeGcModeOfDatabase } = await import("../server/services/worktree-gc-mode");
+  const listOnly = (): boolean => worktreeGcModeOfDatabase(dbPath) === "list";
+  const apply = asked && !listOnly();
   const { rootsOfDatabase } = await import("../server/services/worktree-root-check");
   const { defaultWorktreeRootDir } = await import("../server/services/worktree-root");
   const boardRoots = dbPath ? (({ root, extraRoots }) => [root, ...extraRoots])(rootsOfDatabase(dbPath)) : [defaultWorktreeRootDir()];
@@ -217,9 +224,15 @@ if (import.meta.main && process.argv.includes("--check")) {
   }
   const orphans = rows.filter((r) => r.v.orphan);
   const inside = rows.filter((r) => !r.facts.isMain && insideRepo(r.facts.path));
-  console.log(`\n${rows.length} worktrees, ${inside.length} inside the repo, ${orphans.length} orphans${apply ? "" : " (dry run; --apply removes them)"}`);
+  console.log(`\n${rows.length} worktrees, ${inside.length} inside the repo, ${orphans.length} orphans${apply ? "" : asked ? " (worktree_gc_mode is not `remove`: list only, nothing goes)" : " (dry run; --apply removes them)"}`);
   if (apply) {
+    const { createOnlyCopyGuard, salvageCheckout } = await import("../server/services/worktree-gc-salvage");
+    const { defaultRunGit } = await import("../server/services/own-commits");
+    const onlyCopy = createOnlyCopyGuard(defaultRunGit, () => repo);
     for (const { facts } of orphans) {
+      if (listOnly()) break;
+      const why = await onlyCopy.keeps({ id: facts.path, absPath: facts.path, projectId: "" }) ?? await salvageCheckout(facts.path, repo, defaultRunGit);
+      if (why) { console.log(`kept ${short(facts.path)}: ${why}`); continue; }
       const r = spawnSync("trash", [facts.path]);
       console.log(r.status === 0 ? `trashed ${short(facts.path)}` : `could not trash ${short(facts.path)} (exit ${r.status})`);
     }
@@ -243,6 +256,7 @@ if (import.meta.main && process.argv.includes("--check")) {
   try {
     const report = await runIdleSweep(entries, {
       apply,
+      listOnly,
       now,
       policy,
       openPaths: openPathsProbe(),
@@ -251,7 +265,7 @@ if (import.meta.main && process.argv.includes("--check")) {
       log: (line) => console.log(line.replace(homedir(), "~")),
     });
     console.log(`\n${summarizeSweep(report).replaceAll(homedir(), "~")}`);
-    if (apply) console.log(`report: ${short(writeSweepReport(report))}`);
+    if (asked) console.log(`report: ${short(writeSweepReport(report))}`);
   } finally {
     cards.close();
   }

@@ -177,6 +177,24 @@ describe("the policy the primary sends", () => {
   });
 });
 
+describe("letting the cleanup remove folders is the person's", () => {
+  test("on the node: this machine's own unsigned caller is refused, the paired primary passes, list is free", async () => {
+    const own = nodeSide(OWNER);
+    expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "remove" }))!.status).toBe(403);
+    expect(own.effects).toEqual([]);
+    expect((await own.call("PUT", "/api/nodes/worktree-policy", { gcMode: "list" }))!.status).toBe(200);
+    const primary = nodeSide({ role: "owner", deviceId: "node-dev" });
+    expect((await primary.call("PUT", "/api/nodes/worktree-policy", { gcMode: "remove" }))!.status).toBe(200);
+  });
+
+  test("on the primary: an unsigned remove never leaves, its dry run does", async () => {
+    const { call, calls } = primarySide(OWNER, { pc: { supported: true, summary: SUMMARY } });
+    expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: "remove" }))!.status).toBe(403);
+    expect(calls).toEqual([]);
+    expect((await call("PUT", "/api/machines/pc/worktree-policy", { gcMode: "remove", dryRun: true }))!.status).toBe(200);
+  });
+});
+
 describe("the root the primary sends is judged by the node's own safety rules", () => {
   test("the node's home, a folder that holds it, its temp folder and a non-empty folder without Topics' sentinel are refused, nothing written", async () => {
     const { call, effects } = nodeSide(OWNER);

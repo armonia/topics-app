@@ -342,7 +342,12 @@ apart; a pid taken by a new process starts its looks over.
 The machine setting `worktree_gc_mode` says what the timed cleanup does: `list`, the
 default, works out the plan, logs it and removes nothing; `remove` acts on it. It covers
 the sweep, the per-project cap, the quarantine, the native chats' checkouts and those of
-ended sessions, and the by-hand pass too. A value nobody knows SHALL read as `list`.
+ended sessions, the by-hand pass, and both passes of the nightly
+`scripts/worktree-orphans.ts --apply`, which reads it from the database. A value nobody
+knows, or a database that cannot be read, SHALL read as `list`. Turning it to `remove`,
+here or on a node through the worktree policy, SHALL need the person's signature; back to
+`list` is free. Every one of these passes SHALL first put under a ref the commits only the
+folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
@@ -363,6 +368,11 @@ server down with it.
 #### Scenario: list only
 - **GIVEN** `worktree_gc_mode` unset or `list`, and a folder the plan would remove
 - **THEN** a pass SHALL log it, remove no folder and write no ref; with `remove` the same folder SHALL go
+
+#### Scenario: the nightly command on list
+- **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
+- **WHEN** `scripts/worktree-orphans.ts --apply` runs
+- **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

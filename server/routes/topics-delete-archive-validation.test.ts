@@ -127,7 +127,7 @@ test.each(["single", "bulk"])("archived worktree can reopen through the %s reque
     return (await router(req, url, url.pathname, "POST"))!.status;
   };
   expect(await setArchived(true)).toBe(200);
-  expect(await runSessionReapRound({ db: ctx.db, roots: [root], stopInside: async () => {}, probeOpenPaths: () => [] }))
+  expect(await runSessionReapRound({ db: ctx.db, listOnly: () => false, roots: [root], stopInside: async () => {}, probeOpenPaths: () => [] }))
     .toMatchObject({ removed: 1 });
   expect(existsSync(checkout)).toBe(false);
   expect(ctx.getTopicById(id)?.worktreeId).toBe(worktree.id);

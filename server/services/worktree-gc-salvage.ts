@@ -10,7 +10,7 @@
  * whatever the length of the reflog. Its message says where they come from.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
 import type { GitRunner } from "./own-commits";
 import { ARCHIVE_REF_PREFIX, writeArchiveRef } from "./worktree-archive";
@@ -84,6 +84,11 @@ export async function salvageFolder(wt: { id: string; absPath: string }, repoPat
   } catch {
     return refused("storia non leggibile");
   }
+}
+
+/** `salvageFolder` for a checkout known only by its path: the ref carries the folder's name. */
+export function salvageCheckout(absPath: string, repoPath: string, git: GitRunner): Promise<string | null> {
+  return salvageFolder({ id: basename(absPath).replace(/[^A-Za-z0-9]+/g, "-"), absPath }, repoPath, git);
 }
 
 type Folder = { id: string; absPath: string; projectId: string };

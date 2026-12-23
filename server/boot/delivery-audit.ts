@@ -76,13 +76,14 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
   // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
+  const cleanupListsOnly = () => resolveWorktreeGcMode() === "list";
   const nativeChatSweep = createNativeChatSweeper({
+    listOnly: cleanupListsOnly,
     liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
   });
   // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
   setLiveNativeChatSource(() => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)].map((k) => scratchId(k)));
-  const cleanupListsOnly = () => resolveWorktreeGcMode() === "list";
-  const gcRound = () => { void worktreeGc.runWorktreeGc(); if (!cleanupListsOnly()) void nativeChatSweep(); };
+  const gcRound = () => { void worktreeGc.runWorktreeGc(); void nativeChatSweep(); };
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
