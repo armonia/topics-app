@@ -8,6 +8,7 @@ import type { TaskStatus } from '../../../../shared/board';
 import { canGuestStart, guestStartRequest } from './guestStart';
 import { apiFetch } from '../../lib/shell/net';
 import { Spinner } from '../Shared/Spinner';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /**
  * ONE SHARED CARD, AT THE LEVEL IT WAS SHARED AT.
@@ -70,8 +71,11 @@ export function GuestCard({ task, onChanged }: {
   const tr = useT();
   const level: GuestLevel = task.level ?? 'read';
   const [thread, setThread] = useState<ThreadComment[] | null>(null);
-  const [comment, setComment] = useState('');
-  const [draft, setDraft] = useState<string | null>(null);
+  const [comment, setComment, clearComment] = useTextDraft(`guest:${task.id}:comment`);
+  const [editing, setEditing] = useState(false);
+  const [text, setText, clearText] = useTextDraft(`guest:${task.id}:text`, task.text);
+  const draft = editing ? text : null;
+  const closeEditor = () => { clearText(); setEditing(false); };
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [startState, setStartState] = useState<'idle' | 'requesting' | 'queued' | 'cancelled'>('idle');
@@ -112,7 +116,7 @@ export function GuestCard({ task, onChanged }: {
         body: JSON.stringify({ content }),
       });
       if (!r.ok) { setFailed(true); return; }
-      setComment('');
+      clearComment(content);
       await readThread();
       onChanged();
     } catch { setFailed(true); } finally { setBusy(false); }
@@ -121,7 +125,7 @@ export function GuestCard({ task, onChanged }: {
   const saveText = async () => {
     const text = (draft ?? '').trim();
     if (!text || busy) return;
-    if (text === task.text) { setDraft(null); return; }
+    if (text === task.text) { closeEditor(); return; }
     setBusy(true); setFailed(false);
     try {
       const r = await apiFetch(`/api/tasks/${encodeURIComponent(task.id)}`, {
@@ -131,7 +135,7 @@ export function GuestCard({ task, onChanged }: {
         body: JSON.stringify({ text }),
       });
       if (!r.ok) { setFailed(true); return; }
-      setDraft(null);
+      closeEditor();
       onChanged();
     } catch { setFailed(true); } finally { setBusy(false); }
   };
@@ -169,8 +173,8 @@ export function GuestCard({ task, onChanged }: {
         <div className="space-y-1.5">
           <textarea
             ref={areaRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
             aria-label={tr('guest.editText')}
             data-testid="guest-edit-text"
             rows={3}
@@ -187,7 +191,7 @@ export function GuestCard({ task, onChanged }: {
             </button>
             <button
               disabled={busy}
-              onClick={() => setDraft(null)}
+              onClick={closeEditor}
               className="rounded-md border border-app-border px-2 py-1 text-mini text-app-text-secondary disabled:opacity-50"
             >
               {tr('common.cancel')}
@@ -199,7 +203,7 @@ export function GuestCard({ task, onChanged }: {
           <div className="min-w-0 flex-1 text-prose leading-snug text-app-text">{task.text}</div>
           {guestMeets(level, 'edit') && (
             <button
-              onClick={() => setDraft(task.text)}
+              onClick={() => setEditing(true)}
               aria-label={tr('guest.editText')}
               data-testid="guest-edit-open"
               className="flex-shrink-0 rounded p-1 text-app-text-tertiary hover:bg-app-hover hover:text-app-text"

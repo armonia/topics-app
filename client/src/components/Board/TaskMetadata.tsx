@@ -378,7 +378,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
 export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
   locale: Locale;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -393,7 +393,8 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
         {editing ? (
           <InlineTextArea
             value={task?.description ?? ''}
-            onDone={(next) => { setEditing(false); if (next !== null) void saveField({ description: next || null }); }}
+            draftKey={`task:${task?.id}:description`}
+            onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ description: next || null }); }}
             label={tr('board.task.descLabel')}
             placeholder={tr('board.task.descPlaceholder')}
           />
@@ -461,7 +462,7 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
  * often a command, where `*` and `_` are part of what has to be run.
  */
 function BarCard({ saveField, task, tr }: {
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -474,7 +475,8 @@ function BarCard({ saveField, task, tr }: {
       {editing ? (
         <InlineTextArea
           value={task.bar ?? ''}
-          onDone={(next) => { setEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+          draftKey={`task:${task.id}:bar`}
+          onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ bar: next || null }); }}
           label={tr('board.task.barLabel')}
           placeholder={tr('board.task.barPlaceholder')}
         />
@@ -583,7 +585,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;
