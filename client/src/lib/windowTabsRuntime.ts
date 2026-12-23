@@ -12,19 +12,23 @@ import { isLiveSpaceId, resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type Pane } from '../state/pane/types';
 import { spaceWindowsNow } from '../state/windowPresence';
 import { createPaneId, getProjectPathFromPaneId, isDraftPaneId } from '../state/pane/adapters/paneConfig';
-import { asStray, findProjectPane, isStrayProjectPane } from './projectPanes';
-import { bringPaneIntoSpace, movePaneToSpace, releaseStray } from '../components/Layout/spaceHelpers';
+import { asStray, findProjectPane, releaseStray } from './projectPanes';
+import { isStrayProjectPane } from './strayPanes';
+import { bringPaneIntoSpace, movePaneToSpace } from '../components/Layout/spaceHelpers';
 import { clearPanelGridStorage } from '../components/Layout/usePanelGridPersistence';
 import { DND_TYPES } from './dndTypes';
 import { draggedPaneId, onPaneDragStart } from './dragPayload';
+import { addCatalogue } from './i18n';
+import WINDOWS_IT from './i18n-windows-it';
+import WINDOWS_EN from './i18n-windows-en';
 import { popOutSpace } from './popOutSpace';
 import { beginNativeViewMovesToAnotherWindow, carryNativeViews } from './shell/nativeBrowserViews';
 import { isTauri, isTauriMac } from './shell/index';
 import { currentWindowLabel, tauriInvoke } from './shell/tauri';
 import { spaceWindowId } from './windowRole';
 import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, windowHolding,
-  type ShowPaneDetail,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, createWindowSpaceId, isWindowSpace, showPaneInWindow, windowHolding,
+  type ShowPaneDetail, type TearOffDetail,
 } from './windowTabs';
 
 interface DragOutcome { kind: 'inside' | 'window' | 'outside' | 'cancelled' | 'unsupported'; label?: string; x: number; y: number }
@@ -53,6 +57,9 @@ export interface WindowTabs {
   stop: () => void;
 }
 
+addCatalogue('it', WINDOWS_IT);
+addCatalogue('en', WINDOWS_EN);
+
 let restored = false;
 
 /** A restarted app gives the windows of another computer this long to announce
@@ -62,6 +69,13 @@ const FALLBACK_LABEL = 'main';
 
 /** A project names its inner chat `chat:<topic>`, everything else uses the topic. */
 const plainId = (paneId: string) => (paneId.startsWith('chat:') ? paneId.slice('chat:'.length) : paneId);
+
+/** The row just dragged or clicked keeps the keyboard focus, and with it its
+ *  closing circle, which covers the "in another window" mark. The tab is gone
+ *  from here, and so is the reason to hold the focus. */
+function letGoOfRow(): void {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
 
 const membersOf = (spaceId: string): string[] => {
   const s = usePaneStore.getState();
@@ -192,7 +206,13 @@ export function startWindowTabs(latest: { current: WindowTabsArgs & { tr: Transl
     bringHome(spaceId);
   };
 
-  if (!isDetached) stops.push(onTearOffRequest((d) => { void tearOff(d.paneIds, d.at); }));
+  if (!isDetached) {
+    listen(TEAR_OFF_EVENT, (e: CustomEvent<TearOffDetail>) => {
+      // Answered: `requestTearOff` reads it, so a window with no handler falls back.
+      e.preventDefault();
+      void tearOff(e.detail.paneIds, e.detail.at);
+    });
+  }
 
   // ── The drag ──────────────────────────────────────────────────────────────
   if (isTauriMac && !isDetached) {

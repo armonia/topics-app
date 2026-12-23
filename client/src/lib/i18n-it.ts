@@ -3232,9 +3232,6 @@ const IT: Dict = {
   'topic.openElsewhere': "Aperto in un'altra finestra",
   'topic.elsewhereUnreachable': 'La finestra che tiene questa chat non si raggiunge da qui',
   'topic.openHere': 'Apri qui',
-  'window.drag.releaseNew': 'Rilascia per aprire una finestra qui',
-  'window.drag.releaseThere': 'Rilascia per spostarla in questa finestra',
-  'window.drag.escHint': 'la tab torna al suo posto',
   'window.reattach': 'Riporta',
   'window.reattach.hint': 'Riporta questa tab nella finestra principale',
   // ── Condivisione. Il pannello era scritto a mano in inglese dentro un'app

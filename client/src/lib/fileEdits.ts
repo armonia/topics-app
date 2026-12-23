@@ -7,7 +7,8 @@
  * nothing is written, and the person sees both versions.
  */
 import { filesApi } from './api';
-import { ApiError } from './apiBase';
+import { API_BASE, ApiError, readErrorBody } from './apiBase';
+import { apiFetch } from './shell/net';
 import { writeFileContentCache } from './fileContentCache';
 import type { UnsavedText } from './unsavedText';
 
@@ -33,9 +34,22 @@ export interface OpenedFile { source: FileSource; text: string; notice: FileNoti
 
 export const fileChanged = (current: string | null) => new ApiError(409, 'File changed on disk', { code: 'file_changed', current });
 
+/** The text, and the real path of the file it came from. An HTML page is read
+ *  through `/preview/`, which has no 100KB limit. */
+async function read(path: string, html: boolean): Promise<{ text: string; file: string }> {
+  const response = await apiFetch(html ? `/preview${path}` : `${API_BASE}/files/content?path=${encodeURIComponent(path)}`);
+  if (!response.ok) {
+    if (html) throw new ApiError(response.status, `HTTP ${response.status}`);
+    const { message, extra } = readErrorBody(await response.text(), response.statusText);
+    throw new ApiError(response.status, message, extra);
+  }
+  const real = response.headers.get('X-Real-Path');
+  return { text: await response.text(), file: real ? decodeURIComponent(real) : path };
+}
+
 /** The text of the file, or the one left unsaved of it. */
 export async function openFile(unsaved: UnsavedText, path: string, html = false): Promise<OpenedFile> {
-  const { text, file } = await (html ? filesApi.readPreview(path) : filesApi.read(path));
+  const { text, file } = await read(path, html);
   const write = async (next: string, expected?: string) => {
     await filesApi.save(path, next, expected);
     if (!html) writeFileContentCache(path, next);
