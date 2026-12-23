@@ -5,11 +5,14 @@
  * with that response is sent twice. Counted on a server of this spec, because the
  * preload is out of reach of `page.route` and of the page's own view of the network.
  */
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { hermetic } from './fixtures/hermetic';
+
+hermetic(test);
 
 test.use({ serviceWorkers: 'allow', acceptDownloads: true });
 
@@ -17,12 +20,17 @@ const WORKER = readFileSync(join(__dirname, '../../client/public/sw.js'), 'utf8'
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const ZIP = Buffer.alloc(3_000_000, 'topics');
 
-interface CountingServer { origin: string; seen: string[]; build: string; finishSlow: () => void; stop: () => Promise<void>; restart: () => Promise<void> }
+interface CountingServer { origin: string; seen: string[]; build: string; down: boolean; refused: number; finishSlow: () => void; stop: () => Promise<void> }
 
 async function startServer(): Promise<CountingServer> {
   let slow: ServerResponse | undefined;
-  const state = { seen: [] as string[], build: 'first build' } as CountingServer;
+  const state = { seen: [] as string[], build: 'first build', down: false, refused: 0 } as CountingServer;
   const answer = (request: IncomingMessage, response: ServerResponse) => {
+    if (state.down) {
+      state.refused += 1;
+      request.socket.destroy();
+      return;
+    }
     const path = request.url!;
     const send = (type: string, body: string | Buffer, headers: Record<string, string> = {}, status = 200) => {
       response.writeHead(status, { 'Content-Type': type, ...headers });
@@ -44,22 +52,19 @@ async function startServer(): Promise<CountingServer> {
     if (/^\/(api|chat|ws)/.test(path)) return send('text/html', '<p>document</p>', { 'X-Kept': 'yes', 'Content-Security-Policy': 'sandbox allow-same-origin' });
     send('text/html', `<div id="root">${state.build}</div>`);
   };
-  let server: Server;
-  const listen = (port: number) => new Promise<void>((ready) => { server = createServer(answer); server.listen(port, '127.0.0.1', ready); });
-  await listen(0);
-  const { port } = server!.address() as AddressInfo;
-  state.origin = `http://localhost:${port}`;
+  const server = createServer(answer);
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  state.origin = `http://localhost:${(server.address() as AddressInfo).port}`;
   state.finishSlow = () => { slow!.end('<p id="end">end</p>'); };
   state.stop = () => new Promise<void>((done) => { server.close(() => done()); server.closeAllConnections(); });
-  state.restart = () => listen(port);
   return state;
 }
 
 let server: CountingServer;
 test.beforeEach(async () => { server = await startServer(); });
-test.afterEach(async () => { await server.stop().catch(() => {}); });
+test.afterEach(async () => { await server.stop(); });
 
-async function openControlled(page: Page): Promise<void> {
+async function openWithWorker(page: Page): Promise<void> {
   await page.goto(server.origin);
   await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
   await page.reload();
@@ -67,28 +72,22 @@ async function openControlled(page: Page): Promise<void> {
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled)).toBe(true);
 }
 
-/** The requests the server got for one address opened in a new tab, settled. */
-async function requestsFor(context: BrowserContext, path: string): Promise<string[]> {
-  server.seen.length = 0;
-  const tab = await context.newPage();
-  // A download ends the navigation with an error of its own.
-  await tab.goto(server.origin + path).catch((error) => { if (!path.endsWith('.zip')) throw error; });
-  // Long enough for a second request to show up: it leaves as soon as the worker declines.
-  await tab.waitForTimeout(700);
-  await tab.close();
-  return [...server.seen];
-}
-
 test('every address opened in a tab reaches the server once', async ({ context, page }) => {
-  await openControlled(page);
-  const counted: Record<string, number> = {};
-  const paths = ['/tab/panel/board', '/api/media/document.html', '/api/media/photo.png', '/api/files/export.zip', '/api/part', '/api/missing', '/chat/x', '/ws/x'];
-  for (const path of paths) counted[path] = (await requestsFor(context, path)).length;
-  expect(counted).toEqual(Object.fromEntries(paths.map((path) => [path, 1])));
+  await openWithWorker(page);
+  server.seen.length = 0;
+  const paths = ['/api/media/document.html', '/api/media/photo.png', '/api/files/export.zip', '/api/part', '/api/missing', '/chat/x', '/ws/x', '/tab/panel/board'];
+  for (const path of paths) {
+    const tab = await context.newPage();
+    // A download ends the navigation with an error of its own. No wait is needed after
+    // it: of two requests, the second is the one that fills the tab.
+    await tab.goto(server.origin + path).catch((error) => { if (!path.endsWith('.zip')) throw error; });
+    await tab.close();
+  }
+  expect(server.seen).toEqual(paths);
 });
 
 test('what the server answers under /api/ arrives as it is and is never cached', async ({ context, page }) => {
-  await openControlled(page);
+  await openWithWorker(page);
   const tab = await context.newPage();
   const document = await tab.goto(`${server.origin}/api/media/document.html`);
   expect(document!.status()).toBe(200);
@@ -119,14 +118,15 @@ test('what the server answers under /api/ arrives as it is and is never cached',
 test('a server that restarts serves the new page, one that stays down the offline copy', async ({ page }) => {
   // Two navigations wait out the worker's retries, about 7 s for the second.
   test.slow();
-  await openControlled(page);
-  await server.stop();
+  await openWithWorker(page);
+  server.down = true;
   server.build = 'second build';
-  const back = page.waitForTimeout(600).then(() => server.restart());
-  await page.goto(`${server.origin}/tab/panel/board`);
-  await back;
+  const arriving = page.goto(`${server.origin}/tab/panel/board`);
+  await expect.poll(() => server.refused).toBeGreaterThan(0);
+  server.down = false;
+  await arriving;
   await expect(page.locator('#root')).toHaveText('second build');
-  await server.stop();
+  server.down = true;
   await page.goto(`${server.origin}/task/any`);
   await expect(page.locator('#root')).toHaveText('second build');
 });
