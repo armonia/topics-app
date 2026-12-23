@@ -97,6 +97,7 @@ beforeAll(async () => {
     "real-bare": [{ tools: planAndPage(page) }, { tools: [GOAL] }, { text: "ALL-DONE" }],
     "real-project": everything, "real-card": everythingAnd(TASK), "real-child": everything, "real-scheduled": everything,
     "real-no-tools": [{ tools: [{ name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
+    "real-at-path": [{ text: "ALL-DONE" }],
     "real-limited": [{ tools: [...inProject, { name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -137,7 +138,7 @@ function addChild(name: string, parent: string, tools: string[] | null): string 
 interface Ran { spec: TurnSpec; results: Array<{ name: string; text: string; isError: boolean }>; ending: string[]; offered: string[]; ended: boolean }
 
 /** One message through the provider: the spec it sent, what each tool answered, how the turn closed. */
-async function run(key: string, scen: string): Promise<Ran> {
+async function run(key: string, scen: string, extra = ""): Promise<Ran> {
   const client = getAiBridgeClient();
   const write = client.write.bind(client);
   let spec: TurnSpec | undefined;
@@ -155,7 +156,7 @@ async function run(key: string, scen: string): Promise<Ran> {
   };
   const provider = new NativeProvider({ type: "native" });
   try {
-    await provider.sendChat(key, `SCEN:${scen}`, handler, { systemPrompt: "You are in Topics." });
+    await provider.sendChat(key, `SCEN:${scen}${extra}`, handler, { systemPrompt: "You are in Topics." });
     const session = (provider as unknown as { sessions: Map<string, { history: unknown[] }> }).sessions.get(key);
     return {
       spec: spec!, results, ending, ended: JSON.stringify(session?.history ?? []).includes("ALL-DONE"),
@@ -231,6 +232,18 @@ describe("the spec of a real native turn, on the turn host", () => {
     expect(r.results.map((x) => [x.name, x.isError])).toEqual([["bash", true], ["get_goal", true]]);
     expect(r.results[0]!.text).not.toContain("OUT-OF-PROFILE\n");
     expect([r.ending, r.ended]).toEqual([["done"], true]);
+  }, 40_000);
+
+  // The channels service hands such a chat text written by strangers (RETRO-07): a path in it stays text.
+  test("a path written as @/path in the message attaches no file", async () => {
+    const session = addTopic("at-path", { projectPath: project });
+    insertChatTools(getDatabase(), session, [], new Date().toISOString());
+    const path = join(project, "notes/marker.txt");
+    const r = await run(session, "real-at-path", `\n@${path}\nread @${path} and @notes/marker.txt`);
+    expect([r.ending, r.ended]).toEqual([["done"], true]);
+    const sent = JSON.stringify(fake.requests.filter((q) => q.scen === "real-at-path").map((q) => q.body));
+    expect(sent).toContain(`read @${path} and @notes/marker.txt`);
+    expect(sent).not.toContain("NEEDLE-IN-FILE");
   }, 40_000);
 
   test("a sub-agent of a sub-agent with a short tool list: only those are offered, a call outside them is refused and the turn goes on", async () => {

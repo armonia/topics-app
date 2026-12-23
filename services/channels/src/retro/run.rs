@@ -1,4 +1,4 @@
-//! One retrospective, step by step, each step on disk before the next: fork the chat, register the copy as quiet, ask,
+//! One retrospective, step by step, each step on disk before the next: fork the chat (or, for guests, open an empty one), register the copy as quiet, ask,
 //! archive. A restart goes on from the step written, so nothing starts twice.
 use super::due::Due;
 use super::{Retro, blocking, day_start, unreachable};
@@ -21,6 +21,8 @@ const OUTCOME_CHARS: usize = 6000;
 struct Run {
     id: i64,
     conv: String,
+    /// About guests: `parent` is empty and the chat is not a copy.
+    walled: bool,
     parent: String,
     name: String,
     jobs: Vec<(i64, i64)>,
@@ -95,7 +97,7 @@ impl Retro {
     fn open_run(&self) -> rusqlite::Result<Option<Run>> {
         self.c()
             .query_row(
-                "SELECT id, conv, parent_topic, name, jobs, state, topic, session_key, tries, failures, next_at, created FROM retro_runs WHERE state NOT IN ('done', 'failed') ORDER BY id LIMIT 1",
+                "SELECT id, conv, parent_topic, name, jobs, state, topic, session_key, tries, failures, next_at, created, walled FROM retro_runs WHERE state NOT IN ('done', 'failed') ORDER BY id LIMIT 1",
                 [],
                 |r| {
                     let topic: Option<String> = r.get(6)?;
@@ -111,6 +113,7 @@ impl Retro {
                         failures: r.get(9)?,
                         next_at: r.get(10)?,
                         created: r.get(11)?,
+                        walled: r.get(12)?,
                     })
                 },
             )
@@ -130,6 +133,11 @@ impl Retro {
 
     /// Writes the run down and makes the copy. None: not this one, not now. Err: Topics is not there, stop the round.
     async fn start(&self, d: &Due, now: i64) -> Result<Option<Run>, String> {
+        if d.walled {
+            // the turns of guests run outside Topics: no chat to look for, none to hold the job back
+            let chat_name = self.guest_place(&d.conv).unwrap_or_else(|| d.conv.clone());
+            return self.open(d, String::new(), chat_name, now).await;
+        }
         // the thread's own chat when it has one; a thread opened by the first answer still lives in the chat of the channel
         let own = d.thread.as_ref().map(|t| format!("{}:{}:{t}", d.channel, d.chat));
         let found = own.and_then(|k| crate::engine::conversation(&self.home, &k)).or_else(|| crate::engine::conversation(&self.home, &d.conv));
@@ -145,14 +153,19 @@ impl Retro {
             self.hold(&d.jobs, &d.conv, &why, now);
             return Ok(None);
         }
+        self.open(d, parent, chat_name, now).await
+    }
+
+    async fn open(&self, d: &Due, parent: String, chat_name: String, now: i64) -> Result<Option<Run>, String> {
         let title = d.jobs.first().map(|j| self.title(j.0)).filter(|t| d.thread.is_some() && !t.is_empty()).unwrap_or(chat_name);
         let name = self.cfg.name.replace("{chat}", &title.chars().take(80).collect::<String>()).replace("{date}", &Zone::Device.format_ms(now, "%d/%m/%Y"));
+        let name = if d.walled { self.guest_name(&name) } else { name };
         self.exec(
-            "INSERT INTO retro_runs (conv, thread, parent_topic, name, jobs, state, created) VALUES (?1, ?2, ?3, ?4, ?5, 'forking', ?6)",
-            (&d.conv, &d.thread, &parent, &name, serde_json::to_string(&d.jobs).unwrap_or_default(), now),
+            "INSERT INTO retro_runs (conv, thread, parent_topic, name, jobs, state, created, walled) VALUES (?1, ?2, ?3, ?4, ?5, 'forking', ?6, ?7)",
+            (&d.conv, &d.thread, &parent, &name, serde_json::to_string(&d.jobs).unwrap_or_default(), now, d.walled),
         )?;
         let run = self.open_run().map_err(|e| e.to_string())?.ok_or("run just written not found")?;
-        match self.fork(&run, now).await? {
+        match self.make(&run, now).await? {
             Forked::Ready => self.open_run().map_err(|e| e.to_string()),
             Forked::Failed => Ok(None),
             Forked::Busy => {
@@ -182,7 +195,7 @@ impl Retro {
             let there = self.find_copy(&run).await?;
             let forked = match there {
                 Some(t) => self.bind(&run, &t, now).await?,
-                None => self.fork(&run, now).await?,
+                None => self.make(&run, now).await?,
             };
             if let Forked::Failed = forked {
                 return Ok(());
@@ -213,6 +226,18 @@ impl Retro {
         Ok(())
     }
 
+    async fn make(&self, run: &Run, now: i64) -> Result<Forked, String> {
+        if !run.walled {
+            return self.fork(run, now).await;
+        }
+        let (cfg, name) = (crate::engine::load_cfg(&self.home)?, run.name.clone());
+        let (code, v) = blocking(move || crate::engine::new_side_chat(&cfg, &name, "", super::guest::SYSTEM)).await?;
+        match code {
+            200..300 => self.bind(run, &v, now).await,
+            _ => Ok(Forked::Refused(format!("Topics non crea la chat: HTTP {code} {}", v["error"].as_str().unwrap_or_default()))),
+        }
+    }
+
     async fn fork(&self, run: &Run, now: i64) -> Result<Forked, String> {
         let (home, parent, name, tools) = (self.home.clone(), run.parent.clone(), run.name.clone(), self.cfg.tools.clone());
         let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name, "tools": tools})))).await?;
@@ -227,7 +252,8 @@ impl Retro {
     async fn bind(&self, run: &Run, topic: &Value, now: i64) -> Result<Forked, String> {
         let (Some(id), Some(session)) = (topic["id"].as_str(), topic["sessionKey"].as_str()) else { return Err(format!("copia senza id: {topic}")) };
         // an older Topics ignores the list and gives a copy that can do everything, sub-agents and mail included
-        if topic["tools"] != json!(self.cfg.tools) {
+        let limit = if run.walled { json!([]) } else { json!(self.cfg.tools) };
+        if topic["tools"] != limit {
             return self.give_up(run, id, now).await;
         }
         let mut c = self.c();
@@ -265,10 +291,11 @@ impl Retro {
             Value::Array(a) => a.clone(),
             _ => vec![],
         };
+        let from = (!run.walled).then_some(run.parent.as_str());
         let c = self.c();
         Ok(all.into_iter().find(|t| {
             let made = t["createdAt"].as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map_or(0, |d| d.timestamp_millis());
-            t["forkedFrom"]["topicId"].as_str() == Some(run.parent.as_str())
+            t["forkedFrom"]["topicId"].as_str() == from
                 && t["name"].as_str().map(str::trim) == Some(run.name.trim())
                 && made >= run.created - 1000
                 && !c.query_row("SELECT EXISTS (SELECT 1 FROM retro_runs WHERE topic = ?1)", [t["id"].as_str().unwrap_or_default()], |r| r.get::<_, bool>(0)).unwrap_or(true)
@@ -281,7 +308,8 @@ impl Retro {
         if !crate::quiet::is_quiet(&self.home, &session)? {
             return Err(format!("copia {topic} non registrata, nessun messaggio parte"));
         }
-        let (cfg, text) = (crate::engine::load_cfg(&self.home)?, self.question(run).map_err(|e| e.to_string())?);
+        let text = if run.walled { self.guest_question(&run.jobs) } else { self.question(run) }.map_err(|e| e.to_string())?;
+        let cfg = crate::engine::load_cfg(&self.home)?;
         let (id, seed) = (-run.id, format!("{session}:{}", run.tries));
         let answer = blocking(move || crate::engine::side_turn(&cfg, &topic, &session, &text, id, &seed)).await;
         let ended = crate::store::now_ms();
@@ -319,12 +347,12 @@ impl Retro {
         Ok(())
     }
 
-    fn title(&self, job: i64) -> String {
+    pub(super) fn title(&self, job: i64) -> String {
         let c = self.c();
         let one = |sql: &str| c.query_row(sql, [job], |r| r.get::<_, String>(0)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
         one("SELECT title FROM retro_jobs WHERE id = ?1")
             .or_else(|| one("SELECT t.title FROM threads t JOIN retro_jobs j ON j.thread = t.thread AND j.channel = t.channel WHERE j.id = ?1 LIMIT 1"))
-            .or_else(|| one("SELECT d.text FROM job_diary d JOIN retro_jobs j ON j.channel = d.channel AND j.chat = d.chat AND j.thread = d.thread WHERE j.id = ?1 AND d.direction = 'in' ORDER BY d.id LIMIT 1").map(|t| crate::outbox::headline(&t)))
+            .or_else(|| one("SELECT d.text FROM job_diary d JOIN retro_jobs j ON j.channel = d.channel AND j.chat = d.chat AND j.thread = d.thread AND d.walled = j.walled WHERE j.id = ?1 AND d.direction = 'in' ORDER BY d.id LIMIT 1").map(|t| crate::outbox::headline(&t)))
             .unwrap_or_default()
     }
 
@@ -344,7 +372,7 @@ impl Retro {
             let turns: Vec<String> = c
                 .prepare(
                     "SELECT turn_id FROM retro_job_turns WHERE job = ?1
-                     UNION SELECT d.turn_id FROM job_diary d JOIN retro_jobs j ON j.channel = d.channel AND j.chat = d.chat AND j.thread = d.thread WHERE j.id = ?1 AND d.direction = 'in' AND d.turn_id IS NOT NULL ORDER BY 1",
+                     UNION SELECT d.turn_id FROM job_diary d JOIN retro_jobs j ON j.channel = d.channel AND j.chat = d.chat AND j.thread = d.thread AND d.walled = j.walled WHERE j.id = ?1 AND d.direction = 'in' AND d.turn_id IS NOT NULL ORDER BY 1",
                 )?
                 .query_map([job], |r| r.get::<_, i64>(0).map(|t| t.to_string()))?
                 .collect::<Result<_, _>>()?;

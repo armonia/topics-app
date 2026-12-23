@@ -42,7 +42,7 @@ pub struct Heard<'a> {
     pub t: i64,
 }
 
-fn cut(s: &str, max: usize) -> String {
+pub(super) fn cut(s: &str, max: usize) -> String {
     s.trim().chars().take(max).collect()
 }
 
@@ -60,37 +60,41 @@ impl Diary {
         if !self.cfg.allows(h.channel, h.chat) {
             return;
         }
-        if h.walled {
+        if h.walled && !self.cfg.guests {
             self.guest_left_out(h.channel, h.chat);
             return;
         }
         let text = if h.text.trim().is_empty() { "[file]".to_string() } else { cut(h.text, HEARD_CHARS) };
         let quote = h.quote.map(|q| cut(q, QUOTE_CHARS)).filter(|q| !q.is_empty());
         let _ = self.db.lock().unwrap().execute(
-            "INSERT INTO job_diary (turn_id, conv, channel, chat, thread, direction, author, text, quote, t) VALUES (?1, ?2, ?3, ?4, ?5, 'in', ?6, ?7, ?8, ?9)",
-            (h.turn_id, h.conv, h.channel, h.chat, real(h.thread), h.author, text, quote, h.t),
+            "INSERT INTO job_diary (turn_id, conv, channel, chat, thread, direction, author, text, quote, t, walled) VALUES (?1, ?2, ?3, ?4, ?5, 'in', ?6, ?7, ?8, ?9, ?10)",
+            (h.turn_id, h.conv, h.channel, h.chat, real(h.thread), h.author, text, quote, h.t, h.walled),
         );
     }
 
     /// A message delivered to the chat, whoever queued it (the answer of a turn, `send`, `send-to`, a finished job).
     pub fn said(&self, channel: &str, chat: &str, thread: Option<&str>, origin: &str, text: &str, notice: bool) {
-        if !self.cfg.allows(channel, chat) || text.trim().is_empty() || crate::turn::origin_walled(&self.db, origin) {
+        if !self.cfg.allows(channel, chat) || text.trim().is_empty() {
+            return;
+        }
+        let walled = crate::turn::origin_walled(&self.db, origin);
+        if walled && !self.cfg.guests {
             return;
         }
         let c = self.db.lock().unwrap();
         let turn = crate::turn::origin_turn(&c, origin);
         // the conversation is the one of the person who last wrote in that place: a sender from elsewhere has its own
         let conv: Option<String> = c
-            .query_row("SELECT conv FROM job_diary WHERE direction = 'in' AND channel = ?1 AND chat = ?2 AND thread IS ?3 ORDER BY id DESC LIMIT 1", (channel, chat, real(thread)), |r| r.get(0))
+            .query_row("SELECT conv FROM job_diary WHERE direction = 'in' AND channel = ?1 AND chat = ?2 AND thread IS ?3 AND walled = ?4 ORDER BY id DESC LIMIT 1", (channel, chat, real(thread), walled), |r| r.get(0))
             .ok()
             .flatten();
         let _ = c.execute(
-            "INSERT INTO job_diary (turn_id, conv, channel, chat, thread, direction, author, text, t, notice) VALUES (?1, ?2, ?3, ?4, ?5, 'out', 'assistant', ?6, ?7, ?8)",
-            (turn, conv, channel, chat, real(thread), cut(text, SAID_CHARS), now_ms(), notice),
+            "INSERT INTO job_diary (turn_id, conv, channel, chat, thread, direction, author, text, t, notice, walled) VALUES (?1, ?2, ?3, ?4, ?5, 'out', 'assistant', ?6, ?7, ?8, ?9)",
+            (turn, conv, channel, chat, real(thread), cut(text, SAID_CHARS), now_ms(), notice, walled),
         );
     }
 
-    /// Guests behind the wall run outside Topics: there is no chat to fork. Said once per chat.
+    /// Guests behind the wall run outside Topics: there is no chat to fork, and `guests` is off. Said once per chat.
     fn guest_left_out(&self, channel: &str, chat: &str) {
         let first = self.db.lock().unwrap().execute("INSERT OR IGNORE INTO once_done (name, t) VALUES (?1, ?2)", (format!("retro_guest:{channel}:{chat}"), now_ms())).unwrap_or(0) == 1;
         if first {
