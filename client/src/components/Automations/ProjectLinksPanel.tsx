@@ -1,8 +1,8 @@
 /**
- * The jobs and the channels that sit under no project. One
- * line says how many already name theirs; opened, it lists the proposals,
- * ticked, and below them the rest to place by hand. Nothing is written before
- * the button that says how many, and a toast takes it back.
+ * The jobs and the channels that sit under no project. One line says how many
+ * already name theirs; opened, it lists the proposals, ticked, and below them
+ * the rest to place by hand. Nothing is written before the button that says how
+ * many, and a toast takes it back.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, FolderInput, MessagesSquare, X } from 'lucide-react';
@@ -109,13 +109,11 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
         <div className="border-t border-app-border-subtle" role="group" aria-label={tr('pl.title')}>
           {proposed.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-proposed">{proposed.map(row)}</ul>}
           {proposed.length > 0 && rest.length > 0 && (
-            <button
-              type="button" aria-expanded={restOpen} data-testid="pl-rest-toggle" onClick={() => setRestOpen((v) => !v)}
-              className="flex min-h-9 w-full items-center gap-2 border-b border-app-border-subtle px-3 text-left text-mini text-app-text-secondary hover:bg-app-hover coarse:min-h-11"
-            >
-              {restOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
-              {tr('pl.rest', { what: countWords(rest, tr) })}
-            </button>
+            <div className="border-b border-app-border-subtle px-1 py-1">
+              <Button variant="ghost" size="compact" icon={restOpen ? ChevronDown : ChevronRight} expanded={restOpen} testId="pl-rest-toggle" className="w-full justify-start coarse:min-h-11" onClick={() => setRestOpen((v) => !v)}>
+                {tr('pl.rest', { what: countWords(rest, tr) })}
+              </Button>
+            </div>
           )}
           {showRest && rest.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-rest">{rest.map(row)}</ul>}
           {onScreen.length === 0 && <p className="m-0 px-3 py-2 text-compact text-app-text-secondary">{tr('auto.emptyQuery', { q: query.trim() })}</p>}
@@ -153,7 +151,7 @@ function SubjectRow({ subject, pick, projects, onPick, onRefuse }: {
         <div className="truncate text-compact text-app-text" data-tip={subject.name}>{subject.name}</div>
         <div className="text-mini text-app-text-muted">{why}</div>
       </div>
-      <span className="flex items-center gap-1 @max-2xl:w-full @max-2xl:pl-[26px]">
+      <span className="flex items-center gap-1 @max-2xl:w-full @max-2xl:pl-6.5">
         <Select
           value={pick.projectId}
           options={projects.map((project) => ({ value: project.id, label: project.name }))}

@@ -13,7 +13,7 @@ import type { createJobsService } from "../schedule/jobs-service";
 import type { ProjectLinkRef, ProjectLinksOutcome, ProjectLinksView } from "../../shared/project-links";
 import { readAgents, registryHome } from "../agents/registry";
 import { readJsonObject } from "../lib/json-body";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { resolveRequestSigner } from "../lib/request-signer";
 import { osservatoreDaDispositivo, vedeProgetto, visibilitaDi } from "../lib/project-visibility";
 import { channelsDbPath } from "../services/channels-db-path";
 import { createProjectLinks, readGroupChats, type GroupChat } from "../services/project-links";
@@ -58,7 +58,8 @@ export function createProjectLinksRouter(ctx: AppContext, jobs: ReturnType<typeo
     }
     if (method !== "POST") return null;
     const body = await readJsonObject(req);
-    if (!(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("choosing the project of a job or a channel"), 403);
+    // As for the approval of a card: no agent, and no fingerprint asked for a choice that can be undone.
+    if (resolveRequestSigner(req, ctx.db).kind !== "human") return json({ error: "Only the person places a job or a channel, from the app." }, 403);
     const [link, refuse, undo] = [refsOf(body.link), refsOf(body.refuse), refsOf(body.undo)];
     if (!link || !refuse || !undo) return json({ error: "link, refuse and undo are lists of { kind, id, projectId }." }, 400);
 
