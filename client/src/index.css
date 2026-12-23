@@ -2438,6 +2438,9 @@ input[type="range"]::-webkit-slider-thumb {
 .project-front .row-card,
 .project-front .nested-card-row { margin-block: var(--row-gap) 0; }
 
+/* A fold is a grid, and a grid's own column grows to its widest row: a long name pushed every row past the card. */
+[data-sidebar] [data-disclosure] { grid-template-columns: minmax(0, 1fr); }
+
 /* ON THE DESKTOP a row's box is 4px inside the card and lighter than the header: as wide and as grey as it, a chat
  * read as another project. The 4px come off the row's own padding, so the names stay on the project name's column.
  * Two lines of text need the 32px drawn here, so the transparent edge is 1px and the margin pays the rest. */
