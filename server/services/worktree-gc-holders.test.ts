@@ -143,8 +143,8 @@ describe("a finished checkout somebody still holds", () => {
 
   test("(c) a process list that failed keeps it, at the start of the pass and right before the removal", async () => {
     const row = mount("unread");
-    const blind = runner({ readProcesses: async () => null });
-    expect(await plannedReason(blind, row)).toBe("processi non leggibili: nel dubbio resta");
+    const blind = runner({ readProcesses: async () => ({ unread: "sleep: EACCES" }) });
+    expect(await plannedReason(blind, row)).toBe("processi non leggibili (sleep: EACCES): nel dubbio resta");
     await blind.runWorktreeGc();
     expect(existsSync(row.absPath)).toBe(true);
     let reads = 0;
