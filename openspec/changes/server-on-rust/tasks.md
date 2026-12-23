@@ -65,6 +65,8 @@ Il port di S1 aspetta l'unione della PR #5282.
       del terminale, compressione verso un dispositivo appaiato, indirizzo vero
       del chiamante.
 - [ ] Nuovi casi: TLS, listener del tunnel.
+- [ ] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
+      protezioni della 200).
 - [ ] Se il front muore, il riavvio riporta il servizio senza perdere turni.
 - [ ] Sovraccosto misurato: PSS del front e ms aggiunti per richiesta.
 

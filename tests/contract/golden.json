@@ -34,7 +34,7 @@
    "archived": false,
    "color": "#5865f2",
    "contextFiles": [],
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -46,7 +46,7 @@
    "slug": "contract-chat",
    "sortOrder": 0,
    "systemPrompt": "",
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "GET read the topic": {
@@ -61,7 +61,7 @@
     "archived": false,
     "autonomyLevel": "auto-apply",
     "color": "#5865f2",
-    "createdAt": "<time>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "icon": "MessageSquare",
     "id": "<uuid>",
     "links": [],
@@ -70,7 +70,7 @@
     "sessionKey": "topic:<id>",
     "slug": "contract-chat",
     "sortOrder": 0,
-    "updatedAt": "<time>"
+    "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
    }
   }
  },
@@ -85,7 +85,7 @@
    "archived": false,
    "autonomyLevel": "auto-apply",
    "color": "#5865f2",
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -94,7 +94,7 @@
    "sessionKey": "topic:<id>",
    "slug": "contract-chat-renamed",
    "sortOrder": 0,
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "POST seed a question": {
@@ -137,7 +137,7 @@
      "id": "<uuid>",
      "role": "user",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     },
     {
      "activeBranchIndex": 0,
@@ -147,7 +147,7 @@
      "parentId": "<uuid>",
      "role": "assistant",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     }
    ],
    "topicName": "Contract chat renamed",
@@ -174,7 +174,7 @@
      "promptNumber": 1,
      "role": "user",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     },
     {
      "activeBranchIndex": 0,
@@ -184,7 +184,7 @@
      "parentId": "<uuid>",
      "role": "assistant",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     }
    ],
    "streamState": null,
@@ -246,7 +246,7 @@
    "archived": true,
    "autonomyLevel": "auto-apply",
    "color": "#5865f2",
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -255,7 +255,7 @@
    "sessionKey": "topic:<id>",
    "slug": "contract-chat-renamed",
    "sortOrder": 0,
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "PATCH board settings": {
@@ -516,6 +516,7 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": {
@@ -625,13 +626,14 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": [
    {
     "children": [
      {
-      "modified": "<time>",
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
       "name": "index.ts",
       "path": "<scratch>/src/index.ts",
       "size": 26,
@@ -643,14 +645,14 @@
     "type": "dir"
    },
    {
-    "modified": "<time>",
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "name": "README.md",
     "path": "<scratch>/README.md",
     "size": 33,
     "type": "file"
    },
    {
-    "modified": "<time>",
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "name": "untracked.txt",
     "path": "<scratch>/untracked.txt",
     "size": 4,
@@ -1271,6 +1273,7 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": {
@@ -1721,7 +1724,7 @@
   "body": {
    "chromium": {
     "available": "boolean",
-    "engine": "string",
+    "engine": "<name or null>",
     "extensions": "number"
    },
    "enabled": "boolean"

@@ -24,11 +24,13 @@ TOPICS_CONTRACT_SERVER_CMD='["bun","tests/contract/naive-front.ts"]' bun run tes
   sends the next. The model is an endpoint served by the test.
 
 The server gets an environment from an allow list and a stub for every agent CLI,
-so what the machine has installed or exports does not show in an answer. It needs
+so what the machine has installed or exports does not show in an answer (Bun is
+started with `--no-env-file`; the one program named by an answer, the browser
+engine, is masked). It needs
 `git`, `node` (PTY bridge) and `ps` on the PATH.
 
 Not covered yet: POST/PATCH/DELETE of most routes, routes with a parameter in the
-path, `/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
+path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
 per slice is the "under contract" column of
 `openspec/changes/server-on-rust/map.md`.
 

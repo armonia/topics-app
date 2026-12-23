@@ -168,6 +168,9 @@ describe("terminal socket", () => {
     await first.next(ofType("replay-end"), 20_000);
     first.socket.send(new TextEncoder().encode("echo binary-$((6*7))\r"));
     await output(first, "binary-42");
+    const live = first.binary.filter((_, i) => i > first.frames.findIndex((frame) => frame?.type === "replay-end") && !first.frames[i]);
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.some(Boolean), "live output is a text frame, unlike the replay").toBe(false);
     first.socket.close();
 
     const second = await connect(`/ws/terminal/${id}`);

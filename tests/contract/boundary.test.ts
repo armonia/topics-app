@@ -97,6 +97,8 @@ describe.skipIf(!lanNeeded)("the real caller, behind whatever is in front", () =
     const res = await fetch(`${target.lanBase}/api/providers/snapshot`, { headers: { cookie, "accept-encoding": "gzip" }, decompress: false } as RequestInit);
     expect(res.headers.get("content-encoding")).toBe("gzip");
     expect(res.headers.get("vary")).toContain("Accept-Encoding");
+    // The header alone would pass a front that sends a broken or a twice compressed body.
+    expect(JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await res.arrayBuffer()))))).toBeObject();
     const local = await fetch(`${target.base}/api/providers/snapshot`, { headers: { "accept-encoding": "gzip" }, decompress: false } as RequestInit);
     expect(local.headers.get("content-encoding")).toBeNull();
   });
