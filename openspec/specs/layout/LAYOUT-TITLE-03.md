@@ -5,7 +5,8 @@ trasformare il nome in un campo al suo posto (`RenameField`, `MENU-03`), senza
 finestre e senza moduli dentro il foglio. Vale per chat, terminali e browser. Un
 doppio clic su un'anteprima SHALL anche fissarla (TAB-SYNC-03). Un progetto, un
 file e una vista non hanno un nome da dare: lì il doppio clic non fa altro. Il
-campo del messaggio NON SHALL prendersi il fuoco mentre un nome si scrive.
+campo SHALL crescere col testo fino ai comandi a destra, senza spostare ciò che
+gli sta accanto. Il campo del messaggio NON SHALL prendersi il fuoco mentre un nome si scrive.
 
 #### Scenario: rinominare dal titolo
 - **WHEN** faccio doppio clic sul titolo di una chat, scrivo un nome e premo Invio

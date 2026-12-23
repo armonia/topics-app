@@ -37,7 +37,7 @@ import { useInlineRenameId } from '../../state/inlineRename';
 import { startPaneRename, tabRenameKey } from '../../lib/renamePane';
 import { SquareTabMark, TopicInitial, type SquareLoaderSource } from './SquareTabMark';
 import { useSpawnedBrowserMap } from '../../state/browserSpawner';
-import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
+import { TAB_AS_TITLE_SURFACE, TAB_SELECTED_SURFACE, TAB_SELECTED_SURFACE_SOFT, TAB_RESTING_SURFACE, ROW_PX, ROW_GAP, ROW_INSET, CARD_H, TAB_BUTTON_H, ROW_CARD, CHROME_ROW_ACTION_INSET, CHROME_ROW_ACTION_RESERVE, CHROME_ROW_ACTION_RESERVE_LEFT, TAB_GAP_CLASS, TIER_DONE_BG, TIER_ERROR_BG, TIER_INPUT_BG, attentionSurface, TAB_LABEL, TAB_LABEL_TYPE } from '../../lib/selectionStyles';
 import { ensurePaneUsageFresh, formatPaneUsageLine, formatProjectUsageLine, subscribePaneUsage, getPaneUsageVersion } from '@/lib/paneUsage';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import {
@@ -87,11 +87,23 @@ const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanb
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
+const TITLE_MIN = '--title-min';
+const TITLE_MAX = '--title-max';
+
 /** The tab in front drawn as the window's title: as wide as its name, up to all
  *  the room the row has (LAYOUT-TITLE-01). A browser and a board keep the width
  *  of their active tab: they carry an address and up to three numbers. */
-function titleTabStyle(type: string): React.CSSProperties {
+function titleTabStyle(type: string, inRename: boolean): React.CSSProperties {
   const width = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : 'max-content';
+  if (inRename) {
+    // As wide as what is typed, inside the range `holdTitleRange` measured.
+    return {
+      width: 'max-content',
+      minWidth: `var(${TITLE_MIN}, ${typeof width === 'number' ? `min(100%, ${width}px)` : 0})`,
+      maxWidth: `var(${TITLE_MAX}, 100%)`,
+      flexShrink: 1,
+    };
+  }
   // `width` and not `minWidth`: the width is the bar's content, so the bar
   // asks the row for it, and in a cell narrower than that the bar (min-w-0)
   // gets less, the 100% cap becomes definite and the tab shrinks and
@@ -102,6 +114,23 @@ function titleTabStyle(type: string): React.CSSProperties {
 
 /** A level above the title never goes under its icon and its padding. */
 const CRUMB_MIN_W = 32;
+/**
+ * How wide the title may be while its name is typed: from what it is as the
+ * field opens to the room left before the commands. The pieces before it are
+ * not asked for theirs, so nothing else on the row moves.
+ */
+function holdTitleRange(tab: HTMLElement, bar: HTMLElement): () => void {
+  const row = tab.closest<HTMLElement>('[data-testid="cell-title-row"]') ?? bar.parentElement ?? bar;
+  const { width, right } = tab.getBoundingClientRect();
+  const after = row.lastElementChild;
+  const end = after && !after.contains(tab)
+    ? after.getBoundingClientRect().left
+    : row.getBoundingClientRect().right;
+  bar.style.setProperty(TITLE_MIN, `${width}px`);
+  bar.style.setProperty(TITLE_MAX, `${Math.max(width, end - right - ROW_INSET + width)}px`);
+  return () => { bar.style.removeProperty(TITLE_MIN); bar.style.removeProperty(TITLE_MAX); };
+}
+
 /** A name being renamed is never narrower than this, whatever the tab it is on. */
 const RENAME_MIN_W = 150;
 
@@ -512,6 +541,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // The active tab is brought into view when it changes, and when the bar narrows: see `useActiveTabInView`.
   const tabBarRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const titleId = asTitle ? panes[0]?.id : undefined;
+  const renamesTitle = !!titleId && renameId === tabRenameKey(titleId);
+  // Before the paint that opens the field.
+  useLayoutEffect(() => {
+    const bar = tabBarRef.current;
+    const tab = renamesTitle ? bar?.querySelector<HTMLElement>('[role="tab"]') : null;
+    return bar && tab ? holdTitleRange(tab, bar) : undefined;
+  }, [renamesTitle]);
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
@@ -1387,7 +1424,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             data-tab-extras={pane.type === 'browser' ? '' : undefined}
             // A title is as wide as an active tab at least, as its name when
             // longer, up to the row it has.
-            style={asTitle ? titleTabStyle(pane.type) : { width: frozenTabWidth, minWidth: frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: 0 }}
+            style={asTitle ? { ...titleTabStyle(pane.type, inRename) } : { width: frozenTabWidth, minWidth: frozenTabWidth, maxWidth: frozenTabWidth, flexShrink: 0 }}
             // overflow-hidden clips the command box, which is larger than the
             // slot it sits on, at the tab's own edge.
             // L'attenzione PRECEDE la selezione, come nella sidebar: `attentionTier`

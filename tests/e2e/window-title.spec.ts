@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTopic, deleteTopic, fetchTopic, resetPaneStore, seedProjectInnerChats, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { openTabSheet, revealInTabSheet } from "./helpers/tab-sheet";
 import { projectRow } from "./helpers/project-row";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
@@ -232,6 +233,67 @@ test.describe("the window's title", () => {
     await field.press("Enter");
     await expect(titleLabel(page)).toHaveText("Fatture del mese di dicembre");
     await expect.poll(async () => (await fetchTopic(request, id))?.name).toBe("Fatture del mese di dicembre");
+  });
+
+  test("LAYOUT-TITLE-03c: the field grows with the text up to the commands, and nothing else moves", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    const id = await chat(request, "Foto dei lavori", project);
+    await inProject(request, [id]);
+    await openTitle(page, "Foto dei lavori");
+    await expect(page.getByTestId("title-project-tools").getByTestId("project-card")).toBeVisible({ timeout: 20_000 });
+    const around = async () => {
+      const [level, tools] = await Promise.all([crumb(page).boundingBox(), page.getByTestId("title-project-tools").boundingBox()]);
+      return [level!.x, level!.width, tools!.x, tools!.width].map(Math.round);
+    };
+    const field = titleTab(page).getByTestId("rename-field");
+    for (const width of [1440, 900]) {
+      await page.setViewportSize({ width, height: 900 });
+      await titleTab(page).dblclick();
+      await expect(field).toBeFocused();
+      const before = await around();
+      await field.fill("Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
+      if (width === 1440) {
+        expect(await cut(field), "sixty letters are all on screen").toBeLessThanOrEqual(1);
+        await shot(page, "rinomina-60-1440");
+      }
+      await field.fill(NAMES.long.repeat(2));
+      const [tab, tools] = await Promise.all([titleTab(page).boundingBox(), page.getByTestId("title-project-tools").boundingBox()]);
+      const gap = tools!.x - (tab!.x + tab!.width);
+      expect(gap, "it stops one step before the commands").toBeGreaterThanOrEqual(5);
+      // A name stops at 120 letters: on the wide window they fit with room to spare.
+      if (width === 900) expect(gap, "and takes all the room there is").toBeLessThan(9);
+      expect(await around(), "the project and the commands stay where they were").toEqual(before);
+      await field.press("Escape");
+      await expect(field).toHaveCount(0);
+    }
+  });
+
+  test("LAYOUT-TITLE-01c: on the phone the title stands one step from the button before it", async ({ browser, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-01" });
+    const id = await chat(request, "Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
+    await resetPaneStore(request, [id]);
+    const ctx = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 375, height: 812 }, hasTouch: true, storageState: settings() });
+    try {
+      const page = await ctx.newPage();
+      await page.goto("/?windowChrome=mac");
+      // The phone opens on its list.
+      await page.locator('[data-sidebar][data-drawer="open"]').getByText(/^Foto del cantiere di Bari/).first().tap({ timeout: 20_000 });
+      const title = page.getByTestId("mobile-pane-title-text");
+      await expect(title).toBeVisible({ timeout: 20_000 });
+      const toggle = (await page.getByTestId("sidebar-reopen").boundingBox())!;
+      expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width))).toBe(6);
+      await shot(page, "telefono-60-375");
+      await openTabSheet(page, page.getByTestId("mobile-pane-title"));
+      await (await revealInTabSheet(page, "tab-sheet-rename")).click();
+      const field = page.getByTestId("rename-field");
+      await expect(field).toBeFocused();
+      const box = (await field.boundingBox())!;
+      expect(box.x, "the field starts where the name did").toBeGreaterThanOrEqual(toggle.x + toggle.width + 5);
+      expect(box.width, "and takes the row").toBeGreaterThan(240);
+      await shot(page, "rinomina-60-375");
+    } finally {
+      await ctx.close();
+    }
   });
 
   test("LAYOUT-TITLE-03b: Rename in the title's sheet opens the same field", async ({ page, request }) => {

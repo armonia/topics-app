@@ -413,17 +413,24 @@ export function TabLabel({
   );
 }
 
-/** The label, or its field while the tab is being renamed. The label keeps its
- *  place under the field, so a title does not change width as the field opens. */
+/** The label, or its field while the tab is being renamed. The text keeps its
+ *  place, unseen, under the field: it gives the box its width, so nothing jumps
+ *  as the field opens and a title's grows with what is typed. */
 export function TabRename({ paneId, name, children }: { paneId: string; name: string; children: ReactNode }) {
+  const save = useInlineRename(tabRenameKey(paneId));
+  return save ? <TabNameField paneId={paneId} name={name} onSave={save} /> : children;
+}
+
+function TabNameField({ paneId, name, onSave }: { paneId: string; name: string; onSave: (name: string) => unknown }) {
   const tr = useT();
-  const id = tabRenameKey(paneId);
-  const save = useInlineRename(id);
-  if (!save) return children;
+  const [draft, setDraft] = useState(name);
   return (
     <span className="relative flex min-w-32 flex-1 items-center">
-      <span className="invisible truncate" aria-hidden="true">{name}</span>
-      <RenameField value={name} onSave={save} onDone={() => endInlineRename(id)} ariaLabel={tr('tab.newName')} className="absolute -left-1 h-6 w-full" />
+      <span className="invisible overflow-hidden whitespace-pre" aria-hidden="true">{draft}</span>
+      {/* The field's own padding falls outside the text's box, on both sides. */}
+      <span className="absolute -inset-x-1 flex">
+        <RenameField value={name} onSave={onSave} onDraft={setDraft} onDone={() => endInlineRename(tabRenameKey(paneId))} ariaLabel={tr('tab.newName')} className="h-6 w-full" />
+      </span>
     </span>
   );
 }
