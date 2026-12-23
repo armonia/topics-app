@@ -207,10 +207,9 @@ if (import.meta.main && process.argv.includes("--check")) {
   // Topics' roots come from its database: a root set in Settings lives anywhere, and its
   // checkouts are worktree-gc's, never this script's. Without a database, only the default.
   const { dbPath } = findDatabase();
-  const { worktreeGcModeOfDatabase } = await import("../server/services/worktree-gc-mode");
+  const { rootsOfDatabase, worktreeGcModeOfDatabase } = await import("../server/services/worktree-root-check");
   const listOnly = (): boolean => worktreeGcModeOfDatabase(dbPath) === "list";
   const apply = asked && !listOnly();
-  const { rootsOfDatabase } = await import("../server/services/worktree-root-check");
   const { defaultWorktreeRootDir } = await import("../server/services/worktree-root");
   const boardRoots = dbPath ? (({ root, extraRoots }) => [root, ...extraRoots])(rootsOfDatabase(dbPath)) : [defaultWorktreeRootDir()];
   const rows = collect(repo, now, boardRoots).map((facts) => ({ facts, v: verdict(facts, now) }));
