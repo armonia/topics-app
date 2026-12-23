@@ -83,6 +83,7 @@ import {
 } from "../services/global-orchestrator-session";
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
+import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
 import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
@@ -108,7 +109,7 @@ export interface ChatDeps {
    * used by headless reattach and woken turns. */
   resolveProviderByName?: (name: string) => AIProvider;
   detectLocalhostAutoNav: (content: string, topic: Topic | null) => string;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }) => boolean;
   resolveProjectRef: (ref: string, opts?: { trustRawPaths?: boolean }) => string | null;
   /** The project folders already known: they say where a new project is born. */
   knownProjectPaths?: () => string[];
@@ -564,6 +565,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           error: "the global coordinator is Codex-only",
           code: "orchestrator_provider_required",
         }, 400);
+      }
+      // CHAT-FORK-06: only the native engine holds a chat to its list, so a turn on another
+      // one is refused, whether this message names it or the topic's pin was moved. Before the
+      // reattach below, which takes the named provider as is. A model alone cannot lead
+      // elsewhere: `resolveTopicProvider` answers the engine for this pin before it looks at it.
+      if (matchedTopic?.tools && (overrideProvider ?? matchedTopic.provider) !== LIMITED_CHAT_PROVIDER) {
+        return json({ error: "a chat with a limited list of tools runs only on the engine of Topics", code: "limited_chat" }, 409);
       }
       // Resolve Codex before the user message is persisted. If it is not
       // available, fail explicitly rather than recording a turn that could

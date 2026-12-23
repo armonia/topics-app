@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "fs";
+import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
 import { readTranscriptJsonl } from "./lib/transcript-retention";
 import { writeFileAtomic } from "./lib/atomic-write";
@@ -203,6 +204,8 @@ export function createAppContext(baseDir: string): AppContext {
     pinnedMessages: Map<string, string[]>;
     disabledSources: Map<string, string[]>;
     forks: Map<string, ChatForkSql>;
+    /** Session keys of the chats born with a list of tools (CHAT-FORK-06). */
+    limitedChats: ReadonlySet<string>;
     /** One batched role lookup for the client-facing full Topic snapshot. */
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
@@ -243,6 +246,7 @@ export function createAppContext(baseDir: string): AppContext {
       pinnedMessages,
       disabledSources,
       forks: new Map(read<ChatForkSql>(stmts.getAllChatForks, stmts.getHalfChatForks).map((r) => [r.session_key, r])),
+      limitedChats: limitedChatKeys(db),
       globalOrchestratorTopicIds: listGlobalOrchestratorTopicIds(db),
       subagentParents: new Map(
         (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
@@ -381,6 +385,9 @@ export function createAppContext(baseDir: string): AppContext {
 
     const fork = rels ? rels.forks.get(row.session_key) : stmts.getChatFork.get(row.session_key) as ChatForkSql | null;
     if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id };
+
+    const tools = !rels || rels.limitedChats.has(row.session_key) ? readChatTools(db, row.session_key) : null;
+    if (tools) topic.tools = tools;
 
     return topic;
   }
