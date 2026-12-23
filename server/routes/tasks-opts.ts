@@ -131,6 +131,8 @@ export interface TasksRouterOpts {
    * main is never destroyed, whatever the merge step claimed.
    */
   taskBranchStatus?: (taskId: string) => Promise<BranchStatus | null>;
+  /** The files that differ from the card's merged pull request, after `taskBranchStatus` said `unmerged`. */
+  taskMergedPrNote?: (taskId: string) => string | null;
   /**
    * The task branch and the most recent commit that is the task's OWN, for the
    * delivery snapshot taken when a task enters `review`. Not the branch tip: a

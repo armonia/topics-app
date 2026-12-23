@@ -178,6 +178,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         // Ricevuta interna, e il commento qui accanto lo dice: esiste perché la
         // coda vive in RAM e un riavvio la perderebbe. È un log, non una parola.
         kind: "service",
+        // One row per card, rewritten at every attempt (60 copies on bf70eede).
+        replaces: "Land accodato:",
         content: "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.",
       });
       const t = svc.get(taskId, { projectId })?.task;
