@@ -76,7 +76,7 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
   // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
-  if ("worktreeGcMode" in patch && resolveWorktreeGcMode(before) === "list" && resolveWorktreeGcMode(after) === "remove") return true;
+  if ("worktreeGcMode" in patch && resolveWorktreeGcMode() === "list" && resolveWorktreeGcMode(after) === "remove") return true;
   return false;
 }
 

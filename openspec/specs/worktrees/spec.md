@@ -349,6 +349,13 @@ here or on a node through the worktree policy, SHALL need the person's signature
 `list` is free. Every one of these passes SHALL first put under a ref the commits only the
 folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 
+The same saving SHALL hold for every other automatic removal, inside `worktreeManager.delete`
+so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
+are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
+be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
+land, else in the log). It SHALL be done before any process inside is stopped. Only a
+person's explicit discard skips it.
+
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
 
@@ -373,6 +380,10 @@ server down with it.
 - **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
 - **WHEN** `scripts/worktree-orphans.ts --apply` runs
 - **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
+
+#### Scenario: the end of a piece of work
+- **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
+- **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
