@@ -9,3 +9,8 @@
 #### Scenario: nome inesistente o ambiguo
 - **WHEN** la destinazione è un nome che nessun progetto ha, o che ne hanno due
 - **THEN** la risposta è 400 con le board possibili e nessuna card nasce o si muove
+
+#### Scenario: card automatiche con l'id di riga del progetto
+- **GIVEN** la board delle allerte è impostata con l'id del progetto e non della sua board
+- **WHEN** un controllo di sicurezza apre una card
+- **THEN** la card sta sulla board `<cartella>-<hash>` del progetto
