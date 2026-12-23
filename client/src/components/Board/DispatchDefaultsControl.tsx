@@ -5,6 +5,7 @@
  */
 import { useRef, useState } from 'react';
 import { ChevronDown, Sparkles } from 'lucide-react';
+import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
 import { useTaskModelTrigger } from '../../hooks/useTaskModelTrigger';
 import { saveDispatchDefaults, useGlobalDispatchCap } from '../../state/globalDispatchCap';
@@ -41,19 +42,21 @@ export function DispatchDefaultsControl() {
       </p>
       <div className="flex items-center justify-between gap-2">
         <span>{tr('board.settings.model')}</span>
-        <button
-          ref={buttonRef}
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          data-testid="default-model-selector"
-          onClick={() => setOpen((v) => !v)}
-          className="flex h-8 min-w-0 max-w-[62%] items-center gap-1 rounded-md bg-black/5 dark:bg-white/5 px-2 text-mini text-app-text-secondary coarse:min-h-11 hover:bg-black/5 dark:hover:bg-white/10"
-        >
-          <Sparkles className="h-3 w-3 shrink-0" />
-          <span className="truncate">{trigger.line}</span>
-          <ChevronDown className="h-3 w-3 shrink-0" />
-        </button>
+        <div className="flex min-w-0 max-w-[62%] justify-end">
+          <Button
+            buttonRef={buttonRef}
+            size="sm"
+            icon={Sparkles}
+            trailing={<ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />}
+            hasPopup="listbox"
+            expanded={open}
+            testId="default-model-selector"
+            onClick={() => setOpen((v) => !v)}
+            className="max-w-full coarse:min-h-11"
+          >
+            <span className="truncate">{trigger.line}</span>
+          </Button>
+        </div>
         <TaskModelSelector
           open={open}
           anchorRef={buttonRef}
@@ -73,15 +76,15 @@ export function DispatchDefaultsControl() {
           {FALLBACK_ENGINES.map((engine) => {
             const at = order.indexOf(engine);
             return (
-              <button
+              <Button
                 key={engine}
-                type="button"
-                aria-pressed={at >= 0}
-                disabled={saving}
-                data-testid={`default-fallback-${engine}`}
-                onClick={() => toggle(engine)}
-                className={`rounded px-1.5 py-0.5 coarse:min-h-11 ${at >= 0 ? 'bg-emerald-500/80 text-white' : 'bg-black/5 dark:bg-white/5 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10'}`}
-              >{at >= 0 ? `${at + 1}. ${engine}` : engine}</button>
+                size="sm"
+                variant={at >= 0 ? 'confirm' : 'secondary'}
+                pressed={at >= 0}
+                testId={`default-fallback-${engine}`}
+                onClick={saving ? false : () => toggle(engine)}
+                className="coarse:min-h-11"
+              >{at >= 0 ? `${at + 1}. ${engine}` : engine}</Button>
             );
           })}
         </div>
