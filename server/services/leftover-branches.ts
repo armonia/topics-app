@@ -4,20 +4,21 @@
  * Same rule as the cleanups: merged pull request and every file identical to the
  * merge commit → the branch goes (behind a custody ref); one differing file →
  * it stays, with the file named. No merged pull request → not ours to judge.
+ * The pull requests come from one bulk listing (`merged-pr-index.ts`), so every
+ * branch that has one is judged in the same pass, restart or not.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { guardBranchDelete } from "./branch-custody";
-import { checkMergedPr, differenceNote, type MergedPrDifference, type MergedPrLookup } from "./merged-pr-files";
+import { checkMergedPr, differenceNote, type MergedPrDifference } from "./merged-pr-files";
+import { createMergedPrIndex, type MergedPrIndex } from "./merged-pr-index";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 
-/** A branch that answered "keep" is asked again only after this long, unless its tip moves. */
+/** A branch that answered "keep" is judged again only after this long, unless its tip or pull request changes. */
 const ASK_AGAIN_MS = 24 * 3600_000;
-/** GitHub lookups of one pass: a long backlog is worked off over several passes. */
-const LOOKUPS_PER_PASS = 30;
 
 export interface LeftoverBranchDeps {
-  lookup?: MergedPrLookup;
+  index?: MergedPrIndex;
   run?: GitRunner;
   now?: () => number;
   log?: (line: string) => void;
@@ -75,28 +76,34 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
   const run = deps.run ?? defaultRunGit;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.log(line));
+  const index = deps.index ?? createMergedPrIndex();
   const asked = new Map<string, number>();
 
-  /** Deletes what the rule allows; returns the branches removed. `repos` share the lookup budget. */
+  /** Deletes what the rule allows; returns the branches removed. */
   return async function sweep(repos: LeftoverRepo[]): Promise<string[]> {
     const removed: string[] = [];
-    let budget = LOOKUPS_PER_PASS;
     for (const { repoPath, held, onDiffers } of repos) {
       const refs = await run(repoPath, ["for-each-ref", "--format=%(refname:short)%09%(objectname)", "refs/heads/topics/"]);
       const trees = await run(repoPath, ["worktree", "list", "--porcelain"]);
       // Without the list of checkouts nothing is safe to delete.
       if (refs.code !== 0 || trees.code !== 0) continue;
       const checkedOut = new Set(trees.stdout.split("\n").filter((l) => l.startsWith("branch refs/heads/")).map((l) => l.slice("branch refs/heads/".length).trim()));
-      for (const line of refs.stdout.split("\n")) {
-        const [branch, tip] = line.trim().split("\t");
-        if (!branch || !tip || held.has(branch) || checkedOut.has(branch)) continue;
-        const key = `${repoPath}\0${branch}\0${tip}`;
+      const free = refs.stdout.split("\n").map((l) => l.trim().split("\t")).filter(([b, tip]) => b && tip && !held.has(b) && !checkedOut.has(b)) as Array<[string, string]>;
+      // No branch to judge, no question to GitHub.
+      if (free.length === 0) continue;
+      const merged = await index(repoPath);
+      if (!merged.ok) { log(`[worktree-gc] rami rimasti di ${repoPath} saltati: PR unite illeggibili (${merged.error})`); continue; }
+      // One fetch per repository and pass, however many merge commits the clone lacks.
+      let fetched: ReturnType<GitRunner> | undefined;
+      const fetchOnce: GitRunner = (cwd, args, opts) => (args[0] === "fetch" ? (fetched ??= run(cwd, args, opts)) : run(cwd, args, opts));
+      for (const [branch, tip] of free) {
+        const pulls = merged.value.get(branch);
+        if (!pulls) continue;
+        const key = `${repoPath}\0${branch}\0${tip}\0${pulls[0]!.number}`;
         const last = asked.get(key);
         if (last !== undefined && now() - last < ASK_AGAIN_MS) continue;
-        if (budget <= 0) return removed;
-        budget -= 1;
         asked.set(key, now());
-        const verdict = await checkMergedPr(repoPath, branch, { lookup: deps.lookup, run });
+        const verdict = await checkMergedPr(repoPath, branch, { lookup: async () => ({ ok: true, value: pulls }), run: fetchOnce });
         if (verdict.state === "differs") {
           log(`[worktree-gc] ramo ${branch} tenuto: diverso dalla PR #${verdict.pr} unita (${verdict.files.join(", ")})`);
           onDiffers?.(branch, verdict);

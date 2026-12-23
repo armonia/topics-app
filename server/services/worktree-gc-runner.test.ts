@@ -753,10 +753,12 @@ describe("the runner asks the merged pull request", () => {
       commit("main moved on\n");
       git("branch", "topics/left-behind", tip);
 
+      const pr = { number: 1, state: "MERGED" as const, mergeCommit, headRefOid: tip, armed: false, dequeued: false, intoDefault: true };
       const { deps, toccati, db } = fakeDeps({
         worktreeStore: { list: () => [{ id: "w1", projectId: "p", absPath: join(dir, "gone"), branchName: "topics/card", mode: "branch", status: "ready" }] as never },
         projectStore: { get: () => ({ path: repo }), list: () => [{ id: "p", slug: "p", path: repo }] },
-        mergedPrLookup: async () => ({ ok: true, value: [{ number: 1, state: "MERGED", mergeCommit, headRefOid: tip, armed: false, dequeued: false, intoDefault: true }] }),
+        mergedPrLookup: async () => ({ ok: true, value: [pr] }),
+        mergedPrIndex: async () => ({ ok: true, value: new Map([["topics/left-behind", [pr]]]) }),
       });
       for (const column of ["delivery_branch", "prior_branch", "base_branch", "past_delivery_branches"]) db.run(`ALTER TABLE tasks ADD COLUMN ${column} TEXT`);
       bindTask(db, { taskId: "t1", worktreeId: "w1", status: "done" });

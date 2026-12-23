@@ -29,6 +29,7 @@ import { worktreeDirtProbe } from "./task-automerge";
 import { branchStatusFromRepo } from "./branch-status";
 import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
 import { createLeftoverBranchSweep, leftoverRepos } from "./leftover-branches";
+import type { MergedPrIndex } from "./merged-pr-index";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
 import { archiveBranchRef } from "./worktree-archive";
@@ -148,6 +149,8 @@ export interface WorktreeGcDeps {
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
   /** The merged pull requests of a branch (tests). Default: asked of GitHub. */
   mergedPrLookup?: MergedPrLookup;
+  /** Every merged pull request of a repository, for the leftover branches (tests). Default: asked of GitHub. */
+  mergedPrIndex?: MergedPrIndex;
   /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
   now?: () => number;
 }
@@ -200,7 +203,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
   const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
-  const leftoverSweep = createLeftoverBranchSweep({ lookup: deps.mergedPrLookup, run: git, now: deps.now });
+  const leftoverSweep = createLeftoverBranchSweep({ index: deps.mergedPrIndex, run: git, now: deps.now });
   const platform = deps.platform ?? process.platform;
 
   /**
