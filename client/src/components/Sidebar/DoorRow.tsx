@@ -22,7 +22,8 @@ import { useT } from '@/hooks/useT';
 import { useMobile } from '@/hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
-import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET, NAV_TILE } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_CARD, ROW_ACTIONS, ROW_ACTION_BOX, ROW_PX, ROW_H, ROW_INSET } from '@/lib/selectionStyles';
+import { NAV_TILE } from '@/lib/navTileStyles';
 import { TabStateRail } from './TabStateRing';
 import { RowMenuItem } from './RowMenuItem';
 

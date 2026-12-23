@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { NAV_TILE_COUNT, NAV_TILE_FIGURES, NAV_TILE_GLYPH } from '@/lib/selectionStyles';
+import { NAV_TILE_COUNT, NAV_TILE_FIGURES, NAV_TILE_GLYPH } from '@/lib/navTileStyles';
 import { STATUS_CHIP, type StatusTone } from '@/lib/statusVisual';
 
 /** A nav tile's first line: the glyph, then its figures (at most two, `NAV_TILE_BADGE` and `NAV_TILE_SIDE`). */
