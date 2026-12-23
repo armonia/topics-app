@@ -17,7 +17,8 @@ export function boardIdFor(dir: string): string {
 /**
  * Cards are only accepted on the board of a project the server knows, so the
  * project behind `boardId` has to exist before the first card (KANBAN-BOARD-TARGET-01).
- * Registering a folder twice answers with the same row, so calling it again is free.
+ * The server refuses a second registration with 409. The slug comes from the board
+ * id, which carries the folder's hash, so that conflict means it is already there.
  */
 export async function ensureBoardProject(request: APIRequestContext, boardId: string): Promise<void> {
   if (boardId === "_none" || boardId === "_auto") return;
@@ -27,5 +28,5 @@ export async function ensureBoardProject(request: APIRequestContext, boardId: st
   const name = basename(dir);
   const slug = boardId.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
   const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug, path: dir } });
-  expect(res.ok(), await res.text()).toBe(true);
+  expect(res.ok() || res.status() === 409, await res.text()).toBe(true);
 }
