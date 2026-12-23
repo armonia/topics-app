@@ -24,7 +24,7 @@ MISURA: `bun test server/lib/card-live-weight.test.ts` green; `bun run scripts/c
 
 ### Requirement: MACHINE-41 - The memory reserve of a card in flight is its measured headroom, not a price
 
-A card whose session was read at least three times (and not longer than two minutes ago) SHALL reserve max(peak minus now, the peak of its completed check rounds, else the round in flight): its current memory is already out of the kernel's available reading. An unknown burst SHALL be the median of this machine's check peaks, never under the 4 GB floor, and the card's price when none is recorded: never zero. A card of a board with no local check (and not flagged heavy) SHALL never read those check peaks: with no weight measured for its board, its unknown burst is its own price. A card read fewer than three times, or not at all, SHALL keep its price minus its observed check tree, as before.
+A card whose session was read at least three times (and not longer than two minutes ago) SHALL reserve max(peak minus now, the peak of its completed check rounds, else the round in flight): its current memory is already out of the kernel's available reading. An unknown burst SHALL be the median of this machine's check peaks, never under the 4 GB floor, and the card's price when none is recorded: never zero. A card of a board with no local check (in a worktree or not, declared checks or none, and not flagged heavy) SHALL never read those check peaks: with no weight measured for its board, its unknown burst is the price of the agent alone. A card read fewer than three times, or not at all, SHALL keep its price minus its observed check tree, as before.
 
 MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/services/task-dispatcher-card-price.test.ts` green, and red with the live branch removed.
 
@@ -35,6 +35,10 @@ MISURA: `bun test server/services/dispatch-card-price.live.test.ts server/servic
 #### Scenario: a board with no local check
 - **GIVEN** a card in flight measured at 0.5/0.6 GB, no check round of its own, a board whose checks are all CI evidence and not yet weighed, and 5 GB check peaks recorded on this machine
 - **THEN** it SHALL reserve the price of a card with no local check, not 5 GB
+
+#### Scenario: a worktree board with no declared check, card already measured
+- **GIVEN** a card in flight read at least three times, on a worktree board that declares no check and is not yet weighed
+- **THEN** it SHALL reserve the price of the agent alone, not the 4 GB floor
 
 #### Scenario: too few readings
 - **GIVEN** a card read once or twice, on a worktree board with no declared check
