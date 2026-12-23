@@ -9,6 +9,7 @@
  * fallback markup; and the fallback can be tweaked in one place.
  */
 
+import { useT } from '../../hooks/useT';
 import { Suspense, type ReactNode } from 'react';
 import { SpinnerFallback } from '../Shared/Spinner';
 import { PaneSkeleton, type PaneSkeletonKind } from './PaneSkeletons';
@@ -30,4 +31,10 @@ export const LazySpinner = <SpinnerFallback />;
  */
 export function LazyPane({ children, kind = 'spinner' }: { children: ReactNode; kind?: PaneSkeletonKind }) {
   return <Suspense fallback={kind === 'spinner' ? LazySpinner : <PaneSkeleton kind={kind} />}>{children}</Suspense>;
+}
+
+/** A chat tab whose chat is gone. */
+export function MissingChat() {
+  const tr = useT();
+  return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('surface.chatNotFound')}</div>;
 }

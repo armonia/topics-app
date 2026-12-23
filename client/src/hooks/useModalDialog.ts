@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { lastFocusedOutside } from '../lib/focusTrail';
 import { closeAllPopovers, openPopoverCount, shelterOpenPopovers } from '../lib/popoverRegistry';
 
 /**
@@ -171,7 +172,9 @@ export function useModalDialog({
       // posto): se l'utente l'ha già spostato altrove, non glielo si strappa.
       const active = document.activeElement as HTMLElement | null;
       const stillInside = !active || active === document.body || !!panelAtOpen?.contains(active);
-      if (stillInside && restoreTo?.isConnected) restoreTo.focus();
+      if (!stillInside) return;
+      if (restoreTo?.isConnected && restoreTo !== document.body) restoreTo.focus();
+      else lastFocusedOutside(panelAtOpen)?.focus({ preventScroll: true });
     };
     // `initialFocusRef`/`panelRef` sono ref stabili; `onClose` passa dal mirror.
     // eslint-disable-next-line react-hooks/exhaustive-deps

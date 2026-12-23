@@ -262,7 +262,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
         filterBadge={value.text || undefined}
         hint={tr('board.filter.fieldHint')}
         position="below"
-        className="w-64"
+        width="list"
         maxHeightClass="max-h-92"
         renderItem={(r, idx, { selected }) => (
           <>
