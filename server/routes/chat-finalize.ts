@@ -14,6 +14,9 @@ import { toolOutcomeAtTurnEnd } from "../lib/tool-finalize-status";
 import { mergeReattachedRow } from "./reattachMerge";
 import type { ContentBlock } from "../types";
 import { backgroundOfTurn, type TurnEndInfo as GoalTurnEnd } from "../services/goal-continuation";
+import { alreadyAskedToPin, PIN_YOUR_QUESTION, reconcileDeclaredWait } from "../services/declared-wait";
+import { listOpenQuestions } from "../services/open-questions";
+import { channelKindOfIcon } from "../../shared/channel-origin";
 import { continueAfterTurnEndHook, goalBoughtTurn, hookChainLength, lastRowIdOf } from "../services/hook-continuation";
 import { sessionHasOpenQuestion } from "../lib/question-outlives-asker";
 import { decodeCol } from "../../shared/message-blob";
@@ -615,6 +618,17 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
           ? { chainLength: hookChainLength(ctx.db, sessionKey), turnLastRowId: lastRowIdOf(ctx.db, sessionKey) }
           : null;
         const goalOutcome = goalLoop.onTurnEnd(goalTurn).catch((err) => { console.warn("[goal] end-of-turn hook failed:", err); return "error"; });
+        // What the report says it waits for is what the person sees pinned
+        // (OPENQ-11): only where the person reads this chat, see the module.
+        const endedCleanly = goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError;
+        let askToPin = false;
+        if (endedCleanly && !dispatched && !boardAgentTurn && !turn.nativeChildChat && !channelKindOfIcon(matchedTopic.icon)) {
+          try {
+            const wait = reconcileDeclaredWait(ctx.db, { topicId: matchedTopic.id, report: turn.fullContent, byPerson: sentByPerson, startedAtMs: requestStartMs });
+            if (wait.changed) broadcastToAll({ type: "open-questions:updated", topicId: matchedTopic.id, questions: listOpenQuestions(ctx.db, matchedTopic.id) });
+            askToPin = wait.askAgent && !alreadyAskedToPin(ctx.db, sessionKey);
+          } catch (err) { console.warn(`[open-questions] ${sessionKey}: the report's wait was not pinned:`, err); }
+        }
         // THE USER'S TURN-END HOOK, in the same deferred slot and for
         // the same reason: the SSE is already closed, and nothing here
         // waits. It cannot block (HOOKS-02): a non-zero exit only
@@ -636,7 +650,9 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
             stop_hook_active: chainLength > 0,
           }).then(async (verdict) => {
             if (verdict.ok) {
-              if (!verdict.continueWith) return;
+              // One more turn at most: the hook's request and ours travel together.
+              const text = [verdict.continueWith, askToPin ? PIN_YOUR_QUESTION : null].filter(Boolean).join("\n\n");
+              if (!text) return;
               // ONE TURN PER TURN END, the goal loop first: the hook's
               // request is decided only once the goal loop has, and it
               // yields only when the goal loop really bought a turn. A goal
@@ -646,10 +662,10 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
               await continueAfterTurnEndHook({
                 sessionKey,
                 subagentChat: turn.nativeChildChat === true,
-                text: verdict.continueWith,
+                text,
                 chainLength,
                 turnLastRowId,
-                endedCleanly: goalTurn.end === "end_turn" && !goalTurn.discarded && !turnError,
+                endedCleanly,
                 pendingAsk: goalTurn.pendingAsk,
                 goalOwnsTurn,
               }, { db: ctx.db, resend: goalLoop.resend });

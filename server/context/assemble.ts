@@ -27,6 +27,7 @@ import { homedir } from "os";
 import type { ChatMessage } from "../providers/types";
 import type { AppContext, StoredMessage, Topic } from "../types";
 import { getActiveGoal, goalContextContent, goalToolsHintContent } from "../services/goals";
+import { listOpenQuestions, openQuestionsContextContent } from "../services/open-questions";
 import {
   isEligibleGlobalOrchestratorSession,
   isGlobalOrchestratorSession,
@@ -225,6 +226,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     // `pushGoalBlock`.
     if (canUseOrdinaryTopicContext || isGlobalOrchestrator) {
       pushGoalBlock(systemBlocks, topic, ctx);
+      pushOpenQuestionsBlock(systemBlocks, topic, ctx);
     }
     // The hint advertises set_goal / update_goal_steps. The coordinator's
     // MCP profile does not publish those tools and its goal routes are
@@ -747,6 +749,40 @@ function pushGoalBlock(
   blocks.push({
     id: "synthetic:goal",
     label: "Obiettivo",
+    category: "synthetic",
+    content,
+    tokens: estimateTokens(content),
+    enabled: true,
+    countInBudget: true,
+    editable: false,
+    injectedByTopicsApp: true,
+  });
+}
+
+/**
+ * The questions this topic's agent pinned with `ask_open_question` and nobody answered.
+ * Same rule as the goal: on every turn, lean ones included, because the pinned strip
+ * outlives the turn that asked it while the model's memory of it does not. Without this
+ * an agent already carrying out its recommended option never withdraws the question,
+ * and the person is asked for hours to decide something already decided.
+ */
+function pushOpenQuestionsBlock(
+  blocks: SystemBlock[],
+  topic: Topic,
+  ctx: AppContext,
+): void {
+  let content: string | null = null;
+  try {
+    content = openQuestionsContextContent(listOpenQuestions(ctx.db, topic.id), new Date());
+  } catch (err) {
+    // An old DB without the table must not break the assembly.
+    console.warn("[assemble] open questions block skipped:", err);
+    return;
+  }
+  if (!content) return;
+  blocks.push({
+    id: "synthetic:open-questions",
+    label: "Domande aperte",
     category: "synthetic",
     content,
     tokens: estimateTokens(content),

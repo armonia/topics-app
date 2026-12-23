@@ -8,7 +8,7 @@
  * - Build a minimal `AppContext` mock exposing only the methods/properties
  *   `assembleTopicContext` actually consumes.
  * - Each test owns its own tmpdir; cleanup in `afterAll`.
- * @covers CTX-GOAL-01, GLOBAL-ORCHESTRATOR-CONTEXT-01, HISTBUILD-01
+ * @covers CTX-GOAL-01, GLOBAL-ORCHESTRATOR-CONTEXT-01, HISTBUILD-01, OPENQ-12
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
@@ -987,6 +987,77 @@ describe("assembleTopicContext — blocco obiettivo", () => {
     const env = assemble(new Database(":memory:"));
     expect(env.systemBlocks.map((b) => b.id)).not.toContain("synthetic:goal");
     expect(env.systemBlocks.length).toBeGreaterThan(0);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────────────────
+// Pinned open questions (ask_open_question)
+// ────────────────────────────────────────────────────────────────────────────
+
+describe("assembleTopicContext: pinned open questions block", () => {
+  const baseDir = join(ROOT, "open-questions", "base");
+  const appDataDir = join(ROOT, "open-questions", "app-data");
+  mkdirSync(join(baseDir, "memory"), { recursive: true });
+  mkdirSync(join(appDataDir, "workspace"), { recursive: true });
+
+  const topic = makeTopic({ id: "topic-openq", sessionKey: "topic:openq" });
+
+  /** Real schema of the table, so the block reads the same rows production writes. */
+  function makeOpenQuestionsDb(): Database {
+    const db = makeGoalsDb();
+    db.run(readFileSync(join(import.meta.dir, "..", "db", "migrations", "20261217105259-open-questions.sql"), "utf-8"));
+    return db;
+  }
+
+  function insertQuestion(db: Database, id: string, status: string, hoursAgo: number) {
+    db.run(
+      "INSERT INTO open_questions (id, topic_id, question, options_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [
+        id,
+        topic.id,
+        "Ship the fix tonight or tomorrow?",
+        JSON.stringify([{ label: "Tonight", recommended: true }, { label: "Tomorrow" }]),
+        status,
+        new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+      ],
+    );
+  }
+
+  function assemble(db: Database, opts: { leanContext?: boolean } = {}) {
+    const ctx = makeMockCtx({ baseDir, appDataDir, topic, messages: [], db });
+    return assembleTopicContext(ctx, {
+      sessionKey: topic.sessionKey,
+      providerName: "claude",
+      providerStrategy: "history-aware",
+      ...opts,
+      topic: undefined,
+    } as Parameters<typeof assembleTopicContext>[1]);
+  }
+
+  it("an open question pinned 2 h ago reaches the agent with its id, age and the withdraw tool", () => {
+    const db = makeOpenQuestionsDb();
+    insertQuestion(db, "q-open-1", "open", 2);
+    const block = assemble(db).systemBlocks.find((b) => b.id === "synthetic:open-questions")!;
+    expect(block).toBeDefined();
+    expect(block.content).toContain("q-open-1");
+    expect(block.content).toContain("open for 2 h");
+    expect(block.content).toContain("Tonight");
+    expect(block.content).toContain("withdraw_open_question");
+    expect(block.countInBudget).toBe(true);
+  });
+
+  it("survives the lean turn, like the goal", () => {
+    const db = makeOpenQuestionsDb();
+    insertQuestion(db, "q-open-lean", "open", 2);
+    const ids = assemble(db, { leanContext: true }).systemBlocks.map((b) => b.id);
+    expect(ids).toContain("synthetic:open-questions");
+  });
+
+  it("a withdrawn question gives no block", () => {
+    const db = makeOpenQuestionsDb();
+    insertQuestion(db, "q-withdrawn-1", "withdrawn", 2);
+    const ids = assemble(db).systemBlocks.map((b) => b.id);
+    expect(ids).not.toContain("synthetic:open-questions");
   });
 });
 

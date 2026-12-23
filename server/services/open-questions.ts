@@ -17,21 +17,25 @@ export type OpenQuestionOption = OpenQuestion["options"][number];
 const MAX_OPTIONS = 6;
 const MAX_QUESTION_CHARS = 600;
 
-type QuestionBody = Pick<OpenQuestion, "options" | "images">;
+type QuestionBody = Pick<OpenQuestion, "options" | "images"> & {
+  /** The server pinned it from the agent's report (`declared-wait.ts`), not the agent with its tool. */
+  declared?: boolean;
+};
 
 /**
  * `options_json` holds the option list, or `{ images, options }` when the
- * question carries pictures of its own: every row written before the pictures
- * is a list, and stays one.
+ * question carries pictures of its own or was `declared`: every row written
+ * before the pictures is a list, and stays one.
  */
-function encodeBody({ images, options }: QuestionBody): string {
-  return JSON.stringify(images?.length ? { images, options } : options);
+function encodeBody({ images, options, declared }: QuestionBody): string {
+  if (!images?.length && !declared) return JSON.stringify(options);
+  return JSON.stringify({ ...(images?.length ? { images } : {}), ...(declared ? { declared } : {}), options });
 }
 
 function decodeBody(json: string): QuestionBody {
   try {
     const body = JSON.parse(json) as OpenQuestionOption[] | QuestionBody;
-    return Array.isArray(body) ? { options: body } : { images: cleanImageRefs(body.images), options: body.options ?? [] };
+    return Array.isArray(body) ? { options: body } : { images: cleanImageRefs(body.images), options: body.options ?? [], ...(body.declared ? { declared: true } : {}) };
   } catch {
     return { options: [] }; // a bad row shows no options
   }
@@ -75,6 +79,14 @@ export function listOpenQuestions(db: Database, topicId: string): OpenQuestion[]
     .prepare("SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open' ORDER BY created_at ASC, rowid ASC")
     .all(topicId) as Record<string, unknown>[];
   return rows.map(mapRow);
+}
+
+/** The open questions of a chat that the server pinned from the agent's report. */
+export function listDeclaredQuestions(db: Database, topicId: string): OpenQuestion[] {
+  const rows = db
+    .prepare("SELECT * FROM open_questions WHERE topic_id = ? AND status = 'open'")
+    .all(topicId) as Record<string, unknown>[];
+  return rows.filter((r) => decodeBody(String(r.options_json)).declared).map(mapRow);
 }
 
 /** Every open question of every chat, oldest first: what the hub lists. */
@@ -140,4 +152,38 @@ export function closeOpenQuestion(
   if (!open) return null;
   db.prepare("UPDATE open_questions SET status = ?, closed_at = ? WHERE id = ?").run(status, new Date().toISOString(), open.id);
   return open;
+}
+
+function formatAge(createdAt: string, now: Date): string {
+  const ms = now.getTime() - Date.parse(createdAt);
+  if (!Number.isFinite(ms) || ms < 60_000) return "open for less than a minute";
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `open for ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `open for ${hours} h`;
+  return `open for ${Math.floor(hours / 24)} days`;
+}
+
+/**
+ * The system block that reminds the agent of its own pinned questions on every turn.
+ *
+ * Without it a question asked three turns ago is out of the model's sight: it goes on
+ * with the recommended option while the strip still asks the person to decide, for hours.
+ * Pure on purpose (rows and clock in, text out), so the age is testable without a DB.
+ * Null when nothing is open: no questions, no block.
+ */
+export function openQuestionsContextContent(questions: OpenQuestion[], now: Date): string | null {
+  if (!questions.length) return null;
+  const lines = ["Questions you pinned above the chat that the person has not answered yet:"];
+  for (const q of questions) {
+    lines.push("", `- id ${q.id} (${formatAge(q.createdAt, now)}): ${q.question}`);
+    const recommended = q.options.find((o) => o.recommended);
+    if (recommended) lines.push(`  Your recommended option: ${recommended.label}`);
+  }
+  lines.push(
+    "",
+    "If a question is overtaken, or you are already doing its recommended option, withdraw it now with withdraw_open_question(id): a question left open asks the person to decide something already decided.",
+    "If the answer is still needed, leave it pinned and do not ask it again.",
+  );
+  return lines.join("\n");
 }
