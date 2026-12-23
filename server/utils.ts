@@ -963,6 +963,7 @@ export function createAppContext(baseDir: string): AppContext {
     db: () => db,
     broadcast: (frame) => broadcastToAll(frame),
     unreadOf: (topicId) => (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0,
+    unreadTopics: () => new Set((db.query("SELECT topic_id FROM unread WHERE unread_count > 0").all() as Array<{ topic_id: string }>).map((u) => u.topic_id)),
     resetUnread: (topicId) => {
       const current = (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0;
       if (current <= 0) return;

@@ -73,6 +73,7 @@ import { topicsHome } from "../../services/daemon-state";
 import { issueSessionTokenFile } from "../../lib/session-token";
 import {
   nativeDetachedEnabled,
+  nativeTurnsInServer,
   runDetachedTurn,
   reattachDetachedTurn,
   abortDetachedTurn,
@@ -1050,7 +1051,7 @@ export class NativeProvider implements AIProvider {
       };
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
-      if (nativeDetachedEnabled()) {
+      if (!nativeTurnsInServer()) {
         const spec: TurnSpec = {
           v: 1,
           sessionKey,
@@ -1344,8 +1345,7 @@ export class NativeProvider implements AIProvider {
       priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
     };
     const workspace = this.config.defaultWorkspace ?? "";
-    // In the turn host like every turn; in the server only where there is no broker.
-    const out = nativeDetachedEnabled() ? await runHostedCompletion({ purpose: options?.purpose, history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
+    const out = !nativeTurnsInServer() ? await runHostedCompletion({ purpose: options?.purpose, history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
@@ -1439,7 +1439,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = nativeDetachedEnabled() ? await pingFromHost(opts, session.workspace) : await pingPromptCache(opts, token, session.workspace);
+        const u = !nativeTurnsInServer() ? await pingFromHost(opts, session.workspace) : await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(

@@ -30,6 +30,12 @@ import { getDatabase } from '../db';
 /** Le mani di Topics: mai in discussione. Vedi la nota in testa. */
 export const TOPICS_BRIDGE_PREFIX = 'mcp__topics__';
 
+/**
+ * The exception: a verdict on a card merges code. Before this tool it went through
+ * a shell `curl`, which asks in the chats that ask, so it still does.
+ */
+const ASKED_BRIDGE_TOOLS: ReadonlySet<string> = new Set([`${TOPICS_BRIDGE_PREFIX}review_task`]);
+
 export type GrantDecision = 'allow' | 'ask';
 
 /**
@@ -66,7 +72,7 @@ export function grantMatches(pattern: string, toolName: string): boolean {
 export function decideGrant(opts: { toolName: string; patterns: readonly string[] }): GrantDecision {
   const name = opts.toolName?.trim() ?? '';
   if (!name) return 'ask';
-  if (name.startsWith(TOPICS_BRIDGE_PREFIX)) return 'allow';
+  if (name.startsWith(TOPICS_BRIDGE_PREFIX) && !ASKED_BRIDGE_TOOLS.has(name)) return 'allow';
   return opts.patterns.some((p) => grantMatches(p, name)) ? 'allow' : 'ask';
 }
 

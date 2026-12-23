@@ -328,3 +328,6 @@ barra dei menu.
 - 22/12 «sembrano progetti» (76c69af7, desktop) → dentro la card di un progetto il riquadro di una chat
   rientra di 4 px ed è più chiaro dell'intestazione, con 4 px fra tutte le righe; nelle tessere numeri e
   cerchio di chiusura stanno a destra del glifo, sulla sua linea di mezzo.
+- 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
+  quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
+  puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.

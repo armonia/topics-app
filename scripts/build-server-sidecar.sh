@@ -39,7 +39,7 @@ WORKERS=(./server/lib/external-sessions-worker.ts ./server/usage/project-quota-w
 
 # Keep the embedded migrations manifest current before compiling — a stale manifest
 # would ship an out-of-date schema into the sidecar.
-bun run scripts/gen-migrations-manifest.ts
+[ -n "${SMOKE_BIN:-}" ] || bun run scripts/gen-migrations-manifest.ts
 
 OS="${1:-}"
 if [ -z "$OS" ]; then
@@ -86,13 +86,16 @@ if [ "$OS" = "smoke" ]; then
     *)      HOST_TARGET="bun-windows-x64"; EXE=".exe" ;;
   esac
   WORK="$(mktemp -d)"
-  BIN="$WORK/topics-server-smoke$EXE"
+  # SMOKE_BIN: smoke a binary that already exists (the one inside the signed bundle) instead of building one.
+  BIN="${SMOKE_BIN:-$WORK/topics-server-smoke$EXE}"
   PORT="${SMOKE_PORT:-13460}"
   SOCK="/tmp/sidecar-smoke-$$-$RANDOM.sock"
-  echo "[smoke] compiling host binary ($HOST_TARGET) -> $BIN"
-  ASSETS=()
-  if [ -f native/topics_native.node ]; then ASSETS+=(--asset ./native/topics_native.node); fi
-  bun build --compile --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$BIN"
+  if [ -z "${SMOKE_BIN:-}" ]; then
+    echo "[smoke] compiling host binary ($HOST_TARGET) -> $BIN"
+    ASSETS=()
+    if [ -f native/topics_native.node ]; then ASSETS+=(--asset ./native/topics_native.node); fi
+    bun build --compile --target="$HOST_TARGET" "${EXTERNALS[@]}" ${ASSETS[@]+"${ASSETS[@]}"} "$ENTRY" "${WORKERS[@]}" --outfile "$BIN"
+  fi
   # Worker entrypoints load only when spawned: prove it on the binary itself.
   echo "[smoke] census worker selftest"
   if ! HOME="$WORK/fakehome" "$BIN" --census-worker-selftest; then echo "[smoke] FAIL: the census worker does not run in the binary"; exit 1; fi
@@ -111,7 +114,7 @@ if [ "$OS" = "smoke" ]; then
   trap cleanup_smoke EXIT
   # Wait for the API.
   ok=""
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 "${SMOKE_TRIES:-60}"); do
     if curl -s -o /dev/null "http://127.0.0.1:$PORT/api/topics" 2>/dev/null; then ok=1; break; fi
     sleep 0.25
   done
