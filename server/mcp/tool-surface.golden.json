@@ -1159,7 +1159,7 @@
                   },
                   "task_id": {
                     "type": "string",
-                    "description": "card: the full board task id."
+                    "description": "card: the board task id (full or 8-char prefix)."
                   },
                   "who": {
                     "type": "string",
@@ -3978,7 +3978,7 @@
                   },
                   "task_id": {
                     "type": "string",
-                    "description": "card: the full board task id."
+                    "description": "card: the board task id (full or 8-char prefix)."
                   },
                   "who": {
                     "type": "string",
