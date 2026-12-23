@@ -236,7 +236,7 @@ export interface NodeRunReport {
    * counters). An older node does not send it: absent reads as "unknown".
    */
   usage?: { tokens: number; cacheReadTokens: number; costCents: number } | null;
-  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node and the Claude cloud
+  aliveAt?: number | null; // last sign of life on the node, ms (`node-run-liveness.ts`); absent from an older node; on the Claude cloud it is the last session event
 }
 
 export type BundleResult = { empty: true } | { empty: false; bytes: Uint8Array };

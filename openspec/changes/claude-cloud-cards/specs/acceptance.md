@@ -39,3 +39,10 @@ Riavvio (la sessione viva si riprende, nessuna seconda), checkout indietro rispe
 sessione in errore dopo il push (niente ramo), origin non GitHub (review col motivo), token
 mai chiesto su un'API finta, origin muto alla fine (si riprova), domanda aperta ≠ stallo,
 card rimandata indietro (la sessione finita non si archivia), host GitHub confrontato intero.
+
+## A working session is not stalled for the lane (2026-12-22)
+
+A session that sends events and writes no comment changes nothing in the report. The report
+carries `aliveAt` (the last session event) and the lane's stall rule counts it as a beat
+(`node.test.ts`, «a session that sends events and no comment is not stalled for the lane»).
+The rule's 12 hour cap on `aliveAt` alone still applies.
