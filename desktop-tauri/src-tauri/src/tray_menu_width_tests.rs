@@ -1,5 +1,6 @@
 //! The menu is as wide as its cards: no native row widens it, so nothing is empty on their right.
 //! Measured on a real NSMenu that is never shown.
+//! @covers TRAY-MENU-01
 //! TRAY_MENU_WIDTH_SNAPSHOT=<dir> cargo test --lib tray_menu_native also saves a picture of each case.
 
 use super::tests::{menu_width, render};
@@ -148,4 +149,13 @@ fn a_real_project_name_is_whole_and_an_endless_one_gives_way_to_the_numbers() {
     assert!(text(long).contains('…'), "{}", text(long));
     let size: NSSize = unsafe { msg_send![row_title(&project_row(long, "☾ 23 g")), size] };
     assert!(size.width <= crate::tray_menu::TAB_MAX + 1.0, "{}", size.width);
+}
+
+#[test]
+fn a_long_summary_takes_one_more_line_and_loses_nothing() {
+    let under = "4 lavori in corso in 3 progetti su 14 · 11 frenati dal limite del piano · token della settimana: % dell'abbonamento";
+    let head = TableRow { cells: vec!["PROGETTI".into(), crate::tray_menu::second_line(under)], header: true, tabs: crate::tray_menu::Table::Projects.tabs(), look: Look::default() };
+    let text = unsafe { string_of(msg_send![row_title(&head), string]).unwrap() };
+    assert_eq!(text.lines().count(), 3, "{text}");
+    assert_eq!(text.lines().skip(1).collect::<Vec<_>>().join(" · "), under);
 }
