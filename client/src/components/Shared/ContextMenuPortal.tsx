@@ -1,9 +1,9 @@
 import { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useDismissable } from '../../hooks/useDismissable';
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { POPOVER_SURFACE, Z_CONTEXT_MENU, menuWidthCss, menuWidthPx, type MenuWidth } from '@/lib/popoverStyles';
-import { MenuWidthContext } from './menuWidthContext';
+import { LevelFrame } from './LevelFrame';
 import { useExitGhost } from '@/lib/exitGhost';
 import { computeMenuPosition, placeAtPoint, type AnchorRect } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
@@ -127,7 +127,9 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!open) { setPos(null); return; }
     place();
-    const observer = new ResizeObserver(() => place());
+    // In the frame that grew, not in the next one: rows that arrive late would
+    // be drawn once past the edge.
+    const observer = new ResizeObserver(() => flushSync(place));
     if (menuRef.current) observer.observe(menuRef.current);
     window.addEventListener('resize', place);
     return () => {
@@ -184,7 +186,7 @@ export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu
       onTouchStart={contain ? stop : undefined}
       onTouchEnd={contain ? stop : undefined}
     >
-      <MenuWidthContext.Provider value={width}>{children}</MenuWidthContext.Provider>
+      <LevelFrame width={width}>{children}</LevelFrame>
     </div>,
     document.body,
   );

@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react
 import { createPortal } from 'react-dom';
 import { useMobile } from '../../hooks/useMobile';
 import { useDismissable } from '../../hooks/useDismissable';
-import { firstMenuItem, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
+import { firstMenuItem, openingField, useMenuKeyboard } from '../../hooks/useMenuKeyboard';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
 import { SheetGrabber } from './SheetGrabber';
 import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
@@ -14,7 +14,8 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 import { computeMenuPosition } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
-import { MenuWidthContext } from './menuWidthContext';
+import { LevelFrame } from './LevelFrame';
+import { LevelInsideContext } from './levelFrameContext';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 
@@ -67,6 +68,9 @@ export interface MenuProps {
   unmanagedFocus?: boolean;
   /** Return focus to the trigger on close (default true). */
   restoreFocus?: boolean;
+  /** Return it to `anchorRef` itself, whatever had the focus on open: a level
+   *  goes back to the row it was opened from. */
+  restoreToAnchor?: boolean;
   /** Extra nodes that count as "inside" for dismissal (nested panels/menus). */
   extraRefs?: Array<React.RefObject<HTMLElement | null>>;
   /** `data-testid` sul pannello. Serve ai call-site il cui pannello è già un
@@ -88,7 +92,7 @@ export interface MenuProps {
   initialFocus?: 'panel' | 'first';
   /** The panel hosting this one as a level, when it is not a `Menu`: a press
    *  there does not close this panel (`useDismissable` `hostRefs`). */
-  hostRefs?: Array<React.RefObject<HTMLElement | null>>;
+  hostRefs?: ReadonlyArray<{ readonly current: HTMLElement | null }>;
   /** Phone only: 'fit' hugs the content (default, every menu), 'door' is the
    *  one sheet of the bottom bar's doors (`DoorSheet`): fixed height, inset,
    *  concentric corners. */
@@ -113,6 +117,7 @@ export function Menu({
   className = '',
   unmanagedFocus = false,
   restoreFocus = true,
+  restoreToAnchor = false,
   extraRefs,
   testId,
   ariaLabel,
@@ -139,6 +144,7 @@ export function Menu({
     onClose,
     refs: [anchorRef, panelRef, ...(extraRefs ?? [])],
     restoreFocus,
+    restoreToAnchor,
     exclusive,
     hostRefs,
   });
@@ -205,8 +211,10 @@ export function Menu({
   const placed = pos !== null;
   useEffect(() => {
     if (!open || unmanagedFocus || isMobile || !placed) return;
-    const target = initialFocus === 'first' && panelRef.current ? firstMenuItem(panelRef.current) : null;
-    (target ?? panelRef.current)?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    if (!panel) return;
+    const target = openingField(panel) ?? (initialFocus === 'first' ? firstMenuItem(panel) : null);
+    (target ?? panel).focus({ preventScroll: true });
   }, [open, unmanagedFocus, isMobile, placed, initialFocus]);
 
   const onKeyDown = useMenuKeyboard({ panelRef, enabled: !unmanagedFocus });
@@ -218,9 +226,10 @@ export function Menu({
   useExitGhost(scrimRef, open && isMobile, 'modal');
 
   if (!open) return null;
+  const content = <LevelInsideContext.Provider value={false}><LevelFrame width={width}>{children}</LevelFrame></LevelInsideContext.Provider>;
 
   return createPortal(
-    <MenuWidthContext.Provider value={width}>
+    <>
       {/* Il velo del foglio dal basso era TRASPARENTE — nessuno sfondo — quindi
           non c'era niente a staccarlo dalla pagina. Da quando su mobile le
           superfici di base collassano in una sola, il foglio dipinge il pixel
@@ -249,9 +258,9 @@ export function Menu({
           {sheetTitle ? (
             <>
               <DoorSheetHeader title={sheetTitle} onClose={onClose} closeLabel={closeLabel} />
-              <DoorSheetBody className={`py-1 ${className}`}>{children}</DoorSheetBody>
+              <DoorSheetBody className={`py-1 ${className}`}>{content}</DoorSheetBody>
             </>
-          ) : children}
+          ) : content}
         </DoorSheet>
       ) : (
       <div
@@ -319,10 +328,10 @@ export function Menu({
         }
       >
         {isMobile && <SheetGrabber />}
-        {children}
+        {content}
       </div>
       )}
-    </MenuWidthContext.Provider>,
+    </>,
     document.body,
   );
 }

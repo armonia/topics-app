@@ -295,8 +295,8 @@ test.describe("Sidebar motion contract", () => {
       const menu = page.getByRole("menu");
       await menu.waitFor({ state: "visible" });
       await menu.getByRole("menuitem", { name: /Archivia/ }).click();
-      await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
-      const confirm = menu.locator("button", { hasText: "Archivia" });
+      const confirm = page.getByRole("dialog", { name: "Archiviare il topic?" }).getByRole("button", { name: "Archivia" });
+      await expect(confirm).toBeVisible({ timeout: 3000 });
 
       // `head` is the project header, which is not a treeitem: whichever side
       // of `top` it sits on, it must not jump under the copy either.

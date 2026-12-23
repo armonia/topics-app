@@ -8,7 +8,7 @@ import { SidebarSystemMenu } from '../components/Sidebar/SidebarSystemMenu';
 import { MobileIdentityMenuItems, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM, menuWidthCss } from '../lib/popoverStyles';
-import { MenuWidthContext } from '../components/Shared/menuWidthContext';
+import { LevelFrame } from '../components/Shared/LevelFrame';
 import type { TopicsMenuState } from './useTopicsMenu';
 
 interface TopicsMenuPortalProps {
@@ -86,7 +86,7 @@ export function TopicsMenuPortal({
           {/* A question asked in here (a form's «remove?», «sign out?») is part
               of the menu: the dialog leaves it open (`useConfirm`). */}
           <ConfirmInsidePopoverContext.Provider value={true}>
-          <MenuWidthContext.Provider value="list">
+          <LevelFrame width="list">
           {/* WHO YOU ARE, at the top, as on the desktop card: the account, the
               people, the groups and the devices are the same component in
               both hosts (USERMENU-09). Before, the phone reached sign-in,
@@ -156,7 +156,7 @@ export function TopicsMenuPortal({
               />
             </>
           )}
-          </MenuWidthContext.Provider>
+          </LevelFrame>
           </ConfirmInsidePopoverContext.Provider>
         </div>
         </>,

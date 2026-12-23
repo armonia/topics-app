@@ -109,6 +109,15 @@ export function computeMenuPosition(
 }
 
 /**
+ * Is there room for a level `width` px wide on either side of `row`? The same
+ * sum `placeBeside` makes, asked BEFORE opening: with no room the level steps
+ * inside its host instead of being clamped over it.
+ */
+export function fitsBeside(row: AnchorRect, width: number, viewportWidth = window.innerWidth, gap = 4, margin = 8): boolean {
+  return width <= viewportWidth - margin - (row.right + gap) || width <= row.left - gap - margin;
+}
+
+/**
  * The submenu placement: beside the trigger, top edges aligned.
  *
  * Horizontally it prefers the right of the trigger and flips to the left when
