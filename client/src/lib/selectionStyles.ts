@@ -1131,6 +1131,15 @@ export const ROW_ACTION_GLYPH = 16;
  * PRIMA del cerchio, mai dopo.
  */
 export const ROW_CARD = 'row-card';
+/**
+ * A ROW WITH QUESTIONS GIVES ITS NAME THE ROOM. Under 300px (the column at its
+ * usual width) the name, the questions' chip and the other chips do not fit
+ * together: the questions stay whole and the others step back. Asked of the
+ * row's own width, so a deeper row or a dragged column answers by itself.
+ */
+export const ROW_WIDTH_SCOPE = '@container/row';
+export const WIDE_ROW_ONLY = 'hidden @min-[300px]/row:contents';
+export const NARROW_ROW_ONLY = 'contents @min-[300px]/row:hidden';
 export const ROW_TRAIL = 'row-trail';
 export const ROW_ACTIONS = 'row-actions';
 

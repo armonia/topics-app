@@ -1,7 +1,7 @@
 import { GitBranch } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useT } from '@/hooks/useT';
-import { ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { ON_FILL_TEXT_SOFT, WIDE_ROW_ONLY } from '@/lib/selectionStyles';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 
 /**
@@ -17,7 +17,12 @@ import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
  * chip still shows (the binding is the topic's own fact) with the generic
  * word, and takes the name the moment the list arrives.
  */
-export function WorktreeChip({ worktree, onFill }: { worktree: WorktreeLabel; onFill: boolean }) {
+export function WorktreeChip({ worktree, onFill, yields = false }: {
+  worktree: WorktreeLabel;
+  onFill: boolean;
+  /** The row has questions: narrow, the chip keeps its glyph and gives its words to the name. */
+  yields?: boolean;
+}) {
   const tr = useT();
   const name = worktree.name || tr('sidebar.worktree');
   return (
@@ -32,7 +37,7 @@ export function WorktreeChip({ worktree, onFill }: { worktree: WorktreeLabel; on
       aria-label={tr('sidebar.inWorktree', { nome: name })}
     >
       <GitBranch size={11} aria-hidden="true" className="flex-shrink-0" />
-      <span className="truncate">{name}</span>
+      <span className={yields ? WIDE_ROW_ONLY : 'contents'}><span className="truncate">{name}</span></span>
     </span>
   );
 }

@@ -22,7 +22,7 @@ import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '@/state/swapFreeze';
 import { rowCommandSequence } from '@/lib/rowCommandOrder';
 import { rowCommand } from '@/lib/closedRows';
-import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
+import { sidebarRowCard, ROW_PX, ROW_GAP, ROW_H, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, TAB_LABEL_TYPE, rowIndent, ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '@/lib/selectionStyles';
 import { RowSplitMap } from './RowSplitMap';
 import { ClosedRowArchive } from './TabStateRing';
 import { useShiftHeld } from '@/hooks/useShiftHeld';
@@ -33,7 +33,7 @@ import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
 import { QuestionsChip } from './QuestionsChip';
 import { NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
-import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
+import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
@@ -190,6 +190,9 @@ export const TopicItem = memo(function TopicItem({
   const attentionTier = useTopicAttentionFill(topic.id);
   const onFill = attentionTier !== null;
   const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
+  const asks = questions.open + questions.blocking > 0;
+  /** In a narrow row the two counts of its children make one chip, for the name's sake. */
+  const foldsChildren = asks && !!subagents && subagents.count > 0 && !!cards;
   const channelMark = CHANNEL_MARKS[topic.icon];
   // `data-attention` and `data-attention-fill` say the same thing now: the
   // tier is lit or it is not. Both stay, so a test reads one state on the row
@@ -409,7 +412,7 @@ export const TopicItem = memo(function TopicItem({
         // ROW_ACTIONS in selectionStyles): senza, il comando in coda non si
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
-        `group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
+        `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
         sidebarRowCard({ focused: isFocused, open: isOpen, attention: attentionTier, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
@@ -539,9 +542,12 @@ export const TopicItem = memo(function TopicItem({
           the children, and a chip opens them under it like the chevron. The
           questions come first: they alone wait for the person. */}
       <QuestionsChip topicIds={[topic.id]} onFill={onFill} onOpen={() => onClick()} />
-      {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
-      {cards && <TopicCardsChip state={cards} onFill={onFill} />}
-      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
+      <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
+        {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
+        {cards && <TopicCardsChip state={cards} onFill={onFill} />}
+      </span>
+      {foldsChildren && <span className={NARROW_ROW_ONLY}><ChildrenChip subagents={subagents} cards={cards} onFill={onFill} /></span>}
+      {worktree && <WorktreeChip worktree={worktree} onFill={onFill} yields={asks} />}
 
       {/* Split position — the same proportional mini-map every other sidebar
           row shows, this topic's cell lit, and it comes from the ONE component
