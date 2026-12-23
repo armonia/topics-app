@@ -9,7 +9,7 @@ import { tryHostname } from './path-utils';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
-import { topicList } from './topicList';
+import { topicList, topicsBySessionKey } from './topicList';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -265,7 +265,8 @@ interface BuildSidebarItemsOpts {
 interface SidebarTopicIndex {
   /** Project paths named by a grouped topic, first occurrence first. */
   projectPaths: string[];
-  topicBySessionKey: Map<string, Topic>;
+  /** Is this the session key of a chat the sidebar can show (the agents' are out)? */
+  hasChat: (sessionKey: string) => boolean;
   /** Topics naming a parent other than themselves (`subagentOf` / `adoptedBy`). */
   nestCandidates: Topic[];
   topicsByProject: Map<string, Topic[]>;
@@ -308,7 +309,10 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
   const remap = Object.keys(worktreeRoots).length > 0;
   const liveTopics: Record<string, Topic> = {};
   const projectPaths = new Set<string>();
-  const topicBySessionKey = new Map<string, Topic>();
+  const hasChat = (sessionKey: string): boolean => {
+    const t = topicsBySessionKey(allTopics).get(sessionKey);
+    return !!t && !agentIds.has(t.id);
+  };
   const nestCandidates: Topic[] = [];
   const topicsByProject = new Map<string, Topic[]>();
   const standaloneChats: Topic[] = [];
@@ -318,7 +322,6 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
     const root = remap && raw.projectPath ? worktreeRoots[raw.projectPath] : undefined;
     const t = root ? { ...raw, projectPath: root } : raw;
     if (!t.archived) liveTopics[t.id] = t;
-    if (t.sessionKey) topicBySessionKey.set(t.sessionKey, t);
     const parent = t.subagentOf ?? t.adoptedBy;
     if (parent && parent !== t.sessionKey) nestCandidates.push(t);
     const key = groupKeyOf(t);
@@ -330,7 +333,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
       standaloneChats.push(t);
     }
   }
-  const view = { liveTopics, worktreeRoots, index: { projectPaths: [...projectPaths], topicBySessionKey, nestCandidates, topicsByProject, standaloneChats } };
+  const view = { liveTopics, worktreeRoots, index: { projectPaths: [...projectPaths], hasChat, nestCandidates, topicsByProject, standaloneChats } };
   sidebarTopicViewCache.set(allTopics, view);
   return view;
 }
@@ -449,7 +452,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // vedere i sub-agent come tab, se proprio come sotto tab nella sidebar».
   // A child whose parent is not here (archived away, another machine) falls
   // back to the normal grouping, so it is still reachable.
-  const { topicBySessionKey } = topicIndex;
+  const { hasChat } = topicIndex;
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
@@ -460,7 +463,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   for (const t of topicIndex.nestCandidates) {
     const parent = nestParentOf(t);
     if (!parent) continue;
-    if (!topicBySessionKey.has(parent) && !terminalIds.has(parent)) continue;
+    if (!hasChat(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);
@@ -506,7 +509,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       const arr = subAgentsByParent.get(ts.parentSessionKey) || [];
       arr.push(ts);
       subAgentsByParent.set(ts.parentSessionKey, arr);
-    } else if (topicBySessionKey.has(ts.parentSessionKey)) {
+    } else if (hasChat(ts.parentSessionKey)) {
       const arr = subAgentsByChatParent.get(ts.parentSessionKey) || [];
       arr.push(ts);
       subAgentsByChatParent.set(ts.parentSessionKey, arr);
@@ -516,7 +519,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // emitted as its own flat row.
   const isNestedSubAgent = (ts: TerminalSessionInfo) =>
     !!ts.parentSessionKey &&
-    (terminalById.has(ts.parentSessionKey) || topicBySessionKey.has(ts.parentSessionKey));
+    (terminalById.has(ts.parentSessionKey) || hasChat(ts.parentSessionKey));
 
   // Map one child terminal → a nested SidebarItem, recursing into its OWN
   // sub-agents (a sub-agent can spawn its own; those are always terminal→terminal).
