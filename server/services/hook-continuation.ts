@@ -50,6 +50,7 @@
  */
 
 import type { ContinuationMark } from "./goal-continuation";
+import type { HookAsker } from "./lifecycle-hooks";
 import { decodeCol } from "../../shared/message-blob";
 import { hasMachineMark } from "../../shared/prompt-number";
 
@@ -129,6 +130,8 @@ interface HookContinuationInput {
   subagentChat: boolean;
   /** What the hook printed as `reason`. */
   text: string;
+  /** Which hook, written on the row: only the one declared `endOfWork` closes a chat's work. */
+  askedBy?: HookAsker;
   /** `hookChainLength` when the turn ended (the turn's own row included). */
   chainLength: number;
   /** `lastRowIdOf` when the turn ended: the continuation goes only if it is still the last word. */
@@ -143,7 +146,7 @@ interface HookContinuationInput {
 
 interface HookContinuationDeps {
   db: QueryDb;
-  resend: (input: { sessionKey: string; text: string; attempt: number; mark?: ContinuationMark }) => Promise<void>;
+  resend: (input: { sessionKey: string; text: string; attempt: number; mark?: ContinuationMark; askedBy?: HookAsker }) => Promise<void>;
   log?: (msg: string) => void;
 }
 
@@ -171,7 +174,7 @@ export async function continueAfterTurnEndHook(
       log(`${tag}, but the chat moved on since that turn ended: not sent`);
       return "stale";
     }
-    await deps.resend({ sessionKey: input.sessionKey, text: input.text, attempt: input.chainLength + 1, mark: "hook-nudge" });
+    await deps.resend({ sessionKey: input.sessionKey, text: input.text, attempt: input.chainLength + 1, mark: "hook-nudge", ...(input.askedBy ? { askedBy: input.askedBy } : {}) });
     return "sent";
   } catch (err) {
     // A 409 (another turn took the session) lands here too: not sent, said so.

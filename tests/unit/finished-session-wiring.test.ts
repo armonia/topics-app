@@ -22,6 +22,7 @@ test("routers-first runs sweepFinishedSessions with the settings phrases and ret
   const at = code.indexOf("sweepFinishedSessions({");
   expect(at).toBeGreaterThan(-1);
   const call = code.slice(at, at + 400);
+  expect(call).toMatch(/verdicts:\s*\(\)\s*=>\s*closeStates\.verdicts\(\)/);
   expect(call).toMatch(/phrases:\s*\(\)\s*=>\s*resolveFinishedSessionPhrases\(\)/);
   expect(call).toMatch(/retirementConsequences\.archiveTopic\(id,\s*"finished-session"\)/);
 });

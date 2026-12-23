@@ -34,6 +34,8 @@ export interface UserRowOrigin {
   goalNudge?: unknown;
   /** The consecutive continuation number, when a `turn-end` hook asked for this turn (`services/hook-continuation.ts`). */
   hookNudge?: unknown;
+  /** With `hookNudge`: which hook asked, and whether it is the declared end-of-work one. */
+  hookAsker?: unknown;
   /** Set when this row is the one resume after our tool budget (`services/goal-continuation.ts`). */
   toolBudgetResume?: unknown;
   /** True when an agent wrote the row, not a person: it is drawn as a message, with its markdown (CHAT-AGENTMSG-01). */
@@ -106,7 +108,12 @@ export function userRowMarks(origin: UserRowOrigin): ContentBlock[] | undefined 
   // Same rule for the turn a user's `turn-end` hook asked for: its words are
   // the hook's, and the transcript must not put them in the person's mouth.
   if (typeof origin.hookNudge === "number" && origin.hookNudge > 0) {
-    blocks.push({ kind: "hook-nudge", attempt: Math.floor(origin.hookNudge) });
+    const by = origin.hookAsker as { hook?: unknown; endOfWork?: unknown } | null | undefined;
+    blocks.push({
+      kind: "hook-nudge", attempt: Math.floor(origin.hookNudge),
+      ...(typeof by?.hook === "string" && by.hook ? { hook: by.hook.slice(0, 80) } : {}),
+      ...(by?.endOfWork === true ? { endOfWork: true as const } : {}),
+    });
   }
   if (typeof origin.toolBudgetResume === "number" && origin.toolBudgetResume > 0) {
     blocks.push({ kind: "tool-budget-resume" });

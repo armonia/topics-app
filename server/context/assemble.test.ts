@@ -954,6 +954,7 @@ describe("assembleTopicContext — blocco obiettivo", () => {
     expect(block).toBeDefined();
     expect(block.content).toContain("set_goal");
     expect(block.content).toContain("update_goal_steps");
+    expect(block.content).toContain("declare_close_state");
     expect(block.countInBudget).toBe(true);
   });
 
