@@ -20,7 +20,7 @@ const CLI_STUBS = ["claude", "codex", "opencode", "kimi", "gemini", "muse"];
 const INHERITED = /^(PATH|TMPDIR|LANG|LC_\w+|TERM|USER|LOGNAME|SystemRoot|ComSpec)$/;
 
 /** The certificate of a TLS run is its own. */
-export const anyCert = { tls: { rejectUnauthorized: false } } as RequestInit;
+export const anyCertificate = { tls: { rejectUnauthorized: false } } as RequestInit;
 
 export async function freeTcpPort(): Promise<number> {
   return freePort();
@@ -92,11 +92,11 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     chmodSync(join(bin, name), 0o755);
   }
 
-  const tlsDir = join(root, "certs");
+  const certificateDir = join(root, "certs");
   if (options.tls) {
-    mkdirSync(tlsDir);
+    mkdirSync(certificateDir);
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=localhost",
-      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(tlsDir, "key.pem"), "-out", join(tlsDir, "fullchain.pem")], { stdio: "ignore" });
+      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(certificateDir, "key.pem"), "-out", join(certificateDir, "fullchain.pem")], { stdio: "ignore" });
   }
   const port = await freePort();
   // An allow list: a key or a switch exported by the caller would change the answers.
@@ -122,7 +122,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       PORT: String(port),
       BUN_PORT: String(port),
       SERVER_HOST: "0.0.0.0",
-      ...(options.tls ? { TOPICS_TLS_DIR: tlsDir } : { NO_TLS: "1" }),
+      ...(options.tls ? { TOPICS_TLS_DIR: certificateDir } : { NO_TLS: "1" }),
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
       TOPICS_LIVE_TERMINAL_APP: "0",
@@ -162,7 +162,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`, anyCert)).ok) break; } catch { /* not listening yet */ }
+    try { if ((await fetch(`${base}/api/topics`, anyCertificate)).ok) break; } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
