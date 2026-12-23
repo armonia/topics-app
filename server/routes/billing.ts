@@ -26,6 +26,7 @@
  * non ci compare. Chi entra da un link condiviso non ha niente da sapere su chi
  * paga, e non deve poter aprire un checkout a nome di qualcun altro.
  */
+import { publicUrl } from "../lib/front-channel";
 import type { AppContext, RouteHandler } from "../types";
 import {
   leggiConfigStripe, statoPubblico, verificaFirmaWebhook, interpretaEvento, creaCheckout,
@@ -91,7 +92,7 @@ export function createBillingRouter(ctx: AppContext, deps: DepsBilling = {}): Ro
       // non si prendono dal corpo. Un `success_url` scelto da chi chiama è un
       // reindirizzamento aperto con la faccia di Stripe davanti: la persona
       // paga sul dominio giusto e atterra dove ha deciso qualcun altro.
-      const origine = url.origin;
+      const origine = publicUrl(req).origin;
       const e = await creaCheckout({
         config: config(),
         installationId: iid(),

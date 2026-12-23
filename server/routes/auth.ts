@@ -6,6 +6,7 @@ import {
   type DeviceRecord,
 } from "../lib/device-auth";
 import { isLoopbackAddress } from "../lib/auth-gate";
+import { publicUrl } from "../lib/front-channel";
 import { isLocalTransport } from "../lib/tunnel";
 import { resolveIdentity } from "../lib/identity";
 import { isNodeDevice, isTopicsServerAgent, markNodeDevice, serverAgentHost } from "../lib/node-scope";
@@ -427,7 +428,7 @@ export function createAuthRouter(ctx: AppContext, opts: AuthRouterOpts = {}): Ro
     // sulla porta del tunnel. Questo è il TERZO posto che traduceva l'identità
     // per conto suo — ed è il costo di averne tre.
     const loopback = isLocalTransport(req, ip, isLoopbackAddress);
-    const secure = url.protocol === "https:";
+    const secure = publicUrl(req).protocol === "https:";
 
     // ── Chi sono? Esente dall'identità: è la domanda che si fa PRIMA di averla.
     if (method === "GET" && pathname === "/api/auth/session") {
