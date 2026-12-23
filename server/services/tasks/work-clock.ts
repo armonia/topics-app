@@ -29,7 +29,8 @@ type WorkClockMethods = Pick<TaskService, "startWork" | "bookWork" | "holdWork" 
  * it goes, not at the end of the turn: `agent_ms + (now - work_since)` is right
  * at any moment, for whoever reads the row, and a turn that dies loses at most
  * a minute. Booking touches neither `updated_at` nor the feed: the sum does not
- * change, so there is nothing to tell.
+ * change, so there is nothing to tell. Unless the stretch is thrown away: then
+ * every window still counts from its start, and the card is handed back to be sent.
  */
 export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): WorkClockMethods {
   const { getTaskRow, now, rowToTask } = shared;
@@ -46,15 +47,15 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
       .run(taskId, at, kind, workedMs, estimateMs, reason);
   }
 
-  /** Books the open stretch up to `at`; the clock then runs from `next` (null = stopped). Returns the work done. */
-  function book(row: ClockRow, at: string, next: string | null, wentOn: boolean): number {
+  /** Books the open stretch up to `at`; the clock then runs from `next` (null = stopped). Returns the work done, and whether the stretch was thrown away. */
+  function book(row: ClockRow, at: string, next: string | null, wentOn: boolean): { worked: number; dropped: boolean } {
     const before = row.agent_ms ?? 0;
     const stretch = row.work_since ? Math.max(0, Date.parse(at) - Date.parse(row.work_since)) : 0;
     const worked = before + (wentOn || stretch <= WORK_GAP_MS ? stretch : 0);
     db.prepare("UPDATE tasks SET agent_ms = ?, work_since = ? WHERE id = ?").run(worked, next, row.id);
     const due = row.estimate_revise_at_ms;
     if (due !== null && before < due && worked >= due) mark(row.id, at, "revision", worked, "still-running", row.estimate_revised_ms);
-    return worked;
+    return { worked, dropped: worked - before < stretch };
   }
 
   /**
@@ -87,7 +88,7 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
       return inOne(() => {
         const at = now();
         // Already running (a turn reattached after a restart): the same stretch goes on.
-        if (row.work_since) { book(row, at, at, false); return null; }
+        if (row.work_since) return book(row, at, at, false).dropped ? card(taskId) : null;
         const worked = row.agent_ms ?? 0;
         writeEstimate(row, at);
         db.prepare("UPDATE tasks SET work_since = ?, work_held_at = NULL, work_hold_reason = NULL WHERE id = ?").run(at, taskId);
@@ -98,10 +99,10 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
 
     bookWork({ taskId, wentOn = false }) {
       const row = clockRow(taskId);
-      if (!row?.work_since) return;
+      if (!row?.work_since) return null;
       const at = now();
-      if (Date.parse(at) - Date.parse(row.work_since) < WORK_BOOK_EVERY_MS) return;
-      inOne(() => { book(row, at, at, wentOn); });
+      if (Date.parse(at) - Date.parse(row.work_since) < WORK_BOOK_EVERY_MS) return null;
+      return inOne(() => (book(row, at, at, wentOn).dropped ? card(taskId) : null));
     },
 
     holdWork({ taskId, reason }) {
@@ -109,7 +110,7 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
       if (!row?.work_since) return null;
       return inOne(() => {
         const at = now();
-        const worked = book(row, at, null, false);
+        const { worked } = book(row, at, null, false);
         db.prepare("UPDATE tasks SET work_held_at = ?, work_hold_reason = ? WHERE id = ?").run(at, reason, taskId);
         mark(taskId, at, "hold", worked, reason);
         return card(taskId);
@@ -139,7 +140,8 @@ export function createWorkClockMethods(db: Database, _opts: ServiceOpts, shared:
 
     stopForgottenWork(running) {
       const rows = db.prepare(
-        "SELECT id FROM tasks WHERE (work_since IS NOT NULL OR work_held_at IS NOT NULL) AND NOT (status = 'in_progress' AND node_run_open = 1)",
+        `SELECT id FROM tasks WHERE (work_since IS NOT NULL OR work_held_at IS NOT NULL)
+          AND NOT (status = 'in_progress' AND (node_run_open = 1 OR COALESCE(work_hold_reason, '') IN ('question', 'permission')))`,
       ).all() as Array<{ id: string }>;
       return rows.filter((r) => !running(r.id)).flatMap((r) => this.stopWork({ taskId: r.id }) ?? []);
     },

@@ -762,13 +762,17 @@ export interface TaskService {
    * `reason` says why it goes on. Null = nothing a board has to redraw.
    */
   startWork(args: { taskId: string; reason?: "next-turn" | "answered" | "load" }): Task | null;
-  /** Moves the open stretch into `agent_ms`, at most once a minute. `wentOn`: the run is elsewhere and says it kept working. */
-  bookWork(args: { taskId: string; wentOn?: boolean }): void;
+  /** Moves the open stretch into `agent_ms`, at most once a minute. `wentOn`: the run is elsewhere and says it kept working. The card comes back only when the stretch was thrown away. */
+  bookWork(args: { taskId: string; wentOn?: boolean }): Task | null;
   /** The run is open but waits: the clock stops until `startWork`. Null when it was not running. */
   holdWork(args: { taskId: string; reason: WorkHoldReason }): Task | null;
   /** The turn or the run is over. `lastAliveAt` (ms): the last sign of life of a run whose end is only seen now. */
   stopWork(args: { taskId: string; lastAliveAt?: number }): Task | null;
-  /** Stops every clock no run owns: after a restart, or a run that ended by a road that did not say so. */
+  /**
+   * Stops every clock no run owns: after a restart, or a run that ended by a road
+   * that did not say so. A card in progress left on a question keeps its wait: it
+   * counts nothing, and whoever takes the turn up again has to know of it.
+   */
   stopForgottenWork(running: (taskId: string) => boolean): Task[];
   /** The clock alone, for the readout that asks every few seconds; null when it is neither running nor held. */
   workClockOf(taskId: string): { bookedMs: number; since: string | null; held: boolean } | null;
