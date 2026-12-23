@@ -15,12 +15,12 @@ const SECRET_NAME = new RegExp(
     String.raw`\.env|\.key|key.*\.json$|token|secret|credential|passw|keychain`,
     String.raw`^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|pgpass|docker|kube|dev\.vars|git|claude\.json)$`,
     String.raw`^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|p8|p12|pfx|jks|asc|keystore|ovpn)`,
-    String.raw`^auth\.json|^hosts\.yml$|_history$`,
+    String.raw`^auth\.json|^hosts\.yml$|^rclone\.conf$|_history$`,
   ].join("|"),
   "i",
 );
 /** Files of the home that hold the server's or the shell's state, relative to it. */
-const HOME_STATE = /^\/(\.topics-server-env|\.topics\/[^/]*\.json|\.(zshenv|zshrc|zprofile|zlogin|profile|bashrc|bash_profile)$|\.ssh|\.claude\/\.credentials)/;
+const HOME_STATE = /^\/(\.topics-server-env|\.topics\/[^/]*\.json|\.(zshenv|zshrc|zprofile|zlogin|profile|bashrc|bash_profile)$|\.ssh|\.config\/stripe\/|\.claude\/\.credentials)/;
 
 export const namesSecret = (path: string): boolean => path.split(/[\\/]/).some((name) => SECRET_NAME.test(name));
 
@@ -55,7 +55,7 @@ export function readToolNeedsReview(tool: string, input: Record<string, unknown>
   const root = agentFolder ? realPath(agentFolder) ?? resolve(agentFolder) : null;
   return [text("file_path"), text("notebook_path"), text("path")].some((given) => {
     if (given === null) return false;
-    const path = resolve(agentFolder ?? sep, given.replace(/^~(?=\/|$)/, homedir()));
+    const path = resolve(agentFolder ?? sep, given.trim().replace(/^~(?=\/|$)/, homedir()));
     const real = realPath(path);
     const own = root === null ? null : below(real ?? path, root);
     // A search over a folder elsewhere opens files nobody named.

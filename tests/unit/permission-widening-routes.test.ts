@@ -229,6 +229,16 @@ describe("an agent's roads", () => {
     expect(effective(t.id)).toBe("ask");
   });
 
+  test("open_project into a looser project with no chat of its own: listed there, and still on the policy it had", async () => {
+    const [here, loose] = [folder(), folder()];
+    project(here, "ask"); project(loose, "yolo");
+    const t = chat({ projectPath: here });
+    expect(ctx.getTopicById(t.id)!.listed ?? false).toBe(false);
+    expect((await send(topicsRouter, "POST", `${session(t)}/open-project`, { ref: loose }, false)).status).toBe(200);
+    expect(ctx.getTopicById(t.id)!.listed).toBe(true);
+    expect(stored(t.id)).toEqual({ project_path: loose, permission_policy: "ask", autonomy_level: "ask" });
+  });
+
   test("open_project into a stricter project pins nothing: the chat follows it", async () => {
     const [here, strict] = [folder(), folder()];
     project(here, "yolo"); project(strict, "ask");

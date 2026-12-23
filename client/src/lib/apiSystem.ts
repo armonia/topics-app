@@ -540,7 +540,7 @@ export const projectsApi = {
     id: string,
     patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null },
   ): Promise<Project> {
-    return request<Project>(`/projects/${id}`, { method: 'PATCH', headers: { 'X-Topics-Action-Origin': 'interface' /* policy and rules are the person's */ }, body: JSON.stringify(patch) });
+    return request<Project>(`/projects/${id}`, { method: 'PATCH', personGesture: true, headers: { 'X-Topics-Action-Origin': 'interface' /* policy and rules are the person's */ }, body: JSON.stringify(patch) });
   },
   async archive(id: string): Promise<Project> {
     return request<Project>(`/projects/${id}/archive`, { method: 'POST' });

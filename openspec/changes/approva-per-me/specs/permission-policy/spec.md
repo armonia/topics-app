@@ -18,6 +18,13 @@ Un percorso SHALL appartenere al progetto non archiviato il cui percorso è ugua
 
 Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni `Bash`, e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello.
 
+I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su `Bash` o `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
+
+#### Scenario: consenso salvato su Bash
+- **GIVEN** «consenti sempre» su `Bash`, globale o di progetto
+- **WHEN** arriva un push che riscrive un ramo, o un cambio di ramo nel checkout da cui gira il server
+- **THEN** l'agente riceve un no, e nessun modello è interpellato
+
 #### Scenario: comando rifiutato
 - **GIVEN** un `pkill` con l'opzione dopo il pattern e un modello che direbbe ALLOW
 - **WHEN** il revisore giudica la richiesta

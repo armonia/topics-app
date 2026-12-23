@@ -390,7 +390,7 @@ export function useComposerPicks({ topic, onUpdateTopic, toast }: ComposerPicksP
   const handlePermissionPolicyChange = useCallback(async (policy: import('../../../../shared/types').PermissionPolicy | null) => {
     if (isDraftTopic) return;
     try {
-      await topicsApi.update(topic.id, { permissionPolicy: policy });
+      await topicsApi.update(topic.id, { permissionPolicy: policy }, { personGesture: true });
     } catch {
       toast.error(tr('permission.policy.changeFailed'));
     }

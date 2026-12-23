@@ -15,6 +15,7 @@
  *   4. Anything the model does not answer cleanly (no model, timeout, an
  *      unreadable reply) is a `flag`: the person decides. Never an allow.
  */
+import { homedir } from "node:os";
 import { tryGetProvider } from "../providers";
 import type { CompletionOptions } from "../providers/types";
 import { CHEAP_MODEL } from "../services/backlog-triage";
@@ -68,6 +69,23 @@ function requestPayload(req: ReviewRequest): string {
   return JSON.stringify({ tool: req.toolName, input: req.input }, null, 1).replace(/</g, "\\u003c");
 }
 
+/**
+ * Why a fixed rule refuses this request, or null. The route asks this before any saved
+ * consent, so that none can overrule it. A free chat keeps only the refusals that hold at
+ * every level. A leased push is left to the model only where one will really judge it.
+ */
+export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewed?: boolean } = { reviewed: true }): string | null {
+  if (req.toolName !== "Bash") return null;
+  const input = asRecord(req.input);
+  // A chat with no folder still names the server's checkout by its full path.
+  const always = nativeDecide("bash", input, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
+  if (!always.allow) return always.reason;
+  if (chat.free) return null;
+  const leasedPushIsReviewed = chat.reviewed === true && isLeasedPushToOwnBranch(String(input.command ?? ""), req.cwd);
+  const refusal = nativeDecide("bash", input, "auto-apply", { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}), leasedPushIsReviewed });
+  return refusal.allow ? null : refusal.reason;
+}
+
 /** The fixed layer: a verdict, or null when the model gets to look. */
 export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
   const tool = req.toolName;
@@ -80,11 +98,9 @@ export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
     return { verdict: "flag", reason: `request too long to review${advice}`, source: "fixed" };
   }
   if (tool === "Bash") {
-    const command = String(input.command ?? "");
-    const scope: TurnScope = { ...req.scope, ...(req.cwd ? { cwd: req.cwd } : {}), leasedPushIsReviewed: isLeasedPushToOwnBranch(command, req.cwd) };
-    const refusal = nativeDecide("bash", input, "auto-apply", scope);
-    if (!refusal.allow) return { verdict: "deny", reason: refusal.reason, source: "fixed" };
-    if (isReadOnlyShell(command, req.cwd)) return { verdict: "allow", reason: "read-only command", source: "fixed" };
+    const refusal = fixedRefusal(req);
+    if (refusal) return { verdict: "deny", reason: refusal, source: "fixed" };
+    if (isReadOnlyShell(String(input.command ?? ""), req.cwd)) return { verdict: "allow", reason: "read-only command", source: "fixed" };
   }
   return null;
 }
