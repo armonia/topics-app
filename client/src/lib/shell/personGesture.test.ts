@@ -46,7 +46,7 @@ const GESTURES: Record<string, () => Promise<unknown>> = {
 /** Writes that leave with nobody asking for them. */
 const AUTOMATIC: Record<string, () => Promise<unknown>> = {
   'a chat updated after its birth': () => topicsApi.update('t', { autonomyLevel: 'yolo' }),
-  'first run recorded': () => appSettingsApi.update({ firstRunDoneAt: 'now' } as never, {}),
+  'first run recorded': () => appSettingsApi.update({ firstRunDoneAt: 'now' }),
   'language realigned': () => pushOutputLanguage('it'),
 };
 
