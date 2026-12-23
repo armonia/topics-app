@@ -804,6 +804,18 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **WHEN** il rapporto viene verificato
 - **THEN** il rilievo dice che nessun simbolo dichiarato è mai stato scritto
 
+#### Scenario: un nome che git non traccia non è per forza un file mancante
+
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+  un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
+  `.gitignore` del repo nomina per intero (`CLAUDE.md`)
+- **WHEN** il rapporto viene verificato
+- **THEN** non viene prodotto nessun rilievo sul file
+- **AND** un file inventato resta segnalato, anche sotto una regola ignore con
+  caratteri jolly (`docs/*`), salvo due casi: il suo nome esiste gia' sotto
+  `~/.claude` (citato senza `~/` né `/` iniziale), oppure il `.gitignore` lo
+  nomina per intero e la cartella citata esiste
+
 #### Scenario: un rapporto senza rivendicazioni non passa in silenzio
 
 - **GIVEN** un rapporto che dice soltanto "Fatto, tutto verde"
