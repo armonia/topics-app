@@ -18,6 +18,20 @@ refused when another server command is set.
 - **WHEN** recording of the golden values is asked for
 - **THEN** it SHALL be refused
 
+The contract SHALL compare the headers that carry safety (cookies with their
+attributes, Content-Security-Policy, Vary) and its result SHALL NOT depend on
+the programs installed on the machine or the order of its filesystem.
+
+#### Scenario: a cookie or a policy changes
+- **GIVEN** a server that sets the session cookie or a policy differently
+- **WHEN** the contract runs
+- **THEN** it SHALL turn red
+
+#### Scenario: an answer held back in front
+- **GIVEN** a front that delivers `/api/chat` only when the turn ends
+- **WHEN** the contract runs
+- **THEN** it SHALL turn red
+
 ### Requirement: RUSTSRV-02 - A server in front never turns a LAN caller into the owner
 
 A caller from the local network that is not paired SHALL be refused, whether it

@@ -2,7 +2,7 @@
  * The HTTP cases, in the order they run: later ones read what earlier ones wrote.
  *
  * `value` compares the whole normalized answer; `shape` only its types (figures
- * of the machine); `keys` only the top-level field names. All compare the status and the headers a client relies on.
+ * of the machine); `keys` only the top-level field names. All compare the status and the headers of `headersOf`.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -15,6 +15,9 @@ export interface Case {
   path: string;
   body?: unknown;
   match: "value" | "shape" | "keys";
+  headers?: Record<string, string>;
+  /** The server lists in the order of the filesystem: compared sorted. */
+  unordered?: boolean;
   /** Keeps a figure of the answer for later paths, e.g. the id of what was created. */
   keep?: (body: any) => void;
 }
@@ -57,6 +60,15 @@ export const SWEEP_SKIPPED: Record<string, string> = {
   "/api/hub-usage.csv": "answers for another service of the machine",
 };
 
+/** Files served from what others wrote: the headers that keep them inert are part of the contract. */
+function writeServedFiles(target: Target): void {
+  const downloads = join(target.appDataDir, "media/browser/downloads");
+  for (const dir of [join(target.dataDir, "uploads"), downloads]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(target.dataDir, "uploads/page.html"), "<script>1</script>\n");
+  writeFileSync(join(target.dataDir, "uploads/picture.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>\n");
+  writeFileSync(join(downloads, "page.html"), "<script>1</script>\n");
+}
+
 export function scenarios(target: Target, repo: string): Case[] {
   const kept: Record<string, string> = {};
   const q = encodeURIComponent(repo);
@@ -70,6 +82,8 @@ export function scenarios(target: Target, repo: string): Case[] {
   const topic = () => kept.topic!;
   const session = () => encodeURIComponent(kept.session!);
   const card = () => kept.card!;
+  if (target.appDataDir) writeServedFiles(target);
+  const shell = { origin: "tauri://localhost" };
 
   return [
     { name: "topics, empty", method: "GET", path: "/api/topics", match: "value" },
@@ -96,7 +110,7 @@ export function scenarios(target: Target, repo: string): Case[] {
     { name: "register the project", method: "POST", path: "/api/projects", body: { name: "contract", path: repo }, match: "shape" },
     { name: "file tree", method: "GET", path: `/api/files?path=${q}&depth=2`, match: "value" },
     { name: "file content", method: "GET", path: `/api/files/content?path=${encodeURIComponent(join(repo, "src/index.ts"))}`, match: "value" },
-    { name: "flat file list", method: "GET", path: `/api/files/flat?path=${q}`, match: "value" },
+    { name: "flat file list", method: "GET", path: `/api/files/flat?path=${q}`, match: "value", unordered: true },
     { name: "path outside every project", method: "GET", path: "/api/files?path=%2Fetc", match: "value" },
     { name: "git status", method: "GET", path: `/api/git/status?path=${q}`, match: "value" },
     { name: "git diff", method: "GET", path: `/api/git/diff?path=${q}&file=README.md&staged=true`, match: "value" },
@@ -108,6 +122,18 @@ export function scenarios(target: Target, repo: string): Case[] {
     { name: "write ui state", method: "PUT", path: "/api/ui-state/contract-key", body: { value: { open: true }, clientSeq: 1 }, match: "shape" },
     { name: "read ui state", method: "GET", path: "/api/ui-state/contract-key", match: "shape" },
     { name: "read app settings", method: "GET", path: "/api/app-settings", match: "shape" },
+    { name: "the app shell", method: "GET", path: "/", headers: { accept: "text/html" }, match: "value" },
+    { name: "a bundle asset", method: "GET", path: "/assets/index-C0ntract.js", match: "value" },
+    { name: "an uploaded page", method: "GET", path: "/uploads/page.html", match: "value" },
+    { name: "an uploaded svg", method: "GET", path: "/uploads/picture.svg", match: "value" },
+    { name: "a downloaded page", method: "GET", path: "/media/browser/downloads/page.html", match: "value" },
+    { name: "preflight of the desktop shell", method: "OPTIONS", path: "/api/topics", headers: { ...shell, "access-control-request-method": "PUT", "access-control-request-headers": "x-client-id" }, match: "value" },
+    { name: "read from the desktop shell", method: "GET", path: "/api/unread", headers: shell, match: "shape" },
+
+    { name: "ask to pair", method: "POST", path: "/api/auth/pair/request", body: {}, headers: { "user-agent": "Mozilla/5.0 (iPhone)" }, match: "shape", keep: keep("pairing", (b) => `${b.requestId}&claim=${b.claim}`) },
+    later({ name: "approve the pairing", method: "POST", path: () => "/api/auth/pair/approve", body: () => ({ requestId: kept.pairing!.split("&")[0] }), match: "shape" }),
+    later({ name: "receive the session cookie", method: "GET", path: () => `/api/auth/pair/status?requestId=${kept.pairing}`, match: "value" }),
+
     { name: "a body that is not JSON", method: "PUT", path: "/api/app-settings", body: "{not json", match: "value" },
   ];
 }

@@ -11,9 +11,12 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 export const REPO = resolve(import.meta.dir, "../..");
+
+const CLI_STUBS = ["claude", "codex", "opencode", "kimi", "gemini", "muse"];
+const INHERITED = /^(PATH|TMPDIR|LANG|LC_\w+|TERM|USER|LOGNAME|SystemRoot|ComSpec)$/;
 
 export interface Target {
   base: string;
@@ -23,6 +26,7 @@ export interface Target {
   lanBase: string | null;
   home: string;
   dataDir: string;
+  appDataDir: string;
   daemonToken(): string;
   stop(): Promise<void>;
 }
@@ -61,14 +65,17 @@ export async function startTarget(): Promise<Target> {
   const publicDir = join(root, "public");
   for (const dir of [home, dataDir, join(home, ".local/bin"), join(home, ".claude"), join(home, "projects")]) mkdirSync(dir, { recursive: true });
   writePublic(publicDir);
-  // No real agent CLI: a turn in this suite would be a test of the model.
-  const cli = join(home, ".local/bin/claude");
-  writeFileSync(cli, `#!/bin/sh\ncase "$1" in --version|-v) echo "2.1.220-contract-stub";; *) exit 0;; esac\n`);
-  chmodSync(cli, 0o755);
+  // Every agent CLI is a stub: what the machine has installed must not show in an
+  // answer, and a turn run by a real one would be a test of the model.
+  const bin = join(home, ".local/bin");
+  for (const name of CLI_STUBS) {
+    writeFileSync(join(bin, name), `#!/bin/sh\ncase "$1" in --version|-v) echo "2.1.220-contract-stub";; *) exit 0;; esac\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
 
   const port = await freePort();
-  const clean = Object.fromEntries(Object.entries(process.env)
-    .filter(([name]) => !/^(ANTHROPIC|CLAUDE|OPENAI|TOPICS_)/.test(name) && name !== "NODE_ENV"));
+  // An allow list: a key or a switch exported by the caller would change the answers.
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
   const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["bun","server.ts"]`) as string[];
   const child: ChildProcess = spawn(command[0]!, command.slice(1), {
     cwd: REPO,
@@ -76,6 +83,9 @@ export async function startTarget(): Promise<Target> {
     stdio: ["ignore", "pipe", "pipe"],
     env: {
       ...clean,
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      SHELL: "/bin/sh",
+      TZ: "UTC",
       HOME: home,
       XDG_CONFIG_HOME: join(home, ".config"),
       XDG_DATA_HOME: join(home, ".local/share"),
@@ -94,7 +104,10 @@ export async function startTarget(): Promise<Target> {
       TOPICS_PTY_SOCKET: `/tmp/contract-pty-${port}.sock`,
       TOPICS_AI_BRIDGE_SOCKET: `/tmp/contract-ai-${port}.sock`,
       TOPICS_TMUX_SOCKET: join(root, "tmux.sock"),
-      CLAUDE_BIN: cli,
+      CLAUDE_BIN: join(bin, "claude"),
+      CODEX_BIN: join(bin, "codex"),
+      KIMI_BIN: join(bin, "kimi"),
+      MUSE_BIN: join(bin, "muse"),
       // Nothing in the suite may reach a model API, whatever the caller exports.
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
     },
@@ -132,6 +145,7 @@ export async function startTarget(): Promise<Target> {
     lanBase: lan ? `http://${lan}:${port}` : null,
     home,
     dataDir,
+    appDataDir: join(root, "app-data"),
     daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
     stop,
   };
