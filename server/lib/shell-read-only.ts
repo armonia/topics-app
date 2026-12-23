@@ -91,13 +91,13 @@ const PRINT_BY_LINE = /^(\d+|\$)(,(\d+|\$))?p(;(\d+|\$)(,(\d+|\$))?p)*$/;
 const PRINT_BY_MATCH = /^\/[^/\\[\n]*\/(,\/[^/\\[\n]*\/)?p$/;
 
 /** `sed -n <print> files…` and nothing else: a sed script can write files and run commands, and `-i` works after the files too. */
-function sedPrints(args: string[]): boolean {
+function onlyPrintsLines(args: string[]): boolean {
   const [quiet, script, ...files] = args;
   return quiet === "-n" && script !== undefined && (PRINT_BY_LINE.test(script) || PRINT_BY_MATCH.test(script)) && files.every((f) => !f.startsWith("-"));
 }
 
 /** A recursive grep, or an rg told to look at hidden and ignored files, opens a `.env` nobody named. */
-const grepStaysOnNamedFiles = (args: string[]): boolean =>
+const searchesNamedFiles = (args: string[]): boolean =>
   !args.some((a) => /^-[a-zA-Z]*[rRd]/.test(a)) && !usesLongOption(args, ["--recursive", "--dereference-recursive", "--directories"]);
 const rgOnlyReads = (args: string[]): boolean =>
   !args.some((a) => /^-[a-zA-Z.]*[uz.]/.test(a))
@@ -109,8 +109,8 @@ const READERS: Record<string, (args: string[]) => boolean> = {
   // `--web` opens a browser, and a `--jq` filter can print the environment, tokens included.
   gh: ([group, verb, ...rest]) =>
     group === "pr" && ["view", "checks", "list"].includes(verb ?? "") && !rest.some((a) => /^-[a-zA-Z]*w/.test(a) || a.startsWith("--web") || /env/i.test(a)),
-  sed: sedPrints,
-  grep: grepStaysOnNamedFiles,
+  sed: onlyPrintsLines,
+  grep: searchesNamedFiles,
   rg: rgOnlyReads,
   // Without a leading `+` a word sets the clock.
   date: (args) => args.every((a) => a.startsWith("+") || a === "-u" || a === "-R"),

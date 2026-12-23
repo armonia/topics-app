@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixedVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
 import { decide } from "../../server/providers/native/permissions";
+import { gitEnv } from "../setup/bun-test-preload";
 
 const OWN = "claude/card-1";
 const LEASE = "--force-with-lease";
@@ -19,7 +20,7 @@ const push = (...args: string[]): string => ["git", "push", ...args].join(" ");
 let root = "";
 let card = "";
 const git = (cwd: string, ...args: string[]): void => {
-  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf-8" });
+  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf-8", env: gitEnv() });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
 };
 
@@ -28,8 +29,8 @@ beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "leased-push-")));
   const main = join(root, "main");
   card = join(root, "card");
-  spawnSync("git", ["init", "-q", "--bare", "-b", "main", join(root, "origin.git")]);
-  spawnSync("git", ["init", "-q", "-b", "main", main]);
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", join(root, "origin.git")], { env: gitEnv() });
+  spawnSync("git", ["init", "-q", "-b", "main", main], { env: gitEnv() });
   git(main, "commit", "-q", "--allow-empty", "-m", "first");
   git(main, "remote", "add", "origin", join(root, "origin.git"));
   git(main, "push", "-q", "origin", "main", `main:${OWN}`);

@@ -43,7 +43,7 @@ function keepsBranch([verb, ...args]: string[]): boolean {
   return !args.some((a) => /^-[a-zA-Z]*x/.test(a)) && !usesLongOption(args, ["--onto"]) && args.filter((a) => !a.startsWith("-")).length <= 1;
 }
 
-function harmlessNeighbour(words: string[], cwd: string): boolean {
+function harmlessCompanion(words: string[], cwd: string): boolean {
   if (words[0] === "cd") return words.length === 2 && samePlace(resolve(cwd, words[1]!), cwd);
   return (words[0] === "git" && keepsBranch(words.slice(1))) || isReadOnlyCommand(words);
 }
@@ -95,5 +95,5 @@ export function isLeasedPushToOwnBranch(line: string, cwd: string | null | undef
   if (!lines || !lines.every((words): words is string[] => words !== null)) return false;
   const pushes = lines.filter((w) => w[0] === "git" && w[1] === "push");
   const others = lines.filter((w) => w[0] !== "git" || w[1] !== "push");
-  return pushes.length === 1 && others.every((w) => harmlessNeighbour(w, cwd)) && pushesOwnBranch(pushes[0]!.slice(2), cwd);
+  return pushes.length === 1 && others.every((w) => harmlessCompanion(w, cwd)) && pushesOwnBranch(pushes[0]!.slice(2), cwd);
 }
