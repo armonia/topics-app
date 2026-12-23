@@ -6,7 +6,7 @@
  * undefined at load).
  */
 import { getSubagent, getSubagentBySessionKey, isAdoptedSubagent, subagentDepth, type SubagentRow } from "./subagent-store";
-import { readChatTools } from "./chat-tools";
+import { isLimitedChat, readChatTools } from "./chat-tools";
 import type { Database } from "bun:sqlite";
 
 /**
@@ -55,6 +55,17 @@ export function engineToolsOfProfile(tools: readonly string[] | null | undefined
     else for (const t of CLI_TO_ENGINE[name] ?? []) out.add(t);
   }
   return [...out];
+}
+
+/** `isLimitedChat` for who has only the session key. */
+export function limitedSession(sessionKey: string): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- same lazy load as nativeSubagentToolPolicy
+    const { getDatabase } = require("../db");
+    return isLimitedChat(getDatabase(), sessionKey);
+  } catch {
+    return false;
+  }
 }
 
 /** The policy of this session, if it is a native child's chat or a limited chat; null for every other chat. */

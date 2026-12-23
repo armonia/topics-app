@@ -28,6 +28,7 @@ import { recordTurnUsage } from "../native-usage-registry";
 import { CODING_TOOLS, WORKSPACE_FREE_TOOLS } from "./tools";
 import { pruneDanglingToolUses } from "./history-repair";
 import { rehydrateHistory } from "./history-rehydrate";
+import { fitLimitedHistory } from "./limited-history";
 import { DEFAULT_CHARS_PER_TOKEN, compact } from "./compaction";
 import type { Calibration } from "./context-window";
 import { levelFor } from "./permissions";
@@ -68,7 +69,7 @@ import { defaultLifecycleHooks } from "../../services/lifecycle-hooks";
 import { cancelled, stopCauseFromSignal, type StopCause, type TurnEndInfo } from "../stop-reason";
 import { nativeModelId } from "../../../shared/task-coding-models";
 import { apiCallCostUsd } from "../../usage/pricing";
-import { nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../lib/subagent-tool-policy";
+import { limitedSession, nativeSubagentToolPolicy, toolAllowedByPolicy } from "../../lib/subagent-tool-policy";
 import { topicsHome } from "../../services/daemon-state";
 import { issueSessionTokenFile } from "../../lib/session-token";
 import {
@@ -485,13 +486,26 @@ export class NativeProvider implements AIProvider {
    * dall'id: qui l'id della topic non passa mai.
    */
   private topicEffort(sessionKey: string): string | null {
+    return this.topicColumn(sessionKey, "effort");
+  }
+
+  private topicModel(sessionKey: string): string | null {
+    return this.topicColumn(sessionKey, "model");
+  }
+
+  /** The model a turn really runs on, from the one asked for. */
+  private servedModel(asked: string | null | undefined): string {
+    return servedModelId(nativeModelId(asked ?? resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet")));
+  }
+
+  private topicColumn(sessionKey: string, column: "effort" | "model"): string | null {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
       const { getDatabase } = require("../../db");
       const row = getDatabase()
-        .prepare("SELECT effort FROM topics WHERE session_key = ? LIMIT 1")
-        .get(sessionKey) as { effort?: string | null } | undefined;
-      return row?.effort ?? null;
+        .prepare(`SELECT ${column} AS value FROM topics WHERE session_key = ? LIMIT 1`)
+        .get(sessionKey) as { value?: string | null } | undefined;
+      return row?.value ?? null;
     } catch {
       return null;
     }
@@ -608,7 +622,7 @@ export class NativeProvider implements AIProvider {
   }
 
   /** `messageRows`: how many of the thread's last user rows the message about to be sent is made of (see `sendChat`'s options). */
-  private sessionFor(sessionKey: string, messageRows = 1): NativeSession {
+  private sessionFor(sessionKey: string, messageRows = 1, model?: string): NativeSession {
     const existing = this.sessions.get(sessionKey);
     if (existing) {
       existing.lastUsedAt = Date.now();
@@ -650,7 +664,10 @@ export class NativeProvider implements AIProvider {
     // sopravvissuta è il DB. Si va a prenderla lì — una volta sola, quando la
     // sessione nasce, non a ogni turno.
     const fresh: NativeSession = {
-      history: rehydrateHistory(sessionKey, messageRows),
+      // A limited chat was made to read a history whole: its cap is the window of its model (CHAT-FORK-07).
+      history: limitedSession(sessionKey)
+        ? fitLimitedHistory(rehydrateHistory(sessionKey, messageRows, null), this.servedModel(model ?? this.topicModel(sessionKey)))
+        : rehydrateHistory(sessionKey, messageRows),
       workspace,
       lastUsedAt: Date.now(),
       calibration: { charsPerToken: DEFAULT_CHARS_PER_TOKEN, calibrated: false },
@@ -697,7 +714,7 @@ export class NativeProvider implements AIProvider {
       handler.onError(err instanceof Error ? err.message : String(err));
       return {};
     }
-    const session = this.sessionFor(sessionKey, options?.messageRows);
+    const session = this.sessionFor(sessionKey, options?.messageRows, options?.model);
     const adopted = await this.adoptStrayTurn(sessionKey, session);
     if (typeof adopted === "object") {
       handler.onAborted?.({ turnEnd: cancelled(adopted.stopped satisfies StopCause) });
@@ -944,7 +961,8 @@ export class NativeProvider implements AIProvider {
       // compaction never cuts, and the ceiling's low target would drop it
       // (review of PR #1779, reproduced). Those turns keep the window's
       // thresholds; the next turn that brings a request of its own compacts.
-      const turnCompactAtTokens = options?.continuation
+      // Nor on a limited chat: the folder it reads from may belong to an agent, but its history is what it was made for.
+      const turnCompactAtTokens = options?.continuation || limitedSession(sessionKey)
         ? null
         : compactAtTokensFor(resolveAgentIdForWorkspace(workspace, registryAgents), engineProfiles);
       // Composed fresh every round for the same reason as `mcpToolSpecs()`
@@ -972,7 +990,7 @@ export class NativeProvider implements AIProvider {
       // altrimenti cambiare il modello in Impostazioni non ha effetto finche' il
       // server non riparte — che e' esattamente il difetto che `resolveClaudeCodeModel`
       // ha gia' pagato una volta per claude-code (vedi il suo commento).
-      const turnModel = servedModelId(nativeModelId(session.model ?? resolveClaudeModel() ?? this.config.model ?? newestClaudeId("sonnet")));
+      const turnModel = this.servedModel(session.model);
       // L'effort si rilegge a ogni turno, come l'autonomia: chi muove lo slider
       // se lo aspetta dal messaggio dopo, non dalla prossima chat.
       const turnEffort = resolveClaudeEffort(this.topicEffort(sessionKey));

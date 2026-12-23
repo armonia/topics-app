@@ -2,6 +2,7 @@ import { adaptEnvelope, type ContextEnvelope, getInlineSentState, getPinnedConte
 import { nativeWorkingDir, recallMemoryContext } from "../lib/native-parity";
 import { isKnownSlashCommand } from "../lib/slash-command-source";
 import type { ChatMessage, StreamHandler } from "../providers";
+import { isLimitedChat } from "../lib/chat-tools";
 import type { Tool } from "@anthropic-ai/sdk/resources/messages";
 import { isPassthroughProvider } from "../browser-tools-adapters";
 import { browserTools } from "../browser-tools";
@@ -50,7 +51,9 @@ export async function runProviderTurn(turn: ChatTurnScope): Promise<Response | u
     // It goes AFTER the person's words, not in the preamble: a per-prompt
     // suggestion is not a document, and as a deduplicated slot a turn
     // with no hits would tell the model the memory is "no longer in effect".
-    if (turn.topicProvider.name === "topics") {
+    // Never in a limited chat (CHAT-FORK-08): its text can be of strangers, and
+    // the cards are the owner's.
+    if (turn.topicProvider.name === "topics" && !isLimitedChat(ctx.db, sessionKey)) {
       const recall = await recallMemoryContext(
         envelope.userMessage.content,
         nativeWorkingDir(envelope.sessionMeta?.workingDir),
