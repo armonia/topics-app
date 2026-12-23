@@ -5,7 +5,7 @@
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
 #               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
-#               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno
+#               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
@@ -25,6 +25,7 @@ OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
 CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
 TMP_ROOT=${NODE_DISK_TMP:-/tmp}
 SRV=${NODE_DISK_SRV:-/srv}
+TOPICS_HOME=${NODE_DISK_TOPICS_HOME:-/home/topics}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -139,6 +140,21 @@ caches() {  # tetto in GB (0 = tutte)
       drop cache "$c"
     done
   done
+  # A busy owner (offload is never idle): the cache stays, only files nobody read for CACHE_STALE_DAYS days go, and only
+  # from caches that fetch a missing file again. Never bun or uv: they trust an extracted package as it is, so one file
+  # gone installs a broken package with exit 0 (23/12, bun 1.4.2). Those go whole, when the owner is idle.
+  local n
+  for h in "$OFF" "$TOPICS_HOME"; do [ -d "$h" ] && ! user_idle "$h" || continue
+    for c in "$h"/.npm/_cacache "$h"/.local/share/pnpm/store "$h"/.cache/pnpm "$h"/.cache/pip; do
+      [ -d "$c" ] || continue
+      [ "$1" -gt 0 ] && [ "$(du -xsm "$c" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
+      n=$(find "$c" -xdev -type f -atime +"${CACHE_STALE_DAYS:-2}" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}')
+      [ "${n:-0}" -gt 0 ] || continue
+      BASIN[cache-stale]=$(( ${BASIN[cache-stale]:-0} + n )); FREED=$((FREED + n))
+      if [ -n "$DRY" ]; then log "toglierei cache-stale ${n}M $c"
+      else log "tolgo cache-stale ${n}M $c"; find "$c" -xdev -type f -atime +"${CACHE_STALE_DAYS:-2}" -delete 2>/dev/null; fi
+    done
+  done
 }
 
 # Docker rootless di offload (install-offload-docker.sh): il suo data-root e' un file loop col suo tetto, quindi non libera
@@ -201,6 +217,36 @@ runner_dedup() {
   touch "$DEDUP_STAMP"
 }
 
+# The private /tmp of every runner unit (PrivateTmp) outlives its jobs and nothing else looks inside it. 23/12: 15 GB,
+# 14,000 miniflare folders among them. ci-job-done.sh empties it after each topics-app job; this is the net for the
+# runners of the other repos. No job lasts JOB_TMP_IDLE_MIN minutes (360).
+# An entry goes only when nothing in it, itself included, was written or created that recently (mtime or ctime: tar,
+# cp -a and unzip keep old mtimes), and that is read again right before its removal. Never decide from a list of what
+# is recent taken earlier: jobs write meanwhile, and what one just created is missing from the list (23/12, rustup's
+# download removed under it, run 51225852680). A find that fails keeps the entry.
+job_stale() {  # entry
+  local recent idle=${JOB_TMP_IDLE_MIN:-360}
+  [ -e "$1" ] || return 1
+  recent=$(find "$1" -xdev \( -mmin -"$idle" -o -cmin -"$idle" \) -print -quit 2>/dev/null) || return 1
+  [ -z "$recent" ]
+}
+# One line per unit, not per entry: there are thousands.
+job_tmp() {
+  local u d mb
+  for u in "$TMP_ROOT"/systemd-private-*runner@*/tmp; do
+    [ -d "$u" ] || continue
+    local old=()
+    for d in "$u"/*; do job_stale "$d" && old+=("$d"); done
+    [ ${#old[@]} -gt 0 ] || continue
+    mb=$(printf '%s\0' "${old[@]}" | du -xscm --files0-from=- 2>/dev/null | tail -1 | cut -f1); mb=${mb:-0}
+    BASIN[job-tmp]=$(( ${BASIN[job-tmp]:-0} + mb )); FREED=$((FREED + mb))
+    if [ -n "$DRY" ]; then log "toglierei job-tmp ${mb}M $u (${#old[@]} voci)"
+    else log "tolgo job-tmp ${mb}M $u (${#old[@]} voci)"
+      for d in "${old[@]}"; do job_stale "$d" && rm -rf --one-file-system "$d"; done
+    fi
+  done
+}
+
 BEFORE=$(free_pct)
 # --- sempre ---
 docker_basin
@@ -213,6 +259,7 @@ playwright_old
 caches "${CACHE_CAP_GB:-4}"
 cargo_targets "${TARGET_CAP_GB:-10}" $(( ${TARGET_IDLE_H:-24} * 60 ))
 test_scratch
+job_tmp
 runner_diag
 runner_dedup
 
