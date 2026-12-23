@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
-      "shard": "1",
-      "at": "2026-12-21T01:37:52.105Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "asker alive: reload, the panel is still there, the answer is the tool's result",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
-      "shard": "1",
-      "at": "2026-12-21T01:37:52.105Z"
-    },
-    {
-      "file": "chat-native-tool-phases.spec.ts",
-      "title": "a question answered in another window before its row reaches the sender is not asked again there",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: locator('[data-testid^=\"tool-call-row-\"]').nth(1)\nExpected: \"running\"\nTimeout: 3000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 3000ms\n  - waiting for locator('[data-testid^=\"tool-call-row-\"]').nth(1)\n\n\nsender timeline:\n     0 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_0_7 pending\n    11 ms  ws  stream:tool_call _0_1_7 pending\n    12 ms  ws  stream:tool_call _0_1_7 pending\n    54 ms  ws  stream:tool_call _0_0_7 r…",
-      "sha": "6618bf9de19553e62c6293758573f93efa4c7ae1",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707003621",
-      "shard": "5",
-      "at": "2026-12-21T01:44:05.243Z"
-    },
-    {
-      "file": "chat-turn-end-still.spec.ts",
-      "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "468d5e27b8fadc4551666d871ba38d1cbead92d6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707734433",
-      "shard": "2",
-      "at": "2026-12-21T01:45:02.521Z"
-    },
-    {
-      "file": "system-memory-handoff.spec.ts",
-      "title": "un passaggio di consegne che va alla sessione giusta (MEM-01)",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('system-pane')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('system-pane')",
-      "sha": "468d5e27b8fadc4551666d871ba38d1cbead92d6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707734433",
-      "shard": "7",
-      "at": "2026-12-21T01:45:11.546Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"2506d261-0840-4cf1-8f0d-b1495aaf6b7f\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797817094998\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "468d5e27b8fadc4551666d871ba38d1cbead92d6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707734433",
-      "shard": "3",
-      "at": "2026-12-21T01:47:05.507Z"
-    },
-    {
-      "file": "dictation-realtime.spec.ts",
-      "title": "a partial appears while speaking, the committed segment lands in the composer",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: an audio chunk arrived with no samples\n\nexpect(received).toBeTruthy()\n\nReceived: \"\"",
-      "sha": "468d5e27b8fadc4551666d871ba38d1cbead92d6",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50707734433",
-      "shard": "3",
-      "at": "2026-12-21T01:47:05.507Z"
-    },
-    {
       "file": "tab-switch-instant.spec.ts",
       "title": "with a server that answers in 5 s a tab switch is still final on the first frame and under 100 ms",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51382163146",
       "shard": "6",
       "at": "2026-12-23T16:50:37.320Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "4",
+      "at": "2026-12-23T17:07:43.349Z"
+    },
+    {
+      "file": "sub-agent-description-cut.spec.ts",
+      "title": "the row never lays out without the body while the description is cut (ResizeObserver, 900 px)",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13911/\", waiting until \"load\"",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "7",
+      "at": "2026-12-23T17:12:20.582Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"c57f28e8-b7e3-4c09-b0ef-e9249fbe0039\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798045404097\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "3",
+      "at": "2026-12-23T17:08:53.970Z"
+    },
+    {
+      "file": "chat-native-tool-phases.spec.ts",
+      "title": "a question answered in another window before its row reaches the sender is not asked again there",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid^=\"tool-call-row-\"]').nth(1)\nExpected: \"running\"\nReceived: \"success\"\nTimeout:  3000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 3000ms\n  - waiting for locator('[data-testid^=\"tool-call-row-\"]').nth(1)\n    9 × locator resolved to <div data-status=\"success\" data-testid=\"tool-call-row-toolu_askq_0_1_7\" class=\"text-compact rounded-md transition-colors  \">…</div>\n      - unexpected value \"success\"\n\n\nsender timeline:\n     0 ms  ws  stream:tool_call _0_0_7 pending\n     5 ms  ws  stream:tool_call _0_0_7 …",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "1",
+      "at": "2026-12-23T17:02:38.380Z"
+    },
+    {
+      "file": "usability-audit.spec.ts",
+      "title": "user menu, system level and settings levels",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: user-menu @ phone-390x844\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   \"NOT REACHED settings: appearance: expect(locator).toBeVisible() failed |  | Locator: getByTestId('topics-menu-appearance-menu').locator('button, input, select, [role=menuitem], [role=switch], [role=radio]').first()\",\n+   \"NOT REACHED settings: notifications: locator.click: Timeout 15000ms exceeded. | Call log: |   - waiting for getByTestId('mobile-chrome-profile')\",\n+   \"NOT REACHED settings: view: locator.click: Timeout 15000ms exceeded. | Call log:…",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "5",
+      "at": "2026-12-23T17:11:18.896Z"
+    },
+    {
+      "file": "sw-navigation-preload.spec.ts",
+      "title": "every address opened in a tab reaches the server once",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: page.waitForFunction: Timeout 15000ms exceeded.",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "5",
+      "at": "2026-12-23T17:11:18.896Z"
+    },
+    {
+      "file": "board-recapture-preview.spec.ts",
+      "title": "RECAPTURE-01: card senza evidenza → un click → l'anteprima sulla card",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-task-card=\"7143cc43-f0d9-4143-9c15-9281e66ad2f9\"]').getByTestId('preview-card').locator('img')\nExpected: visible\nTimeout: 90000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 90000ms\n  - waiting for locator('[data-task-card=\"7143cc43-f0d9-4143-9c15-9281e66ad2f9\"]').getByTestId('preview-card').locator('img')",
+      "sha": "fdd016dcb21b987bea68a3c3cd3b0491c1fd1909",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51386351392",
+      "shard": "6",
+      "at": "2026-12-23T17:12:34.388Z"
     }
   ]
 }
