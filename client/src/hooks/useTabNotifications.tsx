@@ -36,9 +36,10 @@ function useMinuteClock(running: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
+    const read = () => setNow(Date.now());
+    const first = setTimeout(read, 0); // `now` is as old as the last card at work
+    const timer = setInterval(read, 60_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
   }, [running]);
   return now;
 }

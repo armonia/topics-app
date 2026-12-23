@@ -128,6 +128,14 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await expect(page.locator(`[data-task-card="${runningId}"]`)).toBeVisible({ timeout: 20_000 });
   }
 
+  /** On a phone the sidebar is a sheet over the board: the sidebar shortcut folds it away. */
+  async function foldSidebar(page: Page, width: number): Promise<void> {
+    const sidebar = page.locator('[aria-label="Topics sidebar"]');
+    if (width >= 800 || (await sidebar.getAttribute("data-drawer")) !== "open") return;
+    await page.keyboard.press("ControlOrMeta+b");
+    await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
+  }
+
   const minutesLeft = async (page: Page): Promise<number> => {
     const el = page.locator(`[data-task-card="${runningId}"]`).getByTestId("card-countdown");
     const text = (await el.textContent()) ?? "";
@@ -165,6 +173,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await openBoard(page);
     await expect(card.getByTestId("card-countdown")).toHaveAttribute("data-state", "over", { timeout: 15_000 });
     await expect.poll(() => minutesLeft(page), { timeout: 15_000 }).toBe(5);
+    await card.screenshot({ path: `${SHOTS}/card-over-1440.png` });
     runningMs = 30 * MIN;
   });
 
@@ -190,6 +199,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
         await openBoard(page);
         const card = page.locator(`[data-task-card="${runningId}"]`);
         await expect(card.getByTestId("card-countdown")).toBeVisible();
+        await foldSidebar(page, width);
         await card.scrollIntoViewIfNeeded();
         // Nothing the card draws may spill out of the card, at any width.
         const box = await card.boundingBox();
@@ -242,11 +252,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
         // Sidebar: the board counts and the running line.
         const sidebar = page.locator('[aria-label="Topics sidebar"]');
         if (await sidebar.isVisible()) await sidebar.screenshot({ path: `${SHOTS}/sidebar-${width}-${scheme}.png` });
-        // On a phone the sidebar is a sheet over the board: the sidebar shortcut folds it away.
-        if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "open") {
-          await page.keyboard.press("ControlOrMeta+b");
-          await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
-        }
+        await foldSidebar(page, width);
         // Drawer with the exact weight and the sum of the children.
         // On a phone the sidebar sheet lies over the board: the card is opened by its own click event.
         await page.locator(`[data-task-card="${runningId}"]`).dispatchEvent("click");
