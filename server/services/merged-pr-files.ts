@@ -8,9 +8,11 @@
  * recover work that was already there and a local branch kept forever.
  *
  * The rule: the branch has a pull request MERGED into the default branch, and
- * every file the branch changed is identical in the merge commit. Then the work
- * reached main, whatever main did afterwards. One differing file and the branch
- * stays, with that file named. A lookup that fails proves nothing.
+ * every file the branch changed is identical in the merge commit, or becomes so
+ * once the branch is replayed on main as it was just before the merge (main had
+ * edited other lines of the same file). Then the work reached main, whatever main
+ * did around it. One differing file and the branch stays, with that file named.
+ * A lookup that fails proves nothing.
  */
 import { fetchMergedPullRequests } from "./merged-pr-proof";
 import { githubPort, type Got, type QueuedPullRequest } from "./ci-evidence";
@@ -46,6 +48,14 @@ async function diffNames(run: GitRunner, repoPath: string, range: string[], path
     "--", ...paths.map((p) => `:(literal)${p}`),
   ]);
   return r.code === 0 ? r.stdout.split("\0").filter((p) => p.length > 0) : null;
+}
+
+/** Of `files`, those the merge commit holds differently from the branch replayed on the commit before it. */
+async function stillDiffering(run: GitRunner, repoPath: string, tip: string, merge: string, files: string[]): Promise<string[]> {
+  // Exit 1 is a conflict: the conflicted file carries markers, so it still differs.
+  const replay = await run(repoPath, ["merge-tree", "--write-tree", `${merge}^`, tip]);
+  if (replay.code !== 0 && replay.code !== 1) return files;
+  return (await diffNames(run, repoPath, [replay.stdout.split("\n")[0]!.trim(), merge], files)) ?? files;
 }
 
 /** The merge commit is in this clone and on the published main; one fetch when it is not (yet). */
@@ -85,8 +95,9 @@ export async function checkMergedPr(
     const changed = [...new Set([...onBranch, ...onHead])];
     // An empty list is not a proof.
     if (changed.length === 0) continue;
-    const files = await diffNames(run, repoPath, [tip, merge], changed);
-    if (!files) continue;
+    const atTip = await diffNames(run, repoPath, [tip, merge], changed);
+    if (!atTip) continue;
+    const files = atTip.length === 0 ? atTip : await stillDiffering(run, repoPath, tip, merge, atTip);
     if (files.length === 0) return { state: "on-main", pr: pr.number, mergeCommit: merge };
     if (verdict.state === "unknown") verdict = { state: "differs", pr: pr.number, mergeCommit: merge, files };
   }

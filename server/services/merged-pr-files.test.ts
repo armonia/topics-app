@@ -22,6 +22,13 @@ describe("merged pull request rule", () => {
     expect(verdict).toMatchObject({ state: "differs", files: ["a.txt"] });
   });
 
+  test("main editing other lines of the same file before the squash is not a difference", async () => {
+    const pr = fx.squashedOverMovedMain();
+    expect((await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) })).state).toBe("on-main");
+    fx.commitOn(pr.branch, "c.txt", "added after the merge\n");
+    expect(await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr) })).toMatchObject({ state: "differs", files: ["c.txt"] });
+  });
+
   test("a failed lookup, or a merge into another branch, proves nothing", async () => {
     const pr = fx.squashedBranch();
     expect((await checkMergedPr(fx.repo, pr.branch, { lookup: async () => ({ ok: false, error: "rate limit" }) })).state).toBe("unknown");
