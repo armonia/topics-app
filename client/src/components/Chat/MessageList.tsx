@@ -19,7 +19,6 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
 import { LiveTurnDock } from './LiveTurnDock';
 import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
-import { usePaneIdleHold } from '../../state/pane/residency/holds';
 import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
@@ -345,9 +344,6 @@ export function MessageList({
   // Specchio a schermo di `!anchored`: serve solo a bottone "torna in fondo" e
   // banner. Non è una seconda autorità — nessuno lo legge per decidere.
   const [isScrolledUp, setIsScrolledUp] = useState(false);
-  // A list left scrolled up reopens at the bottom (`listStateCache.ts`): the
-  // project around it does not go for idleness while someone holds a place in it.
-  usePaneIdleHold(isScrolledUp);
   const lastScrollTopRef = useRef(0);
   /** Il punto più alto da cui l'utente sta scendendo DENTRO un gesto: serve a
    *  sommare i cali piccoli di un trackpad o di un dito. Vedi `onScroll`. */

@@ -202,9 +202,8 @@ describe('sfratto', () => {
   function oneOverBudget(): string[] {
     const keys = ['b0', 'b1', 'b2', 'b3', 'b4'];
     reportSurface('s1', browser(...keys), keys); // tutte visibili: pavimento
-    ck.advance(MIN_DWELL_MS + 1);
+    ck.advance(MIN_DWELL_MS + 1); // il dwell delle nascoste partirà da scaduto
     reportSurface('s1', browser(...keys), ['b4']); // lo split si richiude
-    ck.advance(MIN_DWELL_MS); // the dwell counts from here, when they were hidden
     return keys;
   }
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect } from 'react';
-import { holdKey, holdKeyWhileIdle } from './registry';
+import { holdKey } from './registry';
 
 /**
  * The keys of every pane shell around us, outermost first. Published by
@@ -39,22 +39,10 @@ export const PaneKeysContext = createContext<readonly string[]>([]);
  * nulla: nessuna chiave da trattenere, nessun errore.
  */
 export function usePaneHold(active: boolean): void {
-  useKeysHold(active, holdKey);
-}
-
-/**
- * For work an unmount does NOT lose (a running turn, a saved draft, a live
- * terminal): keeps the pane from going because time passed, not from the cap.
- */
-export function usePaneIdleHold(active: boolean): void {
-  useKeysHold(active, holdKeyWhileIdle);
-}
-
-function useKeysHold(active: boolean, hold: (key: string) => () => void): void {
   const keys = useContext(PaneKeysContext);
   useEffect(() => {
     if (!active) return;
-    const releases = keys.map(hold);
+    const releases = keys.map(holdKey);
     return () => { for (const release of releases) release(); };
-  }, [keys, active, hold]);
+  }, [keys, active]);
 }

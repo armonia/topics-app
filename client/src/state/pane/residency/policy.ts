@@ -43,13 +43,6 @@ export interface ResidencyInput {
   visible: ReadonlySet<string>;
   /** Trattenute da un motivo esplicito: agente al volante, upload in volo. */
   held: ReadonlySet<string>;
-  /**
-   * Kept from the IDLE rule only, never from the count cap: work that survives
-   * an unmount (a running turn, a saved draft, a live terminal) but that nobody
-   * should find reloaded just because time passed. Making these full holds
-   * would let every project with a running agent escape the cap of `heavy`.
-   */
-  idleHeld: ReadonlySet<string>;
   /** Ultimo istante in cui la chiave è stata visibile. Assente = mai vista. */
   lastTouchedAt: ReadonlyMap<string, number>;
   now: number;
@@ -152,14 +145,6 @@ export const NATIVE_IDLE_EVICT_MS = 600_000;
  * on a machine with free RAM, so they piled up (card 782b0aa8).
  */
 export const NATIVE_IDLE_KEEP = 2;
-/**
- * The same rule for project windows. `RESIDENCY_BUDGET.heavy` bounds how many
- * hidden ones stay, not for how long, and each keeps its whole tree (chats,
- * lists, icons) mounted while nobody looks. The most recently seen hidden
- * project stays however long it is idle: it is the one people go back to.
- */
-export const HEAVY_IDLE_EVICT_MS = 600_000;
-export const HEAVY_IDLE_KEEP = 1;
 
 /** Possiede una WKWebView. */
 const NATIVE_TYPES = new Set<string>(['browser']);
@@ -199,7 +184,7 @@ export function residencyClassOf(paneType: string): ResidencyClass {
  *  6. il resto è sfrattato.
  */
 export function computeResident(input: ResidencyInput): ResidencyDecision {
-  const { visible, held, idleHeld, lastTouchedAt, now, budget, minDwellMs, memoryPressure, evictIdleNative } = input;
+  const { visible, held, lastTouchedAt, now, budget, minDwellMs, memoryPressure, evictIdleNative } = input;
 
   // Dedup per chiave: la stessa pane può essere riportata da due superfici (una
   // pane `project` e il gruppo che ospita, una finestra staccata che mostra la
@@ -273,14 +258,7 @@ export function computeResident(input: ResidencyInput): ResidencyDecision {
     light: budget.light,
   };
   const evicted = new Set<string>(evictedEarly);
-  let hiddenHeavy = 0;
   for (const c of contested) {
-    // `contested` is most recent first, so the first HEAVY_IDLE_KEEP are the kept ones.
-    if (c.cls === 'heavy' && hiddenHeavy++ >= HEAVY_IDLE_KEEP
-      && now - c.touched >= HEAVY_IDLE_EVICT_MS && !idleHeld.has(c.key)) {
-      evicted.add(c.key);
-      continue;
-    }
     if (left[c.cls] > 0) {
       left[c.cls] -= 1;
       resident.add(c.key);

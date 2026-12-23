@@ -22,7 +22,6 @@ import { signalsActions, useTerminalReloading } from '../../state/signals';
 import { useTerminalRosterAuthoritative, useTerminalSessions } from '../../contexts/TopicsContext';
 import { decideTerminalPaneStatus } from '../../hooks/rosterTrust';
 import { usePaneAlive } from '../../state/paneLiveness';
-import { usePaneIdleHold } from '../../state/pane/residency/holds';
 import { isWindowAwake } from '../../state/windowAwake';
 import { useT } from '../../hooks/useT';
 import { restartTerminalSession } from '../../lib/terminalReload';
@@ -283,8 +282,6 @@ export function SingleTerminalPane({ sessionId, onStale, isActive = true }: Sing
   // handshake against a row parked earlier alike. Null means «no code
   // recorded», which is what a park or a restart writes: not a zero.
   const [exitCode, setExitCode] = useState<number | null>(null);
-  // The session lives on the server, its screen and selection live here.
-  usePaneIdleHold(!stale && !resting && !dormantEmpty && !endedCleanly);
 
   // THE FOURTH SILENCE: the keys that went nowhere.
   // When the PTY bridge is down the server drops the keystroke on purpose (see

@@ -71,7 +71,7 @@ import { topicsRoutingBlocked } from '../../lib/topicsRoutingGate';
 import { copyText } from '../../lib/clipboard';
 import { writeCursor, markActiveComposer, restoreCursor } from '../../lib/composerCursor';
 import { isDraftTopicId } from '../../lib/composerMemory';
-import { usePaneHold, usePaneIdleHold } from '../../state/pane/residency/holds';
+import { usePaneHold } from '../../state/pane/residency/holds';
 import { useSessionMessages } from '../../state/useSessionMessages';
 import { SideQuestionPanel } from './SideQuestionPanel';
 import { useSideQuestion } from './useSideQuestion';
@@ -505,9 +505,6 @@ function ChatPaneComponent({
   // chat no longer reaches this pane, nor `App` above it (`sessionFlags.ts`).
   const currentLoading = useSessionFlagValue(topic.sessionKey, isSessionLoading);
   const currentStreaming = useSessionFlagValue(topic.sessionKey, isSessionStreaming);
-  // Both survive an unmount, so the count cap may still take this pane: they
-  // only keep the project around it from going because time passed.
-  usePaneIdleHold(currentStreaming || message.trim().length > 0);
   const currentStoppedByUser = useSessionFlagValue(topic.sessionKey, wasSessionStopped);
   // ⌘F inside this chat (CHAT-FIND-01): the pane's id from its host, or the
   // topic's when it is drawn somewhere that is not a pane (the board drawer).
