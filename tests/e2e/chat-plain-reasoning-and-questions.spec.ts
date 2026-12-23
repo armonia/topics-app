@@ -1,6 +1,6 @@
 /**
  * The reasoning is grey text without a container, only commands fold when the
- * turn ends, and a question in the deck is readable down to «Altro», at the
+ * turn ends, and a question in the deck is readable down to its free answer, at the
  * four widths of the board and in the dark theme.
  *
  * @covers THINK-07
