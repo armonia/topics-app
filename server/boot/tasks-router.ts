@@ -402,6 +402,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // dot-dirs and vanished paths are dropped so the picker/sidebar stay clean;
     // the resolver above keeps the FULL union so those hashes still invert.
     listProjectDirs: listSelectableProjectDirs,
+    acceptUnknownBoards: process.env.TOPICS_E2E === "1",
     listRepoRoots: listKnownDeliveryRepoRoots,
   });
 

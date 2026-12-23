@@ -37,7 +37,11 @@ describe("card origin and agent-card contract", () => {
     router = createTasksRouter(makeCtx(db, [], {
       sv: { projectPath: "/proj/one", name: "sv", topicId: "victim" },
       [GLOBAL_KEY]: { projectPath: "/proj/one", name: "coordinator", topicId: GLOBAL_TOPIC_ID },
-    }), undefined, { listProjectDirs: () => ["/proj/one", "/proj/two"] });
+    }), undefined, {
+      listProjectDirs: () => ["/proj/one", "/proj/two"],
+      // `pX` is a made-up board: the board check has its own file (tasks.board-target.test.ts).
+      acceptUnknownBoards: true,
+    });
   });
 
   // A session door is called by that session's own bridge, so it carries the
