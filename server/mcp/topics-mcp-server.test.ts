@@ -2331,11 +2331,11 @@ describe("callSpawnAgent", () => {
 
   test("surfaces a depth/concurrency 429 from the server", async () => {
     const fetchImpl = stubFetch(async () =>
-      new Response(JSON.stringify({ error: "max 5 live sub-agents per session" }), { status: 429 }),
+      new Response(JSON.stringify({ error: "sub-agent depth limit (2) reached" }), { status: 429 }),
     );
     await expect(
       callSpawnAgent({ baseUrl: "http://x", sessionKey: "s" }, { prompt: "go" }, fetchImpl),
-    ).rejects.toThrow(/max 5 live sub-agents/);
+    ).rejects.toThrow(/depth limit \(2\)/);
   });
 });
 

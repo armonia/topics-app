@@ -127,7 +127,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   function localTurns(): number {
     return [...inFlight.values()].filter((slot) => !isNodeSessionKey(slot.sessionKey)).length;
   }
-  function floorVerdict(cleanupReservations = true, projectId?: string | null, priceGB?: number, floorGB?: number, nativeChild = false): ResourceFloorVerdict {
+  function floorVerdict(cleanupReservations = true, projectId?: string | null, priceGB?: number, floorGB?: number, nativeChild = false, childrenHere = false): ResourceFloorVerdict {
     const price = priceGB ?? agentMemPrice(projectId);
     const launchEntries = regularLocalLaunchEntries(cleanupReservations);
     const launches = launchEntries.map(([, at]) => at);
@@ -163,7 +163,7 @@ export function createAdmission(ctx: DispatcherCtx) {
       reservedCards: resources ? 0 : launches.length + exemptReservedCards,
       spendingHere: launches.length + exemptReservedCards + Math.max(0, checks) > 0,
       ourWorkRunning: (localMemorySeatTaken() ? 1 : 0) + Math.max(0, checks)
-        + noCheckExemptions.untrackedCount(new Set(inFlight.keys())) > 0,
+        + noCheckExemptions.untrackedCount(new Set(inFlight.keys())) > 0 || childrenHere,
     }) ?? { reason: null, kind: null, memoryFirstCardExempt: false };
   }
   function admissionVerdictNow(): ResourceFloorVerdict {
@@ -352,7 +352,16 @@ export function createAdmission(ctx: DispatcherCtx) {
     return buildDispatchAdmissionPreview({
       frozenCount: activeFrozenCount,
       drainBlock: ctx.runs.drainBlock,
-      floorVerdict: () => floorVerdict(false, undefined, price, floorGB, !cli),
+      floorVerdict: () => {
+        const ask = (childrenHere: boolean) => floorVerdict(false, undefined, price, floorGB, !cli, childrenHere);
+        const verdict = ask(false);
+        // The first-seat exemption is for a machine with nothing of ours on it, and live sub-agents
+        // are ours: without this a chat with no card running is never held by memory (SUBAGENT-15).
+        if (!verdict.memoryFirstCardExempt || !deps.liveLocalSubagents?.()) return verdict;
+        const held = ask(true);
+        // A window still warming up measures nothing: it holds no child that the exemption let through.
+        return held.kind === "memory_warmup" ? verdict : held;
+      },
       globalCap: () => deps.svc.getGlobalCap(),
       budgetVerdict: (cap) => budgetVerdict(cap, price, undefined, undefined, !cli),
       memoryClause,

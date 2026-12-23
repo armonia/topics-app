@@ -492,12 +492,51 @@ describe("limits counted from the rows (SUBAGENT-15)", () => {
     }
   }, 30_000);
 
-  test("five children of a parent still count after a restart emptied the live map", async () => {
-    for (let i = 0; i < 5; i++) seedRunning(`p${i}`, MEDIUM_CHAT);
-    const { status, body } = await spawn(MEDIUM_CHAT, {});
+  test("no fixed number per chat: the sixth and the twelfth child of one chat start", async () => {
+    const parent = topicKey(9);
+    topic(parent, "claude-sonnet-5-5[1m]");
+    for (let n = 1; n <= 12; n++) {
+      const { status, body } = await spawn(parent, {});
+      expect({ n, status, error: body.error }).toEqual({ n, status: 200, error: undefined });
+    }
+  }, 120_000);
+
+  test("no memory, no card running: the real gate refuses the second local child and says why", async () => {
+    const terminal = await import("../../server/routes/terminal");
+    const { createDispatchResourceBlock } = await import("../../server/services/dispatch-resource-block");
+    const { countRunningLocalChildren } = await import("../../server/lib/subagent-store");
+    const { harness, shutdownDispatchers } = await import("../../server/services/dispatch-admission-parity-helpers");
+    const heldMemory = () => ({ measurable: true, heldGB: 0.5, latestGB: 0.5, coveredMs: 120_000 });
+    const { dispatcher } = harness({
+      heldMemory,
+      isCliRuntime: () => false,
+      resourceBlock: createDispatchResourceBlock({ worktreesPath: () => ROOT, readFreeGB: () => 500, heldMemory, isCliRuntime: () => false }),
+      liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
+    });
+    terminal.setChildAdmissionPreview(() => dispatcher.childAdmissionPreview?.() ?? null);
+    try {
+      // Nothing of ours is running: the first one goes through, as the first card does.
+      expect((await spawn(SONNET_CHAT, {})).status).toBe(200);
+      const { status, body } = await spawn(SONNET_CHAT, {});
+      expect(status).toBe(429);
+      expect(body.error).toContain("no memory for another sub-agent");
+      expect(body.error).toContain("0.5 GB");
+      expect(body.error).toContain("1 live for this parent");
+    } finally {
+      terminal.setChildAdmissionPreview(null);
+      shutdownDispatchers();
+    }
+  }, 60_000);
+
+  test("a grandchild of a chat is refused past depth 2", async () => {
+    const child = await spawn(SONNET_CHAT, { name: "depth-1" });
+    const childKey = child.body.agentId as string;
+    const grandchild = await spawn(childKey, { name: "depth-2" });
+    expect(grandchild.status).toBe(200);
+    const { status, body } = await spawn(grandchild.body.agentId as string, {});
     expect(status).toBe(429);
-    expect(body.error).toContain("max 5 live sub-agents per session");
-  });
+    expect(body.error).toContain("depth limit (2)");
+  }, 60_000);
 });
 
 describe("the roster, the transcript reads and the slots of a live child (SUBAGENT-11, 14, 15, 16)", () => {

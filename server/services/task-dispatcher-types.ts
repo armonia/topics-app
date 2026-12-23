@@ -134,6 +134,8 @@ export interface DispatcherDeps {
   memoryHistory?: () => DispatchMemoryHistoryPoint[];
   /** Cached process owners; this callback must not start another probe. */
   memoryConsumers?: () => Array<{ label: string; gb: number }>;
+  /** Sub-agents working on this machine, chat children included. Absent = none. */
+  liveLocalSubagents?: () => number;
   /** Whether the selected agent runtime is the CLI process runtime. */
   isCliRuntime?: () => boolean;
   /**

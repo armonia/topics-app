@@ -82,8 +82,6 @@ export function configureSubagentRuntime(d: SubagentRuntimeDeps): void {
 // Max depth 2 (subagent-nativi, choice 3): shared with the native provider,
 // which hides the delegation tools from a grandchild.
 import { MAX_AGENT_DEPTH } from "./subagent-tool-policy";
-/** Max live children per parent — a runaway parent can't fork unbounded PTYs. */
-export const MAX_CHILDREN_PER_PARENT = 5;
 
 /**
  * What the server tracks of a live child between two looks at its transcript.
@@ -520,20 +518,13 @@ function sweepDormantChildRows(now = Date.now()): void {
 
 
 /**
- * The machine-wide cap on children is memory, not a number.
+ * Why a new child of `parentKey` cannot start, or null (SUBAGENT-15).
  *
- * It was 6 (choice 4 of subagent-tool-standard, 01/10) when every child was a
- * Claude CLI of ~300 MB. Since 04/10 children run on the engine at 40-60 MB:
- * on 15/11 six native children, one of them working for six hours, held every
- * slot with 22 GB free, and every chat that delegated got a 429. Now the cards'
- * admission decides, priced for one child (`machineRoom`). Against a parent
- * that keeps spawning, the 5 children per parent and the depth of 2 remain.
- */
-
-/**
- * Why a new child of `parentKey` cannot start, or null (SUBAGENT-15). Counted
- * from the `running` rows, which a restart does not reset, together with the
- * live map for children born before the table; a retired child holds no slot.
+ * No fixed number of children, per parent or across the machine: both caps (6
+ * machine-wide, 5 per parent) dated from CLI children of ~300 MB, while engine
+ * children weigh 40-60 MB. What holds a runaway parent is the depth cap here,
+ * the memory of this machine for a local child (`machineRoom`) and the node's
+ * `slots` for a remote one (`pickNodeForChild`, the `skipMemory` callers).
  */
 export function subagentLimitRefusal(parentKey: string, live: { depth: number; childIds: readonly string[] }, opts: { skipMemory?: boolean } = {}): string | null {
   const db = getDatabase();
@@ -542,9 +533,8 @@ export function subagentLimitRefusal(parentKey: string, live: { depth: number; c
   if (Math.max(live.depth, rowDepth) + 1 > MAX_AGENT_DEPTH) {
     return `sub-agent depth limit (${MAX_AGENT_DEPTH}) reached`;
   }
-  const mine = new Set([...runningSubagents(db, parentKey).filter((r) => !isAdoptedSubagent(db, r.id)).map((r) => r.id), ...live.childIds]); // an adopted chat holds no slot (card 43ff321b)
-  if (mine.size >= MAX_CHILDREN_PER_PARENT) return `max ${MAX_CHILDREN_PER_PARENT} live sub-agents per session`;
-  if (opts.skipMemory) return null; // node child: no memory of this machine
+  const mine = new Set([...runningSubagents(db, parentKey).filter((r) => !isAdoptedSubagent(db, r.id)).map((r) => r.id), ...live.childIds]); // an adopted chat is not counted as a child (card 43ff321b)
+  if (opts.skipMemory) return null; // not known to stay here yet: a node child is held by the node's slots
   let room: { admit: boolean; reason: string } | null = null;
   try { room = configured?.machineRoom?.() ?? null; } catch { /* unmeasurable: lets it through */ }
   if (room && !room.admit) {

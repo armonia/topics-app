@@ -552,10 +552,8 @@ describe("depth 2: a child delegates once, a grandchild does not (SUBAGENT-15, C
     expect(toolAllowedByPolicy(nativeSubagentToolPolicy(grand.body.sessionKey as string), "spawn_agent")).toBe(false);
   });
 
-  test("native children working hold slots: the sixth live one under a parent is refused", async () => {
+  test("native children working do not cap their chat: the sixth and the twelfth start", async () => {
     mode = "hold";
-    for (let i = 0; i < 5; i++) expect((await spawn(OTHER_PARENT, { name: `slot ${i}` })).status).toBe(200);
-    const sixth = await spawn(OTHER_PARENT, { name: "slot 5" });
-    expect(sixth.status).toBe(429);
-  });
+    for (let n = 1; n <= 12; n++) expect((await spawn(OTHER_PARENT, { name: `working ${n}` })).status).toBe(200);
+  }, 60_000);
 });
