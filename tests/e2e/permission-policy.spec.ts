@@ -9,6 +9,8 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { openHomePanel } from "./helpers/user-menu";
 import IT from "../../client/src/lib/i18n-it";
+import { bannerLog, stubBannersAndWindow } from "./helpers/attention";
+import { topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
 
 
@@ -61,6 +63,66 @@ const TOOL_INPUT = { flyFrom: "NAP", flyTo: "RAK" };
 const TOOL_CALL_ID = "toolu_policy_flow";
 const NOTE = "Reaches an external service: needs your call.";
 const RULES = "Ask me before anything that books or pays.";
+
+/**
+ * The real road of «Approva per me»: nothing is painted or noted by the test.
+ * The server's reviewer flags the request (a command too long to be read whole
+ * is a fixed flag, no model involved) and it must reach the person in the OS
+ * banner, the bell and the chat.
+ *
+ * Declared first: the flow below moves the app-wide default, and this one needs
+ * the fresh default.
+ *
+ * @covers PERMPOL-01
+ */
+test("a request the reviewer cannot approve reaches the person: banner, bell and chat", async ({ page, request }) => {
+  const name = `flagged-${Date.now()}`;
+  const topicId = (await createTopic(request, name)).id;
+  try {
+    const all = await request.get(`${BASE}/api/topics`, { ignoreHTTPSErrors: true });
+    const { topics } = (await all.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
+    const sessionKey = Object.values(topics).find((t) => t.id === topicId)!.sessionKey;
+    const toolUseId = "toolu_policy_real_flag";
+    const input = { command: `npm publish --tag ${"x".repeat(4_100)}` };
+    const toolCall = { id: toolUseId, name: "Bash", args: input, status: "running" as const, startedAt: Date.now() };
+    await seedMessage(request, { sessionKey, role: "user", content: "publish it" });
+    await seedMessage(request, { sessionKey, role: "assistant", content: "Publishing:", toolCalls: [toolCall], blocks: [{ kind: "tool", toolCall }] });
+
+    await stubBannersAndWindow(page);
+    await resetPaneStore(page.request, [topicId]);
+    await goToApp(page);
+    await expect(page.getByTestId("inbox-button")).toBeVisible({ timeout: 15_000 });
+
+    const decided = (async () => {
+      for (let legs = 0; legs < 200; legs++) {
+        const r = await request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/permission`, {
+          data: { toolName: "Bash", input, toolUseId, legMs: 800 }, ignoreHTTPSErrors: true, timeout: 60_000,
+        });
+        const body = (await r.json()) as { decision?: string; pending?: boolean; cancelled?: boolean };
+        if (!body.pending) return body;
+      }
+      throw new Error("the bridge polled 200 times without a decision");
+    })();
+    decided.catch(() => {});
+
+    await expect.poll(async () => (await bannerLog(page)).map((b) => `${b.title} ${b.body}`).join("|"), { timeout: 15_000, message: "no OS banner" }).toContain(name);
+
+    await page.getByTestId("inbox-button").click();
+    const row = page.getByTestId("inbox-panel").locator(`li[data-subject="${topicSubject(topicId)}"]`);
+    await expect(row).toContainText("Permesso:", { timeout: 15_000 });
+    await expect(row.getByTestId("bell-allow")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.goto(`/topic/${topicId}`);
+    const panel = page.getByTestId(`tool-permission-${toolUseId}`);
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByTestId("tool-permission-reviewer-note")).toContainText("request too long to review");
+    await panel.getByTestId(`tool-permission-allow-${toolUseId}`).click();
+    expect((await decided).decision).toBe("allow");
+  } finally {
+    await deleteTopic(request, topicId).catch(() => {});
+  }
+});
 
 test.describe.serial("Permission policy", () => {
   const stamp = Date.now();
