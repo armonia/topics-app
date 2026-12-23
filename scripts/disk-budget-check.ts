@@ -36,6 +36,7 @@ import { existsSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileS
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { resolveAppDataDir, resolveDataDir, resolveStateDir, LIVE_REPO_ROOT } from "../server/lib/data-dir";
+import { fileMtimes } from "../server/lib/file-mtimes";
 import { topicsHome } from "../server/services/daemon-state";
 import { diskBudgetConfig, evaluateDiskBudget, type DiskBudgetFolder, type DiskBudgetSample } from "../server/lib/disk-budget";
 import { expiredLogFiles, logRetentionDays } from "../server/lib/log-retention";
@@ -127,10 +128,11 @@ function walkFiles(dir: string): string[] {
 function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv): string[] {
   let agents: string[] = [];
   try { agents = readdirSync(agentsRoot); } catch { /* no agents folder, nothing to compress */ }
-  const files: TranscriptFileStat[] = agents
+  const transcripts = agents
     .flatMap((agent) => walkFiles(join(agentsRoot, agent, "sessions")))
-    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"))
-    .map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs, compressed: path.endsWith(".gz") }));
+    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"));
+  const files: TranscriptFileStat[] = fileMtimes(transcripts)
+    .map((file) => ({ ...file, compressed: file.id.endsWith(".gz") }));
   const compressDays = transcriptCompressDays(env);
   const toCompress = filesToCompress(files, Date.now(), compressDays);
   if (DRY_RUN) return toCompress;
@@ -148,7 +150,7 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
 function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
   const retentionDays = mediaRetentionDays(env);
   if (retentionDays <= 0) return [];
-  const files: MediaFileStat[] = walkFiles(mediaDir).map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs }));
+  const files: MediaFileStat[] = fileMtimes(walkFiles(mediaDir));
   const expired = expiredMediaFiles(files, Date.now(), retentionDays);
   if (DRY_RUN) return expired;
   for (const path of expired) {
