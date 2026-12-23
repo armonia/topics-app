@@ -10,7 +10,7 @@
  * write it for the parent's project dir (a temp dir, so the folder under
  * `~/.claude/projects` is unique; it is removed at the end).
  *
- * @covers CHAT-FORK-01, CHAT-FORK-02, CHAT-FORK-03, CHAT-FORK-06
+ * @covers CHAT-FORK-01, CHAT-FORK-02, CHAT-FORK-03, CHAT-FORK-06, CHAT-FORK-07
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +18,8 @@ import { dirname, join } from "node:path";
 import { PROJECT_ROOT, cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
 import { createForkRouter } from "../../server/routes/fork";
 import { ClaudeCodeProvider } from "../../server/providers/claude-code";
+import { historyFromPersistedThread } from "../../server/providers/native/history-rehydrate";
+import { fitLimitedHistory } from "../../server/providers/native/limited-history";
 import { nativeHistorySource } from "../../server/providers/native/history-source";
 import { claudeTranscriptCandidates } from "../../server/lib/claude-transcript-path";
 import { consumeFork, pendingForkSessions, readForkOrigin } from "../../server/lib/chat-fork-store";
@@ -403,5 +405,75 @@ describe("a branch born with a limited list of tools (CHAT-FORK-06)", () => {
       expect([res.status, (await res.json() as { code: string }).code]).toEqual([409, "fork_unsupported"]);
     }
     for (const tools of [[], "bash", [1], [" "]]) expect((await fork(chat(turns(1)), { tools })).status).toBe(400);
+  });
+});
+
+describe("a branch made to be read (CHAT-FORK-07)", () => {
+  const tools = ["read_file"];
+  const day = (n: number, time = "10:00") => `2026-12-${String(n).padStart(2, "0")}T${time}:00.000Z`;
+  const contents = (sk: string) => (rowsOf(sk) as { content: string }[]).map((r) => r.content);
+  const call = { id: "tc1", name: "Read", args: { path: "a.ts" }, status: "success", result: "RESULT" };
+  const dated = () => chat([
+    { id: "u1", role: "user", content: "first", timestamp: day(1) },
+    { id: "a1", role: "assistant", content: "one", timestamp: day(2) },
+    { id: "u2", role: "user", content: "second", timestamp: day(3) },
+    { id: "a2", role: "assistant", content: "two", timestamp: day(4), thinking: "THOUGHT", toolCalls: [call] as never, blocks: [{ kind: "tool", toolCall: call }, { kind: "text", text: "two" }] as never },
+    { id: "a3", role: "assistant", content: "", timestamp: day(5), toolCalls: [{ ...call, id: "tc2" }] as never, blocks: [{ kind: "tool", toolCall: { ...call, id: "tc2" } }] as never },
+    { id: "u3", role: "user", content: "third", timestamp: day(6) },
+    { id: "a4", role: "assistant", content: "three", timestamp: day(7) },
+  ]);
+
+  test("only the period asked, opened by a person; only what was said, and no empty row", async () => {
+    const parent = dated();
+    const before = JSON.stringify(rowsOf(parent.sessionKey));
+    // from the answer of the 2nd: it has no question in there, so the branch opens at the 3rd
+    const res = await fork(parent, { tools, from: day(2), until: "2026-12-06T11:00:00+01:00", textOnly: true });
+    expect(res.status).toBe(201);
+    const branch = await res.json() as Topic;
+    expect(contents(branch.sessionKey)).toEqual(["second", "two", "third"]);
+    expect(JSON.stringify(rowsOf(branch.sessionKey))).not.toMatch(/RESULT|THOUGHT|tc1/);
+    expect(branch.forkedFrom).not.toHaveProperty("historyFrom");
+    expect(JSON.stringify(rowsOf(parent.sessionKey))).toBe(before);
+    // the period alone keeps the calls; without the fields everything is copied
+    const withCalls = await (await fork(parent, { tools, from: day(3) })).json() as Topic;
+    expect(contents(withCalls.sessionKey)).toEqual(["second", "two", "", "third", "three"]);
+    expect(JSON.stringify(nativeHistorySource(ctx, withCalls.sessionKey))).toContain("RESULT");
+    expect(rowsOf((await (await fork(parent, { tools })).json() as Topic).sessionKey)).toHaveLength(7);
+  });
+
+  test("a wrong or empty period, or no list of tools: 400 with its code, and no chat", async () => {
+    const parent = dated();
+    const count = topicCount();
+    for (const [body, code] of [
+      [{ from: day(1) }, "tools_required"], [{ textOnly: true }, "tools_required"],
+      [{ tools, from: "yesterday" }, "invalid_period"], [{ tools, until: "2026-12-06T11:00:00" }, "invalid_period"],
+      [{ tools, from: 5 }, "invalid_period"], [{ tools, from: day(4), until: day(3) }, "invalid_period"],
+      [{ tools, textOnly: "yes" }, "invalid_text_only"],
+      [{ tools, from: day(20) }, "empty_period"], [{ tools, from: day(4), until: day(5) }, "empty_period"],
+    ] as const) {
+      const res = await fork(parent, body);
+      expect([JSON.stringify(body), res.status, (await res.json() as { code: string }).code]).toEqual([JSON.stringify(body), 400, code]);
+    }
+    expect(topicCount()).toBe(count);
+  });
+
+  test("1.78 million characters fit a model of a million tokens; on 200k the branch says from when it starts", async () => {
+    const rows: Row[] = Array.from({ length: 1900 }, (_, i) => ({
+      id: `m${i}`, role: i % 2 ? "assistant" as const : "user" as const, content: `${i} `.padEnd(937, "a"),
+      timestamp: new Date(Date.parse(day(1)) + i * 60_000).toISOString(),
+    }));
+    const whole = await (await fork(chat(rows, { model: "claude-opus-5-6" }), { tools, textOnly: true })).json() as Topic;
+    expect(rowsOf(whole.sessionKey)).toHaveLength(1900);
+    expect(whole.forkedFrom).not.toHaveProperty("historyFrom");
+
+    const small = await (await fork(chat(rows, { model: "claude-opus-4-7" }), { tools, textOnly: true })).json() as Topic;
+    const kept = rowsOf(small.sessionKey) as { timestamp: string; content: string; role: string }[];
+    expect(kept.length).toBeGreaterThan(300);
+    expect(kept.length).toBeLessThan(400);
+    expect([kept[0].role, kept.at(-1)!.content]).toEqual(["user", rows.at(-1)!.content]);
+    expect(small.forkedFrom?.historyFrom).toBe(kept[0].timestamp);
+    // and the turn cuts nothing more: what the branch says is what the model reads
+    const sent = fitLimitedHistory(historyFromPersistedThread(nativeHistorySource(ctx, small.sessionKey), 1, null), "claude-opus-4-7");
+    expect(sent).toHaveLength(kept.length);
   });
 });

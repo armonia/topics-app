@@ -96,10 +96,11 @@ pub fn check(answer: &str, ids: &BTreeSet<i64>, known: &[Known]) -> Result<Vec<W
     Ok(a.works)
 }
 
-/// One day of one conversation, on its way to the model. On disk, so that a restart asks the same question again.
+/// One day of one conversation, of its guests or of everybody else, on its way to the model. On disk, so that a restart asks the same question again.
 struct Day {
     id: i64,
     conv: String,
+    walled: bool,
     from: i64,
     until: i64,
     topic: Option<(String, String)>,
@@ -115,29 +116,29 @@ struct Material {
     last_t: i64,
 }
 
-fn open_day(c: &Connection, conv: &str) -> rusqlite::Result<Option<Day>> {
-    c.query_row("SELECT id, conv, from_t, until_t, topic, session_key, retried, tries, why FROM retro_splits WHERE conv = ?1 AND state = 'open'", [conv], |r| {
+fn open_day(c: &Connection, conv: &str, walled: bool) -> rusqlite::Result<Option<Day>> {
+    c.query_row("SELECT id, conv, from_t, until_t, topic, session_key, retried, tries, why FROM retro_splits WHERE conv = ?1 AND walled = ?2 AND state = 'open'", (conv, walled), |r| {
         let topic: Option<String> = r.get(4)?;
-        Ok(Day { id: r.get(0)?, conv: r.get(1)?, from: r.get(2)?, until: r.get(3)?, topic: topic.zip(r.get(5)?), retried: r.get(6)?, tries: r.get(7)?, why: r.get(8)? })
+        Ok(Day { id: r.get(0)?, conv: r.get(1)?, walled, from: r.get(2)?, until: r.get(3)?, topic: topic.zip(r.get(5)?), retried: r.get(6)?, tries: r.get(7)?, why: r.get(8)? })
     })
     .optional()
 }
 
 fn material(c: &Connection, d: &Day, now: i64) -> rusqlite::Result<Material> {
     let mut q = c.prepare(
-        "SELECT id, title, point, state FROM retro_jobs WHERE conv = ?1 AND thread IS NULL AND (state = 'open' OR last_t >= ?2) ORDER BY id",
+        "SELECT id, title, point, state FROM retro_jobs WHERE conv = ?1 AND walled = ?3 AND thread IS NULL AND (state = 'open' OR last_t >= ?2) ORDER BY id",
     )?;
     let known: Vec<Known> = q
-        .query_map((&d.conv, now - RECENT_MS), |r| {
+        .query_map((&d.conv, now - RECENT_MS, d.walled), |r| {
             let (id, state): (i64, String) = (r.get(0)?, r.get(3)?);
             Ok(Known { id, key: format!("lavoro-{id}"), title: r.get(1)?, point: r.get(2)?, open: state == "open" })
         })?
         .collect::<Result<_, _>>()?;
     let mut q = c.prepare(
-        "SELECT turn_id, direction, author, text, quote, t FROM job_diary WHERE conv = ?1 AND thread IS NULL AND split = 0 AND notice = 0 AND t >= ?2 AND t < ?3 ORDER BY t, id",
+        "SELECT turn_id, direction, author, text, quote, t FROM job_diary WHERE conv = ?1 AND walled = ?4 AND thread IS NULL AND split = 0 AND notice = 0 AND t >= ?2 AND t < ?3 ORDER BY t, id",
     )?;
     let (mut ids, mut last_t, mut day) = (BTreeSet::new(), d.from, vec![]);
-    let mut rows = q.query((&d.conv, d.from, d.until))?;
+    let mut rows = q.query((&d.conv, d.from, d.until, d.walled))?;
     while let Some(r) = rows.next()? {
         let (turn, direction, author, text, quote, t): (Option<i64>, String, String, String, Option<String>, i64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?);
         last_t = last_t.max(t);
@@ -161,7 +162,7 @@ fn material(c: &Connection, d: &Day, now: i64) -> rusqlite::Result<Material> {
 
 /// Marks the lines of a day as read, whatever came out of them, and closes the day.
 fn close(c: &Connection, d: &Day, state: &str) -> rusqlite::Result<()> {
-    c.execute("UPDATE job_diary SET split = 1 WHERE conv = ?1 AND thread IS NULL AND t >= ?2 AND t < ?3", (&d.conv, d.from, d.until))?;
+    c.execute("UPDATE job_diary SET split = 1 WHERE conv = ?1 AND walled = ?4 AND thread IS NULL AND t >= ?2 AND t < ?3", (&d.conv, d.from, d.until, d.walled))?;
     c.execute("UPDATE retro_splits SET state = ?2 WHERE id = ?1", (d.id, state))?;
     Ok(())
 }
@@ -171,7 +172,7 @@ fn apply(db: &Db, d: &Day, m: &Material, works: &[Work]) -> rusqlite::Result<()>
     let mut c = db.lock().unwrap();
     let tx = c.transaction()?;
     let (channel, chat): (String, String) =
-        tx.query_row("SELECT channel, chat FROM job_diary WHERE conv = ?1 AND thread IS NULL ORDER BY (direction = 'in') DESC, id DESC LIMIT 1", [&d.conv], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        tx.query_row("SELECT channel, chat FROM job_diary WHERE conv = ?1 AND walled = ?2 AND thread IS NULL ORDER BY (direction = 'in') DESC, id DESC LIMIT 1", (&d.conv, d.walled), |r| Ok((r.get(0)?, r.get(1)?)))?;
     let known: HashMap<&str, &Known> = m.known.iter().map(|k| (k.key.as_str(), k)).collect();
     for w in works {
         let state = state_of(&w.state).unwrap_or("open");
@@ -201,8 +202,8 @@ fn apply(db: &Db, d: &Day, m: &Material, works: &[Work]) -> rusqlite::Result<()>
             }
             None => {
                 tx.execute(
-                    "INSERT INTO retro_jobs (conv, channel, chat, title, state, point, first_t, last_t, touched_t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
-                    (&d.conv, &channel, &chat, w.title.trim(), state, w.point.trim(), first, last),
+                    "INSERT INTO retro_jobs (conv, channel, chat, title, state, point, first_t, last_t, touched_t, walled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
+                    (&d.conv, &channel, &chat, w.title.trim(), state, w.point.trim(), first, last, d.walled),
                 )?;
                 tx.last_insert_rowid()
             }
@@ -248,24 +249,24 @@ impl Retro {
         let c = self.c();
         super::diary::follow_threads(&c)?;
         let today = day_start(now);
-        let Some((conv, first)) = c
+        let Some((conv, walled, first)) = c
             .query_row(
-                "SELECT conv, MIN(t) AS first FROM job_diary WHERE split = 0 AND thread IS NULL AND conv IS NOT NULL AND t < ?1 GROUP BY conv ORDER BY first LIMIT 1",
-                [today],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+                "SELECT conv, walled, MIN(t) AS first FROM job_diary WHERE split = 0 AND thread IS NULL AND conv IS NOT NULL AND t < ?1 AND (walled = 0 OR ?2) GROUP BY conv, walled ORDER BY first LIMIT 1",
+                (today, self.cfg.guests),
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, i64>(2)?)),
             )
             .optional()?
         else {
             return Ok(None);
         };
-        if let Some(d) = open_day(&c, &conv)? {
+        if let Some(d) = open_day(&c, &conv, walled)? {
             return Ok(Some(d));
         }
         let from = day_start(first);
         // 26 hours later is always the next day, 25-hour days included
         let until = day_start(from + 26 * 3_600_000).min(today);
-        c.execute("INSERT INTO retro_splits (conv, from_t, until_t) VALUES (?1, ?2, ?3)", (&conv, from, until))?;
-        open_day(&c, &conv)
+        c.execute("INSERT INTO retro_splits (conv, from_t, until_t, walled) VALUES (?1, ?2, ?3, ?4)", (&conv, from, until, walled))?;
+        open_day(&c, &conv, walled)
     }
 
     async fn split_day(&self, mut d: Day, now: i64) -> Result<(), String> {
@@ -279,8 +280,9 @@ impl Retro {
         let (topic, session) = match d.topic.clone() {
             Some(t) => t,
             None => {
-                let name = crate::engine::conversation(&self.home, &d.conv).map_or_else(|| d.conv.clone(), |c| c.1);
+                let name = crate::engine::conversation(&self.home, &d.conv).map(|c| c.1).or_else(|| self.guest_place(&d.conv)).unwrap_or_else(|| d.conv.clone());
                 let name = format!("Divisione in lavori: {name}, {}", crate::fuso::Zone::Device.format_ms(d.from, "%d/%m/%Y"));
+                let name = if d.walled { self.guest_name(&name) } else { name };
                 let (home, cfg, model, prompt) = (self.home.clone(), engine.clone(), self.cfg.model.clone(), self.cfg.split_prompt.clone());
                 let t = blocking(move || crate::engine::side_chat(&home, &cfg, &name, &model, &prompt)).await?;
                 // what people wrote goes in there: this chat must not reach a channel either

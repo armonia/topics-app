@@ -195,7 +195,7 @@ export function createAppContext(baseDir: string): AppContext {
     try { return db.query(sql).all(...(params as [])); } catch { return []; }
   }
 
-  type ChatForkSql = { session_key: string; parent_name: string; fork_point_message_id: string; parent_id: string | null };
+  type ChatForkSql = { session_key: string; parent_name: string; fork_point_message_id: string; history_from: string | null; parent_id: string | null };
   // Pre-grouped topic relations, built once per loadTopics() call by
   // buildTopicRelations() and threaded into rowToTopic to avoid the N+1.
   type TopicRelations = {
@@ -382,7 +382,7 @@ export function createAppContext(baseDir: string): AppContext {
     if (disabledSources.length > 0) topic.disabledContextSources = disabledSources;
 
     const fork = rels ? rels.forks.get(row.session_key) : stmts.getChatFork.get(row.session_key) as ChatForkSql | null;
-    if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id };
+    if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id, ...(fork.history_from ? { historyFrom: fork.history_from } : {}) };
 
     const tools = !rels || rels.limitedChats.has(row.session_key) ? readChatTools(db, row.session_key) : null;
     if (tools) topic.tools = tools;

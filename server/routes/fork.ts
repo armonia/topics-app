@@ -2,7 +2,9 @@ import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { forkModeFor } from "../../shared/chat-fork";
 import { cliForkBlocker, copyThreadForFork, forkPointIndex } from "../lib/chat-fork";
-import { insertChatFork } from "../lib/chat-fork-store";
+import { insertChatFork, markForkCut } from "../lib/chat-fork-store";
+import { requestedReading, rowsToRead } from "../lib/fork-reading";
+import { resolveClaudeModel } from "../services/app-settings";
 import { insertChatTools, LIMITED_CHAT_PROVIDER, readChatTools, requestedChatTools } from "../lib/chat-tools";
 import { cleanupStaleSideQuestions, deleteSideQuestion } from "../lib/side-question";
 import { isSideQuestionTopicId, SIDE_QUESTION_TOPIC_PREFIX } from "../../shared/chat-fork";
@@ -37,6 +39,9 @@ type ForkPointSource = { forkPoint?(sessionKey: string, atText?: string): { ref:
  * `turn_in_progress`: a branch is born from a finished answer), a runtime with
  * no way to carry the memory (409 `fork_unsupported`, shared/chat-fork.ts), a
  * branch with no finished answer yet (400 `nothing_to_fork`).
+ *
+ * With `tools`, the branch can also be made to be read (CHAT-FORK-07):
+ * `from`/`until` keep one period, `textOnly` only what was said.
  */
 export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler {
   const {
@@ -127,6 +132,12 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
     if (tools && provider.name !== LIMITED_CHAT_PROVIDER) {
       return json({ error: `${provider.name} cannot limit the tools of one chat`, code: "fork_unsupported" }, 409);
     }
+    const reading = requestedReading(body, tools !== null);
+    if (reading && "error" in reading) return json(reading, 400);
+    const read = reading
+      ? rowsToRead(thread.slice(0, point + 1), reading, parent.model ?? resolveClaudeModel() ?? "")
+      : null;
+    if (read?.rows.length === 0) return json({ error: "no message of a person in that period", code: "empty_period" }, 400);
     const name = (typeof body?.name === "string" ? body.name.trim() : "") || `${parent.name} (ramo)`; // allow-italian: the default name CHAT-FORK-01 fixes, for API callers; the client sends the translated one
 
     // The CLI runtimes fork the parent's own session, unless its memory would
@@ -162,7 +173,7 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
     const id = sideQuestion ? `${SIDE_QUESTION_TOPIC_PREFIX}${uuid}` : uuid;
     const sessionKey = "topic:" + uuid.slice(0, 8);
     const now = new Date().toISOString();
-    const copy = sideQuestion ? [] : copyThreadForFork(thread.slice(0, point + 1));
+    const copy = sideQuestion ? [] : copyThreadForFork(read?.rows ?? thread.slice(0, point + 1));
     db.transaction(() => {
       // Inherited: how the chat works. Not inherited: what the page remembers
       // (pinned messages, the goal, the browser, a queued first message) and
@@ -183,6 +194,7 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
         sessionKey, parentTopicId: parent.id, parentName: parent.name, forkPointMessageId: sideQuestion ? thread[point].id : copy[copy.length - 1].id,
         runtime, parentRef, parentAt, branchRef, createdAt: now,
       });
+      if (read?.cutAt) markForkCut(db, sessionKey, read.cutAt);
       if (tools) insertChatTools(db, sessionKey, tools, now);
       // The branch's session, minted here so the fork is bound to it (lib/chat-fork.ts,
       // `forkStartFor`). `import_offset` NULL: not an adopted session, the import sweep must not follow it.

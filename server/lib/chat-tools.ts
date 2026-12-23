@@ -46,6 +46,18 @@ export function readChatTools(db: Pick<Database, "query"> | null | undefined, se
   }
 }
 
+/**
+ * Is this chat limited? For who only has to leave something out of it: a list
+ * that cannot be read counts as one, so the doubt never adds anything.
+ */
+export function isLimitedChat(db: Pick<Database, "query"> | null | undefined, sessionKey: string): boolean {
+  try {
+    return readChatTools(db, sessionKey) !== null;
+  } catch {
+    return true;
+  }
+}
+
 /** The chats that have a list: the full snapshot asks `readChatTools` for these only, not once per topic. */
 export function limitedChatKeys(db: Pick<Database, "query"> | null | undefined): Set<string> {
   const rows = orIfNeverWritten(db, [], (d) => d.query(`SELECT session_key FROM chat_tool_limits`).all() as Array<{ session_key: string }>);

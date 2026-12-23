@@ -42,6 +42,8 @@ const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../..
 const { NativeProvider } = await import("./provider");
 const { closeDatabase, getDatabase, initDatabase } = await import("../../db");
 const { insertChatTools } = await import("../../lib/chat-tools");
+const { configureNativeHistorySource } = await import("./history-rehydrate");
+const { estimateChars } = await import("./compaction");
 const { insertSubagent } = await import("../../lib/subagent-store");
 const { createMcpRouter } = await import("../../routes/mcp");
 
@@ -97,6 +99,8 @@ beforeAll(async () => {
     "real-bare": [{ tools: planAndPage(page) }, { tools: [GOAL] }, { text: "ALL-DONE" }],
     "real-project": everything, "real-card": everythingAnd(TASK), "real-child": everything, "real-scheduled": everything,
     "real-no-tools": [{ tools: [{ name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
+    "real-long": [{ text: "ALL-DONE" }],
+    "real-at-path": [{ text: "ALL-DONE" }],
     "real-limited": [{ tools: [...inProject, { name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -137,7 +141,7 @@ function addChild(name: string, parent: string, tools: string[] | null): string 
 interface Ran { spec: TurnSpec; results: Array<{ name: string; text: string; isError: boolean }>; ending: string[]; offered: string[]; ended: boolean }
 
 /** One message through the provider: the spec it sent, what each tool answered, how the turn closed. */
-async function run(key: string, scen: string): Promise<Ran> {
+async function run(key: string, scen: string, extra = ""): Promise<Ran> {
   const client = getAiBridgeClient();
   const write = client.write.bind(client);
   let spec: TurnSpec | undefined;
@@ -155,7 +159,7 @@ async function run(key: string, scen: string): Promise<Ran> {
   };
   const provider = new NativeProvider({ type: "native" });
   try {
-    await provider.sendChat(key, `SCEN:${scen}`, handler, { systemPrompt: "You are in Topics." });
+    await provider.sendChat(key, `SCEN:${scen}${extra}`, handler, { systemPrompt: "You are in Topics." });
     const session = (provider as unknown as { sessions: Map<string, { history: unknown[] }> }).sessions.get(key);
     return {
       spec: spec!, results, ending, ended: JSON.stringify(session?.history ?? []).includes("ALL-DONE"),
@@ -231,6 +235,45 @@ describe("the spec of a real native turn, on the turn host", () => {
     expect(r.results.map((x) => [x.name, x.isError])).toEqual([["bash", true], ["get_goal", true]]);
     expect(r.results[0]!.text).not.toContain("OUT-OF-PROFILE\n");
     expect([r.ending, r.ended]).toEqual([["done"], true]);
+  }, 40_000);
+
+  // A retrospective of a long chat reads all of it (CHAT-FORK-07); any other chat still comes back small.
+  test("1.78 million characters of a limited chat reach the model whole, an ordinary chat is still cut", async () => {
+    const rows = Array.from({ length: 1900 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `ROW-${i} `.padEnd(937, "a") }));
+    configureNativeHistorySource((key) => (key.includes("long") ? [...rows, { role: "user", content: "the question" }] : []));
+    const [limited, ordinary] = [addTopic("long-limited", { projectPath: project }), addTopic("long-ordinary", { projectPath: project })];
+    getDatabase().run("UPDATE topics SET model = 'claude-opus-5-6' WHERE session_key IN (?, ?)", [limited, ordinary]);
+    insertChatTools(getDatabase(), limited, ["read_file"], new Date().toISOString());
+    // the folder is an agent's with a low ceiling of its own: not for a chat made to be read
+    const before = { JARVIS_CHANNELS_HOME: process.env.JARVIS_CHANNELS_HOME, APP_DATA_DIR: process.env.APP_DATA_DIR };
+    setEnv({ JARVIS_CHANNELS_HOME: join(home, "channels"), APP_DATA_DIR: join(home, "app-data") });
+    for (const dir of ["channels", "app-data"]) mkdirSync(join(home, dir), { recursive: true });
+    writeFileSync(join(home, "channels/engine.json"), JSON.stringify({ agents: { main: { workspace: project } } }));
+    writeFileSync(join(home, "app-data/agent-engine.json"), JSON.stringify({ agents: { main: { compactAtTokens: 30_000 } } }));
+    const whole = await run(limited, "real-long");
+    expect(whole.spec).not.toHaveProperty("compactAtTokens");
+    expect([whole.ending, whole.ended]).toEqual([["done"], true]);
+    expect(estimateChars(whole.spec.history as never)).toBeGreaterThanOrEqual(1900 * 937);
+    // and the host compacts nothing on its way out
+    const sent = JSON.stringify(fake.requests.findLast((q) => q.scen === "real-long")!.body);
+    expect(rows.filter((r) => !sent.includes(r.content.slice(0, 12)))).toEqual([]);
+    const cut = await run(ordinary, "real-long");
+    expect(cut.spec.compactAtTokens).toBe(30_000);
+    setEnv(before);
+    expect(estimateChars(cut.spec.history as never)).toBeLessThan(110_000 * 4 * 0.4 + 1000);
+    configureNativeHistorySource(() => []);
+  }, 60_000);
+
+  // The channels service hands such a chat text written by strangers (RETRO-07): a path in it stays text.
+  test("a path written as @/path in the message attaches no file", async () => {
+    const session = addTopic("at-path", { projectPath: project });
+    insertChatTools(getDatabase(), session, [], new Date().toISOString());
+    const path = join(project, "notes/marker.txt");
+    const r = await run(session, "real-at-path", `\n@${path}\nread @${path} and @notes/marker.txt`);
+    expect([r.ending, r.ended]).toEqual([["done"], true]);
+    const sent = JSON.stringify(fake.requests.filter((q) => q.scen === "real-at-path").map((q) => q.body));
+    expect(sent).toContain(`read @${path} and @notes/marker.txt`);
+    expect(sent).not.toContain("NEEDLE-IN-FILE");
   }, 40_000);
 
   test("a sub-agent of a sub-agent with a short tool list: only those are offered, a call outside them is refused and the turn goes on", async () => {

@@ -1,7 +1,7 @@
 /**
  * Links the channel-retrospectives requirements to the Rust tests that exercise
  * them (cargo runs those in the `channels` CI job; the coverage gate only reads TS).
- * @covers RETRO-01, RETRO-02, RETRO-03, RETRO-04, RETRO-05, RETRO-06
+ * @covers RETRO-01, RETRO-02, RETRO-03, RETRO-04, RETRO-05, RETRO-06, RETRO-07, RETRO-08
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 const rust = (path: string) => readFileSync(new URL(`../../services/channels/${path}`, import.meta.url), "utf8");
 
 const TESTS: Record<string, string[]> = {
-  "src/retro/config.rs": ["the_default_tools_only_read"],
+  "src/retro/config.rs": ["the_default_tools_only_read", "off_and_without_chats_by_default"],
+  "src/retro/guest.rs": ["a_long_job_keeps_its_two_ends_within_the_limit"],
   "tests/quiet_sessions.rs": [
     "a_quiet_session_is_refused_every_write_and_changes_nothing",
     "a_quiet_session_can_still_read",
@@ -23,6 +24,8 @@ const TESTS: Record<string, string[]> = {
     "off_or_for_a_chat_not_listed_nothing_is_written",
     "a_guest_chat_is_left_out_and_the_log_says_why_once",
     "old_lines_go_away",
+    "with_guests_on_their_lines_are_kept_marked_in_and_out",
+    "a_database_from_before_the_guests_gains_the_column_and_keeps_its_rows",
   ],
   "tests/retrospectives.rs": [
     "from_the_copy_nothing_leaves_while_the_original_goes_on_answering",
@@ -44,6 +47,13 @@ const TESTS: Record<string, string[]> = {
     "a_channel_with_threads_has_its_plain_questions_divided_and_its_long_work_in_the_thread",
     "a_wrong_division_is_asked_once_more",
     "a_division_wrong_twice_is_thrown_away_with_a_line_in_the_log",
+    "the_copy_is_asked_for_the_period_of_its_jobs_and_only_the_text",
+    "guests_and_the_others_of_one_thread_never_share_a_retrospective",
+    "a_day_of_guests_and_the_others_is_divided_apart",
+    "guests_switched_off_again_are_left_alone",
+    "a_guest_chat_with_tools_gets_no_message_and_the_others_go_on",
+    "a_guest_chat_is_quiet_before_its_first_message",
+    "what_guests_write_stays_inside_its_block_and_within_the_limit",
   ],
 };
 
