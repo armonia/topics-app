@@ -1,0 +1,13 @@
+{
+ "GET scripts of a session without any": {
+  "request": "GET /api/sessions/contract/scripts",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No topic bound to this session"
+  }
+ }
+}
