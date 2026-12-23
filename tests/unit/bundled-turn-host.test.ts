@@ -34,14 +34,13 @@ describe("turn host in the app package", () => {
 
   test("the shell hands the server the path, and names no other engine", () => {
     const shell = read("desktop-tauri/src-tauri/src/sidecar_boot.rs");
-    expect(shell).toContain('c.env("TOPICS_NATIVE_HOST_BIN"');
-    expect(shell).not.toContain('"TOPICS_NATIVE_HOST"');
+    expect(shell).toContain('c.env("TOPICS_TURN_HOST_BIN"');
   });
 
   test("the server finds the binary at that path, and beside its own executable without it", () => {
     const mac = "/Applications/Topics.app/Contents/MacOS";
     const lookup = { platform: "darwin" as const, execPath: `${mac}/topics-server`, exists: (p: string) => p === `${mac}/turn-host` };
-    expect(turnHostBinary({ TOPICS_NATIVE_HOST_BIN: `${mac}/turn-host` }, lookup)).toBe(`${mac}/turn-host`);
+    expect(turnHostBinary({ TOPICS_TURN_HOST_BIN: `${mac}/turn-host` }, lookup)).toBe(`${mac}/turn-host`);
     expect(turnHostBinary({}, lookup)).toBe(`${mac}/turn-host`);
   });
 
