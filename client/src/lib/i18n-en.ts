@@ -261,6 +261,8 @@ const EN = {
   'sidebar.cards.waiting': 'A card is waiting on an agent',
   'sidebar.cards.review': 'A card is waiting for your review',
   'sidebar.cards.working': 'A card is being worked',
+  'app.handoff.opened': 'Opened in the Topics app',
+  'app.handoff.here': 'Open here in the browser',
   'app.unsent.title.one': '1 message not sent',
   'app.unsent.title.many': '{n} messages not sent',
   'app.unsent.chatLine.one': '{name} · 1 message',
