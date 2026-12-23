@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-ACCESS-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -58,4 +58,12 @@ test("the six-hour stall threshold and the resume-round grace keep their Rust te
 test("the confirmation shown once and answered from its thread keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/confirm_in_thread.rs"), "utf8");
   expect(file).toContain("fn a_confirmation_answers_from_its_thread_and_is_shown_once");
+});
+
+test("the resume after lost access to Claude keeps its Rust tests", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const quota = readFileSync(join(SRC, "../tests/quota.rs"), "utf8");
+  expect(wake).toContain("fn a_job_stopped_by_lost_access_is_handed_over_again_when_access_returns_without_a_nudge");
+  expect(quota).toContain("fn lost_access_holds_the_owners_message_and_resumes_without_a_nudge");
+  expect(quota).toContain("fn lost_access_never_waits_for_the_hubs_reset_time");
 });
