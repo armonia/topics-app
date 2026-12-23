@@ -29,6 +29,7 @@ pub mod primary_lease;
 pub mod probe;
 pub mod prod_guard;
 pub mod promises;
+pub mod quiet;
 pub mod quota;
 pub mod route;
 pub mod runlog;
