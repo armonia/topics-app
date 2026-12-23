@@ -1,6 +1,6 @@
 ### Requirement: PERSON-SIG-16 - The person chooses once whether the jobs agents create start on their own
 
-`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` block included, and a `PATCH enabled:true` without the signature SHALL pass; scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it. A `PUT /api/app-settings` text value holding a lone surrogate or starting with a byte order mark (U+FEFF, U+FFFE) SHALL answer 400 and change nothing, since the store would read back another text than the one judged. `scheduledDelivery` SHALL be a JSON object, else 400, and SHALL be stored re-serialised from what was parsed. The tools settings page SHALL show the choice as a switch that writes only that key and keeps the rest of the JSON.
+`scheduledDelivery.agentJobs` SHALL be `ask` by default. With `auto` a scheduled job created without the person's signature SHALL be born as asked (on by default), a `deliver` block included, and a `PATCH enabled:true` without the signature SHALL pass; scheduled cards stay reserved. A `PUT /api/app-settings` that moves the value in force from `ask` to `auto` SHALL answer 403 without the person's signature and leave the setting as it was; from `auto` to `ask`, and every other change of that JSON, SHALL pass without it. A `PUT /api/app-settings` text value holding a lone surrogate or starting with a byte order mark (U+FEFF, U+FFFE) SHALL answer 400 and change nothing, since the store would read back another text than the one judged. `scheduledDelivery` SHALL be a JSON object, else 400, and SHALL be stored re-serialised from what was parsed. While the value is `ask` (and for a scheduled card in both modes), a `PATCH` without the signature that changes the action, the schedule, the project or the delivery of a job not already waiting SHALL take its approval away: the job is switched off, waits for the owner and they are told. The same request carrying the interface mark SHALL answer 403 `person_only` and change nothing, so the app signs it and the approval stays. A `POST .../run` without the signature on a job that is switched off SHALL answer 403. The tools settings page SHALL show the choice as a switch that writes only that key and keeps the rest of the JSON.
 
 #### Scenario: Agents start their own jobs
 - **GIVEN** a registered key and `agentJobs` at `auto`
@@ -21,6 +21,16 @@
 - **GIVEN** `agentJobs` at `ask`
 - **WHEN** an unsigned PUT sends U+FFFE followed by the byte-swapped text of `{"agentJobs":"auto"}`
 - **THEN** it answers 400 and the setting stays
+
+#### Scenario: An agent rewrites an approved job
+- **GIVEN** a registered key, `agentJobs` at `ask` and a job the owner approved
+- **WHEN** an unsigned PATCH changes its command, prompt, schedule or delivery
+- **THEN** the job is off and waits for the owner, while a rename or the same content sent again leaves it on
+
+#### Scenario: An agent runs a job that is off
+- **GIVEN** a registered key, `agentJobs` at `ask` and a one-time job created off
+- **WHEN** an unsigned POST asks to run it
+- **THEN** it answers 403 and no run exists
 
 #### Scenario: The switch keeps the delivery settings
 - **GIVEN** a `scheduledDelivery` with an owner and quiet hours
