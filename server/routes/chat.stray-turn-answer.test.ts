@@ -282,8 +282,8 @@ describe("the routes of a chat, on the real turn host", () => {
     const sk = topic("edited-no-host");
     ctx.appendLocalMessage(sk, "user", "before the edit");
     const provider = new NativeProvider(cfg());
-    const bin = process.env.TOPICS_NATIVE_HOST_BIN;
-    process.env.TOPICS_NATIVE_HOST_BIN = join(ws, "no-such-turn-host");
+    const bin = process.env.TOPICS_TURN_HOST_BIN;
+    process.env.TOPICS_TURN_HOST_BIN = join(ws, "no-such-turn-host");
     try {
       const first = ctx.loadLocalMessages(sk).find((m) => m.role === "user")!;
       const edit = createEditRouter(ctx, { resolveProvider: () => provider as unknown as AIProvider, updateUnreadCount: () => {} });
@@ -291,7 +291,7 @@ describe("the routes of a chat, on the real turn host", () => {
       expect(resp.status).toBe(502);
       expect(await resp.text()).toContain("no-such-turn-host");
     } finally {
-      if (bin === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = bin;
+      if (bin === undefined) delete process.env.TOPICS_TURN_HOST_BIN; else process.env.TOPICS_TURN_HOST_BIN = bin;
       provider.stop();
       __resetAiBridgeClientForTests();
     }

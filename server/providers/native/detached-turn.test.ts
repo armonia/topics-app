@@ -431,7 +431,7 @@ describe("detached native turn", () => {
     const sk = "topic:dt000015";
     const missing = join(dataDir, "no-such-turn-host");
     const r = recorder();
-    const env = { ...process.env, TOPICS_NATIVE_HOST_BIN: missing } as Record<string, string>;
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: missing } as Record<string, string>;
     const err = await runDetachedTurn(spec(sk, "short"), r.handler, { env }).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(TurnHostStartError);
     expect((err as Error).message).toContain(missing);
@@ -444,7 +444,7 @@ describe("detached native turn", () => {
     writeFileSync(broken, "#!/bin/sh\nexit 3\n");
     chmodSync(broken, 0o755);
     const r = recorder();
-    const env = { ...process.env, TOPICS_NATIVE_HOST_BIN: broken } as Record<string, string>;
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: broken } as Record<string, string>;
     await runDetachedTurn(spec("topic:dt000017", "short"), r.handler, { env });
     expect(r.events.filter((e) => e.startsWith("error:"))).toEqual(["error:the turn's process ended without finishing (exit 3)"]);
   }, 30_000);
@@ -455,7 +455,7 @@ describe("detached native turn", () => {
     writeFileSync(broken, "not a program\n");
     chmodSync(broken, 0o644);
     const r = recorder();
-    const env = { ...process.env, TOPICS_NATIVE_HOST_BIN: broken } as Record<string, string>;
+    const env = { ...process.env, TOPICS_TURN_HOST_BIN: broken } as Record<string, string>;
     const err = await runDetachedTurn(spec(sk, "short"), r.handler, { env }).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(TurnHostStartError);
     expect((err as Error).message).toContain(broken);
@@ -471,8 +471,8 @@ describe("pooled hosts", () => {
 
   test("turns share host processes up to the cap, and a Stop ends only its own turn", async () => {
     const keys = ["topic:pl000001", "topic:pl000002", "topic:pl000003", "topic:pl000004", "topic:pl000005", "topic:pl000006"];
-    const prevMax = process.env.TOPICS_NATIVE_HOST_POOL_MAX;
-    process.env.TOPICS_NATIVE_HOST_POOL_MAX = "5";
+    const prevMax = process.env.TOPICS_TURN_HOST_POOL_MAX;
+    process.env.TOPICS_TURN_HOST_POOL_MAX = "5";
     try {
       const recorders = keys.map(() => recorder());
       const runs = keys.map((k, i) => runDetachedTurn(spec(k, "long"), recorders[i].handler, {}));
@@ -488,7 +488,7 @@ describe("pooled hosts", () => {
       for (const r of others) expect(r.terminal?.e).toBe("done");
       for (const one of recorders.slice(1)) expect(one.text()).toBe(pieceTexts(PIECES).join(""));
     } finally {
-      if (prevMax === undefined) delete process.env.TOPICS_NATIVE_HOST_POOL_MAX; else process.env.TOPICS_NATIVE_HOST_POOL_MAX = prevMax;
+      if (prevMax === undefined) delete process.env.TOPICS_TURN_HOST_POOL_MAX; else process.env.TOPICS_TURN_HOST_POOL_MAX = prevMax;
     }
   }, 40_000);
 
