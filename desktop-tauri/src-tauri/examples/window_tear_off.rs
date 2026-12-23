@@ -27,10 +27,11 @@ mod window_tear_off;
 
 #[cfg(target_os = "macos")]
 const PAGE: &str = "document.body.innerHTML='<div id=t draggable=true style=\"position:fixed;left:40px;top:80px;width:200px;height:60px;background:#ccc\">tab</div>';\
-document.title='s0 e0 a0';let s=0,e=0,a=0;const say=()=>{document.title=`s${s} e${e} a${a}`};\
+document.title='s0 e0 down0 move0';let s=0,e=0,d=0,m=0,at='';const say=()=>{document.title=`s${s} e${e} down${d} move${m} ${at}`};\
+document.addEventListener('mousedown',(ev)=>{d++;at=ev.clientX+','+ev.clientY+' '+ev.target.id;say()},true);\
+document.addEventListener('mousemove',()=>{m++;say()},true);\
 document.addEventListener('dragstart',(ev)=>{ev.dataTransfer.setData('text/plain','tab');s++;say()});\
-document.addEventListener('dragend',()=>{e++;say()});\
-window.addEventListener('topics:drag-away',(ev)=>{if(ev.detail.away)a++;say()});";
+document.addEventListener('dragend',()=>{e++;say()});";
 
 #[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -93,6 +94,12 @@ fn main() {
                 let origin = main.outer_position().unwrap().to_logical::<f64>(sf);
                 // The page starts under a 32 point title bar.
                 let from = (origin.x + 100.0, origin.y + 32.0 + 110.0);
+                // The first click only brings a window forward: spend it here.
+                mouse(5, origin.x + 300.0, origin.y + 250.0);
+                mouse(1, origin.x + 300.0, origin.y + 250.0);
+                mouse(2, origin.x + 300.0, origin.y + 250.0);
+                std::thread::sleep(Duration::from_millis(500));
+                println!("after the first click: {}", title());
                 let mut ok = true;
                 let cases = [
                     ("outside", (from.0 + 100.0, 410.0), false),

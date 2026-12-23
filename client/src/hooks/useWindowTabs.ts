@@ -244,20 +244,21 @@ export function useWindowTabs(args: WindowTabsArgs) {
   useEffect(() => {
     if (!inMain || !ready || restored.current) return;
     restored.current = true;
+    // Only the groups found at the start: one torn off a moment later is waiting
+    // for its window, which has not announced itself yet.
+    const homeless = new Set(Object.keys(usePaneStore.getState().spaces).filter(isWindowSpace));
     void (async () => {
       const saved = await tauriInvoke<Record<string, SavedFrame>>('window_spaces_saved').catch(() => ({}));
       for (const [space, f] of Object.entries(saved)) {
         if (isLiveSpaceId(space, usePaneStore.getState().spaces) && membersOf(space).length > 0) {
-          await popOutSpace(space, { x: f.x, y: f.y, width: f.w, height: f.h, focus: false });
+          if (await popOutSpace(space, { x: f.x, y: f.y, width: f.w, height: f.h, focus: false })) homeless.delete(space);
         } else {
           void tauriInvoke('window_space_forget', { space }).catch(() => {});
         }
       }
       setTimeout(() => {
         const open = spaceWindowsNow();
-        for (const id of Object.keys(usePaneStore.getState().spaces)) {
-          if (isWindowSpace(id) && !open.has(id)) bringHome(id);
-        }
+        for (const id of homeless) if (!open.has(id)) bringHome(id);
       }, HOMELESS_GRACE_MS);
     })();
   }, [inMain, ready, bringHome]);
