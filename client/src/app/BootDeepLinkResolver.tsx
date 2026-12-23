@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { parseTabRef } from '../../../shared/tab-link';
+import { isTauri } from '../lib/shell';
+import { subscribeFrames } from '../lib/wsFrameBus';
 import { useToast } from '../components/Shared/Toast';
 import { currentTaskTarget } from '../lib/openTaskLink';
 import { openTaskFromUrl, setDeepLinkNotifier } from '../lib/deepLinkEntry';
@@ -104,6 +107,12 @@ export function BootDeepLinkResolver({ isDetached }: { isDetached: boolean }) {
   // that no longer exists would go from minting a ghost tab to doing nothing at
   // all, which is the outcome this repository calls the worst of the three.
   useEffect(() => setDeepLinkNotifier((message) => toast.warning(message)), [toast]);
+  // A link clicked in this machine's browser, handed over by the server (OSLINK-02).
+  // A detached window is left out: a pane it minted would be persisted by nobody.
+  useEffect(() => subscribeFrames((frame) => {
+    const target = isTauri && !isDetached ? parseTabRef((frame as { path: string }).path) : null;
+    if (target) openTabInApp(target, { notify: (message) => toast.warning(message) });
+  }, { types: ['open-tab'] }), [isDetached, toast]);
   // `/lavori[/<filter>]`: System > Agenti e lavori on that filter (the hub's `#work/<filter>`,
   // where the tray pointed). After the menu hosts have mounted their listeners: the next tick.
   useEffect(() => {

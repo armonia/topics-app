@@ -42,14 +42,16 @@ import { createFilesRouter } from "./routes/files";
 import type { AppContext } from "./types";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 import { slackMs } from "../tests/helpers/time-slack";
-import { gitStatusGeneration, invalidateGitCache, readGitStatusCache } from "./lib/git-status-cache";
+import { claimGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, readGitStatusCache } from "./lib/git-status-cache";
 
 /** `git` with the machine's own config (hooks, signing) kept out — see the preload. */
 function git(cwd: string, ...args: string[]): { code: number; out: string; err: string } {
   const r = Bun.spawnSync(["git", "-C", cwd, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: gitEnv({ GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t" }),
+    // Dated in the past: the status carries the commit's relative age, and "0 seconds ago" turning
+    // into "1 second ago" between two refreshes is a different status, hence a second frame.
+    env: gitEnv({ GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t", GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" }),
   });
   return { code: r.exitCode, out: new TextDecoder().decode(r.stdout).trim(), err: new TextDecoder().decode(r.stderr).trim() };
 }
@@ -290,6 +292,16 @@ describe("WORKTREE-05 — the watcher speaks for the worktree, not for its paren
     await refreshGitStatus(tree, ctx);
     expect(sent.length).toBe(2);
     expect(sent[1]!.status.files.map((f) => f.path)).toContain("new.txt");
+  });
+
+  test("the last commit growing older is not a change, a new commit is", async () => {
+    watch(tree, "w-age");
+    await refreshGitStatus(tree, ctx);
+    const told = readGitStatusCache(tree)!;
+    const later = { ...told, lastCommit: { ...told.lastCommit, ago: "3 hours ago" } };
+    expect(claimGitStatusBroadcast(tree, later, "w-age"), "only the clock moved").toBe(false);
+    const committed = { ...told, lastCommit: { ...told.lastCommit, hash: "0".repeat(40) } };
+    expect(claimGitStatusBroadcast(tree, committed, "w-age"), "another commit is news").toBe(true);
   });
 
   test("a client that connects after a silenced refresh reads the state from the route", async () => {

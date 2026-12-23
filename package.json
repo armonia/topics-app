@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.153",
+  "version": "2.5.163",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -49,6 +49,9 @@
     "deploy:landing:dry": "bun run build:site && bun run check:demo && bunx wrangler@latest deploy --dry-run",
     "gen:shortcuts": "bun run scripts/gen-shortcuts.ts",
     "test:cli": "bun test tests/integration/cli-topics.test.ts",
+    "rust-port:load": "bun run scripts/rust-port/load.ts",
+    "rust-port:map": "bun run scripts/rust-port/map.ts",
+    "test:contract": "bun test ./tests/contract/ --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000}",
     "verify:phase30-strip": "bun run build:client && ./scripts/assert-dev-overlay-stripped.sh public",
     "check:any": "bun run scripts/check-any.ts",
     "check:any-budget": "bun run scripts/check-any-budget.ts",

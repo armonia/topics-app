@@ -1,5 +1,6 @@
 import { test as base, type Page, type APIRequestContext } from "@playwright/test";
 import { createTopic, deleteTopic } from "../helpers/api-fixtures";
+import { layerOfSource, layerTotals } from "../../../shared/context-layers";
 
 /**
  * Deterministic mock data for context inspector E2E tests.
@@ -8,9 +9,7 @@ import { createTopic, deleteTopic } from "../helpers/api-fixtures";
 export const MOCK_CONTEXT_ANALYSIS = {
   sources: [
     {
-      // Not a "template": the inspector lists templates only for a topic with a
-      // project, and this fixture topic has none (the old gateway category
-      // that showed this row for every topic is gone).
+      // A memory source the client has no name for: its row keeps the server's label.
       id: "memory:SOUL.md",
       label: "SOUL.md",
       category: "memory",
@@ -62,9 +61,7 @@ export const MOCK_CONTEXT_ANALYSIS = {
 export const MOCK_HIGH_BUDGET_ANALYSIS = {
   sources: [
     {
-      // Not a "template": the inspector lists templates only for a topic with a
-      // project, and this fixture topic has none (the old gateway category
-      // that showed this row for every topic is gone).
+      // A memory source the client has no name for: its row keeps the server's label.
       id: "memory:SOUL.md",
       label: "SOUL.md",
       category: "memory",
@@ -237,7 +234,12 @@ export class ContextPage {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(data),
+        // The layers the real route adds, from the same module it reads them from.
+        body: JSON.stringify({
+          ...data,
+          sources: data.sources.map((s) => ({ ...s, layer: layerOfSource(s) })),
+          layers: layerTotals(data.sources),
+        }),
       });
     });
   }
@@ -319,15 +321,14 @@ export class ContextPage {
       );
   }
 
-  /** Source rows: border-b divs with "tok" text (token count display) */
+  /** Source rows, attached files excluded (`context-file-row`). */
   get sourceRows() {
-    return this.page
-      .locator('[data-testid="context-source-row"]')
-      .or(
-        this.inspector
-          .locator("div.border-b")
-          .filter({ hasText: /tok$/ }),
-      );
+    return this.page.getByTestId("context-source-row");
+  }
+
+  /** The row of one source, by its id: names follow the language, ids do not. */
+  sourceRow(id: string) {
+    return this.page.locator(`[data-testid="context-source-row"][data-source="${id}"]`);
   }
 
   /** Context pills container */

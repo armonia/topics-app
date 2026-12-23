@@ -14,6 +14,7 @@
  * Video on: the recording is the proof.
  *
  * @covers SCHED-09
+ * @covers SCHED-15
  */
 import { expect, type Page } from "@playwright/test";
 import { resolve } from "node:path";
@@ -134,5 +135,48 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await row.getByTestId("sj-delete").click();
     await page.getByRole("button", { name: "Cancella", exact: true }).click();
     await expect(section.getByTestId("sj-empty")).toBeVisible();
+  });
+
+  test("a job waiting to be switched on is listed first, and jobs are found by name", async ({ page }, testInfo) => {
+    // Made as an outside tool makes them: over HTTP, without the interface's mark.
+    const make = (name: string, createdBy: string) => page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      data: { name, createdBy, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: canonicalTmpRoot() } },
+    });
+    for (const [name, by] of [["Copia notturna", "user"], ["Report settimanale", "user"], ["Bandi e albi", "external-cli"]] as const) {
+      expect((await make(name, by)).ok()).toBe(true);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    await page.getByTestId("sidebar-automations").click();
+    const section = page.getByTestId("automations-pane").getByTestId(SECTION);
+    const rows = section.getByTestId("sj-row");
+    await expect(rows).toHaveCount(3, { timeout: 20_000 });
+    await expect(rows.first().getByTestId("sj-name")).toHaveText("Bandi e albi");
+    await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
+    await expect(section.getByTestId("sj-waits")).toHaveCount(1);
+    await expect(rows.first().getByTestId("sj-pause")).toHaveText("Accendi");
+    await page.screenshot({ path: testInfo.outputPath("scheduled-jobs-waiting-first.png") });
+    // The same state on a phone, a tablet and a wide screen.
+    // Tablet before phone: the column folds on the way down, and the phone shot shows the view.
+    for (const width of [768, 375, 3440]) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
+      await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
+      // Visible is not readable: a truncated line still counts as visible.
+      expect(await rows.first().getByTestId("sj-waits").evaluate((el) => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`scheduled-jobs-waiting-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const search = page.getByTestId("automations-search");
+    await search.fill("report");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByTestId("sj-name")).toHaveText("Report settimanale");
+    await search.fill("zzz");
+    await expect(rows).toHaveCount(0);
+    await expect(section.getByTestId("sj-no-match")).toBeVisible();
+    await search.fill("");
+    await expect(rows).toHaveCount(3);
   });
 });

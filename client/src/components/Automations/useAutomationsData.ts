@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/shell/net';
-import { refreshHubLive, useHubLive } from '../../state/hubLive';
+import { hubFetch, refreshHubLive, useHubLive } from '../../state/hubLive';
 import {
   feedbackRowId, fixingKeys, jobRequest, readAutomations, readCronJobs, refusalOf, undoBody, withCronJobs,
   type AutomationRow, type AutomationsModel, type CronJob, type JobCommand,
@@ -21,7 +21,7 @@ import { readCalendar, type CalendarEntry } from '../../lib/automationsCalendar'
 
 async function getJson(path: string): Promise<{ ok: boolean; status: number; body: unknown }> {
   try {
-    const r = await apiFetch(path);
+    const r = await (path.startsWith('/api/hub/') ? hubFetch : apiFetch)(path);
     const body: unknown = await r.json().catch(() => null);
     return { ok: r.ok, status: r.status, body };
   } catch {

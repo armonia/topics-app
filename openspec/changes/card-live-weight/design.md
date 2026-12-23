@@ -25,7 +25,7 @@ Le card in parallelo del «dopo» sono calcolate dalla formula d'ammissione con 
 ## L'ammissione
 Riga: disponibile tenuto ≥ pavimento + prezzo della card nuova + Σ riserve delle card in volo.
 - Card letta: riserva max(picco − ora, burst). Ciò che tiene ora è già fuori dal «disponibile»; il picco è quanto ha già mostrato di poter riprendere; il burst è il picco dei suoi check completati, poi quello del giro in corso.
-- Burst sconosciuto (nessun giro di check misurato): la mediana dei picchi registrati su questa macchina, mai sotto il pavimento di 4 GB; senza picchi, il prezzo della card. Mai zero.
+- Burst sconosciuto (nessun giro di check misurato): la mediana dei picchi registrati su questa macchina, mai sotto il pavimento di 4 GB; senza picchi, il prezzo della card. Mai zero. Fa eccezione la board che non dichiara nessun check locale (in worktree o no), non ancora pesata e con card non pesante: il server non lancia niente, quindi il burst è il solo agente.
 - Sotto 3 letture, o con l'ultima più vecchia di 2 minuti (il campionatore si è fermato), la card tiene il prezzo come su main.
 - Un solo registro dei picchi (il ledger del peso vivo) per sessione e albero dei check; un GB sono sempre 1024 MB, dal KB del kernel al chip.
 - Card non ancora letta: il prezzo di prima meno il suo albero di check osservato.

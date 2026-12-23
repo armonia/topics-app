@@ -687,3 +687,43 @@ async fn the_reserve_stop_blocks_holds_the_message_and_tells_owner_it_is_the_res
     let back = queue(&db, None, rome(19, 20, 2));
     assert_eq!(back.quota_tick(rome(19, 20, 2)), 1, "alle 20:02 il messaggio riparte");
 }
+
+/// 22/12 22:53-22:57: Claude refused the account. The real texts of the failed turns, from engine.log.
+const ACCESS_TOPICS: &str = "Topics: turno chiuso come error: Accesso al servizio non autorizzato. ";
+const ACCESS_WALL: &str = "errore di Claude: Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly) ";
+
+/// @covers CHANNELS-ACCESS-01
+#[tokio::test]
+async fn lost_access_holds_the_owners_message_and_resumes_without_a_nudge() {
+    let db = store::open(":memory:").unwrap();
+    let now = rome(22, 17, 7);
+    let q = queue(&db, Some(ACCESS_TOPICS), now);
+    assert!(q.receive(&owner_dm("a che punto siamo?")));
+    q.idle().await;
+    assert_eq!(statuses(&db)[0].1, "held", "the message waits, it is not a failure");
+    let lines: Vec<_> = outbox(&db).into_iter().filter(|(_, _, o)| o == "quota:topics").collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].1.contains("accesso") && !lines[0].1.contains("quota"), "{}", lines[0].1);
+    // access is back four minutes later: the held message is the probe, nobody writes again
+    let back = queue(&db, None, now + 4 * 60_000);
+    assert_eq!(back.probe_held(now + 4 * 60_000), 1);
+    back.idle().await;
+    assert_eq!(statuses(&db)[0].1, "done");
+    assert!(outbox(&db).iter().any(|(_, t, _)| t.contains("risposta: ")), "{:?}", outbox(&db));
+    assert!(jarvis_channels::quota::active(&db, jarvis_channels::quota::TOPICS, now + 4 * 60_000).is_none());
+}
+
+/// The hub's window times say nothing about a refused account: the block stays short and estimated, so it is probed.
+#[tokio::test]
+async fn lost_access_never_waits_for_the_hubs_reset_time() {
+    let db = store::open(":memory:").unwrap();
+    let now = rome(22, 17, 7);
+    let q = queue(&db, Some(ACCESS_WALL), now);
+    let rows = serde_json::json!([{"provider": "claude", "account": "hi@example.org", "login": "ok", "used": 100, "resetsAt": rome(25, 10, 0), "fiveHour": null, "status": "esaurito"}]);
+    q.set_pace_url(&fake_hub(rows.to_string()));
+    assert!(q.receive(&in_group("9", "gli ultimi due bilanci?")));
+    q.idle().await;
+    let b = jarvis_channels::quota::active(&db, jarvis_channels::quota::WALL, now).expect("open block");
+    assert!(b.access && !b.known && b.until == now + jarvis_channels::quota::ACCESS_WAIT_MS, "{b:?}");
+    assert!(outbox(&db).iter().any(|(c, t, _)| c == "g" && t.contains("decina di minuti")), "{:?}", outbox(&db));
+}
