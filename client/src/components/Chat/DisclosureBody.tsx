@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FOLD_EASE, startAfterFirstFrame } from '../../lib/foldMotion';
-import { animateEl, MOTION } from '../../lib/motion';
+import { animateEl, MOTION, pageIsHidden } from '../../lib/motion';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 
 export function DisclosureBody({ open, children, className, id, testId, onMotion, instantClose, followContent = true }: {
@@ -47,7 +47,9 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   const [closing, setClosing] = useState(false);
   if (shownOpen !== open) {
     setShownOpen(open);
-    setClosing(!open && !instantClose && !prefersReducedMotion());
+    // Where nothing will play (a hidden page) there is no end to wait for: the
+    // body would stay drawn over what follows it.
+    setClosing(!open && !instantClose && !prefersReducedMotion() && !pageIsHidden());
   }
   const animatedOpenRef = useRef(open);
   const closeAnimationRef = useRef<Animation | null>(null);
@@ -93,10 +95,6 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     if (!open && animation) {
       closeAnimationRef.current = animation;
       animation.addEventListener('finish', () => setClosing(false));
-    } else if (!open) {
-      // Nothing plays (a hidden page): the body leaves now, or it would stay
-      // drawn over what follows it.
-      setClosing(false);
     }
   }, [open, onMotion]);
 

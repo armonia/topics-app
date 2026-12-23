@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { useFoldAlong } from '@/lib/foldMotion';
+import { pageIsHidden } from '@/lib/motion';
 import { prefersReducedMotion } from '@/lib/reducedMotion';
 import { COLUMN_GAP, PROJECT_SHELL } from '@/lib/selectionStyles';
 
@@ -36,7 +37,7 @@ export function ShutCues({ shut, children }: { shut: boolean; children: ReactNod
   const [leaving, setLeaving] = useState(false);
   if (shown !== shut) {
     setShown(shut);
-    setLeaving(!shut && !prefersReducedMotion());
+    setLeaving(!shut && !prefersReducedMotion() && !pageIsHidden());
   }
   useFoldAlong(ref, !shut, cues, { onGone: () => setLeaving(false) });
   if (!shut && !leaving) return null;
