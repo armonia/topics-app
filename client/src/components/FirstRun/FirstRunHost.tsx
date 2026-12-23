@@ -41,7 +41,7 @@ export function FirstRunHost() {
     const owner = people.people.find((person) => person.isMe);
     if (!force && owner && owner.displayName !== OWNER_PLACEHOLDER_NAME) {
       // An owner with a real name is past the first opening: record it once, so later starts read one setting.
-      const done = await appSettingsApi.update({ firstRunDoneAt: new Date().toISOString() }, {});
+      const done = await appSettingsApi.update({ firstRunDoneAt: new Date().toISOString() });
       setData((current) => current ? { ...current, settings: done } : current);
       return;
     }
@@ -72,7 +72,7 @@ export function FirstRunHost() {
 
   useEffect(() => {
     if (!visible) return;
-    void appSettingsApi.update({ firstRunDoneAt: new Date().toISOString() }, {}).then((settings) => {
+    void appSettingsApi.update({ firstRunDoneAt: new Date().toISOString() }).then((settings) => {
       setData((current) => current ? { ...current, settings } : current);
     }).catch(() => setError(translateRef.current('firstRun.loadError')));
   }, [visible]);

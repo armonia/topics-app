@@ -348,11 +348,11 @@ export const appSettingsApi = {
     const r = await request<{ settings: AppBehaviorSettings }>('/app-settings');
     return r.settings;
   },
-  async update(patch: Partial<AppBehaviorSettings>, options: import('./shell/personGesture').GestureOptions = { personGesture: true }): Promise<AppBehaviorSettings> {
+  async update(patch: Partial<AppBehaviorSettings>): Promise<AppBehaviorSettings> {
     const r = await request<{ ok: boolean; settings: AppBehaviorSettings }>('/app-settings', {
-      ...options, method: 'PUT',
+      method: 'PUT', ...('firstRunDoneAt' in patch ? {} : { personGesture: true as const }),
       // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's: the server takes it only from
-      // the interface, so every write carries the mark. One the app makes by itself passes `{}` (personGesture.ts).
+      // the interface, so every write carries the mark. The app records `firstRunDoneAt` by itself: no gesture there.
       headers: { 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(patch),
     });
