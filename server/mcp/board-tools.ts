@@ -382,7 +382,7 @@ export async function callLabelTask(
 
 export async function callCommentTask(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; content?: unknown; mentions?: unknown; options?: unknown; media?: unknown },
+  toolArgs: { task_id?: unknown; content?: unknown; mentions?: unknown; options?: unknown; media?: unknown; for_person?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
@@ -393,6 +393,7 @@ export async function callCommentTask(
   }
   const reqBody: Record<string, unknown> = { content: toolArgs.content };
   if (Array.isArray(toolArgs.mentions)) reqBody.mentions = toolArgs.mentions;
+  if (toolArgs.for_person === true) reqBody.forPerson = true;
   if (Array.isArray(toolArgs.media)) {
     const media = toolArgs.media.filter((m): m is string => typeof m === "string" && m.startsWith("/"));
     if (media.length > 0) reqBody.media = media;

@@ -7,6 +7,7 @@ import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-sessi
 import { scaffoldNewProject } from "../services/project-path-resolver";
 import { homedir } from "os";
 import type { ChatTurnScope } from "./chat-turn-scope";
+import { readableAnswers } from "../../shared/open-questions";
 
 /**
  * Persists the message of a turn, with the answers it carries, before the turn starts.
@@ -104,7 +105,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
     ) {
       turn.turnCheckpointMark = {
         projectPath: matchedTopic.projectPath,
-        label: lastUserMsg.content.trim().slice(0, 72).replace(/\s+/g, " "),
+        label: readableAnswers(lastUserMsg.content).trim().slice(0, 72).replace(/\s+/g, " "),
       };
     }
 
