@@ -96,10 +96,11 @@ export function TaskChangesSection({ projectId, taskId, bump, onSent, focusPath 
 
   const review = useMemo(() => ({
     notes,
+    draftScope: taskId,
     onAddNote: (n: Omit<DiffNote, 'id'>) =>
       setNotes((cur) => [...cur, { ...n, id: `${Date.now().toString(36)}-${cur.length}` }]),
     onRemoveNote: (id: string) => setNotes((cur) => cur.filter((n) => n.id !== id)),
-  }), [notes]);
+  }), [notes, taskId]);
 
   // ONE comment for the whole review: on a task in review every comment does
   // reject-with-text and wakes the agent (server/routes/tasks.ts), so one note

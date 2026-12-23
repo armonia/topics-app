@@ -16,6 +16,7 @@ import { refreshSystemHealth } from '../../state/systemHealth';
 import { BTN, FIELD, SAVE } from '../Agents/AgentConfigPieces';
 import { parseCard, storeLabel } from './memoryCard';
 import { openAgentPlace } from './systemNav';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 interface Store {
   id: string;
@@ -42,7 +43,7 @@ export function SystemMemory() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Result[] | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft, clearDraft] = useTextDraft(open ? `memory-card:${open.storeId}/${open.file}` : null, open?.content ?? '');
   const [note, setNote] = useState<string | null>(null);
   const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
@@ -74,14 +75,13 @@ export function SystemMemory() {
     const body = await readJson(cardUrl(storeId, file), { cache: 'no-store' }) as { content?: string } | null;
     const content = body?.content ?? '';
     setOpen({ storeId, file, content });
-    setDraft(content);
     setNote(null);
   };
   const save = async () => {
     if (!open) return;
     const r = await apiFetch(cardUrl(open.storeId, open.file), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: draft }) });
     setNote(r.ok ? tr('system.memory.saved') : tr('system.memory.failed'));
-    if (r.ok) setOpen({ ...open, content: draft });
+    if (r.ok) { clearDraft(draft); setOpen({ ...open, content: draft }); }
   };
   const archive = async () => {
     if (!open) return;

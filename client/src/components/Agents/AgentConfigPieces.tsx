@@ -18,6 +18,7 @@ import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE } from '../../../../shar
 import { modelName } from './displayNames';
 
 import type { Registry } from '../../state/agentRegistry';
+import { useTextDraft } from '../../hooks/useTextDraft';
 type Agent = Registry['agents'][number];
 type Chat = Agent['chats'][number];
 type Job = Agent['jobs'][number];
@@ -29,11 +30,11 @@ export const SAVE = 'rounded bg-primary px-2 py-1 text-mini text-white disabled:
 
 export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () => void }) {
   const tr = useT();
-  const [system, setSystem] = useState(c.system);
+  const [system, setSystem, clearSystem] = useTextDraft(`agent-chat:${c.channel}:${c.chat}:${c.account}`, c.system);
   const [senders, setSenders] = useState(c.senders.join(', '));
   const save = async () => {
     const ok = await post('chat', { channel: c.channel, chat: c.chat, account: c.account, system, senders: senders.split(/[\s,]+/).filter(Boolean) });
-    if (ok) close();
+    if (ok) { clearSystem(system); close(); }
   };
   return (
     <div data-testid="agent-chat-editor" className="space-y-2 rounded border border-app-border-light p-2">
@@ -44,7 +45,7 @@ export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () 
         <input data-testid="agent-chat-senders" value={senders} onChange={(e) => setSenders(e.target.value)} placeholder={tr('agentConfig.chatSendersHint')} className={`mt-1 ${FIELD}`} />
       </label>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
+        <button type="button" onClick={() => { clearSystem(); close(); }} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-chat-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>
       </div>
     </div>
