@@ -10,7 +10,7 @@ import { readAgentProfiles } from "../lib/agent-profiles";
 import { getSubagent, setSubagentState } from "../lib/subagent-store";
 import { setCliChildStopper } from "../lib/native-subagents";
 import { bootChildSweep, childPhase, cliChildPhaseNow, configureSubagentRuntime, reportChildEnd } from "../lib/subagent-runtime";
-import type { ChildRoom } from "../lib/subagent-runtime";
+import type { ChildRoom } from "../lib/subagent-births";
 import { composerHoldsPrompt, promptAsPaste, trustDialogShowing, trustDialogStep } from "../lib/subagent-seed";
 import { liveAgentCount } from "../services/agent-census";
 import { effectiveDispatchCap, readGlobalCap, computeDispatchCapacity } from "../services/dispatch-capacity";

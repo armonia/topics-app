@@ -23,7 +23,7 @@ import {
   childModel, emptyTally, endingChildTurn, tallyAwaitsBackground, forgetTurns, pendingTallyTurns, resultKey, tallyLines, tallyTurnDurationMs, turnDurationMs,
   type SubAgentEnding, type SubAgentOutcome, type SubAgentResult, type TranscriptTally,
 } from "./subagent-result";
-import { countLocalChildrenBornSince,
+import {
   SUBAGENT_RETIRE_IDLE_MS, SUBAGENT_RESUME_WINDOW_MS, addPendingResult, allPendingResults, clearPendingResult, getSubagent, isAdoptedSubagent, markPendingResultRowWritten,
   markTurnReported, parentHasPendingResults, runningSubagents, setSubagentState, subagentDepth, type SubagentRow,
 } from "./subagent-store";
@@ -82,8 +82,7 @@ export function configureSubagentRuntime(d: SubagentRuntimeDeps): void {
 // Max depth 2 (subagent-nativi, choice 3): shared with the native provider,
 // which hides the delegation tools from a grandchild.
 import { MAX_AGENT_DEPTH } from "./subagent-tool-policy";
-import { countChildBirths, noteChildBirth, secondsToNextRelease } from "./subagent-births";
-import { MEM_WINDOW_MS } from "../services/mem-signal";
+import { admitLocalChild, type ChildRoom } from "./subagent-births";
 
 /**
  * What the server tracks of a live child between two looks at its transcript.
@@ -519,19 +518,6 @@ function sweepDormantChildRows(now = Date.now()): void {
 }
 
 
-/** What this machine says about one more local child. */
-export interface ChildRoom {
-  admit: boolean;
-  reason: string;
-  /** No usable memory reading: the door falls back to the per-parent cap. */
-  memoryUnknown?: boolean;
-  needGB?: number;
-  freeGB?: number;
-}
-
-/** Live children per parent when the memory cannot be measured. Never no brake at all. */
-export const MAX_CHILDREN_PER_PARENT_UNMEASURED = 5;
-
 /**
  * Why a new child of `parentKey` cannot start, or null (SUBAGENT-15).
  *
@@ -553,23 +539,8 @@ export function subagentLimitRefusal(parentKey: string, live: { depth: number; c
   const mine = new Set([...runningSubagents(db, parentKey).filter((r) => !isAdoptedSubagent(db, r.id)).map((r) => r.id), ...live.childIds]); // an adopted chat is not counted as a child (card 43ff321b)
   if (opts.skipMemory) return null; // not known to stay here yet: a node child is held by the node's slots
   let room: ChildRoom | null = null;
-  try { room = configured?.machineRoom?.() ?? null; } catch { /* unmeasured: the cap below */ }
-  if (!room || room.memoryUnknown) {
-    // Plus the admitted ones with no row yet: in a burst the rows are written after the gate answers.
-    const written = countLocalChildrenBornSince(db, parentKey, new Date(Date.now() - MEM_WINDOW_MS).toISOString());
-    const live = mine.size + Math.max(0, countChildBirths(parentKey) - written);
-    if (live >= MAX_CHILDREN_PER_PARENT_UNMEASURED) {
-      return `no memory for another sub-agent can be promised: this machine's memory cannot be measured right now, so each parent is held to ${MAX_CHILDREN_PER_PARENT_UNMEASURED} (${live} live or starting for this parent). Retry in ${secondsToNextRelease()} s, or when one of yours has finished.`;
-    }
-  }
-  if (room && !room.admit) {
-    const short = room.needGB != null && room.freeGB != null && room.needGB > room.freeGB
-      ? `short by ${(room.needGB - room.freeGB).toFixed(1)} GB: needs ${room.needGB.toFixed(1)} GB, has ${room.freeGB.toFixed(1)} GB; `
-      : "";
-    return `no memory for another sub-agent right now (${short}${room.reason}; ${mine.size} live for this parent). Retry in ${secondsToNextRelease()} s, when the oldest reservation expires, or when running work has freed memory.`;
-  }
-  noteChildBirth(parentKey);
-  return null;
+  try { room = configured?.machineRoom?.() ?? null; } catch { /* unmeasured: the per-parent cap */ }
+  return admitLocalChild(db, parentKey, mine.size, room);
 }
 
 
