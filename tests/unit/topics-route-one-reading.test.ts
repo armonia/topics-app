@@ -132,6 +132,8 @@ const PASSAGES = new Set([
   "server/providers/topic-provider-resolver.ts", "server/lib/session-control-core.ts", "server/routes/fork.ts",
   "server/utils.ts", "server/services/tasks.ts", "server/services/tasks/shared.ts", "server/services/tasks/status.ts",
   "server/services/tasks/shared-task-mapping.ts", // row -> task mapping, moved out of tasks/shared.ts
+  "server/services/tasks-service-types.ts", // the queue card type only names the field
+  "server/services/tasks/queue-cards.ts", // row -> queue card mapping, the narrow read of the dispatch queue
   "server/routes/topics.ts", "server/routes/topics-update.ts", "server/routes/tasks-board.ts",
   "server/routes/tasks-board-settings.ts", // board settings routes, moved out of tasks-board.ts
   "server/services/task-dispatcher-types.ts", // dispatcher contract types, moved out of task-dispatcher.ts
