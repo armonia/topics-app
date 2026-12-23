@@ -3,6 +3,8 @@
  * `TMPDIR`, the child's `os.tmpdir()` is the real `/tmp`: on a runner with a
  * `claude` on PATH the server wrote `/tmp/topics-mcp` there and the unit runner
  * failed shards 0 and 3 of three merge groups in a row (23/12), with no red test.
+ *
+ * @covers GATE-13
  */
 import { expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
