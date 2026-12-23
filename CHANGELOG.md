@@ -2,6 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.161 — 2026-12-22
+
+### Prestazioni
+- La finestra usa meno memoria: file e stato di git che non cambiano non vengono ricaricati (#5136)
+- Barra laterale, numeri della board e posta in arrivo non si ricalcolano se non è cambiato niente (#5148)
+
+### Sotto il cofano
+- topics/pure-cairn (card b554cdb1) (#4982)
+- Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)
+- topics/winter-marsh (card 62adf7a0) (#5091)
+- the sidecar smoke uses macOS only after the merge (#5143)
+- topics/bronze-basket (card 899b3856) (#5156)
+- topics/flickering-desert (card 7c11a7b6) (#5144)
+
 ## 2.5.160 — 2026-12-22
 
 ### Novità
