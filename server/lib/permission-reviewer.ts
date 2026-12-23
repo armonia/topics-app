@@ -46,6 +46,8 @@ export interface ReviewRequest {
   scope?: TurnScope;
   /** A board card: nobody can approve a request there, so the model reads a longer one. */
   onCard?: boolean;
+  /** `run_command` opens a shell of its own in `cwd`: is that the agent's folder, or another one? */
+  newShellIn?: "agent-folder" | "elsewhere";
 }
 
 export interface ReviewDeps {
@@ -57,6 +59,10 @@ const MAX_REVIEWED_CHARS = 4000;
 const MAX_REVIEWED_CHARS_ON_CARD = 16_000;
 const maxReviewedChars = (req: ReviewRequest): number => (req.onCard ? MAX_REVIEWED_CHARS_ON_CARD : MAX_REVIEWED_CHARS);
 
+/** Topics' own tool that runs any command line. */
+export const RUN_COMMAND_TOOL = "mcp__topics__run_command";
+/** The tools whose `command` is a free shell line: all judged as a `Bash`. */
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash", "Monitor", RUN_COMMAND_TOOL]);
 const READ_ONLY_CLI_TOOLS = new Set(["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "ToolSearch"]);
 
 function asRecord(input: unknown): Record<string, unknown> {
@@ -75,7 +81,7 @@ function requestPayload(req: ReviewRequest): string {
  * every level. A leased push is left to the model only where one will really judge it.
  */
 export function fixedRefusal(req: ReviewRequest, chat: { free?: boolean; reviewed?: boolean } = { reviewed: true }): string | null {
-  if (req.toolName !== "Bash") return null;
+  if (!SHELL_TOOLS.has(req.toolName)) return null;
   const input = asRecord(req.input);
   // A chat with no folder still names the server's checkout by its full path.
   const always = nativeDecide("bash", input, "yolo", { ...req.scope, cwd: req.cwd ?? homedir() });
@@ -91,16 +97,16 @@ export function fixedVerdict(req: ReviewRequest): ReviewResult | null {
   const tool = req.toolName;
   const input = asRecord(req.input);
   if (READ_ONLY_CLI_TOOLS.has(tool) && !readToolNeedsReview(tool, input, req.cwd)) return { verdict: "allow", reason: "read-only tool", source: "fixed" };
-  if (tool.startsWith("mcp__topics__")) return { verdict: "allow", reason: "Topics' own tool", source: "fixed" };
+  if (tool.startsWith("mcp__topics__") && !SHELL_TOOLS.has(tool)) return { verdict: "allow", reason: "Topics' own tool", source: "fixed" };
   // A request too long to read whole cannot be judged on a truncated copy: the person sees it.
   if (requestPayload(req).length > maxReviewedChars(req)) {
     const advice = req.onCard ? `: over ${MAX_REVIEWED_CHARS_ON_CARD} characters. Split the command into shorter ones` : "";
     return { verdict: "flag", reason: `request too long to review${advice}`, source: "fixed" };
   }
-  if (tool === "Bash") {
+  if (SHELL_TOOLS.has(tool)) {
     const refusal = fixedRefusal(req);
     if (refusal) return { verdict: "deny", reason: refusal, source: "fixed" };
-    if (isReadOnlyShell(String(input.command ?? ""), req.cwd)) return { verdict: "allow", reason: "read-only command", source: "fixed" };
+    if (req.newShellIn !== "elsewhere" && isReadOnlyShell(String(input.command ?? ""), req.cwd, req.newShellIn === "agent-folder")) return { verdict: "allow", reason: "read-only command", source: "fixed" };
   }
   return null;
 }

@@ -28,14 +28,21 @@ La policy di una chat SHALL essere la prima valida fra: la sua (`topics.permissi
 
 ### Requirement: PERMPOL-03 — Le regole fisse vengono prima del revisore e non si scavalcano
 
-Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni `Bash`, e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello.
+Il revisore SHALL applicare per prime le regole fisse senza modello: i rifiuti del motore nativo valgono per ogni strumento che esegue una riga di comando libera (`Bash`, `Monitor`, `run_command` di Topics), e SHALL restare un no qualunque cosa dicano il modello o le regole del progetto. Gli strumenti di sola lettura e quelli di Topics SHALL passare senza chiamare il modello, tranne `run_command`: apre una shell, e con la policy `review` SHALL essere giudicato come un `Bash`, una volta sola, sulla richiesta di permesso.
 
-I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su `Bash` o `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
+Il server SHALL applicare le stesse regole fisse anche all'avvio di un `run_command`, per ogni motore e ogni policy, sulla riga che parte davvero e nella cartella in cui parte. Lì SHALL NOT chiamare il modello, e un push con lease SHALL partire solo se il revisore l'ha già giudicato.
+
+I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su uno di questi strumenti o su `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
 
 #### Scenario: consenso salvato su Bash
 - **GIVEN** «consenti sempre» su `Bash`, globale o di progetto
 - **WHEN** arriva un push che riscrive un ramo, o un cambio di ramo nel checkout da cui gira il server
 - **THEN** l'agente riceve un no, e nessun modello è interpellato
+
+#### Scenario: run_command da un motore che non chiede permessi
+- **GIVEN** una chat o una card, con qualunque policy tranne `yolo`
+- **WHEN** `run_command` chiede un push che riscrive un ramo, o un cambio di ramo nel checkout da cui gira il server, anche solo per via della sua `cwd`
+- **THEN** la risposta è 403 con la ragione della regola fissa, e nessun processo parte
 
 #### Scenario: comando rifiutato
 - **GIVEN** un `pkill` con l'opzione dopo il pattern e un modello che direbbe ALLOW
