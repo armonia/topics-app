@@ -20,7 +20,9 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
+    # triple), and hosted arm64 Macs often never take the job.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
