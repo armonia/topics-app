@@ -323,7 +323,8 @@ async function statusOfExistingRef(repoPath: string, ref: string, mainRef: strin
  *  - `--no-renames`: a rename lists both the old and the new path;
  *  - NO noise filter (public/, package.json, ...): one extra file is harmless,
  *    one missing file closes a card by mistake;
- *  - paths are passed as literals, never as pathspec patterns.
+ *  - paths are passed as literals from the repository root (`top`: the project may be a
+ *    subfolder), never as pathspec patterns.
  * An empty list is NOT proof, so it answers false.
  */
 export async function branchContentIsOnMain(
@@ -336,7 +337,7 @@ export async function branchContentIsOnMain(
     .split("\0")
     .filter((p) => p.length > 0);
   if (changed.length === 0) return false;
-  const literal = changed.map((p) => `:(literal)${p}`);
+  const literal = changed.map((p) => `:(top,literal)${p}`);
   // macOS defaults to core.precomposeunicode=true, which rewrites argv pathspecs to NFC: a path stored
   // in NFD (committed from Linux or the web) would then match nothing and `--quiet` would exit 0.
   return (await gitExit(repoPath, ["-c", "core.precomposeunicode=false", "diff", "--quiet", branch, mainRef, "--", ...literal], runGit)) === 0;
@@ -386,7 +387,7 @@ export async function branchContentWasOnMain(
     const a = baseTree.trim();
     return /^[0-9a-f]{40,64}$/.test(a) && a === branchTree.trim();
   }
-  const literal = changed.map((p) => `:(literal)${p}`);
+  const literal = changed.map((p) => `:(top,literal)${p}`);
   // Only main's own line after the fork, and only commits that touched those files: the
   // content can only have become equal at one of them.
   const candidates = (await gitOut(repoPath, [

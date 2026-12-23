@@ -341,8 +341,11 @@ server down with it.
 - **AND** one differing file SHALL keep the branch and be named in the warning
 - **AND** a `topics/*` branch already left without a worktree, held by no open
   card, SHALL be judged by the same rule
-- **AND** all such branches with a merged pull request SHALL be judged in one
-  pass, also the first one after a restart, however many other branches exist
+- **AND** one pass SHALL judge at most 100 of them per repository, and the next
+  one SHALL resume where it stopped, also after a restart
+- **AND** a branch without a merged pull request SHALL NOT count toward that bound
+- **AND** a project in a subfolder of its repository SHALL be judged on the same
+  files as one at its root
 
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero

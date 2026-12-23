@@ -4,8 +4,10 @@
  * Same rule as the cleanups: merged pull request and every file identical to the
  * merge commit → the branch goes (behind a custody ref); one differing file →
  * it stays, with the file named. No merged pull request → not ours to judge.
- * The pull requests come from one bulk listing (`merged-pr-index.ts`), so every
- * branch that has one is judged in the same pass, restart or not.
+ * The pull requests come from one bulk listing (`merged-pr-index.ts`), so a branch
+ * without one costs nothing. A pass judges at most `PER_PASS` of the others per
+ * repository; where it stopped is written in the repository, so that the next one
+ * resumes there, restart or not.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
@@ -16,6 +18,10 @@ import { defaultRunGit, type GitRunner } from "./own-commits";
 
 /** A branch that answered "keep" is judged again only after this long, unless its tip or pull request changes. */
 const ASK_AGAIN_MS = 24 * 3600_000;
+/** Each judged branch costs a handful of git processes. */
+const PER_PASS = 100;
+/** Local git config key: the last branch judged by a pass that reached the bound. */
+const CURSOR_KEY = "topics.leftoverbranchcursor";
 
 export interface LeftoverBranchDeps {
   index?: MergedPrIndex;
@@ -96,12 +102,20 @@ export function createLeftoverBranchSweep(deps: LeftoverBranchDeps = {}) {
       // One fetch per repository and pass, however many merge commits the clone lacks.
       let fetched: ReturnType<GitRunner> | undefined;
       const fetchOnce: GitRunner = (cwd, args, opts) => (args[0] === "fetch" ? (fetched ??= run(cwd, args, opts)) : run(cwd, args, opts));
-      for (const [branch, tip] of free) {
+      const cursor = (await run(repoPath, ["config", "--local", "--get", CURSOR_KEY])).stdout.trim();
+      free.sort(([a], [b]) => (a < b ? -1 : 1));
+      const next = Math.max(0, free.findIndex(([b]) => b > cursor));
+      let judged = 0;
+      let last = "";
+      for (const [branch, tip] of [...free.slice(next), ...free.slice(0, next)]) {
         const pulls = merged.value.get(branch);
         if (!pulls) continue;
         const key = `${repoPath}\0${branch}\0${tip}\0${pulls[0]!.number}`;
-        const last = asked.get(key);
-        if (last !== undefined && now() - last < ASK_AGAIN_MS) continue;
+        const at = asked.get(key);
+        if (at !== undefined && now() - at < ASK_AGAIN_MS) continue;
+        if (judged === PER_PASS) { await run(repoPath, ["config", "--local", CURSOR_KEY, last]); break; }
+        judged += 1;
+        last = branch;
         asked.set(key, now());
         const verdict = await checkMergedPr(repoPath, branch, { lookup: async () => ({ ok: true, value: pulls }), run: fetchOnce });
         if (verdict.state === "differs") {

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { branchContentIsOnMain, branchContentWasOnMain } from "./branch-status";
 import { createLeftoverBranchSweep } from "./leftover-branches";
 import { checkMergedPr } from "./merged-pr-files";
 import { squashRepo, type SquashRepo } from "./merged-pr.harness";
@@ -70,6 +71,19 @@ describe("merged pull request rule", () => {
     expect((await checkMergedPr(fx.repo, pr.branch, { lookup: fx.lookupOf(pr, { intoDefault: false }) })).state).toBe("unknown");
   });
 
+  // git reads a pathspec from the current folder, and the paths given back are from the repository root.
+  test("a project in a subfolder of the repository still sees the files outside it", async () => {
+    fx.commitOn("main", "app/keep.txt", "the project folder\n");
+    const project = join(fx.repo, "app");
+    const pr = fx.squashedBranch();
+    // Main adds a line under the card's: the tip differs, the history still holds the work.
+    fx.commitOn("main", "a.txt", "one\nfrom the card\nmore\n");
+    expect(await branchContentWasOnMain(project, pr.branch)).toBe(true);
+    fx.commitOn(pr.branch, "b.txt", "added after the merge\n");
+    expect(await checkMergedPr(project, pr.branch, { lookup: fx.lookupOf(pr) })).toMatchObject({ state: "differs", files: ["b.txt"] });
+    expect(await branchContentIsOnMain(project, pr.branch)).toBe(false);
+  });
+
   test("leftover branches: the identical one goes, the differing, held and checked-out ones stay", async () => {
     const pr = fx.squashedBranch();
     fx.git("branch", "topics/held", pr.tip);
@@ -102,5 +116,20 @@ describe("merged pull request rule", () => {
     const sweep = createLeftoverBranchSweep({ index: fx.indexOf(pr, [...differing, pr.branch]), log: () => {} });
     expect(await sweep([{ repoPath: fx.repo, held: new Set() }])).toEqual([pr.branch]);
     expect(fx.branchExists("topics/aaa-1499")).toBe(true);
+  }, 60_000);
+
+  test("one pass judges a bounded number of branches, and the next one resumes there, restart or not", async () => {
+    const pr = fx.squashedBranch("topics/zz-last");
+    fx.git("checkout", "-qb", "topics/patient", pr.tip);
+    fx.git("checkout", "-q", "main");
+    fx.commitOn("topics/patient", "b.txt", "edited after the merge\n");
+    const differing = Array.from({ length: 120 }, (_, i) => `topics/differs-${i}`);
+    const patient = fx.git("rev-parse", "topics/patient");
+    for (const b of differing) fx.git("update-ref", `refs/heads/${b}`, patient);
+    const index = fx.indexOf(pr, [...differing, pr.branch]);
+    // A new sweep each time: nothing survives but what the pass wrote down.
+    const pass = () => createLeftoverBranchSweep({ index, log: () => {} })([{ repoPath: fx.repo, held: new Set() }]);
+    expect(await pass()).toEqual([]);
+    expect(await pass()).toEqual([pr.branch]);
   }, 60_000);
 });
