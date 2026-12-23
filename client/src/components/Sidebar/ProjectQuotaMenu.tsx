@@ -42,8 +42,6 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLimit(undefined);
-    setReadFailed(false);
     apiFetch(`/api/projects/quota-limit?path=${encodeURIComponent(projectPath)}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((body: { limit: number | null; value: number | null; unit: QuotaLimitUnit; chosen: boolean }) => {

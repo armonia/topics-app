@@ -2634,7 +2634,7 @@ export function TopicTree({
             </button>
           )}
           {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
-          <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
+          <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
         </ContextMenuPortal>
       )}
