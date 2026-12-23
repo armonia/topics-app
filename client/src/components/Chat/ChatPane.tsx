@@ -19,6 +19,7 @@ import { ChatEmptyState } from './ChatEmptyState';
 import { readDraft, saveDraft } from './chatDraft';
 import { takePendingFirstSend } from '../../state/pendingFirstSend';
 import { forkModeFor } from '../../../../shared/chat-fork';
+import { chatNameDue } from '../../../../shared/chat-name';
 import { useConfirm } from '../../hooks/useConfirm';
 import { chatAcceptsFileDrag, watchFileDragEnd } from './chatFileDrop';
 import { readPictureSize, sizesByPath, type PendingSize } from './attachmentSizes';
@@ -314,7 +315,8 @@ function ChatPaneComponent({
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   // The list of pinned messages, opened from the line above the messages (CMDUI-10).
   const [showPinned, setShowPinned] = useState(false);
-  const [autoNameTriggered, setAutoNameTriggered] = useState(false);
+  /** The round of naming already asked for from this pane. */
+  const nameAskedRef = useRef<number | null>(null);
   const [, setCommandLoading] = useState(false);
   /**
    * The answer of a command: a card at the end of the conversation, a state
@@ -525,7 +527,7 @@ function ChatPaneComponent({
   useEffect(() => {
     let alive = true;
     setReplyingTo(null);
-    setAutoNameTriggered(false);
+    nameAskedRef.current = null;
     // A draft is not asked for its history either. The read found nothing, but
     // it raised `currentLoading` for its round trip, and that alone un-centred
     // the composer: measured on ⌘T, the new chat painted with the composer at
@@ -582,22 +584,22 @@ function ChatPaneComponent({
   // `sendWS`, e solo quando c'è davvero qualcosa di non letto.
   useEffect(() => { if (isFocused && topic.id) { sendFocusTopic(sendWS, topic.id); } }, [isFocused, topic.id, sendWS]);
 
-  // After first assistant response, call server auto-name for project path detection
-  // Skip for draft topics (not yet persisted on server)
+  // The AI names the chat after the first answer, and looks once more when the
+  // talk has gone on; the same call finds the project. Not for a draft, which
+  // the server does not know yet.
   const isDraft = topic.id.startsWith('draft:');
   useEffect(() => {
-    if (isDraft || autoNameTriggered || currentStreaming) return;
-    const aMsgs = currentMessages.filter(m => m.role === 'assistant' && m.content.trim() !== '');
-    const isDefaultName = topic.name === 'New Chat' || topic.name.startsWith('New ');
-    if (aMsgs.length >= 1 && isDefaultName) {
-      setAutoNameTriggered(true);
+    const round = topic.nameRounds ?? 0;
+    if (isDraft || currentStreaming || nameAskedRef.current === round) return;
+    if (chatNameDue(topic, currentMessages)) {
+      nameAskedRef.current = round;
       autoNameApi.autoName(topic.id).then(r => {
         if (r.suggestedProject && !topic.projectPath) {
           onUpdateTopic(topic.id, { projectPath: r.suggestedProject });
         }
       }).catch((err) => console.warn('[AutoName] failed for topic', topic.id, err));
     }
-  }, [isDraft, currentMessages, currentStreaming, topic.id, topic.name, topic.projectPath, autoNameTriggered, onUpdateTopic]);
+  }, [isDraft, currentMessages, currentStreaming, topic, onUpdateTopic]);
 
   // Un frame per TASTO era il comportamento di prima: `handleKeyDown` chiamava
   // questa a ogni keydown, e ogni frame veniva ritrasmesso a tutti i client
@@ -927,15 +929,15 @@ function ChatPaneComponent({
     }
     if (curReply) { const qt = curReply.content.length > 120 ? curReply.content.slice(0, 120) + '...' : curReply.content; finalMessage = qt.split('\n').map(l => `> ${l}`).join('\n') + '\n\n' + finalMessage; }
 
-    // Instant auto-name: set title from first message text immediately
-    if (finalMessage && currentMessages.length === 0 && (topic.name === 'New Chat' || topic.name.startsWith('New '))) {
+    // A provisional name, the first words, until the AI gives the real one.
+    if (finalMessage && currentMessages.length === 0 && topic.nameSource === 'auto') {
       const raw = message.trim().replace(/https?:\/\/\S+/g, '').replace(/[#*_`~[\]()]/g, '').replace(/\s+/g, ' ').trim();
       if (raw.length > 0) {
         const words = raw.split(' ').filter(w => w.length > 0);
         let autoTitle = words.slice(0, 5).join(' ');
         if (autoTitle.length > 40) autoTitle = autoTitle.slice(0, 40).trim() + '…';
         autoTitle = autoTitle.charAt(0).toUpperCase() + autoTitle.slice(1);
-        onUpdateTopic(topic.id, { name: autoTitle });
+        onUpdateTopic(topic.id, { name: autoTitle, nameSource: 'auto' });
       }
     }
 

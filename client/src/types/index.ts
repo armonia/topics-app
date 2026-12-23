@@ -152,6 +152,8 @@ export interface CreateTopicRequest {
 
 export interface UpdateTopicRequest {
   name?: string;
+  /** 'auto' = the first words, until the AI names the chat. Absent = the person named it. */
+  nameSource?: 'auto';
   color?: string;
   icon?: string;
   parentId?: string;

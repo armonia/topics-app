@@ -297,6 +297,8 @@ export function createAppContext(baseDir: string): AppContext {
       updatedAt: row.updated_at,
       archived: !!row.archived,
     };
+    // Omitted when the person's, like every other default of the row.
+    if (row.name_source === "auto") { topic.nameSource = "auto"; topic.nameRounds = row.name_rounds; }
     // This is a server-projected UI capability marker, not Topic persistence.
     // `loadTopics()` supplies the complete registry set in one query, avoiding
     // a role lookup for every one of the hundreds of hydrated rows.
@@ -412,6 +414,10 @@ export function createAppContext(baseDir: string): AppContext {
       stmts.insertTopic.run({
         $id: topic.id,
         $name: topic.name,
+        // A topic written without a source is named by whoever wrote it: only
+        // an explicit 'auto' leaves the name to the machine.
+        $name_source: topic.nameSource === "auto" ? "auto" : "user",
+        $name_rounds: topic.nameRounds ?? 0,
         $slug: topic.slug,
         $parent_id: topic.parentId || null,
         $session_key: topic.sessionKey,
