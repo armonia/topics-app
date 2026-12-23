@@ -611,9 +611,7 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
     if crate::push_guard::rewrites_remote(&values) {
         return Some(crate::push_guard::REASON_PUSH);
     }
-    // `[` alone is `test`, not a glob.
-    let known = if name_word.text == "[" { Some("[".to_string()) } else { literal_word(name_word, st) };
-    let Some(name_value) = known else {
+    let Some(name_value) = literal_word(name_word, st) else {
         if mentions_rm(slice(st.source, c.pos, c.end)) {
             return Some(REASON_UNRESOLVED);
         }
