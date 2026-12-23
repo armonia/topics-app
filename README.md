@@ -119,7 +119,11 @@ own authentication. Vulnerabilities: [SECURITY.md](SECURITY.md).
 <details>
 <summary>Build from source</summary>
 
-Requires [Bun](https://bun.sh/) and Node.js 20+.
+Requires [Bun](https://bun.sh/), Node.js 20+ and, on macOS and Linux, the
+[Rust toolchain](https://rustup.rs/): chats on the built-in agent run their turns
+in a Rust process (`native/turn-host`). The server builds it at its first start
+(`bash scripts/ensure-turn-host.sh` does the same by hand); without it each of
+those turns fails in the chat and says why.
 
 ```bash
 git clone https://github.com/armonia/topics-app.git
