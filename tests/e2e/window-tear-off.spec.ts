@@ -45,12 +45,15 @@ test.afterAll(() => removeTmpDir(ROOT));
 interface Call { cmd: string; args: Record<string, unknown> }
 type Shell = Window & { __calls: Call[]; __endDrag?: (outcome: unknown) => void };
 
-async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}): Promise<Page> {
+const MAC = { platform: "MacIntel", brand: "macOS" };
+const WINDOWS = { platform: "Win32", brand: "Windows" };
+
+async function openWindow(context: BrowserContext, label: string, saved: Record<string, unknown> = {}, system = MAC): Promise<Page> {
   const page = await context.newPage();
-  await fakeTauriShell(page, (value) => {
-    Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });
+  await fakeTauriShell(page, ({ value, system }) => {
+    Object.defineProperty(navigator, "platform", { get: () => system.platform });
     // The browser can run on the Windows PC, and says so in both places.
-    Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: "macOS" }) });
+    Object.defineProperty(navigator, "userAgentData", { get: () => ({ platform: system.brand }) });
     const w = window as unknown as Shell;
     w.__calls = [];
     return (cmd: string, args?: unknown) => {
@@ -61,7 +64,7 @@ async function openWindow(context: BrowserContext, label: string, saved: Record<
       if (cmd === "window_spaces_saved") return value;
       return null;
     };
-  }, saved, label);
+  }, { value: saved, system }, label);
   return page;
 }
 
@@ -105,8 +108,8 @@ const closeAsked = async (main: Page, torn: Page, spaceId: string) => {
   await torn.close();
 };
 
-async function openMain(context: BrowserContext): Promise<Page> {
-  const main = await openWindow(context, "main");
+async function openMain(context: BrowserContext, system = MAC): Promise<Page> {
+  const main = await openWindow(context, "main", {}, system);
   await goToApp(main);
   await expect(rowOf(main, CHAT)).toBeVisible({ timeout: 15_000 });
   return main;
@@ -271,4 +274,13 @@ test("a group whose window did not come back returns to the main window", async 
   const again = await openWindow(context, "main");
   await goToApp(again);
   await expect(tabOf(again, chatId)).toBeAttached({ timeout: 30_000 });
+});
+
+test("on Windows the menu opens the pop-out it always did, and no drag is followed", async ({ context }) => {
+  const main = await openMain(context, WINDOWS);
+  await rowOf(main, CHAT).click({ button: "right" });
+  await main.getByRole("menuitem", { name: "Sposta in una nuova finestra" }).click();
+  await expect.poll(async () => (await calls(main, "window_detach")).length).toBe(1);
+  expect(await calls(main, "window_detach_space")).toEqual([]);
+  expect(await calls(main, "window_drag_track")).toEqual([]);
 });
