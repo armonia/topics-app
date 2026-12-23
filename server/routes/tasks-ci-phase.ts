@@ -349,7 +349,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
 
   const newsSink = {
     note: (taskId: string, text: string) => {
-      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: ["CI non misurata", "CI rossa su", "CI verde su"] });
+      deps.svc.addComment({ taskId, author: "system", kind: "service", content: text, replaces: text.startsWith("La merge queue di GitHub") ? "La merge queue di GitHub" : ["CI non misurata", "CI rossa su", "CI verde su"] }); // two slots
     },
     log: (line: string) => console.warn(line),
   };

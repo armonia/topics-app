@@ -26,17 +26,19 @@ import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
 import { sweepWorktrees, type WorktreeGcDeps as SweepDeps, type WorktreeGcSummary } from "./worktree-gc";
 import { worktreeDirtProbe } from "./task-automerge";
-import { branchExistsInRepo, branchStatusFromRepo } from "./branch-status";
+import { branchStatusFromRepo } from "./branch-status";
+import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
+import { createLeftoverBranchSweep, leftoverRepos } from "./leftover-branches";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
-import { alreadyArchived, archiveBranchRef } from "./worktree-archive";
+import { archiveBranchRef } from "./worktree-archive";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { ownIgnoredAt } from "../lib/own-ignored-file";
 import { anyInsideDir, isInsideDir } from "../lib/path-containment";
 import { topicSessionKey } from "./agent-census";
 import { taskIdleDays, transcriptMtime } from "./worktree-task-idle";
-import { headHoldsCommitsOffBranch, headStatusOfCheckout } from "./worktree-head-status";
+import { headHoldsCommitsOffBranch, headStatusOfCheckout, pinBranchTip } from "./worktree-head-status";
 
 export { taskIdleDays };
 import { defaultRunGit, type GitRunner } from "./own-commits";
@@ -144,6 +146,8 @@ export interface WorktreeGcDeps {
    * Closure deliberata (nasce dopo: lo stesso schema di previewList).
    */
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
+  /** The merged pull requests of a branch (tests). Default: asked of GitHub. */
+  mergedPrLookup?: MergedPrLookup;
   /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
   now?: () => number;
 }
@@ -153,6 +157,8 @@ export type GcRunSummary = WorktreeGcSummary & {
   root?: Omit<RootPassResult, "plan"> | null;
   foreignRemoved?: number;
   capped?: number;
+  /** Branches with no worktree deleted because their merged pull request holds them. */
+  leftoverBranches?: string[];
 };
 
 export interface WorktreeGcRunner {
@@ -193,6 +199,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     };
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
+  const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
+  const leftoverSweep = createLeftoverBranchSweep({ lookup: deps.mergedPrLookup, run: git, now: deps.now });
   const platform = deps.platform ?? process.platform;
 
   /**
@@ -486,24 +494,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     || (rowId !== null && chatOnRow(rowId))
     || (deps.externalActiveAt?.(absPath) ?? false);
 
-  /**
-   * Pins the branch tip under `refs/topics/archive/<task>` before a checkout is
-   * freed or abandoned (`wt-<id>` for a row with no task). False when the branch
-   * should resolve and the ref could not be written: the checkout then stays.
-   */
-  const pinBeforeFree = async (wt: { id: string; projectId: string; absPath: string; branchName: string | null; mode: string }): Promise<boolean> => {
-    if (wt.mode !== "branch" || !wt.branchName) return true;
-    const repoPath = deps.projectStore.get(wt.projectId)?.path;
-    if (!repoPath) return true;
-    // Freeing keeps the BRANCH: commits made on a HEAD that left it would go with the folder.
-    if (await headHoldsCommitsOffBranch(wt, repoPath, git)) return false;
-    if (!(await branchExistsInRepo(repoPath, wt.branchName))) return true;
-    // Already kept by an archive ref, ours or the hook's tag: nothing more to pin.
-    const tip = await git(repoPath, ["rev-parse", "--verify", `refs/heads/${wt.branchName}^{commit}`]).catch(() => null);
-    if (tip?.code === 0 && await alreadyArchived(repoPath, tip.stdout.trim(), git).catch(() => false)) return true;
-    const t = resolveTaskOf(wt.id);
-    return archiveBranchRef(repoPath, wt.branchName, t.taskId ?? `wt-${wt.id}`);
-  };
+  const pinBeforeFree = (wt: Parameters<typeof pinBranchTip>[0] & { projectId: string; id: string }): Promise<boolean> =>
+    pinBranchTip(wt, deps.projectStore.get(wt.projectId)?.path, git, () => resolveTaskOf(wt.id).taskId ?? `wt-${wt.id}`);
 
   /** Counts consecutive failed passes per row; a success clears the count. */
   const tracked = (id: string, ok: boolean): boolean => {
@@ -535,9 +527,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       branchStatus: async (w) => {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath) return "gone" as const;
-        const status = await branchStatusFromRepo(repoPath, w.branchName);
+        const status = await mergedBranches.status(repoPath, w.branchName);
         return status !== "unmerged" && await headHoldsCommitsOffBranch(w, repoPath, git) ? "unmerged" : status;
       },
+      mergedPrNote: (w) => mergedBranches.note(deps.projectStore.get(w.projectId)?.path, w.branchName),
       headStatus: (w) => headStatusOfCheckout(w, deps.projectStore.get(w.projectId)?.path, git),
       abandonAfterDays: settings.abandonDays,
       idleDays: (taskId) => idleDaysOfTask(taskId),
@@ -723,6 +716,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       if (root) { const { plan: _plan, ...rest } = root; summary.root = rest; }
       if (settings.gcForeign === "merged") summary.foreignRemoved = await foreignPass(passesCtx);
       summary.capped = await enforceCap();
+      summary.leftoverBranches = await leftoverSweep(leftoverRepos({
+        db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
+        svc: deps.svc, announce: annuncia,
+      }));
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);
