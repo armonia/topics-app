@@ -2,90 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "tab-sheet.spec.ts",
-      "title": "TABSHEET-02: the first level reads at a glance, the levels open beside it, and all of it by keyboard",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the focus is on the level's first row\n\nexpect(locator).toBeFocused() failed\n\nLocator:  getByTestId('tab-sheet-level-layout-menu').locator('[role=\"menuitem\"]').first()\nExpected: focused\nReceived: inactive\nTimeout:  10000ms\n\nCall log:\n  - the focus is on the level's first row with timeout 10000ms\n  - waiting for getByTestId('tab-sheet-level-layout-menu').locator('[role=\"menuitem\"]').first()\n    14 × locator resolved to <button type=\"button\" role=\"menuitem\" data-testid=\"tab-sheet-split-right\" class=\"w-full flex items-center gap-2.5 px-3 text-app-text hover:bg-app-hover transition-colors py…",
-      "sha": "a48b6900139a465b994db4d1b49c84c35cb45559",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670314114",
-      "shard": "6",
-      "at": "2026-12-20T19:50:27.475Z"
-    },
-    {
-      "file": "command-palette.spec.ts",
-      "title": "PALETTE-06: arrow keys move aria-selected between palette options",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\nExpected: \"true\"\nReceived: \"false\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[data-cmd-idx=\"1\"]')\n    14 × locator resolved to <button role=\"option\" data-cmd-idx=\"1\" aria-selected=\"false\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors text-app-text hover:bg-app-hover\">…</button>\n       - unexpected value \"false\"",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "2",
-      "at": "2026-12-20T19:50:02.915Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"d14fbd4e-98f4-4ea8-ae29-a3bc5982b1bb\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1797795949092\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "3",
-      "at": "2026-12-20T19:49:43.079Z"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: nessuna riga nella lista da cui prendere la curva\n\nexpect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   -1",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "4",
-      "at": "2026-12-20T19:49:35.408Z"
-    },
-    {
-      "file": "browser-downloads-folder-denied.spec.ts",
-      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "5",
-      "at": "2026-12-20T19:50:14.433Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "5",
-      "at": "2026-12-20T19:50:14.433Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "6766c8658e6d161f44b2256112b4d28b44d290db",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50670309969",
-      "shard": "5",
-      "at": "2026-12-20T19:50:14.433Z"
-    },
-    {
       "file": "hub-off.spec.ts",
       "title": "desktop, hub up and then down: the sidebar stays the same, no console error",
       "project": "chromium",
@@ -24000,6 +23916,90 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51217779742",
       "shard": "5",
       "at": "2026-12-23T01:41:57.284Z"
+    },
+    {
+      "file": "agents-navigation.spec.ts",
+      "title": "permessi agenti e registro dei fermati (AGENTS-05)",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TypeError: Cannot read properties of null (reading 'x')",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "2",
+      "at": "2026-12-23T01:42:32.198Z"
+    },
+    {
+      "file": "popup-opener-keeps-opener.spec.ts",
+      "title": "window.close() in the popup closes it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.click: Target page, context or browser has been closed\nCall log:\n  - waiting for locator('#close')\n    - locator resolved to <button id=\"close\" type=\"button\">Close this window</button>\n  - attempting click action\n    - waiting for element to be visible, enabled and stable\n    - element is visible, enabled and stable\n    - scrolling into view if needed\n    - done scrolling\n    - performing click action",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "2",
+      "at": "2026-12-23T01:42:32.198Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-18: the palette keeps one size while typing, and the selected row stays in view",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('[data-testid=\"command-palette\"]').locator('[role=\"option\"][aria-selected=\"true\"]')\nExpected: \"20\"\nReceived: \"19\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('[data-testid=\"command-palette\"]').locator('[role=\"option\"][aria-selected=\"true\"]')\n    24 × locator resolved to <button role=\"option\" data-cmd-idx=\"19\" aria-selected=\"true\" class=\"w-full px-3 h-11 flex items-center gap-2.5 text-left transition-colors bg-primary/10 text-primary dark:text-primary-dark\">…</bu…",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "5",
+      "at": "2026-12-23T01:42:39.335Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "5",
+      "at": "2026-12-23T01:42:39.335Z"
+    },
+    {
+      "file": "split-da-zero.spec.ts",
+      "title": "SPLIT-04: a divider moves with the arrows and evens out with Enter",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 27\nReceived:   25\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "5",
+      "at": "2026-12-23T01:42:39.335Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"72f93909-0ebc-4610-a802-750595fd62dc\"\nReceived string:        \"{\\\"7f9b40ae-046e-48a5-8400-8a8eedb49076\\\":{\\\"id\\\":\\\"7f9b40ae-046e-48a5-8400-8a8eedb49076\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:7f9b40ae\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-23T01:27:02.572Z\\\",\\\"updatedAt\\\":\\\"2026-12-23T01:27:02.572Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"0e1c7928-fd18-4805-ba50-38812b60…",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "5",
+      "at": "2026-12-23T01:42:39.335Z"
+    },
+    {
+      "file": "board-card-live-weight.spec.ts",
+      "title": "LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: locator.screenshot: Element is not attached to the DOM\nCall log:\n  - taking element screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n  - attempting scroll into view action\n    - waiting for element to be stable",
+      "sha": "fc132884001ea1fa23dcde7ab7a78bfd61c310ba",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51217782880",
+      "shard": "1",
+      "at": "2026-12-23T01:42:19.941Z"
     }
   ]
 }
