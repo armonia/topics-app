@@ -60,3 +60,8 @@ jobs:
       - name: Cargo test (settings read in process)
         run: cargo test --lib mac_settings
         working-directory: desktop-tauri/src-tauri
+
+      # The menu tests, the CPU taken from the service among them.
+      - name: Cargo test (tray menu)
+        run: cargo test --lib tray_menu -- --nocapture
+        working-directory: desktop-tauri/src-tauri
