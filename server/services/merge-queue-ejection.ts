@@ -10,13 +10,18 @@
  * for a `Setup Node` step that hung on the runner. So the jobs of the merge group run decide:
  *   - a job that failed at a step of its own (not the runner's set-up) is the card's red: no realign,
  *     no push, no re-arm, and the card goes back to its agent with the job and its log;
- *   - a red that only the set-up steps carry (or nothing names) is the environment's: nothing points at the
- *     point at the card: the board does not touch the branch and does not re-arm either (`requeueDequeued` does).
+ *   - a red only the infrastructure carries (set-up steps, a lost runner, a time limit) or nothing names is
+ *     the environment's: the board does not touch the branch.
  *
  * One exception to "a red of its own is never re-armed": on 22/12 one group landed in three hours, the
  * others going red on timing tests their pull requests never touched. A red that names only such tests,
  * on a pull request whose own CI is green, goes back in the queue ONCE; the second red is the card's.
  * The queue drops a red group and deletes its ref, so "re-running the failed jobs" means a new group.
+ *
+ * `unit`, `check` and `verdict` only add up other jobs: when a job under them is red they carry no blame
+ * of their own. The 20/12 group of #4837 (run 50617962556) went back to its agent as the card's red on
+ * "Every shard green" while the unit shards had lost their runner. A fall the jobs below show to be the
+ * infrastructure's goes back in the queue on the same once-per-head turn as a suspected flake.
  */
 import type { GithubJob, Got } from "./ci-evidence";
 
@@ -36,8 +41,8 @@ export type EjectionVerdict =
   | { kind: "own"; job: GithubJob; step: string }
   /** Red on tests the pull request never touched, its own CI green, first time: back in the queue once. */
   | { kind: "retry"; job: GithubJob; step: string; tests: string[] }
-  /** Only the runner's set-up broke (or no job says where): nothing points at the card. */
-  | { kind: "environmental"; why: string };
+  /** Only the infrastructure broke, or no job says where: nothing points at the card. `proven`: a job shows the breakage. */
+  | { kind: "environmental"; why: string; proven: boolean };
 
 /** What it takes to suspect a flaky test; without it every red of the code is the card's. */
 export interface FlakeFacts {
@@ -55,12 +60,26 @@ const FAILED_TEST = /[✗✘]\s.*?((?:[\w.@-]+\/)+[\w.@-]+\.(?:test|spec)\.[cm]?
 
 export const failedTestFiles = (log: string): string[] => [...new Set([...log.matchAll(FAILED_TEST)].map((m) => m[1]!))];
 
+/** The jobs of ci.yml that sum up others, each with the step that reports their result. */
+const SUMMARY_STEPS: Record<string, RegExp> = {
+  unit: /^Every shard green$/,
+  check: /^(Unit \+ integration tests|Gates \(.*\))$/,
+  verdict: /^Red when a blocking job failed/,
+};
+
+const isGreen = (job: GithubJob): boolean => job.conclusion === "success" || job.conclusion === "skipped";
+
+const isSummaryRed = (job: GithubJob, step: string): boolean => SUMMARY_STEPS[job.name]?.test(step) ?? false;
+
 /** The rule, pure: the merge group's jobs in, whose red it is out. */
 export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts): EjectionVerdict {
   const env: string[] = [];
+  // A summary is judged on its own only when nothing else in the run explains it.
+  const explained = jobs.some((j) => !isGreen(j) && !(j.name in SUMMARY_STEPS));
   for (const job of jobs) {
-    if (job.conclusion === "success" || job.conclusion === "skipped") continue;
+    if (isGreen(job)) continue;
     const step = stuckStep(job);
+    if (explained && job.name in SUMMARY_STEPS && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
     if (job.conclusion === "failure" && step && !isSetupStep(step.name)) {
       const unrelated = flake && !flake.earlierRed && flake.greenOnPr && flake.failedTests.length > 0
         && flake.failedTests.every((f) => !flake.touched.includes(f));
@@ -69,8 +88,13 @@ export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts)
         : { kind: "own", job, step: step.name };
     }
     if (step && isSetupStep(step.name)) env.push(`job ${job.name} at the step "${step.name}" (${step.how})`);
+    // Cancelled or timed out, or failed with no step of its own: the runner ended it, not the code.
+    else if (job.conclusion === "cancelled" || job.conclusion === "timed_out") env.push(`job ${job.name} (${job.conclusion})`);
+    else if (job.conclusion === "failure") env.push(`job ${job.name} (runner lost)`);
   }
-  return { kind: "environmental", why: env.length ? env.join(", ") : "no job of the merge group names a step of the code" };
+  return env.length
+    ? { kind: "environmental", why: env.join(", "), proven: true }
+    : { kind: "environmental", why: "no job of the merge group names a step of the code", proven: false };
 }
 
 /** What the merge group run of an ejection holds: its jobs and, on demand, a job's failed log. */
@@ -141,7 +165,7 @@ export function ghEjectionEvidence(run: (argv: string[], cwd: string) => Promise
   };
 }
 
-/** How to put a suspected flake back in the queue, and whether this head already had its turn. */
+/** How to put a pull request back in the queue, and whether this head already had its turn. */
 export interface EjectionRetry {
   earlierRed: boolean;
   /** `later`: GitHub has no answer yet, ask again on the next round. */
@@ -164,7 +188,7 @@ export type EjectionDecision =
   | { code: "merge-queue-ejected-red"; reason: string }
   | { code: "pull-request-waiting-ci"; reason: string; /** A sentence for the card thread when the board put the pull request back in the queue. */ note?: string };
 
-/** From a failed_checks ejection to a decision. A runner-only red is re-queued by `requeueDequeued`, not here. */
+/** From a failed_checks ejection to a decision. A suspected flake and a proven infrastructure fall share one turn per head. */
 export async function decideEjection(
   evidence: Got<EjectionEvidence>, pr: number, head: string, repo: string, retry?: EjectionRetry,
 ): Promise<EjectionDecision> {
@@ -187,6 +211,17 @@ export async function decideEjection(
     }
     if (put.later) return { code: "pull-request-waiting-ci", reason: `PR #${pr} da rimettere nella merge queue (${put.error.slice(0, 160)}): si riprova al giro successivo` };
     verdict = { kind: "own", job: verdict.job, step: verdict.step };
+  }
+  if (verdict.kind === "environmental" && verdict.proven && retry && !retry.earlierRed) {
+    const put = await retry.enqueue(pr, head).catch((e: unknown) => ({ ok: false as const, error: String(e), later: false }));
+    if (put.ok) {
+      return {
+        code: "pull-request-waiting-ci",
+        reason: `PR #${pr} rimessa nella merge queue: il gruppo era caduto per l'infrastruttura (${verdict.why}), decide il nuovo gruppo di merge`,
+        note: `La PR #${pr} era uscita dalla merge queue per un guasto dell'infrastruttura (${verdict.why}): rimessa in coda una sola volta.${runUrl}`,
+      };
+    }
+    if (put.later) return { code: "pull-request-waiting-ci", reason: `PR #${pr} da rimettere nella merge queue (${put.error.slice(0, 160)}): si riprova al giro successivo` };
   }
   if (verdict.kind === "own") {
     const { job, step } = verdict;
