@@ -33,7 +33,6 @@ interface ProjectRow {
   parent_id: string | null;
   merge_mode: string | null;
   publish_mode: string | null;
-  channel_chat: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -78,7 +77,7 @@ export interface ProjectStore {
   update(
     id: string,
     patch: {
-      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode; channelChat?: string | null;
+      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode; channelChats?: string[];
       /** Moves a project into or out of org visibility. `null` = personal
        *  again, a live org id = shared with that org's members (subject to
        *  each member's grants). Missing = leave the existing value alone. */
@@ -132,7 +131,10 @@ export function createProjectStore(db: Database): ProjectStore {
     deleteRow: db.prepare(`DELETE FROM projects WHERE id = ?`),
   };
 
-  function rowToProject(row: ProjectRow): Project {
+  /** Every link at once: a list of projects reads them in one query. */
+  const channelsByProject = () => Map.groupBy(db.query("SELECT project_id, chat FROM project_channels ORDER BY created_at, rowid").all() as Array<{ project_id: string; chat: string }>, (row) => row.project_id);
+
+  function rowToProject(row: ProjectRow, channels = channelsByProject()): Project {
     return {
       id: row.id,
       name: row.name,
@@ -147,7 +149,7 @@ export function createProjectStore(db: Database): ProjectStore {
       parentId: row.parent_id ?? null,
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
-      channelChat: row.channel_chat ?? null,
+      channelChats: channels.get(row.id)?.map((link) => link.chat) ?? [],
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -221,7 +223,8 @@ export function createProjectStore(db: Database): ProjectStore {
       if (opts?.archived === true) stmt = stmts.listArchived;
       else if (opts?.archived === false || opts?.archived === undefined) stmt = stmts.listActive;
       else stmt = stmts.listAll;
-      return stmt.all().map(rowToProject);
+      const channels = channelsByProject();
+      return stmt.all().map((row) => rowToProject(row, channels));
     },
     update(id, patch) {
       const existing = stmts.getById.get(id);
@@ -237,8 +240,11 @@ export function createProjectStore(db: Database): ProjectStore {
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });
-      // Its own statement, run only when asked: databases built before the column keep every other patch working.
-      if (patch.channelChat !== undefined) db.run("UPDATE projects SET channel_chat = ? WHERE id = ?", [patch.channelChat, id]);
+      const chats = patch.channelChats;
+      if (chats) db.transaction(() => {
+        db.run("DELETE FROM project_channels WHERE project_id = ? AND chat NOT IN (SELECT value FROM json_each(?))", [id, JSON.stringify(chats)]);
+        for (const chat of chats) db.run("INSERT OR IGNORE INTO project_channels (project_id, chat, created_at) VALUES (?, ?, ?)", [id, chat, now]);
+      })();
       const row = stmts.getById.get(id);
       return row ? rowToProject(row) : null;
     },

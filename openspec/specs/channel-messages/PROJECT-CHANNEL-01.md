@@ -1,12 +1,17 @@
-### Requirement: PROJECT-CHANNEL-01 — A project can show one chat channel, read-only
+### Requirement: PROJECT-CHANNEL-01 — A project can show its chat channels, read-only
 
-A project SHALL have an optional chat channel, empty by default, chosen among the chats the channel bridge already follows. When set, the project's settings SHALL show the latest messages the bridge received in that chat, read-only, through `GET /api/agent-channels/messages?chat=<id>`; the binding is kept across reloads. No server or channel is wired in the code, and no new access to the chat service is made.
+A project SHALL have a list of chat channels, empty by default, chosen among the chats the channel bridge already follows. The project's settings SHALL list them and show, for the one opened, the latest messages the bridge received in that chat, read-only, through `GET /api/agent-channels/messages?chat=<id>`; the links are kept across reloads and each can be taken away alone. No server or channel is wired in the code, and no new access to the chat service is made. The single channel a project had before SHALL become the first of its list.
 
-#### Scenario: bind a channel and read its messages
+#### Scenario: link two channels and read their messages
 - **GIVEN** a project with no channel and a bridge that follows two chats
-- **WHEN** the person picks one chat in the project's Channel section
-- **THEN** its latest messages are listed, and after a reload the same chat is still selected
+- **WHEN** the person picks both chats in the project's Channels section
+- **THEN** both are listed, the opened one shows its latest messages, and after a reload both are still there
 
-#### Scenario: only a chat id or null is accepted
-- **WHEN** a project is patched with a `channelChat` that is not a chat id
-- **THEN** the server answers 400 and keeps the stored value
+#### Scenario: take one channel away
+- **GIVEN** a project with two channels
+- **WHEN** the person removes one
+- **THEN** the other stays linked
+
+#### Scenario: only a list of chat ids is accepted
+- **WHEN** a project is patched with a `channelChats` that is not a list of chat ids
+- **THEN** the server answers 400 and keeps the stored list
