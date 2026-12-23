@@ -927,6 +927,10 @@ export default defineConfig({
         // An empty chat reloaded: one place for the field in every frame, on
         // the engine that ships (CHAT-RELOADEMPTY-01).
         "**/chat-empty-reload.spec.ts",
+        // The composer field's height and the queued answer are layout: read on
+        // the engine that ships (CHAT-FIELD-01, OPENQ-07).
+        "**/composer-field-height.spec.ts",
+        "**/queued-answer.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",

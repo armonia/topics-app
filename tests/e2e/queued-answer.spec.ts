@@ -106,8 +106,9 @@ test.describe("An answer in the queue", () => {
       };
       const waiting = await shape(bubble);
 
-      release();
+      // Released only after the click: a turn that ends first sends the queue by itself.
       await page.getByTestId("queue-send-now").click();
+      release();
       await expect(page.getByTestId("queued-bubble")).toHaveCount(0, { timeout: 15_000 });
       await expect.poll(() => sent.at(-1) ?? "").toMatch(/^Answer to open question [0-9a-f]{8} «/);
       expect(sent.at(-1)!.endsWith(`: ${answer}`), "the agent still gets the lead, written back around the answer").toBe(true);
@@ -124,4 +125,24 @@ test.describe("An answer in the queue", () => {
       expect(Math.abs(reloaded.h - waiting.h)).toBeLessThanOrEqual(1);
     });
   }
+
+  test("the arrow shows only between a question and an answer on the same line", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "OPENQ-07" });
+    await seedMessage(request, { sessionKey, role: "user", content: "Answer to open question 60b8b805 «Ship it today?»: Yes" });
+    await seedMessage(request, { sessionKey, role: "user", content: `Answer to open question 60b8b806 «${"A question long enough to take the whole line and more. ".repeat(4)}»: the second one` });
+    await goToApp(page);
+    await page.keyboard.press("Escape");
+    await openTopic(page, new RegExp(topicName));
+    await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+    const lines = page.getByTestId("chat-message").getByTestId("open-question-answer-line");
+    await expect(lines).toHaveCount(2);
+    await expect(page.getByTestId("chat-skeleton")).toHaveCount(0);
+    const read = (line: Locator) => line.evaluate((el) => {
+      const box = (id: string) => el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+      const [q, arrow, value] = [box("question-answer-question"), box("question-answer-arrow"), box("question-answer-value")];
+      return { sameLine: value.top < q.bottom - 2, arrowShown: arrow.left >= q.left, arrowBetween: arrow.left >= q.right && arrow.right <= value.left, alignedUnder: Math.abs(value.left - q.left) <= 1 };
+    });
+    expect(await read(lines.nth(0))).toEqual({ sameLine: true, arrowShown: true, arrowBetween: true, alignedUnder: false });
+    expect(await read(lines.nth(1))).toEqual({ sameLine: false, arrowShown: false, arrowBetween: false, alignedUnder: true });
+  });
 });
