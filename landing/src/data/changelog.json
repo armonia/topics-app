@@ -1,5 +1,41 @@
 [
   {
+    "version": "2.5.162",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [
+        {
+          "text": "Sidebar: even spacing between rows and aligned buttons (#4926)",
+          "scope": null
+        },
+        {
+          "text": "Chat: a new message header with commands, reasoning and sub-agents (#4394)",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "The server no longer stalls while it adds up what sub-agents spent (#5170)",
+          "scope": null
+        }
+      ],
+      "perf": [
+        {
+          "text": "The window uses less memory: files and git status that have not changed are not reloaded (#5136)",
+          "scope": null
+        },
+        {
+          "text": "Sidebar, board counts and inbox are not recomputed when nothing has changed (#5148)",
+          "scope": null
+        },
+        {
+          "text": "On Mac and Linux each working chat uses less memory (#5142)",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.160",
     "date": "2026-12-22",
     "sections": {
