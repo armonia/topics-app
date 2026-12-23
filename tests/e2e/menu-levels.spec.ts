@@ -6,10 +6,15 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { cleanupAll, createTopic, resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { expectConstantWidth } from "./helpers/menu-width";
 import { openUserMenuLevel } from "./helpers/user-menu";
+import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+import { longPress } from "./helpers/long-press";
+import { projectRow } from "./helpers/project-row";
+import { openSceneInSidebar, seedScene } from "./helpers/shot-scene";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
@@ -201,6 +206,136 @@ test.describe("with no room beside the menu", () => {
     await page.keyboard.press("Escape");
     await expect(level(page, "colour")).toHaveCount(0);
     await expect(menu(page)).toBeVisible();
+  });
+});
+
+test.describe("with a finger on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test("MENU-02d: held, tapped in, tapped back: the levels need no hover", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-02" });
+    await goToApp(page);
+    await expect(row(page)).toBeVisible({ timeout: 15_000 });
+    // The list redraws its rows while it loads, and a redrawn row drops the
+    // finger held on it: hold again until the menu is there.
+    await expect(async () => {
+      await longPress(page, `[role="treeitem"][aria-label="${LONG}"]`);
+      await expect(menu(page)).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    const width = (await menu(page).boundingBox())!.width;
+    for (const id of ["colour", "move"]) {
+      await item(page, id).tap();
+      await expect(level(page, id)).toHaveAttribute("data-level", "inside");
+      const box = (await menu(page).boundingBox())!;
+      expect(box.width, `${id}: one width`).toBe(width);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(375);
+      const back = level(page, id).getByTestId("level-back");
+      expect((await back.boundingBox())!.height, "the way back is a target for a finger").toBeGreaterThanOrEqual(44);
+      await back.tap();
+      await expect(level(page, id)).toHaveCount(0);
+      await expect(item(page, id)).toBeVisible();
+    }
+  });
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
+  test(`MENU-01c: the project menu holds its form in 320 px at ${viewport.width}`, async ({ page, request }, testInfo) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-01" });
+    const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-width-${Date.now().toString(36)}`);
+    try {
+      await openSceneInSidebar(request, scene);
+      await page.setViewportSize(viewport);
+      await goToApp(page);
+      await projectRow(page, "acme-web").click({ button: "right" });
+      const limit = page.getByTestId("project-quota-limit");
+      await expect(limit).toBeVisible({ timeout: 15_000 });
+      const panel = page.locator(".glass-surface").filter({ has: limit });
+      // The default profile, the row that used to set the width, has arrived.
+      await expect(panel.getByText("Profilo predefinito")).toBeVisible();
+      await expect.poll(async () => (await panel.boundingBox())!.width).toBe(320);
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth), "no row spills out").toBeLessThanOrEqual(0);
+      const cut = await limit.locator(".truncate").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+      expect(cut, "every step of the limit is read whole").toEqual([]);
+      // The mark sits on the checked step, on whichever line it is.
+      for (const step of ["75%", "10%"]) {
+        const radio = limit.getByRole("radio", { name: step, exact: true });
+        await radio.click();
+        await expect(radio).toHaveAttribute("aria-checked", "true");
+        await expect.poll(async () => {
+          const mark = (await limit.locator("> span").boundingBox())!;
+          const on = (await radio.boundingBox())!;
+          return Math.max(Math.abs(mark.x - on.x), Math.abs(mark.y - on.y), Math.abs(mark.height - on.height));
+        }, { message: `the mark is on ${step}` }).toBeLessThanOrEqual(1);
+      }
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      await page.screenshot({ path: testInfo.outputPath(`project-menu-${viewport.width}.png`) });
+    } finally {
+      await scene.cleanup(request);
+    }
+  });
+}
+
+test.describe("over a native web page", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  // In the desktop app the page of a browser pane is a native view, painted
+  // above any HTML whatever its z-index. The pane steps aside (a still, the view
+  // parked off screen) for an overlay that crosses it: the level has to count.
+  test("MENU-02e: the level beside the menu parks the page it covers, and closing gives it back", async ({ page, request }, testInfo) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-02" });
+    const ctx = `menu-native-${Date.now()}`;
+    await fakeTauriShell(page, () => {
+      const seen = window as unknown as { __bounds: { x: number }[] };
+      seen.__bounds = [];
+      return (cmd: string, args?: unknown) => {
+        if (cmd === "browser_set_bounds") seen.__bounds.push(args as { x: number });
+        if (cmd === "browser_devtools_open") return Promise.resolve(false);
+        if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return Promise.resolve([]);
+        return Promise.resolve(null);
+      };
+    });
+    // The page has an address: an empty tab is HTML, with no native view.
+    const native = `browser:${ctx}`;
+    await seedPaneStore(request, () => ({
+      panes: {
+        [native]: { id: native, type: "browser", title: "Listino", url: "https://example.com/" },
+        [topics[0]!]: { id: topics[0]!, type: "chat", title: LONG },
+      },
+      groups: { "group:default": { id: "group:default", paneIds: [native, topics[0]!], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {},
+      groupOrder: ["group:default"],
+      closedStack: [],
+    }));
+    await goToApp(page);
+    const slot = page.locator(`[data-native-browser-slot]`).first();
+    await expect(slot).toBeVisible({ timeout: 15_000 });
+    const lastX = () => page.evaluate(() => (window as unknown as { __bounds: { x: number }[] }).__bounds.at(-1)?.x ?? null);
+    await expect.poll(lastX, { message: "the native page is on screen", timeout: 15_000 }).toBeGreaterThan(0);
+
+    // At the left edge of the row: the menu stays over the column.
+    await row(page).click({ button: "right", position: { x: 6, y: 8 } });
+    await expect(menu(page)).toBeVisible();
+    const pane = (await slot.boundingBox())!;
+    const first = (await menu(page).boundingBox())!;
+    expect(first.x + first.width, "the menu alone does not reach the page").toBeLessThanOrEqual(pane.x);
+    expect(await lastX(), "a menu beside the page leaves it alone").toBeGreaterThan(0);
+
+    for (const id of ["colour", "move"]) {
+      await item(page, id).hover();
+      await expect(level(page, id)).toBeVisible();
+      const box = (await level(page, id).boundingBox())!;
+      expect(box.x + box.width, `${id}: the level crosses the page`).toBeGreaterThan(pane.x);
+      await expect.poll(lastX, { message: `${id}: the page is parked` }).toBeLessThan(-1000);
+      if (id === "move") await page.screenshot({ path: testInfo.outputPath("level-over-native-page.png") });
+    }
+    // One step back: only the menu is left, and the page returns.
+    await page.keyboard.press("Escape");
+    await expect(level(page, "move")).toHaveCount(0);
+    await expect(menu(page)).toBeVisible();
+    await expect.poll(lastX, { message: "the page is back" }).toBeGreaterThan(0);
   });
 });
 

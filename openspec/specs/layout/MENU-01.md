@@ -27,6 +27,10 @@ riga, larga quanto la riga, col nome e il controllo da soli sulla prima.
 - **WHEN** apro Aspetto dal menu utente
 - **THEN** «Lingua» e «Fuso orario» hanno nome e selettore sulla stessa riga, interi, e la spiegazione sotto a tutta larghezza
 
+#### Scenario: il menu di un progetto, col limite e il profilo predefinito
+- **WHEN** apro col tasto destro il menu di un progetto a 1440 e a 375 px
+- **THEN** è largo 320 px, sta nella finestra, e ogni passo del limite si legge intero, su due righe
+
 #### Scenario: un numero scritto in un punto d'uso
 - **GIVEN** un `<Menu>` con `minWidth`, un numero in `width` o una classe `w-…`
 - **THEN** `client/src/lib/menuWidth.test.ts` fallisce nominando file e riga

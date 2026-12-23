@@ -31,6 +31,8 @@ export interface SegmentedProps<T extends string> {
   className?: string;
   /** The value is not known (still being read, or the read failed): no choice is marked, none is claimed. */
   unset?: boolean;
+  /** Choices per row, for a list too long for one: the rest goes on the next. Default: all on one row. */
+  columns?: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export function SegmentedControl<T extends string>({
   disabled = false,
   className = '',
   unset = false,
+  columns,
   optionAttributes = tipOnData,
 }: SegmentedProps<T> & {
   /** What an option's radio carries beyond its role: where its tooltip text lives. */
@@ -56,6 +59,8 @@ export function SegmentedControl<T extends string>({
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const count = options.length;
+  const perRow = Math.min(columns ?? count, count);
+  const rows = Math.ceil(count / perRow);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const next = segmentTarget(e.key, index, count);
@@ -76,12 +81,16 @@ export function SegmentedControl<T extends string>({
       data-testid={testId}
       onKeyDown={onKeyDown}
       className={`relative grid flex-shrink-0 rounded-md bg-black/5 p-0.5 dark:bg-white/10 ${disabled ? 'opacity-40' : ''} ${className}`}
-      style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }}
     >
       {!unset && <span
         aria-hidden="true"
-        className="control-slide pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 rounded bg-app-bg shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:ring-white/10"
-        style={{ width: `calc((100% - 4px) / ${count})`, transform: `translateX(${index * 100}%)` }}
+        className="control-slide pointer-events-none absolute left-0.5 top-0.5 rounded bg-app-bg shadow-sm ring-1 ring-black/5 dark:bg-white/15 dark:ring-white/10"
+        style={{
+          width: `calc((100% - 0.25rem) / ${perRow})`,
+          height: `calc((100% - 0.25rem) / ${rows})`,
+          transform: `translate(${(index % perRow) * 100}%, ${Math.floor(index / perRow) * 100}%)`,
+        }}
       />}
       {options.map((o, i) => {
         const checked = !unset && i === index;
@@ -102,7 +111,7 @@ export function SegmentedControl<T extends string>({
             disabled={disabled}
             data-testid={testId ? `${testId}-${o.value}` : undefined}
             onClick={() => { if (!checked) onChange(o.value); }}
-            className={`relative z-10 flex min-h-6 min-w-0 items-center justify-center gap-1 rounded px-2 py-0.5 text-mini coarse:min-h-11 coarse:min-w-11 coarse:text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+            className={`relative z-10 flex min-h-6 min-w-0 items-center justify-center gap-1 rounded ${rows > 1 ? 'px-0.5' : 'px-2'} py-0.5 text-mini coarse:min-h-11 coarse:min-w-11 coarse:text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
               checked ? 'text-app-text' : 'text-app-text-secondary hover:text-app-text'
             }`}
           >

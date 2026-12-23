@@ -231,11 +231,11 @@ test.describe.serial("La chrome del telefono", () => {
     // dell'animazione: la prima stesura leggeva il bordo inferiore 136px sotto
     // lo schermo, cioè il foglio a metà salita.
     await expect
-      .poll(async () => menu.evaluate((el) => Math.round(window.innerHeight - el.parentElement!.getBoundingClientRect().bottom)))
+      .poll(async () => menu.evaluate((el) => Math.round(window.innerHeight - el.closest(".bottom-sheet")!.getBoundingClientRect().bottom)))
       .toBe(0);
 
     const quota = await menu.evaluate((el) => {
-      const foglio = el.parentElement!.getBoundingClientRect();
+      const foglio = el.closest(".bottom-sheet")!.getBoundingClientRect();
       return { fondo: window.innerHeight - foglio.bottom, alto: foglio.top };
     });
     expect(Math.abs(quota.fondo)).toBeLessThanOrEqual(1);
@@ -262,7 +262,7 @@ test.describe.serial("La chrome del telefono", () => {
     // time until the hit stops reaching that button, and what is left is the
     // height a finger can actually land on.
     const righe = await page.evaluate(() => {
-      const foglio = document.querySelector('[data-testid="sidebar-system-menu"]')!.parentElement!;
+      const foglio = document.querySelector('[data-testid="sidebar-system-menu"]')!.closest('.bottom-sheet')!;
       const reaches = (b: Element, x: number, y: number) => {
         const el = document.elementFromPoint(x, y);
         return !!el && (el === b || b.contains(el));
