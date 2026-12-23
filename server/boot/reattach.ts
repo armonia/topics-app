@@ -10,6 +10,7 @@ import { wireHoldToResume } from "../lib/provider-hold-broadcast";
 import { resolveStateDir } from "../lib/data-dir";
 import { existsSync } from "fs";
 import { startCardOutcomeWake } from "../services/card-outcome-wake";
+import { createToldStore } from "../lib/card-outcome-news";
 import { endReattachLeg } from "../lib/closed-outside";
 import { getDefaultProviderName, tryGetProvider, sessionHasPendingSend } from "../providers";
 import { sessionHasBackgroundWork, sessionsWithBackgroundWork } from "../providers/background-probes";
@@ -630,6 +631,7 @@ export function bootReattach(scope: AfterGovernor) {
       openerNow: (taskId) => (ctx.db.query("SELECT COALESCE(origin_topic_id, created_by_topic_id) AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null)?.id ?? null,
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("card-outcome-wake"),
+      told: createToldStore(ctx.db),
       log: (m) => console.log(`[card-outcome] ${m}`),
     })));
 
