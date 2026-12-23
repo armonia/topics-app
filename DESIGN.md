@@ -331,3 +331,6 @@ barra dei menu.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 23/12 (card 417e8c5e) segnalato il raggio della riga di un progetto, 12 px da aperta e 8 da
+  chiusa → un solo raggio nei due stati, quello delle righe (8 px). Un genitore chiuso porta il
+  colore del figlio più urgente: chiudere un gruppo non nasconde che qualcosa aspetta.

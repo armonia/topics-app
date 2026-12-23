@@ -87,20 +87,21 @@ test("a sub-topic sits under its parent, indented", async ({ page, request }) =>
 
 // @covers LAYOUT-USAB-09
 test("a closed parent wears the most urgent state of its children", async ({ page, request }) => {
-  const parent = await createTopic(request, "Folded parent");
+  const parent = await createTopic(request, "Summer trip");
   const kids: Awaited<ReturnType<typeof createTopic>>[] = [];
-  for (const name of ["Child unread", "Child working", "Child waiting"]) {
+  for (const name of ["Book the flights", "Find a hotel", "Rent a car"]) {
     kids.push(await createTopic(request, name, { parentId: parent.id }));
   }
   const [unread, working, waiting] = kids;
   try {
     const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
     await goToApp(page);
-    const row = page.locator('.row-card[role="treeitem"]').filter({ hasText: "Folded parent" });
+    const row = page.locator('.row-card[role="treeitem"]').filter({ hasText: "Summer trip" });
     await expect(row).toHaveAttribute("aria-expanded", "false");
     await expect(row.getByTestId("subagents-chip")).toContainText(/3 (sub-topics|sotto-argomenti)/);
     const shot = async (name: string) => {
-      for (const width of [1440, 375]) {
+      // Widest first: below 768 the column folds into a drawer.
+      for (const width of [3440, 1440, 768, 375]) {
         await page.setViewportSize({ width, height: 800 });
         // A file, not an in-memory attachment: CI uploads the files of the run.
         // Below 768 the column is a drawer: slide it in to photograph the row.
