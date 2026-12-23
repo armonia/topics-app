@@ -9,7 +9,7 @@ import { spaceEntries, usableCacheDir, type RunTool, type SpaceEntry } from "../
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { createDiskSpaceService, diskUsage } from "./disk-space-service";
 
-const SAVED_VARS = ["HOME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR", "CARGO_HOME", "PLAYWRIGHT_BROWSERS_PATH"] as const;
+const ENV_NAMES = ["HOME", "BUN_INSTALL", "BUN_INSTALL_CACHE_DIR", "CARGO_HOME", "PLAYWRIGHT_BROWSERS_PATH"] as const;
 let root: string;
 let home: string;
 let saved: Record<string, string | undefined>;
@@ -18,12 +18,12 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "disk-space-"));
   home = join(root, "home");
   mkdirSync(home);
-  saved = Object.fromEntries(SAVED_VARS.map((k) => [k, process.env[k]]));
-  for (const k of SAVED_VARS) delete process.env[k];
+  saved = Object.fromEntries(ENV_NAMES.map((k) => [k, process.env[k]]));
+  for (const k of ENV_NAMES) delete process.env[k];
   process.env.HOME = home;
 });
 afterEach(() => {
-  for (const k of SAVED_VARS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  for (const k of ENV_NAMES) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   rmSync(root, { recursive: true, force: true });
 });
 
