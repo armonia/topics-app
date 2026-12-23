@@ -1117,6 +1117,82 @@
         }
       },
       {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the full board task id."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
         "name": "update_task",
         "description": "Update a task on THIS session's project board: status, priority, assignee, title/description, preview_image. The project is derived from the session (no project id). DELIVERING (status='review') REQUIRES `summary`: without it the call is refused. NOTE: you CANNOT set status='done' on your MAIN task — that is a human review gate: set status='review' and a human approves it. Exception: subtask STEPS of the task assigned to you (created with parent_task_id) are your checklist — mark each done as you complete it. You also cannot REOPEN a card a human closed (approved in review, or moved to done on the board): that is their decision — comment the reason and ask. Your own steps, which you closed yourself, you may reopen. To give the reviewer something concrete to look at, do NOT reach for output_url: a live page goes in a TAB of the task (open_browser_pane) and files go in the task's download list (comment_task media[]).",
         "inputSchema": {
@@ -3856,6 +3932,82 @@
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "declare_close_state",
+        "description": "Call when your work is finished to say whether this chat can be closed. closable offers the person to archive it; waiting lists what it waits for. pr and card waits settle by themselves when those close, a person wait never does. Declare again when this changes. It does not wake you: to be woken on a pull request use wait_for_pr.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "closable",
+                "waiting"
+              ],
+              "description": "closable: nothing is left. waiting: something is still expected."
+            },
+            "reason": {
+              "type": "string",
+              "description": "One short line the person reads."
+            },
+            "waits": {
+              "type": "array",
+              "description": "What is waited for. Required and non-empty when state is waiting, not allowed when closable.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "pr",
+                      "card",
+                      "person",
+                      "time"
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "description": "pr: owner/name of the repository."
+                  },
+                  "number": {
+                    "type": "number",
+                    "description": "pr: the pull request number."
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "description": "card: the full board task id."
+                  },
+                  "who": {
+                    "type": "string",
+                    "description": "person: who is waited for."
+                  },
+                  "at": {
+                    "type": "string",
+                    "description": "time: the moment, as an ISO time."
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "Optional short note."
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "reason"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
           "openWorldHint": false
         }
       },
@@ -15038,6 +15190,7 @@
     "create_project",
     "create_scheduled_job",
     "create_task",
+    "declare_close_state",
     "delete_scheduled_job",
     "get_global_task",
     "get_goal",
@@ -15114,6 +15267,7 @@
       "create_project",
       "create_scheduled_job",
       "create_task",
+      "declare_close_state",
       "delete_scheduled_job",
       "get_goal",
       "get_task",

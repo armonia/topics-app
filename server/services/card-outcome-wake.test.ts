@@ -69,6 +69,25 @@ describe("card outcome wake", () => {
     expect(posted[0]).not.toContain("card-old");
   });
 
+  test("an outcome queued before a hand-over goes to the chat that received the card (CHAT-CLOSE-04)", async () => {
+    const posted: string[] = [];
+    let handed = false;
+    const wake = createCardOutcomeWake({
+      pollMs: 5, debounceMs: 30, isBusy: () => false,
+      sessionKeyOfTopic: (id) => `session:${id}`,
+      openerNow: () => (handed ? "topic-b" : "topic-a"),
+      canWake: (sk) => (handed && sk === "session:topic-a" ? "row" : "wake"),
+      route: async (req) => {
+        posted.push(((await req.json()) as { sessionKey: string }).sessionKey);
+        return new Response("data: [DONE]\n\n");
+      },
+    });
+    wake.observe(frame({ status: "review" }));
+    handed = true; // the first chat is archived while the outcome waits for a quiet stretch
+    await wake.idle();
+    expect(posted).toEqual(["session:topic-b"]);
+  });
+
   test("a card taken to review wakes its opener chat with ONE message", async () => {
     const h = harness();
     h.wake.observe(frame());

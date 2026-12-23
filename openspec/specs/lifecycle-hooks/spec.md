@@ -153,6 +153,12 @@ transcript draws one compact service line and never shows the person saying
 it; the row SHALL count as the machine's everywhere a `goal-nudge` does
 (prompt numbering, sidebar preview, person usage, board column).
 
+The block SHALL also name the hook that asked (the file its command runs) and
+carry `endOfWork` when that entry declares `"endOfWork": true`: the turn it asks
+for closes the work, and it is the only one the automatic archive takes for it
+(TOPIC-DONE-01). The field SHALL default to false, SHALL be ignored with a
+warning on any other event, and no hook SHALL be recognised by its name or text.
+
 The payload of `turn-end` SHALL carry `stop_hook_active`, true when a chain of
 hook continuations is already running in the session. The system SHALL honour
 at most 3 hook continuations since the last row the person typed, counted on
@@ -173,6 +179,11 @@ sent, logged. No failure of the continuation SHALL touch the turn that ended.
 A `hook-nudge` mark SHALL travel to a resent copy of its row (Retry, resume)
 only while nobody answered that row, never onto a message the person typed
 with the same words after an answer.
+
+#### Scenario: Only the declared hook closes the work
+- **GIVEN** two `turn-end` hooks, one with `"endOfWork": true`
+- **WHEN** each asks for one more turn in its own chat
+- **THEN** both rows SHALL name their hook and only the declared one's SHALL carry `endOfWork`
 
 #### Scenario: A hook asks to continue and the chat gets one marked turn
 - **GIVEN** a `turn-end` hook that exits 0 printing `{"decision":"block","reason":"run the retrospective"}`

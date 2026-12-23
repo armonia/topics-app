@@ -240,7 +240,24 @@ describe("turn-end can ask for one more turn on stdout (Claude Code's Stop)", ()
 
   test("exit 0 with {decision:block, reason} on stdout: the reason is the continuation", async () => {
     writeHooks([{ event: "turn-end", cmd: block("run the retrospective") }]);
-    expect(await runner().run("turn-end", turnEnd())).toEqual({ ok: true, continueWith: "run the retrospective" });
+    expect(await runner().run("turn-end", turnEnd())).toEqual({ ok: true, continueWith: "run the retrospective", askedBy: { hook: "printf", endOfWork: false } });
+  });
+
+  test("the answer says which hook asked, and only a declared one is the end-of-work turn", async () => {
+    const script = join(dir, "look-back.sh");
+    writeFileSync(script, `#!/bin/sh\n${block("look back")}\n`);
+    const ask = async (extra: object) => {
+      writeHooks([{ event: "turn-end", cmd: `/bin/sh ${script}`, ...extra }]);
+      const r = runner();
+      const out = await r.run("turn-end", turnEnd());
+      return [out.ok && out.askedBy, r.declaresEndOfWork?.()];
+    };
+    expect(await ask({ endOfWork: true })).toEqual([{ hook: "look-back.sh", endOfWork: true }, true]);
+    expect(await ask({})).toEqual([{ hook: "look-back.sh", endOfWork: false }, false]);
+    expect(await ask({ endOfWork: "yes" })).toEqual([{ hook: "look-back.sh", endOfWork: false }, false]);
+    expect(log.some((l) => l.includes('declares "endOfWork"'))).toBe(true);
+    writeHooks([{ event: "task-deliver", cmd: "true", endOfWork: true }]);
+    expect(runner().declaresEndOfWork?.()).toBe(false);
   });
 
   test("garbage, other JSON, another decision or an empty reason on stdout: nothing", async () => {
@@ -275,7 +292,7 @@ describe("turn-end can ask for one more turn on stdout (Claude Code's Stop)", ()
       { event: "turn-end", cmd: block("first") },
       { event: "turn-end", cmd: `touch ${JSON.stringify(ran)}; ${block("second")}` },
     ]);
-    expect(await runner().run("turn-end", turnEnd())).toEqual({ ok: true, continueWith: "first" });
+    expect(await runner().run("turn-end", turnEnd())).toEqual({ ok: true, continueWith: "first", askedBy: { hook: "printf", endOfWork: false } });
     expect(await Bun.file(ran).exists()).toBe(false);
   });
 
