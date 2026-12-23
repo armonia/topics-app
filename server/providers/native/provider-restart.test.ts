@@ -250,8 +250,8 @@ describe("a turn whose host does not start", () => {
   test("broker up, no host binary: the chat gets the error with the path and how to build it, the turn does not run in the server", async () => {
     const sk = "topic:pr000006";
     const missing = join(dataDir, "no-such-turn-host");
-    const prev = process.env.TOPICS_NATIVE_HOST_BIN;
-    process.env.TOPICS_NATIVE_HOST_BIN = missing;
+    const prev = process.env.TOPICS_TURN_HOST_BIN;
+    process.env.TOPICS_TURN_HOST_BIN = missing;
     const provider = new NativeProvider(cfg());
     try {
       const r = recorder();
@@ -264,7 +264,7 @@ describe("a turn whose host does not start", () => {
       expect(fake.requests.filter((q) => q.scen === "host-missing")).toHaveLength(0);
     } finally {
       provider.stop();
-      if (prev === undefined) delete process.env.TOPICS_NATIVE_HOST_BIN; else process.env.TOPICS_NATIVE_HOST_BIN = prev;
+      if (prev === undefined) delete process.env.TOPICS_TURN_HOST_BIN; else process.env.TOPICS_TURN_HOST_BIN = prev;
     }
   }, 30_000);
 

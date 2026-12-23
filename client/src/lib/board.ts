@@ -11,7 +11,7 @@
 // Il contratto della board sta in `shared/board.ts`, dichiarato UNA volta e
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
-export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal } from '../../../shared/board';
+export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
 import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
 export { STAGE_CI, WORKFLOW_COLUMNS, columnOfTask } from '../../../shared/workflow';
@@ -95,6 +95,7 @@ import type { BoardFamilyLink } from '../../../shared/project-family';
 import { coalescedFetch } from './coalesceFetch';
 import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -860,7 +861,7 @@ export { projectIdForPath as boardIdForPath } from '../../../shared/board';
  * from several places (the global feed: useGlobalBoard's mount read and its
  * WebSocket-open re-read, 84 KB each) becomes one request within the window.
  */
-export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: number }): Promise<T> {
+export async function req<T>(path: string, init?: GestureInit, read?: { ttlMs: number }): Promise<T> {
   const fullInit = interfaceInit(init);
   const resp = read
     ? await coalescedFetch(`/api${path}`, fullInit, read)
@@ -868,7 +869,7 @@ export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: n
   return parseOrThrow<T>(resp);
 }
 
-function interfaceInit(init?: RequestInit): RequestInit {
+function interfaceInit(init?: GestureInit): GestureInit {
   return {
     ...init,
     headers: {
@@ -1057,6 +1058,16 @@ export interface GlobalSettings {
    *  pretend to be complete. */
   agentUnpricedCostTokens24h: number;
   agentUnpricedCostTokensTotal: number;
+  /** The default engine of a board with none of its own ('auto' = not set). */
+  dispatchModel?: string;
+  /** The default fallback order of a board with none of its own; `null` = built-in. */
+  dispatchFallbackOrder?: string[] | null;
+}
+
+/** The two global defaults as the client holds and writes them. */
+export interface DispatchDefaults {
+  dispatchModel: string;
+  dispatchFallbackOrder: string[] | null;
 }
 
 /** One commit that a publish (push) would ship. */
@@ -1448,7 +1459,7 @@ export const boardApi = {
   setWorkflowRules: (projectId: string, patch: WorkflowRulesRow) =>
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
-    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', personGesture: true, body: JSON.stringify(patch) }),
   /**
    * Lo stato della modalità notturna di una board: accesa sì, ma sta dispacciando
    * o aspettando, e perché. Passa dallo STESSO calcolo del gate del dispatcher,
@@ -1484,6 +1495,9 @@ export const boardApi = {
         ...(patch.checksMemFloorGB !== undefined ? { checksMemFloorGB: patch.checksMemFloorGB } : {}),
       }),
     }),
+  /** Write the default engine and fallback order every board inherits (row '*'). */
+  setDispatchDefaults: (patch: Partial<DispatchDefaults>) =>
+    req<GlobalSettings>('/all-boards/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
   /** Write the SPEND caps (a person, from the settings). Zero clears a cap: it
    *  is the same door as the concurrency cap, row '*'. */
   setSpendCaps: (patch: { perTaskCents?: number; perDayCents?: number }) =>

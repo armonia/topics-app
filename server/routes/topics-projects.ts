@@ -11,6 +11,7 @@ import type { AppContext, Topic } from "../types";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
 import { matchProjectRefAll, type ProjectRefCandidate } from "../lib/project-ref";
 import { projectIdForPath } from "../../shared/board";
+import { listForProjectGesture, listIfOnlyProjectChat } from "../lib/project-listing";
 import { moveTerminalPaneToProject as relocateTerminalPaneToProject, moveTopicToProject } from "../lib/relocate-pane";
 
 /** What the router (and the route groups split out of it) share about binding a chat to a project folder. */
@@ -195,8 +196,10 @@ export function createProjectBinding(ctx: AppContext) {
    * shows up as a project on Topics, the way a Warp cloud session is scoped to
    * its repo. `projectPath` rides along on the focus-suggest so the client
    * never has to wait for topic:updated to arrive first (removes a race).
+   * `gesture` says the chat or the person asked for this project by name, which
+   * keeps it in the sidebar even for a sub-agent (TOPIC-LISTED-01).
    */
-  function bindTopicToProject(topicId: string, targetDir: string, opts?: { focus?: boolean }): boolean {
+  function bindTopicToProject(topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }): boolean {
     const t = getTopicById(topicId);
     if (!t) return false;
     // The singleton is an ordinary Topic, but deliberately has no project
@@ -215,8 +218,11 @@ export function createProjectBinding(ctx: AppContext) {
         return false;
       }
     } catch { /* stat fallito: si lascia passare, come per un path assente */ }
-    if (t.projectPath !== targetDir) {
-      t.projectPath = targetDir;
+    const moved = t.projectPath !== targetDir;
+    t.projectPath = targetDir;
+    // Also with the folder unchanged: an adopted session is born already in it.
+    const list = opts?.gesture ? listForProjectGesture : listIfOnlyProjectChat;
+    if (list(ctx, t) || moved) {
       t.updatedAt = new Date().toISOString();
       saveSingleTopic(t);
       broadcastToAll({ type: "topic:updated", topic: t });

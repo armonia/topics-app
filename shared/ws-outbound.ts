@@ -823,6 +823,7 @@ const hubLiveSchema = z.looseObject({
   topic: z.enum(['pace', 'mac', 'services', 'attesa', 'alerts', 'gates', 'automations', 'projects', 'forecast', 'pc']), // allow-italian: hub topic names
   data: z.optional(z.unknown()),
   error: z.optional(z.string()),
+  down: z.optional(z.literal(true)),
   at: z.number(),
 });
 
@@ -1237,6 +1238,9 @@ const boardGlobalCapSchema = z.looseObject({
   // server that predates the setting sends nothing, and the panel keeps the
   // default rather than reading the announcement as "switched off".
   checksMemFloorGB: z.optional(z.number()),
+  // The global default engine and fallback order, sent only when one was written.
+  dispatchModel: z.optional(z.string()),
+  dispatchFallbackOrder: z.optional(z.nullable(z.array(z.string()))),
 });
 
 const boardSettingsSchema = z.looseObject({

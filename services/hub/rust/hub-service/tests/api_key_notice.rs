@@ -1,4 +1,6 @@
 //! Subscriptions exhausted -> the API key answers and exactly one "Ti aspetta" write goes out per 30-minute window.
+mod common;
+use common::{TmpDir, tmp_dir};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -77,14 +79,13 @@ struct Rig {
     port: u16,
     seen: Arc<Mutex<Vec<String>>>,
     fail: Arc<std::sync::atomic::AtomicBool>,
-    tmp: std::path::PathBuf,
     _procs: Vec<Proc>,
+    tmp: TmpDir,
 }
 
 /// Spawns fake-anthropic, a fake hub and hub-service with the only OAuth account limited, so the key answers.
 fn rig(name: &str, window_ms: Option<u64>) -> Rig {
-    let tmp = std::env::temp_dir().join(format!("api-key-notice-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp);
+    let tmp = tmp_dir(&format!("api-key-notice-{name}"));
     let fake = free_port();
     let f = Proc(Command::new(env!("CARGO_BIN_EXE_fake-anthropic")).args(["--port", &fake.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
     wait_up(fake);
@@ -135,12 +136,6 @@ impl Rig {
     }
     fn writes(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.tmp);
     }
 }
 
