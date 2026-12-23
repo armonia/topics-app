@@ -9,6 +9,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fakeTauriShell } from './helpers/fake-tauri-shell';
 import { hermetic } from './fixtures/hermetic';
+import { resetPaneStore } from './helpers/api-fixtures';
+import { E2E_BASE } from './helpers/test-server';
 import { OPEN_IN_APP_PATH } from '../../shared/desktop-handoff';
 
 hermetic(test);
@@ -207,7 +209,13 @@ async function appWindow(page: Page, address: string): Promise<(path: string) =>
   return (path) => socket!.send(JSON.stringify({ type: 'open-tab', path }));
 }
 
-test('the app opens the link the server hands it', async ({ page }) => {
+test('the app opens the link the server hands it, also when that tab is already open', async ({ page, request }) => {
+  // The tests above leave the board open in the server's layout: the app would show it
+  // by itself, and this test would pass or fail on which one came first.
+  await resetPaneStore(request, []);
+  const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { id: string; name: string }> };
+  const topic = Object.values(topics.topics).find((t) => t.name === 'Web Search Test')!;
+
   const handOver = await appWindow(page, '/');
   const board = page.getByTestId('kanban-board');
   await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
@@ -217,4 +225,10 @@ test('the app opens the link the server hands it', async ({ page }) => {
     handOver(TAB_LINK);
     await expect(board).toBeVisible({ timeout: 1_000 });
   }).toPass();
+
+  // Another link takes the front, then the board's comes back to the tab it already has.
+  handOver(`/topic/${topic.id}`);
+  await expect(board).toBeHidden();
+  handOver(TAB_LINK);
+  await expect(board).toBeVisible();
 });
