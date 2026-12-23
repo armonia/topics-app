@@ -8,6 +8,7 @@ import { useGoToSpace } from '../components/Sidebar/useSpaceCards';
 import { spaceWindowId } from '../lib/windowRole';
 import { isSpaceClaimedLocally } from '../lib/popOutSpace';
 import { isWindowSpace } from '../lib/windowTabs';
+import { isStrayProjectPane } from '../lib/projectPanes';
 import { groupChromeActive, isDetachedWindow, firstOtherLiveSpace, tabsPerSpace } from '../components/Layout/spaceHelpers';
 
 /**
@@ -52,6 +53,13 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
     tabsPerSpace(s.groups['group:default']?.paneIds ?? [], s.panes, s.spaces),
     spaceWindows,
   ));
+  // A project's own tab in another window is still a row of that project.
+  const strays = usePaneStore(useShallow((s) => openPanels.map((id) => { const p = s.panes[id]; return isStrayProjectPane(p) ? p.projectPath : ''; })));
+  const strayPanes = useMemo(() => {
+    const byProject: Record<string, string[]> = {};
+    openPanels.forEach((id, i) => { if (strays[i]) (byProject[strays[i]] ??= []).push(id); });
+    return byProject;
+  }, [openPanels, strays]);
   const goToSpace = useGoToSpace();
   // Does the active group live in ANOTHER window? Then it is not drawn here: two
   // windows on the same grid are two copies of the same live terminals.
@@ -103,5 +111,5 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   }, [activeSpaceId, activeSpaceHasTabs, activeSpaceLive, activeSpaceWindow, pinnedSpaceForHandoff]);
 
   const spaceScoped = spaceChrome && !isDetachedWindow();
-  return { paneSpaceById, ungroupedRows, goToSpace, activeSpaceWindow, spaceScoped };
+  return { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped };
 }

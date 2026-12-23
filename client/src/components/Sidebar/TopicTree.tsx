@@ -59,7 +59,8 @@ import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { RowMenuItem } from './RowMenuItem';
 import { ElsewhereGlyph } from './ElsewhereGlyph';
-import { showPaneInWindow } from '@/lib/windowTabs';
+import { isStrayProjectPane } from '@/lib/projectPanes';
+import { GO_TO_PANE_EVENT, showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
@@ -672,7 +673,7 @@ export function TopicTree({
   const browserPaneTitles = usePaneStore(useShallow((s) => {
     const m: Record<string, string> = {};
     for (const p of Object.values(s.panes)) {
-      if (p.type === 'browser' && typeof p.title === 'string' && p.title.trim()) m[p.id] = p.title.trim();
+      if ((p.type === 'browser' || isStrayProjectPane(p)) && typeof p.title === 'string' && p.title.trim()) m[p.id] = p.title.trim();
     }
     return m;
   }));
@@ -1039,6 +1040,7 @@ export function TopicTree({
     const isOpen = openPanels.includes(item.id);
     const open = () => {
       if (reopenClosed(item)) return;
+      if (item.projectPath) { window.dispatchEvent(new CustomEvent(GO_TO_PANE_EVENT, { detail: { paneId: item.id } })); return; }
       window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: utilType } }));
     };
     return (
@@ -1049,7 +1051,7 @@ export function TopicTree({
         key={item.id}
         role="treeitem"
         aria-selected={isFocused}
-        data-testid={`sidebar-utility-${utilType}`}
+        data-testid={item.projectPath ? 'sidebar-project-view' : `sidebar-utility-${utilType}`}
         data-tab-state={isOpen ? 'open' : 'closed'}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -1084,6 +1086,7 @@ export function TopicTree({
           </span>
           <span className={`${TAB_LABEL_TYPE} flex-1 text-left truncate`} data-row-name="utility">{item.name}</span>
         </button>
+        <ElsewhereGlyph paneId={item.id} />
         {/* Split schematic, like every other row: its pane id IS the row id. */}
         <RowSplitMap paneId={item.id} />
         {/* Suppressed while focused, the same rule the chat row uses. */}
@@ -1433,6 +1436,7 @@ export function TopicTree({
       if (child.type === 'chat') return renderChatItem(child, d, { chip: !inSection, inProject: true });
       if (child.type === 'terminal') return renderTerminalItem(child, d, true);
       if (child.type === 'browser') return renderBrowserItem(child, d, true);
+      if (child.type === 'utility') return renderUtilityItem(child);
       return null;
     };
     const baseGroupId = `project:${pp}:base`;

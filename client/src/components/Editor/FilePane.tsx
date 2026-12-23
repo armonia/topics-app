@@ -15,6 +15,9 @@ import { readFileContentCache, writeFileContentCache } from '../../lib/fileConte
 import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
+import { dropEdit, leaveEdit, onLeaving, takeEdit } from '../../lib/carriedEdits';
+import { isWindowSpace } from '../../lib/windowTabs';
+import { spaceWindowId } from '../../lib/windowRole';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
 // asks for its chunk before React renders) and then stopped HERE, on a second
@@ -73,6 +76,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // on a reload the swap was also a layout shift).
   const [content, setContent] = useState(() => readFileContentCache(filePath) ?? '');
   const [, setOriginalContent] = useState('');
+  // What the file holds on disk, `null` until read: unsaved = different from it.
+  const savedTextRef = useRef<string | null>(null);
   const [diffOriginal, setDiffOriginal] = useState('');
   // Sale quando si mette in stage (o si scarta) un blocco: il diff mostrato
   // non e' piu' quello vero, e va riletto.
@@ -239,8 +244,10 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     } else {
       filesApi.content(filePath).then(text => {
         if (cancelled) return;
-        setContent(text);
+        // Typed in another window and not saved: the tab brought it along.
+        setContent(takeEdit(filePath) ?? text);
         setOriginalContent(text);
+        savedTextRef.current = text;
         writeFileContentCache(filePath, text);
         setLoading(false);
         setShownPath(filePath);
@@ -252,6 +259,25 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     }
     return () => { cancelled = true; };
   }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick]);
+
+  // The unsaved text goes with the tab when it changes window.
+  const contentRef = useRef(content);
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    contentRef.current = content;
+    if (!isWindowSpace(spaceWindowId()) || savedTextRef.current === null || content === savedTextRef.current) return;
+    const timer = setTimeout(() => leaveEdit(filePath, content), 200);
+    return () => clearTimeout(timer);
+  }, [content, filePath]);
+  useEffect(() => onLeaving(findPaneId, () => {
+    leavingRef.current = true;
+    if (savedTextRef.current !== null && contentRef.current !== savedTextRef.current) leaveEdit(filePath, contentRef.current);
+  }), [findPaneId, filePath]);
+  useEffect(() => {
+    savedTextRef.current = null;
+    // Closed here for good: nobody is to find this text later.
+    return () => { if (!leavingRef.current && isWindowSpace(spaceWindowId())) dropEdit(filePath); };
+  }, [filePath]);
 
   const pinnedRef = useRef(false);
   const handleChange = useCallback((newContent: string) => {
@@ -268,6 +294,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     if (shownPathRef.current !== filePath) return;
     try {
       await filesApi.save(filePath, text);
+      savedTextRef.current = text;
+      dropEdit(filePath);
       setContent(text);
       setOriginalContent(text);
       setSaveStatus('saved');

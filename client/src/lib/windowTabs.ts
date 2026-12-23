@@ -10,8 +10,10 @@
  */
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
+import { announceLeaving } from './carriedEdits';
 import { generateUUID } from '../utils/uuid';
 import { isTauri } from './shell/index';
+import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
 import { tauriInvoke } from './shell/tauri';
 
 /** In the ID and not in a new field: the id crosses every older client's
@@ -51,8 +53,15 @@ export function windowHolding(paneId: string, at: Whereabouts): string | null {
 
 export const SHOW_PANE_EVENT = 'topics:show-pane';
 const TEAR_OFF_EVENT = 'topics:tear-off';
+/** A row clicked in this window for a tab that can be in any. */
+export const GO_TO_PANE_EVENT = 'topics:go-to-pane';
 
-export interface ShowPaneDetail { paneId: string; adopt?: boolean }
+export interface ShowPaneDetail {
+  paneId: string;
+  adopt?: boolean;
+  /** The tab itself, when the other window has no way to know it. */
+  pane?: Pane | null;
+}
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
 
 /** The row just dragged or clicked keeps the keyboard focus, and with it its
@@ -63,10 +72,11 @@ export function letGoOfRow(): void {
 }
 
 /** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false): Promise<boolean> {
+export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
   if (!isTauri || !label) return false;
+  if (adopt) announceLeaving([paneId]);
   try {
-    const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt })) === true;
+    const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })) === true;
     if (shown) letGoOfRow();
     return shown;
   } catch {
@@ -89,4 +99,10 @@ export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () =>
   };
   window.addEventListener(TEAR_OFF_EVENT, listener);
   return () => window.removeEventListener(TEAR_OFF_EVENT, listener);
+}
+
+/** A tab of a torn-off window goes back to the main one. */
+export function reattachPane(paneId: string): void {
+  beginNativeViewMovesToAnotherWindow();
+  void showPaneInWindow('main', paneId, true);
 }

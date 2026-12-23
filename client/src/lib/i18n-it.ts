@@ -3224,6 +3224,8 @@ const IT: Dict = {
   'window.drag.releaseNew': 'Rilascia per aprire una finestra qui',
   'window.drag.releaseThere': 'Rilascia per spostarla in questa finestra',
   'window.drag.escHint': 'la tab torna al suo posto',
+  'window.reattach': 'Riporta',
+  'window.reattach.hint': 'Riporta questa tab nella finestra principale',
   // ── Condivisione. Il pannello era scritto a mano in inglese dentro un'app
   //    che parla italiano: qui le sue parole entrano nel dizionario come tutte
   //    le altre, e con loro il «copia il link» che prima viveva in un'icona a

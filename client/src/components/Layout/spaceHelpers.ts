@@ -12,6 +12,7 @@ import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/ty
 import { spaceWindowsNow } from '../../state/windowPresence';
 import { spaceWindowId } from '../../lib/windowRole';
 import { isWindowSpace } from '../../lib/windowTabs';
+import { canLeaveStore } from '../../lib/projectPanes';
 import { clearPanelGridStorage } from './usePanelGridPersistence';
 import { generateUUID } from '../../utils/uuid';
 
@@ -106,6 +107,20 @@ export function firstOtherLiveSpace(
     elsewhere ? ('has' in elsewhere ? elsewhere.has(id) : false) : false;
   const ordered = [DEFAULT_SPACE_ID, ...liveSpacesOrdered(spaces).map((s) => s.id)];
   return ordered.find((id) => id !== exclude && !taken(id)) ?? null;
+}
+
+/** Is this pane a tab of a live torn-off window? */
+export function isTornOff(paneId: string): boolean {
+  const s = usePaneStore.getState();
+  const space = s.panes[paneId]?.spaceId;
+  return isWindowSpace(space) && isLiveSpaceId(space!, s.spaces);
+}
+
+/** This tab is back in its project: it stops being a tab of any window, on
+ *  every client. Refused for a tab that would take its process along. */
+export function releaseStray(paneId: string): void {
+  const s = usePaneStore.getState();
+  if (canLeaveStore(s.panes[paneId])) s.dispatch({ type: 'RECLAIM_PANE', payload: { id: paneId } });
 }
 
 /** Mint a fresh space id (`space:` prefix per the coherence ruling). */

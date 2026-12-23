@@ -100,6 +100,8 @@ import { popOutTopic } from '../../../lib/popOutTopic';
 import { usePaneStore } from '../../../state/pane/store';
 import { useShallow } from 'zustand/react/shallow';
 import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
+import { isStrayProjectPane, registerProjectPanes } from '../../../lib/projectPanes';
+import { releaseStray } from '../spaceHelpers';
 import { createTerminalSession } from '../../../lib/terminalActions';
 import { dismissSubAgent } from '../../../state/endedSubAgents';
 import { useToast } from '../../Shared/Toast';
@@ -1487,23 +1489,47 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     [panes, onOpenPaneSettings],
   );
 
-  // A chat torn off into its own window leaves the project, whatever started it
+  // A tab torn off into its own window leaves the project, whatever started it
   // and whether or not this project was mounted then: drawn here as well, it
-  // would be two live copies of the same chat (WINDOW-01).
+  // would be two live copies of the same tab (WINDOW-01, WINDOW-06).
   const tornOff = usePaneStore(useShallow((s) => Object.values(s.panes)
-    .filter((p) => p.topicId && isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted)
-    .map((p) => p.topicId!)));
+    .filter((p) => p.projectPath === projectPath && p.type !== 'project'
+      && isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted)
+    .map((p) => p.topicId ?? p.id)));
   useEffect(() => {
     if (tornOff.length === 0) return;
-    setPanes(prev => (prev.some(p => p.topicId && tornOff.includes(p.topicId)) ? prev.filter(p => !p.topicId || !tornOff.includes(p.topicId)) : prev));
+    const away = (p: Pane) => tornOff.includes(p.topicId ?? p.id);
+    setPanes(prev => (prev.some(away) ? prev.filter(p => !away(p)) : prev));
   }, [tornOff, panes]);
+
+  // And comes back when its window is gone. In two steps, so the tab is always
+  // in one place at least: first it is in this layout, only then it stops being
+  // a tab of the main window.
+  const strays = usePaneStore(useShallow((s) => (s.groups['group:default']?.paneIds ?? [])
+    .map((id) => s.panes[id])
+    .filter((p) => isStrayProjectPane(p) && p.projectPath === projectPath
+      && !(isWindowSpace(p.spaceId) && s.spaces[p.spaceId!] && !s.spaces[p.spaceId!].deleted))));
+  useEffect(() => {
+    const missing = strays.filter((s) => !panes.some((p) => p.id === s.id));
+    if (missing.length > 0) {
+      setPanes(prev => [...prev, ...missing
+        .filter((m) => !prev.some((p) => p.id === m.id))
+        .map(({ spaceId: _space, stableKey: _brand, ...pane }) => ({ ...pane, title: pane.title ?? '', preview: false }))]);
+    }
+    for (const s of strays) {
+      if (panes.some((p) => p.id === s.id)) releaseStray(s.id);
+    }
+  }, [strays, panes]);
+
+  useEffect(() => registerProjectPanes(projectPath, () => panesRef.current ?? []), [projectPath, panesRef]);
 
   const handlePanePopOut = useCallback(
     (paneId: string) => {
       const pane = panes.find(p => p.id === paneId);
-      if (!pane?.topicId) return;
+      if (!pane) return;
+      if (requestTearOff([pane.topicId ?? pane.id])) return;
+      if (!pane.topicId) return;
       const topicId = pane.topicId;
-      if (requestTearOff([topicId])) return;
       // Remove the source pane only if a window actually opened — see popOutTopic.
       void popOutTopic(topicId).then((opened) => {
         if (opened) setPanes(prev => prev.filter(p => p.id !== paneId));
