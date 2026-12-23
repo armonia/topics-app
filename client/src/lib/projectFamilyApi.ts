@@ -27,13 +27,13 @@ export async function setProjectFamily(id: string, change: { parentId?: string |
   return body;
 }
 
-/** Sets (or clears, with `null`) the bridge chat shown in the project view. */
-export async function setProjectChannel(id: string, channelChat: string | null): Promise<Project> {
+/** Sets the bridge chats of the project; an empty list leaves it with none. */
+export async function setProjectChannels(id: string, channelChats: string[]): Promise<Project> {
   const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ channelChat }),
+    body: JSON.stringify({ channelChats }),
   });
   const body = (await res.json().catch(() => null)) as (Project & { error?: string }) | null;
   if (!res.ok || !body) throw new Error(body?.error ?? `HTTP ${res.status}`);

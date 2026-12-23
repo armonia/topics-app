@@ -70,6 +70,7 @@ const GOLDEN_ORDER = [
   "connectionsRouter",
   "heavySlotRouter",
   "scheduledJobsRouter",
+  "projectLinksRouter",
   "mailRulesRouter",
   "topicsCheckRouter",
   "agentChannelsRouter",

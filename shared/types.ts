@@ -1492,8 +1492,8 @@ export interface Project {
   mergeMode?: 'accorpa' | 'separa';
   /** How the delivered branch is published; absent = `github`. */
   publishMode?: PublishMode;
-  /** The channel bridge chat shown in the project view; null = none. */
-  channelChat?: string | null;
+  /** The channel bridge chats under this project, in the order they were linked; empty = none. */
+  channelChats?: string[];
   createdAt: string;
   updatedAt: string;
 }

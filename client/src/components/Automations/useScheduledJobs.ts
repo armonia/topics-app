@@ -24,6 +24,8 @@ export interface ScheduledJobsData {
   convertToCard(id: string, projectId: string): Promise<boolean>;
   runs(id: string): Promise<JobRun[]>;
   clearError(): void;
+  /** Reads the list again, after a write made elsewhere. */
+  reload(): Promise<void>;
 }
 
 export function useScheduledJobs(): ScheduledJobsData {
@@ -69,5 +71,6 @@ export function useScheduledJobs(): ScheduledJobsData {
     convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId)),
     runs,
     clearError,
+    reload: read,
   };
 }
