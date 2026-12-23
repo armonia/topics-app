@@ -47,6 +47,7 @@ import { AskBox } from './AskBox';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
+import { usePaneHold, usePaneIdleHold } from '../../state/pane/residency/holds';
 import { addBoardProject, projectNameFromId, useBoardFamilies, useBoardProjects, UNKNOWN_PROJECT_NAME } from '../../lib/boardProjectsStore';
 import { mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../../shared/project-family';
 import { GroupLayout } from '../Layout/GroupLayout';
@@ -178,6 +179,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const editCancelled = useRef(false);
+  // An open card does not come back by itself; a title or a step being typed is lost.
+  usePaneIdleHold(true);
+  usePaneHold(editingTitle || subDraft.trim().length > 0);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
   // case: swallowing it made the click look dead.

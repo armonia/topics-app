@@ -24,6 +24,7 @@
  */
 import {
   computeResident,
+  HEAVY_IDLE_EVICT_MS,
   MIN_DWELL_MS,
   NATIVE_IDLE_EVICT_MS,
   RESIDENCY_BUDGET,
@@ -69,6 +70,8 @@ interface Surface {
 const surfaces = new Map<string, Surface>();
 /** Chiave → quante ragioni la trattengono. Refcount: due upload, due hold. */
 const holds = new Map<string, number>();
+/** Same refcount, for the reasons that stop only the idle rule (`ResidencyInput.idleHeld`). */
+const idleHolds = new Map<string, number>();
 const lastTouchedAt = new Map<string, number>();
 const pendingRemoval = new Map<string, unknown>();
 const listeners = new Set<() => void>();
@@ -124,12 +127,17 @@ function decide() {
       const idleExpiry = t + NATIVE_IDLE_EVICT_MS;
       if (idleExpiry > now && idleExpiry < nextDwellExpiry) nextDwellExpiry = idleExpiry;
     }
+    if (c.cls === 'heavy') {
+      const idleExpiry = t + HEAVY_IDLE_EVICT_MS;
+      if (idleExpiry > now && idleExpiry < nextDwellExpiry) nextDwellExpiry = idleExpiry;
+    }
   }
   return {
     decision: computeResident({
       candidates,
       visible,
       held,
+      idleHeld: new Set(idleHolds.keys()),
       lastTouchedAt,
       now,
       budget: RESIDENCY_BUDGET,
@@ -245,6 +253,10 @@ export function reportSurface(
     // lato residenza finché non cambiano candidati o visibilità.
     return;
   }
+  // Idle time starts when a pane STOPS being looked at. Without this stamp a
+  // project read for an hour without touching its tabs would look an hour idle
+  // the moment it is hidden, and go at once.
+  if (prev) for (const k of prev.visible) lastTouchedAt.set(k, now);
   surfaces.set(id, { candidates, visible });
   recompute();
 }
@@ -268,7 +280,13 @@ function sameSurface(
 
 /** La superficie si smonta (finestra chiusa, pane `project` sfrattata). */
 export function releaseSurface(id: string): void {
-  if (!surfaces.delete(id)) return;
+  const gone = surfaces.get(id);
+  if (!gone) return;
+  const now = clock.now();
+  // Only for panes still known elsewhere or still mounted: a closed one must not
+  // leave its date behind.
+  for (const k of gone.visible) if (lastTouchedAt.has(k)) lastTouchedAt.set(k, now);
+  surfaces.delete(id);
   recompute();
 }
 
@@ -282,15 +300,24 @@ export function releaseSurface(id: string): void {
  * gira due volte (StrictMode) non scala il contatore due volte.
  */
 export function holdKey(key: string): () => void {
-  holds.set(key, (holds.get(key) ?? 0) + 1);
+  return acquire(holds, key);
+}
+
+/** Like `holdKey`, but it stops only the idle rule: the count cap still applies. */
+export function holdKeyWhileIdle(key: string): () => void {
+  return acquire(idleHolds, key);
+}
+
+function acquire(counts: Map<string, number>, key: string): () => void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
   recompute();
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const n = (holds.get(key) ?? 1) - 1;
-    if (n <= 0) holds.delete(key);
-    else holds.set(key, n);
+    const n = (counts.get(key) ?? 1) - 1;
+    if (n <= 0) counts.delete(key);
+    else counts.set(key, n);
     recompute();
   };
 }
@@ -329,6 +356,7 @@ export function residencyHeapReport(): {
       residenti: resident.size,
       recency: lastTouchedAt.size,
       hold: holds.size,
+      idleHold: idleHolds.size,
       superfici: surfaces.size,
       inUscita: pendingRemoval.size,
     },
@@ -349,6 +377,7 @@ export function __resetResidency(injected?: ResidencyClock): void {
   pendingRemoval.clear();
   surfaces.clear();
   holds.clear();
+  idleHolds.clear();
   lastTouchedAt.clear();
   listeners.clear();
   resident = new Set();

@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect } from 'react';
-import { holdKey } from './registry';
+import { holdKey, holdKeyWhileIdle } from './registry';
 
 /**
- * La chiave della pane che ci sta ospitando. La pubblica `PaneKeepAlive`, cioè
- * l'unico componente che la conosce sempre e per costruzione.
+ * The keys of every pane shell around us, outermost first. Published by
+ * `PaneKeepAlive`, the one component that always knows its own.
+ *
+ * ALL of them, not just the nearest: unmounting a project window takes the chat
+ * inside it down too, so holding the chat alone holds nothing.
  *
  * Perché un context e non una prop: il guscio keep-alive CONGELA l'elemento
  * React del sottoalbero per ottenere il bailout, quindi una prop nuova non
@@ -13,12 +16,7 @@ import { holdKey } from './registry';
  * valore è comunque costante per tutta la vita della pane, quindi non provoca
  * nemmeno un render.
  */
-export const PaneKeyContext = createContext<string | undefined>(undefined);
-
-/** La chiave di residenza della pane corrente, se siamo dentro una. */
-export function usePaneKey(): string | undefined {
-  return useContext(PaneKeyContext);
-}
+export const PaneKeysContext = createContext<readonly string[]>([]);
 
 /**
  * Trattiene la pane che ci ospita finché `active` è vero: nessuno sfratto, per
@@ -41,9 +39,22 @@ export function usePaneKey(): string | undefined {
  * nulla: nessuna chiave da trattenere, nessun errore.
  */
 export function usePaneHold(active: boolean): void {
-  const key = usePaneKey();
+  useKeysHold(active, holdKey);
+}
+
+/**
+ * For work an unmount does NOT lose (a running turn, a saved draft, a live
+ * terminal): keeps the pane from going because time passed, not from the cap.
+ */
+export function usePaneIdleHold(active: boolean): void {
+  useKeysHold(active, holdKeyWhileIdle);
+}
+
+function useKeysHold(active: boolean, hold: (key: string) => () => void): void {
+  const keys = useContext(PaneKeysContext);
   useEffect(() => {
-    if (!key || !active) return;
-    return holdKey(key);
-  }, [key, active]);
+    if (!active) return;
+    const releases = keys.map(hold);
+    return () => { for (const release of releases) release(); };
+  }, [keys, active, hold]);
 }

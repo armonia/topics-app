@@ -24,6 +24,7 @@ function input(over: Partial<ResidencyInput> = {}): ResidencyInput {
     candidates: [],
     visible: new Set(),
     held: new Set(),
+    idleHeld: new Set(),
     lastTouchedAt: new Map(),
     now: NOW,
     budget: { native: Infinity, heavy: 2, light: 3 },
