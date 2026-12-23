@@ -123,8 +123,13 @@ mod native {
         fn CFRelease(object: *const c_void);
     }
 
-    /// The `_WKFeature` behind the 60 fps hold, or `nil`.
+    /// The `_WKFeature` behind the 60 fps hold, or `nil`. WebKit kills the whole
+    /// process when its list is read off the main thread, so there it is `nil` too.
     unsafe fn feature(preferences_class: &Class) -> id {
+        let main_thread: bool = msg_send![class!(NSThread), isMainThread];
+        if !main_thread {
+            return nil;
+        }
         let has_list: bool = msg_send![preferences_class, respondsToSelector: sel!(_features)];
         if !has_list {
             return nil;
@@ -141,17 +146,21 @@ mod native {
         nil
     }
 
+    /// Has this preferences object both the switch and its reading?
+    pub(super) unsafe fn can_switch(preferences: id) -> bool {
+        [sel!(_setEnabled:forFeature:), sel!(_isEnabledForFeature:)]
+            .into_iter()
+            .all(|s| msg_send![preferences, respondsToSelector: s])
+    }
+
     /// Writes the preference. `Ok(true)` when the value really changed.
     pub(super) unsafe fn set_hold(preferences_class: &Class, preferences: id, hold: bool) -> Result<bool, &'static str> {
         let f = feature(preferences_class);
         if f == nil {
             return Err("this WebKit has no such feature");
         }
-        for s in [sel!(_setEnabled:forFeature:), sel!(_isEnabledForFeature:)] {
-            let responds: bool = msg_send![preferences, respondsToSelector: s];
-            if !responds {
-                return Err("this WebKit cannot switch features");
-            }
+        if !can_switch(preferences) {
+            return Err("this WebKit cannot switch features");
         }
         let current: bool = msg_send![preferences, _isEnabledForFeature: f];
         if current == hold {
@@ -298,8 +307,9 @@ mod tests {
         unsafe {
             let object: id = msg_send![class!(NSObject), new];
             assert!(super::native::set_hold(class!(NSObject), object, false).is_err());
-            // The feature list is there, the setter is not.
+            // Tests run off the main thread: refused, where WebKit would end the process.
             assert!(super::native::set_hold(class!(WKPreferences), object, false).is_err());
+            assert!(!super::native::can_switch(object));
             let _: () = msg_send![object, release];
         }
     }
