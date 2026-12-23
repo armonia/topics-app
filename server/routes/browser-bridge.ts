@@ -601,7 +601,7 @@ export function createBrowserBridgeRouter(
             "browser_import_chrome",
             { domains, profile, dry_run: dryRun, browser },
             target.contextId,
-            browserService,
+            browserService, req.signal,
           ) as { error?: string };
           if (result?.error) {
             warnBridgeServerError("browser_import_chrome", target.contextId, 502, result.error);
@@ -646,7 +646,7 @@ export function createBrowserBridgeRouter(
           // Validate against the live inventory: an unknown contextId would
           // otherwise make getOrCreateContext upsert a phantom headless context.
           const live = collectLiveContextIds(buildTabDeps(browserService));
-          if (!live.has(override)) {
+          if (!live.has(override) && !nativeDelegateRegistry.paneState(override)) {
             return json({
               error: `unknown contextId '${override}'. Live tabs: ${[...live].join(", ") || "(none)"}. Call browser_list_tabs for the current list.`,
             }, 404);
@@ -655,7 +655,7 @@ export function createBrowserBridgeRouter(
         } else {
           const target = resolveBrowserContext(byTopic, bySession);
           if (!target) return json({ error: "No browser pane bound to this session (open a browser pane first, or pass contextId from browser_list_tabs)" }, 404);
-          await nativeDelegateRegistry.awaitReturn((contextId = target.contextId)); // NATDEL-05: before remounting
+          contextId = target.contextId;
           // A page op on the caller's own topic with no pane would drive a
           // headless phantom while the user sees nothing. Mount the topic's
           // mini browser first (chat-branch sequence); never fails the op.
@@ -664,7 +664,7 @@ export function createBrowserBridgeRouter(
             const host = deps.browserHostTopicOf?.(ownTopic);
             await maybeOpenPaneForPageOp(
               {
-                paneAttachedTo,
+                paneAttachedTo: (id) => !!nativeDelegateRegistry.paneState(id) || paneAttachedTo(id), // NATDEL-05: no remount
                 openPaneFlow,
                 markNavigated: (id) => browserNavigatedTopics.add(id),
                 // A task dispatch's tab lives in the task drawer (forceOpen:
@@ -695,7 +695,7 @@ export function createBrowserBridgeRouter(
             toolName,
             body,
             contextId,
-            browserService,
+            browserService, req.signal,
           ) as Record<string, unknown> & { error?: string };
           if (result?.error) {
             warnBridgeServerError(toolName, contextId, 502, result.error);

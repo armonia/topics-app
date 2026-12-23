@@ -332,9 +332,11 @@ export async function dispatchBrowserToolCallByContext(
   args: ToolCallArgs,
   contextId: string,
   browserService: BrowserService,
+  /** The request's own signal: a stopped call must not reach a pane that returns. */
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const run = () => dispatchToPane(toolName, args, contextId, browserService);
-  return withPaneRecovery(toolName, contextId, run);
+  return withPaneRecovery(toolName, contextId, signal, run);
 }
 
 async function dispatchToPane(

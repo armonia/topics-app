@@ -3,7 +3,12 @@
  *
  * @covers NATDEL-05
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createBrowserBridgeRouter } from "./routes/browser-bridge";
+import type { AppContext } from "./types";
 import { nativeDelegateRegistry, createNativeDelegateRegistry } from "./browser-native-delegate";
 import { dispatchBrowserToolCallByContext } from "./browser-tool-dispatcher";
 import type { BrowserService } from "./browser-service";
@@ -11,9 +16,19 @@ import type { BrowserService } from "./browser-service";
 const service = {} as BrowserService;
 const PNG = Buffer.from("png").toString("base64");
 
+// The registry is one per process: a pane left in it shows up in other files' tab lists.
+const used = new Set<string>();
+const DEFAULT_WAIT = nativeDelegateRegistry.returnTimeoutMs;
+afterEach(() => {
+  for (const id of used) nativeDelegateRegistry.unregister(id);
+  used.clear();
+  nativeDelegateRegistry.returnTimeoutMs = DEFAULT_WAIT;
+});
+
 /** An executor socket that answers every op, the way the parked pane does. */
 function fakePane(contextId: string, opts: { silentOn?: string } = {}) {
   const socket = {};
+  used.add(contextId);
   const ran: string[] = [];
   nativeDelegateRegistry.register(
     contextId,
@@ -67,15 +82,111 @@ describe("a dropped native pane", () => {
     expect((await shot).format).toBe("png");
   });
 
-  test("a pane that never returns is waited for once; a closed one, never", async () => {
-    const r = createNativeDelegateRegistry({ returnTimeoutMs: 10 });
-    r.register("gone", () => {}, "a");
-    r.drop("gone", "a");
-    await r.awaitReturn("gone");
-    expect(r.takeNotice("gone")).toBe("gone");
-    expect(r.dropCount("gone")).toBe(1);
+  test("the wait outlasts the returns measured in production, within the request's 45s", () => {
+    const wait = createNativeDelegateRegistry().returnTimeoutMs;
+    expect(wait).toBeGreaterThan(32_000);
+    expect(wait).toBeLessThan(45_000);
+  });
+
+  test("two calls waiting on the same pane are both told", async () => {
+    const pane = fakePane("rec-two");
+    nativeDelegateRegistry.drop("rec-two", pane.socket);
+    const both = [call("rec-two", "browser_eval"), call("rec-two", "browser_screenshot")];
+    fakePane("rec-two");
+    for (const out of await Promise.all(both)) expect(out.pane_note).toContain("reconnected");
+  });
+
+  test("a pane that never returns takes no action, on any later call either", async () => {
+    nativeDelegateRegistry.returnTimeoutMs = 10;
+    const pane = fakePane("rec-lost");
+    nativeDelegateRegistry.drop("rec-lost", pane.socket);
+    for (const tool of ["browser_act", "browser_act", "browser_eval"]) {
+      expect((await call("rec-lost", tool)).error).toContain("was NOT run");
+    }
+    fakePane("rec-lost");
+    expect((await call("rec-lost", "browser_act")).error).toBeUndefined();
+  });
+
+  test("a closed pane is not waited for", async () => {
+    const r = createNativeDelegateRegistry();
     r.register("closed", () => {}, "b");
     r.unregister("closed", "b");
-    expect(r.dropCount("closed")).toBe(0);
+    expect(r.paneState("closed")).toBeUndefined();
+  });
+});
+
+describe("a dropped native pane, through the bridge route", () => {
+  const TOKEN = "d".repeat(64);
+  let home: string;
+  let saved: string | undefined;
+  beforeAll(() => {
+    saved = process.env.TOPICS_HOME;
+    home = mkdtempSync(join(tmpdir(), "pane-recovery-"));
+    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: TOKEN, startedAt: "x" }));
+    process.env.TOPICS_HOME = home;
+  });
+  afterAll(() => {
+    if (saved === undefined) delete process.env.TOPICS_HOME;
+    else process.env.TOPICS_HOME = saved;
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  // The pane under test belongs to a card: it is reached by explicit contextId.
+  const router = createBrowserBridgeRouter(
+    {
+      json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status }),
+      readJSON: (req: Request) => req.json(),
+      matchRoute: (path: string, pattern: string) => {
+        const want = pattern.split("/");
+        const got = path.split("/");
+        if (want.length !== got.length) return null;
+        if (want.some((part, i) => !part.startsWith(":") && part !== got[i])) return null;
+        return Object.fromEntries(want.flatMap((part, i) => (part.startsWith(":") ? [[part.slice(1), got[i]!]] : [])));
+      },
+      getTopicById: () => null,
+      getTopicBySessionKey: () => null,
+      loadTopics: () => ({ topics: {} }),
+    } as unknown as AppContext,
+    {
+      getTerminalSessionById: () => undefined,
+      taskForTopic: () => null,
+      taskByIdPrefix: () => null,
+      paneAttachedTo: () => false,
+    } as unknown as Parameters<typeof createBrowserBridgeRouter>[1],
+    { listContexts: () => [] } as unknown as BrowserService,
+  );
+
+  function click(contextId: string, signal?: AbortSignal) {
+    const url = new URL("http://topics.test/api/sessions/s/browser/act");
+    const req = new Request(url, {
+      method: "POST",
+      headers: { "x-daemon-token": TOKEN },
+      body: JSON.stringify({ contextId }),
+      signal,
+    });
+    return router(req, url, url.pathname, "POST") as Promise<Response>;
+  }
+
+  test("an explicit contextId waits for the pane instead of answering 404", async () => {
+    const pane = fakePane("task-rec-explicit");
+    nativeDelegateRegistry.drop("task-rec-explicit", pane.socket);
+    const answer = click("task-rec-explicit");
+    await Bun.sleep(20);
+    const back = fakePane("task-rec-explicit");
+    expect((await answer).status).toBe(200);
+    expect(back.ran).toEqual(["browser_act"]);
+  });
+
+  test("a stopped request ends the wait and sends nothing when the pane returns", async () => {
+    const pane = fakePane("task-rec-stop");
+    nativeDelegateRegistry.drop("task-rec-stop", pane.socket);
+    const stop = new AbortController();
+    const answer = click("task-rec-stop", stop.signal);
+    await Bun.sleep(20);
+    stop.abort();
+    expect(await (await answer).json()).toMatchObject({ error: expect.stringContaining("cancelled") });
+    const back = fakePane("task-rec-stop");
+    await Bun.sleep(20);
+    expect(back.ran).toEqual([]);
   });
 });

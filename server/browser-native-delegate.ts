@@ -35,6 +35,8 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
 }
 
+export type PaneWait = 'none' | 'returned' | 'lost' | 'pending' | 'aborted';
+
 export interface NativeDelegateRegistry {
   /** Mark a contextId as client-executed and store its outbound `send`.
    *  `owner` identifies WHICH socket registered (the ws object itself works).
@@ -70,14 +72,21 @@ export interface NativeDelegateRegistry {
   /** `unregister` for a pane that was NOT closed on purpose (frozen window, dead
    *  socket): it will knock again, so the next tool call waits for it. */
   drop(contextId: string, owner?: unknown): void;
+  /** `dropped`: expected back. `lost`: it did not come back in time, and stays
+   *  lost until it registers again or somebody opens a page there on purpose. */
+  paneState(contextId: string): 'dropped' | 'lost' | undefined;
   /** How many times this pane has dropped. A call compares it before and after:
-   *  a pane that is already back by the time its op fails still counts. */
+   *  a pane already back by the time its op fails still counts. */
   dropCount(contextId: string): number;
-  /** Wait for a dropped pane to register again. Resolves at once for a context
-   *  that never dropped. A wait that expires forgets the drop: one wait per loss. */
-  awaitReturn(contextId: string): Promise<void>;
-  /** What happened to the pane since the last call, to be told once to the agent. */
-  takeNotice(contextId: string): 'returned' | 'gone' | undefined;
+  /** Wait for a dropped pane. Resolves at once for any other context; `pending`
+   *  is the caller's own `timeoutMs` running out first. */
+  awaitReturn(contextId: string, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<PaneWait>;
+  /** Did the pane come back since the last call, with nobody waiting to hear it? */
+  takeReturnNotice(contextId: string): boolean;
+  /** A page was opened on purpose over a lost pane: stop refusing actions. */
+  forgetLost(contextId: string): void;
+  /** How long a dropped pane is expected back before it counts as lost. */
+  returnTimeoutMs: number;
   /** Is this contextId currently client-delegated (a live native pane)? */
   isDelegated(contextId: string): boolean;
   /** Forward a tool-call to the client and await its reply (or a timeout error). */
@@ -95,8 +104,8 @@ export interface NativeDelegateRegistry {
 export interface CreateRegistryOpts {
   /** Op timeout in ms (default 30s). */
   timeoutMs?: number;
-  /** How long a tool call waits for a dropped pane (default 20s: the client's
-   *  reconnect ladder tops at 10s, plus the stall that dropped it). */
+  /** Default 35s: measured returns reached 31.9s, and the MCP request that
+   *  waits gives up at 45s. */
   returnTimeoutMs?: number;
   /** Injectable id generator so tests are deterministic (default: random UUID). */
   genOpId?: () => string;
@@ -104,7 +113,6 @@ export interface CreateRegistryOpts {
 
 export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): NativeDelegateRegistry {
   const timeoutMs = opts.timeoutMs ?? 30_000;
-  const returnTimeoutMs = opts.returnTimeoutMs ?? 20_000;
   const genOpId = opts.genOpId ?? (() => crypto.randomUUID());
 
   const senders = new Map<string, { send: SendFn; owner?: unknown; isOwnerAlive?: () => boolean }>();
@@ -113,19 +121,31 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
   // how the CDP/Playwright handlers report failures.
   const pending = new Map<string, Pending>();
 
-  // contextId → the calls waiting for that dropped pane to come back.
-  const dropped = new Map<string, Set<() => void>>();
-  const notices = new Map<string, 'returned' | 'gone'>();
-
+  const dropped = new Map<string, { waiters: Set<(state: PaneWait) => void>; timer: ReturnType<typeof setTimeout> }>();
   const drops = new Map<string, number>();
+  const lost = new Set<string>();
+  const returnNotices = new Set<string>();
 
-  /** End the wait for one context, if there is one, and record how it ended. */
-  function closeDrop(contextId: string, outcome: 'returned' | 'gone'): void {
-    const waiters = dropped.get(contextId);
-    if (!waiters) return;
+  /** End the wait for one context, if there is one, telling every waiter how. */
+  function endDrop(contextId: string, state: PaneWait): boolean {
+    const drop = dropped.get(contextId);
+    if (!drop) return false;
+    clearTimeout(drop.timer);
     dropped.delete(contextId);
-    notices.set(contextId, outcome);
-    for (const wake of waiters) wake();
+    for (const wake of drop.waiters) wake(state);
+    return true;
+  }
+
+  /** Remove the executor and fail the ops that were on their way to it. */
+  function remove(contextId: string): void {
+    senders.delete(contextId);
+    for (const [opId, p] of pending) {
+      if (p.contextId === contextId) {
+        clearTimeout(p.timer);
+        pending.delete(opId);
+        p.resolve({ error: 'native browser pane disconnected' });
+      }
+    }
   }
 
   function settle(opId: string, value: unknown): void {
@@ -136,7 +156,8 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
     p.resolve(value);
   }
 
-  return {
+  const registry: NativeDelegateRegistry = {
+    returnTimeoutMs: opts.returnTimeoutMs ?? 35_000,
     register(contextId, send, owner, isOwnerAlive) {
       const current = senders.get(contextId);
       // Ri-registrazione dello STESSO socket: è un refresh, sempre lecita.
@@ -165,7 +186,8 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
         }
       }
       senders.set(contextId, { send, owner, isOwnerAlive });
-      closeDrop(contextId, 'returned');
+      const wasLost = lost.delete(contextId);
+      if (endDrop(contextId, 'returned') || wasLost) returnNotices.add(contextId);
       return true;
     },
     unregister(contextId, owner) {
@@ -178,42 +200,58 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
       // hit their own 30s timeout.
       const current = senders.get(contextId);
       if (owner !== undefined && current !== undefined && current.owner !== owner) return;
-      senders.delete(contextId);
-      // Fail any in-flight ops that were destined for this client.
-      for (const [opId, p] of pending) {
-        if (p.contextId === contextId) {
-          clearTimeout(p.timer);
-          pending.delete(opId);
-          p.resolve({ error: 'native browser pane disconnected' });
-        }
+      // Closed on purpose: nothing to wait for. A late close of a socket that was
+      // already dropped identifies an owner and finds nobody: it forgets nothing.
+      if (owner === undefined || current !== undefined) {
+        endDrop(contextId, 'none');
+        lost.delete(contextId);
+        returnNotices.delete(contextId);
       }
+      remove(contextId);
     },
     drop(contextId, owner) {
       const current = senders.get(contextId);
       if (!current || (owner !== undefined && current.owner !== owner)) return;
       // Marked BEFORE the in-flight ops are failed: their callers read the mark.
-      if (!dropped.has(contextId)) dropped.set(contextId, new Set());
+      endDrop(contextId, 'none');
+      const timer = setTimeout(() => {
+        lost.add(contextId);
+        endDrop(contextId, 'lost');
+      }, this.returnTimeoutMs);
+      timer.unref?.();
+      dropped.set(contextId, { waiters: new Set(), timer });
       drops.set(contextId, (drops.get(contextId) ?? 0) + 1);
-      this.unregister(contextId, owner);
+      remove(contextId);
+    },
+    paneState(contextId) {
+      if (dropped.has(contextId)) return 'dropped';
+      return lost.has(contextId) ? 'lost' : undefined;
     },
     dropCount(contextId) {
       return drops.get(contextId) ?? 0;
     },
-    awaitReturn(contextId) {
-      const waiters = dropped.get(contextId);
-      if (!waiters) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        const timer = setTimeout(() => closeDrop(contextId, 'gone'), returnTimeoutMs);
-        waiters.add(() => {
+    awaitReturn(contextId, { signal, timeoutMs: ownMs } = {}) {
+      if (signal?.aborted) return Promise.resolve('aborted');
+      const drop = dropped.get(contextId);
+      if (!drop) return Promise.resolve('none');
+      return new Promise<PaneWait>((resolve) => {
+        const done = (state: PaneWait) => {
+          drop.waiters.delete(done);
           clearTimeout(timer);
-          resolve();
-        });
+          signal?.removeEventListener('abort', onAbort);
+          resolve(state);
+        };
+        const onAbort = () => done('aborted');
+        const timer = ownMs === undefined ? undefined : setTimeout(() => done('pending'), ownMs);
+        signal?.addEventListener('abort', onAbort, { once: true });
+        drop.waiters.add(done);
       });
     },
-    takeNotice(contextId) {
-      const notice = notices.get(contextId);
-      notices.delete(contextId);
-      return notice;
+    takeReturnNotice(contextId) {
+      return returnNotices.delete(contextId);
+    },
+    forgetLost(contextId) {
+      lost.delete(contextId);
     },
     isDelegated(contextId) {
       return senders.has(contextId);
@@ -251,6 +289,7 @@ export function createNativeDelegateRegistry(opts: CreateRegistryOpts = {}): Nat
       return [...senders.keys()];
     },
   };
+  return registry;
 }
 
 /** Process-wide singleton used by the live server (routes wire register/resolve,
