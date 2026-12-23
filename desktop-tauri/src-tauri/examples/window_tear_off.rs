@@ -42,6 +42,10 @@ extern "C" {
     fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
 }
 
+/// Past this a drag never closed: a failure, not a slow machine.
+#[cfg(target_os = "macos")]
+const DRAG_CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 #[cfg(target_os = "macos")]
 fn mouse(kind: u32, x: f64, y: f64) {
     unsafe { CGEventPost(0, CGEventCreateMouseEvent(std::ptr::null(), kind, mac::NSPoint::new(x, y), 0)) };
@@ -100,7 +104,6 @@ fn main() {
                 mouse(2, origin.x + 300.0, origin.y + 250.0);
                 std::thread::sleep(Duration::from_millis(500));
                 println!("after the first click: {}", title());
-                let mut ok = true;
                 let cases = [
                     ("outside", (from.0 + 100.0, 410.0), false),
                     ("window", (650.0, 240.0), false),
@@ -135,19 +138,38 @@ fn main() {
                         }
                     }
                     mouse(2, to.0, to.1);
+                    let released = std::time::Instant::now();
                     let got = answer.join().unwrap().unwrap();
-                    std::thread::sleep(Duration::from_millis(700));
-                    let seen = title();
+                    // macOS closes a drag after the release (3.5 s on the Intel runner,
+                    // 50 ms on Apple Silicon) and holds the mouse meanwhile: a gesture made
+                    // before the page's `dragend` reaches it late and starts no drag.
+                    let drags = format!("s{} e{} ", n + 1, n + 1);
+                    let mut seen = title();
+                    while !seen.starts_with(&drags) && released.elapsed() < DRAG_CLOSE_LIMIT {
+                        std::thread::sleep(Duration::from_millis(50));
+                        seen = title();
+                    }
+                    let waited = released.elapsed().as_millis();
                     if n == 0 && !seen.starts_with("s1") {
                         println!("the page saw no drag ({seen}): posted events do not reach it here");
                         std::process::exit(2);
                     }
-                    println!("{expected}: {got:?}, page {seen}");
-                    ok &= got.kind == expected && seen.starts_with(&format!("s{}", n + 1));
-                    if expected == "window" { ok &= got.label.as_deref() == Some("space-check"); }
-                    if expected == "outside" { ok &= (got.x + window_tear_off::GRAB.0 - to.0).abs() < 2.0 && (got.y + window_tear_off::GRAB.1 - to.1).abs() < 2.0; }
+                    println!("{expected}: {got:?}, page {seen}, {waited} ms after the release");
+                    let mut wrong = Vec::new();
+                    if got.kind != expected { wrong.push(format!("the shell answered {}", got.kind)); }
+                    if !seen.starts_with(&drags) { wrong.push(format!("the page counts \"{seen}\" instead of \"{drags}\" (s = dragstart, e = dragend)")); }
+                    if expected == "window" && got.label.as_deref() != Some("space-check") { wrong.push(format!("the window under the pointer is {:?}", got.label)); }
+                    if expected == "outside" && ((got.x + window_tear_off::GRAB.0 - to.0).abs() >= 2.0 || (got.y + window_tear_off::GRAB.1 - to.1).abs() >= 2.0) {
+                        wrong.push(format!("the new window goes to {},{} for a release at {},{}", got.x, got.y, to.0, to.1));
+                    }
+                    if !wrong.is_empty() {
+                        println!("FAILED {expected}: {}", wrong.join("; "));
+                        // The next gestures cannot be read after a drag that did not close.
+                        std::process::exit(1);
+                    }
                 }
-                std::process::exit(if ok { 0 } else { 1 });
+                println!("all {} cases as expected", cases.len());
+                std::process::exit(0);
             });
             Ok(())
         })
