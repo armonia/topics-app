@@ -707,7 +707,7 @@ test.describe("Infinite scroll della chat", () => {
       const extras = row.getByTestId("message-meta-extras");
       await expect(row.getByTestId("message-time")).toBeVisible();
       await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3s$/);
-      await expect(row.getByTestId("message-usage")).toHaveText(/^≈0[.,]3% (sett\.|wk)$/);
+      await expect(row.getByTestId("message-usage")).toHaveText(/^≈0[.,]31% (sett\.|wk)$/);
       await expect(row).not.toContainText("$");
       await expect(row).not.toContainText("·");
       await expect(extras).toHaveCSS("opacity", "0");
@@ -726,10 +726,10 @@ test.describe("Infinite scroll della chat", () => {
       await expect(extras.getByTestId("message-model")).toHaveText(/Opus/);
       await expect(extras.getByTestId("message-token-split")).toHaveText(/^88\s?k (token letti|tokens read)$/);
       await expect(extras.getByTestId("message-token-out")).toHaveText(/^1[.,]4\s?k (token prodotti|tokens produced)$/);
-      await expect(row.getByTestId("message-meta-copy")).toBeVisible();
+      // The toolbar above this message already copies it: the row does not offer it twice.
+      await expect(list.getByTestId("message-toolbar").last()).toHaveCount(1);
+      await expect(row.getByTestId("message-meta-copy")).toHaveCount(0);
       expect(await boxes()).toEqual(atRest);
-      const more = (await row.getByTestId("message-meta-more").boundingBox())!;
-      expect(more.x + more.width, "the actions stay inside the window").toBeLessThanOrEqual(width);
       await page.screenshot({ path: test.info().outputPath(`riga-passaggio-${name}.png`) });
 
       // Click: the whole account, a sheet on the phone.

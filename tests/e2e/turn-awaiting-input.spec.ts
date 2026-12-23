@@ -209,7 +209,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // The question parks the turn: its closing row appears, one line like a finished message's.
     // At rest the duration and the consumption as a share of the week, never dollars.
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer.getByTestId("message-usage")).toHaveText("≈0,4% sett.");
+    await expect(footer.getByTestId("message-usage")).toHaveText("≈0,42% sett.");
     await expect(footer).not.toContainText("$");
     // The account of the figures is one click away: 900k of the 1M read came from the cache.
     await footer.getByTestId("message-figures").click();
@@ -239,12 +239,12 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // prezzo → il footer non disegna niente). Qui arriva un frame con i soli
     // token letti: la quota e lo scorporo di prima devono sopravvivere.
     ws.send({ type: "stream:usage", sessionKey, topicId, calls: 8, promptTokens: 1_100_000 });
-    await expect(page.getByTestId("turn-consumption").first()).toHaveText("≈0,4% sett.");
+    await expect(page.getByTestId("turn-consumption").first()).toHaveText("≈0,42% sett.");
 
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer).toContainText("≈0,4% sett.");
+    await expect(footer).toContainText("≈0,42% sett.");
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {

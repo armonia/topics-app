@@ -8,13 +8,12 @@ const amount = (f: Parameters<typeof usageAmount>[0]) => usageAmount(f, 'it', tr
 
 describe('the unit of consumption', () => {
   test('a plan is a share of the week, whatever the list price says', () => {
-    expect(amount({ quotaPct: 0.312, costCents: 40, tokens: 9_000 })).toEqual({ unit: 'quota', text: '≈0,3% sett.' });
-    expect(amount({ quotaPct: 12.4 })?.text).toBe('≈12% sett.');
+    expect(amount({ quotaPct: 0.312, costCents: 40, tokens: 9_000 })).toEqual({ unit: 'quota', text: '≈0,31% sett.' });
+    expect(amount({ quotaPct: 12.4 })?.text).toBe('≈12,4% sett.');
   });
-  test('a small share says so instead of rounding to zero', () => {
-    expect(amount({ quotaPct: 0.099 })?.text).toBe('meno dello 0,1%');
-    expect(usageAmount({ quotaPct: 0.0433 }, 'it', tr, true)?.text).toBe('≈0,04% sett.');
-    expect(amount({ quotaPct: 0 })?.text).toBe('meno dello 0,1%');
+  test('two decimals under 1%, one from there up, and never a bare zero', () => {
+    const cases: Array<[number, string]> = [[0, '<0,01%'], [0.004, '<0,01%'], [0.01, '≈0,01%'], [0.04, '≈0,04%'], [0.99, '≈0,99%'], [0.996, '≈1,0%'], [1, '≈1,0%'], [12.34, '≈12,3%']];
+    for (const [pct, share] of cases) expect(amount({ quotaPct: pct })?.text).toBe(`${share} sett.`);
   });
   test('without a history it is tokens, never dollars', () => {
     expect(amount({ costCents: 40, tokens: 88_000 })).toEqual({ unit: 'tokens', text: '88 k token' });

@@ -753,7 +753,7 @@ export const MessageBubble = memo(function MessageBubble({
                   provider={topic.provider}
                   // The rate is the session's LAST turn: only its bubble says it.
                   rate={isLast ? <StreamTokenRateIndicator sessionKey={topic.sessionKey} /> : null}
-                  onCopy={() => onCopy(msg)}
+                  onCopy={grouped ? () => onCopy(msg) : undefined}
                   copied={copiedMsgId === msg.id}
                 />
               )}
