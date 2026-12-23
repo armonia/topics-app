@@ -99,7 +99,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
         data-testid={isBlockingFront ? 'deck-blocking-ask' : 'open-question'}
         role="group"
         aria-label={tr('openQuestion.title')}
-        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(75dvh,calc(100dvh-18rem))]' : 'max-h-[45vh]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 motion-safe:animate-[deckIn_160ms_ease-out]`}
+        className={`${CHAT_STRIP_NEUTRAL} !mx-0 !mb-0 flex ${pictured ? 'max-h-[min(75dvh,calc(100dvh-18rem))]' : 'max-h-[45vh]'} flex-col gap-2 overflow-y-auto px-2.5 py-2 deck-enter`}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2 text-mini text-app-text-muted">
           {isBlockingFront
@@ -128,7 +128,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <ToolInputForm inDeck schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
         ) : q ? (
           <>
-            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-compact leading-snug text-app-text">{q.question}</span>
+            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-medium leading-snug text-app-text">{q.question}</span>
             <OpenQuestionAnswer question={q} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}

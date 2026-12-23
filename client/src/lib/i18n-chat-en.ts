@@ -276,7 +276,7 @@ const CHAT_EN: Dict = {
   'chat.time.justNow': 'just now',
   'chat.time.minutesAgo': '{n}m ago',
   'chat.reasoning.title': 'Thinking',
-  'chat.reasoning.chars': '({n} chars)',
+  'chat.tool.name.AskUserQuestion': 'Question',
   'chat.tool.name.Shell': 'Shell',
   'chat.tool.name.Sub-agent': 'Sub-agent',
   'chat.tool.name.Read': 'Read',

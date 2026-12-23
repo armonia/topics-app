@@ -8,12 +8,12 @@ import { interceptWebSocket } from "./helpers/ws-helpers";
 hermetic(test);
 
 /**
- * A FINISHED TURN SHOWS ITS ANSWER; ITS WORK FOLDS INTO ONE ROW.
+ * A FINISHED TURN FOLDS ITS COMMANDS; WHAT WAS WRITTEN STAYS IN SIGHT.
  *
  * Measured on 23/09: a closed turn was 59-93 rows and the answer sat under
  * them. This drives the real shape (commentary and tools interleaved, then the
- * answer) and checks the three promises: the answer is in sight, the work is
- * one closed row, and opening it gives back every row. A turn waiting on the
+ * answer) and checks the three promises: texts and answer are in sight, each
+ * run of commands is a closed row, and opening it gives them back. A turn waiting on the
  * person stays open.
  * @covers CHAT-TOOL-02
  */
@@ -68,16 +68,16 @@ test.describe("finished turn fold", () => {
     const fold = page.getByTestId("turn-work-fold").first();
     await expect(page.getByTestId("turn-work-fold")).toHaveCount(2, { timeout: 15_000 });
     await expect(fold).toHaveAttribute("data-open", "false");
-    await expect(fold).toHaveAttribute("data-actions", "3");
+    await expect(fold).toHaveAttribute("data-actions", "2");
     await expect(page.getByText("Il test passa ora.")).toBeVisible();
-    // The commentary and the rows of the work are behind the closed row.
-    await expect(page.getByText("Ora lancio il test.")).toHaveCount(0);
+    // The commentary stays in sight; only the commands are behind the row.
+    await expect(page.getByText("Guardo il file.")).toBeVisible();
+    await expect(page.getByText("Ora lancio il test.")).toBeVisible();
     await expect(page.locator('[data-testid="tool-call-row-t2"]')).toHaveCount(0);
 
-    // Open: every row comes back, in order.
+    // Open: the folded commands come back.
     await fold.getByTestId("task-work-summary").click();
-    await expect(page.getByText("Ora lancio il test.")).toBeVisible();
-    await expect(page.getByText("Guardo il file.")).toBeVisible();
+    await expect(page.locator('[data-testid="tool-call-row-t2"]')).toBeVisible();
 
     // The compacted turn: its recap is in sight (folded by its own «context
     // summary» row, never behind «N actions»), only the work after it folds.
