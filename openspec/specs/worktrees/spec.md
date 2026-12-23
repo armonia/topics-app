@@ -331,7 +331,8 @@ server down with it.
 
 #### Scenario: squash-merged pull request, main edited the same files since
 - **GIVEN** a branch whose pull request is MERGED into the default branch
-- **AND** every file the branch changed is identical in the merge commit
+- **AND** every file the branch changed is identical in the merge commit, also
+  counting the branch replayed on `main` as it was just before the merge
 - **THEN** it SHALL count as on `main`: no warning, folder and branch cleaned
 - **AND** one differing file SHALL keep the branch and be named in the warning
 - **AND** a `topics/*` branch already left without a worktree, held by no open

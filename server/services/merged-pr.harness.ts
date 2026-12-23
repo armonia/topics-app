@@ -50,6 +50,18 @@ export function squashRepo() {
       commit("a.txt", "one\nmain moved on\n", "main moved on");
       return { branch, tip, mergeCommit };
     },
+    /** Main edits another line of the branch's file before the squash lands. */
+    squashedOverMovedMain(branch = "topics/cheery-bobcat"): SquashedPr {
+      const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`;
+      commit("c.txt", lines("1", "8"), "shared file");
+      git("checkout", "-qb", branch);
+      const tip = commit("c.txt", lines("1", "from the card"), "card");
+      git("checkout", "-q", "main");
+      commit("c.txt", lines("main first", "8"), "main moved on");
+      git("merge", "-q", "--squash", branch);
+      git("-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "card (#5063)");
+      return { branch, tip, mergeCommit: git("rev-parse", "HEAD") };
+    },
     lookupOf(pr: SquashedPr, over: { intoDefault?: boolean } = {}): MergedPrLookup {
       return async () => ({ ok: true, value: [{ number: 5063, state: "MERGED", mergeCommit: pr.mergeCommit, headRefOid: pr.tip, armed: false, dequeued: false, intoDefault: true, ...over }] });
     },
