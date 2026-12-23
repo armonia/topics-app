@@ -1233,14 +1233,14 @@ With no key registered, the interface mark alone passes off macOS (web, headless
 - **WHEN** it is replayed, or sent with another body, path, query or method
 - **THEN** it answers 403
 
-### Requirement: PERSON-SIG-03 — Paired devices and the server's own channels count as the person
+### Requirement: PERSON-SIG-03 — The server's own calls count as the person, a paired device's cookie does not
 
-A device paired by the owner (pairing token, no agent credential) and the server's internal calls (digest replies, the board) SHALL pass without the app's signature. A guest, a screen, a node, a revoked or unknown device and any request carrying an agent credential SHALL NOT.
+The server's internal calls (digest replies, the board) SHALL pass without a signature. A paired device's cookie SHALL NOT open a reserved action on any system, because the devices table is writable by any process of the user: with a key registered a reserved action needs the app's signature or, on macOS, the phone's passkey. Any request carrying an agent credential SHALL NOT pass.
 
-#### Scenario: Phone answers an ok
-- **GIVEN** a key is registered and a paired owner device
-- **WHEN** it sends a reserved action
-- **THEN** it passes; the same with an agent credential answers 403
+#### Scenario: A cookie from a row written by hand
+- **GIVEN** a key is registered and a row added by hand to the devices table
+- **WHEN** its cookie and the interface mark send a reserved action, on macOS or elsewhere
+- **THEN** it answers 403
 
 ### Requirement: PERSON-SIG-04 — Registering the key
 
@@ -1272,12 +1272,17 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed. A scheduled job the person's interface asks to create running (`enabled` not `false`) without a signature SHALL answer 403 `person_only` and create nothing, so the app or the PWA signs and retries; a job created by an agent, or asked to be off, is born off. A scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key
-- **WHEN** a job is created asking to be on, with no signature
+- **WHEN** an agent creates a job asking to be on
 - **THEN** it is created off
+
+#### Scenario: A job from a phone with no passkey
+- **GIVEN** a registered key and a paired phone
+- **WHEN** it creates a running job with no signature
+- **THEN** the answer is 403 `person_only` and no job is created
 
 #### Scenario: Unsigned scheduled card
 - **GIVEN** a registered key

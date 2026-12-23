@@ -36,9 +36,14 @@ export function readPasskeys(): Passkey[] {
   return keys;
 }
 
-/** First 16 hex of sha256 over the credential id: what the Mac prompt and the phone both show. */
-export function passkeyFingerprint(credentialId: string): string {
-  return sha256(Buffer.from(credentialId, "base64url")).toString("hex").slice(0, 16);
+const entryOf = (k: Passkey): string => `${k.credentialId}:${k.publicKey}:${k.rpId}`;
+
+/**
+ * First 16 hex of sha256 over the whole entry: what the phone, the Mac and the administrator prompt show. It
+ * covers the public key, so an approval of it never carries over to another key under the same credential id.
+ */
+function passkeyFingerprint(passkey: Passkey): string {
+  return sha256(entryOf(passkey)).toString("hex").slice(0, 16);
 }
 
 function toKey(publicKey: string): KeyObject | null {
@@ -50,8 +55,10 @@ function toKey(publicKey: string): KeyObject | null {
 
 export type PasskeyRegistration = { ok: true; fingerprint: string } | { ok: false; status: number; error: string };
 
-/** Adds (or replaces) a passkey; the administrator prompt on the Mac names its fingerprint and must be confirmed. */
-export async function registerPasskey(input: Record<string, unknown>): Promise<PasskeyRegistration> {
+export type PasskeyCandidate = { ok: true; passkey: Passkey; fingerprint: string } | { ok: false; status: number; error: string };
+
+/** Reads a registration without writing anything: the passkey it asks for and its fingerprint. */
+export function parsePasskeyRegistration(input: Record<string, unknown>): PasskeyCandidate {
   const { credentialId, publicKey, clientDataJSON } = input;
   if (typeof credentialId !== "string" || typeof publicKey !== "string" || typeof clientDataJSON !== "string"
     || !B64URL.test(credentialId) || !B64URL.test(publicKey) || !B64URL.test(clientDataJSON) || credentialId.length > 1024 || publicKey.length > 512) {
@@ -65,10 +72,16 @@ export async function registerPasskey(input: Record<string, unknown>): Promise<P
     rpId = new URL(data.origin).hostname;
   } catch { return { ok: false, status: 400, error: "clientDataJSON is not a passkey registration" }; }
   if (!HOST.test(rpId)) return { ok: false, status: 400, error: "unusable origin" };
-  const fingerprint = passkeyFingerprint(credentialId);
-  const next = [...readPasskeys().filter((k) => k.credentialId !== credentialId), { credentialId, publicKey, rpId }];
+  const passkey = { credentialId, publicKey, rpId };
+  return { ok: true, passkey, fingerprint: passkeyFingerprint(passkey) };
+}
+
+/** Adds (or replaces) a passkey; the administrator prompt on the Mac names its fingerprint and must be confirmed. */
+export async function installPasskey(passkey: Passkey): Promise<PasskeyRegistration> {
+  const fingerprint = passkeyFingerprint(passkey);
+  const next = [...readPasskeys().filter((k) => k.credentialId !== passkey.credentialId), passkey];
   try {
-    await writeRootFile(FILE, next.map((k) => `${k.credentialId}:${k.publicKey}:${k.rpId}`).join(","), `Topics: register the passkey of your phone. Passkey fingerprint ${fingerprint}`);
+    await writeRootFile(FILE, next.map(entryOf).join(","), `Topics: register the passkey of your phone. Passkey fingerprint ${fingerprint}`);
   } catch { return { ok: false, status: 403, error: "the administrator prompt was not confirmed: nothing was registered" }; }
   return { ok: true, fingerprint };
 }
@@ -88,6 +101,8 @@ export function passkeyAssertionIsValid(header: string, payload: string, ts: num
   if (!entry || !key) return null;
   const auth = Buffer.from(authData, "base64url");
   // rpIdHash (32) + flags (1) + signCount (4): user present (1) and user verified (4) must both be set.
+  // signCount is not checked: the platform passkeys registered here (iCloud Keychain, Google Password Manager) are
+  // synced and always report 0, so it cannot reveal a clone. A replay is stopped by the single-use nonce.
   if (auth.length < 37 || !auth.subarray(0, 32).equals(sha256(entry.rpId)) || (auth[32]! & 0x05) !== 0x05) return null;
   const clientBytes = Buffer.from(clientData, "base64url");
   try {
