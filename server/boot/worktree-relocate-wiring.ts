@@ -13,7 +13,7 @@ import { checkRelocation, runRelocation, type RelocateDeps } from "../services/w
 
 export function createRelocateService(
   ctx: AppContext,
-  gc: Pick<WorktreeGcRunner, "isBusyInside" | "isTaskActive">,
+  gc: Pick<WorktreeGcRunner, "isHeldInside" | "isTaskActive">,
 ) {
   const roots = () => ownedWorktreeRoots(ctx.worktreeStore.list(), new Set(ctx.projectStore.list().map((p) => p.slug)));
   const deps = (): RelocateDeps => ({
@@ -34,7 +34,7 @@ export function createRelocateService(
     },
     setRowPath: (id, absPath) => ctx.worktreeStore.update(id, { absPath }) !== null,
     removeRow: (id) => ctx.worktreeManager.delete(id, { deleteBranch: false, includeForeign: true }),
-    liveInside: (absPath) => gc.isBusyInside(absPath),
+    liveInside: (absPath) => gc.isHeldInside(absPath),
     taskActive: (rowId) => gc.isTaskActive(rowId),
     dirt: (absPath) => worktreeDirtProbe(absPath),
   });

@@ -56,6 +56,7 @@ export const WORKTREE_POLICY_FIELDS = {
   maxPerProject: "worktreeMaxPerProject",
   diskFloorGb: "worktreeDiskFloorGb",
   gcForeign: "gcForeign",
+  gcMode: "worktreeGcMode",
   abandonDays: "worktreeAbandonDays",
   cargoTargetMode: "cargoTargetMode",
 } as const;

@@ -34,6 +34,7 @@
  * va, il branch resta, il lavoro è al sicuro dove è sempre stato.
  */
 
+import { namesOwnFile } from "../lib/own-ignored-file";
 import { MIN_REMOVAL_AGE_MS } from "./worktree-root-gc";
 
 export type WorktreeReapAction = "reap" | "archive-then-free" | "free-checkout" | "commit-residue" | "abandon" | "keep";
@@ -396,7 +397,13 @@ export interface WorktreeGcDeps {
    * useful run (boot + 2 minutes). The question is asked first, and the only
    * answer it can give is "keep it".
    */
-  liveInside?: (wt: GcWorktree) => boolean;
+  liveInside?: (wt: GcWorktree) => boolean | string | null;
+  /**
+   * Why somebody still holds the folder, READ AGAIN right before it goes (a process,
+   * an open chat, a process list nobody could read), or null. `liveInside` answers
+   * from the start of the pass, minutes old by the time the last folder is judged.
+   */
+  heldNow?: (wt: GcWorktree) => Promise<string | null>;
   /**
    * NOT OURS TO REMOVE. A folder outside Topics' worktree root was registered
    * by adopting a session that already worked there (Claude Desktop's
@@ -474,6 +481,8 @@ export interface WorktreeGcDeps {
    * Absent or false ⇒ the checkout is kept.
    */
   archiveBranch?: (taskId: string, wt: GcWorktree) => Promise<boolean>;
+  /** The other local branch the folder sits on, with commits main lacks; null = none. Read before the folder goes. */
+  folderBranch?: (wt: GcWorktree) => Promise<{ branch: string; storedGone: boolean } | null>;
   /** Reap worktree + branch + row (worktreeManager.delete). */
   reap: (worktreeId: string) => Promise<boolean>;
   /**
@@ -487,10 +496,11 @@ export interface WorktreeGcDeps {
    */
   freeCheckout?: (worktreeId: string) => Promise<boolean>;
   /**
-   * Why a review card's folder must stay for its own ignored files
-   * (`server/lib/own-ignored-file.ts`), or null. Absent = the review free-checkout never runs.
+   * Why a folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`),
+   * or null. Asked before every removal, whatever the card says: git deletes
+   * ignored files without a word. Required, so no host can forget it.
    */
-  ownIgnored?: (wt: GcWorktree) => Promise<string | null>;
+  ownIgnored: (wt: GcWorktree) => Promise<string | null>;
   /**
    * Surface a refused reap on the task itself (a system comment). A branch kept
    * because its content never reached main is exactly the failure that went
@@ -601,6 +611,9 @@ export interface WorktreeGcSummary {
   keptReasons: Record<string, number>;
 }
 
+/** Followed by the command's name, shown as it is (`python3`). */
+export const PROCESS_INSIDE_REASON = "processo nella cartella: ";
+
 /**
  * Toglie le parti variabili da una ragione, così motivi uguali si sommano.
  *
@@ -611,6 +624,7 @@ export interface WorktreeGcSummary {
  * due azioni diverse.
  */
 export function normalizeKeepReason(reason: string): string {
+  if (namesOwnFile(reason) || reason.startsWith(PROCESS_INSIDE_REASON)) return reason;
   return reason.replace(/\d+/g, "N").trim();
 }
 
@@ -646,7 +660,10 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     // (la riga `worktrees` sparisce e con lei l'unico modo che la card ha di
     // risalirci). Il timbro è ciò che tiene la card LANDABILE, ed è il motivo
     // per cui questa funzione ha bisogno di sapere il task.
-    if (taskId && wt.branchName) {
+    // A folder moved to another branch: the note names it, and a stored branch
+    // that no longer exists is neither stamped nor offered as the way back.
+    const moved = taskId ? await deps.folderBranch?.(wt) ?? null : null;
+    if (taskId && wt.branchName && !moved?.storedGone) {
       try { deps.stampDeliveryBranch?.(taskId, wt.branchName); }
       catch (err) { deps.log(`[worktree-gc] timbro del ramo fallito per ${taskId}: ${String(err)}`); }
     }
@@ -654,7 +671,14 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     if (!ok) return false;
     summary.freed += 1;
     deps.log(`[worktree-gc] checkout liberato ${wt.branchName ?? wt.id} — ${reason} (branch conservato)`);
-    if (taskId && wt.branchName) {
+    if (taskId && moved) {
+      deps.noteOnTask?.(
+        taskId,
+        `Cartella del worktree liberata per fare spazio: ${reason}. ` +
+        `Era sul ramo \`${moved.branch}\`, che è intatto e non risulta su main (\`git switch ${moved.branch}\` per riprenderlo).` +
+        (moved.storedGone ? "" : ` Resta anche il ramo della card, \`${wt.branchName}\`.`),
+      );
+    } else if (taskId && wt.branchName) {
       deps.noteOnTask?.(
         taskId,
         opts.note ??
@@ -687,13 +711,22 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     }
   }
 
+  /** Why the folder must stay for ignored files only it has; a failed read keeps it, a missing folder holds none. */
+  const ownFile = async (wt: GcWorktree): Promise<string | null> =>
+    deps.diskPresent(wt.absPath) ? deps.ownIgnored(wt).catch(() => "file ignorati illeggibili") : null;
+
+  /** Somebody holds the folder right now; a question that fails keeps it, a missing folder holds nobody. */
+  const heldNow = async (wt: GcWorktree): Promise<string | null> =>
+    deps.heldNow && deps.diskPresent(wt.absPath) ? deps.heldNow(wt).catch(() => "processi non leggibili: nel dubbio resta") : null;
+
   for (const wt of worktrees) {
     try {
       // Before everything else, before even asking whose it is: who is standing
       // in it right now. It holds with no task at all, and it is the only reason
       // a sub-agent's worktree survives the pass that would find it orphaned,
       // clean and already on main.
-      if (deps.liveInside?.(wt)) { keep("sessione viva nella cartella"); continue; }
+      const inside = deps.liveInside?.(wt);
+      if (inside) { keep(typeof inside === "string" ? inside : "sessione viva nella cartella"); continue; }
       if (deps.foreign?.(wt)) { keep("cartella fuori dai worktree di Topics"); continue; }
       if (deps.lockedByOthers?.(wt)) { keep("worktree bloccato da un altro (git worktree lock)"); continue; }
       if (registeredLately(wt)) { keep("made by another tool less than 24 h ago"); continue; }
@@ -712,6 +745,8 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       // nothing — the disk dir (if any) is a leftover, the row is dead weight.
       // Reap directly (the manager prunes the missing dir + deletes the row).
       if (wt.mode === "branch" && branch === "gone") {
+        const stays = await heldNow(wt) ?? await ownFile(wt);
+        if (stays) { keep(stays); continue; }
         // …unless a task still claims to be working in it. Deleting the row
         // under a live binding leaves the task pointing at a cwd that no longer
         // resolves, and its next resume would run in the base repo. Slegarlo
@@ -797,6 +832,14 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
         abandonAfterDays: deps.abandonAfterDays,
       });
 
+      // Every action but `keep` ends with the folder gone: the questions here cover
+      // them all, asked before anything is committed, archived or parked for it.
+      // Held by somebody: not even slimmed, its `node_modules` are in use.
+      const holder = decision.action === "keep" ? null : await heldNow(wt);
+      if (holder) { keep(holder); continue; }
+      const own = decision.action === "keep" ? null : await ownFile(wt);
+      if (own) decision = { action: "keep", reason: own };
+
       // IL RESIDUO PRIMA DELLA RESA. La cartella è l'unica copia solo finché
       // nessuno ha copiato: si prova a farlo, e solo se non riesce si torna
       // alla vecchia risposta — che a quel punto è di nuovo quella giusta.
@@ -843,9 +886,6 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
       if (decision.action === "free-checkout") {
         let note: string | undefined;
         if (decision.reason === REVIEW_ON_MAIN_REASON) {
-          // The card is still alive: its ignored files (.env, local settings, test DBs) may be the only copy.
-          const own = deps.ownIgnored ? await deps.ownIgnored(wt) : "nessun controllo dei file ignorati";
-          if (own) { keep(own); await slimKept(wt, taskStatus, taskArchived, present); continue; }
           note = `🧹 Cartella del worktree liberata: il ramo \`${wt.branchName}\` è già in origin/main, la cartella era una copia in più. ` +
             `Per ripartire: \`git switch ${wt.branchName}\` (il ramo è intatto).`;
         }

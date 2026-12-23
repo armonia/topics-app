@@ -35,7 +35,7 @@ import type { GitRunner } from "./own-commits";
 import type { RelocateAction, RelocateCheckPayload, RelocateRefusal, RelocateResultPayload, RelocateWarning } from "../../shared/worktree-plan";
 import { isInsideDir } from "../lib/path-containment";
 import { canonicalProjectFor } from "./project-path-resolver";
-import { canonicalPath, listRepoWorktrees, writeOwnerMarker, type ListedWorktree } from "./worktree-owner";
+import { canonicalPath, listRepoWorktrees, worktreeAdminDir, writeOwnerMarker, type ListedWorktree } from "./worktree-owner";
 import { indexListedWorktrees, nameForAdopted, quarantineGhostFolder, type KnownProject } from "./worktree-root-gc";
 import { findQuarantined, restoreQuarantined, slugAndName, surelyAbsent } from "./worktree-root-ledger";
 import { headStatusOfCheckout } from "./worktree-head-status";
@@ -63,7 +63,7 @@ export interface RelocateDeps {
   /** Removes the row and its folder through the worktree manager (foreign folders: `git worktree remove`, branch kept). */
   removeRow: (id: string) => Promise<boolean>;
   /** A terminal, a sub-agent or a Topics process has its working directory in this folder. */
-  liveInside: (absPath: string) => boolean;
+  liveInside: (absPath: string) => boolean | Promise<boolean>;
   /** A card is working in this row right now. */
   taskActive: (rowId: string) => boolean;
   /** `ok: false` means git could not say, which counts as dirty. */
@@ -75,8 +75,13 @@ const isLinkedCheckout = (absPath: string): boolean => {
   try { return lstatSync(join(absPath, ".git")).isFile(); } catch { return false; }
 };
 
-/** The submodules of a checkout that are initialised: git refuses to move or remove such a worktree. */
-async function hasInitializedSubmodules(git: GitRunner, absPath: string): Promise<boolean> {
+/**
+ * The submodules of a checkout that are initialised: git refuses to move or remove such a worktree.
+ * Their repositories live in the worktree's admin folder and outlast a switch to a branch without them.
+ */
+export async function hasInitializedSubmodules(git: GitRunner, absPath: string): Promise<boolean> {
+  const admin = worktreeAdminDir(absPath);
+  if (admin && existsSync(join(admin, "modules")) && readdirSync(join(admin, "modules")).length > 0) return true;
   if (!existsSync(join(absPath, ".gitmodules"))) return false;
   const r = await git(absPath, ["submodule", "status"]);
   if (r.code !== 0) return true; // cannot tell: treat as present, never move on a guess
@@ -145,7 +150,7 @@ async function checkWith(deps: RelocateDeps, action: RelocateAction, facts: Relo
     if (!dirt.ok || dirt.paths.length > 0) refusals.push("dirty");
     if (await hasInitializedSubmodules(deps.git, from)) refusals.push("submodules");
     if (listed?.locked) refusals.push("locked");
-    if (deps.liveInside(from)) refusals.push("live-session");
+    if (await deps.liveInside(from)) refusals.push("live-session");
     if (row && deps.taskActive(row.id)) refusals.push("active-task");
     if (action === "move" && project) {
       const slugDir = join(deps.root(), project.slug);
@@ -272,7 +277,7 @@ async function checkInsideRoot(
     if (!root) refusals.push("not-a-ghost");
     else if (surelyAbsent(from)) refusals.push("missing");
     else if (!(await isLooseFolder(deps, from))) refusals.push("not-a-ghost");
-    else if (deps.liveInside(from)) refusals.push("live-session");
+    else if (await deps.liveInside(from)) refusals.push("live-session");
   }
   const check: RelocateCheckPayload = {
     action, from, to, projectId: null, projectName: null, rowId: null,

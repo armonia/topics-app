@@ -31,7 +31,7 @@ function fakeDeps(over: Partial<WorktreeGcDeps> = {}): { deps: WorktreeGcDeps; t
   const db = new Database(":memory:");
   db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, updated_at TEXT, assigned_topic_id TEXT)");
   db.run("CREATE TABLE task_comments (id TEXT PRIMARY KEY, task_id TEXT, created_at TEXT)");
-  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT)");
+  db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 1)");
   db.run("CREATE TABLE messages (session_key TEXT, timestamp TEXT)");
   const deps: WorktreeGcDeps = {
     db,
@@ -52,6 +52,8 @@ function fakeDeps(over: Partial<WorktreeGcDeps> = {}): { deps: WorktreeGcDeps; t
     deliveryIsOnMain: async () => null,
     previewList: () => [],
     previewTeardown: async () => { toccati.push("previewTeardown"); },
+    readProcesses: async () => [],
+    settings: () => ({ abandonDays: 7, gcForeign: "merged", maxPerProject: 20 }),
     ...over,
   };
   return { deps, toccati, annunci, db };
@@ -591,7 +593,7 @@ describe("l'inattivita' di un task si misura sul lavoro, non sul chip", () => {
     const db = new Database(":memory:");
     db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, updated_at TEXT, assigned_topic_id TEXT)");
     db.run("CREATE TABLE task_comments (id TEXT PRIMARY KEY, task_id TEXT, kind TEXT, created_at TEXT)");
-    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT)");
+    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 1)");
     db.run("CREATE TABLE messages (session_key TEXT, timestamp TEXT)");
     db.run("CREATE TABLE task_attempts (id TEXT PRIMARY KEY, task_id TEXT, created_at TEXT, ended_at TEXT)");
     db.run("INSERT INTO tasks (id, status, archived, updated_at, assigned_topic_id) VALUES ('t1', 'in_progress', 0, ?, ?)",

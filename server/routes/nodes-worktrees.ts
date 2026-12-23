@@ -22,6 +22,7 @@ import type { WorktreePlanPayload } from "../../shared/worktree-plan";
 import type { AppSettings } from "../services/app-settings";
 import type { WorktreeSummarySource } from "../services/worktree-summary";
 import { currentPolicy, parsePolicyShape, policyErrors, policyToSettingsBody, type PolicyError } from "../services/worktree-policy";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { guardNodesCall } from "../lib/primary-role";
 import { isNodeDevice, mayDriveNodeRuns } from "../lib/node-scope";
 
@@ -137,6 +138,11 @@ export function createNodeWorktreesRouter(ctx: AppContext, deps: () => NodeWorkt
     const before = currentPolicy(d.settings());
     if (shape.dryRun) {
       return json({ ok: true, dryRun: true, before, after: currentPolicy({ ...d.settings(), ...patch }) });
+    }
+    // The primary asked the person before sending it; anybody else on this machine is an agent until signed.
+    const fromPrimary = !!identity?.deviceId && isNodeDevice(ctx.db, identity.deviceId);
+    if (patch.worktreeGcMode === "remove" && !fromPrimary && !(await isVerifiedPerson(req, ctx.db))) {
+      return json(personOnlyBody("letting the cleanup remove worktrees"), 403);
     }
     d.apply(patch);
     d.summary.invalidate();

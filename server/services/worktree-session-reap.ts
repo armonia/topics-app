@@ -31,6 +31,8 @@ type Db = Pick<Database, "prepare">;
 export interface SessionReapDeps {
   db: Db;
   chatActive?: (sessionKey: string) => boolean;
+  /** The cleanup only lists: nothing is removed and no process is stopped. Asked for every folder. */
+  listOnly: () => boolean;
   now?: number;
   /** The folders that are Topics' own; default the live worktree root. */
   roots?: readonly string[];
@@ -107,7 +109,7 @@ export function underPaths(column: string, names: readonly string[]): { sql: str
 
 type Owners = { reason: string | null; bound: boolean };
 
-export function sessionOwners(deps: SessionReapDeps, rowId: string, names: readonly string[], now: number): Owners {
+export function sessionOwners(deps: Pick<SessionReapDeps, "db" | "chatActive">, rowId: string, names: readonly string[], now: number): Owners {
   const keep = (reason: string): Owners => ({ reason, bound: false });
   const inside = (p: string | null) => p !== null && names.some((n) => isInsideDir(p, n) || isInsideDir(realOf(p), n));
   try {
@@ -171,6 +173,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
   try {
     const off = idleSweepOffReason(deps.env, deps.switchDir);
     if (off) return keep("off");
+    if (deps.listOnly?.() !== false) return keep("list-only");
     const top = await topLevel(cwd);
     if (!top) return keep("not-a-worktree");
     const entry = (await listWorktreesAsync(top)).find((e) => e.path === top);
@@ -219,6 +222,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       now,
       policy: NO_WAIT,
       apply: true,
+      listOnly: deps.listOnly,
       // The first decision does not need lsof: the sweep asks it LAST, right before the removal.
       openPaths: [],
       activeCardFor,

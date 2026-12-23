@@ -1,0 +1,130 @@
+/**
+ * The nightly command itself (`scripts/worktree-orphans.ts --apply`) on a made-up
+ * repository, home and database: `worktree_gc_mode` decides whether it removes,
+ * and what only a folder remembers is under a ref before the folder goes.
+ * `trash`, `lsof` and `gh` are stand-ins: nothing of this machine is read or moved.
+ *
+ * @covers WORKTREE-09
+ * @covers WORKTREE-19
+ */
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { slackMs } from "../helpers/time-slack";
+import { gitEnv } from "../setup/bun-test-preload";
+
+setDefaultTimeout(slackMs(60_000));
+
+const SCRIPT = resolve(import.meta.dir, "../../scripts/worktree-orphans.ts");
+const OLD = Math.floor(Date.now() / 1000) - 9 * 86_400;
+
+describe.skipIf(process.platform === "win32")("worktree-orphans --apply and worktree_gc_mode", () => {
+  let base: string, repo: string, side: string, idle: string, dbPath: string;
+  let lone: string[];
+
+  function git(cwd: string, ...args: string[]): { code: number; out: string } {
+    const env = gitEnv({ GIT_AUTHOR_DATE: `${OLD} +0000`, GIT_COMMITTER_DATE: `${OLD} +0000` });
+    const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdout: "pipe", stderr: "pipe", env });
+    return { code: r.exitCode, out: new TextDecoder().decode(r.stdout).trim() };
+  }
+
+  /** A checkout quiet for 9 days whose reflog alone reaches one commit. */
+  function quietCheckout(path: string, branch: string): string {
+    expect(git(repo, "worktree", "add", "-q", "-b", branch, path, "main").code).toBe(0);
+    expect(git(path, "commit", "-q", "--allow-empty", "-m", `only here: ${branch}`).code).toBe(0);
+    const sha = git(path, "rev-parse", "HEAD").out;
+    expect(git(path, "reset", "-q", "--hard", "HEAD~1").code).toBe(0);
+    utimesSync(join(git(path, "rev-parse", "--absolute-git-dir").out, "logs", "HEAD"), OLD, OLD);
+    utimesSync(path, OLD, OLD);
+    return sha;
+  }
+
+  beforeEach(() => {
+    base = realpathSync(mkdtempSync(join(tmpdir(), "orphans-apply-")));
+    repo = join(base, "repo");
+    side = join(base, "side");
+    idle = join(base, "worktrees", "proj", "idle");
+    dbPath = join(base, "topics.db");
+    for (const d of ["bin", "home", "bin-trash", "worktrees/proj"]) mkdirSync(join(base, d), { recursive: true });
+    const stub = (name: string, body: string) => { writeFileSync(join(base, "bin", name), `#!/bin/sh\n${body}\n`); chmodSync(join(base, "bin", name), 0o755); };
+    stub("trash", `mv "$1" "${join(base, "bin-trash")}/"`);
+    stub("lsof", "printf 'p1\\nn/\\n'");
+    stub("gh", "exit 1");
+    git(base, "init", "-q", "--bare", "-b", "main", "o.git");
+    git(base, "init", "-q", "-b", "main", "repo");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+    git(repo, "remote", "add", "origin", join(base, "o.git"));
+    expect(git(repo, "push", "-q", "-u", "origin", "main").code).toBe(0);
+    lone = [quietCheckout(side, "by-hand"), quietCheckout(idle, "topics/idle")];
+  });
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+  function database(mode: string | Uint8Array | null | "no column"): void {
+    const db = new Database(dbPath);
+    db.run("CREATE TABLE worktrees (id TEXT, project_id TEXT, abs_path TEXT, status TEXT, created_at TEXT)");
+    db.run("CREATE TABLE projects (slug TEXT, path TEXT)");
+    db.run(`CREATE TABLE app_settings (worktree_root TEXT${mode === "no column" ? "" : ", worktree_gc_mode TEXT"})`);
+    if (mode === "no column") db.run("INSERT INTO app_settings VALUES (NULL)");
+    else db.prepare("INSERT INTO app_settings VALUES (NULL, ?)").run(mode);
+    db.close();
+  }
+
+  function nightly(env: Record<string, string> = {}): string {
+    const r = Bun.spawnSync([process.execPath, "run", SCRIPT, "--apply", "--db", dbPath], {
+      cwd: repo, stdout: "pipe", stderr: "pipe",
+      env: gitEnv({
+        HOME: join(base, "home"), TOPICS_HOME: join(base, "home", ".topics"), PATH: `${join(base, "bin")}:${process.env.PATH}`,
+        TOPICS_WORKTREES_DIR: join(base, "worktrees"), TOPICS_WORKTREE_SWEEP_DIR: join(base, "sweep"), TOPICS_WORKTREE_GC_MODE: "", ...env,
+      }),
+    });
+    const out = new TextDecoder().decode(r.stdout) + new TextDecoder().decode(r.stderr);
+    expect(r.exitCode, out).toBe(0);
+    return out;
+  }
+
+  /** What `git gc` would do to anything no ref holds. */
+  function forgottenAfterPrune(): string[] {
+    git(repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all");
+    expect(git(repo, "gc", "-q", "--prune=now").code).toBe(0);
+    return lone.filter((sha) => git(repo, "cat-file", "-e", sha).code !== 0);
+  }
+
+  const UNREADABLE: [string, () => void, Record<string, string>?][] = [
+    ["list", () => database("list")],
+    ["never set", () => database(null)],
+    ["a value nobody knows", () => database("junk")],
+    ["not text", () => database(new Uint8Array([1, 2]))],
+    ["no such column, whatever the environment says", () => database("no column"), { TOPICS_WORKTREE_GC_MODE: "remove" }],
+    ["no database, whatever the environment says", () => {}, { TOPICS_WORKTREE_GC_MODE: "remove" }],
+  ];
+  for (const [name, prepare, env] of UNREADABLE) {
+    test(`${name}: --apply prints the plan, no folder goes and no ref is written`, () => {
+      prepare();
+      const refs = git(repo, "for-each-ref").out;
+      const out = nightly(env);
+      expect([existsSync(side), existsSync(idle)], out).toEqual([true, true]);
+      expect(git(repo, "for-each-ref").out).toBe(refs);
+      expect(out).toContain("ORPHAN");
+      expect(out).toContain("worktree_gc_mode");
+    });
+  }
+
+  test("remove: both passes take their folder, and the commits only it reached survive a prune", () => {
+    database("remove");
+    const out = nightly();
+    expect([existsSync(side), existsSync(idle)], out).toEqual([false, false]);
+    expect(forgottenAfterPrune()).toEqual([]);
+  });
+
+  test("remove, but the archive ref cannot be written: both folders stay", () => {
+    database("remove");
+    // A file where the refs' folder should be: git cannot create anything under it.
+    mkdirSync(join(repo, ".git", "refs", "topics"), { recursive: true });
+    writeFileSync(join(repo, ".git", "refs", "topics", "archive"), "");
+    const out = nightly();
+    expect([existsSync(side), existsSync(idle)], out).toEqual([true, true]);
+    expect(out).toContain("non archiviati");
+  });
+});

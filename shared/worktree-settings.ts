@@ -52,6 +52,16 @@ export type GcForeignMode = (typeof GC_FOREIGN_MODES)[number];
 export const DEFAULT_GC_FOREIGN_MODE: GcForeignMode = "merged";
 
 /**
+ * What the timed cleanup does: `list` works out the plan and logs it, `remove`
+ * acts on it. Default `list`: a removal cannot be undone, so a person reads the
+ * plan (`GET /api/worktrees/gc/plan`) and switches it on. It covers every
+ * timed pass that deletes checkouts: worktrees, native chats, ended sessions.
+ */
+export const WORKTREE_GC_MODES = ["list", "remove"] as const;
+export type WorktreeGcMode = (typeof WORKTREE_GC_MODES)[number];
+export const DEFAULT_WORKTREE_GC_MODE: WorktreeGcMode = "list";
+
+/**
  * Whether the Claude Code sessions Topics launches carry the WorktreeCreate /
  * WorktreeRemove hooks (`scripts/claude-hooks/worktree-hook.sh`): `topics`, the
  * default, puts every `--worktree`, `EnterWorktree` and `isolation: worktree` of
