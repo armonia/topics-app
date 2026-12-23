@@ -273,7 +273,7 @@ describe("only news wakes the chat", () => {
 
   test("card d9569283, the thread of 21/12 event by event", async () => {
     const s = server();
-    let comments: Comment[] = [];
+    const comments: Comment[] = [];
     let commit = "";
     let approved = false;
     let n = 0;
