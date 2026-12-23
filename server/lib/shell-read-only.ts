@@ -138,12 +138,16 @@ function entersOwnFolder(command: string[], folder: string): boolean {
   return command[0] === "cd" && command.length === 2 && real !== null && (target === plain(folder) || target === real) && realPath(target) === real;
 }
 
-/** Whether the whole line is made of reads from the closed list, on paths the agent may open. */
-export function isReadOnlyShell(line: string, agentFolder?: string | null): boolean {
+/**
+ * Whether the whole line is made of reads from the closed list, on paths the agent may open.
+ * `startsThere`: a new shell, known to start in the agent's folder. Without it the line must say so with a `cd`.
+ */
+export function isReadOnlyShell(line: string, agentFolder?: string | null, startsThere = false): boolean {
   const commands = lineCommands(line);
   if (!commands) return false;
   const folder = agentFolder && isAbsolute(agentFolder) ? agentFolder : null;
   // In a pipe a `cd` moves a shell of its own, and further on in the line it may not run at all.
-  const located = folder !== null && !commands[0]!.piped && entersOwnFolder(commands[0]!.words, folder);
-  return commands.slice(located ? 1 : 0).every(({ words: command, fed }) => isReadOnlyCommand(command, { folder, located, fed }));
+  const enters = folder !== null && !commands[0]!.piped && entersOwnFolder(commands[0]!.words, folder);
+  const located = enters || (startsThere && folder !== null);
+  return commands.slice(enters ? 1 : 0).every(({ words: command, fed }) => isReadOnlyCommand(command, { folder, located, fed }));
 }

@@ -18,13 +18,15 @@ import {
   permissionAgeMs,
 } from "../lib/permission-bridge";
 import { decideGrantForToolInProject, addProjectToolGrant, addToolGrant, listToolGrants, removeToolGrant } from "../lib/tool-grants";
-import { effectivePolicyForTopic, permissionRulesForPath, projectForPath } from "../lib/permission-policy";
-import { fixedRefusal, reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
+import { permissionRulesForPath, projectForPath } from "../lib/permission-policy";
+import { RUN_COMMAND_TOOL, SHELL_TOOLS, fixedRefusal, reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
+import { fixedRefusalNotice, rememberReviewedCommand, sessionPolicy } from "../lib/session-policy";
+import { confineCommandCwd } from "../lib/command-process";
 import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import { decidePermissionPaint, toolNameOnRow as toolNameOnPaintRow } from "../lib/permission-paint";
 import { cliDecisionFor, decisionFreesSession, isPermissionDecision } from "../../shared/permission-decision";
-import { sessionIsFree, switchSessionToFree } from "../lib/session-free-mode";
+import { switchSessionToFree } from "../lib/session-free-mode";
 import { etichettaAutore } from "../lib/message-author";
 import { logActivity } from "../db/activity-log";
 import { decodeCol } from "../../shared/message-blob";
@@ -71,7 +73,7 @@ import type { PermissionDecision, ToolPermissionOutcome, ToolPermissionRequest }
  */
 export function permissionLabel(toolName: string, input: unknown): string {
   const command = input && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
-  if (toolName === "Bash" && typeof command === "string" && command.trim()) {
+  if (SHELL_TOOLS.has(toolName) && typeof command === "string" && command.trim()) {
     return command.trim().split("\n")[0]!.slice(0, 120);
   }
   return toolName.replace(/^mcp__/, "").replace(/__/g, " ");
@@ -393,12 +395,6 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    una richiesta di permesso è arrivata proprio su
         //    `ask_user_question` — serviva il permesso di mostrare un pannello
         //    per poter mostrare un pannello.
-        const topicRow = (() => {
-          try {
-            return ctx.db.prepare("SELECT permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
-              .get(sk) as { permission_policy: string | null; project_path: string | null } | undefined;
-          } catch { return undefined; }
-        })();
         // 1-bis. Questa CHAT è passata a libera? Allora non c'è niente da
         //    chiedere: si consente e basta, senza aprire un pannello.
         //
@@ -414,26 +410,27 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         //    globale, nessuna altra chat toccata.
         //    «Approva per me» wins over a leftover `yolo` level: the spawn mode
         //    follows the policy, so the reviewer must see the request too.
-        const liveTopic = getTopicBySessionKey(sk);
-        const effectivePolicy = topicRow ? effectivePolicyForTopic(ctx.db as never, { ...topicRow, permission_policy: liveTopic?.permissionPolicy ?? topicRow.permission_policy }) : null;
-        const reviewing = effectivePolicy === "review";
-        // The effective policy decides, not a leftover legacy level: a card that follows an
-        // «auto-apply» default must not be freed by an old `yolo` still stored on its row.
-        const sessionFree = effectivePolicy ? effectivePolicy === "yolo" : sessionIsFree(liveTopic?.autonomyLevel);
+        const { row: topicRow, topic: liveTopic, reviewing, free: sessionFree } = sessionPolicy(ctx, sk);
         // Fixed refusals come before any consent, saved or free: none of them can overrule one.
+        // Where the CLI actually runs: a card's worktree sits outside the project folder.
+        const agentCwd = ctx.resolveTopicCwd(liveTopic) ?? topicRow?.project_path;
+        // `run_command` names its own folder, and starts there: the rules read that one.
+        const runs = toolName === RUN_COMMAND_TOOL && agentCwd ? body?.input as { command?: unknown; cwd?: unknown } | null | undefined : undefined;
+        const agentFolder = runs && agentCwd ? confineCommandCwd(agentCwd, undefined) : null;
+        const runCwd = runs && agentCwd ? confineCommandCwd(agentCwd, runs.cwd) : null;
         const judged = {
           toolName,
           input: body?.input,
           scope: { productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT },
-          // Where the CLI actually runs: a card's worktree sits outside the project folder.
-          cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow?.project_path,
+          cwd: runCwd ?? agentCwd,
+          ...(runs ? { newShellIn: runCwd !== null && runCwd === agentFolder ? "agent-folder" as const : "elsewhere" as const } : {}),
         };
         const refusal = fixedRefusal(judged, { free: !reviewing && sessionFree, reviewed: reviewing });
-        if (refusal) return json({ cancelled: true, reason: `permission for ${toolName} refused by a fixed rule: ${refusal}` });
+        if (refusal) return json({ cancelled: true, reason: fixedRefusalNotice(toolName, refusal) });
 
-        // A saved consent names a tool, never a command: on Bash and Read it would switch the reviewer off.
+        // A saved consent names a tool, never a command: on a shell and on Read it would switch the reviewer off.
         const projectId = projectForPath(ctx.db as never, topicRow?.project_path)?.id ?? null;
-        const tooBroad = reviewing && (toolName === "Bash" || toolName === "Read");
+        const tooBroad = reviewing && (SHELL_TOOLS.has(toolName) || toolName === "Read");
         if (!tooBroad && decideGrantForToolInProject(toolName, projectId) === "allow") {
           return json({ decision: "allow" });
         }
@@ -459,6 +456,8 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
             }, options.reviewAsk ? { ask: options.reviewAsk } : {});
             if (reviewedRequests.size >= MAX_REVIEWED_REQUESTS) reviewedRequests.delete(reviewedRequests.keys().next().value as string);
             reviewedRequests.set(reviewKey, reviewed);
+            // The start of the command asks no model again: it only needs to know that one judged it.
+            if (runCwd && reviewed.verdict !== "deny") rememberReviewedCommand(sk, String(runs?.command ?? ""), runCwd);
           }
           if (reviewed.verdict === "allow") return json({ decision: "allow" });
           if (reviewed.verdict === "deny") {

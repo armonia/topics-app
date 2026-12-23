@@ -12,6 +12,7 @@ import { awaitProcess, clampWaitTimeout, compileUntil, openWatch, watchesForProc
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { commandGroupArgv, confineCommandCwd } from "../lib/command-process";
 import { captureProcessGroup, closeCommandProcessGroup, commandProcessGroupStopPath, commandProcessGroup, forgetCommandProcessGroupIfGone, processGroupAlive, processGroupIdentityMatches, registerCommandProcessGroup, type ProcessGroupIdentity } from "../lib/command-process-groups";
+import { commandStartRefusal } from "../lib/session-policy";
 import { cardIdForTopic, reconcileClosedCommandProcesses } from "./command-process-lifecycle";
 import { closeLostRun } from "../lib/command-runs";
 import { createCommandRunsRoute } from "./command-runs";
@@ -38,7 +39,8 @@ export {
   stopCardCommandProcesses, stopTopicCommandProcesses,
 } from "./command-process-lifecycle";
 
-export function createProcessesRouter(ctx: AppContext): RouteHandler {
+/** `productionRoot`: injected by the test, the checkout the server runs from. */
+export function createProcessesRouter(ctx: AppContext, options: { productionRoot?: string } = {}): RouteHandler {
   loadProcessRegistry();
   const { json } = ctx;
   setBroadcastCtx(ctx); // store for pollPidExit callbacks
@@ -467,6 +469,9 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
         if (!verdict.ok) return json({ error: verdict.reason }, 403);
         const replacement = verdict.updatedInput?.command;
         if (typeof replacement === "string" && replacement.trim()) command = replacement;
+        // The refusals `Bash` has, on what really starts and where: this door is open to every engine.
+        const refusal = commandStartRefusal(ctx, { sessionKey, command, cwd, productionRoot: options.productionRoot });
+        if (refusal) return json({ error: refusal }, 403);
         try {
           const started = startCommandProcess({
             projectPath: r.path, cwd, command, sessionKey, description: body?.description,
