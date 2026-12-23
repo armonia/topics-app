@@ -59,7 +59,6 @@
     "query": "search box: retyped in a second, never sent anywhere"
   },
   "client/src/components/Agents/AgentConfigPieces.tsx": {
-    "senders": "list of sender ids and schedule values, not a sentence",
     "expr": "list of sender ids and schedule values, not a sentence",
     "at": "list of sender ids and schedule values, not a sentence"
   },
@@ -104,7 +103,7 @@
     "labelDraft": "short name or identifier, not a sentence"
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
-    "text": "commands and path globs, saved on leaving the field: a command may carry a token"
+    "text": "deploy command, saved on leaving the field: a command may carry a token, never stored in the browser"
   },
   "client/src/components/Board/TaskThread.tsx": {
     "draft": "value owned by TaskDetail, which keeps it with useTextDraft"
@@ -138,8 +137,7 @@
     "renewCmd": "command line: may carry a token, never stored in the browser"
   },
   "client/src/components/Settings/WorktreesSection.tsx": {
-    "root": "path or address, not a sentence",
-    "deletable": "path or address, not a sentence"
+    "root": "path or address, not a sentence"
   },
   "client/src/components/Settings/MailRulesSection.tsx": {
     "name": "short match patterns of a mail rule",
