@@ -85,16 +85,6 @@ The decision SHALL use the same effective provider as task execution: explicit t
 - **WHEN** a Claude hold is active and a human update requests resume
 - **THEN** the update waits for Claude without changing the session; an existing Codex session may resume.
 
-### Requirement: MP-DISPATCH-02 — Global default engine and fallback order
-
-A board with no model or fallback order of its own SHALL take the global ones, set on `PATCH /api/all-boards/settings` or in the general dispatch settings. A board's own value SHALL win. With no global value, the model SHALL be Automatic and the fallback order the built-in one.
-
-#### Scenario: A new board inherits the global default
-- **GIVEN** a global default model and fallback order
-- **WHEN** a board with no value of its own is read
-- **THEN** it reports the global model and order
-- **AND** a board with its own values reports its own.
-
 ### Requirement: MP-TASK-03 — General automatic selection and readable task models
 
 Task creation, task details and board settings SHALL describe Auto as selection among connected, available models compatible with coding tasks, across providers. The task's Auto choice SHALL explain that an explicit project model takes precedence over general Auto. Auto SHALL NOT imply a restriction to one provider or access to API-only coding capabilities. Existing explicit model overrides and the lock on already assigned sessions SHALL remain intact.
