@@ -1,4 +1,5 @@
 import type { VirtuosoHandle } from 'react-virtuoso';
+import { coverJump } from './jumpCover';
 
 /**
  * What of a row the reader reads: its message (`data-row-body`), not its box.
@@ -66,6 +67,8 @@ const JUMP_REST_FRAMES = 8;
 const JUMP_MAX_FRAMES = 180;
 /** Frames Virtuoso gets to draw the target before it is asked again. */
 const JUMP_ASK_EVERY = 6;
+/** Frames in place before the old view is taken off it: one drew the rows, one measured them. */
+const JUMP_UNCOVER_FRAMES = 2;
 
 const settling = new WeakSet<HTMLElement>();
 
@@ -91,10 +94,12 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
   let frame = 0;
   let rested = 0;
   let drawn = false;
+  const uncover = coverJump(el);
   let frameRequest = 0;
   const gestures = ['wheel', 'touchstart', 'pointerdown'] as const;
   const release = (): void => {
     cancelAnimationFrame(frameRequest);
+    uncover();
     settling.delete(el);
     for (const g of gestures) el.removeEventListener(g, release);
   };
@@ -110,8 +115,9 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
       const off = rowBody(row).getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
       // A row near the end cannot reach the top: the list stops at its bottom.
       const atEnd = off > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 1;
-      if (Math.abs(off) < 1 || atEnd) rested++;
-      else {
+      if (Math.abs(off) < 1 || atEnd) {
+        if (++rested === JUMP_UNCOVER_FRAMES) uncover();
+      } else {
         rested = 0;
         el.scrollTop += off;
         el.dispatchEvent(new Event('scroll'));
@@ -123,6 +129,25 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
   for (const g of gestures) el.addEventListener(g, release, { passive: true });
   settling.add(el);
   tick();
+  return release;
+}
+
+/** Frames a jump placed by Virtuoso alone is covered for at most. */
+const COVER_MAX_FRAMES = 30;
+
+/** Keeps the old view over a jump Virtuoso places by itself, until its row is drawn (`coverJump`). */
+export function coverUntilDrawn(el: HTMLElement, indexOf: () => number): () => void {
+  const uncover = coverJump(el);
+  let left = COVER_MAX_FRAMES;
+  let drawn = 0;
+  let frameRequest = 0;
+  const release = (): void => { cancelAnimationFrame(frameRequest); uncover(); };
+  const tick = (): void => {
+    drawn = el.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${indexOf()}"]`) ? drawn + 1 : 0;
+    if (--left > 0 && drawn < JUMP_UNCOVER_FRAMES) frameRequest = requestAnimationFrame(tick);
+    else release();
+  };
+  frameRequest = requestAnimationFrame(tick);
   return release;
 }
 
