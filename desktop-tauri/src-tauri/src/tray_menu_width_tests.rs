@@ -95,9 +95,8 @@ fn the_menu_is_as_wide_as_its_cards_whatever_its_rows_say() {
     let mut wrong = Vec::new();
     for (name, menu) in cases() {
         if let Ok(dir) = std::env::var("TRAY_MENU_WIDTH_SNAPSHOT") {
-            for (tone, dark) in [("dark", true), ("light", false)] {
-                std::fs::write(format!("{dir}/{name}-{tone}.png"), unsafe { render(&menu, true, dark) }).unwrap();
-            }
+            // dark only: the cards of `menu_of` are drawn with the dark palette
+            std::fs::write(format!("{dir}/{name}.png"), unsafe { render(&menu, true, true) }).unwrap();
         }
         let width = unsafe { menu_width(&menu, true) };
         println!("{name}: {width} pt");
