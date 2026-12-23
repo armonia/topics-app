@@ -248,9 +248,19 @@ export function agentTotals(groups: AgentGroup[]): { working: number; pending: n
 }
 
 /**
+ * A listed chat in a real project is that project's row in the sidebar, even
+ * when a sub-agent made it: it is neither an agent's session nor a nested child
+ * (TOPIC-LISTED-01).
+ */
+export function holdsProjectRow(t: Topic): boolean {
+  return !!t.listed && !!t.projectPath && !t.standalone && !isAgentPath(t.projectPath);
+}
+
+/**
  * Is this topic an agent's session? Its own folder says so, or the folder of
- * the chat that spawned it (a sub-agent may work elsewhere). The sidebar's
- * normal list leaves these out: they are reached from «Agenti» only.
+ * the chat that spawned it (a sub-agent may work elsewhere), unless it holds a
+ * project's row. The sidebar's normal list leaves these out: they are reached
+ * from «Agenti» only.
  */
 // The topics record changes identity on every topic:updated, and the same
 // identity goes through here up to three times per render (agent groups,
@@ -271,7 +281,7 @@ let lastAgentIds: Set<string> = new Set();
 /** The ids of the map before when they are the same ones: thousands of chats are an agent's. */
 function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
   const isAgents = (t: Topic): boolean => isAgentPath(t.projectPath)
-    || (!!t.subagentOf && isAgentPath(topicBySessionKey(topics, t.subagentOf)?.projectPath));
+    || (!!t.subagentOf && !holdsProjectRow(t) && isAgentPath(topicBySessionKey(topics, t.subagentOf)?.projectPath));
   let found = 0;
   let same = true;
   for (const t of topicList(topics)) {

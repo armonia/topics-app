@@ -59,7 +59,7 @@ export function pickFallbackProvider(
 export interface UsageFallbackInput {
   error: string;
   currentProvider: string;
-  topic: { provider?: string | null; model?: string | null };
+  topic: { provider?: string | null; model?: string | null; tools?: readonly string[] | null };
   candidates: readonly FallbackCandidate[];
   isHeld: (name: string) => boolean;
 }
@@ -67,10 +67,12 @@ export interface UsageFallbackInput {
 /**
  * Pins the topic to the next provider when `error` is a spent plan. Returns
  * the provider's name (the caller saves the topic and tells the chat), or null
- * when the error is another kind or nobody can take over.
+ * when the error is another kind or nobody can take over. A chat with a limited
+ * list of tools never moves (CHAT-FORK-06): elsewhere it would have them all, so
+ * it waits for the plan to come back.
  */
 export function applyUsageFallback(input: UsageFallbackInput): string | null {
-  if (!isUsageExhaustedError(input.error)) return null;
+  if (!isUsageExhaustedError(input.error) || input.topic.tools) return null;
   const next = pickFallbackProvider(input.currentProvider, input.candidates, input.isHeld);
   if (!next) return null;
   input.topic.provider = next;
