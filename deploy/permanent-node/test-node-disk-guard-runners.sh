@@ -4,7 +4,8 @@
 # _diag: the runner never prunes its diagnostic logs (20/12: 9.7 GB over 14 runners, ~1.4 GB a day).
 # dedup: the same browsers, node and Rust toolchains sit in every runner home (20/12: 28 GB of identical files).
 set -u
-G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; fail=0
+G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); fail=0; holders=()
+trap 'kill "${holders[@]}" 2>/dev/null; rm -rf "$t"' EXIT
 s=$t/srv
 mkdir -p "$s/runner-a/_diag/pages" "$s/runner-b/_diag" "$s/runner-a/externals/node24/bin" "$s/rh-b/.cache/ms-playwright/chromium-1/bin" \
   "$s/rh-c/.rustup/toolchains/stable/bin"
@@ -23,6 +24,13 @@ rt=$t/race/systemd-private-x-ci-runner${at}1.service-y/tmp   # a second one, for
 mkdir -p "$jt/miniflare-old" "$rt/a-old" "$rt/reused" "$t/off/.npm/_cacache" "$t/off/.bun/install/cache"
 head -c 2097152 /dev/urandom > "$jt/miniflare-old/blob"
 : > "$rt/a-old/f"; : > "$rt/reused/f"
+# A fake systemd and cgroup tree: every runner unit under test holds a Listener, a real process.
+mkdir -p "$t/bin"
+printf '#!/bin/sh\n# show -p ControlGroup --value UNIT\nshift 4; echo "/$1"\n' > "$t/bin/systemctl"; chmod 755 "$t/bin/systemctl"
+( exec -a /opt/fake/bin/Runner.Listener sleep 300 ) & listener=$!; holders+=("$listener")
+unit() { mkdir -p "$t/cg/ci-runner$at$1.service"; echo "$listener" > "$t/cg/ci-runner$at$1.service/cgroup.procs"; }
+unit 1
+export PATH="$t/bin:$PATH" NODE_DISK_CGROUP="$t/cg" NODE_DISK_TMP_OWNER="$(id -u)"
 for c in .npm/_cacache .bun/install/cache; do   # files nobody read for days: the bait of a by-age pruning
   head -c 2097152 /dev/urandom > "$t/off/$c/old"; touch -a -d '-5 days' "$t/off/$c/old"
 done
@@ -44,21 +52,90 @@ nk "cache[a-z-]* .*$t/off/" "busy owner: its caches are left alone, never file b
 [ -f "$s/runner-a/_diag/pages/old.log" ] && echo "ok   dry deletes nothing" || { echo "FAIL dry deleted"; fail=1; }
 [ "$(stat -c %h "$s/runner-a/externals/node24/bin/node")" = 1 ] && echo "ok   dry links nothing" || { echo "FAIL dry linked"; fail=1; }
 
-# Jobs write while the guard sweeps (23/12, rustup's download removed under it). Only the job_* functions of the guard
-# run here, for real, on the fake tree, and the two writes land at fixed points: an entry born right after the first
+# Everything below removes for real, on fake trees only, by sourcing the guard's functions. A guard without the
+# library hook would run a whole real round when sourced: stop before that.
+grep -q NODE_DISK_LIB "$G" || { echo "FAIL $G cannot be sourced"; exit 1; }
+lib() {  # fake root: source the guard on it (call inside a subshell)
+  export NODE_DISK_LIB=1 NODE_DISK_SRV=$1/srv NODE_DISK_OFFLOAD=$1/off NODE_DISK_TOPICS_HOME=$1/home \
+    NODE_DISK_TMP=$1/tmp NODE_DISK_STATE=$1/s.json NODE_DISK_DRY=
+  . "$G"; declare -gA BASIN=(); log() { :; }  # sourced inside a function: the array must be global
+}
+gone() { [ ! -e "$1" ] && echo "ok   $2" || { echo "FAIL $2"; fail=1; }; }
+there() { [ -e "$1" ] && echo "ok   $2" || { echo "FAIL $2"; fail=1; }; }
+
+# Jobs write while the guard sweeps (23/12, rustup's download removed under it): an entry born right after the first
 # find, and an old one written again while the guard is measuring, before it removes anything.
 mkdir -p "$rt/unpacked"; : > "$rt/unpacked/f"; touch -d '-7 hours' "$rt/unpacked/f" "$rt/unpacked"   # just extracted, old mtimes
 (
-  eval "$(sed -n '/^job_[a-z_]*() {/,/^}/p' "$G")"
-  TMP_ROOT=$t/race DRY= FREED=0; declare -A BASIN; log() { :; }
+  lib "$t/race"; TMP_ROOT=$t/race
   find() { command find "$@"; local rc=$?
-    [ -e "$t/born" ] || { : > "$t/born"; mkdir "$rt/born-late"; : > "$rt/born-late/f"; }; return $rc; }
+    case "$1" in "$rt"/*) [ -e "$t/born" ] || { : > "$t/born"; mkdir "$rt/born-late"; : > "$rt/born-late/f"; } ;; esac; return $rc; }
   du() { : > "$rt/reused/g"; command du "$@"; }
   job_tmp
 )
-there() { [ -e "$rt/$1" ] && echo "ok   $2" || { echo "FAIL $2"; fail=1; }; }
-[ ! -e "$rt/a-old" ] && echo "ok   idle entry removed" || { echo "FAIL idle entry kept"; fail=1; }
-there born-late/f "entry created during the sweep kept"
-there reused/g "old entry written again before its removal kept"
-there unpacked/f "entry just extracted with old mtimes kept"
+gone "$rt/a-old" "idle entry removed"
+there "$rt/born-late/f" "entry created during the sweep kept"
+there "$rt/reused/g" "old entry written again before its removal kept"
+there "$rt/unpacked/f" "entry just extracted with old mtimes kept"
+
+# Private /tmp folders whose entries are all old: what keeps each one is not its age.
+priv() { echo "$t/$1/tmp/systemd-private-x-ci-runner$at$2.service-y/tmp"; }
+for n in "job 2" "nocg 3" "empty 4" "held 5" "late 6" "findfail 7" "owner 8"; do
+  set -- $n; mkdir -p "$(priv "$1" "$2")/old"; : > "$(priv "$1" "$2")/old/f"
+done
+h=$(priv held 5); mkdir -p "$h/cwd" "$h/read" "$h/free"; : > "$h/read/f"
+victim=$t/victim; mkdir -p "$victim/old" "$t/link/tmp/systemd-private-x-ci-runner${at}9.service-y" "$t/plink/tmp" "$t/plink/real/tmp/old"
+: > "$victim/old/f"; ln -s "$victim" "$t/link/tmp/systemd-private-x-ci-runner${at}9.service-y/tmp"
+ln -s "$t/plink/real" "$t/plink/tmp/systemd-private-x-ci-runner${at}10.service-y"
+for n in 2 5 6 7 8 9 10; do unit $n; done
+mkdir -p "$t/cg/ci-runner${at}4.service"; : > "$t/cg/ci-runner${at}4.service/cgroup.procs"   # unit 3 has no cgroup at all
+( exec -a /opt/fake/bin/Runner.Worker sleep 300 ) & worker=$!; holders+=("$worker")
+echo "$worker" >> "$t/cg/ci-runner${at}2.service/cgroup.procs"
+( cd "$h/cwd" && exec sleep 300 ) & holders+=("$!"); echo "$!" >> "$t/cg/ci-runner${at}5.service/cgroup.procs"
+sleep 300 < "$h/read/f" & holders+=("$!"); echo "$!" >> "$t/cg/ci-runner${at}5.service/cgroup.procs"
+sleep 13
+( lib "$t/job"; job_tmp )
+( lib "$t/nocg"; job_tmp )
+( lib "$t/empty"; job_tmp )
+( lib "$t/held"; job_tmp )
+( lib "$t/late"; du() { echo "$worker" >> "$t/cg/ci-runner${at}6.service/cgroup.procs"; command du "$@"; }; job_tmp )
+( lib "$t/findfail"; find() { case "$1" in "$t"/findfail/*) return 1 ;; esac; command find "$@"; }; job_tmp )
+( export NODE_DISK_TMP_OWNER=$(( $(id -u) + 1 )); lib "$t/owner"; job_tmp )
+( lib "$t/link"; job_tmp )
+( lib "$t/plink"; job_tmp )
+there "$(priv job 2)/old/f" "unit with a job running left alone"
+there "$(priv nocg 3)/old/f" "unit whose cgroup cannot be read left alone"
+there "$(priv empty 4)/old/f" "unit with no process listed left alone"
+there "$h/cwd" "idle folder a process works in kept"
+there "$h/read/f" "idle file a process reads kept"
+gone "$h/free" "idle folder nobody holds removed"
+there "$(priv late 6)/old/f" "job started between listing and removal: kept"
+there "$(priv findfail 7)/old/f" "find failed: not taken for old"
+there "$(priv owner 8)/old/f" "folder not owned by systemd's uid left alone"
+there "$victim/old/f" "a tmp that is a link is never followed"
+there "$t/plink/real/tmp/old" "a unit folder that is a link is never followed"
+
+# Caches go only with an idle owner, asked again right before the removal. `ps` is faked: whoever runs this is busy.
+me=$(id -u)
+fresh() { rm -rf "$t/c"; mkdir -p "$t/c/srv/rh-1/.npm/_cacache" "$t/c/off" "$t/c/home"; : > "$t/c/srv/rh-1/.npm/_cacache/f"; }
+cache=$t/c/srv/rh-1/.npm/_cacache
+idle_ps() { echo "$me /x/bin/Runner.Listener run"; }
+fresh; ( lib "$t/c"; ps() { idle_ps; }; caches 0 ); gone "$cache" "idle owner: cache removed whole"
+fresh; ( lib "$t/c"; caches 0 ); there "$cache/f" "busy owner: cache kept"
+fresh; ( lib "$t/c"; ps() { return 1; }; caches 0 ); there "$cache/f" "ps failed: cache kept"
+fresh; ( lib "$t/c"; ps() { [ -e "$t/c/started" ] && echo "$me bun install"; idle_ps; }
+  du() { : > "$t/c/started"; command du "$@"; }; caches 0 ); there "$cache/f" "owner started working during the measure: cache kept"
+fresh; ( lib "$t/c"; ps() { idle_ps; }; du() { return 1; }; caches 1 ); there "$cache/f" "size unknown: cache under a cap kept"
+fresh; ( lib "$t/c"; ps() { idle_ps; }; BUSY=; caches 0 ); there "$cache/f" "no list of busy folders: nothing removed"
+
+# Checkouts and _temp of the runners: pgrep has to answer "no match", nothing else.
+co=$t/c/srv/runner-a/_work/repo; tf=$t/c/srv/runner-a/_work/_temp/x
+checkout() { rm -rf "$t/c"; mkdir -p "$co" "$tf" "$t/c/off/dr/prev"; : > "$co/f"; touch -d '-3 hours' "$tf"
+  : > "$t/c/off/dr/prev.last"; touch -d '-9 days' "$t/c/off/dr/prev.last"; echo 999999 > "$t/c/off/dr/prev.sid"; }
+checkout; ( lib "$t/c"; pgrep() { return 1; }; runner_temp; runner_work; preview_copies 7 )
+gone "$co" "runner with no job: checkout removed"; gone "$tf" "runner with no job: _temp removed"; gone "$t/c/off/dr/prev" "dead preview removed"
+checkout; ( lib "$t/c"; pgrep() { return 3; }; runner_temp; runner_work; preview_copies 7 )
+there "$co/f" "pgrep failed: checkout kept"; there "$tf" "pgrep failed: _temp kept"; there "$t/c/off/dr/prev" "pgrep failed: preview kept"
+checkout; ( lib "$t/c"; pgrep() { [ ! -e "$t/c/started" ] && return 1; return 0; }
+  du() { : > "$t/c/started"; command du "$@"; }; runner_work ); there "$co/f" "job started while its checkout was measured: kept"
 exit $fail
