@@ -62,8 +62,9 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
       // The bounce cap binds this door too: the Regia's /review reject lands here, not in update(). A refused
       // send back leaves the card in review with the question for the owner; a person's reject always passes
       // and drops that question.
-      if (decision === "reject") {
-        const capped = capReviewBounce(this, db, row, "review", taskId, { status: "in_progress" as TaskStatus, description: row.description as string | null }, "human", by);
+      {
+        const next = (decision === "approve" ? "done" : "in_progress") as TaskStatus;
+        const capped = capReviewBounce(this, db, row, "review", taskId, { status: next, description: row.description as string | null }, "human", by);
         if (capped.status === undefined) {
           if (comment && comment.trim()) this.addComment({ taskId, author: by, content: comment, origin });
           db.prepare("UPDATE tasks SET description = ?, updated_at = ? WHERE id = ?").run(capped.description ?? null, ts, taskId);

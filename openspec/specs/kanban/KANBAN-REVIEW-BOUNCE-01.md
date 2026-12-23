@@ -9,8 +9,15 @@ SHALL comparire una nota di servizio. Un nuovo tentativo NON SHALL aggiungere
 un'altra riga: aggiorna il numero in quella esistente. Le sotto-card, che non
 hanno colonne di review, NON SHALL essere toccate.
 
+Un rimando rifiutato SHALL fermarsi lì: una card senza sessione, o consegnata da
+un nodo, NON SHALL tornare in `todo`, e nessun agente SHALL essere risvegliato.
+Il rifiuto SHALL azzerare la decisione di landare (`land_intent`), e finché la
+riga del tetto resta né l'auto-land né lo sweep SHALL unire o rimandare la card;
+una persona che chiede di landare passa sempre.
+
 La mossa di una PERSONA review → `in_progress` NON SHALL mai essere fermata dal
-tetto: è la risposta alla domanda. Quando passa, la riga `aspetta` del tetto
+tetto: è la risposta alla domanda. Quando passa, o quando la persona porta la
+card fuori dalla review verso un'altra colonna, la riga `aspetta` del tetto
 SHALL essere tolta e il conteggio SHALL ripartire da lì: contano solo i rimbalzi
 successivi all'ultimo sblocco. I rimandi in lavoro fatti da una persona NON
 SHALL mai essere contati: il conteggio guarda l'autore di ogni riga di stato.
@@ -24,6 +31,16 @@ Regia e agenti restano sotto il tetto anche su quelle board.
 - **GIVEN** una card tornata in lavoro 3 volte dalla review
 - **WHEN** un agente la rimanda in lavoro una quarta volta
 - **THEN** la card SHALL restare in review con la riga `aspetta: <proprietario>`
+
+#### Scenario: nessuna sessione da riprendere
+- **GIVEN** una card al tetto, senza sessione o consegnata da un nodo
+- **WHEN** la Regia la rifiuta
+- **THEN** la card SHALL restare in review e NON SHALL tornare in `todo`
+
+#### Scenario: la card ferma non atterra
+- **GIVEN** una card verde con una decisione di landare
+- **WHEN** il tetto rifiuta il rimando
+- **THEN** `land_intent` SHALL essere vuoto e lo sweep NON SHALL unirla
 
 #### Scenario: la persona risponde
 - **GIVEN** una card bloccata dal tetto
@@ -41,4 +58,4 @@ Regia e agenti restano sotto il tetto anche su quelle board.
 - **THEN** la card SHALL tornare in lavoro senza domanda a una persona
 - **AND** il quarto rimando della Regia SHALL restare in review con `aspetta`
 
-> Tests: `server/services/tasks.review-bounce-cap.test.ts`, `server/routes/tasks.red-bounce.test.ts`.
+> Tests: `server/services/tasks.review-bounce-cap.test.ts`, `server/routes/tasks.red-bounce.test.ts`, `server/routes/tasks.review-bounce-cap.test.ts`, `server/routes/tasks.autoland.test.ts`.

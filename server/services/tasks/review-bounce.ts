@@ -10,7 +10,7 @@ const MAX_REVIEW_BOUNCES = 3;
 /** Start of the question line; deduplication and cleanup key on it, never on the counter. */
 const ASK_MARKER = " — Questa card è già tornata in lavoro"; // allow-italian: matches the parked-wait text; allow-emdash: separator of the aspetta line
 /** Service note that restarts the count: bounces are counted only after the latest one. */
-const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha rimandato la card in lavoro."; // allow-italian: thread note a person reads
+const BOUNCE_RESET_NOTE = "Tetto ai rimbalzi azzerato: una persona ha deciso sulla card."; // allow-italian: thread note a person reads
 const RESET_LIKE = "Tetto ai rimbalzi azzerato%";
 const NOT_A_PERSON = new Set(["system", "dispatcher", "schedule"]);
 
@@ -22,6 +22,9 @@ const isPersonAuthor = (author: string | null | undefined): boolean => {
 
 const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MARKER);
 
+/** Is the card waiting for a person because the cap refused a send back? Nothing may bounce or land it until one moves it. */
+export const isHeldByBounceCap = (description: string | null | undefined): boolean => (description ?? "").split("\n").some(isAskLine);
+
 /**
  * A CARD THAT BOUNCES review → in_progress TOO MANY TIMES GOES TO A PERSON. Card 468346c5 came back to review 23 times
  * in two days, each return waking the coordinator with a full turn. After MAX_REVIEW_BOUNCES sends back the next one is
@@ -31,6 +34,7 @@ const isAskLine = (l: string) => l.startsWith("aspetta: ") && l.includes(ASK_MAR
  * Only non-human moves are counted: a person's own send backs never use up the cap.
  * On a board whose reviewer covers classes the red-CI send-back (signed "system", capped by its own rounds) is exempt
  * and not counted; Regia and agents stay under the cap there too.
+ * A refusal also drops the land decision (`land_intent`), and the automatic land refuses a held card.
  * Returns the patch to apply (unchanged when the cap does not trigger).
  */
 export function capReviewBounce<P extends { status?: unknown; stage?: unknown; description?: string | null }>(
@@ -43,9 +47,10 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
   actor: string,
   by: string | null | undefined,
 ): P {
-  if (row.parent_task_id || current !== "review" || patch.status !== "in_progress") return patch;
+  if (row.parent_task_id || current !== "review" || !patch.status || patch.status === "review") return patch;
   const description = patch.description ?? row.description ?? "";
   const isPerson = recordedActor(actor, by) === "human" && !NOT_A_PERSON.has((by ?? "").trim());
+  // A person who moves the card out of review, wherever to, has answered the question.
   if (isPerson) {
     const lines = description.split("\n");
     if (!lines.some(isAskLine)) return patch;
@@ -54,6 +59,7 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
     } catch { /* best-effort */ }
     return { ...patch, description: lines.filter((l) => !isAskLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim() };
   }
+  if (patch.status !== "in_progress") return patch;
   // A board whose reviewer covers classes never turns a red-CI send-back (signed "system") into a question for a person:
   // that path has its own cap of rounds and the log goes back to the agent. Regia and agents stay under this cap.
   let exemptSystem = false;
@@ -71,8 +77,13 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
   const lines = description.split("\n");
   const at = lines.findIndex(isAskLine);
   if (at >= 0) lines[at] = line; else lines.push(...(description ? ["", line] : [line]));
-  try {
-    svc.addComment({ taskId, author: "system", kind: "service", content: `Rimbalzo review → lavoro bloccato dopo ${bounces} giri: la card resta in review e aspetta ${owner}.` }); // allow-italian: thread note a person reads
-  } catch { /* best-effort */ }
+  // One note per block: a later refused attempt only updates the counter of the line.
+  if (at < 0) {
+    try {
+      svc.addComment({ taskId, author: "system", kind: "service", content: `Rimbalzo review → lavoro bloccato dopo ${bounces} giri: la card resta in review e aspetta ${owner}.` }); // allow-italian: thread note a person reads
+    } catch { /* best-effort */ }
+  }
+  // A card that waits for a person must not reach main on a decision taken before the refusal.
+  svc.setLandIntent({ taskId, who: null });
   return { ...patch, status: undefined, stage: undefined, description: lines.join("\n") };
 }
