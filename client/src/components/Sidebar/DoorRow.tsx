@@ -34,6 +34,9 @@ export interface DoorRowMenuExtra {
   testId?: string;
 }
 
+// A tile's closing circle is a smaller glyph in the full-size button, so it clears the name without shrinking the target (card 76c69af7).
+const TILE_CLOSE_GLYPH = 12;
+
 export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, onClose, menuExtra = [], rowProps, tile = false, ariaLabel, children }: {
   paneId: string;
   /** The tab's name, for the circle's and the menu's labels. */
@@ -95,7 +98,7 @@ export function DoorRow({ paneId, name, testId, title, focused, open, onOpen, on
     >
       {children}
       {open && onClose && (
-        <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}${tile ? ' absolute right-0 top-0' : ''}`} paneId={paneId} name={name} onCloseTab={onClose} />
+        <TabStateRail className={`${ROW_ACTIONS} ${ROW_ACTION_BOX}`} glyphSize={tile ? TILE_CLOSE_GLYPH : undefined} paneId={paneId} name={name} onCloseTab={onClose} />
       )}
       {menu && (
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={closeMenu} minWidth={200} ariaLabel={name}>
