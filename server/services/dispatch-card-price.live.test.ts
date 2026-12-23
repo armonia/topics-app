@@ -60,6 +60,14 @@ describe("reservedMemGB with live weights", () => {
     expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(reservationForRuntime(true), 6);
   });
 
+  it("a board weight that is not a positive figure is no measure of the unknown burst", () => {
+    const bare: CardPriceBoard = { dispatchUseWorktree: true, reviewChecks: [] };
+    for (const weight of [null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const p = prices({ live: { a: { nowGB: 0.5, peakGB: 0.6 } }, burst: { a: null }, extra: { board: () => bare, measured: () => weight } });
+      expect(p.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(reservationForRuntime(true), 6);
+    }
+  });
+
   it("an unmeasured burst on a board with a measured card weight reserves that weight, not the 4 GB floor", () => {
     const p = prices({
       live: { a: { nowGB: 0.5, peakGB: 0.6 }, b: { nowGB: 0.5, peakGB: 0.6 } },
@@ -137,8 +145,8 @@ describe("a live reading is a measure only when it rests on enough readings", ()
       peaks: () => [], isCliRuntime: () => true, board: () => bare, taskOf: () => ({ projectId: "repo" }),
       liveGB: () => ({ nowGB: 0.5, peakGB: 0.5, samples: 4 }), burstGB: () => null,
     });
-    // Measured, no round recorded: the unknown burst is the card's price, never zero.
-    expect(measured.reservedMemGB([["a", AT]], NOW)).toBeGreaterThanOrEqual(4);
+    // Measured, no round recorded and no check for the server to launch: the agent alone, never zero.
+    expect(measured.reservedMemGB([["a", AT]], NOW)).toBeCloseTo(reservationForRuntime(true), 6);
   });
 
   it("with no completed round the round in flight is the burst", () => {
