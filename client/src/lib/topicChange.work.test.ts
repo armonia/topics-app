@@ -78,6 +78,16 @@ describe("one topic change", () => {
     expect(indexed).toBeLessThan(N * 1.5);
   });
 
+  test("a path that is nobody's is told without copying it", () => {
+    const replaced = String.prototype.replace;
+    let copies = 0;
+    String.prototype.replace = function (this: string, ...a: Parameters<typeof replaced>) { copies++; return replaced.apply(this, a); } as typeof replaced;
+    try { for (let i = 0; i < 100; i++) isAgentPath(`/work/app-${i}`); } finally { String.prototype.replace = replaced; }
+    expect(copies).toBe(0);
+    for (const own of [JARVIS, `${JARVIS}/`, String.raw`C:\Users\x\.topics\agents\jarvis\w`]) expect(isAgentPath(own)).toBe(true);
+    for (const not of ["/Users/x/.topics/agents", "/work/agents/jarvis", "", null]) expect(isAgentPath(not)).toBe(false);
+  });
+
   test("the agents' chats are the ones the parent lookup gives, on 60 random maps", () => {
     let seed = 42;
     const pick = (_: number, of: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % of; };

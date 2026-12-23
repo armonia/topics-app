@@ -31,7 +31,9 @@ function norm(p: string): string {
  * `~/.topics/agents/gtm/...` is `gtm`, `~/.topics/agents` alone is nobody's.
  */
 export function agentOfPath(path: string | null | undefined): string | null {
-  if (!path) return null;
+  // Asked for every topic at every topic change: a path that never says
+  // "agents" is nobody's, and is told without building its normalized copy.
+  if (!path || !path.includes('agents')) return null;
   const p = `${norm(path)}/`;
   const at = p.indexOf(AGENTS_DIR);
   if (at < 0) return null;

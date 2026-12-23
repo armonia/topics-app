@@ -270,10 +270,15 @@ function computeAgentTopicIds(topics: Record<string, Topic>): Set<string> {
   // Only an agent's own chat makes its child an agent's: the keys of those few
   // are enough, an index of every topic is not needed.
   const agentKeys = new Set<string>();
-  for (const t of topicList(topics)) if (t.sessionKey && isAgentPath(t.projectPath)) agentKeys.add(t.sessionKey);
+  const own = new Set<Topic>();
+  for (const t of topicList(topics)) {
+    if (!isAgentPath(t.projectPath)) continue;
+    own.add(t);
+    if (t.sessionKey) agentKeys.add(t.sessionKey);
+  }
   const ids = new Set<string>();
   for (const t of topicList(topics)) {
-    if (isAgentPath(t.projectPath) || (t.subagentOf && agentKeys.has(t.subagentOf))) ids.add(t.id);
+    if (own.has(t) || (t.subagentOf && agentKeys.has(t.subagentOf))) ids.add(t.id);
   }
   return ids;
 }
