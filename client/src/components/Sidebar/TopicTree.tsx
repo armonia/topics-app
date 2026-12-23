@@ -61,7 +61,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, PROJECT_ISLAND, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -1487,7 +1487,7 @@ export function TopicTree({
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
     const hasKanban = kanbanOpenCards > 0;
     // Open, the project and its tabs are ONE card, like the panels of the
-    // project sidebar (`sectionIsland`). Its header is flush with the card, no
+    // project sidebar, with a row's corner (`PROJECT_ISLAND`). Its header is flush with the card, no
     // margin, the way a section header sits in its island there (card
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
     // rows inside take their inset and their one gap from index.css
@@ -1498,7 +1498,7 @@ export function TopicTree({
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
+        className={islandOpen ? `${PROJECT_ISLAND} flex flex-col` : undefined}
         style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
