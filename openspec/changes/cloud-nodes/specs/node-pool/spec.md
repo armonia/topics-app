@@ -154,3 +154,21 @@ gli altri luoghi e i tipi ammessi in ordine, entro il tetto, poi SHALL ripiegare
 - **GIVEN** un nodo creato che non è entrato nella tailnet entro il tempo massimo
 - **THEN** il pool SHALL cancellarlo e scrivere il motivo
 - **AND** la card SHALL tornare alla scelta di KANBAN-130
+
+### Requirement: POOL-08 — Se la connessione diretta al fornitore non si apre, il pool passa da un altro computer
+
+Quando è impostato un host di passaggio (`NODE_POOL_API_VIA`, vuoto di default) e la
+connessione TCP all'API non si apre entro 5 secondi, il pool SHALL raggiungerla con un
+inoltro ssh attraverso quell'host, aperto a richiesta e chiuso a fine giro. Il TLS
+SHALL restare da capo a fondo con la verifica del certificato dell'API: l'host di
+passaggio non vede il token. Il ripiego SHALL avvenire solo prima dell'invio: una
+richiesta già inviata NON SHALL essere inviata una seconda volta.
+
+#### Scenario: la connessione diretta non si apre
+- **GIVEN** un host di passaggio impostato e la connessione diretta che va in timeout
+- **WHEN** il pool chiama l'API
+- **THEN** la richiesta SHALL passare dall'inoltro, con una riga di log
+
+#### Scenario: errore dopo l'invio
+- **GIVEN** una richiesta inviata sulla connessione diretta, che poi cade
+- **THEN** il pool NON SHALL ripeterla
