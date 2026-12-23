@@ -577,7 +577,7 @@ export const TopicItem = memo(function TopicItem({
           below the top edge and the trail follows it there. Decided here and not
           with `:has` on the block: WebKit kept the two-line style after the
           second line had left, 5 to 7 px off the name. */}
-      <div data-testid="topic-row-trail" className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
+      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
