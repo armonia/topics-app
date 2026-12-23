@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, memo, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, memo, Suspense, type CSSProperties } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { useSwapFreeze } from '../../state/swapFreeze';
@@ -13,6 +13,7 @@ import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, CompactionMarke
 import type { SendMessageOptions, StopSessionOptions } from '../../hooks/useChat';
 import { chatApi, uploadApi, filesApi, autoNameApi, memoryApi, topicsApi, apiErrorCode } from '../../lib/api';
 import { useComposerDock } from './useComposerDock';
+import { useNoticeOverComposer } from './useNoticeOverComposer';
 import { useComposerFieldHeight } from './useComposerFieldHeight';
 import { forgetKnownEmpty, knownEmpty } from '../../state/knownEmpty';
 import { composerMayTakeFocus } from './composerFocus';
@@ -26,7 +27,7 @@ import { chatAcceptsFileDrag, watchFileDragEnd } from './chatFileDrop';
 import { readPictureSize, sizesByPath, type PendingSize } from './attachmentSizes';
 import { dragLeftHost } from '../../lib/dragLeave';
 import { errMessage } from '../../lib/errMessage';
-import { BAND_OWN_PROPERTY } from '../../lib/selectionStyles';
+import { BAND_OWN_PROPERTY, CHAT_NOTICE_PROPERTY } from '../../lib/selectionStyles';
 import { sendFocusTopic } from '../../lib/focusMessaging';
 import type { MentionedFile } from './FileMentionMenu';
 import { PinnedMessages } from './PinnedMessages';
@@ -590,6 +591,7 @@ function ChatPaneComponent({
   const { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft } = useComposerDock({
     topicId: topic.id, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, knownEmpty: emptyOnDevice, loading: currentLoading, messageCount: currentMessages.length,
   });
+  const noticesAbove = useNoticeOverComposer({ paneRootRef, inFront: isMobile && isFocused, inputAreaHeight, composerOffset });
   const composerField = useComposerFieldHeight({ message, paneHeight, inputAreaHeight, greetingHeight, inputAreaRef, greetingRef, textareaRef });
   // Mark topic as read when this chat pane gains focus (covers ProjectWindow usage)
   // Solo il ping di focus: l'azzeramento locale e la POST di lettura li fa
@@ -1196,7 +1198,10 @@ function ChatPaneComponent({
       // and it is the one surface where a person can still write.
       className={`relative flex flex-col min-w-0 min-h-0 chrome-passthrough-y flex-1 w-full max-w-full${swapFreeze ? ' swap-ice-ring' : ''}`}
       data-swap-frozen={swapFreeze ? 'true' : undefined}
-      style={browserInset ? { paddingRight: `${browserInset}px` } : undefined}
+      style={{
+        [CHAT_NOTICE_PROPERTY]: noticesAbove ? 'var(--mobile-transport-h, 0px)' : '0px',
+        ...(browserInset ? { paddingRight: `${browserInset}px` } : null),
+      } as CSSProperties}
     >
       {ownsBrowserWindow && hasTopicBrowserWindow(browserWindow) && (
         <Suspense fallback={null}>
