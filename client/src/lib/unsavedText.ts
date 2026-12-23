@@ -20,6 +20,9 @@ const CHANNEL = 'unsaved-text';
 /** A living window answers in a few ms. One that is stuck longer still has its
  *  text in memory and writes it again when it sees its entry gone. */
 const ANSWER_MS = 400;
+/** A window that closes is alive when it says so and dead a moment later, with
+ *  no word in between: whoever waits for its text looks again. */
+const LOOK_AGAIN_MS = 1500;
 
 export interface UnsavedEntry {
   /** The real path: two links to one file are one file. */
@@ -135,7 +138,8 @@ export interface UnsavedText {
   takeOver(file: string, openAs: string): Promise<UnsavedEntry | null>;
   /** The files left unsaved in this surface, by an editor that is gone. */
   leftHere(): Promise<UnsavedEntry[]>;
-  /** Something was let go of, here or in another window. */
+  /** Something may be free now: let go of, here or in another window, or left
+   *  by a window that died. */
   onFreed(tell: () => void): () => void;
 }
 
@@ -221,7 +225,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
       const onStorage = (e: StorageEvent) => { if (e.key?.startsWith(PREFIX) && parse(e.newValue)?.free) tell(); };
       window.addEventListener('storage', onStorage);
       window.addEventListener(CHANGED_HERE, tell);
+      const again = setInterval(() => { if (allEntries().some((e) => e.owner !== owner)) tell(); }, LOOK_AGAIN_MS);
       return () => {
+        clearInterval(again);
         window.removeEventListener('storage', onStorage);
         window.removeEventListener(CHANGED_HERE, tell);
       };
