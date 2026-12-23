@@ -204,10 +204,11 @@ export function InboxBell({ open, onClick, isMobile = false, className = '', tri
         <NotificationBadge
           count={badge.count}
           variant={BADGE_VARIANT[badge.tone]}
-          // Inside the button, never above it: the bell sits on the window's
-          // first row on every width, and 4px higher the chip touched the
-          // window's edge on the desktop and was cut flat on a phone.
-          className="absolute top-0.5 right-0"
+          // Never above the button: the bell sits on the window's first row on
+          // every width, and 4px higher the chip was cut by the window's edge.
+          // With the mouse it leans out to the side instead, where the row is
+          // empty, so two figures do not cover the bell.
+          className={isMobile ? 'absolute top-0.5 right-0' : 'absolute top-0 -right-2'}
           ariaLabel={label}
           testId="inbox-count"
         />
