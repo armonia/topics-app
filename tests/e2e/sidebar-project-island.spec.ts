@@ -316,7 +316,10 @@ test.describe("sidebar: an open project is one card", () => {
       // The project's board chip: on the project with tasks, never on the one
       // without, on the name's line, and out from under the hover commands.
       const boardChip = page.getByTestId(`project-board-${OPEN}`);
-      await expect(boardChip.getByTestId("board-count-in_progress")).toHaveAttribute("data-count", "1");
+      // This project has cards awaiting you and one in work: the most urgent number
+      // is always drawn, the other only where the name leaves room for both.
+      await expect(boardChip.getByTestId("board-count-review")).toHaveAttribute("data-count", String(REVIEW_CARDS), { timeout: 20_000 });
+      expect([1, 2], "the most urgent number alone, or both").toContain(await boardChip.locator("[data-count]").count());
       if (!vp.touch) await projectRow(page, OPEN).hover();
       const place = await placeOfChip(page, OPEN);
       test.info().annotations.push({ type: "board-chip", description: JSON.stringify(place) });
@@ -680,7 +683,9 @@ test.describe("sidebar: an open project is one card", () => {
       // the kanban inside THIS project's window, not the general one.
       const projectBoard = page.locator(`[data-testid="project-window"][data-project-path="${paths[OPEN]}"]`).getByTestId("kanban-board");
       await expect(projectBoard).toHaveCount(0);
+      const hidesSome = (await boardChip.getAttribute("aria-expanded")) !== null;
       await boardChip.click();
+      if (hidesSome) await page.getByTestId("project-board-menu-open").click();
       await expect(projectBoard).toBeVisible({ timeout: 15_000 });
       if (!vp.touch) await expect(boardChip, "the project stays open").toBeVisible();
       await context.close();
