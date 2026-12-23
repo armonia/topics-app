@@ -232,6 +232,7 @@ function server() {
 type Comment = NonNullable<CardFrame["recentComments"]>[number];
 const delivery = (n: number): Comment => ({ author: "agent:worker", kind: "delivery", content: `Delivery number ${n}` });
 const note = (content: string): Comment => ({ author: "system", kind: "comment", content });
+const queued: Comment = { author: "system", kind: "service", content: "Land accodato: la card si chiude solo quando il merge è CONFERMATO su main." }; // allow-italian: the board note
 const verdict: Comment = { author: "agent:topic-a", kind: "comment", content: "Verdetto: unire" };
 const inReview = (n: number, over: Partial<CardFrame> = {}): Partial<CardFrame> => ({
   status: "review", dispatchState: "needs_input", deliveryCommit: `commit-${n}`, recentComments: [delivery(n)], ...over,
@@ -246,7 +247,7 @@ describe("only news wakes the chat", () => {
     for (let n = 1; n <= 10; n++) {
       await s.see(inReview(n));
       // The chat comments its verdict, the land is queued over and over, the server restarts.
-      const approved = inReview(n, { landIntent: "human", recentComments: [delivery(n), verdict] });
+      const approved = inReview(n, { landIntent: "human", recentComments: [delivery(n), verdict, queued] });
       for (let round = 0; round < 4; round++) {
         await s.see(approved);
         s.restart();
