@@ -1,8 +1,9 @@
 ## Purpose
 
-How the channels service chooses the Discord thread a message goes to: a
-follow-up continues the thread already open for that discourse, and a new
-thread is opened only for a genuinely new discourse.
+How the channels service chooses the Discord thread a message goes to: a reply
+to a message of the main channel stays in the channel, a follow-up continues
+the thread already open for that discourse, and a new thread is opened for long
+work (and for the service's own initiative).
 
 ## Requirements
 
@@ -21,11 +22,11 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **AND** the main channel SHALL get one pointer line per message
 - **AND** no new thread SHALL be created
 
-#### Scenario: A genuinely new question still gets its own thread
+#### Scenario: A genuinely new question is not poured into an older thread
 <!-- @covers CHTHREAD-01 -->
 - **GIVEN** a question in the main channel unrelated to any open thread
 - **WHEN** it is answered
-- **THEN** a thread SHALL be opened on that message
+- **THEN** the answer SHALL NOT go into an older thread: it follows CHTHREAD-05
 
 #### Scenario: A running job is not a topic
 <!-- @covers CHTHREAD-01 -->
@@ -34,8 +35,15 @@ an eleven-hour job asked something unrelated in the main channel, and the
 answer went into that thread with a pointer.
 - **GIVEN** a person with a job still running in a thread they were writing in, and a long message of theirs in the main channel that shares no topic word with that thread
 - **WHEN** it is answered
-- **THEN** a thread SHALL be opened on that message and no pointer to the old thread SHALL be written
+- **THEN** the answer SHALL stay out of the old thread (CHTHREAD-05) and no pointer to it SHALL be written
 - **AND** a message on the same work (a topic word of the thread title) or a short status question SHALL still continue the job's thread, with its pointer
+
+#### Scenario: Once the discourse moved to the channel, brevity no longer pulls into a thread
+<!-- @covers CHTHREAD-01 -->
+- **GIVEN** a person whose newest answer was given in the main channel, after an answer in a thread
+- **WHEN** they write a short message in the channel that shares no topic word with that thread
+- **THEN** the answer SHALL stay in the channel, with the job of the thread over or still running
+- **AND** a message with a topic word of the thread title SHALL still continue the thread
 
 ### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
 

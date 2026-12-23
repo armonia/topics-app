@@ -1,4 +1,5 @@
 import { canonicalProjectPath } from "../lib/canonical-project-path";
+import { listIfOnlyProjectChat } from "../lib/project-listing";
 import { clientProjectPathRefused, CLIENT_PROJECT_PATH_ERROR } from "../lib/client-project-path";
 import type { AppContext, RouteHandler, Topic } from "../types";
 import { type AIProvider } from "../providers";
@@ -240,6 +241,8 @@ export function createTopicUpdateRoutes(
         // Boolean only; null/undefined leaves it alone. Pure metadata.
         if (body.listed !== undefined && body.listed !== null) {
           topic.listed = body.listed === true;
+        } else if (body.projectPath) {
+          listIfOnlyProjectChat(ctx, topic);
         }
         if (body.disabledContextSources !== undefined) topic.disabledContextSources = body.disabledContextSources;
         // worktreeId update (Phase A · TOPIC-WT-01). NULL = clear binding.

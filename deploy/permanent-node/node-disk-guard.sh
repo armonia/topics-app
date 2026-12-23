@@ -7,7 +7,7 @@
 #               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
 #               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
-#               copie offload e anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
+#               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
 # Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
@@ -38,7 +38,8 @@ free_pct() {
 free_gb() { df -BG --output=avail / | awk 'NR==2{print $1+0}'; }
 
 # cartelle con un processo vivo dentro (cwd o eseguibile): mai toccate
-BUSY=$(for p in /proc/[0-9]*; do readlink "$p/cwd"; readlink "$p/exe"; done 2>/dev/null | sort -u)
+busy_list() { local p; for p in /proc/[0-9]*; do readlink "$p/cwd"; readlink "$p/exe"; done 2>/dev/null | sort -u; }
+BUSY=$(busy_list)
 # A missing measure never deletes, anywhere below: a command that fails means "in use", not "nothing there".
 busy() { [ -n "$BUSY" ] || return 0; printf '%s\n' "$BUSY" | grep -qF -- "$1/" || printf '%s\n' "$BUSY" | grep -qxF -- "$1"; }
 FREED=0; declare -A BASIN
@@ -83,6 +84,37 @@ offload_copies() {  # giorni per le condivise
       *) not_newer "$d/.offload-manifest" "$1" && idle_min "$d" 180 && drop offload-copie "$d" ;;
     esac
   done
+}
+# Below the threshold a working copy lives by its use, not by the calendar: on 23/12 one busy day made 64 GB of copies
+# of 0.4-2 GB each, none a day old, so the 1-day rule freed almost nothing.
+COPY_IDLE_MIN=${COPY_IDLE_MIN:-360}
+# Last time something was written or created in the copy, in epoch seconds. Creation counts through the ctime of the
+# folders: a fresh extraction keeps the archive's old mtimes. Never the ctime of files: package managers hard link
+# them from the cache into every copy, so it moves whenever another copy links or drops the same file.
+copy_written() (  # folder
+  set -o pipefail
+  find "$1" -xdev \( -type d -printf '%C@\n' \) , -printf '%T@\n' 2>/dev/null |
+    awk '$1>m{m=$1} END{if (!m) exit 1; printf "%d\n", m}'
+)
+copy_old() { [ $(( ${NODE_DISK_NOW:-$(date +%s)} - $1 )) -ge $(( COPY_IDLE_MIN * 60 )) ]; }  # last write, epoch
+# Read again right before the removal: writes first (the long walk), the processes last.
+copy_free() {  # folder
+  local w
+  w=$(copy_written "$1") && copy_old "$w" || return 1
+  BUSY=$(busy_list)
+  ! busy "$1"
+}
+offload_pressure() {  # oldest first, until the disk is back over the target
+  local d w
+  while IFS=' ' read -r -d '' w d; do
+    [[ $(free_pct) =~ ^[0-9]+$ ]] || return 0
+    ok_now && return 0
+    du -xsm "$d" >/dev/null 2>&1 || continue  # drop() goes on without a size, a copy does not
+    drop offload-copie "$d" copy_free "$d"
+  done < <(for d in "$OFF"/w/*/; do d=${d%/}
+      [ -d "$d" ] && [ ! -L "$d" ] && ! busy "$d" || continue
+      w=$(copy_written "$d") && copy_old "$w" && printf '%s %s\0' "$w" "$d"
+    done | sort -z -n)
 }
 preview_copies() {  # giorni
   for f in "$OFF"/dr/*.last; do [ -e "$f" ] || continue; k=${f%.last}
@@ -346,7 +378,7 @@ runner_dedup
 PRESSURE=0
 if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   PRESSURE=1; log "sotto il ${THRESHOLD}% libero ($(free_pct)%): pulizia fino al ${TARGET}%"
-  ok_now || offload_copies 1
+  ok_now || offload_pressure
   ok_now || preview_copies 1
   ok_now || for d in "$OFF"/cestino/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
