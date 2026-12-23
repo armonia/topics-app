@@ -74,26 +74,34 @@ export function RecapLine({ question, answer, testId, inMessage = false }: {
   return (
     <div data-testid={testId} className="flex items-start gap-1.5 min-w-0 leading-snug">
       <CornerDownRight size={11} className="mt-0.75 flex-shrink-0 text-app-text-muted" aria-hidden="true" />
-      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
-        {shown && (
-          <span className={`flex min-w-0 max-w-full gap-1.5 text-app-text-muted ${inMessage ? 'items-end' : 'items-center'}`}>
-            {/* `!`: index.css has its own `.line-clamp-2` outside the layers, which wins otherwise. */}
-            {inMessage ? (
-              <details data-testid="question-answer-question" className="group/question min-w-0">
-                <summary title={question} className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                  <span className="line-clamp-2 break-words group-open/question:line-clamp-none! group-open/question:whitespace-pre-wrap">{shown}</span>
-                </summary>
-              </details>
-            ) : (
-              <span data-testid="question-answer-question" className="min-w-0 truncate" title={question}>{shown}</span>
-            )}
-            <ArrowRight size={11} className={`flex-shrink-0 ${inMessage ? 'mb-1' : ''}`} aria-hidden="true" />
-          </span>
-        )}
-        <span className="sr-only">{tr('chat.question.answer.srLabel')}</span>
-        <span data-testid="question-answer-value" className="min-w-0 max-w-full whitespace-pre-wrap break-words font-medium text-app-text">
-          {answer}
-        </span>
+      {/* The arrow says «beside», so it shows only when the answer is. Each
+          part keeps the arrow's room on its left and the row starts that much
+          further left, outside the clip: a part that opens a line has its room,
+          and its arrow, cut off. */}
+      <div className="min-w-0 flex-1 overflow-x-clip">
+        <div className={`flex flex-wrap items-baseline ${shown ? '-ml-5.75' : ''}`}>
+          {shown && (
+            <div className="min-w-0 max-w-full pl-5.75 text-app-text-muted">
+              {/* `!`: index.css has its own `.line-clamp-2` outside the layers, which wins otherwise. */}
+              {inMessage ? (
+                <details data-testid="question-answer-question" className="group/question">
+                  <summary title={question} className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                    <span className="line-clamp-2 break-words group-open/question:line-clamp-none! group-open/question:whitespace-pre-wrap">{shown}</span>
+                  </summary>
+                </details>
+              ) : (
+                <span data-testid="question-answer-question" className="block truncate" title={question}>{shown}</span>
+              )}
+            </div>
+          )}
+          <span className="sr-only">{tr('chat.question.answer.srLabel')}</span>
+          <div className={`relative min-w-0 max-w-full ${shown ? 'pl-5.75' : ''}`}>
+            {shown && <ArrowRight size={11} data-testid="question-answer-arrow" className="absolute left-1.5 top-0.75 text-app-text-muted" aria-hidden="true" />}
+            <span data-testid="question-answer-value" className="block whitespace-pre-wrap break-words font-medium text-app-text">
+              {answer}
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
