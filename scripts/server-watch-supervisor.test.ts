@@ -67,6 +67,14 @@ function lastPid(path: string): number {
   return Number.parseInt(lines.at(-1) ?? "0", 10);
 }
 
+/**
+ * A line for the looping fakes: leave once orphaned for longer than any test of
+ * this file may run. Not at once: these tests assert that PRODUCTION code stops
+ * the fake, and one that left as soon as its parent died would pass them for it.
+ */
+const LEAVE_WHEN_LONG_ORPHANED =
+  'kill -0 "$PPID" 2>/dev/null || { : "${orphaned_at:=$SECONDS}"; [ $((SECONDS - orphaned_at)) -lt 90 ] || exit 0; }';
+
 function makeFixture(): {
   root: string;
   binDir: string;
@@ -106,7 +114,8 @@ function makeFixture(): {
 echo $$ >> "$FAKE_FSWATCH_PIDS"
 trap '' TERM
 trap 'exit 0' INT
-while :; do
+while [ -d "${root}" ]; do
+  ${LEAVE_WHEN_LONG_ORPHANED}
   if [ -f "$FAKE_EVENT_FILE" ]; then
     rm -f "$FAKE_EVENT_FILE"
     echo 1
@@ -547,7 +556,10 @@ wait
       `#!/bin/bash
 echo $$ > "$STUBBORN_PIDFILE"
 trap '' TERM
-while :; do sleep 1; done
+while [ -d "${fixture.root}" ]; do
+  ${LEAVE_WHEN_LONG_ORPHANED}
+  sleep 1
+done
 `,
     );
     chmodSync(stubbornWatcher, 0o755);
