@@ -3,7 +3,6 @@ import { Plus, Minus, Undo2 } from 'lucide-react';
 import { gitApi } from '../../lib/api';
 import { Spinner } from '../Shared/Spinner';
 import { ConfirmDialog } from '../Shared/ConfirmDialog';
-import { createPortal } from 'react-dom';
 import type { GitHunkSummary } from '../../types';
 import { useHoverReveal } from '../../hooks/useHoverReveal';
 import type { HunkSeed } from './hunkSeed';
@@ -212,7 +211,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
 
       {/* Scartare un blocco riscrive il FILE e git non ne ha copia: è l'unica
           delle tre azioni da cui non si torna indietro, quindi si chiede. */}
-      {daScartare !== null && createPortal(
+      {daScartare !== null && (
         <ConfirmDialog
           title={t('git.hunk.discardConfirmTitle')}
           confirmLabel={t('git.hunk.discardConfirmLabel')}
@@ -220,8 +219,7 @@ export function HunkActions({ projectPath, file, side: sideProp, reloadKey, onAp
           onCancel={() => setDaScartare(null)}
         >
           {t('git.hunk.discardConfirmBody')}
-        </ConfirmDialog>,
-        document.body,
+        </ConfirmDialog>
       )}
     </div>
   );

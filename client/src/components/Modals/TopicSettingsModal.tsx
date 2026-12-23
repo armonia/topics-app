@@ -1,15 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Route } from 'lucide-react';
 
-import { createPortal } from 'react-dom';
 import { X, FolderOpen, GitBranch, BellOff, ShieldCheck } from 'lucide-react';
 import type { Topic, UpdateTopicRequest, Worktree, AutonomyLevel } from '../../types';
 /** Le tre voci, descritte per quello che FANNO. Il nome da solo non basta:
  *  «yolo» non dice a nessuno che quella chat può cancellarti un file. */
 const AUTONOMY_CHOICES: { value: AutonomyLevel; label: string; blurb: string }[] = [
-  { value: 'ask', label: 'Asks first', blurb: 'Proposes a plan and waits for your go-ahead: touches no file, runs no command.' },
-  { value: 'auto-apply', label: 'Applies edits', blurb: 'Writes to files on its own; everything else it proposes.' },
-  { value: 'yolo', label: 'Does everything', blurb: 'No questions asked. This is the long-standing behaviour.' },
+  { value: 'ask', label: 'dialogs.chat.autonomy.ask', blurb: 'dialogs.chat.autonomy.askHint' },
+  { value: 'auto-apply', label: 'dialogs.chat.autonomy.edits', blurb: 'dialogs.chat.autonomy.editsHint' },
+  { value: 'yolo', label: 'dialogs.chat.autonomy.all', blurb: 'dialogs.chat.autonomy.allHint' },
 ];
 import { ShareControl } from '../Share/ShareControl';
 import { buildTabLinkForTarget } from '../../lib/tabLink';
@@ -18,9 +17,7 @@ import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { modelTriggerText, triggerLine } from '../../lib/modelLabel';
 import { chatRouteTarget, chatTopicsRoute } from '../../lib/topicsRoutingGate';
 import { effectiveTopicsRouting } from '../../../../shared/task-coding-models';
-import { MODAL_BACKDROP, MODAL_PANEL } from '../../lib/modalStyles';
-import { useExitGhost } from '../../lib/exitGhost';
-import { useModalDialog } from '../../hooks/useModalDialog';
+import { Dialog, DialogButton } from '../Shared/Dialog';
 import { topicsApi, worktreesApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { useT } from '../../hooks/useT';
@@ -276,7 +273,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
       autonomy,
     }));
     if (!result) {
-      toast.error('Failed to save settings');
+      toast.error(tr('dialogs.chat.saveFailed'));
       return;
     }
     // The prompt's baseline is `loadedPrompt`, not the topic prop: the list
@@ -297,7 +294,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
       // Roll back the optimistic clear — the server still has the old
       // projectPath, so leaving the field blank would be a phantom unlink.
       setProjectPath(previousProjectPath);
-      toast.error('Failed to unlink project');
+      toast.error(tr('dialogs.chat.unlinkFailed'));
       return;
     }
     setSaved(true);
@@ -312,67 +309,36 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     '~/Code/',
   ];
 
-  const dialogRef = useRef<HTMLDivElement>(null);
-
-  // Escape chiude (passando da handleClose, così la guardia sulle modifiche non
-  // salvate scatta lo stesso), il Tab resta dentro, il focus torna da dove è
-  // partito: hooks/useModalDialog. L'Escape scritto a mano stava su `document`
-  // e in bolla — con un dialogo annidato rispondevano tutti e due.
-  useModalDialog({ open: isOpen, onClose: handleClose, panelRef: dialogRef });
-  // Closing unmounts the dialog at once; the veil and the card fade out as an
-  // inert copy (lib/exitGhost, MOTION-04), like settings and the palette.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useExitGhost(overlayRef, isOpen, 'modal');
-
   if (!isOpen) return null;
 
-  // Portale su <body>. Questo modale è montato DENTRO una pane (ChatPanel,
-  // ProjectWindow, StandaloneChatGroup) e un `position: fixed` si àncora al
-  // viewport solo finché nessun antenato è un containing block. Da quando il
-  // guscio delle pane ha `contain: layout` — che serve a impedire che una riga
-  // sporca di terminale faccia rilayoutare l'intero albero — quell'antenato
-  // esiste, e senza portale il modale resterebbe imprigionato nella pane invece
-  // di coprire la finestra. Vedi PaneKeepAlive.
-  return createPortal(
-    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center" onClick={handleClose} role="dialog" aria-modal="true" aria-label={`${topic.name} Settings`}>
-      <div className={`absolute ${MODAL_BACKDROP}`} />
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className={`relative w-full max-w-xl mx-4 max-h-[90vh] sm:max-h-[80vh] flex flex-col focus:outline-none ${MODAL_PANEL}`}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-app-border">
-          <div className="flex items-center gap-2">
-            <h2 className="text-title font-semibold text-app-text">{topic.name} Settings</h2>
-            {isGlobalOrchestrator && (
-              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-mini font-medium text-primary">
-                {tr('topic.orchestrator.badge')}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1">
-            {/* Condividere una CHAT, con lo stesso controllo con cui si condivide
-                una scheda (`TaskDetail`) — non una seconda interfaccia che dice
-                la stessa cosa in un altro modo. Il modello sotto è una tabella
-                `grants` sola, generica sul tipo di risorsa: due pannelli diversi
-                sarebbero esattamente la divergenza che quel modello esiste per
-                evitare. La regola «non sulle bozze» sta dentro
-                `TopicShareAction`, sopra. */}
-            <TopicShareAction topicId={topic.id} />
-            <button onClick={handleClose} className="w-7 h-7 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label="Close settings">
-              <X size={14} />
-            </button>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+  return (
+    <Dialog
+      title={tr('dialogs.chat.title', { name: topic.name })}
+      titleExtra={isGlobalOrchestrator && (
+        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-mini font-medium text-primary">
+          {tr('topic.orchestrator.badge')}
+        </span>
+      )}
+      // The same control a task is shared with; the «not on drafts» rule is in
+      // `TopicShareAction`, above.
+      headerActions={<TopicShareAction topicId={topic.id} />}
+      // Through handleClose, so the guard on unsaved changes answers Escape,
+      // the veil and the sheet's swipe too.
+      onClose={() => { void handleClose(); }}
+      testId="chat-settings-dialog"
+      footer={
+        <>
+          {saved && <span className="mr-auto text-prose text-emerald-500">{tr('dialogs.chat.saved')}</span>}
+          <DialogButton onClick={() => { void handleClose(); }}>{tr('common.cancel')}</DialogButton>
+          <DialogButton tone="primary" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
+        </>
+      }
+    >
+        <div className="space-y-6">
           {/* Name */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-2">
-              Name
+              {tr('dialogs.chat.name')}
             </label>
             <input
               type="text"
@@ -450,7 +416,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             <label className="block text-prose font-medium text-app-text mb-2">
               <span className="flex items-center gap-1.5">
                 <BellOff size={14} />
-                Notifications
+                {tr('dialogs.chat.notifications')}
               </span>
             </label>
             <button
@@ -462,8 +428,8 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             >
               <span className="text-compact text-app-text-muted">
                 {muted
-                  ? 'Muted: no banner and no sound at the end of a turn (it still counts in the badge).'
-                  : 'On: banner and sound when an agent finishes in this topic.'}
+                  ? tr('dialogs.chat.muted')
+                  : tr('dialogs.chat.unmuted')}
               </span>
               <SwitchTrack checked={muted} />
             </button>
@@ -475,11 +441,11 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             <label className="block text-prose font-medium text-app-text mb-2">
               <span className="flex items-center gap-1.5">
                 <FolderOpen size={14} />
-                Link Project
+                {tr('dialogs.chat.project')}
               </span>
             </label>
             <p className="text-mini text-app-text-muted mb-2">
-              Link a local project directory to enable file explorer and git integration.
+              {tr('dialogs.chat.projectHint')}
             </p>
             <div className="flex gap-2">
               <input
@@ -494,7 +460,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                   onClick={handleUnlinkProject}
                   className="px-3 py-2 text-prose text-red-600 hover:bg-red-600/10 rounded-lg border border-red-600/30 transition-colors"
                 >
-                  Unlink
+                  {tr('dialogs.chat.unlink')}
                 </button>
               )}
             </div>
@@ -521,14 +487,14 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             <label className="block text-prose font-medium text-app-text mb-2">
               <span className="flex items-center gap-1.5">
                 <ShieldCheck size={14} />
-                Autonomy
+                {tr('dialogs.chat.autonomy')}
               </span>
             </label>
             <p className="text-mini text-app-text-muted mb-2">
-              How much this chat may do on its own before stopping to ask you something.
-              {!autonomy && ' You have not chosen yet: for now it does everything without asking.'}
+              {tr('dialogs.chat.autonomyHint')}
+              {!autonomy && ` ${tr('dialogs.chat.autonomyUnset')}`}
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="Autonomy level">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr('dialogs.chat.autonomy')}>
               {AUTONOMY_CHOICES.map((c) => {
                 // Nessun livello scelto ⇒ nessuno evidenziato. Illuminare «Fa
                 // tutto» sarebbe mentire due volte: dice che qualcuno ha scelto,
@@ -549,8 +515,8 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                         : 'border-app-border-light bg-app-hover/40 text-app-text-muted hover:text-app-text'
                     }`}
                   >
-                    <span className="block text-compact font-medium">{c.label}</span>
-                    <span className="block text-mini leading-snug mt-0.5">{c.blurb}</span>
+                    <span className="block text-compact font-medium">{tr(c.label)}</span>
+                    <span className="block text-mini leading-snug mt-0.5">{tr(c.blurb)}</span>
                   </button>
                 );
               })}
@@ -567,33 +533,33 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 </span>
               </label>
               <p className="text-mini text-app-text-muted mb-2">
-                Topic operations run inside this worktree's isolated branch. To unbind the topic, delete the worktree from the workspace view (the topic falls back to the project path automatically).
+                {tr('dialogs.chat.worktreeHint')}
               </p>
               <dl className="text-compact grid grid-cols-[7rem_1fr] gap-y-1 px-3 py-2 rounded-lg border border-app-border-light bg-app-hover/40">
-                <dt className="text-app-text-muted">Name</dt>
+                <dt className="text-app-text-muted">{tr('dialogs.chat.name')}</dt>
                 <dd className="text-app-text font-medium">{worktree.name}</dd>
                 {worktree.branchName && (
                   <>
-                    <dt className="text-app-text-muted">Branch</dt>
+                    <dt className="text-app-text-muted">{tr('dialogs.chat.worktreeBranch')}</dt>
                     <dd className="text-app-text font-mono text-mini">{worktree.branchName}</dd>
                   </>
                 )}
                 {worktree.baseRef && (
                   <>
-                    <dt className="text-app-text-muted">Base ref</dt>
+                    <dt className="text-app-text-muted">{tr('dialogs.chat.worktreeBase')}</dt>
                     <dd className="text-app-text font-mono text-mini">{worktree.baseRef}</dd>
                   </>
                 )}
-                <dt className="text-app-text-muted">Path</dt>
+                <dt className="text-app-text-muted">{tr('dialogs.chat.worktreePath')}</dt>
                 <dd className="text-app-text font-mono text-mini break-all">{worktree.absPath}</dd>
-                <dt className="text-app-text-muted">Status</dt>
+                <dt className="text-app-text-muted">{tr('dialogs.chat.worktreeStatus')}</dt>
                 <dd>
                   <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-mini font-medium ${
                     worktree.status === 'ready' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' :
                     worktree.status === 'pending' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400' :
                     'bg-red-500/15 text-red-700 dark:text-red-400'
                   }`}>
-                    {worktree.status}
+                    {tr(`dialogs.chat.worktreeStatus.${worktree.status}`)}
                   </span>
                 </dd>
               </dl>
@@ -603,39 +569,39 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
           {/* System Prompt */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-2">
-              System Prompt
+              {tr('dialogs.chat.prompt')}
             </label>
             <p className="text-mini text-app-text-muted mb-2">
-              Custom instructions sent at the start of every conversation in this topic.
+              {tr('dialogs.chat.promptHint')}
             </p>
             <textarea
               value={systemPrompt}
               onChange={e => setSystemPrompt(e.target.value)}
-              placeholder="Enter a system prompt for this topic..."
+              placeholder={tr('dialogs.chat.promptPlaceholder')}
               rows={4}
               readOnly={!promptLoaded}
               className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors resize-y"
-              aria-label="System prompt"
+              aria-label={tr('dialogs.chat.prompt')}
             />
           </div>
 
           {/* Context Files */}
           <div>
             <label className="block text-prose font-medium text-app-text mb-2">
-              Context Files
+              {tr('dialogs.chat.files')}
             </label>
             <p className="text-mini text-app-text-muted mb-2">
-              File paths included as context in every conversation.
+              {tr('dialogs.chat.filesHint')}
             </p>
             {contextFilesList.length > 0 && (
-              <ul className="space-y-1 mb-2" aria-label="Context files list">
+              <ul className="space-y-1 mb-2" aria-label={tr('dialogs.chat.files')}>
                 {contextFilesList.map((file, i) => (
                   <li key={i} className="flex items-center gap-2 text-compact text-app-text-secondary bg-app-hover rounded px-2 py-1">
                     <span className="flex-1 truncate">{file}</span>
                     <button
                       onClick={() => setContextFilesList(prev => prev.filter((_, idx) => idx !== i))}
                       className="text-app-text-tertiary hover:text-red-500 transition-colors"
-                      aria-label={`Remove ${file}`}
+                      aria-label={tr('dialogs.chat.filesRemove', { file })}
                     >
                       <X size={12} />
                     </button>
@@ -656,7 +622,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 }}
                 placeholder="/path/to/file.md"
                 className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-                aria-label="Add context file"
+                aria-label={tr('dialogs.chat.filesAdd')}
               />
               <button
                 onClick={() => {
@@ -668,7 +634,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 disabled={!newContextFile.trim()}
                 className="px-3 py-2 text-prose bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Add
+                {tr('dialogs.chat.add')}
               </button>
             </div>
           </div>
@@ -740,33 +706,12 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
           {/* Note about Context Inspector */}
           <div className="rounded-lg bg-primary/5 border border-primary/10 px-4 py-3">
             <p className="text-compact text-app-text-secondary">
-              Memory and advanced context settings are also available in the <strong className="text-app-text">Context Inspector</strong> panel. Click the <span className="inline-flex items-center gap-0.5 px-1 py-0.5 bg-primary/10 rounded text-primary text-mini font-medium">Layers</span> button in the header to open it.
+              {tr('dialogs.chat.inspectorNote')}
             </p>
           </div>
           </>}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-5 py-3 border-t border-app-border">
-          {saved && (
-            <span className="text-emerald-500 text-prose mr-auto">Saved</span>
-          )}
-          <button
-            onClick={handleClose}
-            className="px-4 py-2 text-prose text-app-text-secondary hover:bg-app-hover rounded-lg transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={!isDirty}
-            className="px-4 py-2 text-prose bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Save
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }

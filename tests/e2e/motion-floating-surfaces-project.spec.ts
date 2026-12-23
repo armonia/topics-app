@@ -100,7 +100,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     await ready(page, explorer);
     await openFileMenu(explorer, page);
     const dialog = '[role="dialog"][aria-label="Sposta nel cestino"]';
-    await watch(page, `:has(> ${dialog})`);
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.getByRole("menu").getByRole("menuitem", { name: /Delete|Sposta nel cestino|Elimina/ }).first().click();
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "confirm veil", MODAL_MAX_MS, ["opacity"]);

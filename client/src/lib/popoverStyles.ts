@@ -93,6 +93,26 @@ export function menuWidthCss(width: MenuWidth): string {
   return `min(${menuWidthPx(width)}px, calc(100vw - ${2 * POPOVER_MARGIN}px))`;
 }
 
+/**
+ * HOW WIDE A DIALOG IS: three roles, the first one being the menus' own panel.
+ * Nine dialogs used to write seven numbers.
+ */
+const DIALOG_WIDTH = {
+  /** A question, or a short form: as wide as a menu's panel. */
+  ask: MENU_WIDTH.panel,
+  /** A form with several sections. */
+  form: 560,
+  /** Something to read in columns. */
+  reader: 880,
+} as const;
+
+export type DialogWidth = keyof typeof DIALOG_WIDTH;
+
+/** Never wider than the window minus the layer's 16 px on each side. */
+export function dialogWidthCss(width: DialogWidth): string {
+  return `min(${DIALOG_WIDTH[width]}px, calc(100vw - 32px))`;
+}
+
 export const Z_POPOVER = 9999;
 export const Z_CONTEXT_MENU = 9999; // same plane as popovers, by design
 export const Z_POPOVER_SCRIM = 9998; // mobile bottom-sheet backdrop, just under the sheet
