@@ -3,13 +3,14 @@ use super::{Retro, day_start};
 use crate::store::note;
 use rusqlite::Connection;
 
-/// The jobs one retrospective covers, all of the same Topics chat.
+/// The jobs one retrospective covers, all of the same Topics chat, and all of guests or none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Due {
     pub conv: String,
     pub channel: String,
     pub chat: String,
     pub thread: Option<String>,
+    pub walled: bool,
     /// (job, last line it had when it became due).
     pub jobs: Vec<(i64, i64)>,
 }
@@ -18,12 +19,12 @@ pub struct Due {
 fn refresh_threads(c: &Connection) -> rusqlite::Result<()> {
     super::diary::follow_threads(c)?;
     c.execute(
-        "INSERT INTO retro_jobs (conv, channel, chat, thread, title, state, first_t, last_t, touched_t)
-         SELECT (SELECT i.conv FROM job_diary i WHERE i.direction = 'in' AND i.channel = d.channel AND i.chat = d.chat AND i.thread = d.thread ORDER BY i.id DESC LIMIT 1),
-                d.channel, d.chat, d.thread, '', 'thread', MIN(d.t), MAX(d.t), MAX(CASE WHEN d.direction = 'in' THEN d.t END)
+        "INSERT INTO retro_jobs (conv, channel, chat, thread, title, state, first_t, last_t, touched_t, walled)
+         SELECT (SELECT i.conv FROM job_diary i WHERE i.direction = 'in' AND i.channel = d.channel AND i.chat = d.chat AND i.thread = d.thread AND i.walled = d.walled ORDER BY i.id DESC LIMIT 1),
+                d.channel, d.chat, d.thread, '', 'thread', MIN(d.t), MAX(d.t), MAX(CASE WHEN d.direction = 'in' THEN d.t END), d.walled
          FROM job_diary d WHERE d.thread IS NOT NULL AND d.notice = 0
-         GROUP BY d.channel, d.chat, d.thread HAVING MAX(d.direction = 'in') = 1
-         ON CONFLICT (channel, chat, thread) WHERE thread IS NOT NULL DO UPDATE SET
+         GROUP BY d.channel, d.chat, d.thread, d.walled HAVING MAX(d.direction = 'in') = 1
+         ON CONFLICT (channel, chat, thread, walled) WHERE thread IS NOT NULL DO UPDATE SET
            conv = excluded.conv, last_t = MAX(last_t, excluded.last_t), touched_t = MAX(touched_t, excluded.touched_t)",
         [],
     )?;
@@ -37,9 +38,9 @@ fn busy(c: &Connection, r: &Row) -> rusqlite::Result<bool> {
         c.query_row(
             &format!(
                 "SELECT EXISTS (SELECT 1 FROM {table} x WHERE {open} AND COALESCE(x.thread, '') = ?3 AND ((x.channel = ?1 AND x.chat = ?2)
-                   OR (?3 = '' AND EXISTS (SELECT 1 FROM job_diary d WHERE d.conv = ?4 AND d.thread IS NULL AND d.channel = x.channel AND d.chat = x.chat))))"
+                   OR (?3 = '' AND EXISTS (SELECT 1 FROM job_diary d WHERE d.conv = ?4 AND d.walled = ?5 AND d.thread IS NULL AND d.channel = x.channel AND d.chat = x.chat))))"
             ),
-            (&r.channel, &r.chat, r.thread.as_deref().unwrap_or(""), &r.conv),
+            (&r.channel, &r.chat, r.thread.as_deref().unwrap_or(""), &r.conv, r.walled),
             |q| q.get::<_, bool>(0),
         )
     };
@@ -61,6 +62,7 @@ struct Row {
     thread: Option<String>,
     last_t: i64,
     covered_t: i64,
+    walled: bool,
 }
 
 impl Retro {
@@ -78,12 +80,12 @@ impl Retro {
         refresh_threads(&c)?;
         let quiet_since = now - i64::from(self.cfg.quiet_hours) * 3_600_000;
         let rows: Vec<Row> = c
-            .prepare("SELECT id, conv, channel, chat, thread, last_t, covered_t FROM retro_jobs WHERE state <> 'open' AND touched_t > covered_t AND hold_until <= ?1 ORDER BY last_t, id")?
-            .query_map([now], |r| Ok(Row { id: r.get(0)?, conv: r.get(1)?, channel: r.get(2)?, chat: r.get(3)?, thread: r.get(4)?, last_t: r.get(5)?, covered_t: r.get(6)? }))?
+            .prepare("SELECT id, conv, channel, chat, thread, last_t, covered_t, walled FROM retro_jobs WHERE state <> 'open' AND touched_t > covered_t AND hold_until <= ?1 ORDER BY last_t, id")?
+            .query_map([now], |r| Ok(Row { id: r.get(0)?, conv: r.get(1)?, channel: r.get(2)?, chat: r.get(3)?, thread: r.get(4)?, last_t: r.get(5)?, covered_t: r.get(6)?, walled: r.get(7)? }))?
             .collect::<Result<_, _>>()?;
         let (mut first, mut rest): (Vec<Due>, Vec<Due>) = (vec![], vec![]);
         for r in rows {
-            if !self.cfg.allows(&r.channel, &r.chat) {
+            if !self.cfg.allows(&r.channel, &r.chat) || (r.walled && !self.cfg.guests) {
                 continue;
             }
             let by_hand = r.thread.as_deref().is_some_and(|t| closed(&c, t, r.covered_t > 0));
@@ -93,15 +95,15 @@ impl Retro {
             let job = (r.id, r.last_t);
             if r.thread.is_none() {
                 // outside a thread: one a day for the conversation, for everything that is ready
-                if let Some(d) = rest.iter_mut().find(|d| d.thread.is_none() && d.conv == r.conv) {
+                if let Some(d) = rest.iter_mut().find(|d| d.thread.is_none() && d.conv == r.conv && d.walled == r.walled) {
                     d.jobs.push(job);
                     continue;
                 }
-                if c.query_row("SELECT EXISTS (SELECT 1 FROM retro_runs WHERE conv = ?1 AND thread IS NULL AND created >= ?2)", (&r.conv, day_start(now)), |q| q.get::<_, bool>(0))? {
+                if c.query_row("SELECT EXISTS (SELECT 1 FROM retro_runs WHERE conv = ?1 AND thread IS NULL AND created >= ?2 AND walled = ?3)", (&r.conv, day_start(now), r.walled), |q| q.get::<_, bool>(0))? {
                     continue;
                 }
             }
-            let due = Due { conv: r.conv, channel: r.channel, chat: r.chat, thread: r.thread, jobs: vec![job] };
+            let due = Due { conv: r.conv, channel: r.channel, chat: r.chat, thread: r.thread, walled: r.walled, jobs: vec![job] };
             if by_hand { first.push(due) } else { rest.push(due) }
         }
         first.extend(rest);

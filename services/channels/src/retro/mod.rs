@@ -2,10 +2,12 @@
 //! copy stays visible as a normal chat, and nothing can leave from it (`quiet.rs`). Off by default, all in `config.rs`.
 //!
 //! A thread is one job. The lines written outside a thread are divided into jobs once a day by a model (`split.rs`). `due.rs` says which
-//! jobs are ready, `run.rs` does one retrospective at a time.
+//! jobs are ready, `run.rs` does one retrospective at a time. The messages of guests (`guests`) go the same way on their own,
+//! never with the others: their turns run outside Topics, so there is no chat to copy (`guest.rs`).
 pub mod config;
 pub mod diary;
 pub mod due;
+mod guest;
 pub mod run;
 pub mod split;
 
@@ -25,7 +27,6 @@ pub(crate) fn init(c: &Connection) -> rusqlite::Result<()> {
            title TEXT NOT NULL, state TEXT NOT NULL, point TEXT NOT NULL DEFAULT '', corrections TEXT NOT NULL DEFAULT '[]',
            first_t INTEGER NOT NULL, last_t INTEGER NOT NULL, touched_t INTEGER NOT NULL, covered_t INTEGER NOT NULL DEFAULT 0,
            last_run INTEGER, hold_until INTEGER NOT NULL DEFAULT 0);
-         CREATE UNIQUE INDEX IF NOT EXISTS retro_jobs_thread ON retro_jobs(channel, chat, thread) WHERE thread IS NOT NULL;
          CREATE INDEX IF NOT EXISTS retro_jobs_conv ON retro_jobs(conv) WHERE thread IS NULL;
          CREATE TABLE IF NOT EXISTS retro_job_turns (job INTEGER NOT NULL, turn_id INTEGER NOT NULL, PRIMARY KEY (job, turn_id));
          CREATE TABLE IF NOT EXISTS retro_splits (
@@ -38,7 +39,25 @@ pub(crate) fn init(c: &Connection) -> rusqlite::Result<()> {
            jobs TEXT NOT NULL, state TEXT NOT NULL, topic TEXT, session_key TEXT, tries INTEGER NOT NULL DEFAULT 0,
            failures INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, ended INTEGER,
            outcome TEXT, kept_open INTEGER NOT NULL DEFAULT 0);",
+    )?;
+    // walled: messages of guests. A thread where guests and others both write is two jobs
+    for table in ["job_diary", "retro_jobs", "retro_splits", "retro_runs"] {
+        add_walled(c, table)?;
+    }
+    c.execute_batch(
+        "DROP INDEX IF EXISTS retro_jobs_thread;
+         CREATE UNIQUE INDEX IF NOT EXISTS retro_jobs_place ON retro_jobs(channel, chat, thread, walled) WHERE thread IS NOT NULL;",
     )
+}
+
+/// Another process may add the column at the same moment, so what counts is that it is there afterwards.
+fn add_walled(c: &Connection, table: &str) -> rusqlite::Result<()> {
+    let there = || c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = 'walled')", [table], |r| r.get::<_, bool>(0));
+    if there()? {
+        return Ok(());
+    }
+    let added = c.execute(&format!("ALTER TABLE {table} ADD COLUMN walled INTEGER NOT NULL DEFAULT 0"), []);
+    if there()? { Ok(()) } else { added.map(|_| ()) }
 }
 
 pub struct Retro {

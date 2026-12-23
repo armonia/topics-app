@@ -154,7 +154,7 @@ the compatible command line.
 
 #### Scenario: Guests
 <!-- @covers RETRO-05 -->
-- **GIVEN** messages of guests, whose turns run outside Topics
+- **GIVEN** messages of guests, whose turns run outside Topics, and `guests` not set (RETRO-07)
 - **THEN** they SHALL be left out, with one line in the log saying why
 
 ### Requirement: RETRO-06 — Off by default, all in the configuration

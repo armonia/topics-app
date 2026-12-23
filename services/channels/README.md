@@ -317,6 +317,9 @@ Per ogni lavoro finito il servizio può far fare una retrospettiva su una **copi
 | Campo | Cosa fa | Default |
 |---|---|---|
 | `chats` | chat ammesse, `<chat>` o `<canale>:<chat>`; vuoto = nessuna, `*` = tutte | vuoto |
+| `guests` | anche i messaggi degli ospiti nel muro, nelle chat ammesse; `*` da solo non li comprende | `false` |
+| `guestMark` | aggiunto al nome delle chat sugli ospiti; vuoto = niente | `(ospite)` |
+| `guestChars` | caratteri di messaggi (ed esito precedente) che entrano in una domanda sugli ospiti; oltre si toglie il mezzo e restano inizio e fine | 40000 |
 | `quietHours` | ore senza messaggi prima di guardare un lavoro finito | 48 |
 | `maxPerDay` | retrospettive al giorno in tutto il servizio | 5 |
 | `keepDays` | giorni in cui restano le righe del diario (`job_diary`) | 14 |
@@ -339,7 +342,7 @@ La configurazione si legge all'avvio. I pezzi, in `src/retro/`:
 
 **Cosa resta aperto**: con l'elenco predefinito la copia legge i file, anche quelli con dati riservati, e ciò che legge può finire nella sua risposta, che resta in Topics. Il resto vale solo per chi aggiunge strumenti. Con `bash` i due blocchi fermano gli errori, non chi li vuole aggirare: da una shell si può togliere la variabile, scrivere nel database, usare a mano le API di altri servizi o quelle di Topics (aprire una chat senza limite, creare una card), mettere un lavoro in una coda che lancia un agente, passare da un'altra macchina. `skill` può portare alle stesse code; `write_file` ed `edit_file` possono scrivere un file che un altro programma esegue. A questo si oppone solo l'istruzione: guardare indietro, non riprendere i lavori aperti, non cambiare niente altrove.
 
-**Restano fuori** i messaggi degli ospiti nel muro, che girano fuori da Topics: una riga per chat nel registro (`retro_ospite_escluso`).
+**Gli ospiti nel muro** (`guest.rs`) girano fuori da Topics, quindi non c'è una chat da copiare. Di base restano fuori, con una riga per chat nel registro (`retro_ospite_escluso`). Con `guests: true` le loro righe entrano nel diario segnate `walled` e seguono le stesse regole, sempre da sole: un thread dove scrivono ospiti e altri diventa due lavori e due retrospettive. Lavori in background e promesse di quel posto fermano entrambe, e `maxPerDay` è uno solo. Al posto della copia si apre una chat senza nessuno strumento, col modello di `engine.json`: riceve il testo del lavoro in un blocco dichiarato come scritto da estranei, che un messaggio non può chiudere. Un `@/percorso` scritto da un ospite resta testo. L'esito sta solo in quella chat e in `retro_runs` (`walled = 1`): non torna sul canale. Resta possibile che un ospite influenzi il giudizio scritto nell'esito: chi lo raccoglie lo tratti come testo di estranei. Topics può aggiungere alla domanda le schede di memoria del proprietario che le somigliano (`memrecall`), e l'esito può citarle.
 
 ## `send-to`: invio da un adattatore (lavori a orario di Topics)
 

@@ -7,6 +7,13 @@ pub struct Config {
     pub enabled: bool,
     /// The chats allowed: `<chat>` or `<channel>:<chat>`. Empty = none, `*` = all.
     pub chats: Vec<String>,
+    /// The messages of guests behind the wall too, in the chats allowed. Never implied by `*`.
+    pub guests: bool,
+    /// Added to the name of a chat about guests. Empty = nothing.
+    pub guest_mark: String,
+    /// The most characters of the messages of guests, and of the outcome before, that one question carries: past it the
+    /// middle goes, the beginning and the end stay.
+    pub guest_chars: usize,
     /// Hours without a message before a finished job is looked at.
     pub quiet_hours: u32,
     /// Retrospectives started in a day, over the whole service.
@@ -35,6 +42,9 @@ impl Default for Config {
         Config {
             enabled: false,
             chats: vec![],
+            guests: false,
+            guest_mark: "(ospite)".into(),
+            guest_chars: 40_000,
             quiet_hours: 48,
             max_per_day: 5,
             keep_days: 14,
@@ -88,6 +98,8 @@ mod tests {
     fn off_and_without_chats_by_default() {
         let c: Config = serde_json::from_str("{}").unwrap();
         assert!(!c.enabled && c.chats.is_empty());
+        let all: Config = serde_json::from_str(r#"{"enabled":true,"chats":["*"]}"#).unwrap();
+        assert!(!all.guests, "every chat does not mean the guests");
         let c: Config = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
         assert!(!c.allows("discord", "1"), "no chat listed, none allowed");
         let c: Config = serde_json::from_str(r#"{"chats":["*"]}"#).unwrap();
