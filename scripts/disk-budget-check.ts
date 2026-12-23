@@ -116,6 +116,18 @@ function walkFiles(dir: string): string[] {
 }
 
 /**
+ * The mtime, or null when the file vanished after the walk listed it. Live folders lose files while a long scan
+ * runs: on 2026-12-23 one deleted screenshot threw ENOENT and the whole check, caps and report included, died there.
+ */
+function mtimeOf(path: string): number | null {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Gzips every `.jsonl` under `agentsRoot/<agent>/sessions` older than the configured
  * cutoff, in place: the original is removed only after its `.gz` is written.
  * Only the `sessions` folders: the rest of `agentsRoot` is each agent's own
@@ -130,7 +142,10 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
   const files: TranscriptFileStat[] = agents
     .flatMap((agent) => walkFiles(join(agentsRoot, agent, "sessions")))
     .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"))
-    .map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs, compressed: path.endsWith(".gz") }));
+    .flatMap((path) => {
+      const mtimeMs = mtimeOf(path);
+      return mtimeMs === null ? [] : [{ id: path, mtimeMs, compressed: path.endsWith(".gz") }];
+    });
   const compressDays = transcriptCompressDays(env);
   const toCompress = filesToCompress(files, Date.now(), compressDays);
   if (DRY_RUN) return toCompress;
@@ -148,7 +163,10 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
 function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
   const retentionDays = mediaRetentionDays(env);
   if (retentionDays <= 0) return [];
-  const files: MediaFileStat[] = walkFiles(mediaDir).map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs }));
+  const files: MediaFileStat[] = walkFiles(mediaDir).flatMap((path) => {
+    const mtimeMs = mtimeOf(path);
+    return mtimeMs === null ? [] : [{ id: path, mtimeMs }];
+  });
   const expired = expiredMediaFiles(files, Date.now(), retentionDays);
   if (DRY_RUN) return expired;
   for (const path of expired) {
