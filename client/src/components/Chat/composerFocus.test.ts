@@ -66,4 +66,8 @@ describe('composerMayTakeFocus', () => {
     // The tab clicked to come here lives outside the pane.
     expect(may(outside)).toBe(true);
   });
+
+  test('a name being typed keeps the focus, wherever its field is', () => {
+    expect(may(el('input', { 'data-rename-field': '' }))).toBe(false);
+  });
 });

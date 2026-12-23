@@ -33,12 +33,15 @@ import { WorkCountChips } from '../Sidebar/BoardTileCounts';
 import { childBasis, runningLine, workLine } from '../../lib/workLine';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
+import { RenameField } from '../Shared/RenameField';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useSharedOrg } from '../../lib/projectSharingStore';
 import { SharedOrgBadge } from '../Shared/SharedOrgBadge';
+import { endInlineRename, useInlineRename } from '../../state/inlineRename';
+import { tabRenameKey } from '../../lib/renamePane';
 import type { SwapFreezeView } from '../../state/swapFreeze';
 import {
   useTopicLoading, useProjectLoading,
@@ -406,6 +409,21 @@ export function TabLabel({
       title={elapsed ? `${title}\n${elapsed}` : title}
     >
       {children}
+    </span>
+  );
+}
+
+/** The label, or its field while the tab is being renamed. The label keeps its
+ *  place under the field, so a title does not change width as the field opens. */
+export function TabRename({ paneId, name, children }: { paneId: string; name: string; children: ReactNode }) {
+  const tr = useT();
+  const id = tabRenameKey(paneId);
+  const save = useInlineRename(id);
+  if (!save) return children;
+  return (
+    <span className="relative flex min-w-32 flex-1 items-center">
+      <span className="invisible truncate" aria-hidden="true">{name}</span>
+      <RenameField value={name} onSave={save} onDone={() => endInlineRename(id)} ariaLabel={tr('tab.newName')} className="absolute -left-1 h-6 w-[calc(100%+4px)]" />
     </span>
   );
 }

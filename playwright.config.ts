@@ -800,6 +800,9 @@ export default defineConfig({
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The title sizes itself to its content inside nested flex boxes and a
+        // container query: the engine of the desktop shell has the last word.
+        "**/window-title.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",

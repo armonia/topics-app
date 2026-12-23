@@ -46,6 +46,8 @@ const EMPTY_VALUE: TopicsContextValue = {
   topicsPending: false,
 };
 
+const NO_PROJECTS: readonly string[] = [];
+
 const Ctx = createContext<TopicsContextValue>(EMPTY_VALUE);
 
 interface ProviderProps {
@@ -93,6 +95,12 @@ export function useTerminalSessions(): TerminalSessionInfo[] {
 // eslint-disable-next-line react-refresh/only-export-components -- idiomatic Provider+hook colocation; the consumer hook belongs with its context
 export function useTerminalRosterAuthoritative(): boolean {
   return useContext(Ctx).terminalRosterAuthoritative;
+}
+
+/** Every project of the workspace, by path. */
+// eslint-disable-next-line react-refresh/only-export-components -- idiomatic Provider+hook colocation; the consumer hook belongs with its context
+export function useWorkspaceProjects(): readonly string[] {
+  return useContext(Ctx).workspaceProjects ?? NO_PROJECTS;
 }
 
 /** See `topicsPending`: true only until the first topics list arrives. */
