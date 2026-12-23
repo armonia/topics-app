@@ -31,6 +31,13 @@ test.use({ video: "on" });
 /** Ad-hoc board id, so the cards do not land in anybody else's column. */
 const BOARD_ID = "chatclose-e2e001";
 
+/** Real names, one per seeded chat: the shots read like a real column. None is contained in another. */
+const CHAT_NAMES = [
+  "Fatture di dicembre", "Pagina prezzi", "Invio promemoria", "Ricerca clienti", "Calendario turni",
+  "Rinnovo dominio", "Modulo contatti", "Report vendite", "Guida introduttiva", "Listino fornitori",
+  "Accesso ospiti", "Backup foto", "Newsletter gennaio", "Menu del telefono", "Esportazione dati", "Scheda prodotto",
+];
+
 interface Chat { id: string; name: string; sessionKey: string }
 
 async function closeStates(request: APIRequestContext): Promise<Record<string, CloseState>> {
@@ -52,7 +59,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
 
   /** A chat whose last word is `final`. */
   async function seedChat(request: APIRequestContext, final: string): Promise<Chat> {
-    const name = `close-${Date.now()}-${topics.length}`;
+    const name = CHAT_NAMES[topics.length % CHAT_NAMES.length]!;
     const topic = await createTopic(request, name);
     topics.push(topic.id);
     const res = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
@@ -127,7 +134,8 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   }
 
   async function shoot(page: Page, name: string, shown: ReturnType<Page["getByTestId"]>) {
-    for (const width of [375, 1440]) {
+    // 1440 goes last: the steps after the shots expect the desktop layout.
+    for (const width of [375, 768, 3440, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       // Crossing the phone breakpoint remounts the transcript behind its skeleton.
       await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
@@ -205,7 +213,7 @@ test.describe("Archivia la chat dal messaggio finale", () => {
   test("un lavoro programmato che torna nella chat è nominato, e il tasto compare quando smette di tornarci, lo spegnimento la archivia", async ({ page, request }) => {
     const final = "Puoi chiuderla.";
     const chat = await seedChat(request, final);
-    const name = `Controllo del mattino ${Date.now()}`;
+    const name = "Controllo del mattino";
     const action = { kind: "agent", prompt: "Check.", chatMode: "keep" };
     const created = await request.post(`${E2E_BASE}/api/scheduled-jobs`, {
       data: { name, schedule: { kind: "cron", expr: "0 8 1 1 *", tz: "UTC" }, action },
