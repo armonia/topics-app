@@ -38,6 +38,13 @@ answer went into that thread with a pointer.
 - **THEN** the answer SHALL stay out of the old thread (CHTHREAD-05) and no pointer to it SHALL be written
 - **AND** a message on the same work (a topic word of the thread title) or a short status question SHALL still continue the job's thread, with its pointer
 
+#### Scenario: Once the discourse moved to the channel, brevity no longer pulls into a thread
+<!-- @covers CHTHREAD-01 -->
+- **GIVEN** a person whose newest answer was given in the main channel, after an answer in a thread
+- **WHEN** they write a short message in the channel that shares no topic word with that thread
+- **THEN** the answer SHALL stay in the channel, with the job of the thread over or still running
+- **AND** a message with a topic word of the thread title SHALL still continue the thread
+
 ### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
 
 #### Scenario: A progress line goes to the thread of the job

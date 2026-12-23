@@ -16,6 +16,7 @@ test("each channel-threads requirement has its Rust test", () => {
     "a_daughter_card_writes_in_the_thread_of_its_mother",
     "closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones",
     "a_question_gets_no_thread_without_long_work_and_one_with_it",
+    "a_short_message_after_a_newer_answer_in_the_channel_stays_there",
     "jobs_registered_after_a_reply_left_in_the_channel_share_one_thread",
   ]) {
     expect(rust).toContain(`fn ${name}(`);
