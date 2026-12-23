@@ -358,10 +358,10 @@ test.describe("Tab Sync & Persistence", () => {
 
       // Verify both are connected (WebSocket)
       await expect(
-        pageA.locator('[data-testid="connection-status"]')
+        pageA.locator('[data-testid="identity-me-profile"]')
       ).toBeVisible({ timeout: 10000 });
       await expect(
-        pageB.locator('[data-testid="connection-status"]')
+        pageB.locator('[data-testid="identity-me-profile"]')
       ).toBeVisible({ timeout: 10000 });
 
       // Open a topic in context A, with the waiter for its sync PUT armed

@@ -1,0 +1,12 @@
+e2e (2)	UNKNOWN STEP	2026-12-21T19:08:56.2339462Z [p2]   ✘   37 [chromium] › tests/e2e/browser-tab-chrome.spec.ts:137:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › the address is on the tab, reload is under the pointer, the rest is behind the dots (12.1s)
+e2e (2)	UNKNOWN STEP	2026-12-21T19:10:01.7050716Z [p2]   ✘   38 [chromium] › tests/e2e/browser-tab-chrome.spec.ts:137:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › the address is on the tab, reload is under the pointer, the rest is behind the dots (retry #1) (1.1m)
+e2e (2)	UNKNOWN STEP	2026-12-21T19:11:05.4359734Z [p2]   ✘   39 [chromium] › tests/e2e/browser-tab-chrome.spec.ts:137:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › the address is on the tab, reload is under the pointer, the rest is behind the dots (retry #2) (1.0m)
+e2e (2)	UNKNOWN STEP	2026-12-21T19:12:09.3858470Z [p2]   ✘   40 [chromium] › tests/e2e/browser-tab-chrome.spec.ts:237:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › anche sulla pane RIPRISTINATA la barra se n'e' andata, e l'indirizzo per esteso e' nel menu (1.0m)
+e2e (2)	UNKNOWN STEP	2026-12-21T19:21:35.2333832Z [p1]   1 failed
+e2e (2)	UNKNOWN STEP	2026-12-21T19:21:35.2334848Z [p1]     [chromium] › tests/e2e/hub-status-signals.spec.ts:170:7 › the hub's status signals › History splits the hub's diary by kind, and a workflow or a card's job opens where it lives 
+e2e (2)	UNKNOWN STEP	2026-12-21T19:21:35.2335636Z [p1]   133 passed (16.8m)
+e2e (2)	UNKNOWN STEP	2026-12-21T19:24:37.3413414Z [p2]   2 failed
+e2e (2)	UNKNOWN STEP	2026-12-21T19:24:37.3414645Z [p2]     [chromium] › tests/e2e/browser-tab-chrome.spec.ts:137:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › the address is on the tab, reload is under the pointer, the rest is behind the dots 
+e2e (2)	UNKNOWN STEP	2026-12-21T19:24:37.3416514Z [p2]     [chromium] › tests/e2e/browser-tab-chrome.spec.ts:237:7 › BROWSER-TAB-CHROME: the tab carries the address, the icon and the menu › anche sulla pane RIPRISTINATA la barra se n'e' andata, e l'indirizzo per esteso e' nel menu 
+e2e (2)	UNKNOWN STEP	2026-12-21T19:24:37.3417671Z [p2]   4 skipped
+e2e (2)	UNKNOWN STEP	2026-12-21T19:24:37.3417937Z [p2]   125 passed (19.9m)

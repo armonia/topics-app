@@ -143,7 +143,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
                     response = `Project **${safeName}** already exists at \`${targetDir}\`. Use \`/project open ${safeName}\` to bind it.`;
                   } else {
                     // Bind to current topic + open the project window.
-                    if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true });
+                    if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true, gesture: true });
                     response = `Created project **${safeName}** at \`${targetDir}\` and bound to this topic.`;
                   }
                 }
@@ -155,7 +155,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
                   response = `Project not found: \`${arg}\``;
                 } else {
                   const projectName = targetDir.split("/").pop() || arg;
-                  if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true });
+                  if (matchedTopic) bindTopicToProject(matchedTopic.id, targetDir, { focus: true, gesture: true });
                   response = `Opened project **${projectName}**. It is now bound to this topic.`;
                 }
               } else {
