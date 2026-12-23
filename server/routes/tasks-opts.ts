@@ -174,6 +174,8 @@ export interface TasksRouterOpts {
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
   /** Tests: replaces the git probe the approve asks whether a card's delivery exists (`approve-delivery-guard.ts`). */
   deliveryProbe?: import("../services/approve-delivery-guard").DeliveryProbe;
+  /** Tests: replaces the `gh` calls the approval makes to read the merge queue (`approval-merge-group.ts`). */
+  approvalCiPorts?: import("../services/approval-merge-group").ApprovalCiPorts;
   /** Tests: replaces the probe that looks for a card's earlier code not on main (earlier branch, `prior_commit`, PR). */
   priorWorkProbe?: import("../services/approve-delivery-guard").PriorWorkProbe;
   taskDeliveryRef?: (taskId: string) => Promise<{

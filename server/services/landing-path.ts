@@ -11,7 +11,7 @@
 import type { Database } from "bun:sqlite";
 
 export const PATH_CATEGORY = "landing-path";
-export type PathEvent = "entered" | "ci_green" | "landed" | "approved";
+export type PathEvent = "entered" | "ci_green" | "landed" | "approved" | "approved_over_red";
 
 /** A card in the path with no word on its thread for this long is a fault that surfaces by itself. */
 export const STALL_MINUTES = 60;
@@ -33,9 +33,18 @@ export function recordPathEvent(db: Database, taskId: string, event: PathEvent):
  * automatic land never writes it, so it is the one clock that says "approved after the removal".
  */
 export function lastApprovalAt(db: Database, taskId: string): string | null {
+  return lastMarkAt(db, taskId, "approved");
+}
+
+/** When the card was last approved OVER a merge group's red (`force`), ISO, or null. */
+export function lastForcedApprovalAt(db: Database, taskId: string): string | null {
+  return lastMarkAt(db, taskId, "approved_over_red");
+}
+
+function lastMarkAt(db: Database, taskId: string, event: PathEvent): string | null {
   try {
-    const row = db.query("SELECT MAX(timestamp) AS at FROM activity_log WHERE category = ? AND title = 'approved' AND entity_type = 'task' AND entity_id = ?")
-      .get(PATH_CATEGORY, taskId) as { at: string | null } | null;
+    const row = db.query("SELECT MAX(timestamp) AS at FROM activity_log WHERE category = ? AND title = ? AND entity_type = 'task' AND entity_id = ?")
+      .get(PATH_CATEGORY, event, taskId) as { at: string | null } | null;
     return row?.at ?? null;
   } catch { return null; }
 }

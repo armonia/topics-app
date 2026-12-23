@@ -1,11 +1,12 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
+import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { archivedSentence } from "../../shared/card-merge-note";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { createOutageClock, httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
-import { ASK_RETRY_BACKOFF_MS, ASK_TRANSPORT_GRACE_MS } from "./human-prompt-tools";
+import { ASK_RETRY_BACKOFF_MS, ASK_TRANSPORT_GRACE_MS, assertPicturesAttached } from "./human-prompt-tools";
 import { filterListedTasks, formatTaskList } from "./task-list-lines";
 import { sleep, type CommentResp, type CreateTaskResp, type GetTaskResp, type TaskRow, type TasksResp, type UpdateTaskResp } from "./bridge-shared";
 
@@ -403,6 +404,12 @@ export async function callCommentTask(
     ? toolArgs.options.filter((o): o is string => typeof o === "string" && !!o.trim())
     : [];
   if (options.length > 0) reqBody.options = options;
+  if (options.length > 0 && questionAsksHuman({ options })) {
+    // A question on the card, same rule as the chat. A delivery that only
+    // offers board actions is not one.
+    const attached = Array.isArray(reqBody.media) ? reqBody.media.length : 0;
+    assertPicturesAttached("comment_task", "media", [toolArgs.content, ...options], attached, toolArgs.media);
+  }
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/comments`;
   const res = await httpJson<CommentResp>(args, "POST", path, reqBody, fetchImpl);
   const suffix = options.length > 0 ? ` with ${options.length} quick-reply options` : "";
