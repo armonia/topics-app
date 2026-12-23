@@ -4,7 +4,7 @@
  * @covers HUBBR-20
  */
 import { describe, expect, test } from 'bun:test';
-import { quotaShare } from '../../lib/usageAmount';
+import { quotaShare } from '../../../../shared/usage-amount';
 import { brakeChipView, brakeDetail, columnNoteView, heldCount, holdingBrakes, queueChipView, spendWhy, waitingClause, whenLabel, workingClause } from './brakeText';
 import { liveBrakes, readBrakeAnswer } from '../../state/dispatchBrakes';
 import BRAKES_IT from '../../lib/i18n-brakes-it';

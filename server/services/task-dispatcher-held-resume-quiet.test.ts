@@ -220,7 +220,7 @@ describe("a held resume writes its chip when the hold changes, not at every retr
     spend.agentSpend = () => ({ cents24h: 1_200, centsTotal: 1_200, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 });
     await retry();
     expect(h.framesOf("switch")).toBe(3);
-    expect(h.task("switch").dispatchError).toStartWith("Tetto di spesa giornaliero raggiunto");
+    expect(h.task("switch").dispatchError).toStartWith("Tetto di consumo giornaliero raggiunto");
     expect(h.task("switch").queueReason).toMatchObject({ kind: "spend_cap" });
 
     // And back to the floor: written at once again, with the reading of now.

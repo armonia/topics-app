@@ -152,7 +152,7 @@ export function createTick(ctx: DispatcherCtx) {
     // The card's lifetime ceiling (launches, spend): the per-turn budget below is
     // refunded by waits and reset by deliveries, so it never sees a card that cycles.
     const overCap = stopCardsOverCap(
-      { svc: deps.svc, attempts: deps.attempts, broadcast: (e) => deps.broadcast(e), log },
+      { svc: deps.svc, attempts: deps.attempts, broadcast: (e) => deps.broadcast(e), log, pointsPerUsd: deps.quotaPointsPerUsd },
       todos.filter((t) => pronto(t) && !inFlight.has(t.id) && !graceTimers.has(t.id)),
     );
     if (overCap.size) todos = todos.filter((t) => !overCap.has(t.id));

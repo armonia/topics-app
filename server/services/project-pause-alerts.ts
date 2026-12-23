@@ -9,6 +9,7 @@
  * shape. Empty or unset = no process at all, which is this feature's default
  * on a fresh install.
  */
+import { usageWords, type UsageLocale } from "../../shared/usage-amount";
 import { spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -91,6 +92,8 @@ export interface AlertTextInput {
   limit: number | null;
   /** What `points24h` and `limit` are measured in: points, or cents for a currency unit. */
   unit?: "points" | "currency";
+  /** Turns a currency measure into a share of the week. */
+  pointsPerUsd?: number | null;
   link: string;
   /** The two heaviest chats or cards, with their model. */
   topChats?: TopChatEntry[];
@@ -104,15 +107,18 @@ export function topChatsSummary(entries: TopChatEntry[] | undefined): string {
   }).join(", ");
 }
 
-/** A measure written with its unit: "6.5%" (1 point = 1% of one account's week), or money for a currency unit (stored in cents). */
-export function measureText(n: number | null, unit: "points" | "currency" = "points"): string {
+/** A measure written with its unit: "6.5%" (1 point = 1% of one account's week), or, for a limit saved in currency (cents), its share of the week; `null` = no rate to say it with. */
+export function measureText(n: number | null, unit: "points" | "currency" = "points", pointsPerUsd?: number | null, locale: UsageLocale = "it"): string | null {
   if (n === null) return "?";
-  return unit === "currency" ? (n / 100).toFixed(2) : `${n.toFixed(1)}%`;
+  return unit === "currency" ? usageWords({ listCents: n, pointsPerUsd }, locale) : `${n.toFixed(1)}%`;
 }
 
 /** The one line the owner's channel gets, once per pause. */
 export function pauseAlertText(i: AlertTextInput): string {
   const heavy = topChatsSummary(i.topChats);
   const weigh = heavy ? ` Pesano di più: ${heavy}.` : ""; // allow-italian: outbound message text, product default language
-  return `${i.projectName}: in pausa, ${measureText(i.points24h, i.unit)} sul limite di ${measureText(i.limit, i.unit)} nelle 24 ore.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
+  const used = measureText(i.points24h, i.unit, i.pointsPerUsd);
+  const limit = measureText(i.limit, i.unit, i.pointsPerUsd);
+  const over = used && limit ? `${used} sul limite di ${limit} nelle 24 ore` : "oltre il limite delle 24 ore"; // allow-italian: outbound message text, product default language
+  return `${i.projectName}: in pausa, ${over}.${weigh} Continua, Allunga o Pausa fino a domani: ${i.link}`; // allow-italian: outbound message text, product default language
 }

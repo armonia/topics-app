@@ -104,6 +104,13 @@ Il consumo SHALL essere la percentuale stimata della settimana di un account; se
 - **AND** il denaro resta solo per le chiavi API a consumo, i crediti API prepagati e i server a noleggio, e un test fallisce se compare altrove
 - **AND** le etichette sopra quei valori dicono quota o consumo, mai costo o spesa
 
+#### Scenario: Le frasi scritte dal server
+- **GIVEN** un tetto salvato in centesimi che ferma una card, la coda, un progetto o un sotto-agente
+- **WHEN** il server scrive la frase sulla card, nell'avviso o alla chat madre
+- **THEN** consumo e tetto sono in quota con lo stesso formato del client, e la soglia salvata non cambia
+- **WHEN** il rapporto punti per dollaro manca
+- **THEN** la frase dice i token, e senza token dice solo che il tetto è passato, mai la valuta
+
 #### Scenario: Il rapporto punti per dollaro
 - **GIVEN** uno storico della quota con salite negli ultimi 7 giorni
 - **WHEN** una superficie chiede il rapporto, anche come prima richiesta dopo un avvio

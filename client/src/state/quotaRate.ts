@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { useLocale, useT } from '../hooks/useT';
 import { readJson } from '../lib/readJson';
-import { quotaShare, usageAmount, type UsageFigures } from '../lib/usageAmount';
+import { quotaShare, usageAmount, type UsageFigures } from '../../../shared/usage-amount';
 
 /**
  * How many points of an account's week a dollar of list price takes, over the

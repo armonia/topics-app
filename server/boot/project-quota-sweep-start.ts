@@ -8,7 +8,7 @@ import { recordSystemNotice } from "../attention/system-notices";
 import { sendOwnerAlert, parseOwnerAlertCommand } from "../services/project-pause-alerts";
 import { announcePauseOpened } from "../services/project-pause-announce";
 import { sendPushToAll } from "../push-service";
-import { sharedProjectQuota, sharedProjectQuotaAsync } from "../usage/project-quota";
+import { lastPointsPerUsd, sharedProjectQuota, sharedProjectQuotaAsync } from "../usage/project-quota";
 import { projectPauseInfo } from "../services/project-pause";
 import { runProjectQuotaPauseSweep } from "../services/project-quota-sweep";
 import { fireProjectResumed } from "../services/turn-gate";
@@ -52,6 +52,7 @@ export function startProjectQuotaSweep(ctx: AppContext, baseUrl: string): void {
             nameOf,
             limitOf: (id, points) => projectPauseInfo(ctx.db, id, points).limit,
             unitOf: (id) => projectPauseInfo(ctx.db, id, null).measureUnit,
+            pointsPerUsd: () => lastPointsPerUsd(ctx.db),
             topChats: topChatsOf,
             recordNotice: recordSystemNotice,
             sendAlert: (text) => sendOwnerAlert(parseOwnerAlertCommand(), text),

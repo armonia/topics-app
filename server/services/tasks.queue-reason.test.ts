@@ -93,7 +93,7 @@ describe("la ragione della coda arriva dal server, con la card", () => {
     expect(held).toMatchObject({ kind: "resource_floor", tone: "stalled" });
     expect(held.params?.reason).toContain("2,4 GB");
 
-    setDispatchBlock({ kind: "spend", reason: "Tetto di spesa giornaliero raggiunto." });
+    setDispatchBlock({ kind: "spend", reason: "Tetto di consumo giornaliero raggiunto." });
     expect(s.get(t.id)!.task.queueReason!.kind).toBe("spend_cap");
 
     // Outside the queue the block is not what that card is waiting on: a step

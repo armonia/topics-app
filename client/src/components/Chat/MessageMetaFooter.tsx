@@ -11,7 +11,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { shortTokens } from '../../lib/formatTokens';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { hoverRevealClass } from '../../lib/hoverReveal';
-import { usageAmount } from '../../lib/usageAmount';
+import { usageAmount } from '../../../../shared/usage-amount';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
