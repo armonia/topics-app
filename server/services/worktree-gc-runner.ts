@@ -30,6 +30,9 @@ import { branchStatusFromRepo } from "./branch-status";
 import { abandonNoticeFromRepo } from "./worktree-abandon-notice";
 import { formatMb, parseSlimSkip, slimWorktree } from "./worktree-slim";
 import { archiveForCard, folderBranch, holdsWorkOffBranch, pinBeforeFree } from "./worktree-gc-pin";
+import { createMergedBranchReader, type MergedPrLookup } from "./merged-pr-files";
+import { createLeftoverBranchSweep, leftoverRepos } from "./leftover-branches";
+import type { MergedPrIndex } from "./merged-pr-index";
 import { commitWorktreeResidue } from "./worktree-residue";
 import { isTopicsSpawned } from "../lib/ghost-script";
 import { createOnlyCopyGuard } from "./worktree-gc-salvage";
@@ -148,6 +151,10 @@ export interface WorktreeGcDeps {
    * Closure deliberata (nasce dopo: lo stesso schema di previewList).
    */
   listOwnedScripts?: () => Array<{ processId: string; pid: number | null; projectPath: string; source?: string; status: string }>;
+  /** The merged pull requests of a branch (tests). Default: asked of GitHub. */
+  mergedPrLookup?: MergedPrLookup;
+  /** Every merged pull request of a repository, for the leftover branches (tests). Default: asked of GitHub. */
+  mergedPrIndex?: MergedPrIndex;
   /** The clock of the failed-pass rest (tests only). Default `Date.now`. */
   now?: () => number;
 }
@@ -159,6 +166,8 @@ export type GcRunSummary = WorktreeGcSummary & {
   capped?: number;
   /** The pass only worked out the plan: nothing was removed. */
   listOnly?: true;
+  /** Branches with no worktree deleted because their merged pull request holds them. */
+  leftoverBranches?: string[];
 };
 
 export interface WorktreeGcRunner {
@@ -201,6 +210,8 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     };
   };
   const git: GitRunner = deps.git ?? defaultRunGit;
+  const mergedBranches = createMergedBranchReader({ lookup: deps.mergedPrLookup, run: git });
+  const leftoverSweep = createLeftoverBranchSweep({ index: deps.mergedPrIndex, run: git, now: deps.now });
   const platform = deps.platform ?? process.platform;
 
   /**
@@ -523,9 +534,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       branchStatus: async (w) => {
         const repoPath = deps.projectStore.get(w.projectId)?.path;
         if (!repoPath) return "gone" as const;
-        const status = await branchStatusFromRepo(repoPath, w.branchName);
+        const status = await mergedBranches.status(repoPath, w.branchName);
         return status !== "unmerged" && await holdsWorkOffBranch(w, repoPath, git) ? "unmerged" : status;
       },
+      mergedPrNote: (w) => mergedBranches.note(deps.projectStore.get(w.projectId)?.path, w.branchName),
       headStatus: (w) => headStatusOfCheckout(w, deps.projectStore.get(w.projectId)?.path, git),
       abandonAfterDays: settings.abandonDays,
       idleDays: (taskId) => idleDaysOfTask(taskId),
@@ -718,6 +730,10 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
       if (root) { const { plan: _plan, ...rest } = root; summary.root = rest; }
       if (settings.gcForeign === "merged") summary.foreignRemoved = await foreignPass(passesCtx);
       summary.capped = await enforceCap();
+      summary.leftoverBranches = await leftoverSweep(leftoverRepos({
+        db: deps.db, worktrees: deps.worktreeStore.list(), projects: deps.projectStore.list?.() ?? [],
+        svc: deps.svc, announce: annuncia,
+      }));
       return summary;
     } catch (err) {
       console.error("[worktree-gc] sweep failed", err);

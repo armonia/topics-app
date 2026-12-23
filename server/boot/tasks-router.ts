@@ -17,7 +17,8 @@ import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-del
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
-import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { createMergedBranchReader } from "../services/merged-pr-files";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -98,6 +99,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
+  const mergedBranches = createMergedBranchReader();
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -198,7 +200,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;
       const repoPath = ctx.projectStore.get(wt.projectId)?.path;
       if (!repoPath) return null;
-      return branchStatusFromRepo(repoPath, wt.branchName);
+      return mergedBranches.status(repoPath, wt.branchName);
+    },
+    taskMergedPrNote: (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      return mergedBranches.note(wt && ctx.projectStore.get(wt.projectId)?.path, wt?.branchName);
     },
     // Delivery snapshot, taken when the task enters review: the branch plus the
     // most recent commit that is the task's OWN. The branch dies with the reap,
