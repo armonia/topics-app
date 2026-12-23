@@ -232,7 +232,7 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
                       {d.filename}
                     </button>
                   ) : (
-                    <div className="text-compact text-app-text truncate" title={d.filename} data-testid="browser-download-item">
+                    <div className="text-compact text-app-text truncate" data-testid="browser-download-item">
                       {d.filename}
                     </div>
                   )}

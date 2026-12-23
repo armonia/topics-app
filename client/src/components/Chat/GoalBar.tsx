@@ -279,7 +279,6 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
           {byAgent && (
             <span
               data-testid="goal-by-agent"
-              title={tr('goal.byAgent')}
               className="flex-shrink-0 rounded border border-app-border px-1 py-px text-mini uppercase tracking-wide text-app-text-muted"
             >
               <Bot size={11} aria-hidden="true" className="sm:hidden" />

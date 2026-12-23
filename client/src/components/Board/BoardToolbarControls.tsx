@@ -214,7 +214,7 @@ export function DeliveryControl({ unlanded, onOpen }: { unlanded: BoardTask[]; o
                       {p.commits.map((c) => (
                         <li key={c.hash} className="flex items-baseline gap-1.5 text-mini leading-tight">
                           <code className="shrink-0 text-app-text-muted">{c.hash}</code>
-                          <span className="min-w-0 flex-1 truncate text-app-text-heading" title={c.subject}>{c.subject}</span>
+                          <span className="min-w-0 flex-1 truncate text-app-text-heading">{c.subject}</span>
                           <span className="shrink-0 text-app-text-faint">{c.author} · {c.when}</span>
                         </li>
                       ))}

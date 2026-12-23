@@ -22,7 +22,7 @@ export function CompactQuestion({ question, options, busy, onAnswer }: {
   const text = stripMarkdown(question);
   return (
     <div className="mt-1 space-y-1" data-testid="card-compact-question">
-      <p className="line-clamp-2 break-words text-compact leading-snug text-app-text" title={text}>{text}</p>
+      <p className="line-clamp-2 break-words text-compact leading-snug text-app-text">{text}</p>
       {options.length > 0 && <div onClick={(e) => e.stopPropagation()}>
         <OpenQuestionAnswer
           question={cardQuestion('card-compact', text, options)}

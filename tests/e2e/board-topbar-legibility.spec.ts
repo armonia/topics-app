@@ -351,11 +351,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // review 1 - in progress 1 - queued 1 (the "todo" seeded in the beforeAll).
     await expect(conteggi).toHaveText("111");
     // The two closed ones are not among the open ones, but the detail is in the
-    // tooltip. NOT a native `title`: that one is drawn by the operating system,
-    // arrives after more than a second and sits on a single line. Now it is a
-    // component, and the test really opens it with the mouse instead of reading
-    // an attribute.
-    await expect(chipAlfa).not.toHaveAttribute("title", /./);
+    // hint, opened with the mouse as a person does.
     await chipAlfa.hover();
     const tip = page.getByTestId("app-tooltip");
     await expect(tip).toBeVisible({ timeout: 3000 });

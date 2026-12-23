@@ -88,6 +88,14 @@
   }
 }
 
+/* A cut line sliding under the pointer (`lib/textScroll.ts`): the dots give way
+   to a fade on each edge that still hides text. Outside `@layer`, or the
+   `text-overflow` of the truncating utilities would win. */
+[data-text-scroll] { text-overflow: clip !important; }
+[data-text-scroll="right"] { mask-image: linear-gradient(to left, transparent, #000 16px); }
+[data-text-scroll="left"] { mask-image: linear-gradient(to right, transparent, #000 16px); }
+[data-text-scroll="both"] { mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+
 /* LA MISURA DI LETTURA della chat.
    Una riga lunga quanto una pane larga si legge male: l'occhio, tornando a
    capo, perde il rigo. È il motivo per cui ogni superficie di lettura seria —

@@ -199,7 +199,7 @@ function Weights({ view, tr, locale, pad, filesOnly }: { view: ContextView; tr: 
       {view.harnesses.map((h) => (
         <div key={h.name} data-testid="context-harness" className="py-1">
           <div className="flex items-center gap-2 text-compact">
-            <span className="w-26 flex-none truncate text-app-text" title={h.name}>{h.name}</span>
+            <span className="w-26 flex-none truncate text-app-text">{h.name}</span>
             <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-app-border">
               <span className="block h-full rounded-full bg-primary/70" style={{ width: `${Math.max(4, Math.round((h.tokens / max) * 100))}%` }} />
             </span>

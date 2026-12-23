@@ -1126,7 +1126,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
             role="alert"
           >
             <AlertTriangle size={13} className="flex-shrink-0" />
-            <span className="flex-1 min-w-0 truncate" title={browser.error}>{browser.error}</span>
+            <span className="flex-1 min-w-0 truncate">{browser.error}</span>
             {(browser.errorUrl || browser.url) && (
               <button
                 onClick={() => browser.navigate(browser.errorUrl || browser.url)}
