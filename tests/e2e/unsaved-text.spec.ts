@@ -206,7 +206,7 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
   await expect(sides.nth(0)).toContainText("riga dell'agente");
   await expect(sides.nth(1)).toContainText("Il tuo testo");
   await expect(sides.nth(1)).toContainText("la mia riga");
-  await expect(editorOf(main)).toHaveCount(0);
+  await expect(main.getByTestId("file-pane").locator(".cm-content").filter({ visible: true })).toHaveCount(2);
   for (const width of [375, 768, 1440]) {
     await main.setViewportSize({ width, height: 900 });
     const compare = notice.getByRole("button", { name: "Confronta" });
