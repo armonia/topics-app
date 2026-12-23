@@ -2,66 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-settings-dropdown.spec.ts",
-      "title": "DROP-09: the board's own workflow rules, CI phase switch and paths a person must look at, are written and come back after a reload",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toHaveValue(expected) failed\n\nLocator: getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\nExpected pattern: /client\\/src\\/\\*\\* # interface/\nReceived string:  \"\"\nTimeout: 10000ms\n\nCall log:\n  - Expect \"toHaveValue\" with timeout 10000ms\n  - waiting for getByTestId('board-settings-panel').getByTestId('board-workflow-paths')\n    14 × locator resolved to <textarea rows=\"2\" spellcheck=\"false\" data-testid=\"board-workflow-paths\" placeholder=\"client/src/** # interface↵scripts/** # the judge\" class=\"w-full resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 …",
-      "sha": "cd5a7662d9d3da6b904ed246f2a3c8724c1684cf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50694376189",
-      "shard": "5",
-      "at": "2026-12-20T23:43:24.438Z"
-    },
-    {
-      "file": "board-column-volume.spec.ts",
-      "title": "COLVOL-10: a search finds the OLDEST closed card, past the 120 a capped read would bring",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the search reaches the oldest closed card\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('kanban-column-body-done').locator('[data-task-card=\"2e7451d3-f754-4eb3-957d-37bfc7bbe6bf\"]')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - the search reaches the oldest closed card with timeout 15000ms\n  - waiting for getByTestId('kanban-column-body-done').locator('[data-task-card=\"2e7451d3-f754-4eb3-957d-37bfc7bbe6bf\"]')",
-      "sha": "cd5a7662d9d3da6b904ed246f2a3c8724c1684cf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50694376189",
-      "shard": "5",
-      "at": "2026-12-20T23:43:24.438Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "cd5a7662d9d3da6b904ed246f2a3c8724c1684cf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50694376189",
-      "shard": "1",
-      "at": "2026-12-20T23:42:27.354Z"
-    },
-    {
-      "file": "question-survives-reload.spec.ts",
-      "title": "an answered question stays out of the folded turn: [tool, answered question, tool, text] after a reload",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
-      "sha": "cd5a7662d9d3da6b904ed246f2a3c8724c1684cf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50694376189",
-      "shard": "1",
-      "at": "2026-12-20T23:42:27.354Z"
-    },
-    {
-      "file": "browser-downloads-folder-denied.spec.ts",
-      "title": "the finished entry says the folder was denied and where the file was saved, at every width",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('browser-downloads-menu')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 5000ms\n  - waiting for getByTestId('browser-downloads-menu')",
-      "sha": "cd5a7662d9d3da6b904ed246f2a3c8724c1684cf",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50694376189",
-      "shard": "8",
-      "at": "2026-12-20T23:45:08.932Z"
-    },
-    {
       "file": "chat-turn-end-still.spec.ts",
       "title": "a reader who scrolled up with the wheel stays where they are when the turn ends",
       "project": "webkit",
@@ -24000,6 +23940,66 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51327055308",
       "shard": "6",
       "at": "2026-12-23T12:21:20.995Z"
+    },
+    {
+      "file": "chat-infinite-scroll.spec.ts",
+      "title": "Home: la fusione cade a lista ferma e le righe lette non si muovono",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: ro: from the frame before the merge, the messages read do not move\n\nexpect(received).toBeLessThanOrEqual(expected)\n\nExpected: <= 1\nReceived:    536.9000000000001",
+      "sha": "b265243bb49787618083f9e83daedb9b621a9584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51327060539",
+      "shard": "2",
+      "at": "2026-12-23T12:23:40.502Z"
+    },
+    {
+      "file": "chat-changed-files.spec.ts",
+      "title": "una conversazione che ha solo letto non mostra il chip",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: page.goto: WebKit encountered an internal error\nCall log:\n  - navigating to \"http://localhost:13910/\", waiting until \"load\"",
+      "sha": "b265243bb49787618083f9e83daedb9b621a9584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51327060539",
+      "shard": "4",
+      "at": "2026-12-23T12:23:35.146Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"de398be2-45a2-497b-b285-6cbd8bdf7eb7\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798028073614\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "b265243bb49787618083f9e83daedb9b621a9584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51327060539",
+      "shard": "3",
+      "at": "2026-12-23T12:20:53.189Z"
+    },
+    {
+      "file": "topics-archive-boot.spec.ts",
+      "title": "ARCHIVE-BOOT-01: an archived topic leaves the boot list and the live cache; «Mostra archiviati» brings it back and reopening restores it",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).not.toContain(expected) // indexOf\n\nExpected substring: not \"07609456-a75d-4e11-a07b-77219935436c\"\nReceived string:        \"{\\\"453de1b1-0f05-4a31-bf6c-4f06af123584\\\":{\\\"id\\\":\\\"453de1b1-0f05-4a31-bf6c-4f06af123584\\\",\\\"name\\\":\\\"Web Search Test\\\",\\\"slug\\\":\\\"web-search-test\\\",\\\"parentId\\\":null,\\\"links\\\":[],\\\"sessionKey\\\":\\\"topic:453de1b1\\\",\\\"color\\\":\\\"#5865f2\\\",\\\"icon\\\":\\\"MessageSquare\\\",\\\"createdAt\\\":\\\"2026-12-23T12:06:19.851Z\\\",\\\"updatedAt\\\":\\\"2026-12-23T12:06:19.851Z\\\",\\\"archived\\\":false,\\\"sortOrder\\\":0,\\\"autonomyLevel\\\":\\\"auto-apply\\\"},\\\"3096ba45-ec6b-4390-81b1-8a9af158…",
+      "sha": "b265243bb49787618083f9e83daedb9b621a9584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51327060539",
+      "shard": "6",
+      "at": "2026-12-23T12:26:01.670Z"
+    },
+    {
+      "file": "browser-native-host-sync.spec.ts",
+      "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\nCall Log:\n- Timeout 5000ms exceeded while waiting on the predicate",
+      "sha": "b265243bb49787618083f9e83daedb9b621a9584",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51327060539",
+      "shard": "6",
+      "at": "2026-12-23T12:26:01.670Z"
     }
   ]
 }
