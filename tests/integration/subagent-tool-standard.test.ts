@@ -19,6 +19,9 @@ import { newestClaudeId } from "../../server/providers/native/model-catalog";
 /** The plain sub-agent default the server resolves: the newest Sonnet served (the floor, offline). */
 const PLAIN_SUBAGENT_MODEL = newestClaudeId("sonnet");
 
+/** A machine with room, measured: without one the door holds each parent to 5 (SUBAGENT-15). */
+const AMPLE = () => ({ admit: true, blockedBy: null, firstAgentExempt: false, costCoreUnits: 0.5 });
+
 const ROOT = testTmpDir("subagent-std");
 const SOCKET_PATH = `${ROOT}/b.sock`;
 const PROJECT = `${ROOT}/proj`;
@@ -148,6 +151,7 @@ beforeAll(async () => {
   sharedMod._setTerminalTrackerForTests(null);
   terminal.setSubAgentExitHandler((info) => { reports.push(info); });
   router = terminal.createTerminalRouter(ctx) as typeof router;
+  terminal.setChildAdmissionPreview(AMPLE);
   await until("the reconcile list", () => bridge.received.some((m) => m.type === "list"), 5_000);
 }, 30_000);
 
@@ -488,7 +492,7 @@ describe("limits counted from the rows (SUBAGENT-15)", () => {
       terminal.setChildAdmissionPreview(() => ({ admit: false, blockedBy: "cpu", firstAgentExempt: false, costCoreUnits: 0.5 }));
       expect((await spawn(SONNET_CHAT, {})).status).toBe(200);
     } finally {
-      terminal.setChildAdmissionPreview(null);
+      terminal.setChildAdmissionPreview(AMPLE);
     }
   }, 30_000);
 
@@ -523,7 +527,7 @@ describe("limits counted from the rows (SUBAGENT-15)", () => {
       expect(body.error).toContain("0.5 GB");
       expect(body.error).toContain("1 live for this parent");
     } finally {
-      terminal.setChildAdmissionPreview(null);
+      terminal.setChildAdmissionPreview(AMPLE);
       shutdownDispatchers();
     }
   }, 60_000);
@@ -537,6 +541,87 @@ describe("limits counted from the rows (SUBAGENT-15)", () => {
     expect(status).toBe(429);
     expect(body.error).toContain("depth limit (2)");
   }, 60_000);
+});
+
+/** The route, the real dispatcher gate and a fake CLI: how many of a burst get in (SUBAGENT-15). */
+describe("a burst of sub-agents is held by the memory it will take (SUBAGENT-15)", () => {
+  const stopAll = () => ctx.db.run("UPDATE subagents SET state = 'stopped', ended_at = ? WHERE state = 'running'", [new Date().toISOString()]);
+  async function forgetBirths(): Promise<void> {
+    // Absent before the cure, and these tests must run red there too.
+    try { (await import("../../server/lib/subagent-births"))._resetChildBirths(); } catch { /* no reservations yet */ }
+  }
+
+  async function onMachine<T>(held: { measurable: boolean; heldGB: number | null }, run: () => Promise<T>): Promise<T> {
+    const terminal = await import("../../server/routes/terminal");
+    const { createDispatchResourceBlock } = await import("../../server/services/dispatch-resource-block");
+    const { countRunningLocalChildren } = await import("../../server/lib/subagent-store");
+    const births = await import("../../server/lib/subagent-births").catch(() => null);
+    const { harness, shutdownDispatchers } = await import("../../server/services/dispatch-admission-parity-helpers");
+    const heldMemory = () => ({ ...held, latestGB: held.heldGB, coveredMs: 120_000 });
+    const { dispatcher } = harness({
+      heldMemory,
+      isCliRuntime: () => false,
+      resourceBlock: createDispatchResourceBlock({ worktreesPath: () => ROOT, readFreeGB: () => 500, heldMemory, isCliRuntime: () => false }),
+      liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
+      newbornSubagents: () => births?.countChildBirths() ?? 0,
+    });
+    stopAll();
+    await forgetBirths();
+    terminal.setChildAdmissionPreview(() => dispatcher.childAdmissionPreview?.() ?? null);
+    try {
+      return await run();
+    } finally {
+      terminal.setChildAdmissionPreview(AMPLE);
+      shutdownDispatchers();
+      stopAll();
+      await forgetBirths();
+    }
+  }
+
+  /** `n` spawns asked at once, as a model fans them out. */
+  async function burst(parent: string, n: number) {
+    const answers = await Promise.all(Array.from({ length: n }, async () => {
+      const res = await call(`${agents(parent)}/spawn`, "POST", { prompt: "Find the call sites of deliverExit.", runtime: "claude-code" });
+      return { status: res.status, body: await res.json() as { agentId?: string; error?: string } };
+    }));
+    for (const a of answers) if (a.status === 200) spawned.push({ parent, agentId: a.body.agentId! });
+    expect(answers.filter((a) => a.status !== 200 && a.status !== 429)).toEqual([]);
+    return { passed: answers.filter((a) => a.status === 200), refused: answers.filter((a) => a.status === 429) };
+  }
+  const chat = (n: number) => { const key = topicKey(n); topic(key, "claude-sonnet-5-5"); return key; };
+
+  // 1.5 GB floor + 0.5 GB per child: (20 - 1.5) / 0.5 = 37, which is 18.5 GB of the 20 free.
+  test("250 asked with 20 GB free: 37 start, the rest are told how much is missing and when to retry", async () => {
+    await onMachine({ measurable: true, heldGB: 20 }, async () => {
+      const { passed, refused } = await burst(chat(11), 250);
+      expect(passed.length).toBe(37);
+      expect(refused[0]!.body.error).toMatch(/short by 0\.5 GB: needs 20\.5 GB, has 20\.0 GB/);
+      expect(refused[0]!.body.error).toMatch(/Retry in \d+ s/);
+    });
+  }, 240_000);
+
+  test("100 grandchildren weigh on the same reserve as their parent: 36 start", async () => {
+    await onMachine({ measurable: true, heldGB: 20 }, async () => {
+      const [child] = (await burst(chat(12), 1)).passed;
+      expect((await burst(child!.body.agentId!, 100)).passed.length).toBe(36);
+      // The tree has spent the machine: another chat gets nothing either.
+      expect((await burst(chat(13), 1)).passed.length).toBe(0);
+    });
+  }, 240_000);
+
+  test("memory that cannot be measured: 5 per parent, never no brake", async () => {
+    await onMachine({ measurable: false, heldGB: null }, async () => {
+      const { passed, refused } = await burst(chat(14), 60);
+      expect(passed.length).toBe(5);
+      expect(refused[0]!.body.error).toContain("cannot be measured");
+    });
+  }, 240_000);
+
+  test("10 asked with 1 GB free: only the first-seat child starts", async () => {
+    await onMachine({ measurable: true, heldGB: 1 }, async () => {
+      expect((await burst(chat(15), 10)).passed.length).toBe(1);
+    });
+  }, 120_000);
 });
 
 describe("the roster, the transcript reads and the slots of a live child (SUBAGENT-11, 14, 15, 16)", () => {
