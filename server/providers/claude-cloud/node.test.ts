@@ -169,14 +169,14 @@ describe("nodo cloud", () => {
     const config = join(root, "user.gitconfig");
     const { GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TRACE2_EVENT } = process.env;
     const saved = { GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TRACE2_EVENT };
-    const posix = (path: string) => path.replaceAll("\\", "/");
+    const forwardSlashes = (path: string) => path.replaceAll("\\", "/");
     try {
       updateTags(tags.map((t) => `create ${t} ${sh(["rev-parse", "main"], origin)}\n`));
       const tip = cloud.work();
       cloud.events.push({ type: "result", subtype: "success", uuid: "r1", result: "done" });
       mkdirSync(hooks, { recursive: true });
-      writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\necho "$1" >> "${posix(calls)}"\n`, { mode: 0o755 });
-      writeFileSync(config, `[core]\n\thooksPath = ${posix(hooks)}\n`);
+      writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\necho "$1" >> "${forwardSlashes(calls)}"\n`, { mode: 0o755 });
+      writeFileSync(config, `[core]\n\thooksPath = ${forwardSlashes(hooks)}\n`);
       process.env.GIT_CONFIG_GLOBAL = config;
       // The test preload forces its own `core.hooksPath` through these, over any config file.
       process.env.GIT_CONFIG_COUNT = "0";
