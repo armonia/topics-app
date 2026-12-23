@@ -9,7 +9,7 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { STATUS_ICON } from '../../lib/statusVisual';
-import { ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
+import { FileCode, FolderTree, GitBranch, ChevronRight, ArrowUpRight, Archive, ArchiveRestore, TerminalSquare, Globe, FolderOpen, MoreHorizontal, Plus, X, CheckCheck, Pin, PinOff, LayoutGrid, Activity, BookOpen, Cpu, BarChart3, Workflow, Kanban, UserRound, BellOff, BellRing, type LucideIcon, Share2, Gauge } from 'lucide-react';
 import {
   usePendingActionStatus,
   useTerminalPendingStatus,
@@ -167,6 +167,8 @@ function describeChildAttention(children: SidebarItem[] | undefined): string | u
 // per utility type at the call sites.
 const UTILITY_ROW_ICONS: Record<string, LucideIcon> = {
   Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge,
+  // A project's own views, when one is in another window (WINDOW-06).
+  FileCode, FolderTree, GitBranch, Terminal: TerminalSquare,
 };
 
 /** La pane della Board generale. È anche la sua chiave di fissaggio: al
