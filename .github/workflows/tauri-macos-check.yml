@@ -54,3 +54,9 @@ jobs:
       - name: Cargo test (person_key)
         run: cargo test --lib person_key
         working-directory: desktop-tauri/src-tauri
+
+      # The theme and the time zone are read inside the app: only macOS says whether a change made
+      # by another process is seen.
+      - name: Cargo test (settings read in process)
+        run: cargo test --lib mac_settings
+        working-directory: desktop-tauri/src-tauri
