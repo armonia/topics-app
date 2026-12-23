@@ -651,6 +651,54 @@ pub fn note_announced_eta(db: &Db, turn_id: i64, text: &str, at: i64) {
     set_eta(db, turn_id, left, at);
 }
 
+/// How long a delivery time told to the chat stays on record: the longest work seen ran a couple of days.
+const DELIVERY_TIME_KEEP_MS: i64 = 7 * 86_400_000;
+
+/// A message leaving for the chat at `at` with a delivery time («entro le 19:00», «la consegna slitta alle 13:30»): it
+/// is kept with the turn that said it, for the ⏳ lines of the work (`delivery_due`). The ⏳ lines the code writes carry
+/// the step of a job, not a word given to the person: of the `bg:` origins only the agent's answers and outcomes count.
+pub fn note_delivery_time(db: &Db, m: &crate::outbox::Message, at: i64) {
+    let mut origin = m.origin.split(':');
+    let kind = origin.next().unwrap_or_default();
+    let id = origin.next().and_then(|i| i.parse::<i64>().ok());
+    let said = match kind {
+        "invio" | "turno" | "manda" => true,
+        "bg" => matches!(origin.next(), Some("appeso" | "esito")),
+        _ => false,
+    };
+    let Some(due) = said.then(|| crate::promises::delivery_time(m.text, at)).flatten() else { return };
+    let c = db.lock().unwrap();
+    let turn: Option<i64> = match kind {
+        "invio" | "turno" => id,
+        "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get(0)).ok(),
+        _ => None,
+    };
+    let _ = c.execute("DELETE FROM delivery_times WHERE t < ?1", [at - DELIVERY_TIME_KEEP_MS]);
+    let _ = c.execute("INSERT INTO delivery_times (channel, chat, thread, turn_id, t, due) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", rusqlite::params![m.channel, m.chat, m.thread, turn, at, due]);
+}
+
+/// The last delivery time told about the work of this chat that started at `started`. A time said by a turn belongs to
+/// the works that turn launched; one said by a turn that launched nothing, or by no turn, belongs to the work only if
+/// no other was running in the thread then.
+pub(crate) fn delivery_due(db: &Db, channel: &str, chat: &str, thread: Option<&str>, started: i64) -> Option<i64> {
+    db.lock()
+        .unwrap()
+        .query_row(
+            "SELECT d.due FROM delivery_times d
+             WHERE EXISTS (SELECT 1 FROM bg_jobs b WHERE b.turn_id = d.turn_id AND b.channel = ?1 AND b.chat = ?2
+                           AND COALESCE(b.thread, '') = COALESCE(?3, '') AND COALESCE(b.work_started, b.started) = ?4)
+                OR (d.channel = ?1 AND d.chat = ?2 AND COALESCE(d.thread, '') = COALESCE(?3, '') AND d.t >= ?4
+                    AND NOT EXISTS (SELECT 1 FROM bg_jobs b WHERE b.turn_id = d.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM bg_jobs b WHERE b.channel = ?1 AND b.chat = ?2
+                                    AND COALESCE(b.thread, '') = COALESCE(?3, '') AND COALESCE(b.work_started, b.started) <> ?4
+                                    AND COALESCE(b.work_started, b.started) <= d.t AND (b.state = 'running' OR COALESCE(b.ended, 0) >= d.t)))
+             ORDER BY d.t DESC, d.rowid DESC LIMIT 1",
+            rusqlite::params![channel, chat, thread, started],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
 /// The estimates sent with `invia` since `since` (`note_announced_eta`) go to the turn's jobs that have none, oldest
 /// first, each counted from when it was said. Returns how many jobs took one.
 pub fn apply_announced_etas(db: &Db, turn_id: i64, since: i64) -> usize {

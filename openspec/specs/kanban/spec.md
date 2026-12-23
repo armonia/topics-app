@@ -395,6 +395,12 @@ Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `
 - **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
 - **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
 
+Lo stesso riferimento breve SHALL valere per ogni argomento di ogni strumento che riceve l'id di una card (`task_id`, `parent_task_id`, `blocked_by_task_id`, `until_task_id`, `approve_task_ids`), con le stesse risposte: un prefisso ambiguo o sconosciuto non scrive nulla. La risoluzione SHALL stare in un solo punto per le rotte degli agenti.
+
+#### Scenario: uno strumento nuovo riceve l'id di una card
+- **GIVEN** un argomento `…task_id` aggiunto al catalogo degli strumenti senza il suo caso di prova
+- **WHEN** girano i test
+- **THEN** `server/mcp/card-tools.test.ts` SHALL fallire
 
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
@@ -803,6 +809,18 @@ difetto: una verifica che conferma ciò che non ha esaminato.
 - **AND** nessuno di essi compare in un commit di tutta la storia
 - **WHEN** il rapporto viene verificato
 - **THEN** il rilievo dice che nessun simbolo dichiarato è mai stato scritto
+
+#### Scenario: un nome che git non traccia non è per forza un file mancante
+
+- **GIVEN** un rapporto che nomina un elenco di sole estensioni (`.md/.txt/.js`),
+  un file degli agenti sotto `~/.claude` (`MEMORY.md`) o un file che il
+  `.gitignore` del repo nomina per intero (`CLAUDE.md`)
+- **WHEN** il rapporto viene verificato
+- **THEN** non viene prodotto nessun rilievo sul file
+- **AND** un file inventato resta segnalato, anche sotto una regola ignore con
+  caratteri jolly (`docs/*`), salvo due casi: il suo nome esiste gia' sotto
+  `~/.claude` (citato senza `~/` né `/` iniziale), oppure il `.gitignore` lo
+  nomina per intero e la cartella citata esiste
 
 #### Scenario: un rapporto senza rivendicazioni non passa in silenzio
 

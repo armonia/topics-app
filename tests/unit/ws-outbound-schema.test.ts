@@ -240,6 +240,7 @@ describe('outbound registry contract', () => {
       'message:new',
       'open-project',
       'open-questions:updated',
+      'open-tab',
       'pane:focus-suggest',
       'person-key:changed',
       'person-key:enroll-requested',
@@ -472,8 +473,9 @@ describe('outbound registry contract', () => {
   // 115 -> 116: `open-questions:updated`, the list of questions an agent pinned above a chat.
   // 116 -> 117: `person-key:enroll-requested`, a new signing key waits for the paired phone to
   // approve its fingerprint (card b08e24b5). Sender `server/routes/person-key.ts`, listener `PersonKeyNotice.tsx`.
-  test('all 117 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(117);
+  // 117 -> 118: `open-tab`, a link the browser hands to the desktop app (OSLINK-02).
+  test('all 118 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(118);
   });
 });
 

@@ -24,7 +24,7 @@ import { getPrimaryRole, reportStaleAnswer } from "../lib/primary-role";
 import { noteNodeAnswer } from "../lib/primary-boot-hold";
 import type { WorktreePlanEntryPayload } from "../../shared/worktree-plan";
 import type { WorktreePolicy, WorktreeSummary } from "../../shared/worktree-summary";
-import { capabilitiesFromWire, type MachineCapabilities } from "./machine-capabilities";
+import { capabilitiesFromWire, requiresFromWire, type MachineCapabilities } from "./machine-capabilities";
 export {
   readNodeToken,
   readDelegatedNodeToken,
@@ -231,6 +231,7 @@ export interface NodeRunReport {
    * what every caller assumed before.
    */
   archived?: boolean;
+  requires?: string[] | null; // the node card's declared needs, absent from an older node
   /**
    * What the run has spent on the node so far, absolute (a floor, like the local
    * counters). An older node does not send it: absent reads as "unknown".
@@ -667,7 +668,7 @@ export function createNodeClient(deps: NodeClientDeps): NodeClient {
         baseSha: typeof out.baseSha === "string" ? out.baseSha : null,
         stat: out.stat ?? null,
         reason: typeof out.reason === "string" ? out.reason : null,
-        archived: out.archived === true,
+        archived: out.archived === true, requires: requiresFromWire(out.requires),
         usage: parseRunUsage(out.usage),
         aliveAt: typeof out.aliveAt === "number" && Number.isFinite(out.aliveAt) ? out.aliveAt : null,
       };

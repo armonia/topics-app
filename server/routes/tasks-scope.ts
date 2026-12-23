@@ -61,6 +61,8 @@ export interface TasksLate {
   checksWaitSince: Map<string, number>;
   /** Checks running right now in the gate's lanes (the scheduled review reads it to stay under the same cap). */
   checksRunning(): number;
+  /** Ends this card's live round with no verdict; resolves when nothing of it runs any more (`ChecksGate.cancel`). */
+  cancelChecks(taskId: string): Promise<void>;
   enterCiPhase: ReturnType<typeof createCiPhase>["enterCiPhase"];
   landDirect(projectId: string, taskId: string, landOpts?: { force?: boolean }): LandingTicket;
   afterDelivery: ReturnType<typeof createCiPhase>["afterDelivery"];
