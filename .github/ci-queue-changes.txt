@@ -196,3 +196,4 @@ merge_group: ink-budget step Frame and idle budgets (full speed) changed
 merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
 push: ink-budget step Frame and idle budgets (full speed) changed
 push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+# No step changes here, but on a self-hosted runner check:ink now abstains (exit 2, a warning) instead of measuring: scripts/check-ink-latency.ts. The PR job ink-budget still blocks.
