@@ -1,14 +1,28 @@
 import type { AppContext, RouteHandler } from "../types";
 import type { DiskSpaceService } from "../services/disk-space-service";
 
-/** What takes disk space, how much is free, and "measure now". */
-export function createDiskSpaceRouter(ctx: Pick<AppContext, "json">, space: DiskSpaceService): RouteHandler {
-  return async function diskSpaceRouter(_req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
+const REFUSED = { unknown: 404, "shown-only": 409, busy: 409 } as const;
+
+/** What takes disk space, how much is free, "measure now", "free now" and the choice of each entry. */
+export function createDiskSpaceRouter(ctx: Pick<AppContext, "json" | "readJSON">, space: DiskSpaceService): RouteHandler {
+  return async function diskSpaceRouter(req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     if (method === "GET" && pathname === "/api/disk-space") return ctx.json(space.state());
     if (method === "POST" && pathname === "/api/disk-space/measure") {
       // Minutes of work: the answer says it started, `measuring` says when it is over.
       void space.measureAll().catch((e) => console.warn("[disk-space] round failed:", e instanceof Error ? e.message : e));
       return ctx.json(space.state(), 202);
+    }
+    const target = /^\/api\/disk-space\/entries\/([a-z-]+)(\/clear)?$/.exec(pathname);
+    if (!target) return null;
+    if (method === "POST" && target[2]) {
+      const answer = space.clearNow(target[1]!);
+      return answer === "started" ? ctx.json(space.state(), 202) : ctx.json({ error: answer }, REFUSED[answer]);
+    }
+    if (method === "PUT" && !target[2]) {
+      const body = (await ctx.readJSON(req)) as { auto?: unknown } | null;
+      if (typeof body?.auto !== "boolean") return ctx.json({ error: "auto must be true or false" }, 400);
+      const answer = space.setAuto(target[1]!, body.auto);
+      return answer === "saved" ? ctx.json(space.state()) : ctx.json({ error: answer }, REFUSED[answer]);
     }
     return null;
   };
