@@ -563,7 +563,7 @@ describe("a burst of sub-agents is held by the memory it will take (SUBAGENT-15)
       isCliRuntime: () => false,
       resourceBlock: createDispatchResourceBlock({ worktreesPath: () => ROOT, readFreeGB: () => 500, heldMemory, isCliRuntime: () => false }),
       liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
-      newbornSubagents: () => births?.countChildBirths() ?? 0,
+      recentSubagents: () => births?.countChildBirths() ?? 0,
     });
     stopAll();
     await forgetBirths();

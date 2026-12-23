@@ -155,6 +155,8 @@ beforeAll(async () => {
   sharedMod._setTerminalTrackerForTests(null);
   terminal.setSubAgentExitHandler((info) => { reports.push(info); info.settle?.(); });
   router = terminal.createTerminalRouter(ctx) as typeof router;
+  // A machine with room, measured: without one the door holds each parent to 5 (SUBAGENT-15).
+  terminal.setChildAdmissionPreview(() => ({ admit: true, blockedBy: null, firstAgentExempt: false, costCoreUnits: 0.5 }));
   const native = await import("../../server/lib/native-subagents");
   native.configureNativeSubagents({
     route: fakeChatRoute,

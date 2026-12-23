@@ -140,9 +140,9 @@ export function createAdmission(ctx: DispatcherCtx) {
     // the kernel's reading already holds what they really use.
     // A newborn sub-agent is the exception: it is in no reading yet, so it is reserved in both
     // modes, for children and cards alike (SUBAGENT-15).
-    const newborns = deps.newbornSubagents?.() ?? 0;
+    const recentChildren = deps.recentSubagents?.() ?? 0;
     const reserved = (resources ? 0 : (nativeChild ? 0 : cardPrices.reservedMemGB(launchEntries, Date.now())) + exemptReservedGB)
-      + newborns * childPriceGB();
+      + recentChildren * childPriceGB();
     // TWO QUESTIONS, AND EACH GETS ITS OWN CENSUS WHOLE.
     //
     // `ourWorkRunning` is the SAME "zero" the budget axis counts for
@@ -164,8 +164,8 @@ export function createAdmission(ctx: DispatcherCtx) {
       cardGB: price,
       ...(floorGB != null ? { floorGB } : {}),
       reservedGB: reserved,
-      reservedCards: (resources ? 0 : launches.length + exemptReservedCards) + newborns,
-      spendingHere: launches.length + exemptReservedCards + newborns + Math.max(0, checks) > 0,
+      reservedCards: (resources ? 0 : launches.length + exemptReservedCards) + recentChildren,
+      spendingHere: launches.length + exemptReservedCards + recentChildren + Math.max(0, checks) > 0,
       ourWorkRunning: (localMemorySeatTaken() ? 1 : 0) + Math.max(0, checks)
         + noCheckExemptions.untrackedCount(new Set(inFlight.keys())) > 0 || childrenHere,
     }) ?? { reason: null, kind: null, memoryFirstCardExempt: false };
@@ -370,7 +370,7 @@ export function createAdmission(ctx: DispatcherCtx) {
         // The first-seat exemption is for a machine with nothing of ours on it, and live sub-agents
         // are ours: without this a chat with no card running is never held by memory (SUBAGENT-15).
         // A newborn counts too: in a burst its row is not written yet.
-        if (!verdict.memoryFirstCardExempt || !(deps.liveLocalSubagents?.() || deps.newbornSubagents?.())) return verdict;
+        if (!verdict.memoryFirstCardExempt || !(deps.liveLocalSubagents?.() || deps.recentSubagents?.())) return verdict;
         const held = ask(true);
         // A window still warming up measures nothing: it holds no child that the exemption let through.
         return held.kind === "memory_warmup" ? verdict : held;

@@ -137,7 +137,7 @@ export interface DispatcherDeps {
   /** Sub-agents working on this machine, chat children included. Absent = none. */
   liveLocalSubagents?: () => number;
   /** Local sub-agents admitted in the last two minutes, not in the memory reading yet (SUBAGENT-15). */
-  newbornSubagents?: () => number;
+  recentSubagents?: () => number;
   /** Whether the selected agent runtime is the CLI process runtime. */
   isCliRuntime?: () => boolean;
   /**

@@ -390,7 +390,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
     // `hold` is the dispatcher's: the price of one card, the memory kept for the
     // turns in flight, and whether any of our work is on the machine.
     liveLocalSubagents: () => countRunningLocalChildren(ctx.db),
-    newbornSubagents: () => countChildBirths(),
+    recentSubagents: () => countChildBirths(),
     resourceBlock: createDispatchResourceBlockFromInputs({
       worktreesPath: () => ctx.worktreeManager.worktreesDir(),
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root
