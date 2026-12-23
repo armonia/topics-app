@@ -210,7 +210,7 @@ export function AgentToolsPage({ agents, onLimit }: { agents?: { id: string; nam
       </ul>
       {(['mcp', 'skills'] as const).map((kind) => (
         <form key={kind} className={`${ROW} pt-1`} onSubmit={(e) => { e.preventDefault(); addSource(kind); }}>
-          <input
+          <input /* draft-exempt: a short name, retyped in seconds */
             data-testid={`agent-tools-add-${kind}-input`}
             value={extra[kind]}
             onChange={(e) => setExtra((x) => ({ ...x, [kind]: e.target.value }))}

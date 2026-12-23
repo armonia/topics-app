@@ -42,7 +42,7 @@ export function ReadableViewChoice() {
         onChange={(v) => save({ fallbackEnabled: v })}
       />
       {settings.fallbackEnabled && (
-        <TextField
+        <TextField /* draft-exempt: a model id, not a sentence */
           testId="readable-view-model"
           ariaLabel={tr('settings.readableView.model')}
           placeholder="claude-haiku-5-5"

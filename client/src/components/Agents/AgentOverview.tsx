@@ -22,6 +22,7 @@ import { healthSentence } from '../System/healthSentence';
 import type { HealthProblem } from '../../../../shared/agents-health';
 import type { ConfigureSection } from './configureSections';
 import type { Registry } from '../../state/agentRegistry';
+import { useDraft } from '../../hooks/useDraft';
 
 type Agent = Registry['agents'][number];
 
@@ -124,7 +125,7 @@ function NewAgentCard({ onCreated }: { onCreated: () => void }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [job, setJob] = useState('');
+  const [job, setJob] = useDraft('new-agent:job', '');
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
     const r = await apiFetch('/api/agents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, job }) });
@@ -143,7 +144,7 @@ function NewAgentCard({ onCreated }: { onCreated: () => void }) {
     <div data-testid="agent-overview-new-form" className="flex flex-col gap-2 rounded-lg border border-app-border-light p-3">
       <p className="text-mini text-app-text-muted">{tr('agents.newAgent.hint')}</p>
       <label className="block text-mini text-app-text-secondary">{tr('agents.newAgent.name')}
-        <input data-testid="agent-new-name" value={name} onChange={(e) => setName(e.target.value)} className={`mt-1 ${FIELD}`} />
+        <input /* draft-exempt: a short name, retyped in seconds */ data-testid="agent-new-name" value={name} onChange={(e) => setName(e.target.value)} className={`mt-1 ${FIELD}`} />
       </label>
       <label className="block text-mini text-app-text-secondary">{tr('agents.newAgent.job')}
         <input data-testid="agent-new-job" value={job} onChange={(e) => setJob(e.target.value)} className={`mt-1 ${FIELD}`} />

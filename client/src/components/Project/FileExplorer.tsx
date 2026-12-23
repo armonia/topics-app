@@ -128,7 +128,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
     >
       <span className="w-4 h-4 flex-shrink-0" />
       <span className="flex items-center justify-center w-4 h-4 flex-shrink-0">{icon}</span>
-      <input
+      <input /* draft-exempt: a short name, retyped in seconds */
         ref={inputRef}
         type="text"
         value={value}
@@ -298,7 +298,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
           <span className="flex items-center justify-center w-4 h-4 flex-shrink-0">{(() => { const d = getFileIconDef(node.name); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>
         )}
         {isRenaming ? (
-          <input
+          <input /* draft-exempt: a short name, retyped in seconds */
             ref={renameInputRef}
             type="text"
             value={renameValue}

@@ -17,6 +17,7 @@ import { fallbackTimeZone, isLocalZone, LOCAL_TIME_ZONE } from '../../../../shar
 import { modelName } from './displayNames';
 
 import type { Registry } from '../../state/agentRegistry';
+import { useDraft } from '../../hooks/useDraft';
 type Agent = Registry['agents'][number];
 type Chat = Agent['chats'][number];
 type Job = Agent['jobs'][number];
@@ -28,12 +29,15 @@ export const SAVE = 'rounded bg-primary px-2 py-1 text-mini text-white disabled:
 
 export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () => void }) {
   const tr = useT();
-  const [system, setSystem] = useState(c.system);
-  const [senders, setSenders] = useState(c.senders.join(', '));
+  const id = `agent-chat:${c.channel}:${c.account}:${c.chat}`;
+  const [system, setSystem, dropSystem] = useDraft(`${id}:system`, c.system);
+  const [senders, setSenders, dropSenders] = useDraft(`${id}:senders`, c.senders.join(', '));
   const save = async () => {
     const ok = await post('chat', { channel: c.channel, chat: c.chat, account: c.account, system, senders: senders.split(/[\s,]+/).filter(Boolean) });
-    if (ok) close();
+    if (ok) { dropSystem(system); dropSenders(senders); close(); }
   };
+  // «Undo» is the person giving the edit up.
+  const undo = () => { dropSystem(); dropSenders(); close(); };
   return (
     <div data-testid="agent-chat-editor" className="space-y-2 rounded border border-app-border-light p-2">
       <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSystem')}
@@ -43,7 +47,7 @@ export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () 
         <input data-testid="agent-chat-senders" value={senders} onChange={(e) => setSenders(e.target.value)} placeholder={tr('agentConfig.chatSendersHint')} className={`mt-1 ${FIELD}`} />
       </label>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
+        <button type="button" onClick={undo} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-chat-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>
       </div>
     </div>
@@ -71,11 +75,11 @@ export function JobEditor({ j, post, close }: { j: Job; post: Post; close: () =>
         ariaLabel={tr('agentConfig.editWhen')}
         options={[{ value: 'cron', label: tr('agentConfig.when.cron') }, { value: 'every', label: tr('agentConfig.when.every') }, { value: 'at', label: tr('agentConfig.when.at') }]}
       />
-      {kind === 'cron' && <input data-testid="agent-job-cron" value={expr} onChange={(e) => setExpr(e.target.value)} className={`w-40 font-mono ${FIELD}`} />}
+      {kind === 'cron' && <input /* draft-exempt: a cron expression, not a sentence */ data-testid="agent-job-cron" value={expr} onChange={(e) => setExpr(e.target.value)} className={`w-40 font-mono ${FIELD}`} />}
       {kind === 'cron' && <span data-testid="agent-job-zone" className="text-mini text-app-text-muted">{isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: fallbackTimeZone() }) : zone}</span>}
       {kind === 'every' && <input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`w-20 ${FIELD}`} />}
       {kind === 'every' && <span className="text-mini text-app-text-muted">{tr('agentConfig.when.minutes')}</span>}
-      {kind === 'at' && <input value={at} onChange={(e) => setAt(e.target.value)} placeholder="2026-11-12T09:00" className={`w-48 ${FIELD}`} />}
+      {kind === 'at' && <input /* draft-exempt: a date and time, not a sentence */ value={at} onChange={(e) => setAt(e.target.value)} placeholder="2026-11-12T09:00" className={`w-48 ${FIELD}`} />}
       <span className="ml-auto flex gap-2">
         <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-job-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>

@@ -1517,7 +1517,32 @@ export interface ComposerDraft {
 
 const TASK_DRAFTS_KEY = 'board-task-drafts';
 const TASK_DRAFTS_CAP = 50;
-let taskDraftsCache: Record<string, string> | null = null;
+// One object for the module's life: a PUT queued before the stored map arrived
+// holds this reference, so it sends the merged map and not only the new text.
+const taskDraftsCache: Record<string, string> = {};
+let taskDraftsLoaded = false;
+let taskDraftsLoading: Promise<void> | null = null;
+/** Emptied before the map arrived: the stored text must not come back. */
+const emptiedTaskDrafts = new Set<string>();
+const taskDraftListeners = new Set<() => void>();
+
+function notifyTaskDrafts(): void {
+  for (const l of taskDraftListeners) l();
+}
+
+/** One read for every card that asks: the whole map comes in one key. */
+function loadTaskDrafts(): Promise<void> {
+  if (taskDraftsLoaded) return Promise.resolve();
+  taskDraftsLoading ??= uiGet<Record<string, string>>(TASK_DRAFTS_KEY).then((stored) => {
+    for (const [id, text] of Object.entries(stored ?? {})) {
+      if (!(id in taskDraftsCache) && !emptiedTaskDrafts.has(id)) taskDraftsCache[id] = text;
+    }
+    emptiedTaskDrafts.clear();
+    taskDraftsLoaded = true;
+    notifyTaskDrafts();
+  }).finally(() => { taskDraftsLoading = null; });
+  return taskDraftsLoading;
+}
 
 const REVIEW_NOTES_KEY = 'board-review-notes';
 /** Più basso del cap delle bozze: una review in sospeso è per definizione una alla volta. */
@@ -1531,17 +1556,28 @@ export const boardDrafts = {
   clearComposer: () => uiPutDebounced('board-composer-draft', { text: '', model: null, prio: null, planFirst: false, status: 'todo' }, 0),
 
   async getTaskDraft(taskId: string): Promise<string> {
-    if (!taskDraftsCache) taskDraftsCache = (await uiGet<Record<string, string>>(TASK_DRAFTS_KEY)) ?? {};
-    return taskDraftsCache[taskId] ?? '';
+    await loadTaskDrafts();
+    return boardDrafts.peekTaskDraft(taskId);
+  },
+  peekTaskDraft: (taskId: string): string => taskDraftsCache[taskId] ?? '',
+  subscribeTaskDrafts(listener: () => void): () => void {
+    taskDraftListeners.add(listener);
+    return () => { taskDraftListeners.delete(listener); };
   },
   putTaskDraft(taskId: string, text: string): void {
-    if (!taskDraftsCache) taskDraftsCache = {};
+    // Unchanged: nothing to write, and nobody to wake.
+    if (taskDraftsLoaded && (taskDraftsCache[taskId] ?? '') === text) return;
     if (text) taskDraftsCache[taskId] = text;
-    else delete taskDraftsCache[taskId];
+    else {
+      delete taskDraftsCache[taskId];
+      if (!taskDraftsLoaded) emptiedTaskDrafts.add(taskId);
+    }
     // Bounded map: drop the oldest entries past the cap (insertion order).
     const keys = Object.keys(taskDraftsCache);
     for (let i = 0; i < keys.length - TASK_DRAFTS_CAP; i++) delete taskDraftsCache[keys[i]];
     uiPutDebounced(TASK_DRAFTS_KEY, taskDraftsCache, text ? 800 : 0);
+    if (!taskDraftsLoaded) void loadTaskDrafts();
+    notifyTaskDrafts();
   },
 
   /** Note di revisione ancorate al diff, in sospeso finché non si spediscono. */

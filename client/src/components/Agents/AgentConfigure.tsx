@@ -29,6 +29,7 @@ import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Select } from '../Shared/Select';
 import type { Registry } from '../../state/agentRegistry';
 import { parseIdentity, writeIdentity } from '../../../../shared/agent-identity';
+import { useDraft } from '../../hooks/useDraft';
 
 type Agent = Registry['agents'][number];
 type Post = (kind: string, body: object) => Promise<boolean>;
@@ -63,16 +64,16 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
   }, [agent.id]);
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
   const [name, setName] = useState(identity.name);
-  const [soul, setSoul] = useState(agent.persona['SOUL.md'] ?? '');
+  const [soul, setSoul, dropSoul] = useDraft(`agent:${agent.id}:soul`, agent.persona['SOUL.md'] ?? '');
   const dirty = name !== identity.name || soul !== (agent.persona['SOUL.md'] ?? '');
   const save = () => {
     void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { name }) });
   };
-  const saveSoul = () => void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul });
+  const saveSoul = () => void post('persona', { agent: agent.id, file: 'SOUL.md', text: soul }).then((ok) => { if (ok) dropSoul(soul); });
   return (
     <div className="space-y-4">
       <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.name')}
-        <input data-testid="agent-identity-name" value={name} onChange={(e) => setName(e.target.value)} className={`mt-1 ${FIELD}`} />
+        <input /* draft-exempt: a short name, retyped in seconds */ data-testid="agent-identity-name" value={name} onChange={(e) => setName(e.target.value)} className={`mt-1 ${FIELD}`} />
       </label>
       {dirty && name !== identity.name && (
         <button type="button" data-testid="agent-identity-save" onClick={save} className={SAVE}>{tr('agentConfig.save')}</button>
@@ -120,13 +121,13 @@ function IdentitySection({ agent, post, onNavigate }: { agent: Agent; post: Post
 function JobSection({ agent, post }: { agent: Agent; post: Post }) {
   const tr = useT();
   const identity = parseIdentity(agent.persona['IDENTITY.md'] ?? '');
-  const [job, setJob] = useState(identity.job);
+  const [job, setJob, dropJob] = useDraft(`agent:${agent.id}:job`, identity.job);
   return (
     <label className="block text-mini text-app-text-secondary">{tr('agentConfig.identity.job')}
       <input data-testid="agent-job-field" value={job} onChange={(e) => setJob(e.target.value)} className={`mt-1 ${FIELD}`} />
       <button
         type="button" data-testid="agent-job-field-save" disabled={job === identity.job} className={`mt-2 ${SAVE}`}
-        onClick={() => void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) })}
+        onClick={() => void post('persona', { agent: agent.id, file: 'IDENTITY.md', text: writeIdentity(agent.persona['IDENTITY.md'] ?? '', { job }) }).then((ok) => { if (ok) dropJob(job); })}
       >{tr('agentConfig.save')}</button>
     </label>
   );

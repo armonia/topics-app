@@ -302,7 +302,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
                   setMenu(null);
                 }}
               >
-                <input
+                <input /* draft-exempt: a short name, retyped in seconds */
                   autoFocus
                   value={renameDraft}
                   onChange={(e) => setRenameDraft(e.target.value)}

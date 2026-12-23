@@ -567,7 +567,7 @@ export function FloatingTaskComposer({ projectId, global, onCreated, onError, hi
             className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl border border-dashed border-emerald-400/70 bg-app-bg/70 text-compact leading-4 text-emerald-300"
           >{tr('board.composer.dropToAttach')}</div>
         )}
-        <textarea
+        <textarea /* draft-held: FloatingTaskComposer (boardDrafts, on the server) */
           value={text} rows={1}
           ref={(el) => { taRef.current = el; autoGrow(el); }}
           onChange={(e) => { setText(e.target.value); autoGrow(e.currentTarget); saveCursor(); }}

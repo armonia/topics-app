@@ -104,7 +104,7 @@ export function ProjectPickerBody({
       <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{listLabel}</p>
       {headerNote}
       <div className="px-2.5 pb-1.5">
-        <input
+        <input /* draft-exempt: a search or filter box, nothing is sent */
           ref={searchRef}
           autoFocus value={query} disabled={busy}
           onChange={(e) => setQuery(e.target.value)}

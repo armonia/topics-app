@@ -1677,7 +1677,7 @@ export function ChatInput({
                   tutto qui (campo largo zero) e i tre bottoni resterebbero
                   interi. Con un minimo, la riga sfonda prima di far sparire il
                   posto dove si scrive. */}
-              <textarea
+              <textarea /* draft-held: ChatPane (saveDraft, one per chat) */
                 ref={textareaRef}
                 data-testid="chat-message-input"
                 value={message}

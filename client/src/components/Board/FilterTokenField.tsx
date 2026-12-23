@@ -226,7 +226,7 @@ export function FilterTokenField({ value, onChange, assignees, persons, computer
           className={filterTokenPillClass}
         />
       ))}
-      <input
+      <input /* draft-exempt: a search or filter box, nothing is sent */
         ref={inputRef}
         value={value.text}
         onChange={(e) => { onChange({ ...value, text: e.target.value }); setOpen(true); setCursor(-1); }}

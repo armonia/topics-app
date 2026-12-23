@@ -9,6 +9,7 @@ import { projectsApi, worktreesApi } from '../../lib/api';
 import { useWorktrees } from '../../hooks/useWorktrees';
 import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
+import { useDraft } from '../../hooks/useDraft';
 
 const TEMPLATES: TopicTemplate[] = [
   {
@@ -93,7 +94,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Phase C · TOPIC-IM-01: optional one-shot initial message persisted
   // at create time. The renderer auto-dispatches on first session open.
-  const [initialMessage, setInitialMessage] = useState<string>('');
+  const [initialMessage, setInitialMessage, dropInitialMessage] = useDraft(`new-topic:${projectPath ?? ''}:message`, '');
 
   // The hook keeps the worktree list live via WS; project-scoped when we
   // know the project, no-op when we don't.
@@ -109,7 +110,6 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
       setShowTemplates(true);
       setSubmitError(null);
       setSubmitting(false);
-      setInitialMessage('');
       // Opened from a worktree section: that worktree is already the choice.
       setWtMode(worktreeId ? 'pick-existing' : 'default');
       setPickedWorktreeId(worktreeId ?? '');
@@ -194,7 +194,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
         initialMessage: trimmedInitial.length > 0 ? trimmedInitial : undefined,
       };
       const topic = await onCreate(data);
-      if (topic) onClose();
+      if (topic) { dropInitialMessage(initialMessage); onClose(); }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create topic';
       setSubmitError(message);
@@ -247,7 +247,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
             <label className="block text-prose font-medium text-app-text mb-1.5">
               Topic Name
             </label>
-            <input
+            <input /* draft-exempt: a short name, retyped in seconds */
               ref={inputRef}
               type="text"
               value={name}
@@ -417,7 +417,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                       <label className="block text-mini text-app-text-muted mb-0.5">
                         {newWtMode === 'branch' ? 'Base ref' : newWtMode === 'reuse' ? 'Existing branch' : 'Ref'}
                       </label>
-                      <input
+                      <input /* draft-exempt: a git ref, not a sentence */
                         type="text"
                         value={newWtBaseRef}
                         onChange={e => setNewWtBaseRef(e.target.value)}
@@ -430,7 +430,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                       <label className="block text-mini text-app-text-muted mb-0.5">
                         Name <span className="text-app-text-muted">(auto-generated when blank)</span>
                       </label>
-                      <input
+                      <input /* draft-exempt: a short name, retyped in seconds */
                         type="text"
                         value={newWtName}
                         onChange={e => setNewWtName(e.target.value)}

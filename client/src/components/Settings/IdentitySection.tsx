@@ -457,7 +457,7 @@ export function IdentitySection({ onOrgChange }: {
           <div className="border-b border-app-border bg-app-hover/40 px-3 py-1.5">
             {modifica?.tipo === 'gruppo' ? (
               <div className="flex gap-1.5">
-                <input
+                <input /* draft-exempt: a short name, retyped in seconds */
                   autoFocus
                   value={bozzaNome}
                   onChange={(e) => setBozzaNome(e.target.value)}
@@ -523,7 +523,7 @@ export function IdentitySection({ onOrgChange }: {
           <div key={m.id} className="group border-b border-app-border px-3 py-2 last:border-b-0">
             {modifica?.tipo === 'persona' && modifica.id === m.id ? (
               <div className="space-y-1.5">
-                <input
+                <input /* draft-exempt: a short name, retyped in seconds */
                   autoFocus
                   value={bozzaNome}
                   onChange={(e) => setBozzaNome(e.target.value)}
@@ -532,7 +532,7 @@ export function IdentitySection({ onOrgChange }: {
                   placeholder={t('identity.nameLabel')}
                   className={campo}
                 />
-                <input
+                <input /* draft-exempt: an email address, not a sentence */
                   value={bozzaEmail}
                   onChange={(e) => setBozzaEmail(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void salva(); if (e.key === 'Escape') setModifica(null); }}
@@ -642,7 +642,7 @@ export function IdentitySection({ onOrgChange }: {
           </button>
         ) : (
           <div className="space-y-1.5 border-t border-app-border px-3 py-2">
-            <input
+            <input /* draft-exempt: a short name, retyped in seconds */
               autoFocus
               value={nuovo.nome}
               onChange={(e) => setNuovo({ ...nuovo, nome: e.target.value })}
@@ -651,7 +651,7 @@ export function IdentitySection({ onOrgChange }: {
               placeholder={t('identity.nameLabel')}
               className={campo}
             />
-            <input
+            <input /* draft-exempt: an email address, not a sentence */
               value={nuovo.email}
               onChange={(e) => setNuovo({ ...nuovo, email: e.target.value })}
               onKeyDown={(e) => { if (e.key === 'Enter') void aggiungi(); if (e.key === 'Escape') setNuovo(null); }}
@@ -721,7 +721,7 @@ export function IdentitySection({ onOrgChange }: {
         </button>
       ) : (
         <div className="flex gap-1.5">
-          <input
+          <input /* draft-exempt: a short name, retyped in seconds */
             autoFocus
             value={nuovoGruppo}
             onChange={(e) => setNuovoGruppo(e.target.value)}

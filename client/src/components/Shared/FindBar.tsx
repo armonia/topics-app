@@ -68,7 +68,7 @@ export function FindBar({ paneId, floating = false }: {
         : 'flex flex-col border-b border-app-border bg-app-bg flex-shrink-0'}
     >
       <div className="flex items-center gap-1.5 px-3 h-9 coarse:h-12">
-        <input
+        <input /* draft-exempt: a search or filter box, nothing is sent */
           ref={inputRef}
           value={st.query}
           disabled={!!unavailableKey}
@@ -127,7 +127,7 @@ export function FindBar({ paneId, floating = false }: {
       </div>
       {canReplace && (
         <div className="flex items-center gap-1.5 px-3 h-9 coarse:h-12 border-t border-app-border" data-testid="find-replace-row">
-          <input
+          <input /* draft-exempt: a find-and-replace term, kept in the find store */
             value={st.replaceText}
             onChange={(e) => setFindReplaceText(paneId, e.target.value)}
             onKeyDown={(e) => {

@@ -50,6 +50,7 @@ import { useExitGhost } from '../../lib/exitGhost';
 import { ApiError, filesApi } from '../../lib/api';
 import { useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
+import { useDraft } from '../../hooks/useDraft';
 
 /** Due righe da quattro. Oltre, la griglia diventa un elenco e i riquadri
  *  smettono di essere riconoscibili a colpo d'occhio. */
@@ -71,7 +72,7 @@ type FlatItem = NewTabSuggestionRow | 'file';
 export function NewTabPage({ onNavigate, projectPath }: { onNavigate: (url: string) => void; projectPath?: string }) {
   const tr = useT();
   const toast = useToast();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useDraft(`new-tab:${projectPath ?? ''}`, '');
   const [activeIndex, setActiveIndex] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -167,7 +168,7 @@ export function NewTabPage({ onNavigate, projectPath }: { onNavigate: (url: stri
     // click would re-activate the row instead of submitting the field.
     setActiveIndex(-1);
     inputRef.current?.focus({ preventScroll: true });
-  }, []);
+  }, [setQuery]);
 
   const createNote = useCallback(async () => {
     const text = query.trim();
@@ -205,7 +206,7 @@ export function NewTabPage({ onNavigate, projectPath }: { onNavigate: (url: stri
     } finally {
       creatingRef.current = false;
     }
-  }, [query, projectPath, toast, tr]);
+  }, [query, projectPath, toast, tr, setQuery]);
 
   const activate = useCallback((item: FlatItem) => {
     if (item === 'file') {
@@ -230,7 +231,7 @@ export function NewTabPage({ onNavigate, projectPath }: { onNavigate: (url: stri
       // the scheme refusal, two centimetres from a bar that opens both.
       onNavigate(item.url);
     }
-  }, [createNote, fillCommand, dispatch, onNavigate]);
+  }, [createNote, fillCommand, dispatch, onNavigate, setQuery]);
 
   const doSubmit = useCallback(() => {
     const picked = activeIndex >= 0 ? flatRows[activeIndex] : undefined;
@@ -258,7 +259,7 @@ export function NewTabPage({ onNavigate, projectPath }: { onNavigate: (url: stri
     } else {
       fillCommand(decided.value);
     }
-  }, [activeIndex, flatRows, query, projectPath, activate, createNote, fillCommand, onNavigate]);
+  }, [activeIndex, flatRows, query, projectPath, activate, createNote, fillCommand, onNavigate, setQuery]);
 
   const onKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {

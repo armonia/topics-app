@@ -8,6 +8,7 @@ import { Menu } from '../Shared/Menu';
 import { Segmented } from '../Shared/Segmented';
 import { cronPreset, presetCron, type CronPreset } from '../../lib/schedulePresets';
 import { TOOLBAR_CONTROL_H, TOOLBAR_ICON_W } from './constants';
+import { useDraft } from '../../hooks/useDraft';
 
 const LABELS: TaskLabel[] = [...CLOSER_LABELS, ...KIND_LABELS];
 const COLUMNS: ScheduledCardInput['status'][] = ['backlog', 'todo', 'in_progress', 'review'];
@@ -31,6 +32,8 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const [presetTime, setPresetTime] = useState('09:00');
   const [labelDraft, setLabelDraft] = useState('');
   const [form, setForm] = useState<ScheduledCardInput>({ text: '', status: 'backlog', labels: [], cron: '0 9 * * 1', timeZone: defaultTimeZone() });
+  const savedText = cards.find((card) => card.id === editing)?.text ?? '';
+  const [text, setText, dropText] = useDraft(`scheduled-card:${projectId}:${editing ?? 'new'}`, savedText);
   const zoneNow = fallbackTimeZone();
   const zoneLabel = (zone: string) => (isLocalZone(zone) ? tr('board.scheduled.zoneLocal', { zone: zoneNow }) : zone);
 
@@ -45,7 +48,9 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
     return () => window.clearInterval(timer);
   }, [open, refresh]);
 
+  // «Add» and «Cancel» give the sentence up; a confirmed save does too.
   const reset = () => {
+    dropText();
     setEditing(null); setPreset('weekly'); setPresetTime('09:00');
     setLabelDraft('');
     setForm({ text: '', status: 'backlog', labels: [], cron: '0 9 * * 1', timeZone: defaultTimeZone() });
@@ -60,7 +65,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setError('');
     try {
-      const body = { ...form, labels: labelDraft.split(',').map(label => label.trim()).filter((label): label is TaskLabel => LABELS.includes(label as TaskLabel)) };
+      const body = { ...form, text, labels: labelDraft.split(',').map(label => label.trim()).filter((label): label is TaskLabel => LABELS.includes(label as TaskLabel)) };
       if (editing) await scheduledCardsApi.update(projectId, editing, body);
       else await scheduledCardsApi.create(projectId, body);
       reset(); await refresh();
@@ -120,7 +125,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
           </ul>
           <form onSubmit={submit} className="space-y-2 border-t border-white/10 pt-3">
             <h3 className="font-medium text-app-text">{tr(editing ? 'board.scheduled.editTitle' : 'board.scheduled.newTitle')}</h3>
-            <input required maxLength={240} value={form.text} onChange={event => setForm({ ...form, text: event.target.value })} placeholder={tr('board.scheduled.text')} aria-label={tr('board.scheduled.text')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
+            <input required maxLength={240} value={text} onChange={event => setText(event.target.value)} placeholder={tr('board.scheduled.text')} aria-label={tr('board.scheduled.text')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
             <Segmented
               value={form.status}
               options={COLUMNS.map(status => ({ value: status, label: STATUS_LABEL[status] }))}
@@ -139,7 +144,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
               const value = event.target.value; setPresetTime(value);
               if (preset === 'daily' || preset === 'weekly') setForm({ ...form, cron: presetCron(preset, value) });
             }} className="rounded border border-white/15 bg-app-bg px-2 py-1.5 text-app-text" />}
-            <input required value={form.cron} onChange={event => { setPreset('custom'); setForm({ ...form, cron: event.target.value }); }} aria-label={tr('board.scheduled.cron')} placeholder="0 9 * * 1" className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 font-mono text-app-text" />
+            <input /* draft-exempt: a cron expression, not a sentence */ required value={form.cron} onChange={event => { setPreset('custom'); setForm({ ...form, cron: event.target.value }); }} aria-label={tr('board.scheduled.cron')} placeholder="0 9 * * 1" className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 font-mono text-app-text" />
             <Segmented<ZoneMode>
               value={isLocalZone(form.timeZone) ? 'local' : 'fixed'}
               options={[{ value: 'local', label: tr('board.scheduled.zoneLocal', { zone: zoneNow }) }, { value: 'fixed', label: tr('board.scheduled.zoneFixed') }]}
@@ -147,8 +152,8 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
               ariaLabel={tr('board.scheduled.timeZone')}
               testId="scheduled-card-zone"
             />
-            {!isLocalZone(form.timeZone) && <input required value={form.timeZone} onChange={event => setForm({ ...form, timeZone: event.target.value })} aria-label={tr('board.scheduled.timeZone')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />}
-            <input value={labelDraft} onChange={event => setLabelDraft(event.target.value)} aria-label={tr('board.scheduled.labels')} placeholder={tr('board.scheduled.labels')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
+            {!isLocalZone(form.timeZone) && <input /* draft-exempt: a time zone name, not a sentence */ required value={form.timeZone} onChange={event => setForm({ ...form, timeZone: event.target.value })} aria-label={tr('board.scheduled.timeZone')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />}
+            <input /* draft-exempt: a list of fixed labels, not a sentence */ value={labelDraft} onChange={event => setLabelDraft(event.target.value)} aria-label={tr('board.scheduled.labels')} placeholder={tr('board.scheduled.labels')} className="w-full rounded border border-white/15 bg-black/20 px-2 py-1.5 text-app-text" />
             {error && <p role="alert" className="text-rose-800 dark:text-rose-300">{error}</p>}
             <div className="flex justify-end gap-2">
               {editing && <button type="button" onClick={reset} className="rounded px-2 py-1.5 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.scheduled.cancel')}</button>}

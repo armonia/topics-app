@@ -16,6 +16,7 @@ import { refreshSystemHealth } from '../../state/systemHealth';
 import { BTN, FIELD, SAVE } from '../Agents/AgentConfigPieces';
 import { parseCard, storeLabel } from './memoryCard';
 import { openAgentPlace } from './systemNav';
+import { useDraft } from '../../hooks/useDraft';
 
 interface Store {
   id: string;
@@ -42,7 +43,7 @@ export function SystemMemory() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Result[] | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft, dropDraftText] = useDraft(`memory:${open?.storeId ?? ''}:${open?.file ?? ''}`, open?.content ?? '');
   const [note, setNote] = useState<string | null>(null);
   const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
@@ -74,19 +75,19 @@ export function SystemMemory() {
     const body = await readJson(cardUrl(storeId, file), { cache: 'no-store' }) as { content?: string } | null;
     const content = body?.content ?? '';
     setOpen({ storeId, file, content });
-    setDraft(content);
     setNote(null);
   };
   const save = async () => {
     if (!open) return;
     const r = await apiFetch(cardUrl(open.storeId, open.file), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: draft }) });
     setNote(r.ok ? tr('system.memory.saved') : tr('system.memory.failed'));
-    if (r.ok) setOpen({ ...open, content: draft });
+    if (r.ok) { dropDraftText(draft); setOpen({ ...open, content: draft }); }
   };
   const archive = async () => {
     if (!open) return;
     const r = await apiFetch(`${cardUrl(open.storeId, open.file)}/archive`, { method: 'POST' });
     if (!r.ok) { setNote(tr('system.memory.failed')); return; }
+    dropDraftText();
     setOpen(null);
     setResults(null);
     await load();
@@ -106,7 +107,7 @@ export function SystemMemory() {
       </p>
 
       <form onSubmit={(e) => { void search(e); }} className="flex gap-2">
-        <input data-testid="memory-search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('system.memory.searchPlaceholder')} className={FIELD} />
+        <input /* draft-exempt: a search or filter box, nothing is sent */ data-testid="memory-search-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr('system.memory.searchPlaceholder')} className={FIELD} />
         <button type="submit" data-testid="memory-search-go" className={SAVE}><Search size={12} aria-hidden="true" className="mr-1 inline" />{tr('system.memory.search')}</button>
       </form>
 

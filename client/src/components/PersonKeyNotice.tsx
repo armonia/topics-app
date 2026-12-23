@@ -90,7 +90,7 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
           </>
         )}
         {step === 'code' && sent && (
-          <TextField className="mt-3" size="lg" value={code} onChange={(v: string) => setCode(v.replace(/\D/g, '').slice(0, 6))} label={tr('personKey.code.label')} placeholder="000000" />
+          <TextField /* draft-exempt: a secret or one-time code: never stored */ className="mt-3" size="lg" value={code} onChange={(v: string) => setCode(v.replace(/\D/g, '').slice(0, 6))} label={tr('personKey.code.label')} placeholder="000000" />
         )}
       </div>
     </Dialog>

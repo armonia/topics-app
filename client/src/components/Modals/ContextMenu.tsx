@@ -224,7 +224,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
         <div className="py-1 max-w-xs" data-testid="chat-move-menu">
           <div className="px-3 pt-2 pb-1 text-mini font-semibold text-app-text-muted">{tr('chatMove.picker.title', { name: topic.name })}</div>
           <div className="px-3 pb-2">
-            <TextField
+            <TextField /* draft-exempt: a search or filter box, nothing is sent */
               autoFocus
               value={moveFilter}
               onChange={setMoveFilter}
@@ -260,7 +260,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
       {subMenu === 'rename' && (
         <div className="p-3">
           <div className="text-mini font-semibold text-app-text-muted mb-2">{tr('ctx.renameTopic')}</div>
-          <input
+          <input /* draft-exempt: a short name, retyped in seconds */
             ref={inputRef}
             type="text"
             value={renameValue}

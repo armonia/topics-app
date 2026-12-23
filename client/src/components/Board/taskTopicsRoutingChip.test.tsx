@@ -162,7 +162,7 @@ const props = {
   status: 'review',
   tasks: [task],
   onOpen: () => {},
-  onCreate: () => {},
+  onCreate: async () => true,
   canCreate: false,
   showProject: false,
   onRefetch: () => {},

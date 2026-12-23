@@ -254,7 +254,7 @@ describe('"Full file" keeps review notes on their rows (DIFFPV-04)', () => {
   const hunk = `${header}@@ -38,5 +38,5 @@\n line 38\n line 39\n-line 40\n+line 40 changed\n line 41\n line 42\n`;
   const full = `${header}@@ -1,80 +1,80 @@\n${lines.map((l, i) => (i === 39 ? '-line 40\n+line 40 changed' : ` ${l}`)).join('\n')}\n`;
   const note: DiffNote = { id: 'n1', path: 'server/x.ts', line: 40, side: 'new', code: '+line 40 changed', body: 'NOTE-ON-40' };
-  const review = { notes: [note], onAddNote: () => {}, onRemoveNote: () => {} };
+  const review = { scope: 't1', notes: [note], onAddNote: () => {}, onRemoveNote: () => {} };
 
   /** The note sits right under the row it is anchored to: after new:40, before new:41. */
   function noteUnderRow40(html: string) {
@@ -318,7 +318,7 @@ describe('a note written in "Full file" off the changed blocks (DIFFPV-04)', () 
   const hunk = `${header}@@ -6,7 +6,7 @@\n line 6\n line 7\n line 8\n-line 9\n+line 9 changed\n line 10\n line 11\n line 12\n`;
   const whole = `${header}@@ -1,12 +1,12 @@\n${Array.from({ length: 12 }, (_, i) => (i === 8 ? '-line 9\n+line 9 changed' : ` line ${i + 1}`)).join('\n')}\n`;
   const note: DiffNote = { id: 'n1', path: 'server/y.ts', line: 1, side: 'new', code: ' line 1', body: 'NOTE-ON-1' };
-  const review = { notes: [note], onAddNote: () => {}, onRemoveNote: () => {} };
+  const review = { scope: 't1', notes: [note], onAddNote: () => {}, onRemoveNote: () => {} };
 
   test('the panel mounted from scratch opens that file on the whole file, with the note under its row', async () => {
     const files = answerFiles(() => whole);
@@ -609,7 +609,7 @@ describe('the per-file row cap never hides a note or the change itself (DIFFPV-0
   test('a note anchored past the cap is drawn under its row', () => {
     const note: DiffNote = { id: 'n', path: 'big.ts', line: 1500, side: 'new', code: ' line 1500', body: 'NOTE-ON-1500' };
     const html = renderToStaticMarkup(
-      <DiffLines path="big.ts" body={bodyOf(wholeFile(5))} review={{ notes: [note], onAddNote: () => {}, onRemoveNote: () => {} }} />,
+      <DiffLines path="big.ts" body={bodyOf(wholeFile(5))} review={{ scope: 't1', notes: [note], onAddNote: () => {}, onRemoveNote: () => {} }} />,
     );
     expect(html).toContain('data-anchor="new:1500"');
     expect(html).toContain('NOTE-ON-1500');

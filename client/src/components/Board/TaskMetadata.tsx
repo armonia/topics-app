@@ -377,7 +377,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
 export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescOpen, tr }: {
   descOpen: boolean;
   locale: Locale;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask | null;
   toggleDescOpen: () => void;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -391,8 +391,9 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
       <div className="shrink-0 border-b border-app-border px-3 py-2">
         {editing ? (
           <InlineTextArea
+            draftId={`task-description:${task?.id ?? ''}`}
             value={task?.description ?? ''}
-            onDone={(next) => { setEditing(false); if (next !== null) void saveField({ description: next || null }); }}
+            onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ description: next || null }); }}
             label={tr('board.task.descLabel')}
             placeholder={tr('board.task.descPlaceholder')}
           />
@@ -460,7 +461,7 @@ export function DescriptionCard({ descOpen, locale, saveField, task, toggleDescO
  * often a command, where `*` and `_` are part of what has to be run.
  */
 function BarCard({ saveField, task, tr }: {
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   task: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
@@ -472,8 +473,9 @@ function BarCard({ saveField, task, tr }: {
     <div className="shrink-0 border-b border-app-border px-3 py-2" data-testid="task-bar">
       {editing ? (
         <InlineTextArea
+          draftId={`task-bar:${task.id}`}
           value={task.bar ?? ''}
-          onDone={(next) => { setEditing(false); if (next !== null) void saveField({ bar: next || null }); }}
+          onDone={(next) => { setEditing(false); return next === null ? undefined : saveField({ bar: next || null }); }}
           label={tr('board.task.barLabel')}
           placeholder={tr('board.task.barPlaceholder')}
         />
@@ -534,7 +536,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
               <SubtaskNode key={c.id} projectId={projectId} node={c} depth={0} onOpenTask={onOpenTask} />
             ))}
             <div className="relative mt-1">
-              <input
+              <input /* draft-held: TaskDetail (useDraft, the new subtask) */
                 value={subDraft} disabled={addingSub}
                 autoFocus={subtaskComposerOpen && children.length === 0}
                 onChange={(e) => setSubDraft(e.target.value)}
@@ -582,7 +584,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   prioBtnRef: RefObject<HTMLButtonElement | null>;
   prioMenuOpen: boolean;
   projectId: string;
-  saveField: (patch: UpdateTaskBody) => Promise<void>;
+  saveField: (patch: UpdateTaskBody) => Promise<boolean>;
   setLabelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;

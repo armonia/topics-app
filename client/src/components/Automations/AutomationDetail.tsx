@@ -30,6 +30,7 @@ import { Facts, TechPart } from './AutomationFacts';
 import { GraphPart } from './AutomationGraphPart';
 import { RunsPart } from './AutomationRunsPart';
 import { ProjectMark } from './AutomationMarks';
+import { useDraft } from '../../hooks/useDraft';
 
 /** How long the undo button stays after a vote, a note or a silence. */
 const UNDO_MS = 5_000;
@@ -180,7 +181,8 @@ const VOTES: Array<{ action: FeedbackAction; icon: typeof ThumbsUp; key: string 
 function VotePart({ row, clock, disabled, feedback, undo }: { row: AutomationRow; clock: Clock; disabled: boolean; feedback: DetailProps['feedback']; undo: DetailProps['undo'] }) {
   const tr = useT();
   const [open, setOpen] = useState<FeedbackAction | null>(null);
-  const [text, setText] = useState('');
+  // One draft per automation and kind of note: it survives a restart, and goes only when saved or cancelled.
+  const [text, setText, dropText] = useDraft(`automation:${row.key}:${open ?? ''}`, '');
   const [days, setDays] = useState<number | null>(7);
   const [state, setState] = useState<{ busy: boolean; said: string | null; bad: boolean }>({ busy: false, said: null, bad: false });
   const [undoRef, setUndoRef] = useState<string | null>(null);
@@ -200,7 +202,7 @@ function VotePart({ row, clock, disabled, feedback, undo }: { row: AutomationRow
     setUndoRef(null);
     const r = await feedback(body);
     setState({ busy: false, said: r.error ? tr('auto.saveFailed', { why: r.error }) : tr('auto.saved'), bad: r.error !== null });
-    if (!r.error) { setOpen(null); setText(''); setUndoRef(r.ref); }
+    if (!r.error) { setOpen(null); if (action === open) dropText(text); setUndoRef(r.ref); }
   };
   const press = (action: FeedbackAction) => {
     if (FEEDBACK_NEEDS_TEXT.has(action)) { setOpen((o) => (o === action ? null : action)); return; }
@@ -286,7 +288,7 @@ function VotePart({ row, clock, disabled, feedback, undo }: { row: AutomationRow
           />
           <div className="flex gap-1.5">
             <button type="submit" className={BUTTON_PRIMARY} disabled={!text.trim() || state.busy} data-testid="automation-vote-save">{tr('auto.save')}</button>
-            <button type="button" className={BUTTON} onClick={() => setOpen(null)}>{tr('auto.cancel')}</button>
+            <button type="button" className={BUTTON} onClick={() => { dropText(); setOpen(null); }}>{tr('auto.cancel')}</button>
           </div>
         </form>
       )}

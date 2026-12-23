@@ -109,7 +109,7 @@ export function IntakePlanPanel({ rows: input, projects, busy, failures, onChang
               <option value="">{row.unresolvedName ? `? ${row.unresolvedName}` : tx.pickProject}</option>
               {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}
             </select>
-            <input
+            <input /* draft-exempt: a title proposed from the composer text, which is drafted */
               value={row.title}
               onChange={(e) => patch(row.key, { title: e.target.value })}
               data-testid="intake-plan-title"

@@ -137,10 +137,10 @@ function NewRule({ boxes, onSave }: {
         <Select ariaLabel={tr('mailRules.field.mailbox')} value={mailbox} onChange={setMailbox} testId="mail-rule-mailbox"
           options={boxes.map((b) => ({ value: b.name, label: b.name }))} />
       </div>
-      <TextField label={tr('mailRules.field.name')} value={name} onChange={setName} />
-      <TextField label={tr('mailRules.field.from')} value={from} onChange={setFrom} />
-      <TextField label={tr('mailRules.field.subject')} value={subject} onChange={setSubject} />
-      <TextField label={tr('mailRules.field.class')} value={messageClass} onChange={setMessageClass} />
+      <TextField /* draft-exempt: a short name, retyped in seconds */ label={tr('mailRules.field.name')} value={name} onChange={setName} />
+      <TextField /* draft-exempt: a sender to match, not a sentence */ label={tr('mailRules.field.from')} value={from} onChange={setFrom} />
+      <TextField /* draft-exempt: a few words to match, not a sentence */ label={tr('mailRules.field.subject')} value={subject} onChange={setSubject} />
+      <TextField /* draft-exempt: a short name, retyped in seconds */ label={tr('mailRules.field.class')} value={messageClass} onChange={setMessageClass} />
       <fieldset className="flex flex-col gap-1 text-app-text">
         <Checkbox checked={alert} onChange={setAlert} label={tr('mailRules.action.alert')} />
         <Checkbox checked={card} onChange={setCard} label={tr('mailRules.action.card')} />

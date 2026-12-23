@@ -204,7 +204,7 @@ export function ConsoleBadge({
             <div className="flex items-center gap-1.5">
               <div className="flex-1 min-w-0 flex items-center gap-1 px-1.5 h-6 rounded bg-surface border border-app-border-input focus-within:border-primary">
                 <Search size={11} className="shrink-0 text-app-text-faint" aria-hidden />
-                <input
+                <input /* draft-exempt: a search or filter box, nothing is sent */
                   ref={searchRef}
                   autoFocus
                   value={query}

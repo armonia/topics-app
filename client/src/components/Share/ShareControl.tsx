@@ -457,7 +457,7 @@ export function ShareControl({ resourceType, resourceId, deepLink }: {
               {appenaCreato ? (
                 <>
                   <div className="flex items-center gap-1">
-                    <input
+                    <input /* draft-exempt: a read-only share link, a secret: never stored */
                       readOnly
                       value={appenaCreato}
                       onFocus={(e) => e.currentTarget.select()}

@@ -89,6 +89,8 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { useTaskDraft } from '../../hooks/useTaskDraft';
+import { useDraft } from '../../hooks/useDraft';
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -109,7 +111,7 @@ export type ColumnProps = {
   /** The workflow column this is, when it is not the plain one of `status` (today only CI). */
   columnId?: string;
   /** Its header; absent = the status label. */
-  label?: string; onOpen: OpenTask; onCreate: (text: string) => void;
+  label?: string; onOpen: OpenTask; onCreate: (text: string) => Promise<boolean>;
   activeId?: string | null;
   canCreate: boolean; showProject: boolean; onRefetch: () => void;
   /** L'errore dell'ULTIMA azione fallita, con la card a cui appartiene: la
@@ -180,8 +182,8 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
   const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
   const [adding, setAdding] = useState(false);
-  const [text, setText] = useState('');
-  const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
+  const [text, setText, dropText] = useDraft(`column-new:${paneBoardId}:${columnId ?? status}`, '');
+  const submit = () => { const v = text.trim(); if (v) { void onCreate(v).then((ok) => { if (ok) dropText(text); }); } setAdding(false); };
   const todoIds = useMemo(() => (status === 'todo' ? tasks.map((t) => t.id) : []), [status, tasks]);
   // HOW MANY cards are drawn: the rule (Review and Done only) is `columnSlice`; here only the pages asked for.
   const colKey = columnId ?? status;
@@ -424,11 +426,11 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
               autoFocus value={text} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { setText(''); setAdding(false); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { dropText(); setAdding(false); } }}
               className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text outline-none" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
             />
             <div className="mt-1 flex justify-end gap-1">
-              <button onClick={() => { setText(''); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
+              <button onClick={() => { dropText(); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
               <button onClick={submit} className="rounded bg-emerald-500/80 px-2 py-0.5 text-compact leading-4 text-white hover:bg-emerald-500">{tr('board.column.add')}</button>
             </div>
           </div>
@@ -599,7 +601,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // executes.
   const [thread, setThread] = useState<CardComments | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [freeText, setFreeText] = useState('');
+  // The same draft as the drawer's reply: one question, one half-written answer.
+  const [freeText, setFreeText, dropFreeText] = useTaskDraft(task.id);
   const [busy, setBusy] = useState(false);
   // Il commento libero è l'ULTIMA opzione, non l'unica: «Rifai così…» ci porta
   // il cursore invece di agire (è l'unica scelta che senza una riga non dice
@@ -827,7 +830,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const review = async (decision: 'approve' | 'reject', comment?: string) => {
     if (busy) return;
     setBusy(true); clearError();
-    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); setFreeText(''); onRefetch(); }
+    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); if (comment) dropFreeText(comment); onRefetch(); }
     catch (e) { fail(e, failedWord(decision === 'approve' ? 'accept' : 'send-back')); }
     finally { setBusy(false); }
   };
@@ -890,7 +893,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         else if (prima.id === 'unblock') await boardApi.update(task.projectId, task.id, { blockedByTaskId: null, status: 'todo' });
         else if (prima.id === 'stop') await boardApi.stop(task.projectId, task.id);
       }
-      setThread(null); setFreeText(''); onRefetch();
+      setThread(null); dropFreeText(v); onRefetch();
     } catch (e) {
       fail(e, tr('board.card.actionFailed', { action: prima.label }));
     } finally { setBusy(false); }
@@ -955,7 +958,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
     const v = text.trim();
     if (busy || !v) return;
     setBusy(true); clearError();
-    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); setFreeText(''); onRefetch(); }
+    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); dropFreeText(v); onRefetch(); }
     catch (e) { fail(e, tr('board.card.messageNotSent')); }
     finally { setBusy(false); }
   };

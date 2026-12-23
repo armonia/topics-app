@@ -214,7 +214,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       {/* New branch input */}
       {showNewInput && (
         <div className="px-2 py-1.5 border-b border-app-border flex items-center gap-1">
-          <input
+          <input /* draft-exempt: a short name, retyped in seconds */
             ref={newInputRef}
             type="text"
             value={newBranchName}
@@ -327,14 +327,14 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           {showRemoteInput && onAddRemote && (
             <div className="px-2 py-1">
               <div className="flex items-center gap-1">
-                <input
+                <input /* draft-exempt: a short name, retyped in seconds */
                   type="text"
                   value={newRemoteName}
                   onChange={e => setNewRemoteName(e.target.value)}
                   placeholder="name"
                   className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
                 />
-                <input
+                <input /* draft-exempt: a path or address, not a sentence */
                   type="text"
                   value={newRemoteUrl}
                   onChange={e => setNewRemoteUrl(e.target.value)}

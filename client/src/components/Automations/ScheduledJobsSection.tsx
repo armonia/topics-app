@@ -231,9 +231,9 @@ function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string 
   return (
     <form onSubmit={(e) => { void submit(e); }} data-testid="sj-form" aria-label={tr(id ? 'sj.editTitle' : 'sj.newTitle')} className={`mb-3 grid gap-3 p-3 ${BOX}`}>
       <h3 className="m-0 text-compact font-medium text-app-text">{tr(id ? 'sj.editTitle' : 'sj.newTitle')}</h3>
-      <div data-testid="sj-name-input"><TextField label={tr('sj.name')} value={draft.name} onChange={(v) => set('name', v)} placeholder={tr('sj.namePlaceholder')} /></div>
-      <div data-testid="sj-command"><TextField label={tr('sj.command')} value={draft.commandLine} onChange={(v) => set('commandLine', v)} placeholder={tr('sj.commandPlaceholder')} /></div>
-      <div data-testid="sj-cwd"><TextField label={tr('sj.cwd')} value={draft.cwd} onChange={(v) => set('cwd', v)} placeholder={tr('sj.cwdPlaceholder')} /></div>
+      <div data-testid="sj-name-input"><TextField /* draft-exempt: a short name, retyped in seconds */ label={tr('sj.name')} value={draft.name} onChange={(v) => set('name', v)} placeholder={tr('sj.namePlaceholder')} /></div>
+      <div data-testid="sj-command"><TextField /* draft-exempt: a command or config value, not a sentence */ label={tr('sj.command')} value={draft.commandLine} onChange={(v) => set('commandLine', v)} placeholder={tr('sj.commandPlaceholder')} /></div>
+      <div data-testid="sj-cwd"><TextField /* draft-exempt: a path or address, not a sentence */ label={tr('sj.cwd')} value={draft.cwd} onChange={(v) => set('cwd', v)} placeholder={tr('sj.cwdPlaceholder')} /></div>
       <div className="grid gap-1.5">
         <span className="text-mini text-app-text-secondary">{tr('sj.when')}</span>
         <Segmented<WhenKind> value={draft.whenKind} ariaLabel={tr('sj.when')} testId="sj-when" onChange={(v) => set('whenKind', v)} options={WHEN_KINDS.filter((value) => id === null || (value === 'once') === (initial.whenKind === 'once')).map((value) => ({ value, label: tr(`sj.when.${value}`) }))} />
@@ -248,10 +248,10 @@ function JobForm({ initial, id, data, onDone }: { initial: JobDraft; id: string 
             <div data-testid="sj-once"><TextField label={tr('sj.onceLabel')} value={draft.onceAt} onChange={(v) => set('onceAt', v)} type="datetime-local" /></div>
           )}
           {draft.whenKind === 'custom' && (
-            <div data-testid="sj-cron"><TextField label={tr('sj.cron')} value={draft.cron} onChange={(v) => set('cron', v)} placeholder="0 9 * * 1" /></div>
+            <div data-testid="sj-cron"><TextField /* draft-exempt: a cron expression, not a sentence */ label={tr('sj.cron')} value={draft.cron} onChange={(v) => set('cron', v)} placeholder="0 9 * * 1" /></div>
           )}
           {needsZone && (
-            <div data-testid="sj-zone"><TextField label={tr('sj.zone')} value={draft.timeZone} onChange={(v) => set('timeZone', v)} /></div>
+            <div data-testid="sj-zone"><TextField /* draft-exempt: a time zone name, not a sentence */ label={tr('sj.zone')} value={draft.timeZone} onChange={(v) => set('timeZone', v)} /></div>
           )}
         </div>
         <div className="text-mini" data-testid="sj-preview" aria-live="polite">

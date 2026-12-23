@@ -130,7 +130,7 @@ export function AccountPanel({ who, onOpenProfile }: {
           {step.phase === 'address' ? (
             <div className="space-y-1.5">
               <p className="text-mini leading-snug text-app-text-tertiary">{t('statusBar.account.why')}</p>
-              <input
+              <input /* draft-exempt: an email address, not a sentence */
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -155,7 +155,7 @@ export function AccountPanel({ who, onOpenProfile }: {
               <p className="text-mini leading-snug text-app-text-tertiary">
                 {t('account.codeSent', { email: step.email })}
               </p>
-              <input
+              <input /* draft-exempt: a secret or one-time code: never stored */
                 autoFocus
                 inputMode="numeric"
                 value={code}

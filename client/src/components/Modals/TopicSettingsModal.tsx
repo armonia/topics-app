@@ -28,6 +28,7 @@ import { SwitchTrack } from '../Shared/Switch';
 import { useConfirm } from '../../hooks/useConfirm';
 import { storableTopicColor, topicColorInks } from '../../lib/topicColor';
 import { fromHex, toHex } from '../../lib/iconTint';
+import { useDraft } from '../../hooks/useDraft';
 
 /** What the native picker holds while there is no colour: a neutral grey,
  *  hidden under the dashed swatch, so the panel does not open on black. */
@@ -138,7 +139,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // What the colour field shows: a choice, or the explicit «no colour» state
   // (an empty value or one of the code's defaults, see `topicColorInks`).
   const chosenColor = topicColorInks(topicColor);
-  const [systemPrompt, setSystemPrompt] = useState(topic.systemPrompt || '');
   // THE PROMPT IS NOT IN THE LIST any more (see shared/types.ts): the topic
   // prop that reaches this modal carries `hasSystemPrompt`, not the text. Until
   // the single-topic read lands, the textarea holds a value nobody typed - so
@@ -147,6 +147,9 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // merely opened.
   const [promptLoaded, setPromptLoaded] = useState(topic.systemPrompt !== undefined);
   const [loadedPrompt, setLoadedPrompt] = useState(topic.systemPrompt || '');
+  // What the person typed wins over what the server answers: the draft holds it
+  // until the save is confirmed or the changes are discarded.
+  const [systemPrompt, setSystemPrompt, dropPrompt] = useDraft(`topic:${topic.id}:prompt`, loadedPrompt);
   const [contextFilesList, setContextFilesList] = useState<string[]>(topic.contextFiles || []);
   const [newContextFile, setNewContextFile] = useState('');
   const [provider, setProvider] = useState<string | null>(topic.provider ?? null);
@@ -188,7 +191,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     setProjectPath(topic.projectPath || '');
     setTopicName(topic.name);
     setTopicColor(topic.color);
-    setSystemPrompt(topic.systemPrompt || '');
     setLoadedPrompt(topic.systemPrompt || '');
     setContextFilesList(topic.contextFiles || []);
     setNewContextFile('');
@@ -218,7 +220,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     if (topic.systemPrompt !== undefined) {
       setPromptLoaded(true);
       setLoadedPrompt(topic.systemPrompt);
-      setSystemPrompt(topic.systemPrompt);
       return;
     }
     setPromptLoaded(false);
@@ -227,7 +228,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
         if (cancelled) return;
         const text = full.systemPrompt || '';
         setLoadedPrompt(text);
-        setSystemPrompt(text);
         setPromptLoaded(true);
       })
       .catch(() => { /* leave it read-only: better empty than a prompt overwritten by a failed read */ });
@@ -256,6 +256,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     if (isDirty && !await confirm({ title: tr('topic.unsaved.title'), body: tr('topic.unsaved.body'), confirmLabel: tr('topic.unsaved.confirm') })) {
       return;
     }
+    dropPrompt();
     onClose();
   };
 
@@ -283,7 +284,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     // shape the prop comes from never carries the text, so nothing upstream
     // refreshes it after a save. Without this line the form stayed dirty -
     // Save enabled, "unsaved changes" on close - right after saving.
-    if (promptLoaded) setLoadedPrompt(systemPrompt);
+    if (promptLoaded) { setLoadedPrompt(systemPrompt); dropPrompt(systemPrompt); }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -374,7 +375,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
             <label className="block text-prose font-medium text-app-text mb-2">
               Name
             </label>
-            <input
+            <input /* draft-exempt: a short name, retyped in seconds */
               type="text"
               value={topicName}
               onChange={e => setTopicName(e.target.value)}
@@ -482,7 +483,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               Link a local project directory to enable file explorer and git integration.
             </p>
             <div className="flex gap-2">
-              <input
+              <input /* draft-exempt: a path or address, not a sentence */
                 type="text"
                 value={projectPath}
                 onChange={e => setProjectPath(e.target.value)}
@@ -644,7 +645,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               </ul>
             )}
             <div className="flex gap-2">
-              <input
+              <input /* draft-exempt: a path or address, not a sentence */
                 type="text"
                 value={newContextFile}
                 onChange={e => setNewContextFile(e.target.value)}

@@ -82,7 +82,7 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
     return (
       <div className="flex items-center gap-2 px-3 py-1.5">
         <Edit3 size={14} className="shrink-0 text-app-text-muted" />
-        <input
+        <input /* draft-exempt: a short name, retyped in seconds */
           ref={renameRef}
           data-testid="tab-sheet-rename-input"
           value={renameDraft}
@@ -164,10 +164,10 @@ export function ControlRow({ id, controls }: { id: string; controls: ControlRend
         </div>
         {(sizing || chrome.deviceMode === 'custom') && (
           <div className="px-3 pb-1 flex items-center gap-1 justify-end" data-testid="browser-tab-device-size">
-            <input value={cw} onChange={(e) => setCw(e.target.value)} placeholder="W" inputMode="numeric" aria-label={t('browser.dev.width')}
+            <input /* draft-exempt: a number, not a sentence */ value={cw} onChange={(e) => setCw(e.target.value)} placeholder="W" inputMode="numeric" aria-label={t('browser.dev.width')}
               className="w-14 px-1 py-0.5 text-mini bg-surface border border-app-border-input rounded text-app-text-heading" />
             <span className="text-app-text-faint text-mini">×</span>
-            <input value={ch} onChange={(e) => setCh(e.target.value)} placeholder="H" inputMode="numeric" aria-label={t('browser.dev.height')}
+            <input /* draft-exempt: a number, not a sentence */ value={ch} onChange={(e) => setCh(e.target.value)} placeholder="H" inputMode="numeric" aria-label={t('browser.dev.height')}
               className="w-14 px-1 py-0.5 text-mini bg-surface border border-app-border-input rounded text-app-text-heading" />
             <button type="button" onClick={applySize} data-testid="browser-tab-device-size-apply"
               className="ml-1 px-1.5 h-6 text-mini rounded bg-primary text-white hover:bg-primary/90">

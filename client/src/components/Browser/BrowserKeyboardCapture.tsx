@@ -227,7 +227,7 @@ const BrowserKeyboardCapture = forwardRef<BrowserKeyboardCaptureHandle, Props>(
     return (
       <>
         {[0, 1].map((i) => (
-          <input
+          <input /* draft-exempt: keystrokes forwarded to a remote page, passwords included: never stored */
             key={i}
             ref={(el) => { fieldsRef.current[i] = el; }}
             type="text"
