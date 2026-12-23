@@ -99,6 +99,9 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
       const d = decide("bash", { command: cmd }, "auto-apply");
       expect(d.allow, `doveva essere bloccato: ${cmd}`).toBe(false);
       expect(d.allow === false && d.reason).toContain("non si annulla");
+      // A leased push that a reviewer judges lifts the forced-push rule alone.
+      const reviewed = decide("bash", { command: cmd }, "auto-apply", { leasedPushIsReviewed: true });
+      expect([cmd, reviewed.allow]).toEqual([cmd, cmd.startsWith("git push")]);
     }
   });
 
