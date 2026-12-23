@@ -28,8 +28,11 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 
 /** Il contesto misurato nella chat di riferimento all'ultima chiamata del turno. */
 const CONTESTO = 309_335;
@@ -224,7 +227,7 @@ test.describe("Il moltiplicatore del costo", () => {
     // E i due numeri che il prodotto da solo non dice: quanto costa la PROSSIMA
     // chiamata, e quanto è partito DAVVERO (meno del proiettato, perché il
     // contesto cresceva).
-    await expect(page.getByTestId("cost-probe-percall")).toContainText("$0.15");
+    await expect(page.getByTestId("cost-probe-percall")).toContainText("<0,01% sett.");
     await expect(page.getByTestId("cost-probe-measured")).toContainText("19.3M");
     await expect(page.getByTestId("cost-probe-lastturn")).toContainText("3.1M");
     await didascalia(page, "98 chiamate = 30,3M");

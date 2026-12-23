@@ -2,7 +2,9 @@ import { Gauge } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { sessionWeight, type SessionWeightInput } from '../../../../shared/task-countdown';
 import { contextLevelInk } from '../../lib/contextLevelInk';
-import { fmtTok, fmtUsd } from './format';
+import { useUsageText } from '../../state/quotaRate';
+import { UsageAmount } from '../Shared/UsageAmount';
+import { fmtTok } from './format';
 
 /**
  * The exact weight of a session: the provider's own token counts, the share
@@ -11,6 +13,7 @@ import { fmtTok, fmtUsd } from './format';
  */
 export function SessionWeight(props: SessionWeightInput & { locale?: string }) {
   const tr = useT();
+  const usageText = useUsageText();
   const w = sessionWeight(props);
   if (w.billableTokens <= 0 && w.cacheReadTokens <= 0 && w.usedTokens == null) return null;
   const locale = props.locale ?? 'it-IT';
@@ -29,9 +32,9 @@ export function SessionWeight(props: SessionWeightInput & { locale?: string }) {
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
         <span>{tr('board.weight.tokens', { n: w.billableTokens.toLocaleString(locale) })}</span>
         {w.cacheReadTokens > 0 && <span>{tr('board.weight.cache', { n: fmtTok(w.cacheReadTokens) })}</span>}
-        {w.costCents > 0 && <span data-testid="session-weight-cost">{fmtUsd(w.costCents, locale)}</span>}
+        <UsageAmount testId="session-weight-cost" listCents={w.costCents} />
         {w.untilCompactionTokens != null && <span data-testid="session-weight-compaction">{tr('board.weight.compaction', { n: fmtTok(w.untilCompactionTokens) })}</span>}
-        {w.childCount > 0 && <span>{tr('board.weight.children', { n: w.childCount, tok: fmtTok(w.totalBillableTokens), usd: fmtUsd(w.totalCostCents, locale) })}</span>}
+        {w.childCount > 0 && <span>{tr('board.weight.children', { n: w.childCount, tok: fmtTok(w.totalBillableTokens), usage: usageText({ listCents: w.totalCostCents, tokens: w.totalBillableTokens }) })}</span>}
       </div>
     </div>
   );

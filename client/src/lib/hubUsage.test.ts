@@ -11,8 +11,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  accountShares, bucketTotals, chartLayers, formatCurrency, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
-  familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, savingOf, tokenParts, exchangeRateOf, type HubUsage,
+  accountShares, bucketTotals, chartLayers, headAndRest, museFolders, museJobs, museWeekTokens, overCap, planCostForWindow, planPriceUsd,
+  familiesByProject, projectDetails, projectShares, proxyAttribution, readHubUsage, savingCurve, planYield, tokenParts, type HubUsage,
 } from './hubUsage';
 
 const NOW = 1_800_000_000_000;
@@ -79,18 +79,12 @@ describe('HUBBR-12: the hub half of the Dashboard', () => {
     expect(planCostForWindow({ error: 'down' }, 7)).toBeNull();
   });
 
-  test('the saving is the list price less what is paid, never below zero', () => {
-    expect(savingOf(1284, 104)).toEqual({ savedUsd: 1180, ratio: 1284 / 104 });
-    expect(savingOf(50, 104).savedUsd).toBe(0);
-    expect(savingOf(50, 0).ratio).toBeNull();
+  test('the plans pay for themselves as many times as the list price holds them', () => {
+    expect(planYield(1284, 104)).toBe(1284 / 104);
+    expect(planYield(50, 0)).toBeNull();
   });
 
-  test('amounts in euro at the proxy rate, Italian style', () => {
-    expect(exchangeRateOf({ usdEur: 0.9 })).toBe(0.9);
-    expect(exchangeRateOf(null)).toBe(0.92);
-    expect(formatCurrency(1000, 0.9, 'it')).toBe('900 €');
-    expect(formatCurrency(10, 0.9, 'it')).toBe('9 €');
-    expect(formatCurrency(1, 0.92, 'it')).toBe('0,92 €');
+  test('token figures, Italian style', () => {
     expect(tokenParts(182_400_000, 'it')).toEqual({ value: '182', unit: 'M' });
     expect(tokenParts(9_140_000, 'it')).toEqual({ value: '9,1', unit: 'M' });
   });

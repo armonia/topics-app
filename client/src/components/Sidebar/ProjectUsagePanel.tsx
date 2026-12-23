@@ -25,6 +25,7 @@
 import { FolderGit2 } from 'lucide-react';
 import { useLocale, useT } from '@/hooks/useT';
 import { useProjectUsage, type ProjectUsageRow, type UsageRange } from '@/hooks/useProjectUsage';
+import { useQuotaShare } from '../../state/quotaRate';
 import { sideCallsLine } from './sideCallsLine';
 import { ProjectQuotaTable } from './ProjectQuotaTable';
 import { TopSessionsSection } from './TopSessionsSection';
@@ -51,17 +52,7 @@ export function ProjectUsagePanel({ range, onRange }: {
     notation: 'compact',
     maximumFractionDigits: 1,
   });
-  const money = new Intl.NumberFormat(locale === 'it' ? 'it-IT' : 'en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  });
-  // Side calls cost cents each: a whole-dollar format would show $0 for a day of titles.
-  const cents = new Intl.NumberFormat(locale === 'it' ? 'it-IT' : 'en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  });
+  const quotaOf = useQuotaShare();
 
   const rows = usage?.projects.slice(0, MAX_ROWS) ?? [];
   const hidden = (usage?.projects.length ?? 0) - rows.length;
@@ -115,7 +106,7 @@ export function ProjectUsagePanel({ range, onRange }: {
             <span className="w-12 flex-shrink-0 text-right">{tr('usage.colCost')}</span>
           </div>
           {rows.map((p) => (
-            <Row key={p.projectId} p={p} compact={compact} money={money} tr={tr} />
+            <Row key={p.projectId} p={p} compact={compact} quotaOf={quotaOf} tr={tr} />
           ))}
           {hidden > 0 && (
             <div className="px-1 pt-1 text-mini text-app-text-faint">
@@ -138,12 +129,12 @@ export function ProjectUsagePanel({ range, onRange }: {
           )}
         </div>
       )}
-      {/* Estimated dollars are IN the total: said apart, so an upper bound is
+      {/* The estimated part is IN the total: said apart, so an upper bound is
           not read as a measured bill. */}
       {usage && usage.cost.estimated.messages > 0 && (
         <div data-testid="usage-estimated" className="mt-1.5 border-t border-app-border pt-1.5 text-mini leading-snug text-app-text-secondary">
           {tr('usage.costEstimated', {
-            usd: money.format(usage.cost.estimated.usd),
+            share: quotaOf(usage.cost.estimated.usd),
             n: usage.cost.estimated.messages,
           })}
         </div>
@@ -163,21 +154,21 @@ export function ProjectUsagePanel({ range, onRange }: {
               purpose: purposeLabel(p.purpose, tr),
               n: p.calls,
               m: p.unmeasured,
-              cost: cents.format(p.costUsd),
+              cost: quotaOf(p.costUsd),
             }))
             .join('\n')}
         >
-          {sideCallsLine(usage.sideCalls, cents.format(usage.sideCalls.costUsd), tr)}
+          {sideCallsLine(usage.sideCalls, quotaOf(usage.sideCalls.costUsd), tr)}
         </div>
       )}
     </div>
   );
 }
 
-function Row({ p, compact, money, tr }: {
+function Row({ p, compact, quotaOf, tr }: {
   p: ProjectUsageRow;
   compact: Intl.NumberFormat;
-  money: Intl.NumberFormat;
+  quotaOf: (usd: number) => string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   return (
@@ -200,7 +191,7 @@ function Row({ p, compact, money, tr }: {
         {compact.format(p.totalTokens)}
       </span>
       <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">
-        {p.costUsd > 0 ? money.format(p.costUsd) : '-'}
+        {p.costUsd > 0 ? quotaOf(p.costUsd) : '-'}
       </span>
     </div>
   );

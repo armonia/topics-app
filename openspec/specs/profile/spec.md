@@ -170,11 +170,9 @@ Con tutti i giorni a zero, il grafico dell'attività NON SHALL essere disegnato:
 una linea piatta a metà altezza racconta una costanza inventata. Il riquadro
 vuoto è il dato.
 
-I numeri grandi SHALL essere abbreviati, il costo NO: è l'unico numero che
-qualcuno può confrontare con un estratto conto. Un costo misurato pari a zero
-SHALL essere detto a parole — la macchina è di chi la usa — invece di stampare
-una cifra a zero che sembra una misura. Un costo con righe non misurate SHALL
-dichiararsi come minimo, non come totale.
+I numeri grandi SHALL essere abbreviati. Il riquadro, il pannello e la pagina pubblica NON SHALL
+mostrare denaro: lo storico della quota copre una settimana, quindi un totale di
+sempre non ha una quota da dire e resta in token.
 
 Qualunque testo libero che finisce nel riquadro SHALL essere neutralizzato: un
 nome ostile NON SHALL produrre struttura né rompere il documento.

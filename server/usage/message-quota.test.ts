@@ -45,6 +45,12 @@ describe("messageQuotaPct", () => {
     expect(messageQuotaPct(m, rates, "claude-code")).toBeCloseTo((spendOf(m, "claude-code")!.weight * 5) / total, 10);
   });
 
+  test("a total with no hour of its own uses the points per dollar of the whole window", () => {
+    const usd = spend.reduce((s, c) => s + c.weight, 0) / 1_000_000;
+    expect(rates.pointsPerUsd! * usd).toBeCloseTo(5, 10);
+    expect(quotaRates(spend, new Map(), SINCE, NOW).pointsPerUsd).toBeNull();
+  });
+
   test("no number without a history, before it, for another maker or on an API key", () => {
     expect(messageQuotaPct(rows[0][1], null, "topics")).toBeNull();
     expect(messageQuotaPct(msg(24 * 8, 50_000), rates, "topics")).toBeNull();

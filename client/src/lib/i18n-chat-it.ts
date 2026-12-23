@@ -325,6 +325,7 @@ const CHAT_IT: Dict = {
   'chat.meta.why.currency': 'Spesa vera: questa chat usa una chiave API a consumo.',
   'usage.quota.week': '{share} sett.',
   'usage.tokens': '{n} token',
+  'chat.tool.usageTitle': 'Consumo di questa azione. {tokens}',
   'chat.meta.inTools': 'in strumenti {duration}',
   'chat.meta.turnDurationTitle': "Durata del turno: dalla richiesta all'ultima uscita",
   ...VIEWS_IT,

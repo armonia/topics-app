@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DISPATCH_CHIP, type LiveUsage } from './constants';
-import { fmtLive, fmtTok, fmtUsd, liveToolLabel } from './format';
+import { useUsageText } from '../../state/quotaRate';
+import { fmtLive, fmtTok, liveToolLabel } from './format';
 import { boardApi, type TaskSessionPeek } from '../../lib/board';
-import { useLocale, useT } from '../../hooks/useT';
+import { useT } from '../../hooks/useT';
 import { POPOVER_PANEL } from '../../lib/popoverStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 
@@ -24,7 +25,7 @@ interface Position {
 
 export function SessionPeek({ taskId, open, live, layout = 'floating', anchor }: SessionPeekProps) {
   const tr = useT();
-  const locale = useLocale();
+  const usageText = useUsageText();
   const [peek, setPeek] = useState<TaskSessionPeek | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const [position, setPosition] = useState<Position | null>(null);
@@ -89,7 +90,7 @@ export function SessionPeek({ taskId, open, live, layout = 'floating', anchor }:
   useExitGhost(panelRef, open && layout === 'floating');
   if (!open) return null;
   const age = peek?.since && now !== null ? fmtLive(now - Date.parse(peek.since)) : null;
-  const cost = fmtUsd(peek?.costCents, locale);
+  const cost = usageText({ listCents: peek?.costCents });
   const stateKey = peek ? DISPATCH_CHIP[peek.state]?.textKey : null;
   const content = (
     <aside

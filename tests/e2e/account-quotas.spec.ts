@@ -57,8 +57,11 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -153,7 +156,7 @@ test.describe("accounts and quotas", () => {
     await expect(week.getByTestId("account-spark")).toHaveAttribute("data-points", "7");
     await expect(week.getByTestId("account-figures")).toHaveAttribute("data-verdict", "measured");
     await expect(week.getByTestId("account-figures")).toContainText("60% interno · 40% esterno");
-    await expect(week.getByTestId("account-figures")).toContainText(/token interni · [\d,]+\s€ a listino · ultimi 7 giorni/);
+    await expect(week.getByTestId("account-figures")).toContainText(/token interni · (≈[\d,.]+%|<0,01%|-) sett\. · ultimi 7 giorni/);
     await expect(week.getByTestId("account-figures")).toContainText(/I\/O · .* cache/);
     // Five hours measured on a tenth of the window: an estimate, said as one.
     await expect(a.locator('[data-testid="account-trail"][data-span="fiveH"]').getByTestId("account-figures")).toContainText("misurato sul 10% del periodo: circa 35% esterno");
