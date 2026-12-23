@@ -92,7 +92,7 @@ export function ScheduledCardsControl({ projectId }: { projectId: string }) {
         data-testid="scheduled-cards-open"
         className={`grid ${TOOLBAR_CONTROL_H} ${TOOLBAR_ICON_W} place-items-center rounded ${open ? 'bg-black/10 dark:bg-white/15 text-app-text' : 'text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5'}`}
       ><CalendarClock className="h-3.5 w-3.5" /></button>
-      <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" minWidth={390} unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">
+      <Menu open={open} anchorRef={buttonRef} onClose={() => setOpen(false)} align="right" width="panel" unmanagedFocus ariaLabel={tr('board.scheduled.title')} testId="scheduled-cards-menu">
         <div className="max-h-[min(75vh,640px)] overflow-y-auto p-3 text-compact">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-medium text-app-text">{tr('board.scheduled.title')}</h2>

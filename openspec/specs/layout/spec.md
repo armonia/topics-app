@@ -4327,7 +4327,8 @@ lo chiude. Le frecce su e giù, Home ed End SHALL muovere il fuoco nel livello;
 freccia destra, Invio e Spazio su una riga di livello SHALL aprirlo e portarci il
 fuoco; freccia sinistra SHALL chiuderlo e rendere il fuoco alla sua riga; Esc
 SHALL chiudere un livello per pressione, e il foglio quando non ne resta nessuno.
-Sotto i 768 px un livello SHALL aprirsi come foglio dal basso.
+Dove di lato non c'è posto, e sotto i 768 px, un livello SHALL aprirsi dentro il
+foglio con «‹ Titolo» in cima (`MENU-02`).
 
 Un clic su zoom o dispositivo della pagina NON SHALL chiudere il livello: sono
 comandi che si premono due volte di seguito. Un clic su una voce d'azione SHALL

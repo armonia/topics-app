@@ -227,7 +227,7 @@ test.describe("il menu utente è la casa di ogni impostazione", () => {
     await expect(tail).toHaveAttribute("data-warn", "true", { timeout: 15_000 });
     await expect(tail).toHaveText("Scade tra 12 g");
     const menuBox = (await menu.boundingBox())!;
-    expect(Math.round(menuBox.width)).toBe(288);
+    expect(Math.round(menuBox.width)).toBe(320);
     const m = await tail.evaluate((el) => {
       const box = el.getBoundingClientRect();
       return { truncated: el.scrollWidth > el.clientWidth, right: box.right };
@@ -403,7 +403,9 @@ test.describe("sul telefono un modulo è un foglio", () => {
     await expect(page.getByTestId("sidebar-topics-menu-panel").getByTestId("topics-menu-plan")).toHaveText("Piano Gratuito", { timeout: 15_000 });
     const sheet = await openUserMenuLevel(page, "plan");
     await expect(sheet.getByTestId("topics-menu-plan-form")).toBeVisible();
-    const box = await sheet.evaluate((el) => {
+    // The level takes the place of the sheet's rows: the sheet is what is measured.
+    await expect(sheet).toHaveAttribute("data-level", "inside");
+    const box = await page.getByTestId("sidebar-topics-menu-panel").evaluate((el) => {
       const b = el.getBoundingClientRect();
       return { left: Math.round(b.left), width: Math.round(b.width), bottom: Math.round(b.bottom), vw: window.innerWidth, vh: window.innerHeight };
     });

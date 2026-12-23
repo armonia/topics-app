@@ -3,7 +3,6 @@ import { ChevronRight, Clock3, KeyRound } from 'lucide-react';
 import type { PlanUsageWindow, ProviderHold } from '../../../../shared/provider-hold';
 import { PLAN_DISPATCH_HOLD_AT } from '../../../../shared/provider-hold';
 import { useLocale, useT } from '../../hooks/useT';
-import { useMobile } from '../../hooks/useMobile';
 import { openHome } from '../../lib/openHome';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { Menu } from '../Shared/Menu';
@@ -19,7 +18,6 @@ export function ProviderLimitNotice({ hold, usage, floating = false }: {
 }) {
   const tr = useT();
   const locale = useLocale();
-  const { isMobile } = useMobile();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const until = hold?.untilMs ?? usage?.resetsAtMs;
@@ -55,8 +53,7 @@ export function ProviderLimitNotice({ hold, usage, floating = false }: {
         anchorRef={anchorRef}
         onClose={() => setOpen(false)}
         side="right"
-        minWidth={290}
-        className={isMobile ? '' : 'w-80 max-w-[calc(100vw-16px)]'}
+        width="list"
         testId="provider-limit-details"
         ariaLabel={heading}
       >

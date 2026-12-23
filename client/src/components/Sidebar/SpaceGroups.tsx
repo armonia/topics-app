@@ -29,7 +29,7 @@
  * e commuta il gruppo prima che la riga apra la sua pane, altrimenti aprirebbe
  * qualcosa che resta invisibile.
  */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppWindow, ChevronDown, ChevronRight, CornerDownLeft, Merge, Pencil } from 'lucide-react';
 import { usePaneStore } from '../../state/pane/store';
 import { DEFAULT_SPACE_ID } from '../../state/pane/types';
@@ -41,13 +41,11 @@ import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { POPOVER_ITEM, POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
+import { RenameField } from '../Shared/RenameField';
 import { clearPanelGridStorage } from '../Layout/usePanelGridPersistence';
 import { bringPaneIntoSpace, firstOtherLiveSpace } from '../Layout/spaceHelpers';
 import { useGoToSpace, type SpaceCard } from './useSpaceCards';
 import { useT } from '../../hooks/useT';
-
-/** Larghezza minima del menu. */
-const MENU_MIN_W = 190;
 
 interface CardMenuState {
   x: number;
@@ -75,7 +73,15 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
   const spaces = usePaneStore((s) => s.spaces);
   const goToSpace = useGoToSpace();
   const [menu, setMenu] = useState<CardMenuState | null>(null);
-  const [renameDraft, setRenameDraft] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const nameRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  // The name is a button again only after the commit that ends the rename.
+  useEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    nameRef.current?.focus({ preventScroll: true });
+  }, [renaming]);
   const meta = spaces[card.id];
   const isDefault = card.id === DEFAULT_SPACE_ID;
   const Chevron = expanded ? ChevronDown : ChevronRight;
@@ -173,7 +179,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         // class is a rendering detail and renaming one would turn a dead
         // locator into an empty green.
         data-attention={card.tier ?? undefined}
-        onContextMenu={(e) => { e.preventDefault(); setRenameDraft(null); setMenu({ x: e.clientX, y: e.clientY }); }}
+        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
         {...press.handlers}
         data-pressing={press.pressed || undefined}
         // Il clic-eco del long-press si mangia in CATTURA: l'`onClick` non sta
@@ -223,7 +229,17 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         >
           <Chevron size={12} aria-hidden="true" />
         </button>
+        {renaming ? (
+          <RenameField
+            value={card.name}
+            onSave={(name) => dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: card.id, name } } })}
+            onDone={(byKey) => { refocus.current = byKey; setRenaming(false); }}
+            ariaLabel={tr('space.renameLabel')}
+            className="-mx-1 h-6 flex-1"
+          />
+        ) : (
         <button
+          ref={nameRef}
           onClick={() => goToSpace(card.id)}
           className="min-w-0 flex-1 truncate text-left"
           title={card.detachedLabel
@@ -232,6 +248,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
         >
           {card.name}
         </button>
+        )}
         {card.detachedLabel && (
           <span
             className="flex flex-shrink-0 items-center gap-1 rounded px-1 text-mini text-app-text-tertiary"
@@ -287,36 +304,14 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          minWidth={MENU_MIN_W}
           testId="space-menu"
           ariaLabel={card.name}
         >
           {meta && !meta.deleted && (
-            renameDraft !== null ? (
-              <form
-                className="px-2 py-1"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = renameDraft.trim();
-                  if (name) dispatch({ type: 'SPACE_UPSERT', payload: { space: { id: card.id, name } } });
-                  setMenu(null);
-                }}
-              >
-                <input
-                  autoFocus
-                  value={renameDraft}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  className="w-full rounded-md border border-app-border-light bg-app-hover px-2 py-1 text-compact text-app-text outline-none focus:border-primary"
-                  placeholder={tr('space.renamePlaceholder')}
-                  aria-label={tr('space.renameLabel')}
-                />
-              </form>
-            ) : (
-              <button onClick={() => setRenameDraft(meta.name)} className={POPOVER_ITEM}>
-                <Pencil size={14} />
-                <span className="flex-1">{tr('space.rename')}</span>
-              </button>
-            )
+            <button onClick={() => { setMenu(null); setRenaming(true); }} className={POPOVER_ITEM} data-testid="space-rename">
+              <Pencil size={14} />
+              <span className="flex-1">{tr('space.rename')}</span>
+            </button>
           )}
           <button
             onClick={() => {
