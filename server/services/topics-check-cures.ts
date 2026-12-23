@@ -19,6 +19,7 @@ import { fullestWorktreeVolume } from "../lib/worktree-disk";
 import { worktreeRootDir } from "./worktree-root";
 import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
 import { gateAutomationCard } from "./card-dedupe";
+import { reservationForRuntime } from "./dispatch-no-check-exemption";
 import { createSilentNodeCure } from "./topics-check-silent-nodes";
 
 export type ProblemCause = StuckCause | "bounce";
@@ -44,6 +45,8 @@ export interface CureDeps {
   now?: () => number;
   /** Is a disk or RAM floor active at the time of the cure? Absent = assume active. */
   resourceFloorActive?: () => boolean;
+  /** Is free memory, measured now, too low to admit even one more agent? Absent = assume it is not. */
+  memoryShort?: () => boolean;
 }
 
 /** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
@@ -81,6 +84,7 @@ export function cureDepsOf(
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
     resourceFloorActive: () => resourceFloorActiveNow({ diskGB, memGB }),
+    memoryShort: () => memoryShortNow({ memGB }),
   };
 }
 
@@ -97,6 +101,16 @@ export function resourceFloorActiveNow(read: {
   const mem = (read.memGB ?? (() => availableMemGB()))();
   const memFloor = (read.runtime ?? resolveAgentRuntime)() === "cli" ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB;
   return (disk != null && disk < (read.diskFloorGB ?? resolveWorktreeDiskFloorGb)()) || (mem != null && mem < memFloor);
+}
+
+/**
+ * Is free memory under the runtime's floor plus one agent? Then a card waiting for memory waits
+ * legitimately. Above that line the wait is suspect (an oversized reserve), and so is an unread figure.
+ */
+export function memoryShortNow(read: { memGB?: () => number | null; runtime?: () => string } = {}): boolean {
+  const mem = (read.memGB ?? (() => availableMemGB()))();
+  const isCli = (read.runtime ?? resolveAgentRuntime)() === "cli";
+  return mem != null && mem < (isCli ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB) + reservationForRuntime(isCli);
 }
 
 interface CardState {
@@ -374,6 +388,8 @@ export function createCures(deps: CureDeps) {
         if (raw.cause === "working-idle") continue;
         // A floor that no longer holds (measured now) is not the reason this card waits: no investigation about it.
         if (raw.cause === "resources" && deps.resourceFloorActive && !deps.resourceFloorActive()) continue;
+        // The Mac really is short of memory (measured now): nothing to fix, the card starts when memory comes back.
+        if (raw.cause === "memory" && deps.memoryShort?.()) continue;
         const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;

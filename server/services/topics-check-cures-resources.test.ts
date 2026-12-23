@@ -7,7 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import { createCures, cureDepsOf, resourceFloorActiveNow } from "./topics-check-cures";
+import { createCures, cureDepsOf, memoryShortNow, resourceFloorActiveNow } from "./topics-check-cures";
+import { WAITING_MEMORY_REASON } from "../../shared/board";
 import { DEFAULT_THRESHOLDS, sampleTopics } from "./topics-check";
 import { setDispatchBlock } from "./dispatch-block-signal";
 import { capabilityWaitReason } from "./machine-capabilities";
@@ -83,6 +84,38 @@ describe("the memory floor the cures read is the runtime's", () => {
 
   test("CLI: the same 8 GB is under its 12 GB floor", () => {
     expect(at(8, "cli")).toBe(true);
+  });
+});
+
+describe("the memory cause", () => {
+  // The queued card of `setup`, held for memory, with the cures wired as the server boot wires them.
+  const round = (memGB: number | null) => {
+    const db = new Database(":memory:");
+    for (const m of EMBEDDED_MIGRATIONS) db.run(m.sql);
+    db.run("PRAGMA foreign_keys = OFF");
+    const svc = createTaskService(db, { now: () => new Date(NOW).toISOString() });
+    db.run("UPDATE app_settings SET auto_dispatch = 1");
+    const created = new Date(NOW - 6 * 3_600_000).toISOString();
+    db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_error, created_at, updated_at) VALUES ('a', 'work', 'c', 'todo', 'queued', ?, ?, ?)")
+      .run(WAITING_MEMORY_REASON, created, created);
+    const cures = createCures(cureDepsOf(db, svc as never, { reassignFromForbidden: () => false, emitTask: () => {} }, () => 500, () => memGB));
+    const sample = sampleTopics(db, NOW);
+    expect(sample.stuck.map((card) => card.cause)).toEqual(["memory"]);
+    return cures.run(sample, DEFAULT_THRESHOLDS, { boardId: "inv", perDay: 3 });
+  };
+
+  test("a machine really short of memory opens no investigation", () => {
+    expect(round(0.5)).toEqual([]);
+  });
+
+  test.each([64, null])("a card held with memory free, or unread, is still investigated (%s)", (memGB) => {
+    expect(round(memGB)).toEqual([{ key: "memory:local", outcome: "investigated" }]);
+  });
+
+  test("the line is the runtime's floor plus one agent", () => {
+    const short = (memGB: number, runtime: string) => memoryShortNow({ memGB: () => memGB, runtime: () => runtime });
+    expect([short(6.9, "topics"), short(7, "topics")]).toEqual([true, false]);
+    expect([short(12.4, "cli"), short(12.5, "cli")]).toEqual([true, false]);
   });
 });
 
