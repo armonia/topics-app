@@ -89,4 +89,19 @@ mod tests {
         assert!(!inside_any("/x/extra2/a", &["/x/extra".into()]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Every path there starts from a drive: asked for a leading `/`, the file declared nothing.
+    #[cfg(windows)]
+    #[test]
+    fn roots_declared_from_a_drive_count_and_a_whole_drive_does_not() {
+        let dir = std::env::temp_dir().join(format!("turn-host-roots-drive-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("native-write-roots.json");
+        std::fs::write(&file, r#"{"C:\\Work\\p": ["D:\\extra", "~/bin", "C:\\", "E:/", "rel"]}"#).unwrap();
+        let roots = load(Some(&file.to_string_lossy()), r"c:\work\p", Path::new(r"C:\Users\me"));
+        assert_eq!(roots, vec!["D:/extra".to_string(), "C:/Users/me/bin".to_string()]);
+        assert!(inside_any(r"D:\extra\a.txt", &roots));
+        assert!(!inside_any(r"D:\extra2\a.txt", &roots));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
