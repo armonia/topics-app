@@ -8,6 +8,8 @@
  */
 import type { CheckRun } from "./review-checks";
 import { countFreeGateRejections, freeGateOutcome, isFreeTaskModel } from "../../shared/free-models";
+import { newestClaudeId } from "../providers/native/model-catalog";
+import { cachedClaudeModels } from "../providers/claude-models";
 
 export interface FreeGateVerdict { approve: boolean; reason: string }
 
@@ -74,16 +76,25 @@ export function parseFreeGateAnswer(text: string): FreeGateVerdict | null {
   }
 }
 
-/** The paid runtimes the verifier tries, cheapest capable reader first. Never jcode: that is the writer. */
-export const BILLED_VERIFIERS: ReadonlyArray<{ provider: string; model?: string }> = [
-  { provider: "claude-code", model: "claude-sonnet-5-5" },
-  { provider: "topics", model: "claude-sonnet-5-5" },
-  { provider: "codex" },
-];
+/**
+ * The paid runtimes the verifier tries, cheapest capable reader first. Never jcode: that is the writer.
+ * The newest Sonnet each runtime runs, read at call time: the CLI's own catalog for Claude Code (an id
+ * only the API knows would be refused there), the engine's for `topics`; `CLAUDE_NEWEST` as the floor.
+ */
+function billedVerifiers(): ReadonlyArray<{ provider: string; model?: string }> {
+  return [
+    { provider: "claude-code", model: newestClaudeId("sonnet", cachedClaudeModels() ?? []) },
+    { provider: "topics", model: newestClaudeId("sonnet") },
+    { provider: "codex" },
+  ];
+}
+
+/** How long one runtime may take to read the diff: the delivery waits for this answer, and the next runtime is tried after it. */
+const VERIFIER_TIMEOUT_MS = 120_000;
 
 /** The production verifier: the card's diff against main, read by the first paid runtime that answers. */
 export function createBilledFreeGateVerifier(deps: {
-  getProvider: (name: string) => { connected: boolean; complete: (m: Array<{ role: "user"; content: string }>, o: { model?: string; purpose: "goal-judge" }) => Promise<{ content?: string | null }> } | undefined;
+  getProvider: (name: string) => { connected: boolean; complete: (m: Array<{ role: "user"; content: string }>, o: { model?: string; purpose: "goal-judge"; timeoutMs: number }) => Promise<{ content?: string | null }> } | undefined;
   isHeld: (provider: string) => boolean;
   diff: (cwd: string) => Promise<string>;
   log?: (message: string) => void;
@@ -92,12 +103,12 @@ export function createBilledFreeGateVerifier(deps: {
     const diff = await deps.diff(cwd);
     if (!diff.trim()) return { approve: false, reason: "il diff è vuoto: non c'è lavoro da verificare" };
     const prompt = freeGatePrompt(title, description, diff);
-    for (const candidate of BILLED_VERIFIERS) {
+    for (const candidate of billedVerifiers()) {
       if (deps.isHeld(candidate.provider)) continue;
       const provider = deps.getProvider(candidate.provider);
       if (!provider?.connected) continue;
       try {
-        const answer = await provider.complete([{ role: "user", content: prompt }], { model: candidate.model, purpose: "goal-judge" });
+        const answer = await provider.complete([{ role: "user", content: prompt }], { model: candidate.model, purpose: "goal-judge", timeoutMs: VERIFIER_TIMEOUT_MS });
         const verdict = parseFreeGateAnswer(answer.content ?? "");
         if (verdict) return verdict;
       } catch (err) {

@@ -40,6 +40,7 @@ import { allWideRows } from "../lib/wide-rows";
 import type { Task, CreateTaskInput, ListTasksInput } from "./task-shapes";
 import { inheritedSettingsBoardId } from "../../shared/project-family";
 import { loadFamilyRows } from "./project-family-rows";
+import { readQueueCards } from "./tasks/queue-cards";
 import { createListQueries } from "./tasks/list-filter";
 import { readBoardSettingsRow } from "./board-settings-row";
 
@@ -365,6 +366,13 @@ export function createTaskService(db: Database, opts: ServiceOpts = {}): TaskSer
       const [task] = withSubtaskCounts([rowToTask(row)]);
       return { task, comments: comments.map(rowToComment), children: childrenOf(taskId) };
     },
+
+    cardsByIds(ids) {
+      if (ids.length === 0) return [];
+      return withSubtaskCounts(rowsToTasks(db.query("SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))").all(idParam(ids))));
+    },
+
+    queueCards: (ids) => readQueueCards(db, ids),
 
     framingMark(taskId) {
       const row = db.query("SELECT text, priority_auto FROM tasks WHERE id = ?").get(taskId) as { text: string; priority_auto: number | null } | null;

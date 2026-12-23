@@ -189,15 +189,16 @@ export function refreshProjectQuota(db: Database, now: number = Date.now()): Pro
   const slot = slotOf(db);
   if (slot.pending) return slot.pending;
   slot.pending = runner(db, now).then(
-    (raw) => {
+    (raw): Reading | null => {
       // Limits are the main thread's to apply: its settings and agent-home knowledge are the live ones.
       const reading = { at: now, data: withLimits(db, raw) };
       slot.reading = reading;
       slot.stale = false;
       return reading;
     },
-    (err) => { console.warn("[project-quota] recompute failed:", (err as Error).message); return null; },
-  ).finally(() => { slot.pending = null; });
+  // A `.catch` after the `.then`, not the second argument of it: `withLimits` runs inside the success
+  // branch and throws when the database was closed mid-read, which a sibling rejection handler never sees.
+  ).catch((err: unknown) => { console.warn("[project-quota] recompute failed:", (err as Error).message); return null; }).finally(() => { slot.pending = null; });
   return slot.pending;
 }
 

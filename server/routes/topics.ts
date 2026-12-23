@@ -80,6 +80,8 @@ import { createSessionControlRoutes } from "./topics-session-control";
 import { createChatAbortRoutes } from "./topics-abort";
 import { createToolResponseRoutes } from "./topics-tool-response";
 import { createCommandRoutes } from "./topics-commands";
+import { appSessionDefaults, applySessionDefaultsToNewTopic, projectSessionDefaultsForPath } from "../lib/session-defaults";
+import { resolveSessionDefaults } from "../../shared/session-defaults";
 
 
 export { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
@@ -689,6 +691,23 @@ export function createTopicsRouter(
           return json({ error: CLIENT_PROJECT_PATH_ERROR }, 400);
         }
         (topic as any).projectPath = canonicalProjectPath(body.projectPath);
+      }
+      // The default session profile (card 2e4d42e3): what the request did not
+      // name comes from the project's override, then the global one.
+      {
+        const born = applySessionDefaultsToNewTopic(
+          {
+            provider: topic.provider ?? null,
+            model: topic.model ?? null,
+            effort: topic.effort ?? null,
+            fast: typeof body.fastMode === "boolean" ? body.fastMode : null,
+          },
+          resolveSessionDefaults(projectSessionDefaultsForPath(ctx.db, topic.projectPath), appSessionDefaults()),
+        );
+        topic.provider = born.provider;
+        if (born.model) topic.model = born.model;
+        if (born.effort) topic.effort = born.effort;
+        if (born.fast) topic.fastMode = true;
       }
       // Optional binding to a Worktree (Phase A · TOPIC-WT-01).
       // Validate the FK before persistence — the DB-level FK would also
@@ -1400,6 +1419,7 @@ export function createTopicsRouter(
           $cache_creation_tokens: typeof body.cacheCreationTokens === "number" ? body.cacheCreationTokens : null,
           $cache_creation_1h_tokens: typeof body.cacheCreation1hTokens === "number" ? body.cacheCreation1hTokens : null,
         });
+        if (typeof body.model === "string") db.prepare(`UPDATE messages SET model = ? WHERE id = ?`).run(body.model, id);
         // The row as an old closed row is on disk, outputs moved apart (find-in-pane e2e).
         if (body.splitToolOutputs === true) splitStoredToolOutputs(db, id);
         return json({ ok: true, id });

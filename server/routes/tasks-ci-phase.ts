@@ -17,7 +17,7 @@ import { attachCardEvidence } from "../services/ci-evidence-fault";
 import { findStalledCards, recordPathEvent, STALL_MINUTES } from "../services/landing-path";
 import { createIntegrationQueue, type IntegrationMeasure } from "../services/integration-queue";
 import { measureIntegration } from "../services/integration-measure";
-import { describeMainRed, MAIN_RED_MODEL, mainRedKey, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
+import { describeMainRed, mainRedKey, mainRedModel, mainRedTitle, quarantineCards, watchMainCi, type MainCiOutcome, type MainCiPort } from "../services/main-ci-watch";
 import { personPlace, scheduledReviewCmd } from "../services/auto-land";
 import { readWorkflowRules } from "../services/board-workflow";
 import { createStaleChecksNoter } from "../services/stale-checks-note";
@@ -786,7 +786,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
         if (gate.kind === "merged") return false;
         const task = deps.svc.create({
           fingerprint,
-          projectId, text: mainRedTitle(commit.sha), status: "todo", createdBy: "cron:main-ci", idempotencyKey: key, model: MAIN_RED_MODEL,
+          projectId, text: mainRedTitle(commit.sha), status: "todo", createdBy: "cron:main-ci", idempotencyKey: key, model: mainRedModel(),
           description: describeMainRed(commit, verdict),
           bar: "La CI del push su main è verde su un commit che contiene la riparazione.",
         });
@@ -810,7 +810,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
       if (gate.kind === "merged") continue;
       const task = deps.svc.create({
         fingerprint: c.key,
-        projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: MAIN_RED_MODEL,
+        projectId, text: c.title, status: "todo", createdBy: "cron:ci-quarantine", idempotencyKey: c.key, model: mainRedModel(),
         description: c.description, bar: c.bar,
       });
       deps.broadcast({ type: "task:updated", projectId, task });

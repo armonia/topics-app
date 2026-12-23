@@ -1,0 +1,30 @@
+name: Prepare the Rust turn host
+description: Restore or build the executable used by native turn tests
+inputs:
+  test:
+    description: "true: also run the crate's own tests, when the change touches native/turn-host"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: binary
+      with:
+        path: native/turn-host/target/release/turn-host
+        key: turn-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('native/turn-host/Cargo.toml', 'native/turn-host/Cargo.lock', 'native/turn-host/src/**') }}
+    # HEAD^1 is the base on a pull request, in the queue and on main.
+    - id: sources
+      if: inputs.test == 'true'
+      shell: bash
+      run: |
+        git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
+        if git diff --quiet HEAD^1 HEAD -- native/turn-host .github/actions/prepare-turn-host; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@stable
+      if: steps.binary.outputs.cache-hit != 'true' || steps.sources.outputs.changed == 'true'
+    - run: bash scripts/ensure-turn-host.sh
+      if: steps.binary.outputs.cache-hit != 'true'
+      shell: bash
+    # On Linux the sources take other branches than on a Mac (case-sensitive names, no Keychain).
+    - run: cargo test --locked --manifest-path native/turn-host/Cargo.toml
+      if: steps.sources.outputs.changed == 'true'
+      shell: bash

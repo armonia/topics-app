@@ -6,7 +6,8 @@
  *                   scroll sideways, and each target is at least 44px.
  *
  * Bug seen at 402x874: in a chat WITH messages, effort XHIGH and the model chip
- * reading «Automatico · Claude Code», the effort chip was cut off on the right
+ * reading «Automatico · Claude Code» (now the session profile pill, model name
+ * only, with the effort badge on it when it departs), the effort chip was cut off on the right
  * because the row scrolled instead of shrinking. The fixture rebuilds exactly
  * that state (iPhone safe area 62/34 included); the empty chat hid the bug.
  * The truncated name stays readable in full in the menu the chip opens.
@@ -44,7 +45,7 @@ async function spilledText(row: import("@playwright/test").Locator) {
   });
 }
 
-const LONG_NAME = "Automatico · Claude Opus 5 via Anthropic API Enterprise";
+const LONG_NAME = "Claude Opus 5 Enterprise Long Context Preview Edition";
 
 async function sessionKeyOf(request: APIRequestContext, id: string): Promise<string> {
   const res = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
@@ -56,7 +57,7 @@ async function sessionKeyOf(request: APIRequestContext, id: string): Promise<str
 
 test.beforeAll(async ({ request }) => {
   topicId = (await createTopic(request, `composer-row-fit-${Date.now()}`)).id;
-  await patchTopic(request, topicId, { effort: "xhigh", provider: null, model: null });
+  await patchTopic(request, topicId, { effort: "medium", provider: null, model: null });
   const sessionKey = await sessionKeyOf(request, topicId);
   await seedMessage(request, { sessionKey, role: "user", content: "Why is the effort chip cut off?" });
   await seedMessage(request, { sessionKey, role: "assistant", content: "Because the row scrolls instead of shrinking." });
@@ -72,7 +73,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-    test(`COMPOSER-BAR-02 — row fits at ${width}px with content and XHIGH`, async ({ page }) => {
+    test(`COMPOSER-BAR-02 — row fits at ${width}px with content and MEDIUM`, async ({ page }) => {
       await page.addInitScript((i) => {
         localStorage.setItem("topics-mobile-drawer-collapsed", "1");
         const apply = () => {
@@ -87,9 +88,11 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       const row = page.getByTestId("composer-controls");
       await expect(row).toBeVisible();
       await expect(page.getByTestId("message-content-assistant")).toBeVisible();
-      await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
-      const label = row.getByTestId("provider-model-picker-label");
-      await expect(label).toHaveText(/Automatico · Claude Code|Automatic · Claude Code/);
+      // MEDIUM is an override on this topic, so the pill carries it.
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
+      const label = row.getByTestId("session-profile-pill-label");
+      // The pill names the model alone, never «Automatico · engine».
+      await expect(label).not.toHaveText(/Automatico|Automatic|·/);
       const fullName = (await label.textContent())!.trim();
 
       // Shot first, so a red run still shows the row.
@@ -119,7 +122,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
 
       expect(await spilledText(row), "text spills out of its chip").toEqual([]);
 
-      // A provider name longer than «Automatico · Claude Code»: the chip still
+      // A model name far longer than usual: the pill still
       // truncates and every sibling stays whole and on screen.
       await label.evaluate((el, name) => { el.textContent = name; }, LONG_NAME);
       const long = await row.evaluate((el) => ({
@@ -134,12 +137,12 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await page.reload();
       await expect(label).toHaveText(fullName);
 
-      // The chip may truncate: the menu it opens on tap names the engine in full.
+      // The pill may truncate: the panel it opens on tap names the model in full.
       await label.tap();
-      const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="provider-model-picker-label"])'));
+      const inMenu = page.getByText(fullName, { exact: true }).and(page.locator(':not([data-testid="session-profile-pill-label"])'));
       await expect(inMenu.first()).toBeVisible();
       const nameFits = await inMenu.first().evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5);
-      expect(nameFits, "the menu shows the engine name in full").toBe(true);
+      expect(nameFits, "the panel shows the model name in full").toBe(true);
       await page.screenshot({ path: test.info().outputPath(`composer-menu-${width}.png`) });
     });
   });
@@ -150,10 +153,10 @@ for (const [width, height] of [[768, 1024], [1440, 900]] as const) {
   test.describe(`desktop ${width}`, () => {
     test.use({ viewport: { width, height }, hasTouch: false, isMobile: false });
 
-    test(`COMPOSER-BAR-02 — effort pill wraps XHIGH at ${width}px`, async ({ page }) => {
+    test(`COMPOSER-BAR-02 — effort badge on the pill fits MEDIUM at ${width}px`, async ({ page }) => {
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
       const row = page.getByTestId("composer-controls");
-      await expect(row.getByTestId("session-effort-badge")).toContainText(/xhigh/i);
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       expect(await spilledText(row), "text spills out of its chip").toEqual([]);
     });

@@ -1,6 +1,6 @@
 {
   "name": "topics-app",
-  "version": "2.5.153",
+  "version": "2.5.160",
   "description": "Desktop workspace for coding agents: editor, diff viewer, terminal, browser and a task board, one topic at a time. Agents run inside Topics, not one process each: 200 sessions answering at once fit in 162 MB.",
   "author": "Armonia",
   "license": "MIT",
@@ -19,7 +19,7 @@
     "topics"
   ],
   "scripts": {
-    "postinstall": "bun run scripts/fix-node-pty-exec-bit.ts",
+    "postinstall": "bun run scripts/fix-node-pty-exec-bit.ts && bun run scripts/release-turn-host.ts",
     "start": "bun run serve",
     "serve": "bun server.ts",
     "dev:server": "bun --watch run server.ts",

@@ -91,6 +91,11 @@ The system SHALL load within acceptable time thresholds and SHALL NOT block the 
 - **WHEN** user interacts
 - **THEN** no long tasks (>50ms) block the main thread during normal interaction
 
+#### Scenario: The command palette veil dims without blurring
+- **GIVEN** a desktop window
+- **WHEN** the command palette is open
+- **THEN** its veil applies no backdrop filter, so a keystroke repaints the card without filtering the app behind it again
+
 Il codice di una pane APERTA non è un chunk pigro. Ogni corpo di pane è un
 `React.lazy`, giusto per una pane mai aperta; per quella che si sta guardando al
 ricarico il chunk SHALL essere chiesto al boot, dallo snapshot locale, prima che
@@ -764,6 +769,13 @@ rosso quando il costo scala con la trascrizione — sia a orologio da parete sia
 thread principale, che sono due misure diverse e vanno guardate entrambe. Un
 rapporto appena DENTRO il limite SHALL restare verde.
 
+Il rapporto sul thread principale SHALL essere rosso solo se supera il suo limite E
+il divario fra lungo e corto supera 100 µs per pezzo: su una macchina veloce si
+dividono pochi microsecondi (25 contro 4, sullo stesso codice sano), mentre il
+difetto più piccolo che il banco deve vedere ne aggiunge circa 500. Il rapporto
+SHALL restare stampato anche quando il pavimento lo scusa. Il rapporto a orologio
+da parete NON SHALL avere un pavimento.
+
 Lo spostamento di disegno fuori dalla lista SHALL essere addebitato al flusso solo
 SOPRA la linea di partenza tranquilla, e SHALL essere NOMINATO chi si è mosso.
 
@@ -790,6 +802,14 @@ rifiutare un documento valido che non è una misura.
 
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
+- **THEN** il giudice SHALL essere rosso
+
+#### Scenario: il thread principale lavora pochi microsecondi
+- **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
+- **THEN** il giudice SHALL essere verde, con il rapporto stampato
+
+#### Scenario: il thread principale paga il difetto iniettato
+- **GIVEN** 715 µs per pezzo nel lungo e 117 nel corto
 - **THEN** il giudice SHALL essere rosso
 
 #### Scenario: una misura senza testimone della lunghezza
@@ -852,9 +872,25 @@ in cui atterra.
 SHALL essere misurato l'assorbimento della STESSA raffica in un trascritto LUNGO
 e in uno CORTO, e il rapporto SHALL essere pubblicato in un rapporto.
 
+La raffica SHALL essere consegnata dalla pagina stessa sulla socket dell'app, un
+frame per compito, e SHALL attraversare la stessa ricezione di un frame del server
+(lettura, controllo dello schema, gestori). Il pilota del banco NON SHALL spedire i
+frame uno a uno: ogni sua spedizione costava in proporzione ai passi già registrati
+dal test, e il rapporto misurava lui (2,4 con il lungo per primo, 0,45 a ordine
+invertito, su un client piatto).
+
+Il risultato NON SHALL dipendere da quale trascritto si misura per primo: il
+riempimento delle due chat SHALL ricadere su un test che non misura niente.
+
 #### Scenario: la stessa raffica nelle due lunghezze
 - **GIVEN** un trascritto lungo e uno corto
 - **THEN** SHALL essere misurato l'assorbimento di entrambi
+
+#### Scenario: la consegna non dipende dall'ordine dei test
+- **GIVEN** due trascritti riempiti prima delle misure
+- **WHEN** parte una raffica
+- **THEN** ogni frame SHALL arrivare ai gestori del client dalla sua socket, uno per compito, in ordine, senza una spedizione del pilota
+- **AND** il primo test del banco NON SHALL misurare nessuno dei due trascritti
 
 ### Requirement: DRAGFR-01 — Il tempo di fotogramma DURANTE un trascinamento si misura, e non è il cancello
 
@@ -1496,23 +1532,26 @@ the 88 `[DB-SLOW]` lines of the day. With the indexes of migration 2026102412000
 ### Requirement: DBSLOW-04 — The memory queue reads only the cards waiting for memory
 
 The snapshot of the memory queue, rebuilt after every dispatcher tick and every
-run that ends, SHALL ask the board feed only for the cards parked on memory, by
-id, and SHALL NOT hydrate every todo root of every board. With no card waiting
-the id set SHALL be empty and the feed SHALL answer it without a query. A narrow
-read that fails SHALL give an empty queue, as an unavailable feed always did.
+run that ends, SHALL read the running cards and the cards parked on memory by
+id, with only the fields the queue decides on, and SHALL NOT hydrate any card.
+A full card SHALL be read only to announce one whose place in the queue changed,
+all of them in one batch; with nothing changed there SHALL be no notice and no
+full read. A narrow read that fails SHALL give an empty queue, as an unavailable
+feed always did.
 
 On 16/12/2026 the `[LAG-PROFILE]` lines of the stalls at load1 6-63 named
 `notifyMemoryQueue -> list -> all` under the dispatcher tick, over a second each
-under CPU contention, to keep the few cards waiting for memory.
+under CPU contention. On 22/12/2026 13 profiles of 41 still named
+`notifyMemoryQueue`, hydrating each card it read.
 
-#### Scenario: one card waits for memory
-- **GIVEN** three queued todo cards, one of them parked on memory
-- **WHEN** the snapshot is rebuilt
-- **THEN** the feed SHALL be asked once, for that card's id only, and the queue SHALL hold it
+#### Scenario: nothing changed
+- **GIVEN** one running card and two parked on memory, already announced
+- **WHEN** the queue is notified again
+- **THEN** only the narrow reads SHALL run and no card SHALL be announced
 
-#### Scenario: nobody waits
-- **WHEN** no card is parked on memory
-- **THEN** the feed SHALL receive an empty id set and the queue SHALL be empty
+#### Scenario: a card leaves the queue
+- **WHEN** one of the two waiters stops waiting
+- **THEN** it and the one that moved up SHALL be read in one batch and announced
 
 ### Requirement: DBSLOW-05 — Changing one topic reads that topic, not all of them
 

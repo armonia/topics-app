@@ -2,6 +2,8 @@
 import { GOAL_STEP_STATUSES } from "../../shared/types";
 import { httpJson } from "./topics-http";
 import type { ParsedArgs } from "./topics-http";
+import { assertImagesExist } from "./human-prompt-tools";
+import { cleanImageRef, cleanImageRefs } from "../../shared/ask-images";
 
 
 
@@ -119,13 +121,16 @@ export async function callUpdateGoalSteps(
  */
 export async function callAskOpenQuestion(
   args: ParsedArgs,
-  toolArgs: { question?: unknown; options?: unknown },
+  toolArgs: { question?: unknown; images?: unknown; options?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   const question = typeof toolArgs?.question === "string" ? toolArgs.question.trim() : "";
   if (!question) throw new Error("ask_open_question: 'question' (string) is required");
+  const images = cleanImageRefs(toolArgs.images);
+  const optionImages = Array.isArray(toolArgs.options) ? toolArgs.options.map((o) => ({ image: cleanImageRef((o as { image?: unknown } | null)?.image) })) : [];
+  assertImagesExist("ask_open_question", [{ images, options: optionImages }]);
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/open-questions`;
-  const res = await httpJson<{ question: { id: string } }>(args, "POST", path, { question, options: toolArgs?.options }, fetchImpl);
+  const res = await httpJson<{ question: { id: string } }>(args, "POST", path, { question, ...(images.length ? { images } : {}), options: toolArgs?.options }, fetchImpl);
   return `Question pinned above the chat (id=${res?.question?.id}). Your turn is NOT blocked: keep working. The person's answer arrives later as a normal message. Withdraw it with withdraw_open_question if it stops being needed.`;
 }
 

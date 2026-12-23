@@ -41,7 +41,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = join(import.meta.dir, "..");
-const BASELINE_PATH = join(REPO_ROOT, "scripts/scroll-fluidity-baseline.json");
+// CI profiles (`ci` at 60 Hz, `limited` under a CPU quota) judge against their own budgets:
+// the developer baseline is recorded at 120 Hz and would exit 2 or red for the machine.
+const BASELINE_PATH = join(
+  REPO_ROOT,
+  process.env.TOPICS_BUDGET_PROFILE ? `scripts/budgets/${process.env.TOPICS_BUDGET_PROFILE}` : "scripts",
+  "scroll-fluidity-baseline.json",
+);
 const SPEC_PATH = "tests/e2e/scroll-fluidity.spec.ts";
 
 /**
@@ -72,6 +78,8 @@ export interface Measurement {
 
 export interface Baseline {
   budget: { dropped_pct: number; worst_gap_ms: number; longtask_ms: number };
+  /** Metrics printed with their reference value but never failing the gate (the reason lives in `budget_why`). */
+  report_only?: string[];
   guards: {
     calibration_gap_ms_ceiling: number;
     scroll_span_px_floor: number;
@@ -120,11 +128,12 @@ export function judge(m: Measurement, b: Baseline, notBefore?: Date): Verdict {
     const got = m.median[key];
     const max = b.budget[key];
     const within = got <= max;
+    const advisory = b.report_only?.includes(key) === true;
     rows.push(
-      `${within ? "  " : "✗ "}${label.padEnd(14)} ${String(got).padStart(8)} ${unit.padEnd(2)}` +
-        `   budget ${max} ${unit}`,
+      `${within ? "  " : advisory ? "~ " : "✗ "}${label.padEnd(14)} ${String(got).padStart(8)} ${unit.padEnd(2)}` +
+        `   ${advisory ? "reference (report only)" : "budget"} ${max} ${unit}`,
     );
-    if (!within) exceeded.push(`${key}: ${got}${unit} > ${max}${unit}`);
+    if (!within && !advisory) exceeded.push(`${key}: ${got}${unit} > ${max}${unit}`);
   }
 
   const g = b.guards;

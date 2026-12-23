@@ -14,6 +14,10 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir,
 import { startFakeClaudeBridge, type FakeBridge, type FakeChild } from "./helpers/fake-claude-bridge";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AppContext, Topic } from "../../server/types";
+import { newestClaudeId } from "../../server/providers/native/model-catalog";
+
+/** The plain sub-agent default the server resolves: the newest Sonnet served (the floor, offline). */
+const PLAIN_SUBAGENT_MODEL = newestClaudeId("sonnet");
 
 const ROOT = testTmpDir("subagent-std");
 const SOCKET_PATH = `${ROOT}/b.sock`;
@@ -85,6 +89,19 @@ async function spawn(parent: string, body: Record<string, unknown>): Promise<{ s
   if (res.status === 200) spawned.push({ parent, agentId: json.agentId as string });
   else expect(creates().length).toBe(before);
   return { status: res.status, body: json, child: res.status === 200 ? bridge.children.get(json.agentId as string) : undefined };
+}
+
+/**
+ * The resumed or freshly spawned CLI has drawn its screen and gone quiet. The fake bridge paints once,
+ * 5 ms after `created`: on a busy loop that frame is read before the session is on the roster and is
+ * dropped, and with no activity on record every retirement is refused as `idle-unknown`. A real TUI
+ * keeps painting, so this stamps one frame now that the session is registered.
+ */
+async function screenDrawn(agentId: string): Promise<void> {
+  const { markTerminalActivity } = await import("../../server/routes/terminal-activity");
+  const { terminalActivity } = await import("../../server/routes/terminal-state");
+  markTerminalActivity(agentId);
+  await until("the terminal to go quiet", () => terminalActivity.get(agentId)?.busy === false);
 }
 
 function topic(sessionKey: string, model: string | null, provider: string | null = null): void {
@@ -167,7 +184,7 @@ describe("the child starts with the model, profile and effort it was given (SUBA
 
   test("a bare spawn opens plain sonnet, never the [1m] variant", async () => {
     const { body } = await spawn(SONNET_CHAT, {});
-    expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
+    expect(flag(argsOf(body.agentId as string), "--model")).toBe(PLAIN_SUBAGENT_MODEL);
     expect(body.modelSource).toBe("plain");
   }, 30_000);
 
@@ -262,6 +279,7 @@ describe("one result per turn, without waiting for the process to exit (SUBAGENT
     await untilAsync("the finished phase", async () => (await phase()) === "finished");
     await new Promise((r) => setTimeout(r, 2_500));
     expect(reportsFor(agentId).length).toBe(1);
+    await screenDrawn(agentId);
     expect(retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 })).toEqual([agentId]);
     expect(rowOf(agentId)?.state).toBe("retired");
   }, 60_000);
@@ -366,6 +384,7 @@ describe("a finished child is retired, and comes back with --resume (SUBAGENT-14
     await until("the prompt record", () => hasPrompt(child!, "Find the call sites"));
     endTurn(child!, "Report: 2 files");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
+    await screenDrawn(agentId);
     // A tracker that missed the turn end: every other part of it is inert.
     const lagging = new Proxy({}, {
       get: (_t, name) => (name === "getSession" ? () => ({ phase: "running" }) : () => undefined),
@@ -388,6 +407,7 @@ describe("a finished child is retired, and comes back with --resume (SUBAGENT-14
     endTurn(child!, "Report: 3 files");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
     // 15 minutes later, said to the clock instead of waited for.
+    await screenDrawn(agentId);
     await until("the retirement", () => retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 }).includes(agentId) || rowOf(agentId)?.state === "retired", 10_000);
     await until("the PTY gone", () => !terminal.getTerminalSessionById(agentId), 5_000);
     expect(rowOf(agentId)?.state).toBe("retired");
@@ -504,8 +524,8 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
       topic(parent, null, "claude");
       const { status, body } = await spawn(parent, { model: "inherit" });
       expect(status).toBe(200);
-      expect(flag(argsOf(body.agentId as string), "--model")).toBe("claude-sonnet-5-5");
-      expect(body).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "plain" });
+      expect(flag(argsOf(body.agentId as string), "--model")).toBe(PLAIN_SUBAGENT_MODEL);
+      expect(body).toMatchObject({ model: PLAIN_SUBAGENT_MODEL, modelSource: "plain" });
       expect(body.modelNote).toBeUndefined();
     } finally {
       removeProvider("claude");
@@ -574,6 +594,7 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
     ctx.db.run("UPDATE subagents SET created_at = ? WHERE id = ?", [new Date(Date.now() - 2 * 60_000).toISOString(), agentId]);
     await until("the undelivered report", () => reportsFor(agentId).some((r) => r.outcome.status === "undelivered"), 15_000);
     expect(rowOf(agentId)).toMatchObject({ state: "running", turns_reported: 0 });
+    await screenDrawn(agentId);
     await until("the retirement", () => retireIdleSubAgents({ now: Date.now() + 16 * 60_000, idleMs: 0 }).includes(agentId) || rowOf(agentId)?.state === "retired", 15_000);
     expect(rowOf(agentId)?.state).toBe("retired");
   }, 60_000);
@@ -601,6 +622,7 @@ describe("the roster, the transcript reads and the slots of a live child (SUBAGE
     await until("the prompt record", () => hasPrompt(child!, "Find the call sites"));
     endTurn(child!, "Report: done");
     await until("the result", () => reportsFor(agentId).length === 1, 15_000);
+    await screenDrawn(agentId);
     ctx.db.run("CREATE TABLE state_writes (id TEXT, state TEXT)");
     ctx.db.run("CREATE TRIGGER log_state_writes AFTER UPDATE OF state ON subagents BEGIN INSERT INTO state_writes VALUES (NEW.id, NEW.state); END");
     try {

@@ -32,15 +32,23 @@ import { usageFamily, type QuotaSurface, type UsageFamily } from "../../shared/u
 import { calculateCostWithCache } from "./pricing";
 import { HOUR_MS } from "./person-usage";
 import type { FolderResolver } from "./project-folders";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
-/** What a call is weighed as when its model is unknown or unpriced: the model most of the spend runs on. */
-export const FALLBACK_MODEL = "claude-opus-5-5";
+/** What a call is weighed as when its model is unknown or unpriced: the model most of the spend runs on. The floor of `fallbackModel`. */
+export const FALLBACK_MODEL: string = CLAUDE_NEWEST.opus;
+
+/** The newest Opus served, when the price table has a row for it (a guessed row counts); else {@link FALLBACK_MODEL}. */
+function fallbackModel(): string {
+  const newest = newestClaudeId("opus");
+  return modelPrice(newest) ? newest : FALLBACK_MODEL;
+}
 
 export interface CallTokens { input: number; output: number; cacheWrite: number; cacheRead: number; cacheWrite1h?: number }
 
 /** List price of one call in micro-dollars: the weight the hour's points are split by. */
 export function callWeight(model: string | null | undefined, t: CallTokens): number {
-  const priced = model && modelPrice(model) ? model : FALLBACK_MODEL;
+  const priced = model && modelPrice(model) ? model : fallbackModel();
   const write1h = Math.min(t.cacheWrite1h ?? 0, t.cacheWrite);
   return calculateCostWithCache({
     model: priced, freshInputTokens: t.input, outputTokens: t.output,

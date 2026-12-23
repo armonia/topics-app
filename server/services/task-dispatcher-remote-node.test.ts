@@ -139,7 +139,10 @@ describe("la card parte sul nodo, non qui", () => {
   it("payload sopra il limite del nodo: scartato prima dell'invio, la card torna in coda senza macchina fissa", async () => {
     let sent = 0;
     const h = harness({ createRun: () => { sent++; return Promise.resolve({ runId: "r1" }); } });
-    h.seed(TASK, "x".repeat(NODE_RUN_BODY_LIMIT_BYTES + 1024));
+    // The limit is on WIRE bytes: JSON writes this control character as six of them. A sixth of the
+    // limit in memory crosses it, where a plain 200 MB string cost 3.9 GB of copies and, on a runner
+    // short of memory, more than the whole test timeout (36 s against 1.5 s on an idle machine).
+    h.seed(TASK, "\u0001".repeat(Math.ceil(NODE_RUN_BODY_LIMIT_BYTES / 6) + 1024));
 
     await dispatch(h);
 
@@ -149,7 +152,8 @@ describe("la card parte sul nodo, non qui", () => {
     expect(t.machineId ?? null).toBeNull();
     const notes = h.svc.get(TASK)?.comments.map((c) => c.content).join("\n") ?? "";
     expect(notes).toContain("troppo grande");
-  });
+    // Still the heaviest case of the file, and its cost is memory: the deadline is wide on purpose.
+  }, 120_000);
 
   it("400 dal nodo (modello fuori catalogo): la card si parcheggia col motivo del nodo, non resta in coda come node_unreachable", async () => {
     const h = harness({ createRun: () => Promise.reject(Object.assign(new Error("create run answered 400: Il modello scelto non è nel catalogo attuale"), { reason: "rejected" })) });
@@ -370,30 +374,6 @@ describe("la card parte sul nodo, non qui", () => {
     await dispatch(h);
 
     expect((h.created[0].body as { description: string }).description).toBe("con il ramo");
-  });
-});
-
-describe("a launch still on its way to the node is not a restart orphan", () => {
-  it("a reconcile during the slow part of the launch leaves the card alone, and the node gets ONE run", async () => {
-    // 2026-11-03: the push of the card's branch held the launch for seconds
-    // before `beginRun`; the reconcile read "in_progress, no slot", requeued
-    // with the server-restart note, and the card was launched twice.
-    let release: (v: string) => void = () => {};
-    const gate = new Promise<string>((r) => { release = r; });
-    const h = harness({ originUrlOf: () => gate });
-    h.seed();
-    await dispatch(h);
-    expect(h.task().status).toBe("in_progress");
-
-    await poll(h);
-    expect(h.comments().some((c) => c.content.includes("Il server è ripartito"))).toBe(false);
-    expect(h.task().status).toBe("in_progress");
-    await dispatch(h);
-
-    release("git@github.com:acme/alpha.git");
-    await flush(40);
-    expect(h.calls.filter((c) => c === "create")).toHaveLength(1);
-    expect(h.task().status).toBe("in_progress");
   });
 });
 

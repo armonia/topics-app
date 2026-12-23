@@ -444,6 +444,17 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   fi
   # The fallback tree runs with the live state, never a copy of its own.
   [ "$RUN_DIR" != "$APP_DIR" ] && [ ${#RUN_ENV[@]} = 0 ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
+  # The Rust turn host of the tree about to run. Built when missing or older than
+  # its sources, a no-op otherwise. Here and not above the loop because the tree can
+  # change between launches (release, fallback). A build that cannot happen is
+  # logged and the server starts anyway, on the older binary if there is one. A release builds
+  # in the target dir every release shares (as release-turn-host.ts does), so only
+  # its own crate compiles.
+  if [ -f "$RUN_DIR/scripts/ensure-turn-host.sh" ]; then
+    _turn_host_target=""
+    [ -n "$RUN_RELEASE" ] && _turn_host_target="$(dirname "$RUN_RELEASE")/.turn-host-target"
+    TOPICS_TURN_HOST_TARGET_DIR="$_turn_host_target" /bin/bash "$RUN_DIR/scripts/ensure-turn-host.sh" "$RUN_DIR" || echo "[start-prod] turn host not built: starting the server anyway"
+  fi
   _boot_t="$(date +%s)"
   if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
     echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"

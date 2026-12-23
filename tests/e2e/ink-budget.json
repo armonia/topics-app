@@ -34,9 +34,6 @@
   "excluded": {
     "menu-close": {
       "reason": "Closing removes content, and the probe only recognises a PAINTED target (a missing element is not ink). The close shares the render path of menu-open, which is measured."
-    },
-    "pane-open": {
-      "reason": "Measured OVER budget on the hosted pull request runner even on a warm page (214 ms median, one sample at 328 ms, run 50819736618): mounting the Dashboard pane is real render work, not start-up noise. Still measured and recorded, kept out of the blocking judgement until the perf card for the pane mount lands."
     }
   }
 }

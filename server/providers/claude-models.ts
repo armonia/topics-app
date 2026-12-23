@@ -194,8 +194,18 @@ const WINDOW = 48;
  * prefix `claude-opus-4-20`, and `claude-fable-5.md` (a doc filename) would
  * yield `claude-fable-5` from a match that is not a model reference. Minor
  * versions are capped at two digits for the same reason.
+ *
+ * A LETTER after the id is a boundary, not a continuation. Claude Code 2.1.354
+ * packs its string table with no separator, so ids sit glued to the next
+ * string: `claude-haiku-5-5claude-sonnet-5-5anthropic.`,
+ * `inderclaude-sonnet-5[1m]claude-sonnet-5-6tier_8_40`. The old guard refused
+ * a following letter and the picker lost Sonnet 5.6, Sonnet 5.5 and Haiku 5.5.
+ * What still continues an id is a digit, `.`, `-` or `[`: the near-misses above.
  */
-const MODEL_ID_AT_START = /^claude-(?:opus|sonnet|haiku|fable)-\d{1,2}(?:-\d{1,2})?(?:\[1m\])?(?![\w.\-[])/;
+const MODEL_ID_AT_START = /^claude-(?:opus|sonnet|haiku|fable)-\d{1,2}(?:-\d{1,2})?(?:\[1m\])?(?![\d.\-[])/;
+
+/** A char that makes a hit the tail of a longer token (`anthropic.claude-…`, `x-claude-…`). Letters and digits are glue, see above. */
+const CONTINUES_TOKEN = /[.\-[]/;
 
 const NEEDLE = Buffer.from("claude-", "latin1");
 
@@ -206,22 +216,52 @@ const NEEDLE = Buffer.from("claude-", "latin1");
  * cut by the chunk edge could match a bogus prefix like `claude-opus-4-2` out
  * of `claude-opus-4-20250514`.
  */
-function collectFrom(buf: Buffer, final: boolean, into: Set<string>): void {
+function collectFrom(buf: Buffer, final: boolean, into: CliScan): void {
   let from = 0;
   for (;;) {
     const idx = buf.indexOf(NEEDLE, from);
     if (idx === -1) break;
     from = idx + 1;
     if (!final && idx + WINDOW > buf.length) break;
+    const text = buf.subarray(idx, idx + WINDOW).toString("latin1");
+    // Every hit is kept as raw bytes: `cliHasModel` asks them about an id the
+    // live list names, whatever sits before it.
+    into.hits.add(text);
     // The char BEFORE the hit decides whether this is an id or the tail of a
-    // longer token (`claude-fable-5-mythos-5`, a path, a dated alias).
-    if (idx > 0) {
-      const prev = String.fromCharCode(buf[idx - 1]!);
-      if (/[\w.\-[]/.test(prev)) continue;
-    }
-    const m = MODEL_ID_AT_START.exec(buf.subarray(idx, idx + WINDOW).toString("latin1"));
-    if (m) into.add(m[0]);
+    // longer token (a dotted vendor prefix, a dashed name). A letter or a digit
+    // is the previous string glued on, see MODEL_ID_AT_START.
+    if (idx > 0 && CONTINUES_TOKEN.test(String.fromCharCode(buf[idx - 1]!))) continue;
+    const m = MODEL_ID_AT_START.exec(text);
+    if (m) into.ids.add(m[0]);
   }
+}
+
+/** What one pass over the binary found: the ids it parsed, and the raw bytes after every `claude-`. */
+export interface CliScan {
+  ids: Set<string>;
+  hits: Set<string>;
+}
+
+/**
+ * Whether the binary's bytes contain `id` as a whole id. This is the gate for
+ * an id only the live list knows: the CLI can run a model only if its own
+ * table names it (the API listing a model the installed CLI predates is not
+ * enough, see the 400 of September in native/model-catalog.ts).
+ */
+export function cliHasModel(hits: Iterable<string>, id: string): boolean {
+  for (const hit of hits) {
+    if (hit.startsWith(id) && !/^[\d.\-[]/.test(hit.slice(id.length))) return true;
+  }
+  return false;
+}
+
+/**
+ * The CLI's catalog: what the scan parsed plus every live id the bytes contain,
+ * through the same cut (`selectCurrentModels`). An id only the API knows stays out.
+ */
+export function cliCatalog(scan: { ids: Iterable<string>; hits: Iterable<string> }, live: readonly string[]): string[] {
+  const hits = [...scan.hits];
+  return selectCurrentModels([...scan.ids, ...live.filter((id) => cliHasModel(hits, id))]);
 }
 
 /**
@@ -232,8 +272,8 @@ function collectFrom(buf: Buffer, final: boolean, into: Set<string>): void {
  * text instead costs ~18s on the 256MB native binary — long enough that the
  * first provider-snapshot request would visibly hang.
  */
-export async function scanCliForModelIds(cliPath: string): Promise<string[]> {
-  const found = new Set<string>();
+export async function scanCli(cliPath: string): Promise<CliScan> {
+  const found: CliScan = { ids: new Set(), hits: new Set() };
 
   await new Promise<void>((resolve) => {
     let stream: ReturnType<typeof createReadStream>;
@@ -256,17 +296,18 @@ export async function scanCliForModelIds(cliPath: string): Promise<string[]> {
     stream.on("close", () => { collectFrom(tail, true, found); resolve(); });
     stream.on("end", () => { collectFrom(tail, true, found); resolve(); });
   });
-  return [...found];
+  return found;
 }
 
 interface CacheEntry {
   /** Identity of the scanned file: a CLI upgrade must invalidate this. */
   key: string;
+  scan: CliScan;
   models: string[];
 }
 
 let cache: CacheEntry | null = null;
-let inflight: Promise<string[]> | null = null;
+let inflight: Promise<CliScan> | null = null;
 
 function cacheKeyFor(cliPath: string): string {
   try {
@@ -284,30 +325,24 @@ function cacheKeyFor(cliPath: string): string {
  * The scan reads a few hundred MB once per CLI version; concurrent callers
  * share the same in-flight promise instead of each starting their own.
  */
-export async function discoverClaudeModels(cliPath: string): Promise<string[]> {
+export async function discoverClaudeModels(cliPath: string, live: readonly string[] = []): Promise<string[]> {
   // A bare command name (resolveCliPath's last resort, PATH `claude`) is not a file we can read:
   // resolve it through PATH first. Without this a node whose CLI lives only on PATH scanned
   // nothing and advertised FALLBACK_MODELS, so cards pinned to newer ids never went there.
   const file = cliPath.includes("/") || cliPath.includes("\\") ? cliPath : (Bun.which(cliPath, { PATH: process.env.PATH ?? "" }) ?? cliPath);
   const key = cacheKeyFor(file);
-  if (cache && cache.key === key) return cache.models;
-  if (inflight) return inflight;
-
-  inflight = (async () => {
-    let models: string[] = [];
-    try {
-      models = selectCurrentModels(await scanCliForModelIds(file));
-    } catch {
-      models = [];
-    }
-    if (models.length === 0) models = [...FALLBACK_MODELS];
-    cache = { key, models };
-    return models;
-  })().finally(() => {
-    inflight = null;
-  });
-
-  return inflight;
+  let scan = cache && cache.key === key ? cache.scan : null;
+  if (!scan) {
+    inflight ??= scanCli(file)
+      .catch((): CliScan => ({ ids: new Set(), hits: new Set() }))
+      .finally(() => { inflight = null; });
+    scan = await inflight;
+  }
+  // The live list changes without the binary changing: the union is recomputed, the scan is not.
+  let models = cliCatalog(scan, live);
+  if (models.length === 0) models = [...FALLBACK_MODELS];
+  cache = { key, scan, models };
+  return models;
 }
 
 /**

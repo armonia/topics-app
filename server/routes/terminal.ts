@@ -29,7 +29,7 @@ import { automation, projectFolderOfTopic, projectIdOfTopic, turnGate, type Gate
 import { refreshHubProjectBudget } from "../usage/hub-project-budget";
 import { holdChildSend } from "../lib/held-child-send";
 import { projectIdOfFolder } from "../usage/project-folders";
-import { resolveTaskSubagentModel } from "../services/app-settings";
+import { resolveSubagentModelFor } from "../lib/session-defaults";
 import { resolveClaudeEffort, topicEffortFor } from "../lib/topics-agent-prompt";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
 import { createAgentWorktree, resolveAgentProject, worktreeReadyMs } from "../services/worktree-for-agent";
@@ -789,7 +789,11 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
             effort: resolveClaudeEffort(topicEffortFor(getDatabase(), parentTopic?.id ?? parent?.topicId)),
             belongsToTask: boardTaskForSession(getDatabase(), parentKey) !== null,
           },
-          taskSubagentModel: resolveTaskSubagentModel(),
+          // The default profile's sub-agent model: the project the child works
+          // in, else the global setting. Chats and cards alike, below `call.model`.
+          taskSubagentModel: resolveSubagentModelFor(getDatabase(), (() => {
+            try { return projectIdOfFolder(getDatabase(), cwd); } catch { return launcherProjectId(parentKey, launcherCwd); }
+          })()),
         });
         if (!resolved.ok) return errorResponse(400, resolved.error);
         const launch = resolved.launch;

@@ -96,6 +96,16 @@ export function isTopicsTool(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(TOOL_HANDLERS, name);
 }
 
+/**
+ * Every name `isTopicsTool` answers yes to. The Rust turn host has no copy of
+ * the table: it reads this list from the spec (`topicsTools`) to send exactly
+ * these names to `POST /api/topics-tools/call`, as this host sends them to
+ * `executeTopicsTool`.
+ */
+export function topicsToolNames(): string[] {
+  return Object.keys(TOOL_HANDLERS);
+}
+
 export interface TopicsToolContext {
   /** L'origine del server che ci ospita, es. `https://127.0.0.1:3333`. */
   baseUrl: string;
@@ -103,6 +113,8 @@ export interface TopicsToolContext {
   /** Whose daemon-state.json token goes out as X-Daemon-Token. */
   topicsHome?: string;
   profile?: string;
+  /** See `ParsedArgs.callId`. */
+  callId?: string;
 }
 
 /**
@@ -137,6 +149,7 @@ export async function executeTopicsTool(
     topicsHome: ctx.topicsHome,
     profile: ctx.profile,
     ...(signal ? { turnSignal: signal } : {}),
+    ...(ctx.callId ? { callId: ctx.callId } : {}),
   };
 
   try {

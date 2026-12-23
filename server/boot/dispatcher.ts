@@ -16,10 +16,11 @@ import { fallbackHooks } from "../services/task-dispatcher-fallback-wiring";
 import { probeResumeGit } from "../services/task-dispatcher-carryover";
 import { dispatcherLogLine } from "../services/task-dispatcher-support";
 import { budgetSample, computeDispatchCapacity } from "../services/dispatch-capacity";
-import { createDispatchResourceBlockFromInputs } from "../services/dispatch-memory-inputs";
+import { createDispatchResourceBlockFromInputs, pinMemoryForE2E } from "../services/dispatch-memory-inputs";
 import { nodeWorktreeFreeGb } from "../services/worktree-root";
 import { fleetLoadSync, fleetSessionCoreUnits } from "../lib/fleet-usage";
 import { resolveAppDataDir } from "../lib/data-dir";
+import { fileCardWeightStore } from "../services/dispatch-card-weight";
 import { loadCardPeaksFile, cardLiveTreeGB, cardMemPeakGB, cardObservedPeakGB, measuredCardPeaksGB, recentCardMemPeaksGB } from "../lib/card-memory-peaks";
 import { cardLiveWeights } from "../lib/card-live-weight";
 import { MB_PER_GB } from "../../shared/card-live-weight";
@@ -250,6 +251,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       try { return recentCardMemPeaksGB(); } catch { return []; }
     },
     cardCheckPeakGB: cardMemPeakGB,
+    cardWeightStore: fileCardWeightStore(join(ctx.APP_DATA_DIR, "data", "card-weights.json")),
     cardLiveTreeGB,
     // The live weight of the card's session (sampled on the governor's beat):
     // what it holds now, the most it held, and how many readings stand behind it.
@@ -335,6 +337,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
         {
           getTopicById: ctx.getTopicById,
           loadTopics: ctx.loadTopics,
+          countTopics: ctx.countTopics,
           saveSingleTopic: ctx.saveSingleTopic,
           slugify: ctx.slugify,
           broadcastToAll: ctx.broadcastToAll,
@@ -389,7 +392,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
       // The fullest volume among the node's worktree roots, not a bare statfs of the current root
       // (null while that folder does not exist yet): the same figure the heartbeat reports.
       readFreeGB: () => nodeWorktreeFreeGb(ctx),
-      inputs: dispatchMemoryInputs,
+      inputs: pinMemoryForE2E(dispatchMemoryInputs, process.env),
       memoryOwners: () => memoryOwners.latest(),
       memoryPressure: macMemoryPressure,
     }),

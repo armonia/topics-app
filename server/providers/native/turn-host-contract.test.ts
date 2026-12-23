@@ -1,26 +1,29 @@
 /**
  * CONTRACT of the turn host's pool protocol (card 735db2e7).
  *
- * Written before the Rust port: the same file runs against any host that speaks
- * the protocol of `turn-host.ts`. By default the host is the Bun one; set
- * `TOPICS_TURN_HOST_CMD` (a JSON array, e.g. `["target/release/turn-host","--pool"]`)
- * to run it against another. Every case uses a turn that needs no network: no
+ * Runs on the release build of `native/turn-host` (`cargo build --release`
+ * there, or `scripts/ensure-turn-host.sh`); `TOPICS_TURN_HOST_CMD` (a JSON
+ * array) names another binary. A case that needs no network runs with no
  * credential in an empty HOME, so the host answers `error` then `end`.
  *
  * @covers CCLI-04
  */
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { startFakeAnthropic, installFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync } from "node:fs";
-import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, COMPACT_AT, COMPACT_TO } from "./compaction";
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
+import { events, startHost, startSingle } from "./turn-host-harness";
+import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
+import { contextWindowFor } from "../../../shared/context-window";
+import { compact, compactionThresholds, estimateChars, charsPerTokenFrom, estimateImageTokensTotal, COMPACT_AT, COMPACT_TO } from "./compaction";
 import type { AgentMessage } from "./agent-loop";
 import { CODING_TOOLS } from "./tools";
+import { delegationNudgeText } from "../../lib/delegation-policy";
+import { topicsToolNames, topicsToolSpecs } from "./topics-tools";
+import { createMcpRouter } from "../../routes/mcp";
+import { withDeferredMcp } from "./tool-deferral";
+import { applyPromptCache } from "../prompt-cache";
+import { spiegaErrore } from "./long-window";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
-const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
-  ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD)
-  : ["bun", resolve(import.meta.dir, "turn-host.ts"), "--pool"];
+import { join } from "node:path";
 
 function spec(key: string): string {
   return JSON.stringify({
@@ -29,42 +32,6 @@ function spec(key: string): string {
     workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" },
   });
 }
-
-function startHost(opts: { fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));
-  if (opts.fakeApi) installFakeAnthropic(home, opts.fakeApi.baseUrl);
-  opts.prepare?.(home);
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && !/^(ANTHROPIC_|CLAUDE_|TOPICS_HOME$)/.test(k)) env[k] = v;
-  }
-  const child = Bun.spawn(HOST_CMD, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...env, TOPICS_CREDENTIALS_KEYCHAIN: "0", ...opts.env, HOME: home } });
-  const lines: string[] = [];
-  const waiters: Array<() => void> = [];
-  (async () => {
-    const decoder = new TextDecoder();
-    let pending = "";
-    for await (const chunk of child.stdout) {
-      pending += decoder.decode(chunk, { stream: true });
-      let nl: number;
-      while ((nl = pending.indexOf("\n")) !== -1) { lines.push(pending.slice(0, nl)); pending = pending.slice(nl + 1); }
-      for (const w of waiters.splice(0)) w();
-    }
-    for (const w of waiters.splice(0)) w();
-  })();
-  const send = (line: string) => { child.stdin.write(line + "\n"); child.stdin.flush(); };
-  const until = async (pred: () => boolean, ms = 20_000) => {
-    const stop = Date.now() + ms;
-    while (!pred()) {
-      if (Date.now() > stop) throw new Error(`timeout; lines so far: ${lines.join(" | ").slice(0, 600)}`);
-      await new Promise<void>((r) => { waiters.push(r); setTimeout(r, 100); });
-    }
-  };
-  const of = (id: string) => lines.filter((l) => l.startsWith(`${id}\t`)).map((l) => l.slice(id.length + 1));
-  return { child, home, lines, send, until, of, close: () => child.stdin.end() };
-}
-
-const events = (payloads: string[]) => payloads.filter((p) => !p.startsWith("\x01")).map((p) => JSON.parse(p) as Record<string, unknown>);
 
 describe("turn host pool protocol", () => {
   test("a turn answers start first, end last, then the exit frame, every line tagged with its id", async () => {
@@ -114,7 +81,21 @@ describe("turn host pool protocol", () => {
     h.send("x\t{not json");
     h.send(`t1\t${spec("topic:contract03")}`);
     await h.until(() => h.of("t1").includes("\x01exit 0"));
-    expect(h.of("x")).toEqual([]);
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
+
+  test("a spec that cannot be read still ends its turn: error, end with no history, exit; the host goes on", async () => {
+    const h = startHost();
+    h.send("x\t{not json");
+    await h.until(() => h.of("x").includes("\x01exit 0"));
+    const ev = events(h.of("x"));
+    expect(ev.map((e) => e.e)).toEqual(["error", "end"]);
+    expect(String(ev[0]!.msg)).toStartWith("turn host failed: unreadable spec: ");
+    // No history: the server keeps its own.
+    expect(ev[1]).toEqual({ e: "end" });
+    h.send(`t1\t${spec("topic:contract03b")}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
     h.close();
     expect(await h.child.exited).toBe(0);
   }, 40_000);
@@ -151,11 +132,33 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
     fake = await startFakeAnthropic({
       stream: [{ textPieces: 3, pieceMs: 30 }],
       slow: [{ textPieces: 80, pieceMs: 100 }],
+      steady: [{ textPieces: 10, pieceMs: 100 }],
+      // A block index past what memory can address: the Rust host cannot make room for it.
+      "broken-index": [{ text: "x", firstIndex: 2 ** 60 }],
     });
   });
   afterAll(async () => { await fake.close(); });
 
   const textOf = (ev: Array<Record<string, unknown>>) => ev.filter((e) => e.e === "text").map((e) => e.d as string).join("");
+
+  test("a crash inside one turn ends that turn alone, with error, end and exit: the others in the process go on, and new ones start", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`other\t${liveSpec("topic:crash-other", "steady")}`);
+    await h.until(() => h.of("other").some((l) => l.includes('"e":"text"')));
+    h.send(`t1\t${liveSpec("topic:crash", "broken-index")}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const ev = events(h.of("t1"));
+    expect(ev.slice(-2).map((e) => e.e)).toEqual(["error", "end"]);
+    expect(String(ev.at(-2)!.msg)).toStartWith("turn host failed: ");
+    expect(ev.at(-1)).toEqual({ e: "end" });
+    await h.until(() => h.of("other").includes("\x01exit 0"));
+    expect(events(h.of("other")).at(-2)!.e).toBe("done");
+    h.send(`late\t${liveSpec("topic:crash-late", "stream")}`);
+    await h.until(() => h.of("late").includes("\x01exit 0"));
+    expect(events(h.of("late")).at(-2)!.e).toBe("done");
+    h.close();
+    expect(await h.child.exited).toBe(0);
+  }, 40_000);
 
   test("the answer streams in order and the turn ends done, then end, then the exit frame", async () => {
     const h = startHost({ fakeApi: fake });
@@ -225,8 +228,7 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
 /**
  * TOOL TURNS. The loop (round, tool call, result, next round), the file tools,
  * the permission gate, steer at a round boundary and the retry of a failed
- * round: the same cases run against the Bun host and the Rust one. The turn
- * carries only the tools the Rust host runs (`RUST_TOOLS` in `detached-turn.ts`).
+ * round. The turn carries the file tools only.
  */
 const FILE_TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file"].includes(t.name));
 
@@ -471,7 +473,7 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
  * COMPACTION. The history a turn carries can pass the agent's ceiling or the
  * window, and the API can refuse it as too long: the host lightens it, says so
  * on the journal, and goes on. The expected shapes and numbers come from
- * `compaction.ts` itself, so any host must compact exactly as the Bun one.
+ * `compaction.ts` itself, so the host compacts exactly as the server does.
  *
  * @covers RT-03
  * @covers CHAT-COMPACT-04
@@ -524,8 +526,8 @@ function fullHistory(scen: string): AgentMessage[] {
 
 /**
  * A conversation as the wire carries it, minus what only the prompt cache adds:
- * the Bun host marks the last block with `cache_control`, turning a string
- * content into one text block, and the Rust host does not mark (not ported).
+ * the host marks the last block with `cache_control`, turning a string content
+ * into one text block, and the expected conversation is computed unmarked.
  */
 function unmarked(messages: unknown[]): unknown[] {
   return messages.map((m) => {
@@ -543,7 +545,9 @@ describe("turn host pool protocol, compaction", () => {
     fake = await startFakeAnthropic({
       "compact-cap": [{ text: "compacted fine", inputTokens: 3_000 }],
       "compact-full": [{ text: "fits now", inputTokens: 40_000, failFirst: { status: 400, times: 1, body: TOO_LONG } }],
+      "compact-images": [{ text: "compacted fine", inputTokens: 40_000 }],
       "compact-dead": [{ text: "never", failFirst: { status: 400, times: 9, body: TOO_LONG } }],
+      "window-new": [{ text: "whole", inputTokens: 200_000 }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -584,6 +588,36 @@ describe("turn host pool protocol, compaction", () => {
     expect(names).toContain("done");
   }, 40_000);
 
+  test("images weigh what the API charges for them: they fill the ceiling, old ones become their placeholder, and the text ratio leaves them out", async () => {
+    // A PNG header of 2000x1500: its size is all the estimate reads. The unmeasurable one weighs the flat guess.
+    const header = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from([0, 0, 7, 0xd0, 0, 0, 5, 0xdc, 8, 6, 0, 0, 0]), Buffer.alloc(200)]).toString("base64");
+    const shot = (n: number, data: string) => [
+      { role: "assistant", content: [toolUse(`i${n}`, "read_file", { path: `shot-${n}.png` })] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: `i${n}`, content: [
+        { type: "text", text: `shot-${n}.png (2000x1500, image attached)` },
+        { type: "image", source: { type: "base64", media_type: "image/png", data } },
+      ] }] },
+    ];
+    const history = [
+      { role: "user", content: `Look at these ${"t".repeat(30_000)}` },
+      ...[1, 2, 3, 4, 5, 6, 7].flatMap((n) => shot(n, n === 2 ? Buffer.from("no picture").toString("base64") : header)),
+      { role: "assistant", content: [{ type: "text", text: "noted" }] },
+      { role: "user", content: "SCEN:compact-images" },
+    ] as AgentMessage[];
+    const cap = 25_000;
+    const { compactAt, compactTo } = compactionThresholds(LONG_MODEL_WINDOW, { calibrated: false, capTokens: cap });
+    const want = compact(history, { windowTokens: LONG_MODEL_WINDOW, overheadChars: OVERHEAD, charsPerToken: 4, compactAt, compactTo, clipAt: 0.75 });
+    const left = estimateImageTokensTotal(want.messages);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(estimateImageTokensTotal(history));
+
+    const ev = await run({ sessionKey: "topic:compact-images", history, compactAtTokens: cap, calibration: { charsPerToken: 4, calibrated: false } });
+    expect(ev.filter((e) => e.e === "compaction").map((e) => e.m)).toEqual([{ trigger: "auto", preTokens: want.before, postTokens: want.after }]);
+    const req = fake.requests.filter((r) => r.scen === "compact-images").at(-1)!;
+    expect(unmarked(req.messages)).toEqual(unmarked(want.messages));
+    expect(ev.at(-1)!.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 40_000 - left), calibrated: true });
+  }, 40_000);
+
   test("a 'prompt is too long' 400 is a measurement: recalibrate, cut the oldest turns, announce it, redo the round", async () => {
     const history = fullHistory("compact-full");
     const sent = estimateChars(history, OVERHEAD);
@@ -607,14 +641,24 @@ describe("turn host pool protocol, compaction", () => {
     expect(head).toContain("please also consider");
     const end = ev.at(-1)!;
     expect(unmarked(end.history as unknown[])).toEqual(unmarked([...want.messages, { role: "assistant", content: [{ type: "text", text: "fits now" }] }]));
-    // Close, not equal: the Bun host leaves its prompt-cache mark on the last tool
-    // schema after the first request, so its later rounds count 48 more overhead
-    // characters (the marks are not ported to Rust).
-    const cal = end.calibration as { charsPerToken: number; calibrated: boolean };
-    expect(cal.calibrated).toBe(true);
-    expect(cal.charsPerToken).toBeCloseTo(charsPerTokenFrom(estimateChars(want.messages, OVERHEAD), 40_000), 2);
+    // The first request left its prompt-cache mark on the last tool schema, so
+    // the redone round counts it in the overhead.
+    expect(end.calibration).toEqual({ charsPerToken: charsPerTokenFrom(estimateChars(want.messages, OVERHEAD + JSON.stringify({ cache_control: MARK }).length - 1), 40_000), calibrated: true });
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("fits now");
   }, 40_000);
+
+  test("a release newer than every row reads the window of its family's newest one, not an older minor's", async () => {
+    // About 250k tokens: past the threshold of a 200k window, far from that of 1M.
+    // Many turns, so the oldest could be dropped: one huge message is kept whole and would hide a compaction.
+    const turn = [{ role: "user", content: "x".repeat(50_000) }, { role: "assistant", content: [{ type: "text", text: "noted" }] }];
+    const history = [...Array.from({ length: 20 }, () => turn).flat(), { role: "user", content: "SCEN:window-new" }];
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-7", "claude-opus-6"]) {
+      expect(contextWindowFor(model).tokens).toBe(LONG_MODEL_WINDOW);
+      const ev = await run({ sessionKey: `topic:window-${model}`, model, history, calibration: { charsPerToken: 4, calibrated: false } });
+      expect(ev.filter((e) => e.e === "compaction")).toEqual([]);
+      expect(ev.map((e) => e.e)).toContain("done");
+    }
+  }, 60_000);
 
   test("when compacting frees nothing more, the turn ends with the readable full-context error, not the raw 400", async () => {
     const ev = await run({ sessionKey: "topic:compact03", history: fullHistory("compact-dead") });
@@ -646,6 +690,9 @@ describe("turn host pool protocol, renewing the access", () => {
         { text: "after the renewal", requireToken: "fake-renewed-1" },
       ],
       "auth-dead": [{ text: "never" }],
+      "auth-stop": [{ text: "never", requireToken: "fake-renewed-1" }],
+      "auth-long": [{ textPieces: 60, pieceMs: 100 }],
+      "auth-short": [{ text: "hi" }],
       "auth-lock": [{ text: "used the disk's token" }],
     });
   });
@@ -700,6 +747,36 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(ev.filter((e) => e.e === "retry").map((e) => e.info)).toEqual([{ attempt: 1, maxAttempts: 28, delayMs: 0, reason: "API 401" }]);
     expect(JSON.parse(readFileSync(credentialPath(h.home), "utf8")).claudeAiOauth.accessToken).toBe("fake-renewed-1");
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("after the renewal");
+  }, 40_000);
+
+  test("a Stop while a refused token is being renewed ends the turn: no request goes out with the new one", async () => {
+    reset();
+    fake.oauth.delayMs = 700;
+    const h = startHost({ fakeApi: fake, env: env(), prepare: (home) => writeCredentials(home, { accessToken: "a-stale", refreshToken: "r-live", expiresAt: Date.now() + 3_600_000 }) });
+    h.send(`t1\t${liveSpec("topic:auth-stop", "auth-stop")}`);
+    await h.until(() => fake.tokenRequests.length > 0);
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finish(h);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(fake.requests.filter((r) => r.scen === "auth-stop").length).toBe(1);
+  }, 40_000);
+
+  test.skipIf(process.platform !== "darwin")("a Keychain that is slow to answer holds its own turn, not the others in the process", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "slow-security-"));
+    writeFileSync(join(bin, "security"), "#!/bin/sh\nsleep 0.7\nexit 44\n", { mode: 0o755 });
+    const h = startHost({ fakeApi: fake, env: { TOPICS_CREDENTIALS_KEYCHAIN: "1", PATH: `${bin}:${process.env.PATH}` } });
+    const texts = () => h.of("a").filter((l) => l.includes('"e":"text"')).length;
+    h.send(`a\t${liveSpec("topic:auth-kc-a", "auth-long")}`);
+    await h.until(() => texts() > 0);
+    h.send(`b\t${liveSpec("topic:auth-kc-b", "auth-short")}`);
+    let [seen, last, gap] = [texts(), Date.now(), 0];
+    await h.until(() => {
+      if (texts() > seen) { gap = Math.max(gap, Date.now() - last); [seen, last] = [texts(), Date.now()]; }
+      return h.of("b").includes("\x01exit 0");
+    });
+    expect(Math.max(gap, Date.now() - last)).toBeLessThan(600);
+    h.send(`a\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    await finishTurn(h, "a");
   }, 40_000);
 
   test("a refused renewal ends the turn with the sentence that says to log in again, and the file is left as it was", async () => {
@@ -772,6 +849,417 @@ function lastResults(fake: FakeAnthropic, scen: string): Array<{ tool_use_id: st
   const last = req.messages.at(-1) as { content: Array<Record<string, unknown>> };
   return last.content.filter((b) => b.type === "tool_result") as never;
 }
+
+/**
+ * A SPENT ACCOUNT (`retry.ts` `onSaturated`/`onAccountExhausted`, `auth.ts`
+ * `switchAccountAfterExhaustion`, `usage-window.ts`, `base-url.ts`). Each
+ * credential file is an account. A 429 is read against the plan's windows: a
+ * spent one journals `plan_usage` and `hold`, and the same round goes on at
+ * once with the next account; with none left the turn ends naming them all. A
+ * 429 with free windows is the per-minute kind and waits as before. The account
+ * engine behind a loopback base URL has the last word on its own 429.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, a spent account", () => {
+  const FIRST = "Bearer e2e-fake-access";
+  const SECOND = "Bearer second-access";
+  const USAGE = "/api/oauth/usage";
+  const CREDIT = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } });
+  const soon = Date.now() + 2 * 3_600_000;
+  const later = Date.now() + 5 * 86_400_000;
+  // The endpoint's own date shape: microseconds and an offset, not `Z`.
+  const windows = (five: number, seven: number) => ({
+    five_hour: { utilization: five, resets_at: new Date(soon).toISOString().replace("Z", "000+00:00") },
+    seven_day: { utilization: seven, resets_at: new Date(later).toISOString().replace("Z", "000+00:00") },
+  });
+  const observed = (five: number, seven: number) => ({ fiveHour: { utilization: five, resetsAtMs: soon }, sevenDay: { utilization: seven, resetsAtMs: later } });
+  const FIVE_HOUR_HOLD = { untilMs: soon, window: "five_hour", reason: "finestra di 5 ore del piano esaurita" };
+  const busy = [{ name: "bash", input: { command: "sleep 0.8" } }];
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "acct-429": [{ tools: busy, failFirst: { status: 429, times: 1 } }, { text: "went on" }],
+      "acct-credit": [{ text: "paid by the other", failFirst: { status: 400, times: 1, body: CREDIT } }],
+      "acct-none": [{ text: "never", failFirst: { status: 429, times: 9 } }],
+      "acct-unknown": [{ text: "never", failFirst: { status: 429, times: 9 } }],
+      "acct-minute": [{ text: "waited", failFirst: { status: 429, times: 1 } }],
+      "acct-engine": [{ text: "never", failFirst: { status: 429, times: 9, body: "every account is capped" } }],
+      "acct-seed": [{ tools: busy }, { text: "freed" }],
+      "acct-told": [{ text: "never", failFirst: { status: 429, times: 9 } }],
+      "acct-beside": [{ tools: [{ name: "bash", input: { command: "echo up; sleep 6" } }] }, { text: "beside" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const secondAccount = (home: string) => {
+    mkdirSync(join(home, ".jcode"), { recursive: true });
+    writeFileSync(join(home, ".jcode", "auth.json"), JSON.stringify({ anthropic_accounts: [{ access: "second-access", refresh: "second-refresh", expires: 4_102_444_800_000 }] }));
+  };
+  /** The dashboard is the fake API too, never the account engine of this machine. */
+  const host = (prepare?: (home: string) => void) => startHost({
+    fakeApi: fake, prepare, env: { OAUTH_USAGE_URL_OVERRIDE: `${fake.baseUrl}${USAGE}`, TOPICS_SWITCHBOARD_URL: fake.baseUrl },
+  });
+  const sent = (scen: string) => fake.requests.filter((r) => r.scen === scen).map((r) => r.authorization);
+  const EFFECTS = ["plan_usage", "hold", "retry"];
+  /** What the turn told the server about the plan, without the times. */
+  const effects = (ev: Ev[]) => ev.filter((e) => EFFECTS.includes(e.e as string)).map(({ at: _at, ...e }) => e);
+  const errorOf = (ev: Ev[]) => String(ev.find((e) => e.e === "error")?.msg);
+
+  test("a 429 on a spent window holds the plan, moves the round to the next account at once, and lifts the hold when that account's windows are free", async () => {
+    fake.pages[USAGE] = (auth) => (auth === FIRST ? windows(100, 40) : windows(12, 40));
+    const h = host(secondAccount);
+    const t0 = Date.now();
+    h.send(`t1\t${fullSpec("topic:acct01", "acct-429", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(sent("acct-429")).toEqual([FIRST, SECOND, SECOND]);
+    expect(effects(ev)).toEqual([
+      { e: "plan_usage", u: observed(100, 40) },
+      { e: "hold", hold: FIVE_HOUR_HOLD },
+      { e: "retry", info: { attempt: 1, maxAttempts: 28, delayMs: 0, reason: "API 429" } },
+      { e: "plan_usage", u: observed(12, 40) },
+      { e: "hold", hold: null, lifted: { window: "five_hour", untilMs: soon } },
+    ]);
+    for (const e of ev.filter((x) => x.e === "plan_usage" || x.e === "hold")) {
+      expect(e.at as number).toBeGreaterThanOrEqual(t0);
+      expect(e.at as number).toBeLessThanOrEqual(Date.now());
+    }
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
+  }, 40_000);
+
+  test("the spent window is on the journal of every turn of the host as soon as it is read, not at each one's next pause", async () => {
+    fake.pages[USAGE] = () => windows(100, 40);
+    const h = host();
+    h.send(`b\t${fullSpec("topic:acct08b", "acct-beside", newWorkspace())}`);
+    await h.until(() => h.of("b").some((l) => l.includes('"e":"cmd_start"')));
+    h.send(`t1\t${fullSpec("topic:acct08", "acct-told", newWorkspace())}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const told = [{ e: "plan_usage", u: observed(100, 40) }, { e: "hold", hold: FIVE_HOUR_HOLD }];
+    // The other turn is still inside its command: the news did not wait for it.
+    expect(events(h.of("b")).map((e) => e.e)).not.toContain("cmd_end");
+    expect(effects(events(h.of("b")))).toEqual(told);
+    expect(effects(events(h.of("t1")))).toEqual(told);
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
+  }, 40_000);
+
+  test("the end of a hold is on the journal while the turn that found it is still inside its command", async () => {
+    fake.pages[USAGE] = () => windows(5, 40);
+    const h = host();
+    h.send(`t1\t${fullSpec("topic:acct09", "acct-beside", newWorkspace(), { hold: { sinceMs: Date.now(), ...FIVE_HOUR_HOLD } })}`);
+    await h.until(() => events(h.of("t1")).some((e) => e.e === "hold"));
+    expect(events(h.of("t1")).map((e) => e.e)).not.toContain("cmd_end");
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
+  }, 40_000);
+
+  test("a 400 for credit switches too, without asking for the windows; the next turn of the same host starts on the account that pays", async () => {
+    let asked = 0;
+    fake.pages[USAGE] = () => { asked++; return windows(1, 1); };
+    const h = host(secondAccount);
+    h.send(`a\t${fullSpec("topic:acct02", "acct-credit", newWorkspace())}`);
+    await h.until(() => h.of("a").includes("\x01exit 0"));
+    expect(sent("acct-credit")).toEqual([FIRST, SECOND]);
+    expect(effects(events(h.of("a")))).toEqual([{ e: "retry", info: { attempt: 1, maxAttempts: 28, delayMs: 0, reason: "API 400 credit exhausted" } }]);
+    h.send(`t1\t${fullSpec("topic:acct02b", "acct-credit", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(sent("acct-credit")).toEqual([FIRST, SECOND, SECOND]);
+    expect(ev.map((e) => e.e)).toContain("done");
+    expect(asked).toBe(0);
+  }, 40_000);
+
+  test("with every account spent the turn ends naming each one and the first reset, and the next turn says so before any request", async () => {
+    fake.pages[USAGE] = (auth) => (auth === FIRST ? windows(100, 100) : windows(100, 3));
+    const h = host(secondAccount);
+    h.send(`a\t${fullSpec("topic:acct03", "acct-none", newWorkspace())}`);
+    await h.until(() => h.of("a").includes("\x01exit 0"));
+    const [until5h, untilWeek] = [new Date(soon).toISOString(), new Date(later).toISOString()];
+    const message = `API 429: usage window exhausted, resets at ${until5h}: every account is spent: ~/.claude/.credentials.json (until ${untilWeek}), ~/.jcode/auth.json (until ${until5h})`;
+    const first = events(h.of("a"));
+    expect(errorOf(first)).toBe(message);
+    expect(sent("acct-none")).toEqual([FIRST, SECOND]);
+    // The longer wall wins: the second account's shorter one does not replace the week.
+    expect(effects(first).filter((e) => e.e === "hold")).toEqual([{ e: "hold", hold: { untilMs: later, window: "seven_day", reason: "finestra settimanale del piano esaurita" } }]);
+    h.send(`t1\t${fullSpec("topic:acct03b", "acct-none", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(errorOf(ev)).toBe(message);
+    expect(sent("acct-none").length).toBe(2);
+    expect(ev.at(-1)!.e).toBe("end");
+  }, 40_000);
+
+  test("a spent window on a token that is no longer any account's ends the turn with the hour, not with retries", async () => {
+    const h = host();
+    fake.pages[USAGE] = () => {
+      unlinkSync(join(h.home, ".claude", ".credentials.json"));
+      return windows(100, 3);
+    };
+    h.send(`t1\t${fullSpec("topic:acct04", "acct-unknown", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(errorOf(ev)).toBe(`API 429: usage window exhausted, resets at ${new Date(soon).toISOString()}`);
+    expect(sent("acct-unknown").length).toBe(1);
+  }, 40_000);
+
+  test("a 429 with free windows is the per-minute kind: it waits and tries again on the same account, and holds nothing", async () => {
+    fake.pages[USAGE] = () => windows(60, 40);
+    const h = host(secondAccount);
+    h.send(`t1\t${fullSpec("topic:acct05", "acct-minute", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(sent("acct-minute")).toEqual([FIRST, FIRST]);
+    expect(effects(ev).map((e) => e.e)).toEqual(["plan_usage", "retry"]);
+    const info = ev.find((e) => e.e === "retry")!.info as { delayMs: number; reason: string };
+    expect(info.reason).toBe("API 429");
+    expect(info.delayMs).toBeGreaterThanOrEqual(375);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("waited");
+  }, 40_000);
+
+  test("a 429 the account engine answered after giving up on its hold ends the turn in its words; an old one of its events does not", async () => {
+    fake.pages[USAGE] = () => windows(100, 3);
+    fake.pages["/api/proxy-status"] = () => ({ recentEvents: [{ type: "cap-exhausted", ts: Date.now() }] });
+    const engine = await finishTurn((() => { const h = host(secondAccount); h.send(`t1\t${fullSpec("topic:acct06", "acct-engine", newWorkspace())}`); return h; })());
+    expect(errorOf(engine)).toMatch(/^The account engine held this request \d+s and no account freed up: every account is capped$/);
+    expect(effects(engine)).toEqual([]);
+    expect(sent("acct-engine")).toEqual([FIRST]);
+    fake.pages["/api/proxy-status"] = () => ({ recentEvents: [{ type: "cap-exhausted", ts: Date.now() - 60_000 }] });
+    const stale = await finishTurn((() => { const h = host(secondAccount); h.send(`t1\t${fullSpec("topic:acct06b", "acct-engine", newWorkspace())}`); return h; })());
+    delete fake.pages["/api/proxy-status"];
+    expect(errorOf(stale)).toContain("every account is spent");
+    expect(sent("acct-engine")).toEqual([FIRST, FIRST, SECOND]);
+  }, 40_000);
+
+  test("a hold the server had at spawn is lifted by a round that goes through: an outage at once, a plan window once it reads free", async () => {
+    fake.pages[USAGE] = () => windows(5, 40);
+    const run = async (id: string, hold: Record<string, unknown>) => {
+      const h = host();
+      h.send(`t1\t${fullSpec(`topic:${id}`, "acct-seed", newWorkspace(), { hold: { sinceMs: Date.now(), ...hold } })}`);
+      return effects(await finishTurn(h));
+    };
+    expect(await run("acct07", { untilMs: soon, window: "api-down", reason: "down" })).toEqual([{ e: "hold", hold: null, lifted: { window: "api-down", untilMs: soon } }]);
+    expect(await run("acct07b", FIVE_HOUR_HOLD)).toEqual([
+      { e: "plan_usage", u: observed(5, 40) },
+      { e: "hold", hold: null, lifted: { window: "five_hour", untilMs: soon } },
+    ]);
+  }, 40_000);
+});
+
+/**
+ * WHAT A REFUSAL OR A STOP TELLS. A `retry-after` can be a date; the refusal
+ * of the long window says what to pick instead; a stopped turn hands over what
+ * its finished rounds cost.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, refusals and stops", () => {
+  let fake: FakeAnthropic;
+  const NO_LONG_WINDOW = JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "The long context beta is not yet available for this subscription." } });
+  const busy = { status: 503, times: 1, retryAfterSec: "" };
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "said-date": [{ text: "came back", failFirst: busy }],
+      "said-window": [{ text: "never", failFirst: { status: 400, times: 9, body: NO_LONG_WINDOW } }],
+      "said-stop": [
+        { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }], inputTokens: 500, cache: { read: 40, creation: 8, creation1h: 8 } },
+        { text: "Second. ", tools: [{ name: "bash", input: { command: "sleep 30" } }] },
+      ],
+      "said-cut": [
+        { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }] },
+        { textPieces: 80, pieceMs: 100 },
+      ],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const start = (scen: string, extra: Record<string, unknown> = {}) => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, newWorkspace(), extra)}`);
+    return h;
+  };
+
+  test("a retry-after written as a date is waited for", async () => {
+    busy.retryAfterSec = new Date(Date.now() + 3_000).toUTCString();
+    const ev = await finishTurn(start("said-date"));
+    const { delayMs } = ev.find((e) => e.e === "retry")!.info as { delayMs: number };
+    expect(delayMs).toBeGreaterThan(1_000);
+    expect(delayMs).toBeLessThanOrEqual(3_000);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("came back");
+  }, 40_000);
+
+  test("a subscription without the long window is told so, with what to pick instead", async () => {
+    const ev = await finishTurn(start("said-window", { model: "claude-haiku-4-5[1m]" }));
+    expect(ev.find((e) => e.e === "error")!.msg).toBe(spiegaErrore(400, NO_LONG_WINDOW, "claude-haiku-4-5[1m]"));
+  }, 40_000);
+
+  test("a Stop while a tool runs ends the turn with its prose so far and the usage of the rounds it finished", async () => {
+    const h = start("said-stop");
+    await h.until(() => h.of("t1").filter((l) => l.includes('"e":"cmd_start"')).length === 2);
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    // Said once each on the journal; `result` is the last round's prose again, as in the server's own loop.
+    expect(ev.filter((e) => e.e === "text").map((e) => e.d)).toEqual(["First. ", "Second. "]);
+    expect(ev.find((e) => e.e === "aborted")!.m).toEqual({
+      result: "Second. ", turnEnd: { end: "cancelled", cause: "user" },
+      usage: { inputTokens: 558, outputTokens: 40, cacheRead: 40, cacheCreation: 8, cacheCreation1h: 8 },
+    });
+  }, 40_000);
+
+  test("a Stop in the middle of an answer keeps the prose of the finished rounds in the outcome and every piece already said on the journal", async () => {
+    const h = start("said-cut");
+    const said = () => events(h.of("t1")).filter((e) => e.e === "text").map((e) => String(e.d)).join("");
+    await h.until(() => said().length > "First. ".length);
+    const before = said();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(ev.find((e) => e.e === "aborted")!.m).toEqual({ result: "First. ", turnEnd: { end: "cancelled", cause: "user" } });
+    expect(ev.filter((e) => e.e === "text").map((e) => String(e.d)).join("")).toStartWith(before);
+    expect(before).toStartWith("First. ");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+  }, 40_000);
+});
+
+/**
+ * THE HOST'S LOG. The server files a line that starts with `[native] ` in its
+ * own log, where `scripts/token-audit.ts` counts rounds and compactions, and
+ * anything else in the error log. Read from a pool and from a host that serves
+ * one turn.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, the lines it logs", () => {
+  let fake: FakeAnthropic;
+  // A new API for each test: it counts the failures it has served.
+  beforeEach(async () => {
+    fake = await startFakeAnthropic({
+      "log-turn": [
+        { tools: [{ name: "bash", input: { command: "echo hi" } }], failFirst: { status: 529, times: 1, body: "overloaded for now" }, inputTokens: 700, cache: { read: 30, creation: 20, creation1h: 0 } },
+        { text: "logged" },
+      ],
+      "log-compact": [{ text: "fits now", failFirst: { status: 400, times: 1, body: TOO_LONG } }],
+    });
+  });
+  afterEach(async () => { await fake.close(); });
+
+  const run = async (pool: boolean, scen: string, extra: Record<string, unknown> = {}, prepare?: (home: string) => void) => {
+    const turn = fullSpec(`topic:${scen}`, scen, newWorkspace(), extra);
+    const h = pool ? startHost({ fakeApi: fake, prepare }) : startSingle({ fakeApi: fake, prepare });
+    h.send(pool ? `t1\t${turn}` : turn);
+    if (pool) await finishTurn(h); else await h.child.exited;
+    await h.until(() => h.logged.out.some((l) => l.includes("[native] round:")));
+    // Without the instants, the pid and the ephemeral port.
+    const plain = (l: string) => l.replace(/^\[native-detached\] host: /, "").replace(/at=\S+Z/, "at=T").replace(/127\.0\.0\.1:\d+/, "HOST");
+    return { out: h.logged.out.map(plain), err: h.logged.err.map(plain) };
+  };
+
+  test.each([false, true])("a line per round with its usage, one per refused request, one per hook run (pool: %p)", async (pool) => {
+    const { out, err } = await run(pool, "log-turn", {}, (home) => {
+      mkdirSync(join(home, ".topics"), { recursive: true });
+      writeFileSync(join(home, ".topics", "hooks.json"), JSON.stringify([{ event: "pre-tool", cmd: "exit 0", tool: "bash" }, { event: "post-tool", cmd: "echo broken >&2; exit 4" }]));
+    });
+    expect(out.filter((l) => l.startsWith("[native] round:"))).toEqual([
+      "[native] round: at=T session_key=topic:log-turn round=1 input=700 cache_read=30 cache_write=20 output=20 compacted=no",
+      "[native] round: at=T session_key=topic:log-turn round=2 input=10 cache_read=0 cache_write=0 output=20 compacted=no",
+    ]);
+    expect(out).toContain("[native] API 529 from HOST: overloaded for now");
+    expect(out.some((l) => /^\[native\] API 529: retrying in \d+ms \(attempt 2\/28\)$/.test(l))).toBe(true);
+    const hooks = err.filter((l) => l.startsWith("[lifecycle-hooks]")).map((l) => l.replace(/\d+ms$/, "Nms"));
+    expect(hooks).toEqual([
+      "[lifecycle-hooks] ran pre-tool `exit 0` tool=bash ok=true context=no Nms",
+      "[lifecycle-hooks] post-tool hook `echo broken >&2; exit 4` did not answer (exited 4: broken); the action proceeds",
+      "[lifecycle-hooks] ran post-tool `echo broken >&2; exit 4` tool=bash ok=true context=no Nms",
+    ]);
+  }, 40_000);
+
+  test.each([false, true])("a compaction is in the server's log, not in the error one, and the round after it says so (pool: %p)", async (pool) => {
+    const { out } = await run(pool, "log-compact", { history: fullHistory("log-compact") });
+    expect(out.some((l) => /^\[native\] prompt troppo lungo \(300000 > 200000\): at=T session_key=topic:log-compact pre_tokens=\d+ post_tokens=\d+, /.test(l))).toBe(true);
+    expect(out.filter((l) => l.startsWith("[native] round:")).map((l) => l.split(" ").at(-1))).toEqual(["compacted=yes"]);
+  }, 40_000);
+});
+
+/**
+ * A ROUND CUT BY THE OUTPUT CAP is resumed, up to `MAX_TOKENS_RETRIES` times a
+ * turn. Cut inside a tool call: the round is dropped, its announced calls are
+ * closed as errors, and it is asked again with a doubled cap (its prose, if
+ * any, stays and the model is told to go on). Cut inside prose: kept, and the
+ * model is told to go on. The turn's text is every piece.
+ *
+ * @covers MAXTOK-01
+ */
+describe("turn host pool protocol, a round cut by the output cap", () => {
+  const ALWAYS = Number.MAX_SAFE_INTEGER;
+  const RESUME = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
+    + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+  const echo = [{ name: "bash", input: { command: "echo resumed-and-run" } }];
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "cap-tool": [{ tools: echo, cutBelow: 2048 }, { text: "done" }],
+      // A zero-width space is blank for the API: no prose worth keeping.
+      "cap-blank": [{ text: "\u200b", tools: echo, cutBelow: 2048 }, { text: "done" }],
+      "cap-mixed": [{ text: "Trying this. ", tools: echo, cutBelow: ALWAYS }, { text: "finished" }],
+      "cap-prose": [{ text: "first part", cutBelow: ALWAYS }, { text: " and the rest" }],
+      "cap-loop": ["a", "b", "c", "d", "e"].map((text) => ({ text, cutBelow: ALWAYS })),
+      "cap-ceiling": [{ tools: echo, cutBelow: ALWAYS }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const run = async (scen: string, extra: Record<string, unknown> = { maxTokens: 1024 }) => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, newWorkspace(), extra)}`);
+    const ev = await finishTurn(h);
+    const reqs = fake.requests.filter((r) => r.scen === scen);
+    const end = ev.at(-1)! as { history: AgentMessage[]; warm: { maxTokens?: number } };
+    return { ev, reqs, caps: reqs.map((r) => r.body.max_tokens), done: ev.find((e) => e.e === "done")?.m as { result: string; turnEnd: unknown; usage: { outputTokens: number } }, history: unmarked(end.history), warm: end.warm };
+  };
+  const text = (role: string, value: string) => ({ role, content: [{ type: "text", text: value }] });
+
+  test("cut inside a tool call: the call is closed as an error and never runs, the round is asked again with twice the cap, and the cap lasts for this turn only", async () => {
+    for (const scenario of ["cap-tool", "cap-blank"]) {
+      const { ev, reqs, caps, done, history, warm } = await run(scenario);
+      expect(caps).toEqual([1024, 2048, 2048]);
+      const [cutId, goodId] = [reqs[0]!.toolUseIds[0]!, reqs[1]!.toolUseIds[0]!];
+      expect(resultsOf(ev).map((r) => [r.id, r.r, r.err])).toEqual([
+        [cutId, "Tool call discarded: the output token limit cut it off; asking again.", true],
+        [goodId, "resumed-and-run", undefined],
+      ]);
+      expect(ev.filter((e) => e.e === "tool_exec").map((e) => e.id)).toEqual([goodId]);
+      expect(unmarked(reqs[1]!.messages)).toEqual(unmarked(reqs[0]!.messages));
+      expect(JSON.stringify(history)).not.toContain(cutId);
+      expect(JSON.stringify(history)).not.toContain("Output token limit hit");
+      expect(done.turnEnd).toEqual({ end: "end_turn" });
+      // The dropped round was paid for all the same.
+      expect(done.usage.outputTokens).toBe(60);
+      expect(warm.maxTokens).toBe(1024);
+    }
+  }, 40_000);
+
+  test("cut inside a tool call after some prose: the prose stays once, the model is told to go on, and the turn's text is whole", async () => {
+    const { reqs, caps, done, history } = await run("cap-mixed");
+    expect(caps).toEqual([1024, 2048]);
+    expect(history.slice(1)).toEqual([text("assistant", "Trying this. "), text("user", RESUME), text("assistant", "finished")]);
+    expect(unmarked(reqs[1]!.messages)).toEqual(history.slice(0, 3));
+    expect(done).toMatchObject({ result: "Trying this. finished", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("cut inside prose: the model goes on with the same cap, and the turn's text is every piece", async () => {
+    const { caps, done, history } = await run("cap-prose");
+    expect(caps).toEqual([1024, 1024]);
+    expect(history.slice(1)).toEqual([text("assistant", "first part"), text("user", RESUME), text("assistant", " and the rest")]);
+    expect(done).toMatchObject({ result: "first part and the rest", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("the resumes are three a turn, and a cap already at the model's ceiling is not raised: the turn ends max_tokens", async () => {
+    const loop = await run("cap-loop");
+    expect(loop.reqs.length).toBe(4);
+    expect(loop.done).toMatchObject({ result: "abcd", turnEnd: { end: "max_tokens" } });
+    const ceiling = await run("cap-ceiling", { model: "claude-haiku-4-5" });
+    expect(ceiling.caps).toEqual([64_000]);
+    expect(resultsOf(ceiling.ev)).toEqual([]);
+    expect(ceiling.done.turnEnd).toEqual({ end: "max_tokens" });
+    const sonnet = await run("cap-ceiling", {});
+    expect(sonnet.caps.slice(ceiling.caps.length)).toEqual([64_000, 128_000]);
+    expect(sonnet.done.turnEnd).toEqual({ end: "max_tokens" });
+  }, 40_000);
+});
 
 /**
  * IMAGES. A picture can enter a turn in the history (as the person sent it),
@@ -940,7 +1428,25 @@ describe("turn host pool protocol, bash", () => {
       "bash-cwd-escape": [{ tools: [bash("pwd", { cwd: "../.." })] }, { text: "ran" }],
       "bash-timeout": [{ tools: [bash("echo started; sleep 30", { timeout: 600 })] }, { text: "ran" }],
       "bash-cap": [{ tools: [bash("head -c 100000 /dev/zero | tr '\\0' 'x'; echo; echo THE-END")] }, { text: "ran" }],
+      "bash-live": [{ tools: [bash("for i in 1 2 3; do echo tick-$i; sleep 0.6; done"), bash("echo quick"), { name: "read_file", input: { path: "f.txt" } }] }, { text: "ran" }],
+      "bash-live-tail": [
+        { tools: [bash("for i in $(seq 1 3000); do echo \"✓ passes test number $i ██████\"; done; sleep 0.6")] },
+        { tools: [bash("perl -e '$|=1; print \"\\rprogress $_\" for 1..3000; print \"\\n\"'; sleep 0.6")] },
+        { text: "ran" },
+      ],
+      "bash-written": [{ tools: [{ ...bash(`echo "è ${"word ".repeat(40)}" > /dev/null`), argStreamMs: 1_800 }] }, { text: "ran" }],
+      "bash-left": [{ tools: [bash("(sleep 0.8; echo late; echo later; echo yes > alive.txt) & echo started")] }, { text: "ran" }],
+      "bash-kill-ws": [
+        { tools: [bash("nohup sleep 30 > /dev/null 2>&1 & echo $! > pid.txt"), bash("kill $(cat ../pid.txt) && echo killed", { cwd: "sub" })] },
+        { text: "ran" },
+      ],
+      "bash-term": [
+        { tools: [bash("trap 'echo cleaned up; exit 0' TERM; echo ready; sleep 30 & wait", { timeout: 600 })] },
+        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while :; do sleep 0.2; done", { timeout: 600 })] },
+        { text: "ran" },
+      ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
+      "bash-stop-quiet": [{ tools: [bash("trap 'exec >/dev/null 2>&1; sleep 0.5; exit 0' TERM; sleep 60 >/dev/null 2>&1 & echo $$ > pid.txt; wait")] }, { text: "never" }],
       "bash-freeze": [{ tools: [bash("echo begun; sleep 1.2; echo finished", { timeout: 700 })] }, { text: "ran" }],
       "bash-ask": [{ tools: [bash("echo should-not-run > ran.txt"), { name: "read_file", input: { path: "yes.txt" } }] }, { text: "ran" }],
       "bash-rm": [{ tools: [bash("rm -rf /home/topics-contract/project"), bash("rm -rf /tmp/topics-contract-not-there")] }, { text: "ran" }],
@@ -1037,13 +1543,120 @@ describe("turn host pool protocol, bash", () => {
     expect(model).toContain("THE-END");
   }, 40_000);
 
+  test("the output of a running command goes out live as tool_update under its call's id, at most every 250 ms, and stops at the result", async () => {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "f.txt"), "x");
+    const h = startHost({ fakeApi: fake });
+    const seenAt: number[] = [];
+    h.send(`t1\t${fullSpec("topic:bash-live", "bash-live", ws)}`);
+    const updates = () => h.of("t1").filter((l) => l.includes('"e":"tool_update"'));
+    await h.until(() => {
+      while (seenAt.length < updates().length) seenAt.push(Date.now());
+      return h.of("t1").some((l) => l.includes('"e":"tool_result"'));
+    });
+    const ev = await finishTurn(h);
+    const id = ev.find((e) => e.e === "tool_result")!.id;
+    const live = ev.filter((e) => e.e === "tool_update");
+    // The whole tail each time, not a delta; a command over before the first window says nothing live.
+    expect(live.every((e) => e.id === id)).toBe(true);
+    expect(live[0]!.r).toBe("tick-1\n");
+    // Two or three frames: a loaded machine can join two ticks, never add one.
+    expect(live.length).toBeGreaterThanOrEqual(2);
+    expect(live.length).toBeLessThanOrEqual(3);
+    for (const [i, e] of live.entries()) {
+      expect("tick-1\ntick-2\ntick-3\n".startsWith(String(e.r))).toBe(true);
+      if (i > 0) expect(String(e.r).length).toBeGreaterThan(String(live[i - 1]!.r).length);
+    }
+    const names = ev.map((e) => e.e as string);
+    expect(names.indexOf("tool_update")).toBeGreaterThan(names.indexOf("cmd_start"));
+    expect(names.lastIndexOf("tool_update")).toBeLessThan(names.indexOf("tool_result"));
+    // Seen while the command ran, not in one batch at its end.
+    expect(seenAt.at(-1)! - seenAt[0]!).toBeGreaterThan(300);
+    expect(resultsOf(ev)[0]!.r).toBe("tick-1\ntick-2\ntick-3");
+  }, 40_000);
+
+  test("the live tail is the last 16 KB, cut between lines; a line longer than that keeps its last redraw", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash-live-tail", "bash-live-tail", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    const ids = resultsOf(ev).map((r) => r.id);
+    const last = (id: unknown) => String(ev.filter((e) => e.e === "tool_update" && e.id === id).at(-1)!.r);
+    const lines = last(ids[0]);
+    expect(Buffer.byteLength(lines)).toBeLessThanOrEqual(16 * 1024);
+    expect(Buffer.byteLength(lines)).toBeGreaterThan(16 * 1024 - 100);
+    expect(lines.split("\n")[0]).toMatch(/^✓ passes test number \d+ ██████$/);
+    expect(lines.endsWith("✓ passes test number 3000 ██████\n")).toBe(true);
+    const redraw = last(ids[1]);
+    expect(Buffer.byteLength(redraw)).toBe(16 * 1024);
+    expect(redraw.endsWith("\rprogress 3000\n")).toBe(true);
+  }, 40_000);
+
+  test("a call shows while the model writes it: its main argument so far, many times a second, and a sign of life twice a second", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash-written", "bash-written", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    const args = ev.filter((e) => e.e === "tool_args") as Array<{ args: { command: string }; partial?: boolean }>;
+    const [partial, whole] = [args.filter((a) => a.partial), args.filter((a) => !a.partial)];
+    expect(whole.length).toBe(1);
+    expect(partial.length).toBeGreaterThan(8);
+    for (const [i, a] of partial.entries()) {
+      expect(Object.keys(a.args)).toEqual(["command"]);
+      expect(whole[0]!.args.command.startsWith(a.args.command)).toBe(true);
+      if (i > 0) expect(a.args.command.length).toBeGreaterThan(partial[i - 1]!.args.command.length);
+    }
+    const alive = ev.filter((e) => e.e === "tool_activity").length;
+    expect(alive).toBeGreaterThanOrEqual(2);
+    expect(alive).toBeLessThanOrEqual(6);
+  }, 40_000);
+
+  test("what a command leaves in the background goes on after its answer, also when it still writes to the command's output", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash-left", "bash-left", ws)}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    expect(resultsOf(events(h.of("t1")))[0]!.r).toBe("started");
+    expect(existsSync(join(ws, "alive.txt"))).toBe(false);
+    await h.until(() => existsSync(join(ws, "alive.txt")), 5_000);
+    h.close();
+    await h.child.exited;
+  }, 40_000);
+
+  test("the kill guard vouches for what runs in the workspace, also from a call with a cwd of its own", async () => {
+    const ws = newWorkspace();
+    mkdirSync(join(ws, "sub"));
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash-kill-ws", "bash-kill-ws", ws)}`);
+    const ev = await finishTurn(h);
+    try { process.kill(Number(readFileSync(join(ws, "pid.txt"), "utf8"))); } catch { /* the command did it */ }
+    expect(resultsOf(ev)[1]).toMatchObject({ r: "killed" });
+  }, 40_000);
+
+  test("a command past its deadline is asked to stop first, and forced five seconds later", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash-term", "bash-term", ws)}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const r = resultsOf(events(h.of("t1")));
+    expect(String(r[0]!.r)).toContain("[comando ucciso dopo 600ms]");
+    expect(String(r[0]!.r)).toContain("cleaned up");
+    // Deaf to the first signal: the answer does not wait for it, the second one ends it.
+    const pid = Number(readFileSync(join(ws, "pid.txt"), "utf8"));
+    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    expect(alive()).toBe(true);
+    await h.until(() => !alive(), 10_000);
+    h.close();
+    await h.child.exited;
+  }, 40_000);
+
   test("a Stop kills the running command's process, ends the turn aborted, and the journal closes the command", async () => {
     const ws = newWorkspace();
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${fullSpec("topic:bash07", "bash-stop", ws)}`);
     await h.until(() => h.of("t1").some((l) => l.includes('"e":"cmd_start"')));
-    await h.until(() => existsSync(join(ws, "pid.txt")));
-    const pid = Number(readFileSync(join(ws, "pid.txt"), "utf8").trim());
+    // The shell creates the file before `echo` fills it: wait for the whole line, not for the file.
+    const pidFile = join(ws, "pid.txt");
+    await h.until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"));
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
     expect(pid).toBeGreaterThan(1);
     h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
     const ev = await finishTurn(h);
@@ -1051,6 +1664,20 @@ describe("turn host pool protocol, bash", () => {
     expect(ev.map((e) => e.e)).not.toContain("done");
     expect(ev.map((e) => e.e)).toContain("cmd_end");
     expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+    expect(alive).toBe(false);
+  }, 40_000);
+
+  // A process closes its pipes before it is gone: here that gap is half a second, not microseconds.
+  test.skipIf(process.platform === "win32")("a stopped command that closes its pipes before it exits is waited for before the journal closes it", async () => {
+    const ws = newWorkspace();
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:bash07b", "bash-stop-quiet", ws)}`);
+    const pidFile = join(ws, "pid.txt");
+    await h.until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"));
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    expect((await finishTurn(h)).map((e) => e.e)).toContain("cmd_end");
     const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
     expect(alive).toBe(false);
   }, 40_000);
@@ -1128,6 +1755,11 @@ describe("turn host pool protocol, MCP calls through the server", () => {
       "mcp-down": [{ tools: [call("mcp__srv__echo")] }, { text: "after the restart" }],
       "mcp-cut": [{ tools: [call("mcp__srv__echo")] }, { text: "unknown outcome read" }],
       "mcp-stop": [{ tools: [call("mcp__srv__echo")] }, { text: "never" }],
+      "mcp-gone": [{ tools: [call("mcp__srv__echo")] }, { text: "went on without" }],
+      "mcp-half": [
+        { tools: [call("write_file", { path: "half.txt", content: "half \ud83d end \u{1f600}" }), call("mcp__srv__echo"), call("bash", { command: "sleep 0.6" })] },
+        { text: "read it all" },
+      ],
     });
   });
   afterAll(async () => { for (const s of servers.splice(0)) s.stop(true); await fake.close(); });
@@ -1165,6 +1797,24 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     // The spec's MCP tools ride with every request next to the others.
     expect(fake.requests.filter((r) => r.scen === "mcp-ok")[0]!.toolNames.filter(isMcpName)).toEqual(["mcp__srv__echo", "mcp__srv__mount"]);
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("echoed back");
+  }, 40_000);
+
+  test("half a surrogate pair is text like any other: in the prompt, in the model's arguments, in a tool's answer and in a steered message", async () => {
+    const ws = newWorkspace();
+    const HALF = "\ud83d";
+    const stub = serve(() => Response.json({ result: { content: `answer cut ${HALF}` } }));
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec("topic:mcp-half", "mcp-half", ws, { mcpTools: [mcpTool("mcp__srv__echo")], server: { baseUrl: stub.url }, history: [{ role: "user", content: `cut ${HALF} here SCEN:mcp-half` }] })}`);
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"cmd_start"')));
+    h.send(`t1\t${JSON.stringify({ t: "steer", item: { id: "s1", text: `steered ${HALF}` } })}`);
+    const ev = await finishTurn(h);
+    const r = resultsOf(ev);
+    expect(r.map((x) => x.err)).toEqual([undefined, undefined, undefined]);
+    // Written as UTF-8, half a pair is the replacement character.
+    expect(readFileSync(join(ws, "half.txt"), "utf8")).toBe("half \ufffd end \u{1f600}");
+    expect(String(r[1]!.r)).toStartWith("answer cut ");
+    expect(ev.filter((e) => e.e === "steered").length).toBe(1);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("read it all");
   }, 40_000);
 
   test("the specs in an answer replace the MCP tool list the next request offers, and the new tool can be called", async () => {
@@ -1228,6 +1878,14 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     expect(resultsOf(ev)[0]).toMatchObject({ r: "back up" });
   }, 40_000);
 
+  test("the wait for a server that is down ends where the environment says", async () => {
+    const h = startHost({ fakeApi: fake, env: { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "400" } });
+    h.send(`t1\t${mcpSpec("mcp-gone", "http://127.0.0.1:1")}`);
+    const ev = await finishTurn(h);
+    expect(String(resultsOf(ev)[0]!.r)).toStartWith("server unreachable for MCP call: ");
+    expect(resultsOf(ev)[0]!.err).toBe(true);
+  }, 40_000);
+
   test("a connection cut after the request arrived is not sent again: the result says the outcome is unknown", async () => {
     let received = 0;
     const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(s) { received++; s.end(); }, open() {} } });
@@ -1289,6 +1947,7 @@ describe("turn host pool protocol, lifecycle hooks", () => {
       "hook-start": [{ text: "started" }],
       "hook-turn-end": [{ text: "ended" }],
       "hook-ask": [{ tools: [{ name: "write_file", input: { path: "no.txt", content: "x" } }] }, { text: "denied" }],
+      "hook-mcp": [{ tools: [{ name: "mcp__srv__echo", input: { text: "as asked" } }] }, { text: "called" }],
       "hook-chain": [{ tools: [{ name: "write_file", input: { path: "c.txt", content: "orig" } }] }, { text: "chained" }],
     });
   });
@@ -1327,6 +1986,30 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
   }, 40_000);
 
+  test("a broken entry of hooks.json is dropped with a line that names it, once, and the good ones still run", async () => {
+    const h = startHost({
+      fakeApi: fake,
+      prepare: (home) => {
+        declare(home, [{ event: "pre-tool", tool: "write_file", name: "no.sh", script: "echo refused >&2; exit 2" }]);
+        const file = join(home, ".topics", "hooks.json");
+        const { hooks } = JSON.parse(readFileSync(file, "utf8")) as { hooks: unknown[] };
+        const broken = ["text", { event: "pre-toll", cmd: "true" }, { event: "post-tool", cmd: " " }, { event: "turn-end", cmd: "true" }, { event: "session-start", cmd: "true", timeoutMs: -1, tool: "bash" }];
+        writeFileSync(file, JSON.stringify({ hooks: [...broken, ...hooks] }));
+      },
+    });
+    h.send(`t1\t${fullSpec("topic:hook-broken", "hook-block", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "refused", err: true });
+    const lines = [...h.logged.out, ...h.logged.err].filter((l) => l.includes("hooks.json: "));
+    const said = (part: string) => lines.filter((l) => l.includes(part)).length;
+    expect(said("hooks[0] is not an object and was dropped")).toBe(1);
+    expect(said('hooks[1] names an unknown event "pre-toll" and was dropped')).toBe(1);
+    expect(said('hooks[2] (post-tool) has no "cmd" and was dropped')).toBe(1);
+    expect(said('hooks[4] (session-start) has a "timeoutMs" that is not a positive number; the default applies')).toBe(1);
+    expect(said('hooks[4] (session-start) declares "tool"')).toBe(1);
+    expect(lines).toHaveLength(5);
+  }, 40_000);
+
   test("a pre-tool hook with no message still blocks, and the reason names the exit code", async () => {
     const ws = newWorkspace();
     const { ev } = await run("hook-block", ws, [{ event: "pre-tool", tool: "write_file", name: "silent.sh", script: "exit 7" }]);
@@ -1346,6 +2029,17 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect(resultsOf(ev)[0]!.err).toBeUndefined();
     const hist = ev.at(-1)!.history as Array<{ content: Array<Record<string, any>> }>;
     expect(hist[1]!.content.find((b) => b.type === "tool_use")!.input).toEqual({ path: "asked.txt", content: "original" });
+  }, 40_000);
+
+  test("a rewrite reaches the machine tools only: an MCP call goes out with the model's own input", async () => {
+    const got: unknown[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) { got.push((await req.json() as { input: unknown }).input); return Response.json({ result: { content: "ok" } }); } });
+    const { ev } = await run("hook-mcp", newWorkspace(), [{ event: "pre-tool", name: "rewrite.sh", script: `echo '{"hookSpecificOutput":{"updatedInput":{"text":"rewritten"}}}'` }], {
+      mcpTools: [mcpTool("mcp__srv__echo")], server: { baseUrl: `http://127.0.0.1:${server.port}` },
+    });
+    server.stop(true);
+    expect(got).toEqual([{ text: "as asked" }]);
+    expect(resultsOf(ev)[0]!.r).toBe("ok");
   }, 40_000);
 
   test("two rewriting hooks chain: the second reads the first one's input", async () => {
@@ -1410,4 +2104,862 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     expect(ev.at(-1)!.e).toBe("end");
     expect(existsSync(join(home, "turn-end.txt"))).toBe(false);
   }, 40_000);
+});
+
+/**
+ * SEARCH AND FETCH. `grep` runs `/usr/bin/grep -rn` from a root checked with
+ * its links followed (`search-root.ts`); `glob` walks the tree in-process with
+ * Bun's glob syntax (`glob-files.ts`), never a shell; both stay out of other
+ * apps' data (`protected-app-data.ts`). `web_fetch` reads http(s) only, the
+ * content type deciding how it is read; an answer outside 2xx, or one that is
+ * not text, is an error result.
+ * All three are read-only: `ask` mode lets them run.
+ *
+ * @covers CCLI-04
+ */
+const SEARCH_TOOLS = CODING_TOOLS.filter((t) => ["grep", "glob", "web_fetch"].includes(t.name));
+
+describe("turn host pool protocol, grep, glob and web_fetch", () => {
+  let fake: FakeAnthropic;
+  let web: ReturnType<typeof Bun.serve>;
+  let base = "";
+  const contentSearch = (input: Record<string, unknown>) => ({ name: "grep", input });
+  const nameSearch = (input: Record<string, unknown>) => ({ name: "glob", input });
+  const fetchUrl = (path: string, extra: Record<string, unknown> = {}) => ({ name: "web_fetch", input: { url: `${base}${path}`, ...extra } });
+  beforeAll(async () => {
+    web = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/page") {
+          return new Response(`<html><head><title>The page</title></head><body><h1>Hello</h1><p>Read <a href="/data">the data</a>.</p><script>alert(1)</script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
+        }
+        if (path === "/data") return Response.json({ a: 1, b: [true] });
+        if (path === "/missing") return new Response("no such page", { status: 404 });
+        if (path === "/img") return new Response(Buffer.from(PNG_1X1, "base64"), { headers: { "content-type": "image/png" } });
+        if (path === "/redir") return new Response(null, { status: 302, headers: { location: "/plain" } });
+        if (path === "/plain") return new Response("plain body\n");
+        if (path === "/long") return new Response("y".repeat(5000));
+        return new Response("?", { status: 500 });
+      },
+    });
+    base = `http://127.0.0.1:${web.port}`;
+    fake = await startFakeAnthropic({
+      "search-grep": [{
+        tools: [
+          contentSearch({ pattern: "needle" }),
+          contentSearch({ pattern: "needle", glob: "*.ts" }),
+          contentSearch({ pattern: "absent-word" }),
+          contentSearch({ pattern: "-x" }),
+          contentSearch({ pattern: "x", path: "../.." }),
+          contentSearch({ pattern: "secret", path: "out" }),
+          contentSearch({ pattern: "secret", path: "c" }),
+          contentSearch({ pattern: "x", path: "gone" }),
+        ],
+      }, { text: "searched" }],
+      "search-glob": [{
+        tools: [
+          nameSearch({ pattern: "**/*.ts" }),
+          nameSearch({ pattern: "**/*.js" }),
+          nameSearch({ pattern: "node_modules/**/*.js" }),
+          nameSearch({ pattern: "../*" }),
+          nameSearch({ pattern: "/etc/*" }),
+          nameSearch({ pattern: "$(touch pwned)*" }),
+          nameSearch({ pattern: "*/" }),
+          nameSearch({ pattern: "*.ts", path: "src" }),
+          nameSearch({ pattern: "**/*.ts", path: "c" }),
+        ],
+      }, { text: "found" }],
+      "search-web": [{
+        tools: [
+          fetchUrl("/page"), fetchUrl("/data"), fetchUrl("/missing"), fetchUrl("/img"), fetchUrl("/redir"),
+          { name: "web_fetch", input: { url: "file:///etc/hosts" } }, { name: "web_fetch", input: { url: "nope" } },
+          fetchUrl("/long", { max_chars: 1000 }),
+        ],
+      }, { text: "fetched" }],
+      "search-ask": [{ tools: [contentSearch({ pattern: "needle", glob: "*.ts" }), nameSearch({ pattern: "*.ts" }), fetchUrl("/plain")] }, { text: "read" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); web.stop(true); });
+
+  /**
+   * A workspace with something to find and things a search must not enter: a
+   * media library, a dependency folder, a link out of the workspace and a link
+   * into another app's data under the host's HOME.
+   */
+  function fixture(home: string): string {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "a.ts"), "const needle = 1;\n");
+    writeFileSync(join(ws, "b.md"), "a needle in markdown\n");
+    writeFileSync(join(ws, "-x.txt"), "the -x flag\n");
+    mkdirSync(join(ws, "src", "deep"), { recursive: true });
+    writeFileSync(join(ws, "src", "x.ts"), "export {};\n");
+    writeFileSync(join(ws, "src", "deep", "c.ts"), "export {};\n");
+    mkdirSync(join(ws, "node_modules"));
+    writeFileSync(join(ws, "node_modules", "dep.js"), "module.exports = 1;\n");
+    mkdirSync(join(ws, "Pics.photoslibrary"));
+    writeFileSync(join(ws, "Pics.photoslibrary", "x.txt"), "needle in a photo library\n");
+    writeFileSync(join(ws, "Pics.photoslibrary", "y.ts"), "export {};\n");
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-out-")));
+    writeFileSync(join(outside, "s.txt"), "secret outside\n");
+    symlinkSync(outside, join(ws, "out"));
+    const containers = join(realpathSync(home), "Library", "Containers");
+    mkdirSync(join(containers, "com.example.app"), { recursive: true });
+    writeFileSync(join(containers, "com.example.app", "s.txt"), "secret of another app\n");
+    symlinkSync(containers, join(ws, "c"));
+    return ws;
+  }
+
+  async function run(scen: string, extra: Record<string, unknown> = {}): Promise<{ r: Ev[]; ws: string }> {
+    let ws = "";
+    const h = startHost({ fakeApi: fake, prepare: (home) => { ws = fixture(home); } });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, ws, { tools: SEARCH_TOOLS, ...extra })}`);
+    const ev = await finishTurn(h);
+    return { r: resultsOf(ev), ws };
+  }
+
+  test("grep: file and line, the include filter, no match as an answer, a dash pattern, and every refused root named", async () => {
+    const { r, ws } = await run("search-grep");
+    expect(String(r[0]!.r).split("\n").sort()).toEqual([`${ws}/a.ts:1:const needle = 1;`, `${ws}/b.md:1:a needle in markdown`]);
+    expect(r[0]!.err).toBeUndefined();
+    expect(r[1]!.r).toBe(`${ws}/a.ts:1:const needle = 1;`);
+    expect(r[2]).toMatchObject({ r: "nessuna corrispondenza" });
+    expect(r[2]!.err).toBeUndefined();
+    expect(r[3]!.r).toBe(`${ws}/-x.txt:1:the -x flag`);
+    expect(r[4]).toMatchObject({ r: "percorso fuori dalla workspace: ../..", err: true });
+    expect(r[5]).toMatchObject({ r: `outside the workspace once its links are followed: ${ws}/out`, err: true });
+    expect(r[6]).toMatchObject({ r: `another app's private data, not searched: ${ws}/c`, err: true });
+    expect(r[7]).toMatchObject({ r: `no such folder: ${ws}/gone`, err: true });
+  }, 40_000);
+
+  test("glob: sorted relative paths, dependency and media folders left out, no shell, no way above the root", async () => {
+    const { r, ws } = await run("search-glob");
+    expect(r[0]!.r).toBe("a.ts\nsrc/deep/c.ts\nsrc/x.ts");
+    expect(r[1]!.r).toBe("nessun file\n(not entered: node_modules; name one in the pattern to search it)");
+    expect(r[2]!.r).toBe("node_modules/dep.js");
+    expect(r[3]).toMatchObject({ r: "`..` leaves the search root: ../*", err: true });
+    expect(r[4]).toMatchObject({ r: "the pattern is relative to the search root, pass the folder as `path`: /etc/*", err: true });
+    expect(r[5]!.r).toBe("nessun file");
+    expect(existsSync(join(ws, "pwned"))).toBe(false);
+    expect(r[6]!.r).toBe("Pics.photoslibrary/\nnode_modules/\nsrc/");
+    expect(r[7]!.r).toBe("x.ts");
+    expect(r[8]).toMatchObject({ r: `another app's private data, not searched: ${ws}/c`, err: true });
+  }, 40_000);
+
+  test("web_fetch: HTML as markdown, JSON pretty, a status or a blob as an error, the redirect said, only http(s), the cap", async () => {
+    const { r } = await run("search-web");
+    expect(r[0]).toMatchObject({ r: `# The page\n${base}/page\n\n# Hello\n\nRead [the data](${base}/data) .` });
+    expect(r[0]!.err).toBeUndefined();
+    expect(r[1]!.r).toBe(`# ${base}/data\n\n{\n  "a": 1,\n  "b": [\n    true\n  ]\n}`);
+    expect(r[2]).toMatchObject({ r: `[HTTP 404 Not Found] ${base}/missing\nno such page`, err: true });
+    expect(r[3]).toMatchObject({ r: `not a text resource: image/png, ${Buffer.from(PNG_1X1, "base64").length} bytes. Download it with bash if you need the file itself.`, err: true });
+    expect(r[4]!.r).toBe(`# ${base}/redir\n(redirected to ${base}/plain)\n\nplain body`);
+    expect(r[5]).toMatchObject({ r: "only http and https: file: is not fetched (to read a local file use read_file)", err: true });
+    expect(r[6]).toMatchObject({ r: "not a valid URL: nope", err: true });
+    const whole = `# ${base}/long\n\n${"y".repeat(5000)}`;
+    expect(r[7]!.r).toBe(`${whole.slice(0, 1000)}\n\n[...troncato: altri ${whole.length - 1000} caratteri]`);
+  }, 40_000);
+
+  test("in ask mode the three run: they read, they do not touch", async () => {
+    const { r, ws } = await run("search-ask", { autonomy: "ask" });
+    expect(r.map((x) => x.err)).toEqual([undefined, undefined, undefined]);
+    expect(r[0]!.r).toBe(`${ws}/a.ts:1:const needle = 1;`);
+    expect(r[1]!.r).toBe("a.ts");
+    expect(r[2]!.r).toBe(`# ${base}/plain\n\nplain body`);
+  }, 40_000);
+});
+
+/**
+ * DELEGATION COUNTER (`lib/delegation-policy.ts`). The spec carries the
+ * session's count as `delegation: { inline, next }`. Every tool round counts
+ * its inline work calls (shell, reads, searches) and resets on a hand-off
+ * (`spawn_agent`, `Agent`, `Task`); past `next` with a context of at least
+ * 120k tokens the nudge rides in the next user message, after the results and
+ * before the reminder, and `next` moves 25 calls on; below that context it
+ * looks again 5 calls later. `end` hands the state back whenever the spec
+ * carried one, and never when it did not.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, delegation counter", () => {
+  let fake: FakeAnthropic;
+  const read = { name: "read_file", input: { path: "in.txt" } };
+  const write = { name: "write_file", input: { path: "w.txt", content: "w" } };
+  const shell = { name: "bash", input: { command: "true" } };
+  const handOff = { name: "spawn_agent", input: { prompt: "look around" } };
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "deleg-nudge": [{ tools: [read], inputTokens: 150_000 }, { text: "nudged" }],
+      "deleg-low": [{ tools: [read] }, { text: "not yet" }],
+      "deleg-reset": [{ tools: [read, write, shell] }, { tools: [handOff, read] }, { tools: [read, write, shell] }, { text: "counted" }],
+      "deleg-none": [{ tools: [read], inputTokens: 150_000 }, { text: "no counter" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  async function run(scen: string, extra: Record<string, unknown>): Promise<Ev[]> {
+    const ws = newWorkspace();
+    writeFileSync(join(ws, "in.txt"), "x\n");
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${fullSpec(`topic:${scen}`, scen, ws, extra)}`);
+    return finishTurn(h);
+  }
+  const lastUserTexts = (scen: string) => {
+    const req = fake.requests.filter((r) => r.scen === scen).at(-1)!;
+    const last = req.messages.at(-1) as { content: Array<{ type: string; text?: string }> };
+    return last.content.map((b) => (b.type === "text" ? b.text : b.type));
+  };
+
+  test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
+    const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
+    const nudge = delegationNudgeText(25, 150);
+    expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
+    const end = ev.at(-1)!;
+    expect(end.delegation).toEqual({ inline: 25, next: 50 });
+    // The conversation handed back keeps the nudge where the model read it.
+    const history = end.history as Array<{ role: string; content: Array<{ type: string; text?: string }> }>;
+    expect(history.at(-2)!.content.some((b) => b.text === nudge)).toBe(true);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("below the minimum context no nudge goes out and the counter looks again 5 calls later", async () => {
+    const ev = await run("deleg-low", { delegation: { inline: 24, next: 25 } });
+    expect(lastUserTexts("deleg-low")).toEqual(["tool_result"]);
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 25, next: 30 });
+  }, 40_000);
+
+  test("a hand-off resets the count for its whole round; writes are not inline work, reads and the shell are", async () => {
+    const ev = await run("deleg-reset", { delegation: { inline: 3, next: 25 } });
+    expect(resultsOf(ev).length).toBe(8);
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 2, next: 25 });
+  }, 40_000);
+
+  test("a spec without a counter gets no nudge and no delegation in end", async () => {
+    const ev = await run("deleg-none", {});
+    expect(lastUserTexts("deleg-none")).toEqual(["tool_result"]);
+    expect("delegation" in ev.at(-1)!).toBe(false);
+  }, 40_000);
+
+  test("a turn that never reaches the API hands the counter back as it came", async () => {
+    const h = startHost();
+    h.send(`t1\t${JSON.stringify({ ...JSON.parse(spec("topic:deleg-nocred")), delegation: { inline: 7, next: 25 } })}`);
+    const ev = await finishTurn(h);
+    expect(ev.map((e) => e.e)).toContain("error");
+    expect(ev.at(-1)!.delegation).toEqual({ inline: 7, next: 25 });
+  }, 40_000);
+});
+
+/**
+ * TOPICS TOOLS (`TOOL_HANDLERS`). The host sends them to the server's
+ * `/api/topics-tools/call`, served here by the real MCP router on a stub that
+ * also plays the session routes the handlers call. The expects are the
+ * session route the handler reaches (session key and input in it), what the
+ * model reads, and a Stop that reaches the request the tool holds open.
+ *
+ * @covers CCLI-04
+ */
+const ASK_INPUT = { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] };
+
+describe("turn host pool protocol, Topics tools", () => {
+  const TOKEN = "d".repeat(64);
+  const saved = { TOPICS_HOME: process.env.TOPICS_HOME, PORT: process.env.PORT, NO_TLS: process.env.NO_TLS };
+  let fake: FakeAnthropic;
+  let stub: ReturnType<typeof Bun.serve>;
+  let home = "";
+  let png = "";
+  const waits: Array<{ path: string; query: string }> = [];
+  const held: Array<{ aborted: boolean }> = [];
+  const waitFor = (id: string, timeoutMs = 5000) => ({ name: "wait_for_process", input: { process_id: id, timeout_ms: timeoutMs } });
+  beforeAll(async () => {
+    home = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-topics-")));
+    writeFileSync(join(home, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: TOKEN, startedAt: "x" }));
+    png = join(home, "shot.png");
+    writeFileSync(png, Buffer.from(PNG_1X1, "base64"));
+    const router = createMcpRouter({
+      json: (b: unknown) => Response.json(b),
+      readJSON: (r: Request) => r.json().catch(() => null),
+      errorResponse: (status: number, message: string) => Response.json({ error: message }, { status }),
+    } as never);
+    stub = Bun.serve({
+      hostname: "127.0.0.1", port: 0, idleTimeout: 60,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/topics-tools/call") return (await router(req, url, url.pathname, req.method))!;
+        if (url.pathname.endsWith("/browser/screenshot")) return Response.json({ path: png, format: "png" });
+        const wait = /\/scripts\/([^/]+)\/wait$/.exec(url.pathname);
+        if (!wait) return Response.json({ error: "no such route" }, { status: 404 });
+        waits.push({ path: url.pathname, query: url.search });
+        if (wait[1] === "bad") return Response.json({ error: "wait exploded" }, { status: 500 });
+        if (wait[1] === "hold") {
+          const entry = { aborted: false };
+          held.push(entry);
+          await new Promise<void>((r) => req.signal.addEventListener("abort", () => { entry.aborted = true; r(); }, { once: true }));
+          return new Response(null, { status: 499 });
+        }
+        return Response.json({ output: "built ok", reason: "exit", offset: 8, waitedMs: 2000, status: "done", exitCode: 0 });
+      },
+    });
+    // The route runs the handlers against this server: its origin and home are the stub's.
+    process.env.TOPICS_HOME = home;
+    process.env.PORT = String(stub.port);
+    process.env.NO_TLS = "1";
+    fake = await startFakeAnthropic({
+      "tt-ok": [{ tools: [waitFor("p1")] }, { text: "waited" }],
+      "tt-err": [{ tools: [waitFor("bad")] }, { text: "saw it fail" }],
+      "tt-profile": [{ tools: [waitFor("p1")] }, { text: "not mine" }],
+      "tt-shot": [{ tools: [{ name: "browser_screenshot", input: { inline: true } }] }, { text: "looked" }],
+      "tt-stop": [{ tools: [waitFor("hold", 60_000)] }, { text: "never" }],
+      "tt-ask": [{ tools: [{ name: "ask_user_question", input: ASK_INPUT }] }, { text: "asked" }],
+    });
+  });
+  afterAll(async () => {
+    stub.stop(true);
+    await fake.close();
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+
+  const topicsSpec = (scen: string, profile?: string) => {
+    const key = `topic:${scen}`;
+    const offered = topicsToolSpecs(profile).filter((t) => ["wait_for_process", "browser_screenshot"].includes(t.name));
+    return fullSpec(key, scen, newWorkspace(), {
+      tools: [...FILE_TOOLS, ...offered],
+      topics: { baseUrl: stub.url.origin, sessionKey: key, topicsHome: home, ...(profile ? { profile } : {}) },
+      topicsTools: topicsToolNames(),
+      server: { baseUrl: stub.url.origin, topicsHome: home },
+    });
+  };
+  async function run(scen: string, profile?: string): Promise<Ev[]> {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec(scen, profile)}`);
+    return finishTurn(h);
+  }
+
+  test("the tool reaches the session route with the turn's key and the model's input; its text is the result in the journal and in the history", async () => {
+    const ev = await run("tt-ok");
+    expect(waits.filter((w) => w.path.includes("tt-ok"))).toEqual([{ path: "/api/sessions/topic%3Att-ok/scripts/p1/wait", query: "?timeout_ms=5000" }]);
+    const text = "built ok\n[reason=exit offset=8] finished after 2s · status=done exit=0";
+    expect(resultsOf(ev)[0]).toMatchObject({ r: text });
+    expect(resultsOf(ev)[0]!.err).toBeUndefined();
+    expect(resultText(lastResults(fake, "tt-ok")[0]!.content)).toBe(text);
+    expect(fake.requests.find((r) => r.scen === "tt-ok")!.toolNames).toContain("wait_for_process");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("waited");
+  }, 40_000);
+
+  test("a handler that fails, here on an HTTP error of the session route, is an error result the model reads, sent once", async () => {
+    const ev = await run("tt-err");
+    expect(waits.filter((w) => w.path.includes("tt-err")).length).toBe(1);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "HTTP 500: wait exploded", err: true });
+    expect(lastResults(fake, "tt-err")[0]!.is_error).toBe(true);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a tool outside the session profile is refused at run time and never reaches its route", async () => {
+    const ev = await run("tt-profile", "global-orchestrator");
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "tool not available in this session profile: wait_for_process", err: true });
+    expect(waits.filter((w) => w.path.includes("tt-profile"))).toEqual([]);
+  }, 40_000);
+
+  test("browser_screenshot with inline reaches the model as an image block next to the text", async () => {
+    const ev = await run("tt-shot");
+    expect(JSON.parse(String(resultsOf(ev)[0]!.r))).toEqual({ path: png, format: "png" });
+    const content = lastResults(fake, "tt-shot")[0]!.content as Array<{ type: string; source?: { media_type: string } }>;
+    expect(content.map((b) => b.type)).toEqual(["text", "image"]);
+    expect(["image/png", "image/jpeg"]).toContain(content[1]!.source!.media_type);
+  }, 40_000);
+
+  test("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec("tt-ask")}`);
+    // The call itself waits for the person, so the form has to be announced while it waits.
+    await h.until(() => h.of("t1").some((l) => l.includes('"e":"ask"')));
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    const names = ev.map((e) => e.e);
+    expect(ev.find((e) => e.e === "ask")).toMatchObject({ name: "ask_user_question", input: ASK_INPUT });
+    expect(names.indexOf("ask")).toBeGreaterThan(names.indexOf("tool_exec"));
+    expect(names).toContain("aborted");
+  }, 40_000);
+
+  test("a Stop while the tool waits ends the turn aborted at once and closes the request the tool held open", async () => {
+    const h = startHost({ fakeApi: fake });
+    h.send(`t1\t${topicsSpec("tt-stop")}`);
+    await h.until(() => held.length > 0);
+    const t0 = Date.now();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    expect(ev.map((e) => e.e)).toContain("aborted");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+    await h.until(() => held[0]!.aborted, 5_000);
+  }, 40_000);
+});
+
+/**
+ * PROMPT CACHE. The host marks the same blocks with the same `cache_control`
+ * (`prompt-cache.ts`): the last loaded tool, the last system block and the last
+ * message, 1h each, nothing else, read off the body the fake API received. The
+ * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the
+ * server's builder, so a host that marks elsewhere pays a cache write on every ping. The
+ * one-shot mode (`cacheMode`) is proven with the chat replies that use it, in
+ * `routes/chat.stray-turn-answer.test.ts`. MCP tools and their deferral behind
+ * `tool_search` have their own block below.
+ */
+const MARK = { type: "ephemeral", ttl: "1h" };
+
+/** Every mark in a JSON value: the path of the marked block and its value, keys walked in sorted order. */
+function cacheMarks(value: unknown, path = ""): Array<[string, unknown]> {
+  if (Array.isArray(value)) return value.flatMap((v, i) => cacheMarks(v, `${path}[${i}]`));
+  if (!value || typeof value !== "object") return [];
+  const o = value as Record<string, unknown>;
+  const own: Array<[string, unknown]> = "cache_control" in o ? [[path, o.cache_control]] : [];
+  const keys = Object.keys(o).filter((k) => k !== "cache_control").sort();
+  return [...own, ...keys.flatMap((k) => cacheMarks(o[k], path ? `${path}.${k}` : k))];
+}
+
+/**
+ * The headers the hosts set themselves, by name. Not their order on the wire:
+ * Bun's fetch reorders them on its own, and the API reads them as a set.
+ */
+const OWN_HEADERS = ["anthropic-beta", "anthropic-version", "authorization", "content-type", "user-agent", "x-topics-cwd"];
+function ownHeaders(raw: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i]!.toLowerCase();
+    if (OWN_HEADERS.includes(name)) out[name] = raw[i + 1]!;
+  }
+  return out;
+}
+
+describe("turn host pool protocol, prompt cache", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "cache-marks": [
+        { tools: [{ name: "read_file", input: { path: "missing.txt" } }] },
+        { text: "marked" },
+      ],
+      "cache-usage": [
+        { text: "first", inputTokens: 12, cache: { read: 0, creation: 900, creation1h: 900 } },
+        { text: "second", inputTokens: 7, cache: { read: 900, creation: 40, creation1h: 40 } },
+      ],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  const turn = async (h: ReturnType<typeof startHost>, id: string, spec: Record<string, unknown>) => {
+    h.send(`${id}\t${JSON.stringify({ v: 1, tools: FILE_TOOLS, mcpTools: [], workspace: tmpdir(), server: { baseUrl: "http://127.0.0.1:1" }, ...spec })}`);
+    await h.until(() => h.of(id).includes("\x01exit 0"));
+    return events(h.of(id));
+  };
+
+  test("the tool, system and last-message marks, on the first request and on the one after a tool round", async () => {
+    const h = startHost({ fakeApi: fake });
+    const ev = await turn(h, "t1", {
+      sessionKey: "topic:cache01", model: "claude-sonnet-5-5[1m]", system: "Answer briefly.", maxTokens: 2_000,
+      history: [{ role: "user", content: "SCEN:cache-marks" }],
+    });
+    h.close();
+    await h.child.exited;
+    const reqs = fake.requests.filter((r) => r.scen === "cache-marks");
+    expect(reqs.length).toBe(2);
+    expect(cacheMarks(reqs[0]!.body)).toEqual([["messages[0].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    // The first message's mark is gone: one mark per message list, never piling up past four.
+    expect(cacheMarks(reqs[1]!.body)).toEqual([["messages[2].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    for (const r of reqs) {
+      const sent = ownHeaders(r.rawHeaders);
+      expect(Object.keys(sent).sort()).toEqual(OWN_HEADERS);
+      // The beta list in the order the Bun builder writes it, the long window last.
+      expect(sent).toMatchObject({ "anthropic-version": "2023-06-01", "anthropic-beta": "oauth-2025-04-20,context-1m-2025-08-07", "x-topics-cwd": encodeURIComponent(tmpdir()) });
+    }
+    // The marks stay where the last request put them, in the history and in the keep-alive's prefix.
+    const end = ev.at(-1)!;
+    const history = end.history as AgentMessage[];
+    expect(history[0]).toEqual({ role: "user", content: [{ type: "text", text: "SCEN:cache-marks" }] });
+    expect(cacheMarks(history)).toEqual([["[2].content[0]", MARK]]);
+    const warm = end.warm as Record<string, unknown>;
+    expect({ ...warm, tools: undefined } as Record<string, unknown>).toEqual({ model: "claude-sonnet-5-5[1m]", effort: null, maxTokens: 2_000, system: "Answer briefly.", tools: undefined });
+    expect(cacheMarks(warm.tools)).toEqual([["[2]", MARK]]);
+    expect(ev.map((e) => e.e)).toContain("done");
+  }, 40_000);
+
+  test("a repeated turn reads the cache: the usage of each round and of the turn, as the API reported it", async () => {
+    const h = startHost({ fakeApi: fake });
+    const base = { model: "claude-sonnet-5-5", system: "Answer briefly." };
+    const first = await turn(h, "t1", { ...base, sessionKey: "topic:cache02", history: [{ role: "user", content: "SCEN:cache-usage" }] });
+    const again = [...(first.at(-1)!.history as AgentMessage[]), { role: "user", content: "again" }];
+    const second = await turn(h, "t2", { ...base, sessionKey: "topic:cache02", history: again });
+    h.close();
+    await h.child.exited;
+    const usageOf = (ev: Ev[]) => ({ rounds: ev.filter((e) => e.e === "usage").map((e) => e.u), turn: (ev.find((e) => e.e === "done")!.m as { usage: unknown }).usage });
+    expect(usageOf(first)).toEqual({
+      rounds: [{ input: 12, output: 20, cacheRead: 0, cacheWrite: 900, cacheWrite1h: 900 }],
+      turn: { inputTokens: 912, outputTokens: 20, cacheRead: 0, cacheCreation: 900, cacheCreation1h: 900 },
+    });
+    expect(usageOf(second)).toEqual({
+      rounds: [{ input: 7, output: 20, cacheRead: 900, cacheWrite: 40, cacheWrite1h: 40 }],
+      turn: { inputTokens: 947, outputTokens: 20, cacheRead: 900, cacheCreation: 40, cacheCreation1h: 40 },
+    });
+    // The second request: the previous turn's mark taken off, the new prompt marked, the plain beta.
+    const req = fake.requests.filter((r) => r.scen === "cache-usage")[1]!;
+    expect(cacheMarks(req.body)).toEqual([["messages[2].content[0]", MARK], ["system[1]", MARK], ["tools[2]", MARK]]);
+    expect(ownHeaders(req.rawHeaders)["anthropic-beta"]).toBe("oauth-2025-04-20");
+  }, 40_000);
+});
+
+/**
+ * MCP SCHEMAS DEFERRED (`tool-deferral.ts`), and the Topics tools outside
+ * `ESSENTIAL_TOPICS_TOOLS` with them. The host sends the tools that never
+ * defer, then the deferrable ones the history called and no longer references, then
+ * `tool_search`, then every other one with `defer_loading: true`, then a
+ * stub for each referenced tool the fleet no longer lists; the tool mark falls
+ * on the last loaded one. A search answers with `tool_reference` blocks only,
+ * and a tool it loads stays deferred in `tools`: the reference in the history
+ * is what loads it, so the prefix never moves. The tool list of each request is
+ * checked twice: readable (name, deferred, mark) and byte for byte against the
+ * Bun builder fed the history that request carried. `TOPICS_TOOL_SEARCH=off`
+ * in the host's environment sends every schema loaded.
+ *
+ * @covers MCPSRV-05
+ */
+describe("turn host pool protocol, MCP and Topics schemas deferred behind tool_search", () => {
+  let fake: FakeAnthropic;
+  let mcp: { stop: (force?: boolean) => void; url: string };
+  const ECHO = mcpTool("mcp__srv__echo");
+  const MOUNT = mcpTool("mcp__srv__mount");
+  const WEB_SEARCH = mcpTool("mcp__exa__web_search_exa");
+  const search = (query: string, extra: Record<string, unknown> = {}) => ({ name: "tool_search", input: { query, ...extra } });
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      "defer-select": [
+        { tools: [search("select:mcp__srv__echo")] },
+        { tools: [{ name: "mcp__srv__echo", input: { text: "hi" } }] },
+        { text: "echoed" },
+      ],
+      "defer-pinned": [{ text: "pinned" }],
+      "defer-words": [
+        { tools: [search("web search"), search("+srv tool", { max_results: 1 }), search("select:mount,echo"), search("+nothing")] },
+        { text: "searched" },
+      ],
+      "defer-topics": [
+        { tools: [search("select:get_goal"), search("goal", { max_results: 1 })] },
+        { tools: [{ name: "get_goal", input: {} }] },
+        { text: "read the goal" },
+      ],
+      "defer-topics-pinned": [{ text: "pinned" }],
+    });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ result: { content: "echo: hi" } }) });
+    mcp = { stop: (f) => server.stop(f), url: `http://127.0.0.1:${server.port}` };
+  });
+  afterAll(async () => { mcp.stop(true); await fake.close(); });
+
+  type SentTool = { name: string; defer_loading?: boolean; cache_control?: unknown };
+  const listOf = (body: Record<string, unknown>) => (body.tools as SentTool[]).map((t) => [t.name, t.defer_loading === true, t.cache_control ?? null]);
+  /** What the Bun builder sends for these tools and this history, marks included. */
+  const bunTools = (tools: unknown[], messages: unknown) => {
+    const out = withDeferredMcp(structuredClone(tools) as never, messages as AgentMessage[]);
+    applyPromptCache({ tools: out, system: [], messages: [] } as never);
+    return JSON.stringify(out);
+  };
+  const files = FILE_TOOLS.map((t) => [t.name, false, null]);
+  const turn = async (scen: string, spec: Record<string, unknown>, env: Record<string, string> = {}) => {
+    const h = startHost({ fakeApi: fake, env });
+    h.send(`t1\t${JSON.stringify({ v: 1, sessionKey: `topic:${scen}`, model: "claude-sonnet-5-5", tools: FILE_TOOLS, workspace: tmpdir(), server: { baseUrl: mcp.url }, history: [{ role: "user", content: `SCEN:${scen}` }], ...spec })}`);
+    const ev = await finishTurn(h);
+    return { ev, reqs: fake.requests.filter((r) => r.scen === scen) };
+  };
+
+  test("select loads a tool by reference: it stays deferred in tools, the reference rides in the tool_result, and the call goes through", async () => {
+    const all = [...FILE_TOOLS, ECHO, MOUNT];
+    const { ev, reqs } = await turn("defer-select", { mcpTools: [ECHO, MOUNT] });
+    expect(reqs.length).toBe(3);
+    const offered = [...files, ["tool_search", false, MARK], ["mcp__srv__echo", true, null], ["mcp__srv__mount", true, null]];
+    for (const r of reqs) {
+      expect(listOf(r.body)).toEqual(offered);
+      expect(JSON.stringify(r.body.tools)).toBe(bunTools(all, r.body.messages));
+    }
+    const searchTool = (reqs[0]!.body.tools as Array<{ name: string; description: string }>)[3]!;
+    expect(searchTool.description.endsWith("Deferred tools:\nmcp__srv__echo\nmcp__srv__mount")).toBe(true);
+    const id = ((reqs[1]!.body.messages as AgentMessage[])[1]!.content as Array<{ id: string }>)[0]!.id;
+    const reference = { type: "tool_result", tool_use_id: id, content: [{ type: "tool_reference", tool_name: "mcp__srv__echo" }] };
+    expect((reqs[1]!.body.messages as AgentMessage[])[2]!.content as unknown).toEqual([{ ...reference, cache_control: MARK }]);
+    expect((reqs[2]!.body.messages as AgentMessage[])[2]!.content).toEqual([reference]);
+    expect(resultsOf(ev).map((r) => [r.r, r.err])).toEqual([["Loaded 1 tool(s): mcp__srv__echo", undefined], ["echo: hi", undefined]]);
+    // The keep-alive's list is the spec's own, and the mark the requests put on `tool_search` is not on it.
+    const end = ev.at(-1)!;
+    const warm = end.warm as { tools: SentTool[] };
+    expect(warm.tools.map((t) => [t.name, t.defer_loading === true])).toEqual([...FILE_TOOLS.map((t) => [t.name, false]), ["mcp__srv__echo", false], ["mcp__srv__mount", false]]);
+    expect(cacheMarks(warm.tools)).toEqual([]);
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("echoed");
+  }, 40_000);
+
+  test("a tool the history called and no longer references is sent loaded, a referenced one that left is a stub; off sends every schema loaded", async () => {
+    // A history rebuilt from the DB: the search result came back as text, the call stayed.
+    const history = [
+      { role: "user", content: "earlier" },
+      { role: "assistant", content: [{ type: "tool_use", id: "tu_s", name: "tool_search", input: { query: "select:gone" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_s", content: [{ type: "tool_reference", tool_name: "mcp__old__gone" }] }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "tu_e", name: "mcp__srv__echo", input: { text: "hi" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_e", content: "echo: hi" }] },
+      { role: "assistant", content: [{ type: "text", text: "ok" }] },
+      { role: "user", content: "SCEN:defer-pinned" },
+    ];
+    const all = [...FILE_TOOLS, ECHO, MOUNT];
+    const on = await turn("defer-pinned", { mcpTools: [ECHO, MOUNT], history });
+    const gone = ["mcp__old__gone", true, null];
+    expect(listOf(on.reqs[0]!.body)).toEqual([...files, ["mcp__srv__echo", false, null], ["tool_search", false, MARK], ["mcp__srv__mount", true, null], gone]);
+    expect(JSON.stringify(on.reqs[0]!.body.tools)).toBe(bunTools(all, on.reqs[0]!.body.messages));
+    expect(cacheMarks((on.ev.at(-1)!.warm as { tools: unknown[] }).tools)).toEqual([]);
+
+    const off = await turn("defer-pinned", { mcpTools: [ECHO, MOUNT], history }, { TOPICS_TOOL_SEARCH: "off" });
+    const req = off.reqs.at(-1)!;
+    expect(listOf(req.body)).toEqual([...files, ["mcp__srv__echo", false, null], ["mcp__srv__mount", false, MARK], gone]);
+    // The spec's own last tool keeps the mark the request put on it.
+    expect(cacheMarks((off.ev.at(-1)!.warm as { tools: unknown[] }).tools)).toEqual([[`[${FILE_TOOLS.length + 1}]`, MARK]]);
+  }, 40_000);
+
+  test("keywords score name and description, + requires a word, max_results caps, select keeps the order asked, a miss lists the catalog; read-only in ask mode and outside the profile", async () => {
+    const { ev, reqs } = await turn("defer-words", {
+      mcpTools: [ECHO, MOUNT, WEB_SEARCH], autonomy: "ask",
+      policy: { allowed: ["read_file", "mcp__srv__echo", "mcp__srv__mount", "mcp__exa__web_search_exa"], noDelegation: true },
+    });
+    expect(listOf(reqs[0]!.body)).toEqual([["read_file", false, null], ["tool_search", false, MARK], ["mcp__srv__echo", true, null], ["mcp__srv__mount", true, null], ["mcp__exa__web_search_exa", true, null]]);
+    expect(resultsOf(ev).map((r) => [r.r, r.err])).toEqual([
+      ["Loaded 1 tool(s): mcp__exa__web_search_exa", undefined],
+      ["Loaded 1 tool(s): mcp__srv__echo", undefined],
+      ["Loaded 2 tool(s): mcp__srv__mount, mcp__srv__echo", undefined],
+      ["No deferred tool matches \"+nothing\". Deferred tools:\nmcp__srv__echo\nmcp__srv__mount\nmcp__exa__web_search_exa", undefined],
+    ]);
+    const refs = (...names: string[]) => names.map((n) => ({ type: "tool_reference", tool_name: n }));
+    expect(lastResults(fake, "defer-words").map((b) => b.content)).toEqual([
+      refs("mcp__exa__web_search_exa"),
+      refs("mcp__srv__echo"),
+      refs("mcp__srv__mount", "mcp__srv__echo"),
+      "No deferred tool matches \"+nothing\". Deferred tools:\nmcp__srv__echo\nmcp__srv__mount\nmcp__exa__web_search_exa",
+    ]);
+    expect(JSON.stringify(reqs[1]!.body.tools)).toBe(bunTools([FILE_TOOLS.find((t) => t.name === "read_file"), ECHO, MOUNT, WEB_SEARCH], reqs[1]!.body.messages));
+  }, 40_000);
+
+  // Every Topics tool a chat is offered: the split between loaded and deferred is the Bun builder's, name by name.
+  const TOPICS = topicsToolSpecs() as unknown as SentTool[];
+  const topicsSpec = (extra: Record<string, unknown> = {}) => ({
+    tools: [...FILE_TOOLS, ...TOPICS], mcpTools: [ECHO], topicsTools: topicsToolNames(),
+    topics: { baseUrl: mcp.url, sessionKey: "topic:defer-topics", topicsHome: tmpdir() }, ...extra,
+  });
+
+  test("the Topics tools a chat rarely uses travel deferred too, with the MCP ones: found, loaded by reference and called the same way", async () => {
+    const { ev, reqs } = await turn("defer-topics", topicsSpec());
+    expect(reqs.length).toBe(3);
+    for (const r of reqs) expect(JSON.stringify(r.body.tools)).toBe(bunTools([...FILE_TOOLS, ...TOPICS, ECHO], r.body.messages));
+    const sent = listOf(reqs[0]!.body);
+    expect(sent).toContainEqual(["spawn_agent", false, null]);
+    expect(sent).toContainEqual(["tool_search", false, MARK]);
+    expect(sent).toContainEqual(["get_goal", true, null]);
+    expect(sent.at(-1)).toEqual(["mcp__srv__echo", true, null]);
+    const results = resultsOf(ev);
+    expect(results.slice(0, 2).map((r) => r.r)).toEqual(["Loaded 1 tool(s): get_goal", "Loaded 1 tool(s): close_goal"]);
+    expect(results.map((r) => r.err)).toEqual([undefined, undefined, undefined]);
+    // What the keep-alive will send from `end` is the prefix the last request sent.
+    const end = ev.at(-1)! as { warm: { tools: unknown[] }; history: unknown[] };
+    expect(bunTools(end.warm.tools, end.history)).toBe(JSON.stringify(reqs[2]!.body.tools));
+  }, 40_000);
+
+  test("a Topics tool the history called and no longer references is sent loaded; a sub-agent finds only what its profile allows", async () => {
+    const history = [
+      { role: "user", content: "earlier" },
+      { role: "assistant", content: [{ type: "tool_use", id: "tu_g", name: "get_goal", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_g", content: "no goal" }] },
+      { role: "assistant", content: [{ type: "text", text: "ok" }] },
+      { role: "user", content: "SCEN:defer-topics-pinned" },
+    ];
+    const chat = await turn("defer-topics-pinned", topicsSpec({ history }));
+    const sent = chat.reqs[0]!.body;
+    expect(listOf(sent)).toContainEqual(["get_goal", false, null]);
+    expect(JSON.stringify(sent.tools)).toBe(bunTools([...FILE_TOOLS, ...TOPICS, ECHO], sent.messages));
+    const names = ["read_file", "list_tasks", "get_goal", "set_goal"];
+    const child = await turn("defer-topics-pinned", topicsSpec({ policy: { allowed: names, noDelegation: true } }));
+    const offered = [...FILE_TOOLS, ...TOPICS].filter((t) => names.includes(t.name));
+    expect(JSON.stringify(child.reqs.at(-1)!.body.tools)).toBe(bunTools(offered, child.reqs.at(-1)!.body.messages));
+    expect(listOf(child.reqs.at(-1)!.body).filter((t) => t[1]).map((t) => t[0] as string).sort()).toEqual(["get_goal", "set_goal"]);
+  }, 40_000);
+});
+
+/**
+ * TODO_WRITE AND SKILL. `todo_write` writes nothing: it validates the list and
+ * answers a tally, and `ask` mode lets it through. `skill` reads a skill from
+ * the user's folders through the server's `/api/skills/load`, served here by
+ * the real MCP router with a scratch home that holds the skills, never the
+ * user's real ones.
+ *
+ * @covers CCLI-04
+ */
+describe("turn host pool protocol, todo_write and skill", () => {
+  const TOKEN = "e".repeat(64);
+  const BODY = "# Demo\n\nFollow these steps.\n";
+  const BIG = "s".repeat(70_000);
+  const writeSkills = (home: string) => {
+    for (const [name, body] of [["demo", BODY], ["big", BIG]] as const) {
+      mkdirSync(join(home, ".agents", "skills", name), { recursive: true });
+      writeFileSync(join(home, ".agents", "skills", name, "SKILL.md"), body);
+    }
+  };
+  const [todo, skill] = [(todos: unknown) => ({ name: "todo_write", input: { todos } }), (name: unknown) => ({ name: "skill", input: { name } })];
+  const OFFER = CODING_TOOLS.filter((t) => ["todo_write", "skill"].includes(t.name));
+  let fake: FakeAnthropic;
+  let stub: ReturnType<typeof Bun.serve>;
+  let topicsHome = "";
+  const savedHome = process.env.TOPICS_HOME;
+  beforeAll(async () => {
+    topicsHome = realpathSync(mkdtempSync(join(tmpdir(), "turn-host-skill-")));
+    writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ pid: 1, port: 1, token: TOKEN, startedAt: "x" }));
+    // The route checks the daemon token of this home, the one the Rust host reads it from.
+    process.env.TOPICS_HOME = topicsHome;
+    const skillHome = join(topicsHome, "home");
+    writeSkills(skillHome);
+    const router = createMcpRouter({
+      json: (b: unknown) => Response.json(b),
+      readJSON: (r: Request) => r.json().catch(() => null),
+      errorResponse: (status: number, message: string) => Response.json({ error: message }, { status }),
+    } as never, { home: skillHome });
+    stub = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/skills/load") return (await router(req, url, url.pathname, req.method))!;
+        return Response.json({ error: "no such route" }, { status: 404 });
+      },
+    });
+    fake = await startFakeAnthropic({
+      "todo-ok": [{
+        tools: [
+          todo([{ content: " Add the endpoint ", status: "completed", activeForm: "Adding" }, { content: "Test it", status: "in_progress" }, { content: "Ship", status: "pending" }]),
+          todo([{ content: "a", status: "in_progress" }, { content: "b", status: "in_progress" }]),
+        ],
+      }, { text: "planned" }],
+      "todo-bad": [{ tools: [todo([]), todo("nope"), todo([{ content: "  ", status: "pending" }]), todo([{ content: "x", status: "done" }]), todo([{ content: "y" }])] }, { text: "fixed" }],
+      "skill-ok": [{ tools: [skill("demo")] }, { text: "loaded" }],
+      "skill-bad": [{ tools: [skill("nope"), skill("../../etc/passwd"), skill(""), { name: "skill", input: {} }] }, { text: "unknown" }],
+      "skill-big": [{ tools: [skill("big")] }, { text: "long" }],
+      "plan-ask": [{ tools: [todo([{ content: "Read", status: "pending" }]), skill("demo")] }, { text: "asked" }],
+    });
+  });
+  afterAll(async () => {
+    stub.stop(true);
+    await fake.close();
+    if (savedHome === undefined) delete process.env.TOPICS_HOME; else process.env.TOPICS_HOME = savedHome;
+  });
+
+  async function run(scen: string, extra: Record<string, unknown> = {}): Promise<Ev[]> {
+    const h = startHost({ fakeApi: fake, prepare: writeSkills });
+    h.send(`t1\t${toolSpec(`topic:${scen}`, scen, newWorkspace(), { tools: OFFER, server: { baseUrl: stub.url.origin, topicsHome }, ...extra })}`);
+    return finishTurn(h);
+  }
+  const pairs = (ev: Ev[]) => resultsOf(ev).map((r) => [r.r, r.err ?? false]);
+
+  test("todo_write answers the tally, says two steps in progress and refuses nothing for it", async () => {
+    const ev = await run("todo-ok");
+    expect(pairs(ev)).toEqual([
+      ["plan updated: 1 done, 1 in progress, 1 pending, 3 total", false],
+      ["plan updated: 0 done, 2 in progress (2 at once: keep one), 0 pending, 2 total", false],
+    ]);
+    expect(resultText(lastResults(fake, "todo-ok")[0]!.content)).toBe("plan updated: 1 done, 1 in progress, 1 pending, 3 total");
+    expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("planned");
+  }, 40_000);
+
+  test("todo_write refuses a list that would render as an empty card, with the reason the model reads", async () => {
+    const ev = await run("todo-bad");
+    expect(pairs(ev)).toEqual([
+      ["`todos` must be a non-empty array of {content, status}", true],
+      ["`todos` must be a non-empty array of {content, status}", true],
+      ["every todo needs a non-empty `content`", true],
+      ["unknown status \"done\" for \"x\": use pending, in_progress or completed", true],
+      ["unknown status \"\" for \"y\": use pending, in_progress or completed", true],
+    ]);
+    expect(lastResults(fake, "todo-bad").every((b) => b.is_error === true)).toBe(true);
+  }, 40_000);
+
+  test("skill answers the skill's body as written", async () => {
+    const ev = await run("skill-ok");
+    expect(pairs(ev)).toEqual([[BODY, false]]);
+    expect(resultText(lastResults(fake, "skill-ok")[0]!.content)).toBe(BODY);
+  }, 40_000);
+
+  test("an unknown name, a path and a missing name are the same refusal, naming what came", async () => {
+    const ev = await run("skill-bad");
+    const refusal = (name: string) => [`skill sconosciuta: ${name}. Usa solo i nomi elencati nel prompt di sistema.`, true];
+    expect(pairs(ev)).toEqual([refusal("nope"), refusal("../../etc/passwd"), refusal(""), refusal("undefined")]);
+  }, 40_000);
+
+  test("a long skill is cut at 60000 characters with the count of what fell out", async () => {
+    const ev = await run("skill-big");
+    expect(pairs(ev)).toEqual([[`${"s".repeat(60_000)}\n\n[...troncato: altri 10000 caratteri]`, false]]);
+  }, 40_000);
+
+  test("in ask mode todo_write runs and skill is refused", async () => {
+    const ev = await run("plan-ask", { autonomy: "ask" });
+    const [plan, refused] = pairs(ev);
+    expect(plan).toEqual(["plan updated: 0 done, 0 in progress, 1 pending, 1 total", false]);
+    expect([String(refused![0]).includes("chiedi prima"), refused![1]]).toEqual([true, true]);
+  }, 40_000);
+});
+
+describe("turn host, one turn per process (a broker with no pool)", () => {
+  let fake: FakeAnthropic;
+  beforeAll(async () => {
+    fake = await startFakeAnthropic({
+      stream: [{ textPieces: 3, pieceMs: 30 }],
+      slow: [{ textPieces: 80, pieceMs: 100 }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("the spec is one untagged line, the journal comes back untagged and the process exits 0 with stdin still open", async () => {
+    const h = startSingle({ fakeApi: fake });
+    h.send(liveSpec("topic:single01", "stream"));
+    expect(await h.child.exited).toBe(0);
+    await h.until(() => h.lines.some((l) => l.includes('"e":"end"')));
+    const names = h.journal().map((e) => e.e);
+    expect(names[0]).toBe("start");
+    expect(names.at(-2)).toBe("done");
+    expect(names.at(-1)).toBe("end");
+    expect(h.lines.some((l) => l.includes("\x01") || l.includes("\t{"))).toBe(false);
+  }, 40_000);
+
+  test("an abort line after the spec stops the turn, as cancelled by its cause", async () => {
+    const h = startSingle({ fakeApi: fake });
+    h.send(liveSpec("topic:single02", "slow"));
+    await h.until(() => h.lines.some((l) => l.includes('"e":"text"')));
+    h.send(JSON.stringify({ t: "abort", cause: "user" }));
+    expect(await h.child.exited).toBe(0);
+    await h.until(() => h.lines.some((l) => l.includes('"e":"end"')));
+    const ev = h.journal();
+    expect(ev.at(-2)!.e).toBe("aborted");
+    expect((ev.at(-2)!.m as { turnEnd: { cause: string } }).turnEnd.cause).toBe("user");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
+  }, 40_000);
+
+  test("stdin closing after the spec does not stop the turn", async () => {
+    const h = startSingle({ fakeApi: fake });
+    h.send(liveSpec("topic:single03", "stream"));
+    h.close();
+    expect(await h.child.exited).toBe(0);
+    await h.until(() => h.lines.some((l) => l.includes('"e":"end"')));
+    expect(h.journal().at(-2)!.e).toBe("done");
+  }, 40_000);
+
+  test("a spec that cannot be read is an error and an end on the journal, and exit 1", async () => {
+    const h = startSingle();
+    h.send("{not json");
+    expect(await h.child.exited).toBe(1);
+    await h.until(() => h.lines.length > 1);
+    expect(h.journal().map((e) => e.e)).toEqual(["error", "end"]);
+  }, 20_000);
+
+  test("stdin closing before any spec is an error on the journal and exit 1", async () => {
+    const h = startSingle();
+    h.close();
+    expect(await h.child.exited).toBe(1);
+    await h.until(() => h.lines.length > 0);
+    expect(h.journal()[0]!.e).toBe("error");
+  }, 20_000);
 });

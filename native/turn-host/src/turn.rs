@@ -1,42 +1,32 @@
 //! One turn: request, stream, tool rounds, retry, journal (port of
-//! `runAgentTurn` in `agent-loop.ts`). Ported: the round loop, the file tools
-//! (`tools.rs`), the permission gate for `ask` mode, steer at a round
-//! boundary, retry with backoff (`retry.rs`), refusal and cut-stream verdicts,
-//! compaction before each round with the calibrated ratio and the recovery
-//! from "prompt is too long" (`compaction.rs`), and the OAuth renewal before
-//! the turn and after a 401 (`auth.rs`), `bash` (`bash.rs`, `guards.rs`), the
-//! lifecycle hooks (`hooks.rs`), MCP calls through the server and the
-//! sub-agent tool profile (`mcp.rs`), and images (`images.rs`: read_file,
-//! the history budget, the strip after a 413).
-//! NOT ported: the prompt-cache marks (`applyPromptCache`: a Rust round pays
-//! the uncached prefix), history repair, the image share of the token
-//! estimate, `tool_search` and the deferral of MCP schemas, the rm guard's
-//! shell parser (only its floor), the live-checkout branch guard, the other
-//! Topics tools, `grep`, `glob`, `web_fetch`, the Keychain, resuming a round
-//! cut by `max_tokens`, and the throttled partial `tool_args`. The server
-//! routes here only a turn none of that can touch (`hostChoice` in
-//! `detached-turn.ts`).
+//! `runAgentTurn` in `agent-loop.ts`). The loop over the rounds is here, with
+//! the resume of a round cut by the output cap, the verdict on how a round
+//! ended, steer at a round boundary and the order of permission, hook and tool.
+//!
+//! Its pieces: one round with its retries (`round.rs`, `sse.rs`, `retry.rs`,
+//! `partial_args.rs`), the credential, the plan's windows and the switch to the
+//! next account (`auth.rs`, `keychain.rs`, `usage.rs`, `engine.rs`), compaction
+//! (`compaction.rs`), images (`images.rs`), the prompt-cache marks (`cache.rs`),
+//! the schemas deferred behind `tool_search` (`deferral.rs`), the delegation
+//! counter (`delegation.rs`), the lifecycle hooks (`hooks.rs`), the guards
+//! (`guards.rs`) and the tools: files (`tools.rs`), `bash` (`bash.rs`, with the line of heavy commands in `heavy.rs`), `grep`
+//! and `glob` (`search.rs`), `web_fetch` (`web.rs`), and through the server the
+//! MCP and Topics tools and `skill` (`mcp.rs`).
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
-use crate::retry::{self, Action, Attempts, Failure};
-use crate::sse::{Frames, Round, Step};
+use crate::retry::Failure;
+use crate::round::{round_with_retry, RoundErr, DEFAULT_MAX_TOKENS};
+use crate::sse::Round;
 use crate::hooks;
 use crate::tools;
-use crate::thinking;
-use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::future::Future;
 use std::path::Path;
 use tokio::sync::{mpsc, watch};
 
-const API_VERSION: &str = "2023-06-01";
-const LONG_WINDOW_SUFFIX: &str = "[1m]";
-const BETA_OAUTH: &str = "oauth-2025-04-20";
-const BETA_1M: &str = "context-1m-2025-08-07";
-const IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
-const DEFAULT_MAX_TOKENS: u32 = 64_000;
+pub const IDENTITY: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 const NO_CREDENTIAL: &str = "nessuna credenziale Claude: fai `claude` → /login una volta, poi riprova";
 
 pub fn now_ms() -> u64 {
@@ -56,140 +46,21 @@ pub enum Control {
 /// The journal sink of one turn: gets each event whole.
 pub type Emit<'a> = &'a mut (dyn FnMut(Value) + Send);
 
-/// The request body of one round (`buildRoundRequest`, without cache marks and tools).
-pub fn build_body(spec: &Value, history: &[Value]) -> (Value, bool) {
-    let model = spec["model"].as_str().unwrap_or("");
-    let (bare, long_window) = match model.strip_suffix(LONG_WINDOW_SUFFIX) {
-        Some(b) => (b, true),
-        None => (model, false),
-    };
-    let cfg = thinking::config_for(bare, spec["effort"].as_str());
-    let asked = spec["maxTokens"].as_u64().map(|n| n as u32).unwrap_or(DEFAULT_MAX_TOKENS);
-    let mut system = vec![json!({"type":"text","text":IDENTITY})];
-    if let Some(extra) = spec["system"].as_str().filter(|s| !s.is_empty()) {
-        system.push(json!({"type":"text","text":extra}));
-    }
-    let mut body = json!({
-        "model": bare,
-        "max_tokens": asked.max(cfg.min_max_tokens),
-        "stream": true,
-        "messages": history,
-        "system": system,
-    });
-    let tools = crate::mcp::offered_tools(spec);
-    if !tools.is_empty() {
-        body["tools"] = Value::Array(tools);
-    }
-    if let Some(t) = cfg.thinking {
-        body["thinking"] = t;
-    }
-    if let Some(o) = cfg.output_config {
-        body["output_config"] = o;
-    }
-    (body, long_window)
-}
-
-
-/// Why a round did not produce a `Round`.
-enum RoundErr {
-    Aborted(String),
-    Failed(Failure),
-}
-
 /// `MAX_ITERATIONS`: the tool rounds one turn may take.
 fn max_iterations() -> usize {
     std::env::var("TOPICS_MAX_TOOL_ROUNDS").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(300)
 }
 
-/// One request and its stream. Everything the stream says goes out through `emit`.
-async fn stream_round(
-    client: &reqwest::Client,
-    spec: &Value,
-    history: &[Value],
-    token: &str,
-    mut abort: watch::Receiver<Option<String>>,
-    emit: Emit<'_>,
-) -> Result<Round, RoundErr> {
-    let aborted = |a: &watch::Receiver<Option<String>>| RoundErr::Aborted(a.borrow().clone().unwrap_or_default());
-    let home = auth::home();
-    let base = auth::base_url(&home);
-    let url = format!("{base}/v1/messages");
-    let (body, long_window) = build_body(spec, history);
-    let mut req = client
-        .post(&url)
-        .header("content-type", "application/json")
-        .header("authorization", format!("Bearer {token}"))
-        .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
-        .header("user-agent", auth::user_agent(&home))
-        .body(body.to_string());
-    if let Some(v) = auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), &base) {
-        req = req.header("x-topics-cwd", v);
-    }
-    emit(json!({"e":"req","at":now_ms()}));
-    let mut round = Round::default();
-    let started = std::time::Instant::now();
-    let send = tokio::time::timeout(retry::HEADERS_TIMEOUT, req.send());
-    tokio::pin!(send);
-    let res = tokio::select! {
-        r = &mut send => r,
-        _ = abort.changed() => return Err(aborted(&abort)),
-    };
-    let res = match res {
-        Err(_) => {
-            return Err(RoundErr::Failed(Failure::Transport {
-                emitted: false,
-                headers_timeout: true,
-                message: format!("API did not answer at {url}: no response headers within {}s", started.elapsed().as_secs()),
-            }))
-        }
-        Ok(Err(e)) => {
-            return Err(RoundErr::Failed(Failure::Transport { emitted: false, headers_timeout: false, message: format!("API unreachable at {url}: {e}") }))
-        }
-        Ok(Ok(r)) => r,
-    };
-    if !res.status().is_success() {
-        let status = res.status().as_u16();
-        let retry_after = retry::parse_retry_after(res.headers().get("retry-after").and_then(|v| v.to_str().ok()));
-        let detail = res.text().await.unwrap_or_default();
-        let shown: String = detail.chars().take(300).collect();
-        return Err(RoundErr::Failed(Failure::Http { status, retry_after_ms: retry_after, body: detail, message: format!("API {status}: {shown}") }));
-    }
-    let mut frames = Frames::default();
-    let mut stream = res.bytes_stream();
-    loop {
-        tokio::select! {
-            _ = abort.changed() => return Err(aborted(&abort)),
-            chunk = stream.next() => {
-                let Some(chunk) = chunk else { break };
-                let chunk = match chunk {
-                    Ok(c) => c,
-                    Err(e) => return Err(RoundErr::Failed(Failure::Transport { emitted: round.emitted, headers_timeout: false, message: format!("stream dropped: {e}") })),
-                };
-                for ev in frames.push(&chunk) {
-                    for step in round.fold(&ev) {
-                        match step {
-                            Step::Text(d) => emit(json!({"e":"text","d":d})),
-                            Step::Thinking(d) => emit(json!({"e":"think","d":d})),
-                            Step::ThinkingStart => emit(json!({"e":"think_start"})),
-                            Step::ThinkingEnd => emit(json!({"e":"think_end"})),
-                            Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
-                            Step::ToolActivity(id) => emit(json!({"e":"tool_activity","id":id})),
-                            Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
-                            Step::Error { error_type, message } => {
-                                return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let owed = round.pending_text();
-    if !owed.is_empty() {
-        emit(json!({"e":"text","d":owed}));
-    }
-    Ok(round)
+/// `MAX_TOKENS_RETRIES`: resumes after a round cut by the output cap, per turn.
+const MAX_TOKENS_RETRIES: u32 = 3;
+const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. \
+    Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+/// The result of a call the cap cut while the model was writing it.
+const CUT_CALL: &str = "Tool call discarded: the output token limit cut it off; asking again.";
+
+/// `outputCeiling`: how far a raised cap may go.
+fn output_ceiling(model: &str) -> u64 {
+    if model.contains("haiku") { DEFAULT_MAX_TOKENS } else { 128_000 }
 }
 
 /// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
@@ -201,9 +72,9 @@ fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
 }
 
 /// The controls of a turn: a Stop and steered messages, folded as they arrive.
-struct Ctl {
+pub struct Ctl {
     rx: mpsc::UnboundedReceiver<Control>,
-    abort_tx: watch::Sender<Option<String>>,
+    pub abort_tx: watch::Sender<Option<String>>,
     abort_cause: Option<String>,
     /// Steered messages waiting for a round boundary.
     steer: Vec<Value>,
@@ -239,13 +110,13 @@ impl Ctl {
         }
     }
 
-    fn aborted(&mut self) -> Option<String> {
+    pub fn aborted(&mut self) -> Option<String> {
         self.drain();
         self.abort_cause.clone()
     }
 
     /// Runs `fut` while still listening to the pipe.
-    async fn pumped<T>(&mut self, fut: impl Future<Output = T>) -> T {
+    pub async fn pumped<T>(&mut self, fut: impl Future<Output = T>) -> T {
         tokio::pin!(fut);
         loop {
             tokio::select! {
@@ -253,77 +124,6 @@ impl Ctl {
                 Some(c) = self.rx.recv() => self.apply(c),
             }
         }
-    }
-}
-
-/// A wait a Stop can end: true when it ran to the end.
-async fn sleep_unless_aborted(ms: u64, mut abort: watch::Receiver<Option<String>>) -> bool {
-    if abort.borrow().is_some() {
-        return false;
-    }
-    tokio::select! {
-        _ = tokio::time::sleep(std::time::Duration::from_millis(ms)) => true,
-        _ = abort.changed() => false,
-    }
-}
-
-fn jitter() -> f64 {
-    0.75 + (now_ms() % 1000) as f64 / 1000.0 * 0.25
-}
-
-/// One round, tried again when the failure is the API's and not ours (`retryRound`).
-async fn round_with_retry(
-    client: &reqwest::Client,
-    spec: &Value,
-    history: &[Value],
-    token: &mut String,
-    ctl: &mut Ctl,
-    emit: Emit<'_>,
-) -> Result<Round, RoundErr> {
-    let started = std::time::Instant::now();
-    let mut attempts = Attempts::new();
-    loop {
-        let work = stream_round(client, spec, history, token, ctl.abort_tx.subscribe(), &mut *emit);
-        let failure = match ctl.pumped(work).await {
-            Ok(round) => return Ok(round),
-            Err(RoundErr::Aborted(c)) => return Err(RoundErr::Aborted(c)),
-            Err(RoundErr::Failed(f)) => f,
-        };
-        if let Some(cause) = ctl.aborted() {
-            return Err(RoundErr::Aborted(cause));
-        }
-        let max = retry::MAX_ATTEMPTS;
-        match attempts.on_failure(&failure, started.elapsed().as_millis() as u64, jitter()) {
-            Action::Fail { message } => return Err(RoundErr::Failed(with_message(failure, message))),
-            Action::Reauth { attempt, reason } => {
-                // A different token on disk is the renewal (the CLI rotated it); else renew this one.
-                match ctl.pumped(auth::recover_after_401(client, token)).await {
-                    Some(fresh) => {
-                        *token = fresh;
-                        log(&format!("{reason}: token renewed, retrying at once (attempt {}/{max})", attempt + 1));
-                        emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":0,"reason":reason}}));
-                    }
-                    None => {
-                        let m = format!("{}. The token could not be renewed either: run `claude` → /login once, then retry.", failure.message());
-                        return Err(RoundErr::Failed(with_message(failure, m)));
-                    }
-                }
-            }
-            Action::Wait { attempt, delay_ms, reason } => {
-                emit(json!({"e":"retry","info":{"attempt":attempt,"maxAttempts":max,"delayMs":delay_ms,"reason":reason}}));
-                if !ctl.pumped(sleep_unless_aborted(delay_ms, ctl.abort_tx.subscribe())).await {
-                    return Err(RoundErr::Aborted(ctl.aborted().unwrap_or_default()));
-                }
-            }
-        }
-    }
-}
-
-fn with_message(f: Failure, message: String) -> Failure {
-    match f {
-        Failure::Http { status, retry_after_ms, body, .. } => Failure::Http { status, retry_after_ms, body, message },
-        Failure::Stream { error_type, emitted, .. } => Failure::Stream { error_type, emitted, message },
-        Failure::Transport { emitted, headers_timeout, .. } => Failure::Transport { emitted, headers_timeout, message },
     }
 }
 
@@ -361,7 +161,8 @@ impl Total {
 /// How a turn left the loop.
 enum Ending {
     Done { text: String, end: Value },
-    Aborted { text: String, cause: String },
+    /// `usage`: what the finished rounds cost, absent when the Stop cut a round short.
+    Aborted { text: String, cause: String, usage: Option<Value> },
     Failed(String),
 }
 
@@ -394,8 +195,10 @@ fn round_end(round: &Round, tool_uses: usize) -> Result<Value, String> {
     Ok(json!({"end":"end_turn"}))
 }
 
-fn log(msg: &str) {
-    eprintln!("[turn-host {}] [native] {msg}", std::process::id());
+/// A line for the server's own log: it files there what starts with `[native] `
+/// (`forwardHostLog`), and `scripts/token-audit.ts` reads rounds and compactions from it.
+pub fn log(msg: &str) {
+    eprintln!("[native] {msg}");
 }
 
 /// The window bookkeeping of one turn: the calibration it hands back and the recoveries it spent.
@@ -408,8 +211,9 @@ struct Window {
 }
 
 impl Window {
-    /// `compactIfNeeded`: journaled and logged as the Bun host does.
-    fn before_round(&mut self, history: &mut Vec<Value>, overhead: usize, cap: Option<f64>, session: &str, emit: Emit<'_>) {
+    /// `compactIfNeeded`: journaled and logged as the server's loop (`agent-loop.ts`) does.
+    /// True when it compacted.
+    fn before_round(&mut self, history: &mut Vec<Value>, overhead: usize, cap: Option<f64>, session: &str, emit: Emit<'_>) -> bool {
         if let Some((pre, post, capped)) = compaction::compact_if_needed(history, self.tokens, overhead, self.cal, cap) {
             let cap_note = match cap.filter(|_| capped) {
                 Some(c) => format!(" cap={c}"),
@@ -420,7 +224,9 @@ impl Window {
                 compaction::iso_now(now_ms())
             ));
             emit(json!({"e":"compaction","m":{"trigger":"auto","preTokens":pre,"postTokens":post}}));
+            return true;
         }
+        false
     }
 
     /// A failed round that a lighter history can save: true = redo it.
@@ -474,8 +280,10 @@ async fn agent_loop(
     }
     let workspace = std::path::PathBuf::from(spec["workspace"].as_str().unwrap_or("/"));
     let home = auth::home();
-    // A `session-start` hook speaks once, on the first turn of a session.
-    if hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+    // A `session-start` hook speaks once, on the first turn of a session. A call
+    // sent once is no session: a judge or a title would run it at every call,
+    // with the hook's words added to its prompt.
+    if !crate::cache::one_shot(spec) && hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
         let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
         if let Some(c) = start.additional_context {
             append_reminder(&mut history, &c);
@@ -484,13 +292,19 @@ async fn agent_loop(
     let autonomy = spec["autonomy"].as_str().unwrap_or("auto-apply").to_string();
     let session = spec["sessionKey"].as_str().unwrap_or("unknown").to_string();
     let limit = max_iterations();
-    // Paths this turn wrote itself: a later `rm` of them is cleaning its own work.
+    // Paths this turn created itself: a later `rm` of them is cleaning its own work.
     let mut created: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
+    let gate = crate::guards::ServerScope::from_spec(spec);
     let mut total = Total::default();
     let mut final_text = String::new();
-    let tools = crate::mcp::offered_tools(spec);
-    let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &tools);
+    let mut max_tokens = spec["maxTokens"].as_u64().unwrap_or(DEFAULT_MAX_TOKENS);
+    let mut max_tokens_retries = 0;
+    // Compacted since the last answer, for the round's line in the log.
+    let mut compacted = false;
+    // Prose of rounds cut by the cap and resumed: the turn's text is all of it, not the last piece.
+    let mut resumed_text = String::new();
     let cap = spec["compactAtTokens"].as_f64();
+    let mut delegation = crate::delegation::Tracker::from_spec(spec);
     let mut window = Window {
         tokens: compaction::window_for(spec["model"].as_str().unwrap_or("")),
         cal: Calibration::from_spec(&spec["calibration"]),
@@ -502,28 +316,51 @@ async fn agent_loop(
         let mut i = 0;
         while i < limit {
             if let Some(cause) = ctl.aborted() {
-                break 'turn Ending::Aborted { text: final_text, cause };
+                break 'turn Ending::Aborted { text: final_text, cause, usage: Some(total.provider_usage()) };
             }
+            // Per round, as `overheadCharsFor`: a refreshed MCP list, a schema the
+            // history loaded, and the tool mark the previous round left, count
+            // from the round after; a deferred schema never does.
+            let overhead = compaction::overhead_chars(IDENTITY, spec["system"].as_str(), &crate::deferral::offer(spec, &history));
             // Compacted BEFORE asking; the agent's ceiling only when the turn starts.
             crate::images::enforce_budget(&mut history);
-            window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
+            compacted |= window.before_round(&mut history, overhead, if i == 0 { cap } else { None }, &session, &mut *emit);
             let sent = compaction::estimate_chars(&history, overhead);
-            let round = match round_with_retry(client, spec, &history, &mut token, ctl, emit).await {
+            // After the estimate, as `buildRoundRequest` runs after it.
+            crate::cache::mark_tools(spec, &history);
+            if !crate::cache::one_shot(spec) {
+                crate::cache::mark_history(&mut history);
+            }
+            let round = match round_with_retry(client, spec, &history, max_tokens, &mut token, ctl, emit).await {
                 Ok(r) => r,
-                Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause },
+                Err(RoundErr::Aborted(cause)) => break 'turn Ending::Aborted { text: final_text, cause, usage: None },
                 Err(RoundErr::Failed(f)) => {
-                    if ctl.aborted().is_some() {
-                        break 'turn Ending::Failed(f.message().to_string());
+                    if let Some(cause) = ctl.aborted() {
+                        break 'turn Ending::Aborted { text: final_text, cause, usage: None };
                     }
                     match window.recover(&f, &mut history, overhead, sent, &session, &mut *emit) {
-                        Ok(()) => continue, // the same round, with a lighter history
+                        Ok(()) => {
+                            compacted |= compaction::prompt_too_long(f.message()).is_some();
+                            continue; // the same round, with a lighter history
+                        }
                         Err(msg) => break 'turn Ending::Failed(msg),
                     }
                 }
             };
+            crate::usage::round_answered(client, &token);
             total.add(&round.usage);
             let u = round.usage;
-            compaction::calibrate_from(&mut window.cal, sent, u.input + u.cache_read + u.cache_write);
+            compaction::calibrate_from(&mut window.cal, sent, u.input + u.cache_read + u.cache_write, &history);
+            log(&format!(
+                "round: at={} session_key={session} round={} input={} cache_read={} cache_write={} output={} compacted={}",
+                compaction::iso_now(now_ms()),
+                i + 1,
+                u.input,
+                u.cache_read,
+                u.cache_write,
+                u.output,
+                if std::mem::take(&mut compacted) { "yes" } else { "no" }
+            ));
             emit(json!({"e":"api_ok","at":now_ms()}));
             emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
             history.push(json!({"role":"assistant","content":round.for_api()}));
@@ -532,29 +369,61 @@ async fn agent_loop(
                 final_text = prose.clone();
             }
             let tool_uses = round.tool_uses();
+            if round.stop_reason.as_deref() == Some("max_tokens") && max_tokens_retries < MAX_TOKENS_RETRIES {
+                // Cut inside a tool call: its arguments cannot run, and a call with no
+                // result is refused by the API. The round is dropped and asked again
+                // with a doubled cap, up to the model's ceiling.
+                let raised = output_ceiling(spec["model"].as_str().unwrap_or("")).min(max_tokens * 2);
+                if !tool_uses.is_empty() && raised > max_tokens {
+                    max_tokens_retries += 1;
+                    // Announced when they started, they will never run: closed here, or they would look done.
+                    for t in &tool_uses {
+                        emit(json!({"e":"tool_result","id":t["id"],"r":CUT_CALL,"err":true}));
+                    }
+                    history.pop();
+                    // Prose already streamed stays, and the model goes on from it instead of writing it twice.
+                    let kept: Vec<Value> = round.for_api().into_iter().filter(|b| b["text"].as_str().is_some_and(|t| !crate::js_text::is_blank_for_api(t))).collect();
+                    if !kept.is_empty() {
+                        resumed_text.extend(kept.iter().filter_map(|b| b["text"].as_str()));
+                        history.push(json!({"role":"assistant","content":kept}));
+                        history.push(json!({"role":"user","content":MAX_TOKENS_RESUME_PROMPT}));
+                    }
+                    max_tokens = raised;
+                    continue; // the same round, with a higher cap
+                }
+                if tool_uses.is_empty() && !round.blocks().is_empty() {
+                    max_tokens_retries += 1;
+                    resumed_text.push_str(&prose);
+                    history.push(json!({"role":"user","content":MAX_TOKENS_RESUME_PROMPT}));
+                    i += 1;
+                    continue;
+                }
+            }
             if round.stop_reason.as_deref() != Some("tool_use") || tool_uses.is_empty() {
-                final_text = prose;
+                final_text = resumed_text + &prose;
                 break 'turn match round_end(&round, tool_uses.len()) {
                     Ok(end) => Ending::Done { text: final_text, end },
                     Err(detail) => Ending::Failed(detail),
                 };
             }
-            if round.stop_reason.as_deref() == Some("max_tokens") {
-                break 'turn Ending::Failed("the Rust turn host does not resume a round cut by max_tokens yet".into());
-            }
 
+            // The round's own names, for the delegation counter once every call has run.
+            let names: Vec<String> = tool_uses.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
             let mut results: Vec<Value> = Vec::new();
             for t in tool_uses {
                 let (id, name) = (t["id"].as_str().unwrap_or(""), t["name"].as_str().unwrap_or(""));
                 emit(json!({"e":"tool_exec","id":id}));
+                // A tool that asks the person needs its form on screen before the call blocks; a sub-agent's chat is never watched.
+                if crate::mcp::asks_the_person(spec, name, &t["input"]) {
+                    emit(json!({"e":"ask","id":id,"name":name,"input":t["input"]}));
+                }
                 // The verdict comes first: a hook speaks after the permission, never instead of it.
-                let denied: Option<String> = (!crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string)).or_else(|| {
-                    if name != "bash" {
-                        return None;
-                    }
-                    let cwd = bash_cwd(&t["input"], Path::new(&workspace));
-                    crate::guards::bash_refusal(t["input"]["command"].as_str().unwrap_or(""), &autonomy, &crate::guards::Scope { cwd: &cwd, created: &created })
-                });
+                // `tool_search` loads schemas and runs nothing: the profile already filtered what it searches.
+                let search = name == crate::deferral::TOOL_SEARCH_NAME;
+                let mut denied: Option<String> = (!search && !crate::mcp::tool_allowed(spec, name)).then(|| format!("tool not available to this sub-agent: {name}")).or_else(|| tools::denied_by_autonomy(name, &autonomy).map(str::to_string));
+                if denied.is_none() && name == "bash" {
+                    denied = ctl.pumped(gate.bash(&t["input"], &autonomy, bash_cwd(&t["input"], Path::new(&workspace)), &created)).await.unwrap_or_else(|e| Some(e.to_string()));
+                }
                 let hooked = denied.is_none() && !hooks::is_route_hooked(name);
                 let pre = if hooked {
                     ctl.pumped(hooks::run(hooks::Event::PreTool, &session, &workspace.to_string_lossy(), Some((name, &t["input"])))).await
@@ -565,23 +434,53 @@ async fn agent_loop(
                 let mut out = match (&denied, &pre.veto) {
                     (Some(reason), _) => tools::ToolOut::new(reason.clone(), true),
                     (None, Some(reason)) => tools::ToolOut::new(reason.clone(), true),
+                    // The model's own input, as the server's loop passes it: a hook's rewrite reaches only the machine tools.
+                    (None, None) if search => crate::deferral::search(spec, &t["input"]),
                     (None, None) if name == "bash" => {
                         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
                         ctl.cmd_tx = Some(cmd_tx);
-                        let work = crate::bash::run(&input, Path::new(&workspace), &home, &session, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
+                        let work = crate::bash::run(id, &input, Path::new(&workspace), &home, spec, ctl.abort_tx.subscribe(), cmd_rx, &mut *emit);
                         let out = ctl.pumped(work).await;
                         ctl.cmd_tx = None;
                         tools::ToolOut::new(out.content, out.is_error)
                     }
                     (None, None) if crate::mcp::is_mcp(name) => {
-                        let work = crate::mcp::call(spec, name, &input, ctl.abort_tx.subscribe());
+                        let work = crate::mcp::call(spec, name, &t["input"], ctl.abort_tx.subscribe());
                         let out = ctl.pumped(work).await;
                         if let Some(specs) = out.specs {
                             spec["mcpTools"] = specs;
                         }
+                        tools::ToolOut { images: out.images, ..tools::ToolOut::new(out.content, out.is_error) }
+                    }
+                    (None, None) if crate::mcp::is_topics_tool(spec, name) => {
+                        let work = crate::mcp::call_topics(spec, name, &t["input"], ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut { images: out.images, ..tools::ToolOut::new(out.content, out.is_error) }
+                    }
+                    (None, None) if name == "skill" => {
+                        let out = ctl.pumped(crate::mcp::load_skill(spec, &input, ctl.abort_tx.subscribe())).await;
                         tools::ToolOut::new(out.content, out.is_error)
                     }
-                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home),
+                    (None, None) if name == "grep" => {
+                        let work = crate::search::grep(&input, Path::new(&workspace), &home, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
+                    (None, None) if name == "glob" => {
+                        // The walk is blocking file-system work: off the reactor, so the other turns keep streaming.
+                        let (input, ws, home, abort) = (input.clone(), workspace.clone(), home.clone(), ctl.abort_tx.subscribe());
+                        let walk = tokio::task::spawn_blocking(move || crate::search::glob(&input, Path::new(&ws), &home, &abort));
+                        match ctl.pumped(walk).await {
+                            Ok(out) => tools::ToolOut::new(out.content, out.is_error),
+                            Err(e) => tools::ToolOut::new(e.to_string(), true),
+                        }
+                    }
+                    (None, None) if name == "web_fetch" => {
+                        let work = crate::web::fetch(&input, ctl.abort_tx.subscribe());
+                        let out = ctl.pumped(work).await;
+                        tools::ToolOut::new(out.content, out.is_error)
+                    }
+                    (None, None) => tools::execute(name, &input, Path::new(&workspace), &home, gate.write_roots_file.as_deref()),
                 };
                 // A `post-tool` hook can add a note to the result the model reads.
                 if hooked && pre.veto.is_none() {
@@ -590,17 +489,21 @@ async fn agent_loop(
                         out.content = format!("{}\n\n{c}", out.content);
                     }
                 }
-                if !out.is_error && (name == "write_file" || name == "edit_file") {
-                    if let Some(p) = t["input"]["path"].as_str() {
-                        created.insert(tools::absolute_in(Path::new(&workspace), p));
-                    }
+                if !out.is_error {
+                    crate::guards::record_created(&mut created, name, &t["input"], Path::new(&workspace), &bash_cwd(&t["input"], Path::new(&workspace)));
                 }
                 emit(if out.is_error {
                     json!({"e":"tool_result","id":id,"r":out.content,"err":true})
                 } else {
                     json!({"e":"tool_result","id":id,"r":out.content})
                 });
-                let content = if out.images.is_empty() { Value::String(tools::clip_result(&out.content)) } else { crate::images::tool_result_content(&out.content, &out.images).await };
+                let content = if !out.references.is_empty() {
+                    crate::deferral::reference_blocks(&out.references)
+                } else if out.images.is_empty() {
+                    Value::String(tools::clip_result(&out.content))
+                } else {
+                    crate::images::tool_result_content(&out.content, &out.images).await
+                };
                 let mut block = json!({"type":"tool_result","tool_use_id":id,"content":content});
                 if out.is_error {
                     block["is_error"] = json!(true);
@@ -609,7 +512,7 @@ async fn agent_loop(
                 // The turn can be dead by now; what already ran is a fact a Stop does not undo.
                 if let Some(cause) = ctl.aborted() {
                     history.push(json!({"role":"user","content":results}));
-                    break 'turn Ending::Aborted { text: final_text, cause };
+                    break 'turn Ending::Aborted { text: final_text, cause, usage: Some(total.provider_usage()) };
                 }
             }
 
@@ -618,8 +521,13 @@ async fn agent_loop(
             let mut content = results;
             if i + 1 < limit && !ctl.steer.is_empty() {
                 let taken: Vec<Value> = std::mem::take(&mut ctl.steer);
+                log(&format!("steer: session_key={session} round={} messages={}", i + 1, taken.len()));
                 emit(json!({"e":"steered","items":taken}));
                 content.extend(taken.iter().map(|m| json!({"type":"text","text":m["text"]})));
+            }
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            if let Some(nudge) = delegation.as_mut().and_then(|d| d.observe(&names, u.input + u.cache_read + u.cache_write)) {
+                content.push(json!({"type":"text","text":nudge}));
             }
             if let Some(r) = &reminder {
                 content.push(json!({"type":"text","text":r}));
@@ -632,7 +540,10 @@ async fn agent_loop(
         ))
     };
     spec["history"] = Value::Array(history);
-    // Handed back only to a caller that keeps one, as the Bun host does: it spans turns.
+    if let Some(d) = &delegation {
+        spec["delegation"] = d.state();
+    }
+    // Handed back only to a caller that keeps one, as the server's loop (`agent-loop.ts`) does: it spans turns.
     if spec.get("calibration").is_some_and(Value::is_object) {
         spec["calibration"] = window.cal.to_json();
     }
@@ -643,18 +554,22 @@ async fn agent_loop(
     ending
 }
 
-/// Runs the turn to its `end` line. Every line goes through `emit`.
+/// Runs the turn to its `end` line. Every line goes through `journal`.
 pub async fn run(
     client: &reqwest::Client,
     mut spec: Value,
     controls: mpsc::UnboundedReceiver<Control>,
-    emit: Emit<'_>,
+    journal: crate::usage::Journal,
 ) {
+    let mut write = |ev: Value| journal(&ev);
+    let emit: Emit<'_> = &mut write;
     let model = spec.get("model").cloned().unwrap_or(Value::Null);
     emit(json!({"e":"start","v":1,"pid":std::process::id(),"at":now_ms(),"model":model}));
 
     let (abort_tx, _) = watch::channel::<Option<String>>(None);
     let mut ctl = Ctl { rx: controls, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None };
+    crate::usage::seed(&spec["hold"]);
+    let listening = crate::usage::listen(journal.clone());
 
     let token = match ctl.pumped(auth::access_token(client)).await {
         Ok(Some(t)) => Some(t),
@@ -662,38 +577,75 @@ pub async fn run(
             emit(json!({"e":"error","msg":NO_CREDENTIAL}));
             None
         }
+        Err(auth::NoToken::Spent(msg)) => {
+            emit(json!({"e":"error","msg":msg}));
+            None
+        }
         // A renewal that fails is a dead refresh token, not a transient one: say what to do.
-        Err(detail) => {
+        Err(auth::NoToken::Renewal(detail)) => {
             emit(json!({"e":"error","msg":format!("sessione Claude scaduta: {detail}. Fai `claude` → /login, poi riprova")}));
             None
         }
     };
 
+    // A keep-alive is one request: no rounds, no history handed back.
+    if spec["keepAlive"] == true {
+        if let Some(token) = token {
+            match ctl.pumped(crate::round::keep_alive(client, &spec, &token)).await {
+                Ok(u) => {
+                    emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
+                    emit(json!({"e":"done"}));
+                }
+                Err(msg) => emit(json!({"e":"error","msg":msg})),
+            }
+        }
+        drop(listening);
+        emit(json!({"e":"end"}));
+        return;
+    }
+
     if let Some(token) = token {
-        match agent_loop(client, &mut spec, token, &mut ctl, emit).await {
+        let ending = agent_loop(client, &mut spec, token, &mut ctl, &mut *emit).await;
+        match ending {
             Ending::Done { text, end } => {
                 let usage = spec["__usage"].take();
                 emit(json!({"e":"done","m":{"result":text,"turnEnd":end,"usage":usage}}));
             }
-            Ending::Aborted { text, cause } => {
-                emit(json!({"e":"aborted","m":{"result":text,"turnEnd":{"end":"cancelled","cause":cause}}}));
+            Ending::Aborted { text, cause, usage } => {
+                let mut m = json!({"result":text,"turnEnd":{"end":"cancelled","cause":cause}});
+                if let Some(usage) = usage {
+                    m["usage"] = usage;
+                }
+                emit(json!({"e":"aborted","m":m}));
             }
             // A cut or empty round is a failure with a cause the server reads; the others carry the message alone.
             Ending::Failed(msg) => emit(json!({"e":"error","msg":msg})),
         }
     }
+    // Nothing may follow `end`.
+    drop(listening);
     // A steer or abort that arrived while the last events were written.
     ctl.drain();
 
     let history = spec.get("history").cloned().unwrap_or_else(|| json!([]));
     // What the last request offered: the next turn starts warm with it.
     let tools = Value::Array(crate::mcp::offered_tools(&spec));
-    let mut end = json!({
-        "e":"end","history":history,
-        "warm":{"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null),"tools":tools},
-    });
+    // The keep-alive's prefix (`TurnWarmPrefix`): without the system prompt its
+    // ping would not match this turn's cached prefix and would write it again.
+    let mut warm = json!({"model":model,"effort":spec.get("effort").cloned().unwrap_or(Value::Null)});
+    for key in ["maxTokens", "system"] {
+        if let Some(v) = spec.get(key) {
+            warm[key] = v.clone();
+        }
+    }
+    warm["tools"] = tools;
+    let mut end = json!({"e":"end","history":history,"warm":warm});
     if let Some(cal) = spec.get("calibration").filter(|c| c.is_object()) {
         end["calibration"] = cal.clone();
+    }
+    // The counter spans turns: handed back whenever the spec carried one, a turn with no credential included.
+    if let Some(d) = crate::delegation::Tracker::from_spec(&spec) {
+        end["delegation"] = d.state();
     }
     if !ctl.steer.is_empty() {
         end["steerLeft"] = Value::Array(std::mem::take(&mut ctl.steer));
@@ -702,28 +654,4 @@ pub async fn run(
         end["stoppedByPerson"] = json!(true);
     }
     emit(end);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn body_matches_the_bun_builder_for_a_5_family_model() {
-        let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});
-        let (body, long) = build_body(&spec, spec["history"].as_array().unwrap());
-        assert!(long);
-        assert_eq!(body["model"], "claude-sonnet-5-5");
-        assert_eq!(body["max_tokens"], 64_000);
-        assert_eq!(body["thinking"]["type"], "adaptive");
-        assert_eq!(body["output_config"]["effort"], "high");
-        assert_eq!(body["system"][1]["text"], "S");
-        assert_eq!(body["messages"][0]["content"], "hi");
-    }
-
-    #[test]
-    fn legacy_budget_lifts_a_small_cap() {
-        let (body, _) = build_body(&json!({"model":"claude-haiku-4-5","effort":"medium","maxTokens":2000}), &[]);
-        assert_eq!(body["max_tokens"], 8_096);
-    }
 }

@@ -170,7 +170,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const footer = bubble.locator('[data-testid="message-meta-footer"]');
     await expect(footer).toBeVisible();
     await expect(footer).toContainText("3,9s");
-    await expect(footer).toContainText("786 token");
+    await expect(footer).toContainText("432 token letti");
+    await expect(footer).toContainText("354 token prodotti");
     await expect(footer).toContainText("0,02 $");
 
     // Old ToolCallBadge cards are NOT rendered for legacy tool calls (the
@@ -217,8 +218,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       // Le scritture stanno coi nuovi: erano token freschi, pagati DI PIÙ per
       // essere memorizzati — contarle come cache spaccerebbe per risparmio un
       // anticipo. Le due voci sommano al prompt: 900k + 100k = 1M.
-      await expect(split).toContainText("900k letti dalla cache");
-      await expect(split).toContainText("100k nuovi");
+      await expect(split).toContainText(/1[.,]?000\s?k token letti|1\s?M token letti/);
+      await expect(split).toContainText(/di cui 900\s?k da cache/);
       // La striscia ora si RIVELA passandoci sopra, e sta su UNA riga sola
       // insieme all'ora. Va provato che sia davvero così, o il verde non
       // vorrebbe dire niente: Playwright considera visibile anche un elemento a
@@ -227,9 +228,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const bubble = pane.locator('[data-testid="chat-message"][data-role="assistant"]');
       const row = bubble.locator('[data-testid="message-meta-row"]');
       const opacity = () => row.evaluate((el) => getComputedStyle(el).opacity);
-      expect(Number(await opacity())).toBeLessThan(0.5);
-      await bubble.hover();
-      await expect.poll(async () => Number(await opacity()), { timeout: slackMs(4_000) }).toBeGreaterThan(0.9);
+      expect(Number(await opacity())).toBe(1);
 
       // Una riga sola: l'altezza della riga di servizio non supera quella di una
       // singola riga di testo a 11px (line-height 1.5 ≈ 16,5px, con margine).
@@ -328,7 +327,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     }
   });
 
-  test("a stored Bash row is labelled by its description, the command stays on hover and in the open card", async ({ page, request }) => {
+  test("a stored Bash row shows its command first, the description beside it, the whole command in the open card", async ({ page, request }) => {
     // A row written before the shell detail carried `description`: the typed
     // detail has only the command, the description sits in `args`, and the
     // history empties `args` for a typed detail. The label has to survive that.
@@ -363,10 +362,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const row = page.locator('[data-testid="tool-call-row-tc-bash-label"]');
       await row.waitFor({ state: "visible", timeout: RENDER });
 
-      // CLOSED: the description is the label, the command is its tooltip.
-      await expect(row).toContainText("Print the label marker");
-      await expect(row).not.toContainText("echo labelled-by-description");
-      await expect(row.getByTitle(command)).toHaveText("(Print the label marker)");
+      // CLOSED (CHAT-USAB-02): the command, without its leading cd, is the
+      // main text and the description sits beside it as secondary text.
+      await expect(row).toContainText("(echo labelled-by-description)");
+      await expect(row.getByTestId("shell-description")).toHaveText("Print the label marker");
 
       // OPEN: the whole command is in the card.
       await row.locator("button").first().click();

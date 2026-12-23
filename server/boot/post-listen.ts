@@ -16,6 +16,7 @@ import { startMemoryWatch } from "../services/memory-footprint-watch";
 import { startMediaCleanup } from "../services/media-cleanup-service";
 import { startTempHygiene } from "../services/temp-hygiene-service";
 import { startBacklogTriage } from "../services/backlog-triage";
+import { startModelFollow } from "../services/model-follow-wiring";
 import { startQuotaSampler } from "../usage/quota-sampler";
 import { createOrphanCensusRunner } from "../services/orphan-census";
 import { listTerminalSessionSnapshot, parkOrphanSessions } from "../routes/terminal";
@@ -29,6 +30,8 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
+import { nativeDetachedEnabled } from "../providers/native/detached-turn";
+import { bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -49,6 +52,9 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase B · DAEMON-01: finalise state file once Bun.serve owns a port.
   // `server.port` reflects the *actual* port (Bun resolves 0 → ephemeral).
   const daemonState = writeState(server.port ?? PORT);
+
+  // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
+  if (nativeDetachedEnabled()) void bootTurnHost();
 
   // The release after a land: its hook, and the end of one a restart interrupted.
   // Quiet mode publishes nothing: a copy's settings still name the real production checkout.
@@ -85,7 +91,7 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase 30 BROWSER-CHAT-01 — restore browser contexts in background.
   // Fire-and-forget: never blocks server startup. Errors are logged but
   // never thrown (matches restoreAllContexts contract).
-  browserService.restoreAllContexts(Object.values(ctx.loadTopics().topics))
+  browserService.restoreAllContexts(Object.values(ctx.loadTopics({ archived: false }).topics))
     .then(r => console.log(`[server] browser restore: ${r.restored} restored, ${r.failed} failed`))
     .catch(err => console.warn(`[server] browser restore failed (non-fatal):`, err.message));
 
@@ -220,6 +226,15 @@ export function bootPostListen(scope: AfterRelay) {
     whenResumeAllowed("daily self-check model reading", () => startTopicsCheckDaily(ctx.db, (inv, title, body) => cures.openDaily(inv, title, body), (inv, f) => cures.openPerf(inv, f)));
     // Backlog triage: off per board by default; the model call is paid, so the e2e server skips it.
     whenResumeAllowed("backlog triage (model call)", () => startBacklogTriage(ctx.db, dispatcherSvc));
+    // Saved model choices follow the successor model (MSEL-14): it writes rows and probes the API, so primary only.
+    whenResumeAllowed("saved models follow the successor", () => startModelFollow({
+      db: ctx.db,
+      inFlightSessionKeys: () => [...scope.activeStreams.keys(), ...scope.turnLedger.snapshot().open.map((t) => t.sessionKey)],
+      getTopicById: (id) => ctx.getTopicById(id),
+      broadcastToAll: (m) => scope.broadcastToAll(m),
+      announceTask: (id) => { const t = dispatcherSvc.get(id)?.task; if (t) taskDispatcher.emitTask(t); },
+      announceBoard: (projectId) => scope.broadcastToAll({ type: "board:settings", projectId, settings: dispatcherSvc.getBoardSettings(projectId) }),
+    }));
     // Hourly memory reading of the live install: one line an hour, one card over the threshold.
     startMemoryWatch(dispatcherSvc, (t) => taskDispatcher.emitTask(t));
   }

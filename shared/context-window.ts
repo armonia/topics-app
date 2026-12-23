@@ -27,6 +27,7 @@
 // costante (`shared/context-thresholds`, `server/usage/context-window`, qui) e
 // nessuno passava da questa.
 import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
+import { newerThanTableKey, newestKeyOfFamily, warnGuessedRow } from "./claude-model-id";
 
 /**
  * Chiave → finestra in token.
@@ -34,6 +35,7 @@ import { DEFAULT_CONTEXT_WINDOW } from "./context-thresholds";
  * Le chiavi più lunghe vincono (match per sottostringa), quindi `claude-opus-4-5`
  * deve stare PRIMA del generico `claude-opus-4` — se no un 4.5 leggerebbe 1M.
  */
+
 const CONTEXT_WINDOWS: Record<string, number> = {
   // Claude. Il milione È una variante, non la dotazione di serie: la CLI serve
   // la finestra lunga con l'header beta `context-1m-2025-08-07` e la espone
@@ -60,6 +62,8 @@ const CONTEXT_WINDOWS: Record<string, number> = {
   // so a bare `claude-opus-5` (5.0, not measured again) stays at 200k.
   "claude-fable-5": 1_000_000,
   "claude-mythos-5": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
   "claude-haiku-5-5": 1_000_000,
@@ -192,6 +196,15 @@ export function contextWindowFor(
 
   if (LONG_WINDOW_MARKERS.some((m) => lower.includes(m))) return { tokens: LONG_WINDOW_TOKENS, known: true };
 
+  // A release newer than every row of its family reads the newest row of that
+  // family: by substring `claude-opus-5-6` matched `claude-opus-5` (200k) and
+  // the native runtime would have compacted at a fifth of the real window.
+  const newer = newerThanTableKey(lower.split(/[:/]/).at(-1)!, Object.keys(CONTEXT_WINDOWS));
+  if (newer) {
+    warnGuessedRow("context window", model, newer);
+    return { tokens: CONTEXT_WINDOWS[newer]!, known: true };
+  }
+
   const keys = Object.keys(CONTEXT_WINDOWS).sort((a, b) => b.length - a.length);
   for (const key of keys) {
     if (lower.includes(key)) return { tokens: CONTEXT_WINDOWS[key]!, known: true };
@@ -202,6 +215,12 @@ export function contextWindowFor(
   // significa "l'ultimo di quella famiglia" — e senza il suffisso `[1m]`, che
   // qui sopra è già stato escluso, l'ultimo di ogni famiglia Claude sta a 200k.
   // Fable no: quello è a un milione di suo, e non ha un alias corto ambiguo.
+  // A bare alias (`opus`, `claude-code:sonnet`) runs the newest of its family
+  // on both engines (`servedModelId`, the CLI's own aliases), so it reads that
+  // row: from 4.6 up `/v1/models` declares a million for the bare id.
+  const alias = /^(?:[a-z][a-z0-9-]*:)?(opus|sonnet|haiku)$/.exec(lower);
+  const aliasRow = alias ? newestKeyOfFamily(alias[1] as "opus" | "sonnet" | "haiku", Object.keys(CONTEXT_WINDOWS)) : null;
+  if (aliasRow) return { tokens: CONTEXT_WINDOWS[aliasRow]!, known: true };
   if (lower.includes("fable") || lower.includes("mythos")) return { tokens: LONG_WINDOW_TOKENS, known: true };
   if (lower.includes("haiku") || lower.includes("opus") || lower.includes("sonnet")) {
     return { tokens: 200_000, known: true };

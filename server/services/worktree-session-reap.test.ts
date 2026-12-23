@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound } from "./worktree-session-reap";
+import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, underPaths } from "./worktree-session-reap";
 import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
 
 let base: string;
@@ -434,5 +434,72 @@ describe("processes working inside a worktree are stopped before it goes", () =>
     writeFileSync(killed, "#!/bin/sh\necho p1\nkill -9 $$\n");
     chmodSync(killed, 0o755);
     expect(await cwdPidsInsideAsync(["/inside/wt"], killed)).toBeNull();
+  });
+});
+
+describe("sessionOwners: cost under a large table", () => {
+  const big = () => {
+    const d = new Database(":memory:");
+    d.run("CREATE TABLE topics (id TEXT PRIMARY KEY, worktree_id TEXT, archived INTEGER DEFAULT 0, session_key TEXT, project_path TEXT)");
+    d.run("CREATE INDEX idx_topics_project_path ON topics(project_path)");
+    d.run("CREATE INDEX idx_topics_worktree ON topics(worktree_id)");
+    d.run("CREATE TABLE retirements (kind TEXT, ref_id TEXT, reason TEXT, PRIMARY KEY (kind, ref_id))");
+    d.run("CREATE TABLE subagents (id TEXT PRIMARY KEY, cwd TEXT, state TEXT, session_key TEXT, ended_at TEXT)");
+    d.run("CREATE INDEX idx_subagents_state ON subagents(state)");
+    d.run("BEGIN");
+    for (let i = 0; i < 20_000; i++) {
+      d.run("INSERT INTO topics (id, archived, session_key, project_path) VALUES (?, 1, ?, ?)", [`t${i}`, `s${i}`, `/proj/p${i}/sub`]);
+      d.run("INSERT INTO subagents (id, cwd, state, session_key, ended_at) VALUES (?, ?, 'running', ?, NULL)", [`a${i}`, `/proj/p${i}`, `k${i}`]);
+    }
+    d.run("COMMIT");
+    return d;
+  };
+
+  /** The same database, counting every row a `.all()` hands back: the rows the code had to look at, not the time it took. */
+  const counting = (d: Database) => {
+    const seen = { rows: 0 };
+    const db = new Proxy(d, {
+      get(target, key) {
+        const value = (target as any)[key];
+        if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          return new Proxy(statement, {
+            get(st, k) {
+              const member = (st as any)[k];
+              if (typeof member !== "function") return member;
+              if (k !== "all") return member.bind(st);
+              return (...args: unknown[]) => { const rows = member.apply(st, args); seen.rows += rows.length; return rows; };
+            },
+          });
+        };
+      },
+    });
+    return { db, seen };
+  };
+
+  it("looks at the few rows under the folder, never at the 40 000 live ones, and still sees an owner inside it, not a sibling with the same prefix", () => {
+    // NO CLOCK: a 50 ms stopwatch is a stall of a loaded runner away from failing (the call takes ~2 ms). What is
+    // counted is the rows read: the old full scan loaded every live row once per worktree.
+    const d = big();
+    const wt = "/wt/root/wt1";
+    d.run("INSERT INTO topics (id, archived, session_key, project_path) VALUES ('mine', 0, 'sm', ?)", [`${wt}/deep`]);
+    d.run("INSERT INTO topics (id, archived, session_key, project_path) VALUES ('sibling', 0, 'ss', ?)", [`${wt}0/deep`]);
+    const { db, seen } = counting(d);
+    const owners = sessionOwners({ db }, "none", [wt], Date.now());
+    console.log(`sessionOwners 20k topics + 20k sub-agents: ${seen.rows} rows read`);
+    expect(owners.reason).toBe("live-chat");
+    // The folder's own row and its neighbour at the range edge, nothing like the 40 000 in the tables.
+    expect(seen.rows).toBeLessThanOrEqual(10);
+    d.run("DELETE FROM topics WHERE id = 'mine'");
+    expect(sessionOwners({ db: d }, "none", [wt], Date.now()).reason).toBeNull();
+    d.run("INSERT INTO subagents (id, cwd, state, session_key) VALUES ('live', ?, 'running', 'kl')", [`${wt}/x`]);
+    expect(sessionOwners({ db: d }, "none", [wt], Date.now()).reason).toBe("live-subagent");
+  });
+
+  it("does not narrow the rows for a Windows path, where the range would miss backslash children and case variants", () => {
+    expect(underPaths("cwd", ["C:\\wt\\one"]).sql).toBe("1 = 1");
+    expect(underPaths("cwd", ["\\\\host\\share\\wt"]).args).toEqual([]);
+    expect(underPaths("cwd", ["/wt/one"]).args).toEqual(["/wt/one", "/wt/one/", "/wt/one0"]);
   });
 });

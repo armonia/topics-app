@@ -8,6 +8,8 @@ import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
+import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
+import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
@@ -278,7 +280,7 @@ function QuestionsForm({
   return (
     <form
       ref={formRef}
-      style={inDeck ? { maxHeight: 'min(24rem, 35dvh)' } : room !== null ? { maxHeight: room } : undefined}
+      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? '65dvh' : 'min(24rem, 35dvh)' } : room !== null ? { maxHeight: room } : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (submitting) return;
@@ -387,8 +389,9 @@ function QuestionsForm({
               </div>
             )}
           </legend>
-          {q.images && q.images.length > 0 && <QuestionImages images={q.images} />}
-          <div className="space-y-0.5">
+          <QuestionImages question={q} />
+          <div className="@container space-y-0.5">
+            <div className={optionsInRow(q) ? PHOTO_ROW : 'space-y-0.5'}>
             {(() => {
               // Il consiglio è UNO: la prima opzione marcata vince, le altre
               // tornano opzioni normali. Tre «consigliato» non consigliano.
@@ -398,8 +401,8 @@ function QuestionsForm({
                 const showRec = rec.isRecommended && !already;
                 if (showRec) already = true;
                 return (
-              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`}>
-              <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>
+              <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -427,8 +430,8 @@ function QuestionsForm({
                   {opt.description && (
                     <div className="text-compact leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
                   )}
-                  {opt.image && <OptionImage image={opt.image} label={rec.label} />}
                 </div>
+                {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
               </label>
               {/* Outside the label: following a card's link must not pick the option. */}
               {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
@@ -440,6 +443,7 @@ function QuestionsForm({
                 );
               });
             })()}
+            </div>
             {/* «Altro» — sempre disponibile, come vuole il contratto della SDK,
                 e con la casella SEMPRE APERTA: la risposta che le opzioni non
                 prevedono è quella che costa di più da dare, e farla precedere

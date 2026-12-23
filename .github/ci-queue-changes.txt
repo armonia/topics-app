@@ -156,3 +156,43 @@ push: gates step Typecheck (client + server ratchet + e2e) changed
 # The PR-only screens job hands the red-spec lookup its token and PR number; the queue and push do not run it.
 merge_group: pr-screens step touched changed
 push: pr-screens step touched changed
+
+# The turn host contract also runs on the Rust executable, built in the unit shards.
+merge_group: unit-shard step Prepare the Rust turn host runs differently
+push: unit-shard step Prepare the Rust turn host runs differently
+# Click-to-ink on a self-hosted node annotates instead of failing (load noise); the PR job ink-budget no longer waits for light-placement.
+merge_group: gates step Click-to-ink budget changed
+merge_group: gates step Click-to-ink budget (spec-flow check-perf) changed
+merge_group: ink-budget waits for other jobs
+push: gates step Click-to-ink budget changed
+push: gates step Click-to-ink budget (spec-flow check-perf) changed
+push: ink-budget waits for other jobs
+# Smoothness, idle CPU and limited-resource budgets as steps of ink-budget (card d9569283): job of the PR, they also run where ink-budget runs.
+merge_group: ink-budget step Frame and idle budgets (full speed) runs differently
+merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) runs differently
+push: ink-budget step Frame and idle budgets (full speed) runs differently
+push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) runs differently
+
+# Detached-turn e2e scenarios start the native executable on their runner.
+merge_group: e2e step Prepare the Rust turn host runs differently
+push: e2e step Prepare the Rust turn host runs differently
+merge_group: pr-screens step Prepare the Rust turn host runs differently
+push: pr-screens step Prepare the Rust turn host runs differently
+
+merge_group: unit-shard step Turn host contract on the Rust executable runs differently
+push: unit-shard step Turn host contract on the Rust executable runs differently
+
+# The Rust turn host ships as a sidecar: its stub joins the other three before `cargo check`.
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
+
+# Shard 0 also runs the crate's own `cargo test`, only when native/turn-host changed.
+merge_group: unit-shard step Prepare the Rust turn host changed
+push: unit-shard step Prepare the Rust turn host changed
+# The macOS bundle now names a fourth sidecar (turn-host): its placeholder joins the other three.
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
+merge_group: ink-budget step Frame and idle budgets (full speed) changed
+merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+push: ink-budget step Frame and idle budgets (full speed) changed
+push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed

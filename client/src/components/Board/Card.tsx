@@ -3,9 +3,8 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExterna
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
-import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
@@ -14,8 +13,7 @@ import { useToast } from '../Shared/Toast';
 import { questionToProse } from '../../../../shared/question-prose';
 import { isSettledParkedQuestion } from '../../../../shared/parked-question';
 import { Button } from '../../ui/primitives/Button';
-import { TextField } from '../../ui/primitives/Field';
-import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
+import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
 import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
@@ -43,7 +41,6 @@ import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
 import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
-import { checklistWindow } from './checklistWindow';
 import { showsStoppedChip } from './stoppedChip';
 import { taskActionWord } from './taskActionWords';
 import { useT, useLocale } from '../../hooks/useT';
@@ -68,6 +65,8 @@ import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
 import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
+import { CardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
+import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
@@ -81,8 +80,7 @@ import { ownerChip } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { channelChip } from './channelChip';
 import { ChannelChipView } from './ChannelChipView';
-import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
-import { STATUS_CHIP, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { BoardCommandHint } from './BoardCommandHint';
 import { getProvidersSnapshotState, subscribeProvidersSnapshot } from '../../lib/providersSnapshotStore';
@@ -609,10 +607,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const freeTextRef = useRef<HTMLInputElement>(null);
   // Right-click menu (archive/select live here now — NOT as a trash icon that
   // crowds the card header). Cursor-positioned, portaled, viewport-clamped.
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; includePeek?: boolean } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<CardMenuAnchor | null>(null);
   // «Rimanda a»: the context menu closes into this tiny prompt, same portal,
   // anchored at the point the menu itself opened at.
-  const [snoozeAt, setSnoozeAt] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [snoozeAt, setSnoozeAt] = useState<CardSnoozeDraft | null>(null);
   const [sessionPeekOpen, setSessionPeekOpen] = useState(false);
   const [peekIntent] = useState(() => createSessionPeekIntent(() => setSessionPeekOpen(true)));
   const cardElementRef = useRef<HTMLDivElement | null>(null);
@@ -675,14 +673,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // a board of local cards would otherwise hold one subscription each for an
   // answer none of them reads.
   const machines = useMachines(!!task.machineId);
-  // The context menu offers two of the same actions as the button row (stop,
-  // archive): the words come from the same table, or the card goes back to
-  // calling them two different things depending on where you press.
-  const stopWord = taskActionWord('stop', tr);
-  const dropWord = taskActionWord('drop', tr);
-  // Stessa tavola dell'«Archivia» che sostituisce: una porta e il suo ritorno
-  // non possono chiamarsi in due sistemi diversi.
-  const restoreWord = taskActionWord('restore', tr);
   // Lo stallo dei sottotask parcheggiati È una domanda, e la fa il SISTEMA: la
   // card può non avere nessun topic legato (il padre era stato rilasciato prima
   // di finire fermo). Senza quel ramo la domanda arrivava in review muta — con
@@ -932,12 +922,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // back to todo on its own once it passes (card 975aba21) — the same thing an
   // external script used to do by hand, outside Topics.
   // Default proposal for the picker: tomorrow at 09:00, local time.
-  const defaultSnoozeValue = () => {
-    const d = new Date(Date.now() + 24 * 3600 * 1000);
-    d.setHours(9, 0, 0, 0);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
   const snoozeFailed = tr('board.card.actionFailed', { action: tr('board.task.snooze') });
   const snooze = async (at: string) => {
     const iso = new Date(at).toISOString();
@@ -1012,16 +996,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const compact = density !== 'full';
   const titleOnly = density === 'title';
   const showPriority = !priorityAwaitingAgent(task) && task.priority !== 2;
-  // THE CHECKLIST IS THE SAME IN EVERY COLUMN. It used to open only in review
-  // and the other columns got a `3/7` chip instead: the same card changed
-  // shape as it crossed a boundary, which is exactly what this card is being
-  // straightened out for. The steps are what a task IS, in todo as much as in
-  // review. The fallback chip stays for the card whose children the list has
-  // not handed over yet.
-  const checklist = children;
-  // Which five, and how many stay folded: `checklistWindow` keeps the step
-  // that has something to say instead of the step that happens to be first.
-  const { shown: checklistShown, hidden: checklistHidden } = checklistWindow(checklist);
   // "done" that never reached main — the 19/07 loss, made visible. Il predicato
   // sta in `shared/board`: la stessa pastiglia la disegnano la banda del drawer e
   // il contatore accanto a «Pubblica», e le tre copie divergevano.
@@ -1757,77 +1731,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
       {compact && !titleOnly && task.status === 'review' && pending && (
         <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
       )}
-      {/* The checklist: the steps, in EVERY column and not only in review.
-          Max 5 rows, the rest behind "Vedi tutti" (opens the drawer tree) —
-          and WHICH five is not positional: see `checklistWindow.ts`.
-          The compact done/total chip stays as the fallback for a card whose
-          children have not arrived yet.
-          It sits between the chips and the description: the chips say how the
-          card stands, the steps what it holds, the description what it asks. */}
-      {/* Steps waiting on a person, at any depth (`subtaskReviewCount`, from
-          the server): the columns hold roots only, so a parent sitting in
-          backlog is where a step in review says it. */}
-      {!compact && (task.subtaskReviewCount ?? 0) > 0 && (
-        <div className="mt-1">
-          <span
-            data-testid="card-subtasks-to-approve"
-            title={tr('board.card.subtasksToApproveTitle', { n: task.subtaskReviewCount ?? 0 })}
-            className="inline-flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
-          ><ListTree className="h-3 w-3 shrink-0" aria-hidden />{tr('board.card.subtasksToApprove', { n: task.subtaskReviewCount ?? 0 })}</span>
-        </div>
-      )}
-      {compact ? null : checklist.length > 0 ? (
-        <div className="mt-1 space-y-0.5" onClick={(e) => e.stopPropagation()}>
-          {checklistShown.map((s) => {
-            // L'unico posto in cui un sottotask si vede sulla BOARD: le colonne
-            // mostrano solo le radici (`rootsOnly`), la checklist si apre sulla
-            // card in Review. Ed è il momento giusto per dirlo — è lì che si
-            // decide se approvare, e uno step «in corso» che non sta lavorando
-            // nessuno è esattamente ciò che tiene aperto il task.
-            const work = subtaskWorkChip(s, tr);
-            return (
-            <button
-              key={s.id}
-              onClick={() => onOpen(s.id)}
-              title={tr('board.card.openSubtaskTitle', { status: STATUS_LABEL[s.status] })}
-              className="flex w-full items-center gap-1.5 rounded px-0.5 text-left hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <StatusIcon status={s.status} />
-              <span className={`min-w-0 flex-1 truncate text-compact leading-4 ${s.status === 'done' ? 'text-app-text-muted line-through' : 'text-app-text-heading'}`}>{s.text}</span>
-              {work && (work.kind === 'unattended' ? (
-                <span
-                  data-testid={`card-subtask-work-${s.id}`}
-                  data-kind="unattended"
-                  title={work.title}
-                  className={`flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-mini ${STATUS_CHIP.danger}`}
-                ><AlertTriangle className="h-2.5 w-2.5 shrink-0" /> {work.label}</span>
-              ) : (
-                <span
-                  data-testid={`card-subtask-work-${s.id}`}
-                  data-kind="parent-turn"
-                  title={work.title}
-                  className="flex shrink-0 text-app-text-muted"
-                ><UserRound className="h-2.5 w-2.5" /></span>
-              ))}
-            </button>
-            );
-          })}
-          {checklistHidden > 0 && (
-            <button
-              onClick={() => onOpen(task.id)}
-              title={tr('board.card.fullChecklistTitle')}
-              className="px-0.5 text-compact leading-4 md:text-mini text-app-text-secondary hover:text-app-text"
-            >+{checklistHidden}… {tr('board.card.seeAll')}</button>
-          )}
-        </div>
-      ) : task.subtaskCount > 0 ? (
-        <div className="mt-1">
-          <span
-            title={tr('board.card.subtasksDone', { done: task.subtaskDoneCount, total: task.subtaskCount })}
-            className="inline-flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
-          ><ListTree className="h-3 w-3 shrink-0" aria-hidden />{task.subtaskDoneCount}/{task.subtaskCount}</span>
-        </div>
-      ) : null}
+      {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in
           the drawer). The update time closes the body — but on a REVIEW card the
           review block below owns the tail, and prints the date itself after the
@@ -2357,117 +2261,14 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           ><X className="h-3 w-3" /></button>
         </div>
       )}
-      {ctxMenu && (
-        <ContextMenuPortal open x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)}>
-          {ctxMenu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} layout="menu" />}
-          <button
-            role="menuitem"
-            onClick={(e) => { e.stopPropagation(); setCtxMenu(null); onOpen(task.id); }}
-            className={POPOVER_ITEM}
-            // «Apri» da solo non diceva QUALE delle due superfici: questa è la
-            // scheda, l'altra voce qui sotto è la sessione.
-            title={tr('board.task.openCardTitle')}
-          ><ClipboardList className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.openCard')}</button>
-          {/* Stesso testo che copia il bottone del drawer (`taskCopyText`):
-              titolo + descrizione. Qui è a portata di tasto destro perché il
-              gesto — «prendo questo task e lo incollo altrove» — parte quasi
-              sempre dalla card, senza aprire niente. */}
-          <button
-            role="menuitem"
-            onClick={(e) => { e.stopPropagation(); setCtxMenu(null); void copyTask(); }}
-            className={POPOVER_ITEM}
-          ><Copy className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.card.copyTask')}</button>
-          {canOpenSession && (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); onOpenTopic!(task.assignedTopicId!); }}
-              className={POPOVER_ITEM}
-              title={tr('board.task.openSessionTitle')}
-            ><MessageSquare className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.openSession')}</button>
-          )}
-          {sessionEnded && (
-            <span
-              className={`${POPOVER_ITEM} cursor-default text-app-text-faint`}
-              title={tr('board.task.sessionGoneTitle')}
-            ><MessageSquare className="h-3.5 w-3.5" /> {tr('board.task.sessionGone')}</span>
-          )}
-          {/* Solo quando c'è davvero un turno da tagliare: su una card ferma la
-              voce sarebbe un bottone che risponde 409. `agentBusy` è la stessa
-              domanda che accende il bottone «Ferma» del drawer, così le due
-              superfici compaiono e spariscono insieme. */}
-          {agentBusy && (
-            <>
-              <div className={POPOVER_DIVIDER} />
-              <button
-                role="menuitem"
-                disabled={busy}
-                onClick={(e) => { e.stopPropagation(); setCtxMenu(null); stop(); }}
-                title={stopWord.title}
-                className={POPOVER_ITEM}
-              ><Square className={`h-3.5 w-3.5 fill-current ${STATUS_INK.danger}`} /> {stopWord.label}</button>
-            </>
-          )}
-          {!archived && task.status !== 'done' && (
-            <>
-              <div className={POPOVER_DIVIDER} />
-              <button
-                role="menuitem"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const at = { x: ctxMenu.x, y: ctxMenu.y, value: defaultSnoozeValue() };
-                  setCtxMenu(null);
-                  setSnoozeAt(at);
-                }}
-                title={tr('board.task.snoozeTitle')}
-                className={POPOVER_ITEM}
-              ><AlarmClock className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.snooze')}</button>
-              {task.wakeAt && (
-                <button
-                  role="menuitem"
-                  onClick={(e) => { e.stopPropagation(); setCtxMenu(null); void cancelSnooze(); }}
-                  className={POPOVER_ITEM}
-                ><X className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.snoozeCancel')}</button>
-              )}
-            </>
-          )}
-          <div className={POPOVER_DIVIDER} />
-          {archived ? (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); restore(); }}
-              title={restoreWord.title}
-              className={POPOVER_ITEM}
-            ><ArchiveRestore className="h-3.5 w-3.5 text-app-text-secondary" /> {restoreWord.label}</button>
-          ) : (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); archive(); }}
-              title={dropWord.title}
-              className={POPOVER_ITEM_DANGER}
-            ><Trash2 className="h-3.5 w-3.5" /> {dropWord.label}</button>
-          )}
-        </ContextMenuPortal>
-      )}
-      {snoozeAt && (
-        <ContextMenuPortal open x={snoozeAt.x} y={snoozeAt.y} onClose={() => setSnoozeAt(null)} minWidth={220}>
-          <form
-            className="flex flex-col gap-2 p-2"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); setSnoozeAt(null); void snooze(snoozeAt.value); }}
-          >
-            <TextField
-              type="datetime-local"
-              label={tr('board.task.snoozePrompt')}
-              autoFocus
-              value={snoozeAt.value}
-              onChange={(value) => setSnoozeAt({ ...snoozeAt, value })}
-              onEnter={() => { const v = snoozeAt.value; if (v) { setSnoozeAt(null); void snooze(v); } }}
-            />
-            <Button variant="primary" onClick={snoozeAt.value ? () => { const v = snoozeAt.value; setSnoozeAt(null); void snooze(v); } : false}>
-              {tr('board.task.snooze')}
-            </Button>
-          </form>
-        </ContextMenuPortal>
+      {(ctxMenu || snoozeAt) && (
+        <CardMenu
+          task={task} live={live} archived={archived} busy={busy}
+          canOpenSession={canOpenSession} sessionEnded={sessionEnded} agentBusy={agentBusy}
+          menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
+          onOpen={onOpen} onOpenTopic={onOpenTopic} onCopy={copyTask} onStop={stop}
+          onSnooze={snooze} onCancelSnooze={cancelSnooze} onRestore={restore} onArchive={archive}
+        />
       )}
     </div>
   );

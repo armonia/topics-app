@@ -6,6 +6,7 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -856,15 +857,16 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
 
-      const trigger = page.getByTestId("chat-session-config");
+      // The effort lives in the session profile panel (card 2e4d42e3).
+      const trigger = page.getByTestId("session-profile-pill");
       await expect(trigger, "the composer offers a config control").toBeVisible({ timeout: 10_000 });
       await trigger.click();
 
-      const panel = page.getByTestId("chat-session-config-panel");
+      const panel = page.getByTestId("session-profile-panel");
       await expect(panel).toBeVisible({ timeout: 5_000 });
 
-      // L'effort e' la manopola che questa superficie serve davvero.
-      await expect(panel, "il pannello mostra i tier di effort").toContainText(/effort/i);
+      await unfoldProfile(page);
+      await expect(panel.getByTestId("session-profile-section-effort"), "il pannello mostra i tier di effort").toBeVisible();
 
       // L'autonomia NON sta più qui dentro: da quando decide davvero
       // `--permission-mode` è tornata in vista nel composer, sempre leggibile

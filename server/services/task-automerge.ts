@@ -34,6 +34,7 @@ import { isOwnGitRoot } from "../lib/git-own-root";
 import { join } from "path";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { REALIGN_GATES_INSTRUCTION, runStaticGates, type StaticGateVerdict } from "./task-automerge-gates";
+import { undoLandMerge } from "./land-merge-undo";
 import { worktreeHasNoGit, worktreeRegistrationLost } from "./worktree-registration";
 import { carriedBranch, isPlainBranchName, UNPLANTED_DELIVERY_COMMIT } from "./branch-on-origin";
 import { findOrResignViolations } from "./land-attribution-gate";
@@ -676,7 +677,7 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
         const state = await port.requeueState(repoPath, (await port.repo(repoPath).then((r) => (r.ok ? r.value : ""))), pr);
         if (!state.ok) return state;
         if (state.value.headRefOid !== head) return { ok: false, error: "the head moved" };
-        if (state.value.mergeable !== "MERGEABLE" || state.value.requiredRed.length) return { ok: false, error: `non unibile o controlli rossi (${state.value.mergeable})` };
+        if (state.value.mergeable !== "MERGEABLE" || state.value.requiredRed.length) return { ok: false, error: `non unibile o controlli rossi (${state.value.mergeable})`, later: state.value.mergeable === "UNKNOWN" };
         return port.enqueuePullRequest(repoPath, state.value.id, head);
       },
     };
@@ -1024,14 +1025,19 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
       return { note };
     }
 
+    /** Takes the realign merge back; a non-null answer says why it stayed (see `undoLandMerge`). */
+    const undoMerge = (cwd: string, before: string, live: boolean) =>
+      undoLandMerge(runGit, { cwd, before, live, branch: target.branch, defaultBranch });
+    const leftNote = (why: string | null) => (why ? `. La fusione è rimasta nel worktree: ${why}` : "");
+
     /** Fast static gates on the merged tree; red = branch reset, so the next land measures again. */
     async function redGates(wtPath: string, before: string | null, behind: number, live: boolean): Promise<AutoMergeResult | null> {
       const verdict = gates ? await gates(wtPath) : null; if (!verdict) return null;
       const unmeasured = verdict.kind === "unmeasured";
       const kept = !unmeasured && live && keepMergeOnRed;
-      if (before && !kept) await runGit(wtPath, ["reset", "--hard", before]);
+      const left = before && !kept ? await undoMerge(wtPath, before, live) : null;
       return { status: "skipped", code: unmeasured ? "realign-gates-unmeasured" : kept ? "realign-gates-red-kept" : "realign-gates-red",
-        reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. ${kept ? "La fusione è rimasta nel tuo worktree" : "Non ho spinto niente, il ramo è com'era"}` };
+        reason: `il ramo '${target.branch}' era indietro di ${behind} commit su '${defaultBranch}' e ${unmeasured ? "i cancelli statici non hanno potuto misurare la fusione" : "la fusione fa uscire rosso un cancello statico"}: ${verdict.detail}. ${kept ? "La fusione è rimasta nel tuo worktree" : left ? `Non ho spinto niente${leftNote(left)}` : "Non ho spinto niente, il ramo è com'era"}` };
     }
 
     const repairOrder = () => repairManifestOrder({
@@ -1146,26 +1152,26 @@ export function createTaskAutoMerge(deps: AutoMergeDeps) {
           // meant); a duplicate spec id is renumbered on the branch's own copy.
           const migClash = await migrationNumberCollision(runGit, repoPath, target.branch, defaultBranch);
           if (migClash) {
-            await runGit(wtPath, ["reset", "--hard", headBefore]);
-            return { status: "skipped", code: "realign-migration-collision", reason: migClash };
+            const left = await undoMerge(wtPath, headBefore, live !== null);
+            return { status: "skipped", code: "realign-migration-collision", reason: migClash + leftNote(left) };
           }
           const dup = await renumberDuplicateSpecIds(wtPath, headBefore);
           if (dup.ambiguous) {
-            await runGit(wtPath, ["reset", "--hard", headBefore]);
+            const left = await undoMerge(wtPath, headBefore, live !== null);
             return {
               status: "skipped", code: "realign-duplicate-id-ambiguous",
               reason:
                 `la fusione di '${defaultBranch}' nel ramo porta due definizioni di \`${dup.ambiguous.id}\` in ` +
                 `${dup.ambiguous.file} e non riesco a dire con certezza quale sia quella del ramo. Rinumerala tu nel ` +
-                `primo id libero (\`${dup.ambiguous.freeId}\`), aggiorna i suoi @covers/riferimenti, poi rimetti in review`,
+                `primo id libero (\`${dup.ambiguous.freeId}\`), aggiorna i suoi @covers/riferimenti, poi rimetti in review` + leftNote(left),
             };
           }
           // After the renumbering: a duplicate inside `openspec/specs` is settled above, what is left
           // (typically an id already in an active change) is not the branch's to keep.
           const specClash = await specIdCollision(runGit, wtPath, "HEAD", defaultBranch);
           if (specClash) {
-            await runGit(wtPath, ["reset", "--hard", headBefore]);
-            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash };
+            const left = await undoMerge(wtPath, headBefore, live !== null);
+            return { status: "skipped", code: "realign-spec-id-collision", reason: specClash + leftNote(left) };
           }
           const afterMerge = (await runGit(wtPath, ["rev-parse", "HEAD"])).stdout.trim() || null;
           onRealigned(

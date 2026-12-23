@@ -22,6 +22,7 @@
  */
 
 import { bareModelId } from "./modelMaker";
+import { newerThanTableKey, newestKeyOfFamily, parseClaudeModelId, warnGuessedRow } from "./claude-model-id";
 
 export interface ModelPrice {
   input: number;
@@ -59,11 +60,15 @@ const PRICE_TABLE: Record<string, ModelPrice> = {
   "claude-mythos-5-1": price(10, 50, 0.025),
   "claude-fable-5": price(10, 50),
   "claude-mythos-5": price(10, 50),
+  // Opus 5.6 and Sonnet 5.6 (21/12/2026): same prices, cache rate and fast
+  // mode as 5.5, read on the pricing page that day.
+  "claude-opus-5-6": withFast(price(4, 20, 0.05), 8, 40),
   "claude-opus-5-5": withFast(price(4, 20, 0.05), 8, 40),
   "claude-opus-5": withFast(price(5, 25), 10, 50),
   "claude-opus-4-8": withFast(price(5, 25), 10, 50),
   "claude-opus-4-7": price(5, 25),
   "claude-opus-4-6": price(5, 25),
+  "claude-sonnet-5-6": price(2, 10, 0.05),
   "claude-sonnet-5-5": price(2, 10, 0.05),
   // $2/$10 was launch pricing and became the standard price: the move to
   // $3/$15 announced for 1 September 2026 was cancelled.
@@ -131,6 +136,14 @@ export function modelPrice(model: string): ModelPrice | null {
   const exact = ownModelPrice(model);
   if (exact) return exact;
   const lower = normalizeModel(model);
+  // A release newer than every row of its family is priced as the newest row
+  // of that family. Substring matching would send `claude-opus-5-7` to the
+  // `claude-opus-5` row (Opus 5.0), a price two generations old.
+  const newer = newerThanTableKey(lower, Object.keys(PRICE_TABLE));
+  if (newer) {
+    warnGuessedRow("price", model, newer);
+    return PRICE_TABLE[newer]!;
+  }
   const keys = Object.keys(PRICE_TABLE).sort((a, b) => b.length - a.length);
   // Only the model name may contain the key, never the reverse: "gpt-4o"
   // must not land on the longer "gpt-4o-mini".
@@ -157,10 +170,17 @@ export function ownModelPrice(model: string): ModelPrice | null {
  * make every new model look as expensive as the oldest one.
  */
 function familyFallback(lower: string): ModelPrice | null {
-  if (lower.includes("fable") || lower.includes("mythos")) return PRICE_TABLE["claude-fable-5-2"]!;
-  if (lower.includes("opus")) return PRICE_TABLE["claude-opus-5-5"]!;
-  if (lower.includes("sonnet")) return PRICE_TABLE["claude-sonnet-5-5"]!;
-  if (lower.includes("haiku")) return PRICE_TABLE["claude-haiku-5-5"]!;
+  const family = parseClaudeModelId(lower)?.family
+    ?? (["fable", "mythos", "opus", "sonnet", "haiku"] as const).find((f) => lower.includes(f));
+  if (family) {
+    // Fable and Mythos share prices: a Mythos id with no Mythos row reads Fable's.
+    const key = newestKeyOfFamily(family, Object.keys(PRICE_TABLE))
+      ?? (family === "mythos" ? newestKeyOfFamily("fable", Object.keys(PRICE_TABLE)) : null);
+    if (key) {
+      warnGuessedRow("price", lower, key);
+      return PRICE_TABLE[key]!;
+    }
+  }
   if (lower.includes("o3-mini")) return PRICE_TABLE["gpt-o3-mini"]!;
   if (lower.includes("o3")) return PRICE_TABLE["gpt-o3"]!;
   return null;

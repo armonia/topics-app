@@ -12,11 +12,12 @@ The desktop app (v2 and later) is a **Tauri** shell: a small Rust binary that re
 
 The Rust side is **Tauri** and its official plugins, plus **wry** / **tao** for the webview, and **tokio**, **native-tls**, **sysinfo**, the **objc2** stack (macOS), **webview2-com** and **windows** (Windows), **webkit2gtk**, **javascriptcore-rs**, **cairo-rs**, **glib**, **gio**, **soup3** (Linux). These crates are dual MIT or Apache-2.0 unless their repository says otherwise.
 
-The installers also carry three compiled sidecar binaries, listed under `bundle.externalBin` in the Tauri config:
+The installers also carry four compiled sidecar binaries, listed under `bundle.externalBin` in the Tauri config:
 
 - **topics-server**: the Bun server compiled to a standalone binary with `bun build --compile`. **Bun** itself is MIT, but that build statically embeds Bun's JavaScript engine, **JavaScriptCore** (part of WebKit), into the binary: LGPL-2.1-or-later, with BSD-2-Clause and Apache-2.0 parts. This applies to the macOS, Windows and Linux installers alike, and it is a *static* link, so it is the notice obligation that travels furthest. WebKit's sources, including the exact revision Bun builds, are published at [github.com/oven-sh/webkit](https://github.com/oven-sh/webkit).
 - **pty-bridge**: a Rust daemon that spawns the shell and agent PTYs. Built on **portable-pty** (MIT).
 - **webrtc-bridge**: a Rust daemon that shares one server-side browser pane over WebRTC. Built on **webrtc-rs** (MIT or Apache-2.0), **zune-jpeg** (MIT or Apache-2.0 or Zlib, at your option), and Cisco's **OpenH264** (BSD-2-Clause). H.264 itself is patent-encumbered: the applicable patent terms are Cisco's, published at openh264.org.
+- **turn-host**: a Rust process that runs the native agent turns. Built on **tokio** (MIT), **reqwest** (MIT or Apache-2.0), **rustls** (Apache-2.0 or ISC or MIT) with **AWS-LC** for cryptography (ISC and Apache-2.0, with MIT and BSD-3-Clause parts), **regex** (MIT or Apache-2.0) and **serde_json** (MIT or Apache-2.0).
 
 At runtime and build time Topics also uses, among others:
 

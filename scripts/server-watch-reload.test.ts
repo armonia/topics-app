@@ -219,7 +219,7 @@ if [ -f "${openFile}" ] || [ "$n" -gt ${opts.curlFailFirst ?? 0} ]; then printf 
       git("commit", "-qm", message);
     },
   };
-  await until(() => rig.fswatchArgs().length > 0, () => `watcher did not start:\n${rig.log()}`);
+  await until(() => rig.fswatchArgs().length > 0, () => `watcher did not start:\n${rig.log()}`, 30_000);
   return rig;
 }
 

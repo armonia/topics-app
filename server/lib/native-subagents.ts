@@ -37,6 +37,7 @@ import { isSqliteBusy, writeWhenFree } from "./sqlite-busy";
 import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -120,21 +121,22 @@ export function engineLaunchOf(
 
 /**
  * The aliases `spawn_agent` accepts, mapped to the model the engine runs: the
- * newest of each family in the tested catalog (`MODELS` in
- * `providers/native/provider.ts`). A full id passes as is; one the engine does
- * not run is dropped by the chat route, which falls back to the default.
+ * newest of each family the engine serves (`newestClaudeId`: the live
+ * `/v1/models` list, `CLAUDE_NEWEST` as the floor), so the next release needs
+ * no edit here. Haiku stays on 4.5 on purpose. A full id passes as is; one the
+ * engine does not run is dropped by the chat route, which falls back to the default.
  */
-const ENGINE_ALIASES: Record<string, string> = {
-  opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", fable: "claude-fable-5-2", haiku: "claude-haiku-4-5-20251001",
+const ENGINE_ALIASES: Record<string, () => string> = {
+  opus: () => newestClaudeId("opus"), sonnet: () => newestClaudeId("sonnet"), fable: () => newestClaudeId("fable"), haiku: () => "claude-haiku-4-5-20251001",
 };
 
 export function engineModelOf(model: string | null): string | null {
   if (!model) return null;
   const m = /^(opus|sonnet|fable|haiku)(\[1m\])?$/.exec(model.trim().toLowerCase());
   if (!m) return model;
-  const id = ENGINE_ALIASES[m[1]!]!;
-  // Only these two run the long window on the engine today.
-  return m[2] && (id === "claude-opus-5-5" || id === "claude-sonnet-5-5") ? `${id}[1m]` : id;
+  const id = ENGINE_ALIASES[m[1]!]!();
+  // Only Opus and Sonnet run the long window on the engine today.
+  return m[2] && (m[1] === "opus" || m[1] === "sonnet") ? `${id}[1m]` : id;
 }
 
 /**

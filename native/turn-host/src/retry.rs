@@ -3,17 +3,21 @@
 //! network, so every branch is a unit test; the loop that acts on the verdict
 //! lives in `turn.rs`.
 //!
-//! Not ported: the account switch on a spent plan (`onAccountExhausted`) and
-//! the usage-window read on a 429 (`onSaturated`); a 429 here is always the
-//! backoff kind. A 401 is renewed once through `auth::recover_after_401`: a
-//! different token on disk first, else the OAuth refresh under the file lock.
+//! A 401 is renewed once through `auth::recover_after_401`: a different token on
+//! disk first, else the OAuth refresh under the file lock. A `Wait` on a 429 or
+//! on a spent credit is not taken at face value: the loop first reads the plan's
+//! windows (`usage.rs`) and moves to the next account (`auth::switch_account`).
 
 use std::time::Duration;
 
 /// Attempts in total, the first included (~10 minutes of waiting).
 pub const MAX_ATTEMPTS: u32 = 28;
 const BASE_MS: u64 = 500;
-const CAP_MS: u64 = 30_000;
+/// The longest backoff; a 429 whose end is further away is a spent window, not a wait.
+pub const CAP_MS: u64 = 30_000;
+/// The reasons the loop asks the plan about, before waiting.
+pub const REASON_429: &str = "API 429";
+pub const REASON_CREDIT: &str = "API 400 credit exhausted";
 /// A `retry-after` asking for more than this is asking us to give up instead.
 const RETRY_AFTER_CAP_MS: u64 = 60_000;
 /// Header timeouts a round tolerates before it gives up, over the whole round.
@@ -29,12 +33,14 @@ pub enum Failure {
     Stream { error_type: String, emitted: bool, message: String },
     /// No status, no event: the connection failed or dropped.
     Transport { emitted: bool, headers_timeout: bool, message: String },
+    /// Nothing another attempt could change: the account engine gave up, or every account is spent.
+    Final { message: String },
 }
 
 impl Failure {
     pub fn message(&self) -> &str {
         match self {
-            Failure::Http { message, .. } | Failure::Stream { message, .. } | Failure::Transport { message, .. } => message,
+            Failure::Http { message, .. } | Failure::Stream { message, .. } | Failure::Transport { message, .. } | Failure::Final { message } => message,
         }
     }
 }
@@ -66,13 +72,14 @@ fn contains_plans_billing(b: &str) -> bool {
 
 pub fn classify(f: &Failure) -> Verdict {
     match f {
+        Failure::Final { .. } => Verdict::GiveUp,
         Failure::Http { status, retry_after_ms, body, message } => {
             if *status == 401 {
                 return Verdict::Reauth;
             }
             let text = if body.is_empty() { message } else { body };
             if credit_exhausted(*status, text) {
-                return Verdict::Retry { reason: "API 400 credit exhausted".into(), retry_after_ms: *retry_after_ms };
+                return Verdict::Retry { reason: REASON_CREDIT.into(), retry_after_ms: *retry_after_ms };
             }
             if is_transient_status(*status) {
                 return Verdict::Retry { reason: format!("API {status}"), retry_after_ms: *retry_after_ms };
@@ -102,11 +109,23 @@ pub fn classify(f: &Failure) -> Verdict {
     }
 }
 
-/// `retry-after` as seconds (an HTTP date is not honoured here), capped.
-pub fn parse_retry_after(header: Option<&str>) -> Option<u64> {
+/// `parseRetryAfter`: seconds or an HTTP date, both capped.
+pub fn parse_retry_after(header: Option<&str>, now: u64) -> Option<u64> {
     let s = header?.trim();
-    let secs: f64 = s.parse().ok().filter(|n: &f64| n.is_finite() && *n >= 0.0)?;
-    Some(((secs * 1000.0).round() as u64).min(RETRY_AFTER_CAP_MS))
+    let ms = match s.parse::<f64>().ok().filter(|n| n.is_finite() && *n >= 0.0) {
+        Some(secs) => (secs * 1000.0).round() as u64,
+        None => http_date_ms(s)?.saturating_sub(now),
+    };
+    Some(ms.min(RETRY_AFTER_CAP_MS))
+}
+
+/// An HTTP date in the one form servers may send (`Tue, 22 Dec 2026 07:00:00 GMT`), in epoch milliseconds.
+fn http_date_ms(s: &str) -> Option<u64> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let fields: Vec<&str> = s.split_once(", ")?.1.split(' ').collect();
+    let [day, month, year, time, "GMT"] = fields[..] else { return None };
+    let month = MONTHS.iter().position(|m| *m == month)? + 1;
+    crate::usage::instant_ms(&format!("{year}-{month:02}-{day:0>2}T{time}Z"))
 }
 
 /// Wait after `attempt` (1-based, the one that just failed); `jitter` in [0.75, 1].
@@ -218,12 +237,16 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_is_seconds_and_capped() {
-        assert_eq!(parse_retry_after(Some("2")), Some(2_000));
-        assert_eq!(parse_retry_after(Some("1.5")), Some(1_500));
-        assert_eq!(parse_retry_after(Some("3600")), Some(60_000));
-        assert_eq!(parse_retry_after(Some("soon")), None);
-        assert_eq!(parse_retry_after(None), None);
+    fn retry_after_is_seconds_or_a_date_and_capped() {
+        let at = |header| parse_retry_after(Some(header), 1_797_951_840_000); // 2026-12-22T15:04:00Z
+        assert_eq!(at("2"), Some(2_000));
+        assert_eq!(at("1.5"), Some(1_500));
+        assert_eq!(at("3600"), Some(60_000));
+        assert_eq!(at("Tue, 22 Dec 2026 15:04:05 GMT"), Some(5_000));
+        assert_eq!(at("Tue, 22 Dec 2026 15:03:00 GMT"), Some(0));
+        assert_eq!(at("Wed, 23 Dec 2026 15:04:05 GMT"), Some(60_000));
+        assert_eq!(at("soon"), None);
+        assert_eq!(parse_retry_after(None, 0), None);
     }
 
     #[test]

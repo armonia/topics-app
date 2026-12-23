@@ -65,34 +65,96 @@ fn topics_home() -> PathBuf {
     }
 }
 
-/// Tolerant on purpose: whatever is not the expected shape costs the entry, not the file.
-fn load() -> Vec<Entry> {
-    let Ok(raw) = std::fs::read_to_string(topics_home().join("hooks.json")) else { return Vec::new() };
-    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else { return Vec::new() };
-    let list = match &parsed {
-        Value::Array(a) => a.clone(),
-        other => other["hooks"].as_array().cloned().unwrap_or_default(),
+fn log(msg: &str) {
+    eprintln!("[lifecycle-hooks] {msg}");
+}
+
+/// One line per problem, not one per event; a file that reads clean again re-arms them all.
+fn warn_once(problems: Vec<String>) {
+    static WARNED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut warned = crate::lock(&WARNED);
+    if problems.is_empty() {
+        warned.clear();
+    }
+    for p in problems {
+        if !warned.contains(&p) {
+            log(&p);
+            warned.push(p);
+        }
+    }
+}
+
+/// Every event of `HOOK_EVENTS`: the ones this host does not run belong to the server.
+const KNOWN_EVENTS: &[&str] = &["pre-tool", "post-tool", "session-start", "turn-end", "task-deliver", "worktree-create", "node-run"];
+
+/// `parseHooksConfig`: whatever is not the expected shape costs the entry, not the file, and is named in a warning.
+fn parse(raw: &str) -> (Vec<Entry>, Vec<String>) {
+    if raw.trim().is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let parsed = match crate::json_text::parse(raw) {
+        Ok(v) => v,
+        Err(e) => return (Vec::new(), vec![format!("hooks.json is not valid JSON: {e}")]),
     };
-    list.iter()
-        .filter_map(|e| {
-            let event = match e["event"].as_str()? {
-                "pre-tool" => Event::PreTool,
-                "post-tool" => Event::PostTool,
-                "session-start" => Event::SessionStart,
-                _ => return None,
-            };
-            let cmd = e["cmd"].as_str().filter(|c| !c.trim().is_empty())?.to_string();
-            let timeout_ms = match e["timeoutMs"].as_f64() {
-                Some(n) if n.is_finite() && n > 0.0 => (n.round() as u64).min(MAX_TIMEOUT_MS),
-                _ => DEFAULT_TIMEOUT_MS,
-            };
-            let tool = match event {
-                Event::PreTool | Event::PostTool => e["tool"].as_str().filter(|t| !t.is_empty()).map(str::to_string),
-                Event::SessionStart => None,
-            };
-            Some(Entry { event, cmd, timeout_ms, tool })
-        })
-        .collect()
+    let Some(list) = parsed.as_array().or_else(|| parsed["hooks"].as_array()) else {
+        return (Vec::new(), vec!["hooks.json must be an object with a \"hooks\" array".into()]);
+    };
+    let mut warnings = Vec::new();
+    let hooks = list.iter().enumerate().filter_map(|(i, e)| entry(i, e, &mut warnings)).collect();
+    (hooks, warnings)
+}
+
+fn entry(i: usize, e: &Value, warnings: &mut Vec<String>) -> Option<Entry> {
+    if !e.is_object() {
+        warnings.push(format!("hooks[{i}] is not an object and was dropped"));
+        return None;
+    }
+    let Some(name) = e["event"].as_str().filter(|n| KNOWN_EVENTS.contains(n)) else {
+        let said = e.get("event").map_or("undefined".to_string(), Value::to_string);
+        warnings.push(format!("hooks[{i}] names an unknown event {said} and was dropped (known: {})", KNOWN_EVENTS.join(", ")));
+        return None;
+    };
+    let Some(cmd) = e["cmd"].as_str().filter(|c| !c.trim().is_empty()) else {
+        warnings.push(format!("hooks[{i}] ({name}) has no \"cmd\" and was dropped"));
+        return None;
+    };
+    let asked_ms = e["timeoutMs"].as_f64().filter(|n| n.is_finite() && *n > 0.0);
+    if e.get("timeoutMs").is_some() && asked_ms.is_none() {
+        warnings.push(format!("hooks[{i}] ({name}) has a \"timeoutMs\" that is not a positive number; the default applies"));
+    }
+    let filters = matches!(name, "pre-tool" | "post-tool");
+    if e.get("tool").is_some_and(|t| !filters || !t.is_string()) {
+        warnings.push(format!("hooks[{i}] ({name}) declares \"tool\", which only a pre-tool or post-tool hook may use as a string; ignored"));
+    }
+    let event = match name {
+        "pre-tool" => Event::PreTool,
+        "post-tool" => Event::PostTool,
+        "session-start" => Event::SessionStart,
+        _ => return None,
+    };
+    Some(Entry {
+        event,
+        cmd: cmd.to_string(),
+        timeout_ms: asked_ms.map_or(DEFAULT_TIMEOUT_MS, |n| (n.round() as u64).min(MAX_TIMEOUT_MS)),
+        tool: e["tool"].as_str().filter(|t| filters && !t.is_empty()).map(str::to_string),
+    })
+}
+
+fn load() -> Vec<Entry> {
+    let file = topics_home().join("hooks.json");
+    let raw = match std::fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(e) => {
+            // No file is the normal state of a machine that never declared a hook.
+            if e.kind() != std::io::ErrorKind::NotFound {
+                warn_once(vec![format!("cannot read {}: {e}", file.display())]);
+            }
+            return Vec::new();
+        }
+    };
+    let (hooks, warnings) = parse(&raw);
+    warn_once(warnings.into_iter().map(|w| format!("{}: {w}", file.display())).collect());
+    hooks
 }
 
 /// Does this machine declare at least one hook for `event`?
@@ -106,7 +168,7 @@ fn stdout_object(stdout: &str) -> Option<Value> {
     if !t.starts_with('{') || !t.ends_with('}') {
         return None;
     }
-    serde_json::from_str::<Value>(t).ok().filter(Value::is_object)
+    crate::json_text::parse(t).ok().filter(Value::is_object)
 }
 
 fn updated_input(stdout: &str) -> Option<Value> {
@@ -124,14 +186,6 @@ fn capped(bytes: Vec<u8>) -> String {
     s.chars().take(MAX_CAPTURE).collect()
 }
 
-fn kill_group(pid: u32) {
-    // SAFETY: a plain signal to the process group the hook leads.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-        libc::kill(pid as i32, libc::SIGKILL);
-    }
-}
-
 async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
     let mut buf = Vec::new();
     if let Some(mut p) = pipe {
@@ -143,16 +197,24 @@ async fn read_all<R: AsyncReadExt + Unpin>(pipe: Option<R>) -> Vec<u8> {
 /// Runs ONE command under its ceiling.
 async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
     let label = format!("{} hook `{}`", entry.event.name(), entry.cmd);
-    let mut cmd = tokio::process::Command::new("/bin/sh");
-    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0).kill_on_drop(true);
+    let mut cmd = tokio::process::Command::new(crate::platform::sh_program());
+    cmd.arg("-lc").arg(&entry.cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::isolate(&mut cmd);
     if let Some(cwd) = payload["cwd"].as_str().filter(|c| !c.is_empty()) {
         cmd.current_dir(cwd);
     }
     if entry.event == Event::PreTool {
         cmd.env("TOPICS_HOOK_REWRITE", "1");
     }
-    let Ok(mut child) = cmd.spawn() else { return Outcome::default() };
-    let pid = child.id().unwrap_or(0);
+    let proceed = |why: String| {
+        log(&format!("{label} did not answer ({why}); the action proceeds"));
+        Outcome::default()
+    };
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return proceed(format!("could not start: {e}")),
+    };
+    let tree = crate::platform::Tree::of(&child);
     let mut stdin = child.stdin.take();
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
@@ -172,7 +234,8 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         Ok(r) => r,
         Err(_) => {
             // The ceiling answers by itself: kill the whole tree, then let the action go.
-            kill_group(pid);
+            log(&format!("{label} exceeded {}ms and was killed; the action proceeds", entry.timeout_ms));
+            tree.stop();
             tokio::time::sleep(Duration::from_millis(GRACE_AFTER_KILL_MS.min(entry.timeout_ms).min(100))).await;
             return Outcome::default();
         }
@@ -185,12 +248,12 @@ async fn run_one(entry: &Entry, payload: &Value) -> Outcome {
         };
     }
     // These two only inform: a failing one is a warning, never a veto.
+    let said = [err.trim(), out.trim()].into_iter().find(|s| !s.is_empty());
+    let exited = code.map_or("by signal".to_string(), |c| c.to_string());
     if entry.event != Event::PreTool {
-        return Outcome::default();
+        return proceed(format!("exited {exited}: {}", said.unwrap_or("").chars().take(200).collect::<String>()));
     }
-    let reason = [err.trim(), out.trim()].into_iter().find(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| {
-        format!("{label} exited {} with no message", code.map(|c| c.to_string()).unwrap_or_else(|| "by signal".into()))
-    });
+    let reason = said.map_or_else(|| format!("{label} exited {exited} with no message"), str::to_string);
     Outcome { veto: Some(reason), ..Outcome::default() }
 }
 
@@ -208,7 +271,18 @@ pub async fn run(event: Event, session: &str, cwd: &str, tool: Option<(&str, &Va
     let mut rewritten: Option<Value> = None;
     let mut contexts: Vec<String> = Vec::new();
     for h in &hooks {
+        let started = std::time::Instant::now();
         let o = run_one(h, &payload).await;
+        // One line per hook run: without it nothing proves a hook fired.
+        log(&format!(
+            "ran {} `{}`{} ok={} context={} {}ms",
+            h.event.name(),
+            h.cmd,
+            tool.map_or(String::new(), |(name, _)| format!(" tool={name}")),
+            o.veto.is_none(),
+            if o.additional_context.is_some() { "yes" } else { "no" },
+            started.elapsed().as_millis()
+        ));
         if o.veto.is_some() {
             return o;
         }
@@ -238,6 +312,17 @@ mod tests {
         assert!(additional_context(r#"{"hookSpecificOutput":{"additionalContext":"  "}}"#).is_none());
         assert_eq!(updated_input(r#"{"hookSpecificOutput":{"updatedInput":{"a":1}}}"#), Some(json!({"a":1})));
         assert!(updated_input(r#"{"hookSpecificOutput":{"updatedInput":[1]}}"#).is_none());
+    }
+
+    #[test]
+    fn a_broken_entry_is_named_and_the_good_ones_stay() {
+        let (hooks, warnings) = parse(r#"{"hooks":[1,{"cmd":"x"},{"event":"pre-tool","cmd":""},{"event":"node-run","cmd":"x"},{"event":"post-tool","cmd":"ok","tool":7,"timeoutMs":"5"}]}"#);
+        assert_eq!(hooks.iter().map(|h| (h.cmd.as_str(), h.timeout_ms, h.tool.is_none())).collect::<Vec<_>>(), [("ok", DEFAULT_TIMEOUT_MS, true)]);
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
+        assert!(warnings[1].starts_with("hooks[1] names an unknown event undefined"), "{}", warnings[1]);
+        assert_eq!(parse("{}").1, ["hooks.json must be an object with a \"hooks\" array"]);
+        assert!(parse(" ").1.is_empty());
+        assert!(parse("[]").1.is_empty());
     }
 
     #[test]

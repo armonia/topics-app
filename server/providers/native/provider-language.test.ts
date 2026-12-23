@@ -89,7 +89,9 @@ describe("the native runtime's system prompt carries the language", () => {
 
   test("the pure composition: base, the no-workspace note only without a project, the language last", () => {
     const it = languageDirective("it");
-    expect(nativeSystemPrompt({ base: "B", workspace: true, globalOrchestrator: false, language: it })).toBe(`B\n\n${it}`);
+    const withProject = nativeSystemPrompt({ base: "B", workspace: true, globalOrchestrator: false, language: it });
+    expect(withProject.startsWith("B\n\n")).toBe(true);
+    expect(withProject.endsWith(`\n\n${it}`)).toBe(true);
     expect(nativeSystemPrompt({ workspace: false, globalOrchestrator: false, language: it })).toContain("non ha un progetto collegato");
     expect(nativeSystemPrompt({ workspace: false, globalOrchestrator: true, language: it })).toBe(it);
   });

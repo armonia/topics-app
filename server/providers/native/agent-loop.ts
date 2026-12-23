@@ -19,6 +19,7 @@
  * simple and one more dependency on a path this central is paid for forever.
  */
 
+import { isBlankForApi } from "./blank-text";
 import { AllAccountsExhaustedError, switchAccountAfterExhaustion, getAccessToken, recoverAfter401 } from "./auth";
 import { claudeCliUserAgent } from "./cli-user-agent";
 import {
@@ -427,9 +428,15 @@ export async function pingPromptCache(
     ...m,
     content: Array.isArray(m.content) ? m.content.map((b) => ({ ...b })) : m.content,
   }));
+  // The tools as the turn sent them: `runAgentTurn` defers the MCP schemas
+  // behind `tool_search`, and a ping with them loaded is another prefix, a
+  // cache write instead of a read. Callers pass the offered list, as the turn
+  // receives it.
+  const offered = opts.tools;
+  const tools = () => withDeferredMcp(offered?.() ?? CODING_TOOLS, history);
   // max_tokens is not part of the cache key; a legacy thinking budget keeps
   // it above the budget, as the loop does.
-  const { body, longWindow } = buildRoundRequest({ ...opts, history, maxTokens: 1 });
+  const { body, longWindow } = buildRoundRequest({ ...opts, history, tools, maxTokens: 1 });
   body.messages = [...history, { role: "user", content: KEEP_ALIVE_PROMPT }];
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), KEEP_ALIVE_TIMEOUT_MS);
@@ -462,6 +469,28 @@ export async function pingPromptCache(
   } finally {
     clearTimeout(timer);
     abort.abort();
+  }
+}
+
+/**
+ * One 1-token request on `model` with the loop's own headers and body, the
+ * proof a model answers on this account before saved choices move to it
+ * (`services/model-follow.ts`): a model the API lists can still be refused,
+ * Sonnet 5.5 answered 400 in September until the user-agent followed the CLI.
+ * Returns the HTTP status, 0 when there is no token or no answer.
+ */
+export async function probeModel(model: string, timeoutMs = 30_000): Promise<number> {
+  const token = await getAccessToken().catch(() => null);
+  if (!token) return 0;
+  const { body, longWindow } = buildRoundRequest({ model, history: [{ role: "user", content: "ping" }], maxTokens: 1 });
+  try {
+    const res = await fetch(anthropicMessagesUrl(), {
+      method: "POST", headers: apiHeaders(token, longWindow), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel().catch(() => undefined);
+    return res.status;
+  } catch {
+    return 0;
   }
 }
 
@@ -1266,7 +1295,7 @@ export async function runAgentTurn(
           }
           // The prose of the discarded round was already streamed: keep it in
           // the history and ask the model to go on, so it is not written twice.
-          const kept = round.blocks.filter((b) => b.type === "text" && (b.text ?? "").trim());
+          const kept = round.blocks.filter((b) => b.type === "text" && !isBlankForApi(b.text ?? ""));
           opts.history.pop();
           if (kept.length > 0) {
             opts.history.push({ role: "assistant", content: forApi(kept) });

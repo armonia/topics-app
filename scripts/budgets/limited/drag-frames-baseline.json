@@ -1,0 +1,67 @@
+{
+  "$schema": "drag-frames-baseline-v1",
+  "surface": "kanban-board-drag",
+  "recorded": true,
+  "updated": "2026-08-15",
+  "why": [
+    "The goal asks for a stable 60 FPS while dragging, and nothing in this repo measured what the main thread does WHILE the pointer is down. The scroll bench (scripts/fluido-baseline.json) measures a virtualised transcript, which is a different machine: there the per-frame work is virtuoso mounting rows, here it is dnd-kit running collision detection against every registered droppable on every pointer move, plus the DragOverlay and the board's own state. A regression in one is invisible to the other.",
+    "The surface is the Kanban board because that is where dragging happens and because it is where the volume is: 449 of the 467 root cards on the live board are `done` (measured 2026-08-15), and until the column was paged every one of them was live DOM re-rendered on every `task:*` event and inside every drag move.",
+    "The bench is tests/e2e/board-drag-frames.spec.ts, the judge is scripts/check-drag-frames.ts. The spec asserts no threshold on purpose: a red there would be a statement about the machine, and a suite that goes red for that gets ignored."
+  ],
+  "recorded_why": "`recorded: false` means NO measurement has ever been taken on any machine, so the numbers in `budget` come from the product goal and not from this bench. While it is false the gate exits 2 (not measurable) instead of green: a budget that has never seen a real number cannot tell 'fine' from 'the bench measured nothing'. Record it with `bun run check:drag -- --update-baseline`, on an idle machine, and commit the diff.",
+  "protocol": {
+    "passes": 3,
+    "warmup_passes": 1,
+    "steps_per_drag": 60,
+    "done_seeded": 150,
+    "todo_seeded": 8,
+    "route": "todo card -> in progress -> backlog, one pointer move per animation frame",
+    "aggregation": "median of the 3 timed passes"
+  },
+  "measured": {
+    "_": "Median of 19 healthy ink-budget CI jobs under the 1 CPU / 2 GB quota (in-quota.sh branch systemd-user), 2026-12-22, run ids 51062325999 to 51100142014. Ranges: p95_frame_ms 49.9-83.3, worst_frame_ms 83.2-116.7, longtask_count 0-8. The log does not print p50 or long task milliseconds.",
+    "p95_frame_ms": 66.7,
+    "worst_frame_ms": 100,
+    "longtask_count": 5,
+    "calibration_gap_ms": 16.7,
+    "cards_rendered": 33
+  },
+  "budget": {
+    "_": "The threshold that makes the gate exit non-zero. Every number has its reason in `budget_why`. Until `recorded` is true these are the product goal written down, not a measurement.",
+    "p95_frame_ms": 125,
+    "worst_frame_ms": 250,
+    "longtask_count": 16
+  },
+  "budget_why": {
+    "p95_frame_ms": "125 ms = about 1.5 x the worst healthy run under the quota (83.3 ms over 19 runs, median 66.7). The 50 ms per frame probe gave 100 ms, so this number alone does not catch it: the long task count does.",
+    "worst_frame_ms": "250 ms: a stall guard, twice the worst healthy run under the quota (116.7 ms over 19 runs). The 50 ms per frame probe gave 150 ms, so the long task count is what catches it.",
+    "longtask_count": "16 = 2 x the worst healthy run under the quota (8 long tasks, again the worst over 19 later runs, median 5). The 16 ms per frame probe gave 71 and 92, the 50 ms one 309 (run 51102586825): both stay red."
+  },
+  "guards": {
+    "_": "Not quality thresholds: the conditions under which the measurement MEANS anything. Outside them the gate exits 2 (not measurable) instead of a red that speaks about the machine rather than the product.",
+    "calibration_gap_ms_ceiling": 40,
+    "calibration_why": "Idle cadence measured on a BLANK page, that is what the machine can deliver right now. 20 ms is 50 Hz: below that it is not the app that stutters, and the 16.7 ms budget could not be met by any app. Measured outside the app page on purpose, otherwise the app's own slowness would widen the guard exactly when the defect gets worse.",
+    "frames_floor": 30,
+    "drag_span_px_floor": 200,
+    "cards_rendered_floor": 20,
+    "drops_committed_floor": 3,
+    "witness_why": "Frames collected, pixels travelled, cards actually drawn on the board, and drops the SERVER confirmed. A bench that waggles the mouse over a static board reports a perfect p95 forever: `drops_committed` is the one that cannot be faked, because it means dnd-kit really picked the card up and the drop really changed a column. `drops_committed_floor` equals `protocol.passes`: every timed pass must have landed."
+  },
+  "update_rule": {
+    "_": "How `--update-baseline` recomputes the budgets from the numbers just measured. It lives here and not in the code so that the diff of an update shows the rule it was made with. The FLOOR keeps a measurement of zero from producing a budget of zero, which nobody could ever meet.",
+    "p95_frame_ms": {
+      "floor": 16.7,
+      "multiplier": 1.5
+    },
+    "worst_frame_ms": {
+      "floor": 100,
+      "multiplier": 2
+    },
+    "longtask_count": {
+      "floor": 1,
+      "multiplier": 2
+    }
+  },
+  "how_to_see_it_red": "TOPICS_DRAG_JANK_MS=40 bun run check:drag. It burns 40 ms inside a real capture-phase `pointermove` listener, which is the exact shape of the defect this bench exists to catch: work proportional to drag events, the way a board that re-renders all its columns per move behaves. Lowering the threshold instead would only prove that `>` works.",
+  "limited_profile_why": "Registrato dalla run CI 50702959147 sotto quota 1 CPU/2G: p95 50 ms, peggior frame 83,4 ms, 2 long task; budget = misura x1,5 / x1,8 / x2. Una sola corsa: riallineare con --update-baseline quando c'e' un secondo campione."
+}

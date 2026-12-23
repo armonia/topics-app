@@ -698,6 +698,14 @@ of the last commit, the reflog of HEAD and the mtime of the changed files):
   of its own (`own-ignored-file.ts`). When one of these fails it SHALL be slimmed
   and kept, and the reason counted.
 
+An ignored FOLDER (`git status` reports it whole, such as the Tauri sidecars in
+`desktop-tauri/src-tauri/binaries`) SHALL NOT count as the worktree's own when
+every file inside is regenerable by name or byte-identical to the same path in the
+main checkout, sizes compared first and contents read in chunks without blocking the
+server. A precious name inside, a link, a file that differs or exists only in the
+worktree, a missing main checkout, or more than 500 files or 512 MiB compared SHALL
+keep the folder (fail-closed).
+
 A worktree with commits found nowhere else (not on origin, not in main, no merged
 pull request with that tip) SHALL NOT be touched, not even slimmed, only reported.
 A probe that does not answer (lsof, git, the card database) SHALL count as a
@@ -716,6 +724,13 @@ the reason, as counts, to `~/.topics/worktree-sweep/last.json` and
 - **THEN** only the clean published one SHALL be gone, the unpublished one SHALL
   be flagged and untouched, and the regenerable folders of the 2-day one SHALL be
   gone with the worktree still there
+
+#### Scenario: an ignored folder that is a copy of the main checkout's
+- **GIVEN** a worktree idle 8 days and published, whose only ignored path is
+  `desktop-tauri/src-tauri/binaries`, a clone of the main checkout's
+- **WHEN** the round runs
+- **THEN** it SHALL be removed; with one more file in that folder that the main
+  checkout does not have, or a `.env` inside, it SHALL stay
 
 ### Requirement: WORKTREE-STD-01 — La radice delle worktree e i suoi tetti sono impostazioni della macchina
 **Intersects:** KANBAN-76
