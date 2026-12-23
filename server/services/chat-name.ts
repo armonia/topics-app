@@ -41,7 +41,7 @@ export function chatNamePrompt(messages: readonly Said[], current?: string): str
 
 /** The model's answer as a name, or null when it is not one (an error, a sentence, a list). */
 export function readChatName(raw: string): string | null {
-  const plain = (raw ?? "").replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "");
+  const plain = (raw ?? "").replace(/\p{Extended_Pictographic}|\u200d|\ufe0f/gu, "");
   const name = ripulisci(plain)?.replace(/\s+/g, " ").replace(/[.,;:]+$/, "").trim();
   if (!name || /^same$/i.test(name)) return null;
   return name.length <= 60 && name.split(" ").length <= 9 ? name : null;
