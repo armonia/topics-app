@@ -19,6 +19,7 @@ import {
   MEASURED_WEIGHT_FLOOR_GB, MEASURED_WEIGHT_KEPT, MEASURED_WEIGHT_MIN_CARDS, MEASURED_WEIGHT_WINDOW_MS,
   createCardWeightMeter, fileCardWeightStore,
 } from "./dispatch-card-weight";
+import { createCardLiveWeights } from "../lib/card-live-weight";
 import { AGENT_COST_CEILING_MEM_GB } from "../../shared/board";
 
 const B = "attilio";
@@ -91,6 +92,29 @@ describe("cosa non è un voto", () => {
     const { m, card } = meter();
     card("a", 1.5); card("b", 1.5); card("c", 1.5);
     expect(m.measuredGB(B)).toBeNull();
+  });
+
+  it("without a baseline the session's own measured peak still votes (a queue that is never idle)", () => {
+    const peaks: Record<string, number> = { a: 0.6, b: 0.7, c: 0.8 };
+    const m = createCardWeightMeter({ livePeakGB: (id) => peaks[id] ?? null });
+    for (const id of ["a", "b", "c", "unread"]) {
+      m.sample(3, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    // "unread" has no peak and no baseline: no vote, so the median stays that of a, b and c.
+    expect(m.measuredGB(B)).toBeCloseTo(0.7, 6);
+  });
+
+  it("a later turn with no baseline keeps the tree reading the card already has", () => {
+    const { m, clock } = meter();
+    m.sample(1, []);
+    for (const id of ["a", "b", "c"]) m.sample(3, [{ taskId: id, projectId: B }]);
+    clock.t += 7 * 60 * 60_000; // the idle reading expired
+    for (const id of ["a", "b", "c"]) {
+      m.sample(5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeCloseTo(2, 6);
   });
 
   it("una lettura assente o rotta non tocca né la base né le card", () => {
@@ -379,5 +403,72 @@ describe("the saved ledger at its edges (MACHINE-36)", () => {
       m.finish(id);
     }
     expect(m.measuredGB(B)).toBeCloseTo(2);
+  });
+});
+
+describe("a turn with no idle baseline (MACHINE-36)", () => {
+  it("never lowers a vote already saved", () => {
+    const vote = (taskId: string) => ({ taskId, gb: 6, at: Date.now() });
+    const store = { load: () => JSON.stringify({ [B]: ["a", "b", "c"].map(vote) }), save: () => {} };
+    const m = createCardWeightMeter({ store, livePeakGB: () => 0.5 });
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBe(6);
+  });
+
+  it("takes a session peak only from its third reading", () => {
+    const live = createCardLiveWeights({ diskBytes: () => null });
+    const read = (id: string) => live.record([{ taskId: id, memMB: 307, cpuPct: null, pids: [] }]);
+    const m = createCardWeightMeter({
+      livePeakGB: (id, min) => { const mb = live.lastPeakMB(id, min); return mb === null ? null : mb / 1024; },
+    });
+    const turn = () => {
+      for (const id of ["a", "b", "c"]) {
+        read(id);
+        m.sample(1.5, [{ taskId: id, projectId: B }]);
+        m.finish(id);
+      }
+    };
+    turn();
+    turn();
+    expect(m.measuredGB(B)).toBeNull(); // the list price holds
+    turn();
+    expect(m.measuredGB(B)).toBe(MEASURED_WEIGHT_FLOOR_GB);
+  });
+});
+
+describe("which saved vote a turn may replace (MACHINE-36)", () => {
+  const saved = (gbs: number[]) => {
+    const at = Date.now();
+    const text = JSON.stringify({ [B]: gbs.map((gb, i) => ({ taskId: "abc"[i], gb, at })) });
+    return { load: () => text, save: () => {} };
+  };
+
+  it("with a baseline the new reading replaces it, lower included", () => {
+    const m = createCardWeightMeter({ store: saved([6, 6, 6]) });
+    m.sample(0.8, []);
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.8, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeCloseTo(1, 6);
+  });
+
+  it("without a baseline the card keeps its own vote, not another card's", () => {
+    const m = createCardWeightMeter({ store: saved([2, 3, 6]), livePeakGB: () => 0.5 });
+    m.sample(1.5, [{ taskId: "c", projectId: B }]);
+    m.finish("c");
+    expect(m.measuredGB(B)).toBe(3);
+  });
+
+  it("a session peak of zero is not a reading", () => {
+    const m = createCardWeightMeter({ livePeakGB: () => 0 });
+    for (const id of ["a", "b", "c"]) {
+      m.sample(1.5, [{ taskId: id, projectId: B }]);
+      m.finish(id);
+    }
+    expect(m.measuredGB(B)).toBeNull();
   });
 });

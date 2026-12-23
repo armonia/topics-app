@@ -131,6 +131,13 @@ export function gitQuestions(report: string, knownIds?: ReadonlySet<string>): { 
 /** Extensions that make a backticked token a path rather than a name. */
 const EXTENSIONS = /\.(ts|tsx|js|jsx|mjs|sql|json|md|sh|rs|css|html|yml|yaml)$/;
 
+/** `.md/.txt/.js`: a list of extensions, which names no file. */
+const EXTENSION_LIST = /^\.[a-z0-9]+(?:\/\.[a-z0-9]+)+$/i;
+
+/** What the path pattern leaves behind in front of a match: `~/`, the `/` of an
+ *  absolute path, or the dot of `.github/` and `.md`. Not the `//` of a URL. */
+const PATH_PREFIX = /(?:~\/\.?|(?<![\w.:/~-])\/\.?|(?<![\w./])\.)$/;
+
 /**
  * Words that appear inside backticks in these reports and are NOT symbols the
  * author claims to have written: shell/tool names, and the vocabulary of the
@@ -263,8 +270,10 @@ export function extractClaims(report: string, knownIds?: ReadonlySet<string>): C
 
   // `path/file.ts:123` and `path/file.ts`, backticked or bare.
   for (const m of report.matchAll(/`?\b([\w./-]+\.[a-z]{2,4})(?::(\d+))?\b`?/g)) {
-    const p = m[1]!;
-    if (!EXTENSIONS.test(p)) continue;
+    if (!EXTENSIONS.test(m[1]!)) continue;
+    const start = m.index! + m[0].indexOf(m[1]!);
+    const p = (PATH_PREFIX.exec(report.slice(0, start))?.[0] ?? "") + m[1]!;
+    if (EXTENSION_LIST.test(p)) continue;
     push({ kind: "file", path: p, ...(m[2] ? { line: Number(m[2]) } : {}) });
   }
 

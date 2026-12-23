@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeTool } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 import type { TurnSpec } from "./turn-spec";
@@ -27,7 +27,7 @@ const home = scratch("home");
 const project = scratch("project");
 const TOKEN = "d".repeat(64);
 const ENV: Record<string, string | undefined> = {
-  TOPICS_AI_BRIDGE_SOCKET: join(tmpdir(), `real-spec-${process.pid}.sock`),
+  TOPICS_AI_BRIDGE_SOCKET: testBridgeSocket("real-spec"),
   TOPICS_DATA_DIR: dataDir, TOPICS_HOME: join(home, ".topics"), HOME: home,
   TOPICS_AI_BRIDGE: "1", TOPICS_CREDENTIALS_KEYCHAIN: "0", NO_TLS: "1",
   PORT: undefined, TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined,
@@ -189,7 +189,7 @@ describe("the spec of a real native turn, on the turn host", () => {
 
   test("a chat with a project: the whole tool list, its Topics context and its delegation counter", async () => {
     const r = await run(addTopic("project", { projectPath: project }), "real-project");
-    expect(toolNames(r.spec)).toEqual(expect.arrayContaining([...EVERY_TOOL, "bash", "run_command", "spawn_agent"]));
+    expect(toolNames(r.spec)).toEqual(expect.arrayContaining([...EVERY_TOOL, "bash", process.platform === "win32" ? "run_script" : "run_command", "spawn_agent"]));
     expect(toolNames(r.spec).filter((n) => r.spec.topicsTools!.includes(n)).length).toBeGreaterThan(MANY_TOPICS_TOOLS);
     expect(r.spec.delegation).toBeDefined();
     expect(r.spec.policy).toBeNull();
