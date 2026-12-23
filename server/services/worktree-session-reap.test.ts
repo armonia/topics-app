@@ -13,8 +13,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, startSessionWorktreeReap, underPaths } from "./worktree-session-reap";
-import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
+import { finishedSessionPaths, reapSessionWorktree, runNightSweep, runSessionReapRound, sessionOwners, startSessionWorktreeReap, underPaths } from "./worktree-session-reap";
+import {
+  DEFAULT_IDLE_POLICY, activeCardOver, cwdPidsInsideAsync, listWorktrees, openPathsProbeAsync, stopProcessesInside,
+} from "./worktree-idle-sweep";
 
 let base: string;
 let repo: string;
@@ -571,5 +573,58 @@ describe("sessionOwners: cost under a large table", () => {
     expect(underPaths("cwd", ["C:\\wt\\one"]).sql).toBe("1 = 1");
     expect(underPaths("cwd", ["\\\\host\\share\\wt"]).args).toEqual([]);
     expect(underPaths("cwd", ["/wt/one"]).args).toEqual(["/wt/one", "/wt/one/", "/wt/one0"]);
+  });
+});
+
+/** @covers WORKTREE-20 */
+describe("the nightly round and Topics' own lock", () => {
+  /** A worktree locked by Topics whose chat was archived by the system, seen `days` from now. */
+  async function night(opts: { days?: number; apply?: boolean; open?: boolean; arrange?: (w: ReturnType<typeof addWorktree>) => void } = {}) {
+    const w = addWorktree();
+    git(repo, "worktree", "lock", "--reason", `topics:${w.id}`, w.path);
+    db.run("INSERT INTO topics (id, worktree_id, archived) VALUES (?, ?, 1)", [`t-${w.id}`, w.id]);
+    db.run("INSERT INTO retirements VALUES ('topic', ?, 'reconcile:registry')", [`t-${w.id}`]);
+    opts.arrange?.(w);
+    const inside = opts.open ? [join(w.path, "a.txt")] : [];
+    const report = await runNightSweep(listWorktrees(repo).filter((e) => e.path === w.path), {
+      apply: opts.apply ?? true, now: Date.now() + (opts.days ?? 8) * 24 * HOUR, policy: DEFAULT_IDLE_POLICY,
+      openPaths: inside, probeOpenPaths: () => inside, activeCardFor: activeCardOver(db),
+      env: {}, switchDir: join(base, "switch"), slim: async () => ({ removed: [], bytes: 0, refused: [], errors: [] }),
+    }, { db, roots: [root] });
+    const entry = listWorktrees(repo).find((e) => e.path === w.path);
+    return { w, report, locked: entry?.locked ?? false };
+  }
+  const restoreRef = (id: string) => db.query("SELECT archived_checkout_ref AS ref FROM worktrees WHERE id = ?").get(id);
+
+  it("removes a finished worktree idle past 7 days and keeps what restores it", async () => {
+    const { w, report } = await night();
+    expect(existsSync(w.path)).toBe(false);
+    expect(report.removed.paths).toEqual([w.path]);
+    expect(report.skipped.locked).toBe(0);
+    expect(restoreRef(w.id)).toEqual({ ref: `refs/heads/${w.branch}` });
+  });
+
+  const stays: Array<[string, Parameters<typeof night>[0]]> = [
+    ["idle for less than 7 days", { days: 6 }],
+    ["with an open card", { arrange: (w) => { db.run("INSERT INTO tasks VALUES (?, 'review', 0, NULL, ?)", [`c-${w.id}`, w.branch]); } }],
+    ["with a process inside", { open: true }],
+    ["with unsaved work", { arrange: (w) => writeFileSync(join(w.path, "a.txt"), "changed\n") }],
+    ["with a chat still open", { arrange: (w) => { db.run("UPDATE topics SET archived = 0 WHERE worktree_id = ?", [w.id]); } }],
+  ];
+  for (const [why, opts] of stays) {
+    it(`keeps the folder and its lock ${why}`, async () => {
+      const { w, report, locked } = await night(opts);
+      expect(existsSync(w.path)).toBe(true);
+      expect(locked).toBe(true);
+      expect(report.removed.count).toBe(0);
+    });
+  }
+
+  it("a dry run counts it and touches nothing", async () => {
+    const { w, report, locked } = await night({ apply: false });
+    expect(report.removed.paths).toEqual([w.path]);
+    expect(existsSync(w.path)).toBe(true);
+    expect(locked).toBe(true);
+    expect(restoreRef(w.id)).toEqual({ ref: null });
   });
 });
