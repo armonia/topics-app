@@ -67,6 +67,8 @@ export interface CardPullRequest {
 }
 
 const FAILED_CHECKS = /failed[\s_-]*checks?/i;
+/** A removal somebody made by hand: the only kind a later approval undoes. */
+const MANUAL = /^manual$/i;
 
 /** The last queue event, when it is a removal (any reason: `manual` too). */
 function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
@@ -137,10 +139,11 @@ export async function mergeQueueHold(
   // A tip past the ejected head is new work (the agent's fix): the land judges it as any other.
   if (!localTip || localTip !== pr.value.headRefOid) return null;
   if (!pr.value.ejected.failedChecks) {
-    // A person or the crew approved AFTER the removal: the removal no longer means "leave it out".
+    // A person or the crew approved AFTER a removal made by hand: it no longer means "leave it out".
+    // Any other reason (a conflict, a cleared queue, a rule) is not something an approval answers.
     // One re-arm per removal: the new removal is later than the approval, so the next land waits again.
     const at = Date.parse(pr.value.ejected.at ?? "");
-    if (rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
+    if (MANUAL.test(pr.value.ejected.reason) && rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
       const put = await rearm.enqueue(pr.value.number, pr.value.headRefOid).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
       if (put.ok) {
         return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} rimessa nella merge queue dopo l'approvazione: decide il gruppo di merge`,

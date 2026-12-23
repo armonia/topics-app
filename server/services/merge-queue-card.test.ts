@@ -318,5 +318,14 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const after = await board("2026-12-21T07:00:00Z").tryMerge("t-demo", "Demo");
     expect(after).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
     expect(calls).toEqual(["requeueState(4959)", `enqueue(PR_4959, ${tip})`]);
+
+    // Only a removal made by hand is undone by an approval: any other reason keeps waiting.
+    calls.length = 0;
+    for (const reason of ["merge_conflict", "queue_cleared", "roll_back"]) {
+      const other = landOn(dir, { cardPullRequest: github(manual.replace('"manual"', `"${reason}"`)), githubPort: () => port,
+        approvedAt: () => "2026-12-21T07:00:00Z", staticGates: async () => null });
+      expect(await other.tryMerge("t-demo", "Demo")).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", reason: expect.stringContaining(reason) });
+    }
+    expect(calls).toEqual([]);
   }, WITH_REAL_GIT);
 });
