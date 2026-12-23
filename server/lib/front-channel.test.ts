@@ -7,7 +7,7 @@ import { isViaTunnel } from "./tunnel";
 
 const loopback = { requestIP: () => ({ address: "127.0.0.1" }) };
 const from = (headers: Record<string, string>) => new Request("http://topics.local/__front/ping", { headers });
-const claim = (secret: string) => ({ "x-topics-front": secret, "x-topics-front-peer": "192.168.1.9", "x-topics-front-via": "tunnel", "x-topics-front-proto": "https" });
+const claim = (secret: string) => ({ "x-topics-front": secret, "x-topics-front-peer": "192.168.1.9", "x-topics-front-via": "tunnel", "x-topics-front-scheme": "https" });
 
 test("the caller the front names is believed with the secret of this boot, and the headers are consumed", () => {
   const req = from(claim(openChannel()));
