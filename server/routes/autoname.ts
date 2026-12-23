@@ -1,6 +1,7 @@
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
+import { readableAnswers } from "../../shared/open-questions";
 
 export interface AutoNameDeps {
   resolveProvider: (topic?: Topic | null) => AIProvider;
@@ -58,7 +59,7 @@ export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): Route
       // Background: ask AI for a smart title (single user message to avoid gateway session issues)
       const topicId = params.id;
       const recentMsgs = localMsgs.slice(-4);
-      const conversationSummary = recentMsgs.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 150)}`).join('\n');
+      const conversationSummary = recentMsgs.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${readableAnswers(m.content).slice(0, 150)}`).join('\n');
       (async () => {
         try {
           const aiTopicEarly = getTopicById(topicId);

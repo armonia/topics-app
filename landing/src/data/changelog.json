@@ -1,5 +1,57 @@
 [
   {
+    "version": "2.5.163",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [
+        {
+          "text": "Chat: a new message header with commands, reasoning and sub-agents (#4394)",
+          "scope": null
+        },
+        {
+          "text": "Sidebar: even spacing between rows and aligned buttons (#4926)",
+          "scope": null
+        },
+        {
+          "text": "Confirming an email or a Google change takes one click, no signature (#5166)",
+          "scope": null
+        },
+        {
+          "text": "On Mac and Linux the Topics chat engine is now written in Rust (#5142)",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "The server no longer stalls while it adds up what sub-agents spent (#5170)",
+          "scope": null
+        },
+        {
+          "text": "\"Mark all as read\" no longer skips idle chats (#5236)",
+          "scope": null
+        },
+        {
+          "text": "Fewer false alarms about missing files when a card delivers its work (#5183)",
+          "scope": null
+        }
+      ],
+      "perf": [
+        {
+          "text": "A project's file list is not reloaded when nothing changed, nor while the window is hidden (#5136)",
+          "scope": null
+        },
+        {
+          "text": "Sidebar, board counts and inbox are not recomputed when nothing has changed (#5148)",
+          "scope": null
+        },
+        {
+          "text": "A server restart sends far fewer messages to the window (#5236)",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.160",
     "date": "2026-12-22",
     "sections": {

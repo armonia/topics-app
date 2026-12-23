@@ -248,12 +248,10 @@ pub struct TurnQueue {
     launch_retry: Mutex<Vec<Duration>>,
 }
 
-/// Un messaggio del proprietario rilanciato dopo la quota si rilancia al più 24 volte (mezza giornata a mezz'ora l'una, che è
-/// il blocco minimo quando l'ora del ritorno non si sa): l'ora annunciata può essere corta, ma un errore che resta per
-/// sempre non deve farlo girare all'infinito. Era 3: il 07/11 un blocco di credito API durato una giornata esauriva i
-/// tentativi in un'ora e mezza e la domanda del proprietario veniva lasciata (ogni rilancio fallito costa una chiamata respinta,
-/// niente di più). Il limite vero è `HOLD_MAX_MS`.
-const HELD_MAX_RETRY: u32 = 24;
+/// How many times a held message of the owner is resent: half a day (`HOLD_MAX_MS`, the real limit) at the shortest
+/// estimated wait (`ACCESS_WAIT_MS`). The announced time can fall short, but an error that stays must not resend forever.
+/// It was 3: on 07/11 a day-long credit block used them up in ninety minutes and the question was dropped.
+const HELD_MAX_RETRY: u32 = 72;
 
 /// Un cron fermato da un guasto che passa (rete, riavvio di Topics, tetto del turno) riparte dopo una pausa che cresce:
 /// 5, 15, 45 minuti, quindi al più tre riprese (una sola per il tetto: rifarebbe le stesse due ore). Poi si arrende e dice
@@ -2641,8 +2639,8 @@ impl TurnQueue {
         let settles = indicators && r.meta.owner && !r.meta.walled && self.cfg.cmd.is_empty();
         let watch = !own && settles;
         // il testo in volo si mostra solo dove il testo finale partirà comunque: nei gruppi a invio esplicito resta privato.
-        // Nel canale principale di un server niente avanzamento: il messaggio che cresce resterebbe nel canale, mentre la
-        // risposta passa dalla coda e apre il suo thread (04/12, #zeno-growth: la risposta di Visione era cresciuta lì)
+        // No growing message in the main channel of a server: where the answer lands (the channel, or a thread for long
+        // work) is decided by the queue when the final text is queued (04/12, #zeno-growth: it had grown in the channel)
         let in_channel = crate::threads::opens_thread(&self.db, &r.channel, &r.chat, thread.as_deref());
         let stream = watch && !r.meta.explicit_send_only && !in_channel;
         if watch {
@@ -3221,7 +3219,8 @@ impl TurnQueue {
     /// nuovo: uno in corso l'ha già), se no fra mezz'ora.
     pub(crate) async fn quota_block(&self, path: &str, why: &str, now: i64) -> crate::quota::Block {
         let mut until = crate::quota::reset_at(why, chrono::DateTime::from_timestamp_millis(now).unwrap_or_default()).map(|t| t.timestamp_millis());
-        if until.is_none() && crate::quota::active(&self.db, path, now).is_none() {
+        // the hub knows when a quota window returns, not when a person restores the access
+        if until.is_none() && !crate::quota::is_access_error(why) && crate::quota::active(&self.db, path, now).is_none() {
             let url = self.pace_url.lock().unwrap().clone();
             until = tokio::task::spawn_blocking(move || crate::quota::pace_rows(&url)).await.ok().flatten().and_then(|rows| crate::quota::reset_from_pace(&rows, now));
         }

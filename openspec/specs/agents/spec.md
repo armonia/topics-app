@@ -968,12 +968,17 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
 - **WHEN** a seat is picked for a new child
 - **THEN** none is picked and the child stays on this Mac
+
+#### Scenario: A burst takes no more seats than there are
+- **GIVEN** a node with 2 free seats
+- **WHEN** 6 `spawn_agent` calls for a node arrive at once
+- **THEN** 2 runs SHALL start and the other 4 SHALL be refused
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer
@@ -1262,12 +1267,17 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key
 - **WHEN** a job is created asking to be on, with no signature
 - **THEN** it is created off
+
+#### Scenario: Unsigned scheduled card
+- **GIVEN** a registered key
+- **WHEN** a scheduled card is created with no signature
+- **THEN** it is off, it reads as waiting and a bell row says so, and an unsigned edit leaves it waiting
 
 ### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
 
