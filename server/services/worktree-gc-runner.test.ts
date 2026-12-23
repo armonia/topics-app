@@ -724,3 +724,49 @@ describe("a live card's worktree is not an orphan once its topic is unbound", ()
     expect(toccati).toContain("delete:w-live");
   });
 });
+
+describe("the runner asks the merged pull request", () => {
+  it("a done card on a squashed branch is reaped with no warning, and a leftover branch goes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gc-merged-pr-"));
+    try {
+      const repo = join(dir, "repo");
+      mkdirSync(repo);
+      const git = (...args: string[]) => {
+        const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo, env: gitEnv() });
+        if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+        return r.stdout.toString().trim();
+      };
+      const commit = (body: string) => {
+        writeFileSync(join(repo, "a.txt"), body);
+        git("add", "-A");
+        git("commit", "-qm", body.trim() || "c");
+        return git("rev-parse", "HEAD");
+      };
+      git("init", "-q", "-b", "main");
+      commit("base\n");
+      git("checkout", "-qb", "topics/card");
+      const tip = commit("card\n");
+      git("checkout", "-q", "main");
+      git("merge", "-q", "--squash", "topics/card");
+      git("commit", "-qm", "card (#1)");
+      const mergeCommit = git("rev-parse", "HEAD");
+      commit("main moved on\n");
+      git("branch", "topics/left-behind", tip);
+
+      const { deps, toccati, db } = fakeDeps({
+        worktreeStore: { list: () => [{ id: "w1", projectId: "p", absPath: join(dir, "gone"), branchName: "topics/card", mode: "branch", status: "ready" }] as never },
+        projectStore: { get: () => ({ path: repo }), list: () => [{ id: "p", slug: "p", path: repo }] },
+        mergedPrLookup: async () => ({ ok: true, value: [{ number: 1, state: "MERGED", mergeCommit, headRefOid: tip, armed: false, dequeued: false, intoDefault: true }] }),
+      });
+      for (const column of ["delivery_branch", "prior_branch", "base_branch", "past_delivery_branches"]) db.run(`ALTER TABLE tasks ADD COLUMN ${column} TEXT`);
+      bindTask(db, { taskId: "t1", worktreeId: "w1", status: "done" });
+      deps.worktreeManager.delete = async (id) => { toccati.push(`delete:${id}`); return true; };
+
+      const got = await createWorktreeGcRunner(deps).runWorktreeGc();
+      expect(got!.reaped).toBe(1);
+      expect(got!.leftoverBranches).toEqual(["topics/left-behind"]);
+      expect(toccati).toContain("delete:w1");
+      expect(toccati).not.toContain("addComment");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
