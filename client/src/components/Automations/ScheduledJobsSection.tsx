@@ -111,7 +111,8 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
         <span data-testid="sj-toggle" data-open={open}><IconButton icon={open ? ChevronDown : ChevronRight} label={tr('sj.history', { name: job.name })} pressed={open} onClick={() => setOpen((v) => !v)} /></span>
         <div className="min-w-0 flex-1 basis-48">
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
-          <div className="truncate text-mini text-app-text-muted">
+          {/* A waiting job wraps: on a phone the cut fell on the words that say it waits. */}
+          <div className={`text-mini text-app-text-muted ${job.waitsForSwitchOn ? '' : 'truncate'}`}>
             {tr(`sj.action.${job.action.kind}`)} · {rule}
             {' · '}{job.waitsForSwitchOn ? <span className={WARNING_TEXT} data-testid="sj-waits">{tr('sj.waits')}</span> : job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>

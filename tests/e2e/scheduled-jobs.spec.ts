@@ -163,6 +163,8 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
       await page.setViewportSize({ width, height: 900 });
       if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
       await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
+      // Visible is not readable: a truncated line still counts as visible.
+      expect(await rows.first().getByTestId("sj-waits").evaluate((el) => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`scheduled-jobs-waiting-${width}.png`) });
     }
     await page.setViewportSize({ width: 1440, height: 900 });
