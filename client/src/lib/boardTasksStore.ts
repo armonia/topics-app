@@ -18,6 +18,7 @@
  * numero.
  */
 import { useSyncExternalStore } from 'react';
+import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
 import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
@@ -68,25 +69,10 @@ export function hasLoadedBoardTasks(): boolean {
   return loaded;
 }
 
-/** Values of a task are JSON data. Compare without allocating serialized
- * copies: repeated frames often have fresh arrays/objects but unchanged fields.
- * Object key order is immaterial; array order and missing fields are not. */
-function sameTaskValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  return aKeys.every((key) => Object.hasOwn(right, key) && sameTaskValue(left[key], right[key]));
-}
-
 /** Publish changed rows immediately. A repeated feed keeps its identities, so
  * subscribers and the first-frame cache pay only for real changes. */
 export function setBoardTasks(next: readonly BoardTask[]): void {
-  const reconciled = next.map((row, i) => sameTaskValue(tasks[i], row) ? tasks[i] : row);
+  const reconciled = next.map((row, i) => sameJsonValue(tasks[i], row) ? tasks[i] : row);
   const unchanged = reconciled.length === tasks.length && reconciled.every((row, i) => row === tasks[i]);
   // IDENTICAL ROWS ARE STILL AN ANSWER. The bail-out exists so a repeated feed
   // does not redraw and does not rewrite the cache; what it must not also
@@ -157,7 +143,7 @@ export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
   // did not change.
   const lean = toFeedTask(patch) as Partial<BoardTask>;
   const keys = Object.keys(lean) as (keyof BoardTask)[];
-  if (keys.every((key) => Object.hasOwn(row, key) && sameTaskValue(row[key], lean[key]))) return;
+  if (keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
   const next = tasks.slice();
   next[i] = { ...row, ...lean };
   setBoardTasks(next);
