@@ -119,7 +119,8 @@ channel?.addEventListener('message', (e: MessageEvent<{ ask?: string; alive?: st
 async function isAlive(owner: string): Promise<boolean> {
   if (livingHere.has(owner)) return true;
   const held = locks();
-  if (held) return held.request(PREFIX + owner, { ifAvailable: true }, (lock) => lock === null);
+  // Shared: two that ask at once must not take each other for the owner.
+  if (held) return held.request(PREFIX + owner, { mode: 'shared', ifAvailable: true }, (lock) => lock === null);
   if (!channel) return false;
   return new Promise((done) => {
     const waiters = waitingFor.get(owner) ?? new Set();

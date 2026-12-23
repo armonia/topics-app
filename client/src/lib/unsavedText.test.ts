@@ -15,11 +15,17 @@ const storage = {
 let held = new Set<string>();
 type Work = (lock: object | null) => unknown;
 const locks = {
-  request: async (name: string, how: Work | { ifAvailable: boolean }, work?: Work) => {
+  request: async (name: string, how: Work | { mode?: string }, work?: Work) => {
     const run = typeof how === 'function' ? how : work!;
+    await Promise.resolve();
     if (held.has(name)) return run(null);
+    if (typeof how !== 'function' && how.mode === 'shared') return run({});
     held.add(name);
-    try { return await run({}); } finally { held.delete(name); }
+    try {
+      const done = await run({});
+      await Promise.resolve();
+      return done;
+    } finally { held.delete(name); }
   },
 };
 const ownLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
@@ -99,6 +105,17 @@ describe('text not saved yet', () => {
     held.delete(lock);
     expect(await next.takeOver(FILE, FILE)).toMatchObject({ text: 'half a wor' });
     expect(entries()).toHaveLength(1);
+  });
+
+  test('of two files of one dead window is found even when both are asked for at once', async () => {
+    const dead = createUnsavedText('files:/p');
+    dead.typed(FILE, FILE, 'a', 'one');
+    dead.typed('/sito/b.txt', '/sito/b.txt', 'b', 'two');
+    const next = createUnsavedText('files:/p');
+    next.hold();
+    const [left, one, two] = await Promise.all([next.leftHere(), next.takeOver(FILE, FILE), next.takeOver('/sito/b.txt', '/sito/b.txt')]);
+    expect(left).toHaveLength(2);
+    expect([one?.text, two?.text]).toEqual(['one', 'two']);
   });
 
   test('without locks a window that does not answer is taken for gone', async () => {
