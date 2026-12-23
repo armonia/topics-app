@@ -58,9 +58,10 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 
 #### Scenario: la macchina è davvero a corto di memoria
 - **GIVEN** una card ferma in attesa di memoria oltre la soglia
-- **WHEN** la memoria libera, misurata ora, è sotto il pavimento del runtime più il peso di un agente
-- **THEN** la Verifica SHALL NOT aprire l'indagine `memory`
-- **AND** con memoria sopra quella linea, o non leggibile, SHALL aprirla come per ogni altra causa
+- **WHEN** il minimo di memoria libera degli ultimi 2 minuti (la lettura del freno) è sotto il pavimento del runtime, più il peso di un agente, più una riserva normale (circa 1 GB nel runtime nativo) per ogni agente al lavoro
+- **THEN** la Verifica SHALL NOT aprire l'indagine `memory`, e una riga di servizio SHALL dire perché
+- **AND** se la finestra di 2 minuti non è ancora piena, SHALL rimandare al giro dopo
+- **AND** con memoria sopra quella linea, o non misurabile, SHALL aprirla come per ogni altra causa
 
 ### Requirement: CHECK-04 — Una volta al giorno, gli stessi conti e una sola lettura AI
 

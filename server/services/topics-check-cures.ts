@@ -15,6 +15,7 @@ import { isAgentWorking, PARKED_STOPPED, statusEventEnters } from "../../shared/
 import { AGENT_ASSIGNEE, BOUNCE_CURE_NOTE, bounceCuredAt, CAUSE_TEXT, hasRecordedTodoWait, moveTarget, pingPongCards, type CureOutcome, type CureReport, type InvestigationSettings, type Move, type Sample, type StuckCause, type Thresholds } from "./topics-check";
 import type { Task, TaskService } from "./tasks";
 import { availableMemGB, DISPATCH_MEM_FLOOR_GB, DISPATCH_MEM_FLOOR_NATIVE_GB } from "./dispatch-capacity";
+import type { HeldMemory } from "./mem-signal";
 import { fullestWorktreeVolume } from "../lib/worktree-disk";
 import { worktreeRootDir } from "./worktree-root";
 import { resolveAgentRuntime, resolveWorktreeDiskFloorGb } from "./app-settings";
@@ -45,8 +46,8 @@ export interface CureDeps {
   now?: () => number;
   /** Is a disk or RAM floor active at the time of the cure? Absent = assume active. */
   resourceFloorActive?: () => boolean;
-  /** Is free memory, measured now, too low to admit even one more agent? Absent = assume it is not. */
-  memoryShort?: () => boolean;
+  /** Why a card waiting for memory needs no investigation right now, or `null`. Absent = investigate. */
+  memorySilence?: () => string | null;
 }
 
 /** Author of the investigation cards for the automation gate (`cron:` + a fingerprint = monitored cause). */
@@ -73,18 +74,23 @@ export function problemsOf(sample: Sample, t: Thresholds, curedAt: ReadonlyMap<s
 export function cureDepsOf(
   db: Database,
   svc: CureDeps["svc"] & { getBoardSettings(projectId: string): { dispatchModel?: string | null } },
-  dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void },
-  /** Free GB of the fullest worktree volume (`nodeWorktreeFreeGb`): the figure the dispatcher's floor reads. */
-  diskGB?: () => number | null,
-  /** Free memory in GB; tests pass it so the host's own RAM never decides the floor. */
-  memGB?: () => number | null,
+  dispatcher: { reassignFromForbidden(task: Task, settings: { dispatchModel?: string | null }): boolean; emitTask(task: Task): void; busyCount(): number },
+  reads: {
+    /** The dispatcher's memory window (`memSignal.held()`): the figure its memory brake reads. */
+    heldMemory: () => HeldMemory;
+    /** Free GB of the fullest worktree volume (`nodeWorktreeFreeGb`): the figure the dispatcher's floor reads. */
+    diskGB?: () => number | null;
+    /** Free memory now, in GB; tests pass it so the host's own RAM never decides the floor. */
+    memGB?: () => number | null;
+  },
 ): CureDeps {
+  const { heldMemory, diskGB, memGB } = reads;
   return {
     db, svc,
     reassign: (task) => dispatcher.reassignFromForbidden(task, svc.getBoardSettings(task.projectId)),
     emit: (task) => dispatcher.emitTask(task),
     resourceFloorActive: () => resourceFloorActiveNow({ diskGB, memGB }),
-    memoryShort: () => memoryShortNow({ memGB }),
+    memorySilence: () => memorySilenceReason({ held: heldMemory(), agentsWorking: dispatcher.busyCount() }),
   };
 }
 
@@ -104,13 +110,21 @@ export function resourceFloorActiveNow(read: {
 }
 
 /**
- * Is free memory under the runtime's floor plus one agent? Then a card waiting for memory waits
- * legitimately. Above that line the wait is suspect (an oversized reserve), and so is an unread figure.
+ * A card waiting for memory waits legitimately while the lowest reading of the last 2 minutes is under the
+ * runtime's floor, plus the next agent, plus a normal reservation per agent already working (about 1 GB
+ * native). Deliberately NOT the brake's own line: an oversized reserve there is the defect to find. A window
+ * not yet full (the first 2 minutes after a boot) is left to the next round; memory that cannot be measured
+ * is investigated. Returns the service line that says why no investigation opens, or `null` to open it.
  */
-export function memoryShortNow(read: { memGB?: () => number | null; runtime?: () => string } = {}): boolean {
-  const mem = (read.memGB ?? (() => availableMemGB()))();
+export function memorySilenceReason(read: { held: HeldMemory; agentsWorking: number; runtime?: () => string }): string | null {
+  const { held, agentsWorking } = read;
+  if (!held.measurable) return null;
+  if (held.heldGB == null) return "Memoria: nessuna indagine per ora, la finestra di 2 minuti non è ancora piena. Ricontrollo al giro dopo."; // allow-italian: service line in the Verifica row
   const isCli = (read.runtime ?? resolveAgentRuntime)() === "cli";
-  return mem != null && mem < (isCli ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB) + reservationForRuntime(isCli);
+  const line = (isCli ? DISPATCH_MEM_FLOOR_GB : DISPATCH_MEM_FLOOR_NATIVE_GB) + reservationForRuntime(isCli) * (1 + agentsWorking);
+  if (held.heldGB >= line) return null;
+  return `Memoria: nessuna indagine, il minimo degli ultimi 2 minuti è ${held.heldGB.toFixed(1)} GB, sotto i ${line.toFixed(1)} GB ` // allow-italian: service line in the Verifica row
+    + `(pavimento, una card in più e ${agentsWorking} agenti al lavoro). L'attesa è normale.`; // allow-italian: service line in the Verifica row
 }
 
 interface CardState {
@@ -388,8 +402,12 @@ export function createCures(deps: CureDeps) {
         if (raw.cause === "working-idle") continue;
         // A floor that no longer holds (measured now) is not the reason this card waits: no investigation about it.
         if (raw.cause === "resources" && deps.resourceFloorActive && !deps.resourceFloorActive()) continue;
-        // The Mac really is short of memory (measured now): nothing to fix, the card starts when memory comes back.
-        if (raw.cause === "memory" && deps.memoryShort?.()) continue;
+        // The Mac really is short of memory: nothing to fix, the card starts when memory comes back. One line says so.
+        const silence = raw.cause === "memory" ? deps.memorySilence?.() : null;
+        if (silence) {
+          if (!reports.some((r) => r.note === silence)) reports.push({ key: raw.key, outcome: "skipped", note: silence });
+          continue;
+        }
         const read0 = read(raw.taskId);
         // A bounce is only a problem for a card that is still waiting in todo.
         if (!read0 || (raw.cause === "bounce" && read0.task.status !== "todo")) continue;
