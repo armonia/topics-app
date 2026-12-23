@@ -1173,8 +1173,13 @@ owns BY PREFIX (a running or still-resumable sub-agent, or an unarchived chat, w
 cwd or project folder is inside it), and worktrees of chats with an active turn.
 Once every check has passed, the processes with a working directory inside are stopped (SIGTERM,
 then SIGKILL), those outside it are not touched, and the last lsof still decides. The
-session reap can lift a Topics lock and restores it if removal fails. Other locks and
-the idle sweep's lock behavior stay as before. After removal, rows without a bound chat
+session reap can lift a Topics lock and restores it if removal fails. Other locks stay.
+
+The nightly round (the idle sweep of WORKTREE-19) lifts a Topics lock too, through these
+same checks, with three differences: it waits the idle days of WORKTREE-19, it never stops
+a process (one inside keeps the worktree), and after that wait a chat bound to the worktree
+lets go whoever archived it, since reopening it restores the checkout. An open chat, a live
+or still-resumable sub-agent and every check above still keep the folder and its lock. After removal, rows without a bound chat
 are deleted. A bound chat keeps its row and the Git reference needed for reopening.
 `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
 
@@ -1193,6 +1198,14 @@ are deleted. A bound chat keeps its row and the Git reference needed for reopeni
 #### Scenario: Stopped and lost wait the window out
 - **WHEN** a sub-agent is stopped or lost less than 24 hours ago, or a sibling is
 - **THEN** the worktree SHALL stay; at 25 hours it SHALL go
+
+#### Scenario: The nightly round removes a finished worktree that Topics had locked
+- **WHEN** a worktree locked `topics:` has been idle more than 7 days and passes every check, its chat archived
+- **THEN** the round SHALL remove it, keep the branch and keep what reopening the chat needs
+
+#### Scenario: The nightly round leaves a locked worktree that is still wanted
+- **WHEN** a worktree locked `topics:` has an open card, a process inside, unsaved work or an open chat
+- **THEN** the folder and its lock SHALL stay
 
 #### Scenario: An open chat protects its worktree through the last probe
 - **WHEN** a chat bound to the worktree is open or reopens during the final process probe
