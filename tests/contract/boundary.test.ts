@@ -4,6 +4,8 @@
  *
  * The LAN cases are the trap of a server in front of another: a proxy that dials
  * the server behind it over loopback turns every phone into the owner.
+ *
+ * @covers RUSTSRV-01, RUSTSRV-02
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { request } from "node:http";

@@ -4,6 +4,8 @@
  *
  * `TOPICS_CONTRACT_RECORD=1 bun run test:contract` rewrites the golden. It is recorded
  * against Bun only: a golden taken from the server being judged judges nothing.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

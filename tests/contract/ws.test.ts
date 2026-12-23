@@ -1,4 +1,8 @@
-/** WebSocket contract: the app socket (greeting, requests, broadcasts) and the terminal socket. */
+/**
+ * WebSocket contract: the app socket (greeting, requests, broadcasts) and the terminal socket.
+ *
+ * @covers RUSTSRV-01
+ */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startTarget, type Target } from "./target";
 
