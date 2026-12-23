@@ -28,6 +28,7 @@ test("CHAT-NAME-01: a rename makes the name the person's, and no provisional nam
   expect(await rename({ name: "Potresti sistemare", nameSource: "auto" })).toMatchObject({ name: "Rimborsi" });
 
   expect((await call("POST", "/api/topics", { name: "Passaggio di consegne" })).nameSource).toBeUndefined();
+  expect((await call("POST", "/api/topics", { name: "Potresti sistemare", nameSource: "auto" })).nameSource).toBe("auto");
   const { closeDatabase } = await import("../../server/db");
   closeDatabase();
 });
