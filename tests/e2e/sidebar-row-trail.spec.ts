@@ -60,8 +60,9 @@ test("the arrow of a waiting parent takes the ink of its name, light and dark", 
     await goToApp(page);
     const row = (name: string) => page.getByRole("treeitem", { name, exact: true });
     const arrow = row(parent.name).getByTestId("subagents-accordion");
-    const box = (await row(parent.name).boundingBox())!;
-    await row(child.name).dragTo(row(parent.name), { targetPosition: { x: box.width / 2, y: box.height / 2 } });
+    // The interface's own request: a simulated drag does not land under WebKit on Linux, and has its own spec.
+    const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { data: { parent: parent.id }, headers: { "X-Topics-Action-Origin": "interface" } });
+    expect(moved.ok(), await moved.text()).toBe(true);
     await expect(arrow).toBeVisible({ timeout: 10_000 });
     const ink = (el: Element) => getComputedStyle(el).color;
     for (const theme of ["light", "dark"] as const) {
