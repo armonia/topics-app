@@ -25,7 +25,6 @@ OFF=${NODE_DISK_OFFLOAD:-/srv/offload}
 CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/cargo}
 TMP_ROOT=${NODE_DISK_TMP:-/tmp}
 SRV=${NODE_DISK_SRV:-/srv}
-TOPICS_HOME=${NODE_DISK_TOPICS_HOME:-/home/topics}
 mkdir -p "$(dirname "$STATE")"
 log() { echo "$*"; }
 
@@ -132,27 +131,15 @@ test_scratch() {
 
 # cache dei runner, di offload e del nodo Topics: tetto CACHE_CAP_GB per cartella (4) sempre, tutte sotto soglia;
 # solo con l'utente fermo (si ricostruiscono al prossimo install)
+# A cache goes whole, with its owner idle, or it stays. Never single files picked by age: package managers unpack with
+# the archive's old dates, so on 23/12 that rule emptied the bun, uv and pnpm stores of a busy user and left installs
+# that exit 0 with broken packages.
 caches() {  # tetto in GB (0 = tutte)
   for h in /srv/*-rh-* /srv/rh-* /srv/offload /home/topics; do [ -d "$h" ] && user_idle "$h" || continue
     for c in "$h"/.bun/install/cache "$h"/.npm/_cacache "$h"/.local/share/pnpm "$h"/.cache/*next-cache* "$h"/setup-pnpm; do
       [ -d "$c" ] || continue
       [ "$1" -gt 0 ] && [ "$(du -xsm "$c" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
       drop cache "$c"
-    done
-  done
-  # A busy owner (offload is never idle): the cache stays, only files nobody read for CACHE_STALE_DAYS days go, and only
-  # from caches that fetch a missing file again. Never bun or uv: they trust an extracted package as it is, so one file
-  # gone installs a broken package with exit 0 (23/12, bun 1.4.2). Those go whole, when the owner is idle.
-  local n
-  for h in "$OFF" "$TOPICS_HOME"; do [ -d "$h" ] && ! user_idle "$h" || continue
-    for c in "$h"/.npm/_cacache "$h"/.local/share/pnpm/store "$h"/.cache/pnpm "$h"/.cache/pip; do
-      [ -d "$c" ] || continue
-      [ "$1" -gt 0 ] && [ "$(du -xsm "$c" 2>/dev/null | cut -f1)" -lt $(( $1 * 1024 )) ] && continue
-      n=$(find "$c" -xdev -type f -atime +"${CACHE_STALE_DAYS:-2}" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}')
-      [ "${n:-0}" -gt 0 ] || continue
-      BASIN[cache-stale]=$(( ${BASIN[cache-stale]:-0} + n )); FREED=$((FREED + n))
-      if [ -n "$DRY" ]; then log "toglierei cache-stale ${n}M $c"
-      else log "tolgo cache-stale ${n}M $c"; find "$c" -xdev -type f -atime +"${CACHE_STALE_DAYS:-2}" -delete 2>/dev/null; fi
     done
   done
 }

@@ -8,10 +8,9 @@ toolchain Rust e le `_work/_tool` dei runner; gli inode condivisi SHALL restare 
 in sola lettura per i runner. NON SHALL unire file sotto 1 MB né file con contenuto
 diverso. Dai `/tmp` privati delle unità dei runner SHALL togliere solo le voci in cui, voce
 stessa compresa, nulla è stato scritto o creato da 6 ore, rilette subito prima di toglierle,
-e alla fine di ogni job di topics-app il runner SHALL svuotare il proprio. Delle cache di un
-utente sempre occupato SHALL togliere solo i file non letti da 2 giorni, e solo dalle cache
-che riscaricano un file mancante (npm, store di pnpm, pip): le cache di bun e di uv NON SHALL
-perdere file singoli, perché un pacchetto monco viene installato senza errore. Con
+e alla fine di ogni job di topics-app il runner SHALL svuotare il proprio. Una cache di un
+gestore di pacchetti SHALL uscire intera, e solo a proprietario fermo, oppure restare: NON
+SHALL perdere file singoli, perché un pacchetto monco viene installato senza errore. Con
 `NODE_DISK_DRY=1` NON SHALL cancellare né unire nulla.
 
 #### Scenario: un job scrive mentre il guardiano pulisce
@@ -20,9 +19,9 @@ perdere file singoli, perché un pacchetto monco viene installato senza errore. 
 - **THEN** SHALL uscire solo la voce ferma
 
 #### Scenario: temporanei dei job e cache di un utente occupato
-- **GIVEN** un `/tmp` privato con una cartella ferma da 7 ore e una appena scritta, e una cache
-  di un utente con processi vivi con un file letto 5 giorni fa e uno di oggi
-- **THEN** SHALL uscire solo la cartella ferma e il file non letto
+- **GIVEN** un `/tmp` privato con una cartella ferma da 7 ore e una appena scritta, e le cache
+  di un utente con processi vivi con file non letti da 5 giorni
+- **THEN** SHALL uscire solo la cartella ferma, e le cache restano intere
 
 #### Scenario: log diagnostici dei runner fermi
 - **GIVEN** una cartella `_diag` con un log di 5 giorni, uno di un'ora e il log del listener in corso

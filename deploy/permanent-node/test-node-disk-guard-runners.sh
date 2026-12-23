@@ -23,15 +23,14 @@ rt=$t/race/systemd-private-x-ci-runner${at}1.service-y/tmp   # a second one, for
 mkdir -p "$jt/miniflare-old" "$rt/a-old" "$rt/reused" "$t/off/.npm/_cacache" "$t/off/.bun/install/cache"
 head -c 2097152 /dev/urandom > "$jt/miniflare-old/blob"
 : > "$rt/a-old/f"; : > "$rt/reused/f"
-for c in .npm/_cacache .bun/install/cache; do
+for c in .npm/_cacache .bun/install/cache; do   # files nobody read for days: the bait of a by-age pruning
   head -c 2097152 /dev/urandom > "$t/off/$c/old"; touch -a -d '-5 days' "$t/off/$c/old"
 done
-head -c 2097152 /dev/urandom > "$t/off/.npm/_cacache/new"
 # An entry's age is mtime AND ctime, and ctime cannot be set: what must be old gets old for real, on a 12 s threshold.
 export JOB_TMP_IDLE_MIN=0.2
 sleep 13
 mkdir -p "$jt/miniflare-new"; : > "$jt/miniflare-new/f"; touch -d '+1 hour' "$jt/miniflare-new/f"   # fresh however long the run takes
-run() { CACHE_CAP_GB=0 NODE_DISK_TOPICS_HOME=$t/no-home NODE_DISK_SRV=$s NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/cargo NODE_DISK_TMP=$t/tmp \
+run() { CACHE_CAP_GB=0 NODE_DISK_SRV=$s NODE_DISK_OFFLOAD=$t/off NODE_DISK_CARGO_SHARED=$t/cargo NODE_DISK_TMP=$t/tmp \
   NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 NODE_DISK_STATE=$t/s.json "$G"; }
 ck() { if printf '%s\n' "$out" | grep -q -- "$1"; then echo "ok   $2"; else echo "FAIL $2"; fail=1; fi; }
 nk() { if printf '%s\n' "$out" | grep -q -- "$1"; then echo "FAIL $2"; fail=1; else echo "ok   $2"; fi; }
@@ -40,8 +39,7 @@ ck "runner-diag.*runner-a/_diag (1 file)" "diag older than 3 days listed"
 nk "runner-diag.*runner-b" "diag written an hour ago kept"
 ck "unirei 1 file uguali" "identical toolchain file across runners linked, the small and the different one not"
 ck "job-tmp [0-9]*M .*ci-runner@1.*(1 voci)" "idle scratch listed, the fresh one kept"
-ck "cache-stale 2M .*off/.npm/_cacache" "busy owner: only the file not read for 2 days counted"
-nk "cache-stale .*off/.bun/" "bun cache never loses single files: an install would trust the broken package"
+nk "cache[a-z-]* .*$t/off/" "busy owner: its caches are left alone, never file by file"
 [ -f "$jt/miniflare-old/blob" ] && [ -f "$t/off/.npm/_cacache/old" ] && echo "ok   dry keeps scratch and cache" || { echo "FAIL dry deleted scratch or cache"; fail=1; }
 [ -f "$s/runner-a/_diag/pages/old.log" ] && echo "ok   dry deletes nothing" || { echo "FAIL dry deleted"; fail=1; }
 [ "$(stat -c %h "$s/runner-a/externals/node24/bin/node")" = 1 ] && echo "ok   dry links nothing" || { echo "FAIL dry linked"; fail=1; }
