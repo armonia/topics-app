@@ -709,7 +709,8 @@ test.describe("Kanban board", () => {
     const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
     const res = await page.request.post(
       `${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${task.id}/comments`,
-      { data: { content: `Anteprima pronta: ${url}` } },
+      // `forPerson`: a link handed to the reader stays in the thread, not folded under «Details».
+      { data: { content: `Anteprima pronta: ${url}`, forPerson: true } },
     );
     expect(res.status()).toBe(201);
 

@@ -1404,6 +1404,8 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           // streamed right now, the same reading the chat route makes for its
           // `stream_in_flight` 409. Absent outside a turn, which is honest.
           messageId: ctx.isStreaming?.(sk)?.messageId ?? null,
+          // A note between agents unless the writer says a person must read it.
+          agentNote: body?.forPerson !== true,
         });
         const task = svc.get(commentsRoute.taskId, { projectId: sess.projectId })?.task;
         broadcastToAll({ type: "task:updated", projectId: sess.projectId, task });
