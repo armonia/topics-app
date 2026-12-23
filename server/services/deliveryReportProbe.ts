@@ -14,7 +14,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { gitQuestions, type RepoProbe, type RepoSearchContext } from "./deliveryReportChecks";
+import { extractClaims, gitQuestions, type RepoProbe, type RepoSearchContext } from "./deliveryReportChecks";
 
 const SERVER_ROOT = join(import.meta.dir, "..", "..");
 
@@ -276,12 +276,50 @@ async function offDefaultBranch(root: string, sha: string): Promise<readonly str
   return branches.slice(0, 3);
 }
 
+/**
+ * Does the repository's own ignore list name this file? Only a rule whose last
+ * segment is the cited name counts: `CLAUDE.md` says that file is expected to
+ * be local, `docs/*` says nothing about one invented document. The folder has
+ * to exist, or any invented path ending in an ignored name would pass.
+ */
+async function ignoredByName(citation: string): Promise<boolean> {
+  const name = basename(citation);
+  if (!existsSync(join(ROOT, dirname(citation)))) return false;
+  const r = await git(["check-ignore", "--no-index", "-v", "--", citation], GIT_LOOKUP_TIMEOUT_MS);
+  if (r === null || !("out" in r)) return false;
+  // `<source>:<line>:<pattern>\t<path>`; a `!` pattern means "not ignored".
+  const pattern = /:\d+:([^\t]*)\t/.exec(r.out)?.[1] ?? "";
+  return !pattern.startsWith("!") && pattern.split("/").at(-1) === name;
+}
+
 async function trackedFiles(): Promise<string[]> {
   if (tracked && Date.now() - tracked.at < TRACKED_TTL_MS) return tracked.files;
   const r = await git(["ls-files"], 20_000);
   const files = r !== null && "out" in r ? r.out.split("\n").filter(Boolean) : [];
   tracked = { files, at: Date.now() };
   return files;
+}
+
+/** A cited path as the file system reads it: `~/` is the home, a relative one
+ *  starts at the repository. */
+function onDisk(path: string, root: string, home: string): string {
+  return path.startsWith("~/") ? join(home, path.slice(2)) : resolve(root, path);
+}
+
+/**
+ * Agent files (`MEMORY.md`, `CLAUDE.md`) live under `~/.claude`, outside every
+ * repository, and reports name them without that path. Looked up, not listed:
+ * a name that is not there stays accused.
+ */
+function inAgentHome(citation: string, home: string): boolean {
+  const base = join(home, ".claude");
+  const folders = [base];
+  try {
+    for (const name of readdirSync(join(base, "projects"))) {
+      folders.push(join(base, "projects", name), join(base, "projects", name, "memory"));
+    }
+  } catch { /* no projects folder on this machine */ }
+  return folders.some((folder) => existsSync(join(folder, citation)));
 }
 
 /** What the checks read: the answers `prepare` gathered, and for anything it
@@ -293,6 +331,8 @@ function answering(
   shaLocations: ReadonlyMap<string, readonly string[]> = new Map(),
   shaUnverifiableLocations: ReadonlyMap<string, readonly string[]> = new Map(),
   shaOffMain: ReadonlyMap<string, { repo: string; branches: readonly string[] }> = new Map(),
+  ignored: ReadonlySet<string> = new Set(),
+  home: string = homedir(),
 ): RepoProbe {
   return {
     shaExists: (sha) => shas.get(sha) ?? true,
@@ -305,7 +345,9 @@ function answering(
       // No list, or an empty one, means git could not answer. Claiming "no
       // file matches" then would accuse every path in the report.
       if (!files || files.length === 0) return true;
-      return files.some((f) => f === c || f.endsWith("/" + c)) || existsSync(join(ROOT, c));
+      if (files.some((f) => f === c || f.endsWith("/" + c))) return true;
+      if (existsSync(onDisk(citation, ROOT, home)) || ignored.has(citation)) return true;
+      return !citation.startsWith("~/") && !isAbsolute(citation) && inAgentHome(c, home);
     },
     migrations: () => {
       try {
@@ -323,7 +365,7 @@ function answering(
     },
     readLine: (path, line) => {
       try {
-        return readFileSync(join(ROOT, path), "utf8").split("\n")[line - 1] ?? null;
+        return readFileSync(onDisk(path, ROOT, home), "utf8").split("\n")[line - 1] ?? null;
       } catch {
         return null;
       }
@@ -340,6 +382,7 @@ return {
     const shaOffMain = new Map<string, { repo: string; branches: readonly string[] }>();
     const symbols = new Map<string, boolean>();
     let files: string[] | null = null;
+    const ignored = new Set<string>();
     let home = resolve(context.homeDirectory ?? homedir());
     try { home = realpathSync(home); } catch { /* keep the configured path */ }
     type Candidate = {
@@ -550,7 +593,14 @@ return {
       }
     }
     for (const sha of allShas) await searchSha(sha);
-    return answering(shas, symbols, files, shaLocations, shaUnverifiableLocations, shaOffMain);
+    const cited = new Set(reports.flatMap((report) =>
+      extractClaims(report, context.knownIds).flatMap((c) => (c.kind === "file" ? [c.path] : []))));
+    // Git is asked only about the names the tracked list does not answer.
+    const listed = answering(new Map(), new Map(), files);
+    for (const path of cited) {
+      if (!listed.fileMatches(path) && (await ignoredByName(path))) ignored.add(path);
+    }
+    return answering(shas, symbols, files, shaLocations, shaUnverifiableLocations, shaOffMain, ignored, home);
   },
 };
 }
