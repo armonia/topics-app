@@ -14,13 +14,18 @@
 import { describe, test, expect } from "bun:test";
 import {
   buildSidebarItems,
+  filterSidebarItems,
   getProjectLabel,
+  groupSidebarItemsByState,
+  pinnedRowsById,
+  stateUnder,
   groupSidebarItemsBySpace,
   sidebarItemPaneId,
   sidebarItemSpace,
   type SidebarItem,
 } from "./buildSidebarItems";
 import type { TerminalSessionInfo, Topic } from "../types";
+import type { AttentionRows } from "../state/attention";
 
 const PP = "/work/app";
 const projectPaneId = `project:${encodeURIComponent(PP)}`;
@@ -992,6 +997,20 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
     expect(kid?.subAgents?.map((s) => s.id)).toEqual(["grand"]);
   });
 
+  // @covers LAYOUT-USAB-09
+  test("a sub-topic (parentId) nests under its parent row", () => {
+    const items = buildSidebarItems({
+      ...base,
+      topics: { orch: chat("orch"), sub: chat("sub", { parentId: "orch" }) },
+      terminalSessions: [],
+      openPanels: [projectPaneId, "orch", "sub"],
+      projectOpenPanes: {},
+    });
+    const children = projectChildren(items);
+    expect(children.map((c) => c.id)).toEqual(["orch"]);
+    expect(children[0].subAgents?.map((s) => s.id)).toEqual(["sub"]);
+  });
+
   test("an open native child stays a nested row and holds its parent, never a flat one", () => {
     const items = buildSidebarItems({
       ...base,
@@ -1128,5 +1147,63 @@ describe("buildSidebarItems — a chat created for the person (card 25abd7b7)", 
       projectOpenPanes: {},
     });
     expect(archived.find((i) => i.type === "project")).toBeUndefined();
+  });
+});
+
+const attentionRows = (...rows: Array<{ subject: string; state: string; lit?: boolean }>): AttentionRows =>
+  new Map(rows.map((r) => [r.subject, { lit: false, background: [], unread: 0, outcome: null, ...r }])) as unknown as AttentionRows;
+
+describe("buildSidebarItems: every chat listed before the nesting stays listed", () => {
+  const chat = (id: string, extra: Partial<Topic> = {}): Topic =>
+    ({ id, name: id, slug: id, parentId: null, links: [], sessionKey: `topic:${id}`, color: "#000", icon: "",
+      createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString(), archived: false, projectPath: PP, ...extra }) as Topic;
+  const build = (topics: Topic[], opts: Partial<Parameters<typeof buildSidebarItems>[0]> = {}) =>
+    buildSidebarItems({ ...base, topics: Object.fromEntries(topics.map((t) => [t.id, t])), terminalSessions: [], openPanels: [projectPaneId], projectOpenPanes: {}, ...opts });
+  const every = (items: SidebarItem[]): string[] =>
+    items.flatMap((i) => [i.id, ...every(i.children ?? []), ...every(i.subAgents ?? [])]);
+
+  // @covers LAYOUT-USAB-09
+  test("a chat whose parent is in another project stays in its own", () => {
+    const items = build([chat("boss", { projectPath: "/work/other" }), chat("sub", { parentId: "boss" })], { openPanels: [projectPaneId, "boss", "sub"] });
+    expect(items.find((i) => i.id === `project:${PP}`)?.children?.map((c) => c.id)).toEqual(["sub"]);
+  });
+
+  // @covers LAYOUT-USAB-09
+  test("two chats parent of each other both stay rows of their own", () => {
+    const items = build([chat("a", { parentId: "b" }), chat("b", { parentId: "a" })], { openPanels: [projectPaneId, "a", "b"] });
+    expect(projectChildren(items).map((c) => c.id).sort()).toEqual(["a", "b"]);
+  });
+
+  // @covers LAYOUT-USAB-09
+  test("a pinned child is found for the pinned tiles, and holds its closed parent", () => {
+    const items = build([chat("boss"), chat("sub", { parentId: "boss" })], { pinnedIds: new Set(["sub"]) });
+    expect(every(items)).toContain("sub");
+    expect([...pinnedRowsById(items).keys()]).toEqual(["sub"]);
+  });
+
+  // @covers LAYOUT-USAB-09
+  test("a child open in another window holds its closed parent", () => {
+    const items = build([chat("boss"), chat("sub", { parentId: "boss" })], { detachedTopicIds: new Map([["sub", { windowId: "w" }]]) });
+    expect(every(items)).toContain("sub");
+  });
+
+  // @covers LAYOUT-USAB-09
+  test("a search finds a child under a parent that does not match", () => {
+    const items = build([chat("boss"), chat("needle", { parentId: "boss" })], { openPanels: [projectPaneId, "boss", "needle"] });
+    expect(every(filterSidebarItems(items, "needle"))).toEqual([`project:${PP}`, "needle"]);
+  });
+
+  // @covers LAYOUT-USAB-09
+  test("a closed parent has its children's most urgent state, and the one at work", () => {
+    const items = build([chat("boss"), chat("u", { parentId: "boss" }), chat("w", { parentId: "boss" }), chat("q", { parentId: "boss" })], { openPanels: [projectPaneId, "boss", "u", "w", "q"] });
+    const kids = projectChildren(items)[0].subAgents!;
+    const rows = attentionRows(
+      { subject: "topic:u", state: "finished", lit: true },
+      { subject: "topic:w", state: "working" },
+      { subject: "topic:q", state: "needs-you", lit: true },
+    );
+    expect(stateUnder(kids, rows)).toEqual({ tier: "needs-you", workingId: "w" });
+    const view = groupSidebarItemsByState(items, rows);
+    expect([view["needs-you"], view.finished, view.working].map((g) => g.map((i) => i.id))).toEqual([["q"], ["u"], ["w"]]);
   });
 });

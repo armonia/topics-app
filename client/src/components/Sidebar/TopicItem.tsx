@@ -14,6 +14,7 @@ import { useTopicLoading, useTopicInProgress, useTopicAttentionFill } from '@/st
 import { useTopicRunningServices } from '@/state/runningServices';
 import { ServerSign } from './ServerSign';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
+import { maxTier } from '@/lib/buildSidebarItems';
 import { TopicSubline } from '@/components/Shared/SessionActivity';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
@@ -185,7 +186,11 @@ export const TopicItem = memo(function TopicItem({
   // server's (ATTN-06), and a seen subject is not lit. The row arms no dwell
   // of its own: the one seen event is the window's focused pane
   // (`useSeenFocusedPane`).
-  const attentionTier = useTopicAttentionFill(topic.id);
+  // Its folded children count too (`subagents.hidden`): closed, this row is
+  // the only place their state can show, so it wears the stronger of the two.
+  const ownTier = useTopicAttentionFill(topic.id);
+  const attentionTier = maxTier(ownTier, subagents?.hidden?.tier ?? null);
+  const childAtWork = inProgress ? null : subagents?.hidden?.workingId ?? null;
   const onFill = attentionTier !== null;
   const channelMark = CHANNEL_MARKS[topic.icon];
   // `data-attention` and `data-attention-fill` say the same thing now: the
@@ -510,7 +515,7 @@ export const TopicItem = memo(function TopicItem({
         className: cn('flex-shrink-0', onFill && ON_FILL_TEXT),
         style: onFill ? undefined : { color: topic.color },
       })}
-      <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+      <div className="peer flex-1 min-w-0 flex flex-col justify-center gap-1">
         <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
           onFill && cn("font-semibold", ON_FILL_TEXT),
@@ -569,7 +574,10 @@ export const TopicItem = memo(function TopicItem({
           occupants for one position, and the slot changed width with every
           state (the ink of the time, then 36, then 28), so the button turned up
           at a different x every time. */}
-      <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
+      {/* LAYOUT-USAB-08: the trail rides the NAME line. With one line the row's
+          own centring does it; with two, the block's first line starts a little
+          below the top edge and the trail follows it there. */}
+      <div data-testid="topic-row-trail" className={`${ROW_TRAIL} flex items-center peer-has-[>*+*]:self-start peer-has-[>*+*]:h-3.5 peer-has-[>*+*]:mt-1.75 md:peer-has-[>*+*]:mt-0.5 coarse:peer-has-[>*+*]:mt-1.75 ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
@@ -600,7 +608,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {!inProgress && (
+        {!inProgress && !childAtWork && (
           <RelativeTime
             at={topic.updatedAt}
             suffix={tr('activity.updatedAgo', { label: '{label}' })}
@@ -624,6 +632,9 @@ export const TopicItem = memo(function TopicItem({
             onFill={onFill}
             className="flex-shrink-0"
           />
+        )}
+        {childAtWork && !swapFreeze && (
+          <TopicStreamingSpinner topicId={childAtWork} variant="labeled" quiet onFill={onFill} className="flex-shrink-0" />
         )}
       </div>
 

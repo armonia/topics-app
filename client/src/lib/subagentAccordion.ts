@@ -16,6 +16,8 @@ const STORAGE_KEY = 'topics.subagents-open';
 export interface SubagentSummary {
   /** Every descendant, nested ones included. */
   count: number;
+  /** How many of them are sub-topics the person opened, not agents. */
+  subTopics: number;
   /** At least one descendant is working right now. */
   working: boolean;
   /** One of them is the focused row. */
@@ -34,16 +36,18 @@ export function summarizeSubagents(
   let working = false;
   let holdsFocus = false;
   let needsYou = false;
+  let subTopics = 0;
   const stack = [...children];
   while (stack.length) {
     const item = stack.pop()!;
     count += 1;
+    if (item.subTopic) subTopics += 1;
     if (!working && isWorking(item)) working = true;
     if (!holdsFocus && isFocused(item)) holdsFocus = true;
     if (!needsYou && isWaitingOnYou(item)) needsYou = true;
     if (item.subAgents?.length) stack.push(...item.subAgents);
   }
-  return { count, working, holdsFocus, needsYou };
+  return { count, subTopics, working, holdsFocus, needsYou };
 }
 
 /** Open when the person opened it, or while a child is the focused row. */

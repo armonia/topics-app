@@ -1,4 +1,5 @@
-import { Bot, ChevronRight } from 'lucide-react';
+import { Bot, ChevronRight, MessageSquare } from 'lucide-react';
+import type { AttentionTier } from '@/state/attention';
 import { cn } from '@/lib/utils';
 import { ROW_CHEVRON, ROW_CHEVRON_SLOT } from '@/lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
@@ -12,6 +13,11 @@ export interface SubagentsToggleState {
   /** Sub-agents under the row, nested ones included: the number of its chip.
    *  0 on a chat whose only children are cards (the chevron still opens them). */
   count: number;
+  /** Every child under the row is a sub-topic: the chip is not about agents. */
+  topicsOnly?: boolean;
+  /** Folded away: the most urgent lit tier under the row, and a chat at work
+   *  there. The row wears them as its own. */
+  hidden?: { tier: AttentionTier | null; workingId: string | null };
   /** Agents at work at any depth under the row (SUBAGENT-30). */
   agents: number;
   /** A child waits on the person: the chevron takes the wait ink (over the
@@ -60,7 +66,7 @@ export function SubagentsToggle({ state }: { state: SubagentsToggleState }) {
 export function SubagentsChip({ state, onFill }: { state: SubagentsToggleState; onFill: boolean }) {
   return (
     <RowCountChip
-      icon={Bot}
+      icon={state.topicsOnly ? MessageSquare : Bot}
       count={state.count}
       label={state.label}
       ink={state.needsYou ? STATUS_INK.wait : state.agents > 0 ? STATUS_INK.working : undefined}

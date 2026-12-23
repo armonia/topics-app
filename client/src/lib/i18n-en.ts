@@ -253,6 +253,8 @@ const EN = {
   'sidebar.board.brakeSpendTitle': 'Todo cards stopped by the 24-hour spend cap: {n}',
   'sidebar.subagents.one': '1 sub-agent',
   'sidebar.subagents.many': '{n} sub-agents',
+  'sidebar.subtopics.one': '1 sub-topic',
+  'sidebar.subtopics.many': '{n} sub-topics',
   'sidebar.subagents.needsYou': 'A sub-agent is waiting for you',
   'sidebar.subagents.working': 'A sub-agent is working',
   'sidebar.subagents.atWork': '{n} at work',

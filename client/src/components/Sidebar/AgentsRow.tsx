@@ -19,7 +19,8 @@ import { DoorRow } from './DoorRow';
 export function AgentsRow({ open, focused = false, onClose }: { open: boolean; focused?: boolean; onClose?: () => void }) {
   const tr = useT();
   const groups = useAgentGroups();
-  if (groups.length === 0) return null;
+  // LAYOUT-USAB-05: the tile stays in the nav row with no agents configured,
+  // so the three tiles keep one width and one set of axes (empty detail line).
   const { working, pending, waiting } = agentTotals(groups);
   const atWork = working > 0
     ? { n: working, tone: 'working' as const, text: tr('agents.working', { n: working }) }

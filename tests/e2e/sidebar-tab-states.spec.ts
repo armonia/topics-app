@@ -393,6 +393,7 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     for (const t of made.splice(0)) await deleteTopic(request, t.id).catch(() => {});
   });
 
+  // @covers LAYOUT-USAB-08: the time on the name line leaves the close command its click.
   test("a closed row shows no command at rest and the archive glyph with Shift", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TABPOS-02" });
     test.setTimeout(180_000);
@@ -403,8 +404,12 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     await openApp(page);
 
     const rb = row(page, b.id);
-    await rb.hover({ position: { x: 30, y: 10 } });
-    await rb.getByTestId("topic-row-close").click();
+    // Hover and press together, again if the column moved in between: a pin left
+    // by the spec before can land late and push the row from under the pointer.
+    await expect(async () => {
+      await rb.hover({ position: { x: 30, y: 10 } });
+      await rb.getByTestId("topic-row-close").click({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
     await expect(rb).toHaveAttribute("data-tab-state", "closed", { timeout: 10_000 });
 
     // At rest and under the pointer: no circle, no glyph.

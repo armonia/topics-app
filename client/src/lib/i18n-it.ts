@@ -254,6 +254,8 @@ const IT: Dict = {
   'sidebar.board.brakeSpendTitle': 'Card in Todo ferme per il tetto di spesa delle 24 ore: {n}',
   'sidebar.subagents.one': '1 sotto-agente',
   'sidebar.subagents.many': '{n} sotto-agenti',
+  'sidebar.subtopics.one': '1 sotto-argomento',
+  'sidebar.subtopics.many': '{n} sotto-argomenti',
   'sidebar.subagents.needsYou': 'Un sotto-agente ti aspetta',
   'sidebar.subagents.working': 'Un sotto-agente sta lavorando',
   'sidebar.subagents.atWork': '{n} al lavoro',

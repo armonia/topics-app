@@ -2,7 +2,7 @@ import type { Topic, TerminalSessionInfo, PaneType } from '../types';
 import { isProjectPaneId, getProjectPathFromPaneId, projectPanesLocalKey, createPaneId, type BrowserOrigin } from '../state/pane/adapters';
 import { isUtilityPanelId, parseUtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { getPaneConfig } from '../state/pane/adapters/paneConfig';
-import { attentionOf, type AttentionRows } from '../state/attention';
+import { attentionOf, type AttentionRows, type AttentionTier } from '../state/attention';
 import { projectAttentionChildren } from '../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { tryHostname } from './path-utils';
@@ -33,6 +33,8 @@ export interface SidebarItem {
    *  The same number the tab bar badge shows for the matching pane. Drives the
    *  sidebar badge AND the lit-first sort. */
   notificationCount: number;
+  /** A nested chat the person opened as a sub-topic (`parentId`), not an agent. */
+  subTopic?: boolean;
   /** When the subject entered its lit state (ms): the lit rows sort by it,
    *  the most recent first (ATTN-14). Absent when not lit. */
   litSince?: number;
@@ -267,7 +269,7 @@ interface SidebarTopicIndex {
   projectPaths: string[];
   /** Is this the session key of a chat the sidebar can show (the agents' are out)? */
   hasChat: (sessionKey: string) => boolean;
-  /** Topics naming a parent other than themselves (`subagentOf` / `adoptedBy`). */
+  /** Topics naming a parent other than themselves (`subagentOf` / `adoptedBy` / `parentId`). */
   nestCandidates: Topic[];
   topicsByProject: Map<string, Topic[]>;
   standaloneChats: Topic[];
@@ -323,7 +325,7 @@ function sidebarTopicIndex(allTopics: Record<string, Topic>, worktreeRoots: Read
     const t = root ? { ...raw, projectPath: root } : raw;
     if (!t.archived) liveTopics[t.id] = t;
     const parent = t.subagentOf ?? t.adoptedBy;
-    if (parent && parent !== t.sessionKey) nestCandidates.push(t);
+    if ((parent && parent !== t.sessionKey) || (!parent && t.parentId)) nestCandidates.push(t);
     const key = groupKeyOf(t);
     if (key !== null) {
       projectPaths.add(key);
@@ -457,12 +459,33 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
   // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
-  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy;
+  // LAYOUT-USAB-09: a sub-topic (`parentId`, a topic id) nests under its parent
+  // too, unless it is grouped under ANOTHER project: there it stays in its own.
+  // Resolved to the parent's session key, the key every nest is indexed by.
+  const subTopicParentKey = (t: Topic): string | undefined => {
+    const parent = t.parentId ? liveTopics[t.parentId] : undefined;
+    if (!parent) return undefined;
+    const own = groupKeyOf(t);
+    return own === null || own === groupKeyOf(parent) ? parent.sessionKey : undefined;
+  };
+  const nestParentOf = (t: Topic) => t.subagentOf ?? t.adoptedBy ?? subTopicParentKey(t);
+  // Two chats naming each other (at any length) would take each other off the
+  // list: a member of such a loop nests nowhere and stays a row of its own.
+  const inNestLoop = (t: Topic): boolean => {
+    const walked = new Set<string>();
+    for (let key = nestParentOf(t); key && !walked.has(key);) {
+      if (key === t.sessionKey) return true;
+      walked.add(key);
+      const next = topicBySessionKey(opts.topics, key);
+      key = next ? nestParentOf(next) : undefined;
+    }
+    return false;
+  };
   // Only the topics that name a parent can nest: the index keeps them apart, so
   // this loop does not walk every topic (archived included) on each rebuild.
   for (const t of topicIndex.nestCandidates) {
     const parent = nestParentOf(t);
-    if (!parent) continue;
+    if (!parent || inNestLoop(t)) continue;
     if (!hasChat(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
@@ -542,6 +565,12 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // archived rows are shown, or the child is pinned.
   function toChatSubAgentItem(t: Topic): SidebarItem {
     const nested = buildChatSubAgentItems(t.sessionKey);
+    // A sub-topic is the person's own chat: what listed it as a row of its own
+    // (pin, another window, a closed row) goes with it under the parent.
+    const subTopic = !t.subagentOf && !t.adoptedBy;
+    const closed = subTopic && !t.archived && (closedById.has(t.id) || !!opts.closedProjectChatIds?.has(t.id) || !!t.listed)
+      && !openPanelSet.has(t.id);
+    const detached = subTopic ? detachedTopicIds.get(t.id) : undefined;
     return {
       id: t.id,
       type: 'chat' as const,
@@ -553,6 +582,9 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
       ...(t.projectPath ? { projectPath: t.projectPath } : {}),
       topic: t,
       ...(pinnedIds.has(t.id) ? { pinned: true } : {}),
+      ...(subTopic ? { subTopic: true } : {}),
+      ...(closed ? { closed: true } : {}),
+      ...(detached ? { detachedWindowLabel: detached.windowLabel ?? "" } : {}),
       ...(nested.length ? { subAgents: nested } : {}),
     };
   }
@@ -582,6 +614,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     children.some((c) => c.type === 'terminal'
       || c.notificationCount > 0
       || isOpen(c.id)
+      || (!!c.subTopic && (!!c.pinned || !!c.closed || c.detachedWindowLabel !== undefined))
       || holdsParentRow(c.subAgents || [], isOpen));
 
   for (const ts of terminalSessions) {
@@ -1136,15 +1169,34 @@ export function groupSidebarItemsByState(
   attention: AttentionRows,
 ): Record<SidebarStateBucket, SidebarItem[]> {
   const groups: Record<SidebarStateBucket, SidebarItem[]> = { 'needs-you': [], finished: [], working: [], rest: [] };
-  for (const item of items) {
+  // A sub-topic with something to say gets its own place in that section, like
+  // a project's child: under its parent it would sit in the parent's section.
+  const promote = (item: SidebarItem): SidebarItem => {
+    if (!item.subAgents?.length) return item;
+    const kept: SidebarItem[] = [];
+    let changed = false;
+    for (const sub of item.subAgents) {
+      const child = promote(sub);
+      const bucket = child.subTopic ? sidebarItemState(child, attention) : 'rest';
+      if (bucket === 'rest') kept.push(child);
+      else groups[bucket].push(child);
+      if (bucket !== 'rest' || child !== sub) changed = true;
+    }
+    return changed ? { ...item, subAgents: kept } : item;
+  };
+  for (const source of items) {
+    const item = source.type === 'project' ? source : promote(source);
     if (item.type === 'project' && item.children?.length) {
       const remaining: SidebarItem[] = [];
-      for (const child of item.children) {
+      let changed = false;
+      for (const source of item.children) {
+        const child = promote(source);
         const bucket = sidebarItemState(child, attention);
         if (bucket === 'rest') remaining.push(child);
         else groups[bucket].push(child);
+        if (bucket !== 'rest' || child !== source) changed = true;
       }
-      groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
+      groups.rest.push(changed ? { ...item, children: remaining } : item);
       continue;
     }
     // The closed rows of no project stay in ONE final block, whatever their
@@ -1155,18 +1207,66 @@ export function groupSidebarItemsByState(
   return groups;
 }
 
+// ── What sits under a row ──────────────────────────────────────────────────
+
+/** Every pinned row of the list at any depth, by id: what the pinned tiles are
+ *  made of. A pinned child keeps its nested row too. */
+export function pinnedRowsById(items: readonly SidebarItem[]): Map<string, SidebarItem> {
+  const byId = new Map<string, SidebarItem>();
+  const stack = [...items].reverse();
+  while (stack.length > 0) {
+    const item = stack.pop()!;
+    if (item.pinned) byId.set(item.id, item);
+    stack.push(...(item.children ?? []), ...(item.subAgents ?? []));
+  }
+  return byId;
+}
+
+const URGENCY: Record<AttentionTier, number> = { 'needs-you': 3, error: 2, done: 1 };
+
+/** The stronger of two lit tiers: waiting over error over unread. */
+export function maxTier(a: AttentionTier | null, b: AttentionTier | null): AttentionTier | null {
+  return !a || (b && URGENCY[b] > URGENCY[a]) ? b : a;
+}
+
+/** What a closed row has to say for the rows folded under it, at any depth:
+ *  their most urgent lit tier, and one of the chats at work (its id). */
+export function stateUnder(
+  items: readonly SidebarItem[],
+  attention: AttentionRows,
+): { tier: AttentionTier | null; workingId: string | null } {
+  let tier: AttentionTier | null = null;
+  let workingId: string | null = null;
+  const stack = [...items];
+  while (stack.length > 0) {
+    const item = stack.pop()!;
+    stack.push(...(item.subAgents ?? []));
+    const subject = sidebarItemSubject(item);
+    if (!subject || item.archived) continue;
+    const a = attentionOf(attention, item.type === 'chat' ? topicSubject(subject) : terminalSubject(subject));
+    if (a.lit) tier = maxTier(tier, a.tier as AttentionTier);
+    if (a.tier === 'working') workingId ??= subject;
+  }
+  return { tier, workingId };
+}
+
 // ── Search filter ──────────────────────────────────────────────────────────────
 
 export function filterSidebarItems(items: SidebarItem[], query: string): SidebarItem[] {
   if (!query) return items;
   const q = query.toLowerCase();
+  const matches = (item: SidebarItem) => item.name.toLowerCase().includes(q);
+  // A match under a row that does not match comes up as a row of its own: left
+  // under its parent it would sit in a closed accordion, or nowhere at all.
+  const found = (item: SidebarItem): SidebarItem[] =>
+    matches(item) ? [item] : (item.subAgents ?? []).flatMap(found);
 
   return items.reduce<SidebarItem[]>((acc, item) => {
     if (item.type === 'project') {
       // Check if project name matches
-      const projectMatches = item.name.toLowerCase().includes(q);
+      const projectMatches = matches(item);
       // Filter children
-      const matchingChildren = item.children?.filter(c => c.name.toLowerCase().includes(q));
+      const matchingChildren = item.children?.flatMap(found);
 
       if (projectMatches || (matchingChildren && matchingChildren.length > 0)) {
         acc.push({
@@ -1176,9 +1276,7 @@ export function filterSidebarItems(items: SidebarItem[], query: string): Sidebar
         });
       }
     } else {
-      if (item.name.toLowerCase().includes(q)) {
-        acc.push(item);
-      }
+      acc.push(...found(item));
     }
     return acc;
   }, []);

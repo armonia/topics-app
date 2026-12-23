@@ -15,7 +15,7 @@ describe('sub-agents accordion', () => {
 
   test('closed by default: nothing opened, nothing focused', () => {
     const s = summarizeSubagents(tree, () => false, () => false);
-    expect(s).toEqual({ count: 3, working: false, holdsFocus: false, needsYou: false });
+    expect(s).toEqual({ count: 3, subTopics: 0, working: false, holdsFocus: false, needsYou: false });
     expect(isAccordionOpen('parent', new Set(), s)).toBe(false);
   });
 

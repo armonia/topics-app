@@ -61,6 +61,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
+import { cn } from '@/lib/utils';
 import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
@@ -87,7 +88,7 @@ import { useHandOrder } from './useHandOrder';
 import { TabStateRail, TabStateRing } from './TabStateRing';
 import { ROW_EXIT_ATTR } from '../../lib/rowExit';
 import type { ClosedTabRecord } from '@/state/pane/adapters/closedTabRecord';
-import { buildSidebarItems, closedAppRowsLast, filterSidebarItems, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo } from '@/lib/buildSidebarItems';
+import { buildSidebarItems, closedAppRowsLast, filterSidebarItems, pinnedRowsById, stateUnder, maxTier, groupSidebarItemsByState, groupSidebarItemsBySpace, sidebarItemPaneId, sidebarItemSpace, type SidebarItem, type SidebarStateBucket, type BrowserContextInfo } from '@/lib/buildSidebarItems';
 import { nextWaiting, waitingQueue } from '@/lib/waitingQueue';
 import { NEXT_WAITING_EVENT, useWaitingQueueStore, waitingQueueActions } from '@/state/waitingQueue';
 import { SpaceGroupCard } from './SpaceGroups';
@@ -873,13 +874,7 @@ export function TopicTree({
 
   const pinnedBlock = useMemo(() => {
     if (pinnedItems.length === 0) return [];
-    const byId = new Map<string, SidebarItem>();
-    for (const item of filteredItems) {
-      if (item.pinned) byId.set(item.id, item);
-      for (const child of item.children ?? []) {
-        if (child.pinned) byId.set(child.id, child);
-      }
-    }
+    const byId = pinnedRowsById(filteredItems);
     // La Board generale, quando è fissata, è una tessera come le altre. La riga
     // la costruiamo QUI e non nel builder di proposito: il builder emette le
     // utility dalle tab aperte, e la board ha già una riga dedicata sua — da lì
@@ -1319,11 +1314,19 @@ export function TopicTree({
     const summary = summarizeSubagents(subAgents, subagentIsWorking, subagentIsFocused, subagentNeedsYou);
     // How many work right now, at any depth: the same number as the parent's tab.
     const atWork = agentsAtWorkUnder([...liveChildren.values()], parentId);
+    const agents = summary.count - summary.subTopics;
+    const kinds = [
+      agents > 0 && (agents === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: agents })),
+      summary.subTopics > 0 && (summary.subTopics === 1 ? tr('sidebar.subtopics.one') : tr('sidebar.subtopics.many', { n: summary.subTopics })),
+    ].filter(Boolean).join(' · ');
     const count = summary.count === 0
       ? (cards === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards }))
-      : summary.count === 1 ? tr('sidebar.subagents.one') : tr('sidebar.subagents.many', { n: summary.count });
+      : kinds;
+    const open = isAccordionOpen(parentId, openedSubagents, summary);
     return {
-      open: isAccordionOpen(parentId, openedSubagents, summary),
+      open,
+      topicsOnly: summary.count > 0 && agents === 0,
+      ...(open ? {} : { hidden: stateUnder(subAgents, attention) }),
       count: summary.count,
       label: atWork > 0 ? `${count} · ${tr('sidebar.subagents.atWork', { n: atWork })}` : count,
       agents: atWork,
@@ -1479,7 +1482,10 @@ export function TopicTree({
     // UNfocused folder (focus clears it), so the name/badge must switch to the
     // on-fill treatment then — otherwise the hardcoded muted name colour +
     // default blue badge render grey-on-fill / blue-on-blue.
-    const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
+    // A sub-topic with no project of its own sits under its parent here, and
+    // the project's rollup does not know it: closed, ask the rows themselves.
+    const projTier = maxTier(projectAttention(attention, pp, topics, terminalSessions).tier,
+      isExpanded ? null : stateUnder(children, attention).tier);
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
     // The project's own Board sub-tab: only when the board holds open cards
@@ -1498,7 +1504,8 @@ export function TopicTree({
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${sectionIsland(true)} flex flex-col` : undefined}
+        // The column's project keeps the radius of its closed row, open too.
+        className={islandOpen ? cn(sectionIsland(true), 'rounded-lg flex flex-col') : undefined}
         style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >

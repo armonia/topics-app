@@ -110,15 +110,27 @@ del titolo, allineata a destra.
 
 ### Requirement: LAYOUT-USAB-09 — Un sotto-argomento sta sotto il suo genitore nella sidebar
 
-Un topic con un genitore SHALL comparire nella sidebar sotto il genitore, rientrato di un passo, con
+Un topic con un genitore SHALL comparire nella sidebar sotto il genitore, rientrato di un passo (salvo
+quando è legato a un progetto diverso da quello del genitore: allora resta nel suo), con
 il genitore che mostra quanti figli ha, anche quando il figlio non è legato allo stesso progetto. Oggi
 il sotto-argomento compare come riga autonoma, staccata dal genitore (riquadro D15).
 
 #### Scenario: Figlio sotto il genitore
 - **GIVEN** il topic «Testata del turno» con genitore «Rifinitura usabilità chat e sidebar»
-- **WHEN** la sidebar è mostrata
+- **WHEN** la sidebar è mostrata e il genitore è aperto (chiuso in partenza, come ogni fisarmonica di figli: SUBAGENT-21)
 - **THEN** «Testata del turno» compare subito sotto il genitore, rientrato
 - **AND** il genitore mostra 1 figlio
+
+#### Scenario: A genitore chiuso lo stato dei figli si vede
+- **GIVEN** un genitore chiuso con un figlio che aspetta una risposta, uno non letto e uno al lavoro
+- **WHEN** la sidebar è mostrata
+- **THEN** la riga del genitore porta il colore dello stato più urgente (attesa, poi errore, poi non letto) e il segno di lavoro
+- **AND** il numerino dice «sotto-argomenti», non «sotto-agenti»
+
+#### Scenario: Nessuna chat visibile sparisce
+- **GIVEN** un figlio fissato, uno il cui genitore sta in un altro progetto, e due chat genitore l'una dell'altra
+- **WHEN** la sidebar è mostrata
+- **THEN** il figlio fissato ha la sua tessera, il figlio dell'altro progetto resta nel suo, e le due chat in ciclo restano due righe
 
 ### Requirement: LAYOUT-USAB-10 — La tab della board di un progetto mostra i numeri per stato
 
