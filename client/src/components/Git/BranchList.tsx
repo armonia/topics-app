@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { GitBranch, Check, RefreshCw, Globe, Monitor, Plus, Trash2, Link } from 'lucide-react';
 import { gitApi } from '../../lib/api';
+import { useT } from '../../hooks/useT';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { SELECTED_SURFACE } from '../../lib/selectionStyles';
@@ -11,7 +12,6 @@ import { useMobile } from '../../hooks/useMobile';
 import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { hoverRevealClass } from '../../lib/hoverReveal';
 import { errMessage } from '../../lib/errMessage';
-import { useT } from '../../hooks/useT';
 
 interface Branch {
   name: string;
@@ -125,7 +125,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       await onRemoveRemote(name);
       toast.success(`Remote "${name}" removed`);
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to remove remote');
+      toast.error(errMessage(err) || tr('surface.git.removeRemoteFailed'));
     }
   }, [onRemoveRemote, toast]);
 
@@ -141,9 +141,9 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
    */
   const askDeleteBranch = useCallback(async (name: string) => {
     const ok = await confirm({
-      title: 'Delete Branch',
-      confirmLabel: 'Delete',
-      body: <>Delete branch <span className="font-mono">{name}</span>? This cannot be undone.</>,
+      title: tr('surface.git.deleteBranchTitle'),
+      confirmLabel: tr('surface.git.delete'),
+      body: <><span className="font-mono">{name}</span>. {tr('surface.git.noUndo')}</>,
     });
     if (!ok) return;
     let nonUnito = false;
@@ -164,9 +164,9 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     if (!nonUnito) return;
 
     const forza = await confirm({
-      title: 'Force Delete Branch',
-      confirmLabel: 'Force Delete',
-      body: <>The branch <span className="font-mono">{name}</span> has unmerged commits. Force delete anyway? This will permanently discard those commits.</>,
+      title: tr('surface.git.forceTitle'),
+      confirmLabel: tr('surface.git.forceDelete'),
+      body: <><span className="font-mono">{name}</span>. {tr('surface.git.unmerged')}</>,
     });
     if (!forza) return;
     try {
@@ -192,7 +192,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
       setShowRemoteInput(false);
       toast.success(`Remote "${name}" added`);
     } catch (err) {
-      toast.error(errMessage(err) || 'Failed to add remote');
+      toast.error(errMessage(err) || tr('surface.git.addRemoteFailed'));
     } finally {
       setAddingRemote(false);
     }
@@ -205,7 +205,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
     return (
       <div className="flex items-center gap-2 px-3 py-2 text-mini text-app-text-tertiary">
         <Spinner size="sm" />
-        Loading branches...
+        {tr('surface.loading')}
       </div>
     );
   }
@@ -221,7 +221,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             type="text"
             value={newBranchName}
             onChange={e => setNewBranchName(e.target.value)}
-            placeholder="branch-name"
+            placeholder={tr('surface.git.branchName')}
             className="flex-1 min-w-0 h-5.5 px-1.5 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
             onKeyDown={e => {
               if (e.key === 'Enter') { e.preventDefault(); handleCreateBranch(); }
@@ -333,7 +333,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
                   type="text"
                   value={newRemoteName}
                   onChange={e => setNewRemoteName(e.target.value)}
-                  placeholder="name"
+                  placeholder={tr('surface.git.remoteName')}
                   className="w-12.5 h-5 px-1 text-mini bg-app-hover dark:bg-app-bg border border-app-border-input rounded focus:outline-none focus:border-primary text-app-text-heading placeholder-app-text-faint"
                 />
                 <input
@@ -390,7 +390,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           className="w-full justify-start"
           onClick={() => { const n = rowMenu.name; setRowMenu(null); handleCheckout(n); }}
         >
-          Checkout
+          {tr('surface.git.checkout')}
         </Button>
       )}
       {rowMenu?.kind === 'branch' && (
@@ -410,7 +410,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
             onClick={() => { const n = rowMenu.name; setRowMenu(null); void askDeleteBranch(n); }}
             className="w-full text-left px-3 py-1.5 text-compact text-red-600 dark:text-red-400 hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <Trash2 size={14} /> Delete branch
+            <Trash2 size={14} /> {tr('surface.git.deleteBranch')}
           </button>
         </>
       )}
@@ -421,7 +421,7 @@ export function BranchList({ projectPath, onBranchSwitch, remotes, onAddRemote, 
           onClick={() => { const n = rowMenu.name; setRowMenu(null); void removeRemote(n); }}
           className="w-full text-left px-3 py-1.5 text-compact text-red-600 dark:text-red-400 hover:bg-app-hover transition-colors flex items-center gap-2"
         >
-          <Trash2 size={14} /> Remove remote
+          <Trash2 size={14} /> {tr('surface.git.removeRemote')}
         </button>
       )}
     </ContextMenuPortal>

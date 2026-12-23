@@ -1,0 +1,362 @@
+[
+  {
+    "component": "client/src/components/Auth/PairingApproval.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/Card.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/CardMenu.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/FilterTokenField.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/IntakePlanPanel.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectFamilySettings.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/SessionPeek.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/AutonomyPicker.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/CheckpointTimeline.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/DiffBlock.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageBubble.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/MessageList.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/PlanApprovalBar.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/TodoStrip.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolCards.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolGroupRow.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/EditorTabs.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/FilePane.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/fileMedia.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Git/BranchList.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/GroupLayout.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/LazyPane.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PanelGrid.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/SpaceElsewherePanel.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MediaBlocks.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/MessageContent.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/GitChanges.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Share/ShareControl.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/DoorSheet.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Menu.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ScrollToBottom.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Select.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SessionActivity.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SuggestionMenu.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/tabSheetControls.tsx",
+    "widths": {
+      "375": "kit-375.jpg",
+      "768": "kit-768.jpg",
+      "1440": "kit-1440.jpg",
+      "3440": "kit-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

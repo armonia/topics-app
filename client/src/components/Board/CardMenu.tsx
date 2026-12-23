@@ -58,7 +58,7 @@ export function CardMenu({ task, live, archived, busy, canOpenSession, sessionEn
     <>
       {menu && (
         <ContextMenuPortal open x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-          {menu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} layout="menu" />}
+          {menu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} />}
           <button
             role="menuitem"
             onClick={(e) => { e.stopPropagation(); setMenu(null); onOpen(task.id); }}

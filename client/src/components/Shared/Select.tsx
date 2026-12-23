@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Menu } from './Menu';
 // Import RELATIVO e non `@/lib/...`: l'alias lo risolve Vite, non `bun test`, e
@@ -45,6 +45,8 @@ export interface SelectOption<T extends string> {
   /** Seconda riga sotto l'etichetta, per le voci che hanno bisogno di una glossa. */
   hint?: string;
   disabled?: boolean;
+  /** Heading above the run of options that share it (the native `<optgroup>`). */
+  group?: string;
 }
 
 interface SelectProps<T extends string> {
@@ -69,6 +71,10 @@ interface SelectProps<T extends string> {
   /** Commands under the options. They are not values: the options keep a listbox
    *  of their own, and the commands bring their own role. */
   footer?: (close: () => void) => ReactNode;
+  /** The list is about to be read: load it now. */
+  onOpen?: () => void;
+  /** Takes the focus when it appears, in place of what the person just pressed. */
+  autoFocus?: boolean;
 }
 
 const TRIGGER_BASE =
@@ -89,6 +95,8 @@ export function Select<T extends string>({
   wrap = false,
   testId,
   footer,
+  onOpen,
+  autoFocus = false,
 }: SelectProps<T>) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -98,10 +106,17 @@ export function Select<T extends string>({
   // volta che il valore cambia.
   const [anchorWidth, setAnchorWidth] = useState(0);
 
+  useEffect(() => {
+    if (autoFocus) anchorRef.current?.focus({ preventScroll: true });
+  }, [autoFocus]);
+
   const selected = options.find((o) => o.value === value);
-  const rows = options.map((o) => (
+  const rows = options.map((o, i) => (
+    <Fragment key={o.value}>
+    {o.group && o.group !== options[i - 1]?.group && (
+      <div aria-hidden="true" className="px-3 pb-0.5 pt-2 text-mini font-medium text-app-text-tertiary">{o.group}</div>
+    )}
     <button
-      key={o.value}
       type="button"
       role="option"
       aria-selected={o.value === value}
@@ -126,6 +141,7 @@ export function Select<T extends string>({
         )}
       </span>
     </button>
+    </Fragment>
   ));
 
   return (
@@ -140,7 +156,10 @@ export function Select<T extends string>({
         disabled={disabled}
         data-testid={testId}
         onClick={() => {
-          if (!open) setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+          if (!open) {
+            setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+            onOpen?.();
+          }
           setOpen((v) => !v);
         }}
         className={`${TRIGGER_BASE} ${className}`}
