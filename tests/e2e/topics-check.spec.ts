@@ -18,6 +18,7 @@ import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpe
 import { goToApp } from "./helpers";
 import { canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -62,7 +63,7 @@ test.describe("topics check row", () => {
     await fakeRound(page, () => answer, () => round, () => cures);
     await goToApp(page);
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     const check = page.getByTestId("topics-check");
     await expect(check).toBeVisible({ timeout: 20_000 });
     await expect(check).toHaveAttribute("data-state", "green");
@@ -77,7 +78,7 @@ test.describe("topics check row", () => {
     cures = { investigated: ["c1"], capped: ["c2", "c3"] };
     await page.reload();
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     await expect(check).toHaveAttribute("data-state", "red", { timeout: 20_000 });
     await expect(check.getByTestId("topics-check-state")).toHaveText("2 da guardare");
     await expect(check.getByTestId("topics-check-cures")).toHaveText("tetto di indagini del giorno raggiunto, non aperte: 2 · card d'indagine aperte: 1");
@@ -107,7 +108,7 @@ test.describe("topics check row", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.reload();
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     await expect(check).toHaveAttribute("data-state", "stale", { timeout: 20_000 });
     await expect(check.getByTestId("topics-check-state")).toHaveText("verifica ferma da 17 min");
     await page.screenshot({ path: testInfo.outputPath("topics-check-ferma-1440.png") });
@@ -119,7 +120,7 @@ test.describe("topics check row", () => {
     await fakeRound(page, () => GREEN, undefined, undefined, () => daily);
     await goToApp(page);
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     const line = page.getByTestId("topics-check").getByTestId("topics-check-daily");
     await expect(line).toHaveAttribute("data-state", "green", { timeout: 20_000 });
     await expect(line).toContainText("Lettura del giorno, 2026-11-22: tutto regolare");
@@ -130,7 +131,7 @@ test.describe("topics check row", () => {
     daily = reading({ color: "red", line: "i lavori falliscono ogni notte", cardNote: "capped" });
     await page.reload();
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     await expect(line).toHaveAttribute("data-state", "red", { timeout: 20_000 });
     await expect(line).toContainText("nessuna card: tetto del giorno raggiunto");
     expect(await color()).not.toBe(greenInk);
@@ -144,7 +145,7 @@ test.describe("topics check row", () => {
     daily = reading({ day: "2026-11-19", old: true });
     await page.reload();
     await openMainChat(page, scene!);
-    await page.getByTestId("sidebar-automations").click();
+    await openAutomations(page);
     await expect(line).toHaveAttribute("data-state", "old", { timeout: 20_000 });
     await expect(line).toContainText("non di oggi");
     await page.screenshot({ path: testInfo.outputPath("topics-check-giorno-vecchio-1440.png") });

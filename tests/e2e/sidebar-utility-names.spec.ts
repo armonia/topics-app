@@ -95,12 +95,12 @@ test.describe("sidebar utility names", () => {
     test(`at ${width}px the names read whole and the tails give way`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await openAt(page, width);
-      await expect(page.getByTestId("sidebar-automations")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("sidebar-board-generale")).toBeVisible({ timeout: 20_000 });
       // The tail carries the count in any form: the row must have something to give up.
-      await expect(page.getByTestId("sidebar-automations-tail")).toContainText("4", { timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents-waiting")).toContainText("4", { timeout: 20_000 });
 
-      const auto = await readName(page, "sidebar-automations", '[data-row-name="automations"]');
+      const auto = await readName(page, "sidebar-agents", '[data-row-name="agents"]');
       const board = await readName(page, "sidebar-board-generale", '[data-row-name="board"]');
       await page.locator('[aria-label="Topics sidebar"]').screenshot({ path: testInfo.outputPath(`sidebar-nomi-${width}.png`) });
 
@@ -110,7 +110,7 @@ test.describe("sidebar utility names", () => {
       // tile keeps its name for the pointer and a screen reader.
       // The tile's container query (@[210px]) decides, so the expectation is
       // read from that container's measured width, never guessed from the column.
-      const navRow = await page.getByTestId("sidebar-automations").evaluate((el) => {
+      const navRow = await page.getByTestId("sidebar-agents").evaluate((el) => {
         const c = el.closest(".\\@container");
         return c ? c.getBoundingClientRect().width : -1;
       });
@@ -122,28 +122,28 @@ test.describe("sidebar utility names", () => {
         expect(n!.scrollWidth, `${label} name cut: ${JSON.stringify(n)}`).toBeLessThanOrEqual(n!.clientWidth);
         expect(n!.outside, `${label} name sticks out of the tile`).toBeLessThanOrEqual(0);
       }
-      const autoName = page.getByTestId("sidebar-automations").locator('[data-row-name="automations"]');
+      const autoName = page.getByTestId("sidebar-agents").locator('[data-row-name="agents"]');
       const boardName = page.getByTestId("sidebar-board-generale").locator('[data-row-name="board"]');
       if (drawn) {
         await expect(autoName).toBeVisible();
-        await expect(autoName).toHaveText("Automazioni");
+        await expect(autoName).toHaveText("Agenti");
         await expect(boardName).toBeVisible();
       } else {
         await expect(autoName).toBeHidden();
         await expect(boardName).toBeHidden();
       }
-      await expect(page.getByTestId("sidebar-automations")).toHaveAttribute("aria-label", "Automazioni");
+      await expect(page.getByTestId("sidebar-agents")).toHaveAttribute("aria-label", "Agenti");
 
       // The full sentence never disappears: the pointer gets it as a title and
       // a screen reader as text, and the count stays inside the tile.
-      const tail = page.getByTestId("sidebar-automations-tail");
+      const tail = page.getByTestId("sidebar-agents-waiting");
       await expect(tail).toHaveAttribute("title", "4 da sistemare");
       await expect(tail).toHaveAttribute("aria-label", "4 da sistemare");
       // What is painted is the count alone, on the glyph's corner.
       await expect(tail).toBeVisible();
       await expect(tail).toHaveText("4");
       const tailOut = await tail.evaluate((el) => {
-        const row = el.closest('[data-testid="sidebar-automations"]')!.getBoundingClientRect();
+        const row = el.closest('[data-testid="sidebar-agents"]')!.getBoundingClientRect();
         const r = el.getBoundingClientRect();
         return Math.round(Math.max(r.right - row.right, row.left - r.left, row.top - r.top));
       });

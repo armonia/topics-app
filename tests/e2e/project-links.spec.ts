@@ -19,6 +19,7 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -47,7 +48,7 @@ async function cleanJobs(page: Page) {
 
 async function openPanel(page: Page) {
   await goToApp(page);
-  await page.getByTestId("sidebar-automations").click();
+  await openAutomations(page);
   const panel = page.getByTestId("automations-pane").getByTestId("project-links");
   await expect(panel).toBeVisible({ timeout: 20_000 });
   return panel;
@@ -90,7 +91,7 @@ test.afterEach(async ({ page }) => { await cleanJobs(page); });
 test("the proposals are confirmed by the person, one unticked, and undo takes them back", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openPanel(page);
-  await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale dicono già il loro progetto");
+  await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale da mettere nel loro progetto");
   await panel.getByTestId("pl-open").click();
   const proposed = panel.getByTestId("pl-proposed").getByTestId("pl-row");
   await expect(proposed).toHaveCount(3);
@@ -119,14 +120,14 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   await proposed.filter({ hasText: "Report di Bussola" }).getByTestId("pl-tick").locator("label").click();
   await expect(panel.getByTestId("pl-confirm")).toHaveText("Metti 2 nei progetti");
   await panel.getByTestId("pl-confirm").click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione dice già il suo progetto");
+  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione da mettere nel suo progetto");
   expect(await placed(page)).toEqual(["Atlante: copia notturna"]);
   expect(await channelsOf(page, "Atlante")).toEqual(["700"]);
-  await expect(page.getByTestId("sj-row").filter({ hasText: "copia notturna" }).getByTestId("sj-row-project")).toHaveText("Atlante");
+  await expect(page.locator('[data-testid="automations-group"][data-group="name:Atlante"]')).toContainText("copia notturna");
   await page.screenshot({ path: `${SHOTS}/project-links-done-1440.png` });
 
   await page.getByRole("button", { name: "Annulla", exact: true }).click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale dicono già il loro progetto");
+  await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale da mettere nel loro progetto");
   expect(await placed(page)).toEqual([]);
   expect(await channelsOf(page, "Atlante")).toEqual([]);
 });
@@ -136,7 +137,7 @@ test("a refused proposal is not made again, and the rest is placed by hand", asy
   let panel = await openPanel(page);
   await panel.getByTestId("pl-open").click();
   await panel.getByRole("button", { name: "Non è di questo progetto: Report di Bussola" }).click();
-  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione e 1 canale dicono già il loro progetto");
+  await expect(panel.getByTestId("pl-summary")).toHaveText("1 automazione e 1 canale da mettere nel loro progetto");
   await page.reload();
   panel = await openPanel(page);
   await panel.getByTestId("pl-open").click();

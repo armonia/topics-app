@@ -24,7 +24,7 @@
  * on screen, and the retry reads again. On the phone the level is the one
  * sheet in sight, with its own way back to its parent and its own close.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, CloudOff, Copy, Hash, MessageSquare, Pause, Route,
   SquareKanban, SquareTerminal, Terminal, Workflow, Wrench, X, type LucideIcon,
@@ -35,32 +35,28 @@ import { addCatalogue } from '../../lib/i18n';
 import AGENTS_JOBS_IT from '../../lib/i18n-agents-jobs-it';
 import AGENTS_JOBS_EN from '../../lib/i18n-agents-jobs-en';
 import { apiFetch } from '../../lib/shell/net';
-import { useHubEverRead } from '../../state/hubLive';
-import { startVisibleInterval } from '../../state/documentVisibility';
 import { useSharedNow } from '../../state/useSharedNow';
-import { useActiveAgentRows } from '../../state/signals';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
-import { attentionOf, terminalSubject, topicSubject, useAttentionRows } from '../../state/attention';
 import { openAutomation, openAutomationsCalendar } from '../../state/automationTarget';
 import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
-import { exchangeRateOf, formatCurrency } from '../../lib/hubUsage';
+import { formatCurrency } from '../../lib/hubUsage';
 import { JobProjectIcon } from './JobProjectIcon';
+import { jobRowTitle, openJobRow } from './jobRowWords';
+import { useAgentsJobsView } from '../../state/agentsJobsView';
 import { menuRowClass } from './menuRow';
 import { Segmented } from '../Shared/Segmented';
 import { Button } from '../../ui/primitives/Button';
 import { useCloseLevel } from '../Shared/levelClose';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { setGateWaits } from '../../state/gateWaits';
-import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
-import { readJson } from '../../lib/readJson';
 import { shortTokens } from '../../lib/formatTokens';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { usePendingReasonKey } from '../../state/agentActionHooks';
 import {
-  agentsJobs, cancelRequest, openingFilter,
-  type AgentsJobsView, type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
+  cancelRequest, openingFilter,
+  type JobFilter, type JobRow, type JobSection, type SectionId, type StepMark,
 } from '../../lib/agentsJobs';
 
 addCatalogue('it', AGENTS_JOBS_IT);
@@ -68,79 +64,9 @@ addCatalogue('en', AGENTS_JOBS_EN);
 
 type Tr = ReturnType<typeof useT>;
 
-/** Hub polls must never be answered from the HTTP cache. */
-const NO_STORE: RequestInit = { cache: 'no-store' };
-const POLL_MS = 15_000;
-/** The automations are read one round in four: once a minute. */
-const AUTOMATIONS_EVERY = 4;
 /** Rows of today shown before the "N more" row: the level is a menu, not a log. */
 const TODAY_VISIBLE = 6;
 const FILTERS: JobFilter[] = ['running', 'waiting', 'finished'];
-
-interface HubReads {
-  queue: unknown;
-  diary: unknown;
-  proxy: unknown;
-  automations: unknown;
-  /** The hub's board and live agents: who works outside Topics. */
-  board: unknown;
-  live: unknown;
-  /** The proxy's dollar to euro rate, for a session's cost. */
-  rate: number;
-  /** reading: nothing answered yet; ok: the hub answered; down: it did not. */
-  state: 'reading' | 'ok' | 'down';
-  /** The hub's last answer, kept on screen while it is silent. */
-  okAt: number | null;
-  /** The first read the hub did not answer, since it last did. */
-  downSince: number | null;
-}
-
-/**
- * The hub's queue, diary and automations and the proxy's sessions, while the
- * level is open. The automations answer last (their first read after a cold
- * start takes seconds): they arrive on their own and never hold the rest. They
- * weigh most of a megabyte, so they are read once a minute, not every round.
- */
-function useHubJobs(enabled: boolean): HubReads & { reread: () => void } {
-  const [reads, setReads] = useState<HubReads>({ queue: null, diary: null, proxy: null, automations: null, board: null, live: null, rate: exchangeRateOf(null), state: 'reading', okAt: null, downSince: null });
-  const alive = useRef(true);
-  const round = useRef(0);
-  const read = useCallback(async (force = false) => {
-    const first = round.current === 0;
-    if (force || round.current++ % AUTOMATIONS_EVERY === 0) {
-      void readJson('/api/hub/automations', NO_STORE).then((automations) => {
-        if (alive.current && automations !== null) setReads((r) => ({ ...r, automations }));
-      });
-    }
-    if (first) {
-      void readJson('/api/switchboard/settings', NO_STORE).then((settings) => {
-        if (alive.current && settings !== null) setReads((r) => ({ ...r, rate: exchangeRateOf(settings) }));
-      });
-    }
-    const [queue, diary, proxy, board, live] = await Promise.all([
-      readJson('/api/hub/queue', NO_STORE),
-      readJson('/api/hub/diario?days=2', NO_STORE),
-      readJson('/api/switchboard/sessions', NO_STORE),
-      readJson('/api/hub/board', NO_STORE),
-      readJson('/api/hub/live', NO_STORE),
-    ]);
-    if (!alive.current) return;
-    if (queue !== null || diary !== null) {
-      setReads((r) => ({ ...r, queue, diary, proxy, board, live, state: 'ok', okAt: Date.now(), downSince: null }));
-    } else {
-      setReads((r) => ({ ...r, state: 'down', downSince: r.downSince ?? Date.now() }));
-    }
-  }, []);
-  useEffect(() => {
-    alive.current = true;
-    if (!enabled) return () => { alive.current = false; };
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount, then polling: the state is set after the fetch resolves
-    void read();
-    const stop = startVisibleInterval(() => { void read(); }, POLL_MS);
-    return () => { alive.current = false; stop(); };
-  }, [enabled, read]);
-  return { ...reads, reread: () => { void read(true); } };
-}
 
 function useClock(locale: string) {
   return useMemo(() => {
@@ -202,19 +128,6 @@ function leadOf(row: JobRow): { Icon: LucideIcon; tone: string } {
   return { Icon: SOURCE_ICON[row.source], tone: 'text-app-text-secondary' };
 }
 
-function titleOf(tr: Tr, row: Pick<JobRow, 'title' | 'repairOf' | 'fallback' | 'project' | 'channel' | 'runner'>): string {
-  if (row.title) return row.title;
-  if (row.fallback === 'outside' || row.fallback === 'subagent' || row.fallback === 'workflow') {
-    const on = row.project ? 'On' : '';
-    return tr(`agentsJobs.fallback.${row.fallback}${on}`, { runner: row.runner ?? 'Claude', project: row.project ?? '' });
-  }
-  if (row.repairOf) return tr('agentsJobs.repair', { name: row.repairOf });
-  if (row.fallback === 'jarvis') return tr('agentsJobs.fallback.jarvis', { channel: row.channel ?? '' });
-  if (row.fallback === 'workflowAgent') return tr('agentsJobs.fallback.workflowAgent');
-  if (row.fallback === 'proxy') return tr('agentsJobs.fallback.proxy');
-  return row.project ? tr('agentsJobs.fallback.jobOn', { project: row.project }) : tr('agentsJobs.fallback.job');
-}
-
 function pct(n: number, locale: string): string {
   if (n > 0 && n < 0.1) return locale === 'en' ? '<0.1' : '<0,1';
   return n.toLocaleString(locale === 'en' ? 'en-GB' : 'it-IT', { maximumFractionDigits: 1 });
@@ -263,7 +176,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     const w = row.tone === 'line' ? row.waitsOn : undefined;
     if (w?.kind === 'reason') parts.push(tr('agentsJobs.meta.waitsOn', { why: w.why }));
     else if (w?.kind === 'macFree') parts.push(tr('agentsJobs.meta.macFree'));
-    else if (w?.kind === 'after') parts.push(tr('agentsJobs.meta.after', { title: titleOf(tr, w.row) }));
+    else if (w?.kind === 'after') parts.push(tr('agentsJobs.meta.after', { title: jobRowTitle(tr, w.row) }));
     else if (w?.kind === 'next') parts.push(tr('agentsJobs.meta.next'));
     else if (row.project && (row.title || row.repairOf)) parts.push(row.project);
     // How long it has waited in line: the hub's «when» column for a queued job.
@@ -318,17 +231,6 @@ function rowTestId(row: JobRow): string {
   return 'agents-jobs-row';
 }
 
-function openTarget(row: JobRow, onNavigate?: () => void): void {
-  const t = row.target;
-  if (!t) return;
-  onNavigate?.();
-  if (t.kind === 'topic') {
-    window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: t.id, mode: 'permanent', reveal: true } }));
-  } else {
-    window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: t.id, name: t.name } }));
-  }
-}
-
 export interface AgentsJobsLevelProps {
   /** Closes the menu: a row that opens a pane leaves it. */
   onNavigate?: () => void;
@@ -340,25 +242,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
   const { isMobile } = useMobile();
   const now = useSharedNow();
   const clock = useClock(locale);
-  const hubPresent = useHubEverRead();
-  const hub = useHubJobs(hubPresent);
-  const topicsById = useTopics();
-  const rows = useActiveAgentRows(useTerminalSessions(), topicsById);
-  const attention = useAttentionRows();
-  // What a row waiting on you asks, and since when it works, waits or finished: the attention
-  // store has it, one line. A chat's project is its folder: its icon and its name.
-  const topics = useMemo(() => {
-    const withState = (r: (typeof rows.working)[number]) => {
-      const a = attentionOf(attention, r.kind === 'topic' ? topicSubject(r.id) : terminalSubject(r.id));
-      const t = r.kind === 'topic' ? topicsById[r.id] : undefined;
-      return { ...r, question: a.detail, since: a.since || null, projectPath: t && !t.standalone ? t.projectPath ?? null : null };
-    };
-    return { working: rows.working.map(withState), awaitingInput: rows.awaitingInput.map(withState), finished: rows.finished.map(withState) };
-  }, [rows, attention, topicsById]);
-  const view: AgentsJobsView = useMemo(
-    () => agentsJobs({ topics, queue: hub.queue, diary: hub.diary, proxy: hub.proxy, automations: hub.automations, board: hub.board, live: hub.live, now }),
-    [topics, hub.queue, hub.diary, hub.proxy, hub.automations, hub.board, hub.live, now],
-  );
+  const { view, hub, hubPresent, topics } = useAgentsJobsView();
   // The row of System counts the gates too, from the same read.
   const gates = view.decide - topics.awaitingInput.length;
   useEffect(() => { setGateWaits(gates); }, [gates]);
@@ -487,7 +371,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
                 timelineOpen={timelineOpen === row.key}
                 onTimeline={row.timeline?.length ? () => setTimelineOpen(timelineOpen === row.key ? null : row.key) : undefined}
                 failedWithdraw={row.cancelId !== undefined && failedWithdraw === row.cancelId}
-                onOpen={row.target ? () => openTarget(row, onNavigate) : undefined}
+                onOpen={row.target ? () => openJobRow(row, onNavigate) : undefined}
                 onWithdraw={row.cancelId ? () => { void withdraw(row.cancelId!); } : undefined}
               />
             )}
@@ -579,7 +463,7 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
   onTimeline?: () => void;
 }) {
   const { Icon, tone } = leadOf(row);
-  const title = titleOf(tr, row);
+  const title = jobRowTitle(tr, row);
   const live = row.tone === 'live' && !row.idleSince && !row.onCommand;
   const copy = useCopyWithToast();
   // The row's own verbs (open, timeline, withdraw) plus copies of what it shows.

@@ -1,10 +1,9 @@
 /**
  * AGENTS NAVIGATION (openspec agenti-e-sistema, AGENTS-NAV-01).
  *
- * Agents overview (AGENTS-01): a card per agent with channel marks and
- * chat count, a channel-less agent saying so with a link to add one, and a
- * "New agent" card. Configure, on its own page (AGENTS-02): Activity is
- * the default, Configure opens separately with a column of sections that
+ * «Now» (AGENTS-01): the agents in the page's own column, what is to fix,
+ * who answers, the messages of the week. Configure, apart from Activity
+ * (AGENTS-02): one row per thing to know, opening in place, and the address
  * survives a reload. Creating an agent (AGENTS-03) writes only IDENTITY.md
  * and shows up without a restart. Channels as a tree (AGENTS-04): channel ->
  * server -> category -> chat -> thread, inherited values say so, an edit
@@ -20,6 +19,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { openAgentPage } from "./helpers/agents-door";
 import { goToApp } from "./helpers";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -111,34 +111,24 @@ async function stage(page: Page) {
   return posts;
 }
 
-test("panoramica degli agenti (AGENTS-01)", async ({ page }, info) => {
+const configure = (page: Page) => page.getByTestId("agent-detail-tab").getByRole("radio", { name: "Configura" }).click();
+const section = (page: Page, name: string) => page.getByTestId("agent-configure-section").filter({ hasText: name });
+
+test("adesso: gli agenti nella colonna, da sistemare, chi risponde, i messaggi (AGENTS-01)", async ({ page }, info) => {
   test.info().annotations.push({ type: "spec", description: "AGENTS-NAV-01" });
   await page.setViewportSize({ width: 1280, height: 900 });
   await stage(page);
 
-  const cards = page.getByTestId("agent-overview-card");
-  await expect(cards).toHaveCount(3);
-  const jarvisCard = cards.filter({ hasText: "Jarvis" });
-  await expect(jarvisCard).toContainText("CTO, risponde su Discord e WhatsApp");
-  const marks = jarvisCard.getByTestId("agent-overview-channel");
-  await expect(marks).toHaveCount(2); // one mark per channel, each with ITS own chat count
-  await expect(marks.nth(0)).toContainText("2 chat");
-  await expect(marks.nth(1)).toContainText("1 chat");
-  await expect(jarvisCard.getByTestId("agent-overview-state")).toContainText("1 al lavoro");
-  await expect(jarvisCard.getByTestId("agent-overview-activity")).toBeVisible();
-  await expect(jarvisCard.getByTestId("agent-overview-configure")).toBeVisible();
-  const scoutCard = cards.filter({ hasText: "Scout" });
-  await expect(scoutCard.getByTestId("agent-overview-no-channels")).toContainText("Nessun canale");
+  await expect(page.getByTestId("agents-place-agent")).toHaveText(["Jarvis", "Visione", "Scout"]);
   await expect(page.getByTestId("agent-overview-new")).toBeVisible();
+  await expect(page.getByTestId("agents-place-channels")).toContainText("4");
 
-  // "To fix" sits above the cards, each row with a button into its destination
-  const toFix = page.getByTestId("agent-overview-to-fix-row");
-  await expect(toFix).toHaveCount(1);
-  const fixBox = await toFix.boundingBox();
-  const cardsBox = await page.getByTestId("agent-overview-cards").boundingBox();
-  expect(fixBox!.y).toBeLessThan(cardsBox!.y);
+  // "To fix" opens its destination; the channel being answered is at work.
+  await expect(page.getByTestId("now-stopped").getByTestId("agent-overview-to-fix-open")).toHaveCount(1);
+  await expect(page.getByTestId("now-work")).toContainText("#operazioni");
 
-  // the activity list filters by state, agent and channel
+  // the messages of the week filter by state
+  await page.getByTestId("now-activity").locator("summary").click();
   const turns = page.getByTestId("agent-activity-turn");
   await expect(turns).toHaveCount(3);
   await page.getByTestId("agent-activity-filter-working").click();
@@ -150,12 +140,9 @@ test("panoramica degli agenti (AGENTS-01)", async ({ page }, info) => {
   await page.getByTestId("agent-activity-filter-all").click();
   await expect(turns).toHaveCount(3);
 
-  // at 375 px the cards are one column, with no horizontal scroll
+  // at 375 px the boxes are one column, with no horizontal scroll
   await page.setViewportSize({ width: 375, height: 800 });
-  await expect(page.getByTestId("agent-overview-cards")).toBeVisible();
-  // Polled: the switch to the phone layout remounts the pane, and a box read
-  // in that frame is null.
-  await expect.poll(async () => (await page.getByTestId("agent-overview-cards").boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(375);
+  await expect.poll(async () => (await page.getByTestId("agents-now").boundingBox())?.width ?? Infinity).toBeLessThanOrEqual(375);
   const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflowX).toBeLessThanOrEqual(1);
   await page.screenshot({ path: info.outputPath("agenti-panoramica-375.png") });
@@ -166,24 +153,26 @@ test("configurare senza perdersi (AGENTS-02)", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await stage(page);
 
-  await page.getByTestId("agent-overview-card").filter({ hasText: "Scout" }).click();
+  await openAgentPage(page, "Scout");
   await expect(page.getByTestId("agent-activity")).toBeVisible();
   await expect(page.getByTestId("agent-configure")).toHaveCount(0);
-  await expect(page.getByTestId("agent-detail-tab-activity")).toHaveAttribute("aria-selected", "true");
 
-  await page.getByTestId("agent-detail-tab-configure").click();
-  await expect(page.getByTestId("agent-configure")).toBeVisible();
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Identità" })).toHaveAttribute("aria-current", "true");
+  await configure(page);
+  await expect(page.getByTestId("agent-configure-row")).toHaveCount(7);
+  await expect(section(page, "Identità")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("agent-inherited-badge").first()).toContainText("dalla base del sistema");
   await page.getByTestId("agent-inherited-view").first().click();
   await expect(page.getByTestId("agent-soul-own")).toHaveValue("");
+  // the craft sits in the same row as the identity
+  await expect(page.locator('[data-row="identity"] [data-section="job"]')).toBeVisible();
 
-  await page.getByTestId("agent-configure-section").filter({ hasText: "Mestiere" }).click();
-  await expect(page.url()).toContain("#agenti/scout/configura/job");
+  await section(page, "Cosa riceve a ogni turno").click();
+  await expect(page.url()).toContain("#agenti/scout/configura/context");
+  await expect(section(page, "Identità")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator('[data-section="files"]')).toBeVisible();
 
   await page.reload();
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Mestiere" })).toHaveAttribute("aria-current", "true");
-  await expect(page.getByTestId("agent-configure-understand")).toContainText("Per capire");
+  await expect(section(page, "Cosa riceve a ogni turno")).toHaveAttribute("aria-expanded", "true");
   await page.screenshot({ path: info.outputPath("agenti-configura-identita.png") });
 });
 
@@ -215,16 +204,18 @@ test("canali come albero, ereditato senza ripetizioni (AGENTS-04)", async ({ pag
   await page.setViewportSize({ width: 1280, height: 900 });
   const posts = await stage(page);
 
-  await page.getByTestId("agent-overview-card").filter({ hasText: "Jarvis" }).click();
+  await openAgentPage(page, "Jarvis");
   // the agent's Activity: now, errors with the reason, jobs with the cadence in words, how it is made
   await expect(page.getByTestId("agent-activity-now")).toContainText("#operazioni");
   await expect(page.getByTestId("agent-activity-errors")).toContainText("boom");
-  await expect(page.getByTestId("agent-activity-job-when")).toHaveText("ogni giorno alle 8");
-  await expect(page.getByTestId("agent-activity-upcoming")).not.toContainText("0 8 * * *");
+  await expect(page.getByTestId("agent-activity-channels").getByTestId("channel-row")).toHaveCount(3);
   await expect(page.getByTestId("agent-activity-row").first()).toContainText("Discord");
-  await page.getByTestId("agent-made-of-row").filter({ hasText: "Canali e chat" }).click();
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" })).toHaveAttribute("aria-current", "true");
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" })).toContainText("3 chat · 1 thread");
+  await configure(page);
+  await section(page, "Lavori a orario").click();
+  await expect(page.getByTestId("agent-configure-content")).toContainText("Brief del mattino");
+  await section(page, "Canali e persone").click();
+  await expect(section(page, "Canali e persone")).toHaveAttribute("aria-expanded", "true");
+  await expect(section(page, "Canali e persone")).toContainText("3 chat · 1 thread");
 
   await expect(page.getByTestId("channel-tree-channel")).toHaveCount(2);
   await expect(page.getByTestId("channel-tree-channel").first()).toContainText("Discord");
@@ -257,7 +248,7 @@ test("canali come albero, ereditato senza ripetizioni (AGENTS-04)", async ({ pag
   await expect(page.getByTestId("channel-tree-detail")).toBeVisible();
   await expect(page.getByTestId("channel-tree-people")).toContainText("Escluso");
 
-  await page.getByTestId("agent-configure-section").filter({ hasText: "Identità" }).click();
+  await section(page, "Identità").click();
   await expect(page.getByTestId("agent-inherited-row")).toHaveCount(4); // anima, regole, strumenti, memoria
   await expect(page.getByTestId("agent-inherited-action").first()).toContainText("Sovrascrivi");
   await page.screenshot({ path: info.outputPath("agenti-canali-albero.png") });
@@ -268,13 +259,13 @@ test("permessi agenti e registro dei fermati (AGENTS-05)", async ({ page }, info
   await page.setViewportSize({ width: 1280, height: 900 });
   await stage(page);
 
-  await page.getByTestId("agent-overview-card").filter({ hasText: "Jarvis" }).click();
+  await openAgentPage(page, "Jarvis");
   // the UI label "Fermati di recente" in Activity, with a link into the full register // allow-italian: quoted UI copy
   await expect(page.getByTestId("agent-activity-stopped-row")).toHaveCount(1);
   await expect(page.getByTestId("agent-activity-stopped-row")).toContainText("#operazioni");
   await page.getByTestId("agent-activity-stopped-seeall").click();
 
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Permessi" })).toHaveAttribute("aria-current", "true");
+  await expect(section(page, "Canali e persone")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("agent-permissions")).toBeVisible();
   // policy, owners and trusted are one inherited row each, the list opens with «Vedi»
   await expect(page.getByTestId("agent-inherited-row")).toHaveCount(3);
@@ -285,16 +276,15 @@ test("permessi agenti e registro dei fermati (AGENTS-05)", async ({ page }, info
   // the chat's senders/denied, with «Sovrascrivi» pointing back at the chat that owns them
   await expect(page.getByTestId("agent-permissions-chats")).toContainText("Escluso");
   await page.getByTestId("agent-permissions-override").first().click();
-  await expect(page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" })).toHaveAttribute("aria-current", "true");
+  await expect(section(page, "Canali e persone")).toHaveAttribute("aria-expanded", "true");
 
-  // the full register, filterable, reached from the same section
-  await page.getByTestId("agent-configure-section").filter({ hasText: "Permessi" }).click();
+  // the full register, filterable, sits in the same row
   await expect(page.getByTestId("agent-permissions-register")).toBeVisible();
   await expect(page.getByTestId("agent-permissions-stopped-row")).toHaveCount(1);
 
   // at 375 px, a link into a Configure section opens it in one tap, same as on desktop
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.getByTestId("agent-detail-tab-activity").click();
+  await page.getByTestId("agent-detail-tab").getByRole("radio", { name: "Attività" }).click();
   await page.getByTestId("agent-activity-stopped-seeall").click();
   await expect(page.getByTestId("agent-permissions")).toBeVisible();
 

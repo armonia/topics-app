@@ -31,6 +31,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { openAgentPage } from "./helpers/agents-door";
 import { goToApp } from "./helpers";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -87,19 +88,20 @@ test("without jarvis-channels the view stays the sessions list it was", async ({
   await goToApp(page);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
   await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("agent-overview-cards")).toHaveCount(0);
+  await expect(page.getByTestId("agents-now")).toBeVisible();
+  await expect(page.getByTestId("agent-detail")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("vero-agenti-senza-anagrafica.png"), fullPage: true });
 });
 
 test("the registry of Jarvis and Visione reads and writes through /api/agent-config", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 1500 });
   const posts = await stage(page);
-  await expect(page.getByTestId("agent-health")).toContainText("turni fermi");
+  await expect(page.getByTestId("now-stopped")).toContainText("turni fermi");
 
-  await page.getByTestId("agent-overview-card").filter({ hasText: "Jarvis" }).click();
+  await openAgentPage(page, "Jarvis");
   await expect(page.getByTestId("agent-issues")).toContainText("regola scritta 2 volte");
-  await page.getByTestId("agent-detail-tab-configure").click();
-  await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" }).click();
+  await page.getByTestId("agent-detail-tab").getByRole("radio", { name: "Configura" }).click();
+  await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e persone" }).click();
 
   await expect(page.getByTestId("channel-tree-chat")).toHaveCount(2); // the two real chats; the "*" default is the baseline, not a leaf
   await page.getByTestId("channel-tree-chat").first().getByTestId("agent-chat-edit").click();
@@ -121,12 +123,10 @@ test("the registry of Jarvis and Visione reads and writes through /api/agent-con
   await expect.poll(() => posts.find((p) => p.kind === "job" && "paused" in p.body)?.body).toEqual({ id: "j1", paused: true });
   await expect(page.getByTestId("agent-note")).toContainText("Salvato");
 
-  await page.getByTestId("agent-detail-back").click();
-  await page.getByTestId("agent-overview-card").filter({ hasText: "Visione" }).click();
+  await openAgentPage(page, "Visione");
   await expect(page.getByTestId("agent-activity")).toBeVisible();
-  await expect(page.getByTestId("agent-activity-job")).toContainText("Giro prospect");
-  await page.getByTestId("agent-detail-tab-configure").click();
-  await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" }).click();
+  await page.getByTestId("agent-detail-tab").getByRole("radio", { name: "Configura" }).click();
+  await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e persone" }).click();
   await expect(page.getByTestId("channel-tree-chat")).toHaveCount(1);
   await page.getByTestId("channel-tree-chat").getByTestId("agent-chat-mention").click();
   // posts Visione's account
