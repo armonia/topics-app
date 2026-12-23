@@ -1,0 +1,388 @@
+/**
+ * Every surface whose text field got a draft, on screen after a reload.
+ *
+ * Each test writes in the field, reloads, opens the same field again, takes the
+ * four widths of the design-system gate, and only then asserts the text. The
+ * order matters: on a build without drafts the shots are still taken, with the
+ * field empty, and those are the "before" of
+ * openspec/changes/text-drafts/visual-proof.json.
+ *
+ * The registry of the agents and the scheduled jobs are faked, as in
+ * agents-config.spec.ts and automations.spec.ts; the rest is the real server.
+ *
+ * @covers TDRAFT-01
+ * @covers TDRAFT-03
+ */
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { projectIdForPath } from "../../shared/board";
+import { projectPanesKey } from "../../shared/project-keys";
+import { hermetic } from "./fixtures/hermetic";
+import { goToApp, openTopic } from "./helpers";
+import {
+  createTopic,
+  deleteTask,
+  deleteTopic,
+  resetPaneStore,
+  resetProjectPanes,
+  seedProjectInnerChats,
+  seedProjectInnerPanes,
+  seedProjectPane,
+} from "./helpers/api-fixtures";
+import { startFakeHub } from "./helpers/fake-hub";
+import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
+import { ospite } from "./helpers/ospite";
+import { E2E_BASE, E2E_TUNNEL_BASE } from "./helpers/test-server";
+
+hermetic(test);
+test.describe.configure({ timeout: 120_000 });
+
+const API = `${E2E_BASE}/api`;
+const SHOTS = "test-results/visual-proof";
+const DESKTOP = { width: 1440, height: 900 };
+const SIZES = [DESKTOP, { width: 3440, height: 1440 }, { width: 768, height: 1024 }, { width: 375, height: 812 }];
+const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+});
+
+/** The field at the four widths. `reopen` puts it back when a layout change dropped it. */
+async function shoot(page: Page, name: string, field: Locator, reopen?: () => Promise<void>): Promise<void> {
+  mkdirSync(SHOTS, { recursive: true });
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    if (reopen && !(await field.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false))) await reopen();
+    await expect(field, `${name} at ${size.width}px`).toBeVisible();
+    await field.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png`, animations: "disabled" });
+  }
+  await page.setViewportSize(DESKTOP);
+  if (reopen && !(await field.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false))) await reopen();
+}
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd });
+}
+
+test.describe("Drafts of a card and of a worktree", () => {
+  const repo = canonicalTmpDir("e2e-draft-card");
+  const board = projectIdForPath(repo);
+  const description = "The export button does nothing on the second click.";
+  let worktreeId = "";
+  let topicId = "";
+  let taskId = "";
+
+  test.beforeAll(async ({ request }) => {
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(`${repo}/count.txt`, "one\ntwo\nthree\n");
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-q", "-m", "init");
+    const project = (await (await request.post(`${API}/projects`, { data: { name: "draft-card", path: repo } })).json()) as { id: string };
+    const made = (await (await request.post(`${API}/worktrees`, { data: { project_id: project.id, mode: "branch", base_ref: "main" } })).json()) as { id: string };
+    worktreeId = made.id;
+    let absPath = "";
+    await expect.poll(async () => {
+      const row = (await (await request.get(`${API}/worktrees/${worktreeId}`)).json()) as { status: string; absPath: string };
+      absPath = row.absPath;
+      return row.status;
+    }, { timeout: 20_000 }).toBe("ready");
+    writeFileSync(`${absPath}/count.txt`, "one\ntwo\nTHREE\nfour\n");
+    git(absPath, "commit", "-qam", "count up to four");
+    topicId = (await createTopic(request, "Export fix", { projectPath: repo, worktreeId })).id;
+    const task = await request.post(`${API}/boards/${board}/tasks`, {
+      data: { text: "Fix the export button", description, status: "todo" },
+      headers: { "X-Topics-Action-Origin": "interface" },
+    });
+    expect(task.ok()).toBe(true);
+    taskId = ((await task.json()) as { id: string }).id;
+    expect((await request.post(`${API}/test/tasks/${taskId}/bind-topic`, { data: { topicId } })).ok()).toBe(true);
+  });
+
+  test.afterAll(async ({ request }) => {
+    if (taskId) await deleteTask(request, board, taskId);
+    if (topicId) await deleteTopic(request, topicId);
+    if (worktreeId) await request.delete(`${API}/worktrees/${worktreeId}`).catch(() => {});
+    removeTmpDir(repo);
+  });
+
+  test.beforeEach(async ({ request }) => {
+    await resetPaneStore(request, []);
+    await resetProjectPanes(request, repo);
+    await seedProjectPane(request, repo);
+  });
+
+  async function openCard(page: Page): Promise<Locator> {
+    await page.goto(`/task/${taskId}`);
+    const drawer = page.getByTestId("task-detail-drawer");
+    await expect(drawer).toBeVisible({ timeout: 20_000 });
+    return drawer;
+  }
+
+  test("the description of a card being rewritten", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+    const field = page.getByRole("textbox", { name: "Descrizione" });
+    const edit = async () => {
+      const drawer = page.getByTestId("task-detail-drawer");
+      const body = drawer.getByTestId("task-desc-body");
+      if (!(await body.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) {
+        await drawer.getByTestId("task-section-desc").click();
+      }
+      await body.click();
+    };
+    await openCard(page);
+    await edit();
+    const text = `${description} It happens only after a filter is`;
+    await field.fill(text);
+    await openCard(page);
+    await edit();
+    await shoot(page, "card-description", field, edit);
+    await expect(field).toHaveValue(text);
+  });
+
+  test("a note on a line of the diff", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+    const panel = page.getByTestId("task-changes-panel");
+    const field = panel.getByPlaceholder("Cosa non va in questa riga…");
+    const openNote = async () => {
+      const drawer = page.getByTestId("task-detail-drawer");
+      if (!(await panel.isVisible())) {
+        if (!(await drawer.getByTestId("task-delivery-panel").isVisible())) await drawer.getByTestId("task-delivery-toggle").click();
+        await drawer.getByRole("button", { name: /^Modifiche/ }).click();
+      }
+      await panel.getByRole("button", { name: "Commenta count.txt:4", exact: true }).click();
+    };
+    await openCard(page);
+    await openNote();
+    const text = "This line is not needed, the list ends at";
+    await field.fill(text);
+    await openCard(page);
+    await openNote();
+    await shoot(page, "diff-note", field, openNote);
+    await expect(field).toHaveValue(text);
+  });
+
+  test("the first message of a new topic in a worktree", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+    await seedProjectInnerChats(request, repo, [topicId]);
+    const field = page.getByRole("dialog").getByPlaceholder("What do you want the agent to do first?");
+    const openDialog = async () => {
+      const add = page.getByTestId(`worktree-new-topic-${worktreeId}`);
+      if (!(await add.waitFor({ state: "attached", timeout: 5_000 }).then(() => true, () => false))) {
+        await page.locator('[data-testid^="project-toggle-"]').first().click();
+      }
+      await add.locator("xpath=ancestor::*[@data-worktree-header]").hover();
+      await add.click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+    };
+    await goToApp(page);
+    await openDialog();
+    const text = "Start from the export button, then look at";
+    await field.fill(text);
+    await page.reload();
+    await openDialog();
+    await shoot(page, "new-topic", field);
+    await expect(field).toHaveValue(text);
+  });
+});
+
+test("the system prompt in the chat settings", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  const name = `Release notes ${Date.now()}`;
+  const { id } = await createTopic(request, name);
+  try {
+    await resetPaneStore(request, [id]);
+    const field = page.getByRole("textbox", { name: "System prompt" });
+    const openSettings = async () => {
+      await page.locator('[role="main"]').getByText(name).first().dispatchEvent("contextmenu");
+      await page.locator("button").filter({ hasText: /^(Impostazioni della chat|Chat settings)$/ }).click();
+      await expect(field).toBeEditable();
+    };
+    await goToApp(page);
+    await openTopic(page, new RegExp(name));
+    await openSettings();
+    const text = "Write one line per change, and never";
+    await field.fill(text);
+    await page.reload();
+    await openTopic(page, new RegExp(name));
+    await openSettings();
+    await shoot(page, "chat-settings", field);
+    await expect(field).toHaveValue(text);
+  } finally {
+    await deleteTopic(request, id);
+  }
+});
+
+test("the address half typed in an empty browser tab", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  const dir = canonicalTmpDir("e2e-draft-newtab");
+  mkdirSync(dir, { recursive: true });
+  const { id } = await createTopic(request, "Draft new tab", { projectPath: dir });
+  try {
+    await resetProjectPanes(request, dir);
+    await seedProjectInnerPanes(request, dir, [{ id: "browser:draft-newtab", type: "browser", title: "Browser" }]);
+    await resetPaneStore(request, []);
+    await seedProjectPane(request, dir);
+    const field = page.locator('[data-browser-pane="draft-newtab"]').getByTestId("browser-new-tab-input");
+    const openTab = async () => {
+      if (await field.isVisible()) return;
+      await page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first().click({ timeout: 15_000 });
+      await expect(field).toBeVisible({ timeout: 15_000 });
+    };
+    await goToApp(page);
+    await openTab();
+    const text = "how to sign a release on";
+    await field.fill(text);
+    await page.reload();
+    await openTab();
+    await shoot(page, "new-tab", field);
+    await expect(field).toHaveValue(text);
+  } finally {
+    await deleteTopic(request, id);
+    removeTmpDir(dir);
+  }
+});
+
+test("an unsaved edit in the Files tab", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-03" });
+  const project = await seedFileProject(request, "draft-shot");
+  try {
+    await resetPaneStore(request, []);
+    await seedProjectPane(request, project.tmpDir);
+    await request.put(`${API}/ui-state/${projectPanesKey(project.tmpDir)}`, {
+      data: { nonChatPanes: [{ id: "files:drafts", type: "files", title: "Files" }], openChatTopicIds: [] },
+    });
+    const home = page.getByTestId("project-window");
+    const editor = home.getByTestId("editor-tabs").locator(".cm-content");
+    const openFile = async () => {
+      if (!(await home.isVisible())) {
+        await page.locator(`[data-pane-id="project:${encodeURIComponent(project.tmpDir)}"]`).first().click({ timeout: 15_000 });
+      }
+      await expect(home).toBeVisible({ timeout: 20_000 });
+      // With a draft the file is already back as a tab; without one it has to be opened again.
+      if (await editor.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) return;
+      await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
+      await expect(editor).toBeVisible({ timeout: 10_000 });
+    };
+    await goToApp(page);
+    await openFile();
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("A paragraph nobody saved yet, still");
+    await expect(editor).toContainText("still");
+    await page.reload();
+    await openFile();
+    await shoot(page, "editor", editor);
+    await expect(editor).toContainText("A paragraph nobody saved yet, still");
+  } finally {
+    await cleanupFileProject(request, project);
+  }
+});
+
+test("the instructions of an agent's chat", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  await resetPaneStore(request, []);
+  const chat = {
+    channel: "discord", chat: "100", account: "default", active: true, mention: false, senders: [], denied: [],
+    hasSystem: true, system: "Answer in one line.", routed: false, twoAgents: false, followedBy: ["main"],
+  };
+  const agent = {
+    id: "main", name: "Alpha", job: "", workspace: "/tmp/alpha", persona: { "IDENTITY.md": "# Alpha", "SOUL.md": "" },
+    accounts: [{ channel: "discord", account: "default", token: "store" }], chats: [chat], jobs: [], model: { engine: null, perChannel: {} },
+  };
+  await page.route("**/api/agent-config", (r) => r.fulfill(json({ health: { ok: true, text: "ok" }, issues: [], routes: [], agents: [agent] })));
+  await page.route("**/api/agent-config/persona**", (r) => r.fulfill(json({ layers: [] })));
+  const field = page.getByTestId("agent-chat-system");
+  const openEditor = async () => {
+    if (!(await page.getByTestId("agents-pane").isVisible())) {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    }
+    await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });
+    const card = page.getByTestId("agent-overview-card").filter({ hasText: "Alpha" });
+    const configure = page.getByTestId("agent-detail-tab-configure");
+    await expect(card.or(configure).first()).toBeVisible();
+    if (!(await configure.isVisible())) await card.click();
+    await configure.click();
+    await page.getByTestId("agent-configure-section").filter({ hasText: "Canali e chat" }).click();
+    await page.getByTestId("channel-tree-chat").first().getByTestId("agent-chat-edit").click();
+    await expect(field).toBeVisible();
+  };
+  await goToApp(page);
+  await openEditor();
+  const text = "Answer in one line. When the question is about a release,";
+  await field.fill(text);
+  await page.reload();
+  await openEditor();
+  await shoot(page, "agent-chat", field);
+  await expect(field).toHaveValue(text);
+});
+
+test("the note on an automation", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  await resetPaneStore(request, []);
+  const hub = await startFakeHub(undefined, { automations: true });
+  try {
+    await expect.poll(async () => {
+      const snap = (await (await request.get(`${API}/hub-live`)).json()) as Record<string, { data?: { needsYou?: number } }>;
+      return snap.automations?.data?.needsYou ?? -1;
+    }, { timeout: 30_000 }).toBe(2);
+    await page.route("**/api/cron/jobs**", (r) => r.fulfill(json({ jobs: [{ id: "job-docs", name: "Docs index", enabled: true, schedule: { kind: "every", everyMs: 3_600_000 } }] })));
+    const pane = page.getByTestId("automations-pane");
+    const field = page.getByTestId("automation-vote-text");
+    const openNote = async () => {
+      if (!(await pane.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) await page.getByTestId("sidebar-automations").click();
+      const detail = page.getByTestId("automation-detail");
+      if (!(await detail.isVisible())) await pane.locator('[data-testid="automation-row"][data-key="cron:job-docs"]').click({ timeout: 20_000 });
+      await detail.getByTestId("automation-vote-cambia").click();
+      await expect(field).toBeVisible();
+    };
+    await goToApp(page);
+    await openNote();
+    const text = "Run it once a day, and skip";
+    await field.fill(text);
+    await page.reload();
+    await openNote();
+    await shoot(page, "automation-note", field);
+    await expect(field).toHaveValue(text);
+  } finally {
+    await hub.close();
+  }
+});
+
+test("the comment and the text of a card shared with a guest", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
+  const dir = canonicalTmpDir("e2e-draft-guest");
+  mkdirSync(dir, { recursive: true });
+  const board = projectIdForPath(dir);
+  const made = await request.post(`${API}/boards/${board}/tasks`, { data: { text: "Pick the photos for the home page", status: "todo" } });
+  expect(made.ok()).toBe(true);
+  const { id } = (await made.json()) as { id: string };
+  try {
+    const { cookie, deviceId } = await ospite(request, "guest-draft");
+    const shared = await request.post(`${API}/auth/shares`, {
+      data: { subjectType: "device", subjectId: deviceId, resourceType: "task", resourceId: id, level: "edit" },
+    });
+    expect(shared.ok()).toBe(true);
+    const eq = cookie.indexOf("=");
+    await page.context().addCookies([{ name: cookie.slice(0, eq), value: cookie.slice(eq + 1), url: E2E_TUNNEL_BASE }]);
+    const text = page.getByTestId("guest-edit-text");
+    const comment = page.getByTestId("guest-comment-input");
+    const openEditor = async () => {
+      await page.goto(E2E_TUNNEL_BASE, { waitUntil: "domcontentloaded" });
+      await page.getByTestId("guest-edit-open").click({ timeout: 20_000 });
+      await expect(text).toBeVisible();
+    };
+    await openEditor();
+    await text.fill("Pick the photos for the home page and the");
+    await comment.fill("The third one is too dark, maybe");
+    await openEditor();
+    await shoot(page, "guest-card", text);
+    await expect(text).toHaveValue("Pick the photos for the home page and the");
+    await expect(comment).toHaveValue("The third one is too dark, maybe");
+  } finally {
+    await deleteTask(request, board, id);
+    removeTmpDir(dir);
+  }
+});
