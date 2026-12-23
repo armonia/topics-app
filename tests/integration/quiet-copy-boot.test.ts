@@ -112,6 +112,8 @@ function childEnv(dataDir: string, port: number, extra: Record<string, string>):
   const dirs = [home, path.join(ROOT, "app-data"), path.join(ROOT, "topics-home"), path.join(ROOT, "public"), path.join(ROOT, "tmp")];
   for (const d of dirs) fs.mkdirSync(d, { recursive: true });
   return {
+    // First: the TMPDIR below is narrower than the one it brings.
+    ...spawnedServerHostEnv(),
     PATH: `${BIN}:${process.env.PATH ?? ""}`,
     NO_TLS: "1", BUN_PORT: String(port), PORT: String(port),
     DATA_DIR: dataDir, TOPICS_DATA_DIR: dataDir,
@@ -124,7 +126,6 @@ function childEnv(dataDir: string, port: number, extra: Record<string, string>):
     TOPICS_RELAY_URL: `http://127.0.0.1:${relayRecorder?.port}`,
     HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy,
     NO_PROXY: "localhost,127.0.0.1,::1", no_proxy: "localhost,127.0.0.1,::1",
-    ...spawnedServerHostEnv(),
     ...extra,
   };
 }
