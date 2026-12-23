@@ -95,6 +95,8 @@ export interface AttentionStoreDeps {
   now: () => number;
   /** The chat's unread counter. */
   unreadOf: (topicId: string) => number;
+  /** The chats with unread messages, in one read; null = ask `unreadOf` chat by chat. */
+  unreadTopics: () => ReadonlySet<string> | null;
   /** The chat seen: its unread goes to zero (same write as `markTopicSeen`). */
   resetUnread: (topicId: string) => void;
   /** Writes one history row; `null` when it was not written (dedup, archived topic). */
@@ -130,6 +132,7 @@ const DEFAULT_DEPS: AttentionStoreDeps = {
   broadcast: () => {},
   now: () => Date.now(),
   unreadOf: () => 0,
+  unreadTopics: () => null,
   resetUnread: () => {},
   recordRow: (input) => recordNotificationRow(input),
   markRowsSeen: (subject, before) => markGroupNotificationsSeen(subject, before),
@@ -194,6 +197,8 @@ interface Entry {
   graceTimer: ReturnType<typeof setTimeout> | null;
   /** What the last frame said, so an unchanged recomposition stays silent. */
   sentKey: string | null;
+  /** The row as the table holds it (`rowKey`), so an unchanged one is not written again; null = write it. */
+  savedKey?: string | null;
   /**
    * Read from the table after a restart: the wait that was open when the
    * server stopped, by kind. The bridge of a child that outlived the restart
@@ -249,6 +254,7 @@ export function resetAttentionStore(opts: { keepRows?: boolean } = {}): void {
   focus.clear();
   for (const id of [...engageDwells.keys()]) cancelEngageDwell(id);
   loadedFrom = null;
+  bootNews = null;
   if (!opts.keepRows) memoryTable.clear();
   deps = { ...DEFAULT_DEPS };
 }
@@ -291,10 +297,12 @@ function ensureLoaded(): void {
   entries.clear();
   loadedFrom = source;
   const rows: SavedRow[] = [];
+  const renamed = new Set<string>();
   if (db) {
     try {
       const raw = db.query("SELECT * FROM subject_attention").all() as Array<Record<string, unknown>>;
       for (const r of raw) {
+        if (r.state === "background") renamed.add(String(r.subject));
         rows.push({
           subject: String(r.subject),
           // A row saved before 2026-10-04 may say `background`, which is `working` now.
@@ -318,7 +326,7 @@ function ensureLoaded(): void {
   } else {
     for (const r of memoryTable.values()) rows.push(structuredClone(r));
   }
-  for (const row of rows) entries.set(row.subject, { row, live: { holds: {} }, graceTimer: null, sentKey: null, restored: new Set(Object.keys(row.background)), ...carriedOf(row) });
+  for (const row of rows) entries.set(row.subject, { row, live: { holds: {} }, graceTimer: null, sentKey: null, savedKey: renamed.has(row.subject) ? null : rowKey(row), restored: new Set(Object.keys(row.background)), ...carriedOf(row) });
 }
 
 /**
@@ -334,11 +342,25 @@ function carriedOf(row: SavedRow): Pick<Entry, "carriedHolds" | "carriedText" | 
   return { carriedHolds: { [row.reason as AttentionHold["kind"]]: id }, carriedText: row.detail, sameEpochCauses: new Set([cause]) };
 }
 
-function persist(row: SavedRow): void {
+/** What a row says, without the time it was written. */
+function rowKey(r: SavedRow): string {
+  return JSON.stringify([r.state, r.reason, r.outcome, r.detail, r.since, r.epoch, r.epochCause, r.seenEpoch, r.lastTurn, r.seenAt, r.background]);
+}
+
+/** Write the row, unless the table already says the same: at a start that is nearly all of them. */
+function persistIfChanged(e: Entry): void {
+  const key = rowKey(e.row);
+  if (key === e.savedKey) return;
+  e.row.updatedAt = nowIso();
+  e.savedKey = persist(e.row) ? key : null;
+}
+
+/** Returns whether the row is in the table. */
+function persist(row: SavedRow): boolean {
   const db = deps.db();
   if (!db) {
     memoryTable.set(row.subject, structuredClone(row));
-    return;
+    return true;
   }
   try {
     db.run(
@@ -356,8 +378,10 @@ function persist(row: SavedRow): void {
         Object.keys(row.background).length ? JSON.stringify(row.background) : null, row.updatedAt,
       ],
     );
+    return true;
   } catch (err) {
     console.warn("[attention] write failed:", (err as Error)?.message || err);
+    return false;
   }
 }
 
@@ -492,16 +516,43 @@ export function getAttention(subject: string): AttentionSnapshot {
   return snapshotOf({ row: blankRow(subject), live: { holds: {} }, graceTimer: null, sentKey: null });
 }
 
+/** Does a window draw and remember the same with this row and with no row at all? The client drops it too. */
+function isQuiet(s: AttentionSnapshot): boolean {
+  return s.state === "idle" && !s.lit && !s.unread && !s.turnUnseen && s.background.length === 0;
+}
+
 /**
- * The snapshot a new socket of the person receives (section 7): every subject
- * that is not idle (a `finished` one is always unseen). The client REPLACES
- * its store with it, so a seen lost while a phone slept is not lost for good.
+ * The rows a window holds, the one list behind every whole snapshot: each
+ * subject that is not idle, and the idle ones that still say something (a
+ * chat at rest with unread messages, which «Mark all as read» looks for here).
  */
-export function attentionInitFrame(): OutboundMessage {
+function windowRows(): Map<Entry, AttentionSnapshot> {
   ensureLoaded();
-  const rows: AttentionSnapshot[] = [];
-  for (const e of entries.values()) if (e.row.state !== "idle") rows.push(snapshotOf(e));
-  return { type: "attention:init", rows } as OutboundMessage;
+  let unread: ReadonlySet<string> | null = null;
+  try { unread = deps.unreadTopics(); } catch { /* asked chat by chat below */ }
+  const rows = new Map<Entry, AttentionSnapshot>();
+  for (const e of entries.values()) {
+    // Nearly every subject is an idle one of the archive: told without its snapshot, which reads the database.
+    if (e.row.state === "idle" && unread && !unread.has(topicIdOfSubject(e.row.subject) ?? "")
+      && !isTurnUnseen(e.row.lastTurn, e.row.seenAt) && Object.keys(e.row.background).length === 0) continue;
+    const snap = snapshotOf(e);
+    if (!isQuiet(snap)) rows.set(e, snap);
+  }
+  return rows;
+}
+
+/**
+ * The snapshot a new socket of the person receives (section 7), and the one
+ * frame of a start with much to say (`sendBootNews`). The client REPLACES its
+ * store with it, so a seen lost while a phone slept is not lost for good, and
+ * a row left out is forgotten.
+ */
+function initFrameOf(rows: ReadonlyMap<Entry, AttentionSnapshot>): OutboundMessage {
+  return { type: "attention:init", rows: [...rows.values()] } as OutboundMessage;
+}
+
+export function attentionInitFrame(): OutboundMessage {
+  return initFrameOf(windowRows());
 }
 
 /**
@@ -658,6 +709,51 @@ function frameKey(s: AttentionSnapshot): string {
   return JSON.stringify([s.state, s.reason, s.outcome, s.detail, s.epoch, s.seenEpoch, s.unread, s.turnUnseen, s.background.map((t) => [t.id, t.kind, t.label, t.recurring ? 1 : 0]), s.permissionCall ?? null, s.projectId ?? null, s.cardTitle ?? null]);
 }
 
+/**
+ * What a window holds for a quiet subject: nothing, `windowRows` leaves it out.
+ * Kept apart from `null` (this process never said anything about it).
+ */
+const NOT_LISTED = "not-listed";
+
+function alreadySaid(e: Entry, snap: AttentionSnapshot, key: string): boolean {
+  return key === e.sentKey || (e.sentKey === NOT_LISTED && isQuiet(snap));
+}
+
+/** While the start recomposes: the subjects whose state is news for the windows. Null at any other time. */
+let bootNews: Set<string> | null = null;
+/** Up to this many, each piece of news of a start is its own frame; past it they are one. */
+const BOOT_FRAMES_MAX = 20;
+
+/**
+ * The news of a start. Many of them go as ONE `attention:init`, the frame every
+ * client already takes as the whole state. Read again here: what a live event
+ * said meanwhile is not said twice.
+ */
+function sendBootNews(subjects: ReadonlySet<string>): void {
+  const news = new Map<Entry, AttentionSnapshot>();
+  for (const subject of subjects) {
+    const e = entries.get(subject);
+    if (!e) continue;
+    const snap = snapshotOf(e);
+    if (!alreadySaid(e, snap, frameKey(snap))) news.set(e, snap);
+  }
+  if (news.size === 0) return;
+  const frames: OutboundMessage[] = [];
+  if (news.size <= BOOT_FRAMES_MAX) {
+    for (const row of news.values()) frames.push({ type: "attention:updated", row, live: false } as OutboundMessage);
+  } else {
+    const rows = windowRows();
+    for (const [e, snap] of rows) news.set(e, snap);
+    frames.push(initFrameOf(rows));
+  }
+  for (const [e, snap] of news) e.sentKey = frameKey(snap);
+  for (const frame of frames) {
+    try { deps.broadcast(frame); } catch (err) {
+      console.warn("[attention] broadcast failed:", (err as Error)?.message || err);
+    }
+  }
+}
+
 function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
   const e = entryOf(subject);
   const row = e.row;
@@ -699,8 +795,7 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
   row.reason = composition.reason;
   row.outcome = composition.outcome;
   row.detail = composition.detail;
-  row.updatedAt = nowIso();
-  persist(row);
+  persistIfChanged(e);
 
   let announce: AttentionAnnounce | undefined;
   let history: NotificationRow | null = null;
@@ -733,7 +828,9 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
 
   const snap = snapshotOf(e);
   const key = frameKey(snap);
-  if (opts.force || announce || history || key !== e.sentKey) {
+  if (bootNews && !opts.live && !opts.force) {
+    if (!alreadySaid(e, snap, key)) bootNews.add(subject);
+  } else if (opts.force || announce || history || !alreadySaid(e, snap, key)) {
     e.sentKey = key;
     try {
       deps.broadcast({
@@ -1323,6 +1420,14 @@ function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, voi
     if (e.live.backgroundGrace) graced.add(subject);
     kept.set(subject, { restored: e.restored, finishedTasks: e.finishedTasks });
   }
+  // What the windows hold now: the last frame, or the row their `attention:init`
+  // gave them. A subject that recomposes to the same thing is not news.
+  const given = windowRows();
+  const held = new Map<string, string>();
+  for (const [subject, e] of entries) {
+    const row = given.get(e);
+    held.set(subject, e.sentKey ?? (row ? frameKey(row) : NOT_LISTED));
+  }
   loadedFrom = null;
   ensureLoaded();
   for (const [subject, e] of entries) {
@@ -1332,7 +1437,7 @@ function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, voi
     const k = kept.get(subject);
     if (k) { e.restored = k.restored; e.finishedTasks = k.finishedTasks; }
     if (Object.keys(e.live.holds).length) e.carriedHolds = undefined;
-    e.sentKey = null;
+    e.sentKey = held.get(subject) ?? null;
   }
   for (const [subject, live] of prior) if (!entries.has(subject)) entryOf(subject).live = live;
   for (const [subject, k] of kept) if (k.finishedTasks?.size && !entries.get(subject)?.finishedTasks) entryOf(subject).finishedTasks = k.finishedTasks;
@@ -1358,21 +1463,28 @@ function* recomposeSteps(reader: AttentionBootReader): Generator<void, void, voi
     e.live.holds = { ...e.live.holds, plan: { kind: "plan", id: planId, text: e.row.detail, since: e.row.since } };
     delete e.carriedHolds!.plan;
   }
-  for (const [subject, e] of [...entries]) {
-    yield;
-    // A turn opened while the loop was handed back is live by definition: the
-    // reader may not know it yet, and asking would end it as a restart casualty.
-    const openedMeanwhile = e.live.turnOpen === true && prior.get(subject)?.turnOpen !== true;
-    const alive = openedMeanwhile || (reader.liveProcess ? reader.liveProcess(subject) : true);
-    if (!alive) {
-      const end = { cause: "restart" as const, commandsOwed: reader.commandOwed?.(subject) === true, subagentsOwed: reader.subagentOwed?.(subject) === true };
-      const survivors = survivorsOfProcessEnd(e.row.background, end);
-      if (lostWithProcess(e.row.background, survivors, end) > 0) {
-        processEnded(subject, end);
-        continue;
+  const news = (bootNews = new Set<string>());
+  try {
+    for (const [subject, e] of [...entries]) {
+      yield;
+      // A turn opened while the loop was handed back is live by definition: the
+      // reader may not know it yet, and asking would end it as a restart casualty.
+      const openedMeanwhile = e.live.turnOpen === true && prior.get(subject)?.turnOpen !== true;
+      const alive = openedMeanwhile || (reader.liveProcess ? reader.liveProcess(subject) : true);
+      if (!alive) {
+        const end = { cause: "restart" as const, commandsOwed: reader.commandOwed?.(subject) === true, subagentsOwed: reader.subagentOwed?.(subject) === true };
+        const survivors = survivorsOfProcessEnd(e.row.background, end);
+        if (lostWithProcess(e.row.background, survivors, end) > 0) {
+          processEnded(subject, end);
+          continue;
+        }
+        e.row.background = survivors;
       }
-      e.row.background = survivors;
+      recompose(subject, { live: false, boot: true });
     }
-    recompose(subject, { live: false, boot: true });
+  } finally {
+    // Also when a reader throws halfway: what changed until then is said.
+    bootNews = null;
+    sendBootNews(news);
   }
 }

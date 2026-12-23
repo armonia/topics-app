@@ -89,7 +89,7 @@ export function bootTerminalsWs(scope: AfterHeartbeat) {
           // (reconnect after sleep), reaping this stale one must not drop the
           // fresh registration.
           reapBrowserSocket(ctxId, ws, set, {
-            unregisterExecutor: (contextId, socket) => nativeDelegateRegistry.unregister(contextId, socket),
+            unregisterExecutor: (contextId, socket) => nativeDelegateRegistry.drop(contextId, socket),
             unregisterLiveness: (socket) => nativeHostLiveness.unregister(socket),
             cleanup: ws.data._browserCleanup,
             hostClosed: (socket, contextId) => hostMirror.onClose(socket, contextId),

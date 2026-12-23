@@ -140,6 +140,9 @@
         "mimeType": "inode/directory"
       }
     ],
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
     "externalBin": [
       "binaries/topics-server",
       "binaries/pty-bridge",

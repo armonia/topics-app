@@ -148,7 +148,7 @@ export async function bootBrowser(scope: AfterCore) {
   const nativeHostLiveness = createNativeHostLiveness<MirrorSocket>({
     onLost: (contextId, socket) => {
       console.warn(`[WS][browser] native host for ${contextId} stopped answering application pings`);
-      nativeDelegateRegistry.unregister(contextId, socket);
+      nativeDelegateRegistry.drop(contextId, socket);
       browserWsClients.get(contextId)?.delete(socket as never);
       hostMirror.onClose(socket, contextId);
       try { (socket as unknown as ServerWebSocket<WSData>).close(1001, "Native host unresponsive"); } catch { /* handle may already be closed */ }
