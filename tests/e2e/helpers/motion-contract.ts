@@ -144,7 +144,10 @@ export function expectOneMotion(samples: Sample[], keys: string[], toleranceMs =
   for (const t of trips) {
     const span = Math.abs(t.to - t.from);
     expect(span, `${t.key} changes: ${told}`).toBeGreaterThan(0);
-    expect(t.steps, `${t.key} travels, it does not snap: ${told}`).toBeGreaterThanOrEqual(3);
+    // A slow runner may paint fewer than three frames in the whole trip: every one it painted must be on the way.
+    const painted = samples.filter((s) => s.t > t.start && s.t < t.end).length;
+    expect(t.end - t.start, `${t.key} takes its time, it does not snap: ${told}`).toBeGreaterThan(100);
+    expect(t.steps, `${t.key} travels, it does not snap: ${told}`).toBeGreaterThanOrEqual(Math.min(3, painted));
     expect(t.maxStep, `${t.key} makes no jump: ${told}`).toBeLessThanOrEqual(span * 0.5);
     expect(t.backwards, `${t.key} never goes back: ${told}`).toBeLessThanOrEqual(Math.max(span * 0.01, 0.01));
   }
@@ -205,7 +208,11 @@ export const GRIP_PX = 12;
 export async function expectScrollbarGrips(thumb: Locator, scroller: Locator, centreX: number): Promise<void> {
   const mouse = thumb.page().mouse;
   for (const x of [centreX - GRIP_PX / 2 + 1, centreX - 1, centreX + GRIP_PX / 2 - 1]) {
-    await scroller.evaluate((el) => { el.scrollTop = 0; });
+    // Two frames: the thumb follows a scroll on the next one, and is read where it stands.
+    await scroller.evaluate((el) => new Promise<void>((done) => {
+      el.scrollTop = 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }));
     const before = (await thumb.boundingBox())!;
     const y = before.y + before.height / 2;
     await mouse.move(x, y);

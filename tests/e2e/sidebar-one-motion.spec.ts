@@ -113,6 +113,18 @@ test.describe("sidebar: one shape, one motion", () => {
     expect(await shell(page, TOP).evaluate(radius)).toBe(await header.evaluate(radius));
   });
 
+  test("a long name does not push a project's rows out of its card", async ({ page }) => {
+    await openColumn(page);
+    await page.addStyleTag({ content: `${SIDEBAR} [data-row-name] { letter-spacing: 12px; }` });
+    await waitForLayoutSettled(page, SIDEBAR);
+    const past = await shell(page, TOP).evaluate((el) => {
+      const right = el.getBoundingClientRect().right;
+      return Array.from(el.querySelectorAll(".project-rows .row-card")).map((r) => Math.round((right - r.getBoundingClientRect().right) * 10) / 10);
+    });
+    expect(past.length).toBe(TOP_CHATS.length);
+    expect([...new Set(past)], "every row ends 4px inside the card").toEqual([4]);
+  });
+
   test("closing and opening is one motion: box, rows, arrow, ground and everything below", async ({ page }) => {
     await openColumn(page);
     const follow = {
