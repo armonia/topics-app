@@ -5,7 +5,7 @@ import { goToApp, ensureTopicVisible } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { ospite, daOspite } from "./helpers/ospite";
 import { SESSION_COOKIE } from "../../server/lib/device-auth";
-import { projectIdForPath } from "../../shared/board";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -476,7 +476,8 @@ test.describe("Confinamento dell'ospite · le chat, condivise come lo fa l'inter
   test("GUEST-09: comment e edit passano la catena vera, run non passa a nessun livello", async ({ request }) => {
     test.info().annotations.push({ type: "spec", description: "GUEST-09" });
     const stamp = Date.now();
-    const board = projectIdForPath(`${canonicalTmpRoot()}/e2e-guest-level-${stamp}`);
+    const board = boardIdFor(`${canonicalTmpRoot()}/e2e-guest-level-${stamp}`);
+    await ensureBoardProject(request, board);
     const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, {
       data: { text: `E2E-Guest-Livello-${stamp}` },
     });
@@ -569,7 +570,8 @@ test.describe("Confinamento dell'ospite · le chat, condivise come lo fa l'inter
   test("GUEST-11: un progetto condiviso a `edit` apre la lettura, non la scrittura", async ({ request }) => {
     test.info().annotations.push({ type: "spec", description: "GUEST-11" });
     const stamp = Date.now();
-    const board = projectIdForPath(`${canonicalTmpRoot()}/e2e-guest-project-level-${stamp}`);
+    const board = boardIdFor(`${canonicalTmpRoot()}/e2e-guest-project-level-${stamp}`);
+    await ensureBoardProject(request, board);
     const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, {
       data: { text: `E2E-Guest-Progetto-${stamp}` },
     });
@@ -584,6 +586,7 @@ test.describe("Confinamento dell'ospite · le chat, condivise come lo fa l'inter
 
     // A card created AFTER the grant: the inherited access has to be read at
     // the moment of the question, so this one is inside it too.
+    await ensureBoardProject(request, board);
     const later = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, {
       data: { text: `E2E-Guest-Progetto-dopo-${stamp}` },
     });
@@ -646,7 +649,8 @@ test.describe("Confinamento dell'ospite · le chat, condivise come lo fa l'inter
   test("GUEST-12: la vista dell'ospite mostra il livello che gli e' stato dato", async ({ request, browser }) => {
     test.info().annotations.push({ type: "spec", description: "GUEST-12" });
     const stamp = Date.now();
-    const board = projectIdForPath(`${canonicalTmpRoot()}/e2e-guest-view-${stamp}`);
+    const board = boardIdFor(`${canonicalTmpRoot()}/e2e-guest-view-${stamp}`);
+    await ensureBoardProject(request, board);
     const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, {
       data: { text: `E2E-Guest-Vista-Livello-${stamp}` },
     });
@@ -721,7 +725,8 @@ test.describe("Confinamento dell'ospite · le chat, condivise come lo fa l'inter
   test("GUEST-10: un ospite non legge, ne' scrive, chi altro tiene una risorsa", async ({ request }) => {
     test.info().annotations.push({ type: "spec", description: "GUEST-10" });
     const stamp = Date.now();
-    const board = projectIdForPath(`${canonicalTmpRoot()}/e2e-guest-shares-${stamp}`);
+    const board = boardIdFor(`${canonicalTmpRoot()}/e2e-guest-shares-${stamp}`);
+    await ensureBoardProject(request, board);
     const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, {
       data: { text: `E2E-Guest-Shares-${stamp}` },
     });

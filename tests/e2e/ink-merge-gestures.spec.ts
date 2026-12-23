@@ -20,12 +20,14 @@ import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { installInkStall, measureInk, median, type InkSample } from "./helpers/ink";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 const SAMPLES = 5;
 const STALL_MS = Number(process.env.INK_STALL_MS ?? 0);
-const BOARD_ID = "inkbench-e2e002";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-inkbench-gestures`);
 const OUT_PATH = resolve(__dirname, "../../test-results/ink-latency.json");
 const stamp = Date.now();
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -36,6 +38,7 @@ test.describe("INK: click to ink on the everyday gestures", () => {
   test("measures menu open, pane open and board open", async ({ page, request, browser, baseURL }, testInfo) => {
     const topic = await createTopic(request, `E2E-Ink-G-${stamp}`);
     const cardTitle = `Ink gesture card ${stamp}`;
+    await ensureBoardProject(request, BOARD_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: cardTitle, status: "todo" } });
     expect(res.ok(), "the board API refused to seed a card").toBe(true);
     const cardId = ((await res.json()) as { id: string }).id;
