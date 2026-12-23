@@ -9,7 +9,7 @@ import { LoadOlderDivider } from './LoadOlderDivider';
 import { countItemsAddedAbove } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
-import { coverUntilDrawn, holdRowAt, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
+import { placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
 import { OLDER_MERGE_SCREENS, OLDER_STAGE_SCREENS } from '../../../../shared/history-paging';
 import { CompactionHoistContext } from './compactionHoist';
 import { splitCompactionSummary } from '../../lib/compactionSummary';
@@ -25,7 +25,6 @@ import {
   peekScrollToMessage,
   consumeScrollToMessage,
   markScrollToMessageFired,
-  scrollToMessageAlign,
 } from '../../state/scrollToMessage';
 import {
   reduceScroll,
@@ -63,8 +62,6 @@ import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
 import { endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
-import { PromptNav } from './PromptNav';
-import { promptLandingOffset } from './promptLanding';
 
 /**
  * La LISTA di Virtuoso, cappata alla misura di lettura.
@@ -877,13 +874,13 @@ export function MessageList({
    * still at the bottom. A wheel up and a new row in the same frame trip it:
    * chat-scroll.spec :271 was red 4/10 on WebKit with that `scrollTo` in the
    * trace. Every scroll of Virtuoso goes through the scroller's `scrollTo`,
-   * so that is where a move DOWN is refused while `userHeld` holds (a jump the
-   * reader asked for excepted). Any move down, not only one that ends near the
-   * bottom: Virtuoso aims at the last ROW, and under it lies the composer's
-   * height. A field grown by 330 px put that row 330 px from the bottom, the
-   * guard let it through, and a reader 30 px up was taken back (WebKit in CI,
-   * 23/12). None of our pins gets here in that state: they ask `shouldPin`,
-   * release the hold first, or stop on `userTouchedRef`.
+   * so that is where a move DOWN is refused while `userHeld` holds (a palette
+   * jump excepted). Any move down, not only one that ends near the bottom:
+   * Virtuoso aims at the last ROW, and under it lies the composer's height. A
+   * field grown by 330 px put that row 330 px from the bottom, the guard let it
+   * through, and a reader 30 px up was taken back (WebKit in CI, 23/12). None
+   * of our pins gets here in that state: they ask `shouldPin`, release the hold
+   * first, or stop on `userTouchedRef`.
    */
   useEffect(() => {
     const el = scrollerEl;
@@ -892,7 +889,7 @@ export function MessageList({
     const guarded = (optionsOrX?: ScrollToOptions | number, y?: number): void => {
       const top = typeof optionsOrX === 'object' ? optionsOrX?.top : y;
       const down = top != null && top > el.scrollTop;
-      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending() && !isJumpSettling(el)) return;
+      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending()) return;
       if (typeof optionsOrX === 'object' || optionsOrX === undefined) native(optionsOrX);
       else native(optionsOrX, y ?? 0);
     };
@@ -1449,8 +1446,6 @@ export function MessageList({
   // bottom-anchor effects above so, in the same commit, this scrollToIndex
   // runs last and wins over the default "open at bottom".
   const [jumpHighlightId, setJumpHighlightId] = useState<string | null>(null);
-  /** Lets go of the row a jump is still placing (`holdRowAt`). */
-  const jumpPlaceRef = useRef<(() => void) | null>(null);
   const jumpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tryScrollToTarget = useCallback(() => {
     // NEVER jump (or consume) while this pane is hidden: keep-alive keeps
@@ -1478,9 +1473,7 @@ export function MessageList({
       // (0 messages, loading=false — the palette event fires against exactly
       // that), and a slow-machine mount window holding a non-empty STALE set
       // before loadHistory even started (CI-only). The TTL covers leaks.
-      // A turn in flight keeps `currentLoading` up to its end: a partial thread
-      // is known to be partial all the same, and the jump does not wait for it.
-      if ((sawLoadCompleteRef.current && !currentLoading || historyPartial) && filteredMessages.length > 0) {
+      if (sawLoadCompleteRef.current && !currentLoading && filteredMessages.length > 0) {
         // ...and only when the thread is WHOLE: after a tail-first open the
         // target may simply be in the part that is not here yet. Ask for it
         // (a jump is the reader's request, so the merge it causes is theirs)
@@ -1500,46 +1493,19 @@ export function MessageList({
     // fired entry keeps those guards active for a short grace and lets the
     // post-reload pass re-run this jump; the store purges it afterwards.
     markScrollToMessageFired(topic.id);
-    // The jump is the reader's hand on the view, as a wheel is: the opening's
-    // forced pins and the end of a turn stand down, and the authority holds the
-    // place after the grace above is over.
-    userTouchedRef.current = true;
-    openingUntilRef.current = 0;
-    lastGestureAtRef.current = performance.now();
-    disclosure.release();
-    dispatchScroll({ type: 'jumped' });
     // Niente guardia da armare: il veto del salto vive in `shouldPin`, in un
     // posto solo, e vale finché la grazia del salto non scade.
     // rAF so we land AFTER any bottom-anchor rAF a prior effect queued in this
     // same frame (belt to the peek-guards' suspenders — event-path timing).
-    const rowNow = () => itemsRef.current.findIndex((m) => m.id === rowId);
-    if (scrollToMessageAlign(topic.id) === 'top') {
-      // Nothing reloads under a chat already open: the target is spent now, or
-      // the retries of its grace would pull back a reader who scrolls on.
-      if (!currentLoading || _currentStreaming) consumeScrollToMessage(topic.id);
-      jumpPlaceRef.current?.();
-      jumpPlaceRef.current = holdRowAt(
-        scroller,
-        virtuosoRef.current,
-        rowNow,
-        promptLandingOffset(chatContainerRef.current, isMobile),
-      );
-    } else {
-      // The retries of the grace come back here with the row in place: nothing to cover.
-      if (!scroller.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${index}"]`)) {
-        jumpPlaceRef.current?.();
-        jumpPlaceRef.current = coverUntilDrawn(scroller, rowNow);
-      }
-      requestAnimationFrame(() => {
-        virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
-      });
-    }
+    requestAnimationFrame(() => {
+      virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
+    });
     // Si evidenzia la RIGA, quindi l'id del portante: `jumpHighlightId` viene
     // confrontato con `msg.id` dell'item.
     setJumpHighlightId(rowId);
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
     jumpHighlightTimer.current = setTimeout(() => setJumpHighlightId(null), 2400);
-  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById, _currentStreaming, chatContainerRef, isMobile, disclosure, dispatchScroll]);
+  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById]);
   useEffect(() => {
     if (!currentLoading && filteredMessages.length > 0) tryScrollToTarget();
   }, [currentLoading, filteredMessages.length, tryScrollToTarget]);
@@ -1554,7 +1520,6 @@ export function MessageList({
   }, [topic.id, tryScrollToTarget]);
   useEffect(() => () => {
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
-    jumpPlaceRef.current?.();
   }, []);
   // Safety-net poll. The discrete triggers above (load transition, request
   // event) each have real race windows around a palette-driven open: the
@@ -2604,17 +2569,6 @@ export function MessageList({
       {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
       <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
     </div>
-    <PromptNav
-      topicId={topic.id}
-      sessionKey={topic.sessionKey}
-      items={settledItems}
-      numbers={promptNumbers}
-      partial={historyPartial}
-      listRef={chatContainerRef}
-      scrollerEl={scrollerEl}
-      hidden={curtainUp || waitingForFirstRows || composerCentered}
-      isMobile={isMobile}
-    />
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>
   );
 }

@@ -24,7 +24,7 @@
  *
  * Loaded as its own chunk, only where the hub is part of the installation.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { AlarmClock, ChevronRight, CircleCheck, CloudOff, Copy, LayoutGrid, Search, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -51,11 +51,42 @@ import { useAutomationsKeys } from './useAutomationsKeys';
 import { useAutomationsData, type AutomationsData } from './useAutomationsData';
 import { TopicsCheckRow } from './TopicsCheckRow';
 import { ScheduledJobsSection } from './ScheduledJobsSection';
+import { useScheduledJobs } from './useScheduledJobs';
+import { listedJobs } from '../../lib/scheduledJobs';
 import { BUTTON, SECTION, SECTION_COUNT, SECTION_REST, SYSTEM_ICON, makeClock, scheduleWords, type Clock } from './automationsUi';
 
 // The view's strings travel with its chunk, before its first render.
 addCatalogue('it', AUTOMATIONS_IT);
 addCatalogue('en', AUTOMATIONS_EN);
+
+/** The view's search field: with the hub or without it, the same one. */
+interface SearchProps {
+  query: string;
+  onQuery(q: string): void;
+  /** Given where «/» brings the focus here: the field then shows the key. */
+  shortcutRef?: Ref<HTMLInputElement>;
+}
+
+function AutomationsSearch({ query, onQuery, shortcutRef }: SearchProps) {
+  const tr = useT();
+  return (
+    <label className="ml-auto inline-flex h-6.5 w-60 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:flex @max-2xl:h-9 @max-2xl:w-full">
+      <Search size={13} aria-hidden="true" />
+      <input
+        ref={shortcutRef}
+        type="search"
+        aria-keyshortcuts={shortcutRef ? '/' : undefined}
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder={tr('auto.search')}
+        aria-label={tr('auto.search')}
+        data-testid="automations-search"
+        className="min-w-0 flex-1 bg-transparent text-mini text-app-text outline-none placeholder:text-app-text-muted @max-2xl:text-compact"
+      />
+      {shortcutRef && <kbd aria-hidden="true" className="rounded-xs border border-app-border-subtle px-1 text-mini text-app-text-faint @max-2xl:hidden">/</kbd>}
+    </label>
+  );
+}
 
 /** Rows of a system shown before the "N more, all fine" fold. */
 const ROWS_SHOWN = 5;
@@ -93,9 +124,13 @@ export function AutomationsPane() {
  * apply and a phone keeps the desktop header, note included.
  */
 function TopicsCheckOnly() {
+  const jobs = useScheduledJobs();
+  const [query, setQuery] = useState('');
   return (
     <div className="@container h-full min-h-0 overflow-auto bg-app-bg px-5 pb-6 pt-4 @max-2xl:px-3" data-testid="automations-pane">
-      <ScheduledJobsSection />
+      {/* A query still typed keeps the field, or the last job's removal would leave no way to clear it. */}
+      {((jobs.jobs?.length ?? 0) > 0 || query !== '') && <div className="flex justify-end"><AutomationsSearch query={query} onQuery={setQuery} /></div>}
+      <ScheduledJobsSection data={jobs} query={query} />
       <TopicsCheckRow />
     </div>
   );
@@ -109,6 +144,7 @@ function AutomationsView() {
   const clock = useMemo(() => makeClock(locale, () => Date.now()), [locale]);
   const describe = useCallback((j: CronJob) => scheduleWords(scheduleParts(j), clock, tr), [clock, tr]);
   const data = useAutomationsData(describe);
+  const jobs = useScheduledJobs();
   const confirm = useConfirm();
   const [ref, width] = useWidth();
   // «Agenti e lavori» opens the view on its Calendar tab.
@@ -223,23 +259,7 @@ function AutomationsView() {
               </button>
             ))}
           </div>
-          {tab === 'list' && (
-            <label className="ml-auto inline-flex h-6.5 w-60 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:flex @max-2xl:h-9 @max-2xl:w-full">
-              <Search size={13} aria-hidden="true" />
-              <input
-                ref={searchRef}
-                type="search"
-                aria-keyshortcuts="/"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={tr('auto.search')}
-                aria-label={tr('auto.search')}
-                data-testid="automations-search"
-                className="min-w-0 flex-1 bg-transparent text-mini text-app-text outline-none placeholder:text-app-text-muted @max-2xl:text-compact"
-              />
-              <kbd aria-hidden="true" className="rounded-xs border border-app-border-subtle px-1 text-mini text-app-text-faint @max-2xl:hidden">/</kbd>
-            </label>
-          )}
+          {tab === 'list' && <AutomationsSearch query={query} onQuery={setQuery} shortcutRef={searchRef} />}
         </div>
 
         {tab === 'calendar' ? (
@@ -253,12 +273,12 @@ function AutomationsView() {
             </div>
             {grouping === 'system' && <SystemChips counts={counts} total={rows.length} system={system} onPick={setSystem} />}
             {data.model === null && !data.hubDown && <p className="mt-4 text-compact text-app-text-secondary">{tr('auto.reading')}</p>}
-            {data.model !== null && visible.length === 0 && ownVisible.length === 0 && (
+            {data.model !== null && visible.length === 0 && ownVisible.length === 0 && listedJobs(jobs.jobs ?? [], query).length === 0 && (
               <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-empty">
                 {query.trim() ? tr('auto.emptyQuery', { q: query.trim() }) : tr('auto.empty')}
               </p>
             )}
-            <ScheduledJobsSection />
+            <ScheduledJobsSection data={jobs} query={query} quietWhenNoMatch />
             <TopicsCheckRow />
             {status !== 'ok' && (
               <DecideList

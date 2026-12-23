@@ -412,12 +412,72 @@ describe("Claude Code's memory index (user:MEMORY.md)", () => {
 
   it("reaches the native runtime, naming the folder its cards live in", () => {
     const out = adaptEnvelope({ ...inlineEnvelope([PROMPT, INDEX]), providerName: "topics" });
-    expect(out.userContent).toContain("from ~/.claude/projects/-Users-x/memory/MEMORY.md");
-    expect(out.userContent).toContain("Mai avviare Docker");
+    expect(out.stableContext).toContain("from ~/.claude/projects/-Users-x/memory/MEMORY.md");
+    expect(out.stableContext).toContain("Mai avviare Docker");
+    expect(out.userContent).not.toContain("Mai avviare Docker");
   });
 
   it("is never sent to `claude`, which injects the same index by itself", () => {
     const out = adaptEnvelope(inlineEnvelope([PROMPT, INDEX]));
     expect(out.userContent).not.toContain("Mai avviare Docker");
+  });
+});
+
+/** @covers CTX-STABLE-02 */
+describe("native runtime: the shared context goes in the system prompt", () => {
+  const RULES = block({ id: "user:CLAUDE.md", category: "template", label: "~/.claude/CLAUDE.md", content: "answer in one line" });
+  const WORKTREE = block({
+    id: "template:project-awareness",
+    category: "template",
+    content: "You are working inside an ISOLATED git worktree at /wt/a.",
+    adapterHints: { projectListing: "src/, package.json" },
+  });
+  const native = (blocks: SystemBlock[]) => ({ ...inlineEnvelope(blocks), providerName: "topics" });
+
+  it("rules and project files leave the user message, the chat's own sentence stays", () => {
+    const out = adaptEnvelope(native([RULES, WORKTREE, README]));
+    expect(out.stableContext).toContain("answer in one line");
+    expect(out.stableContext).toContain("HRIS demo.");
+    expect(out.stableContext).not.toContain("/wt/a");
+    expect(out.userContent).toContain("/wt/a");
+    expect(out.userContent).not.toContain("HRIS demo.");
+    expect(out.userContent).not.toContain("Project root files");
+    expect(out.inlineSlots?.map((s) => s.slot)).toEqual(["user-rules", "project-files", "template"]);
+  });
+
+  it("is resent whole every turn, while the inline slots are still deduplicated", () => {
+    const first = adaptEnvelope(native([RULES, WORKTREE, README]));
+    const sent = new Map(first.inlineSlots!.map((s) => [s.slot, s.hash]));
+    const second = adaptEnvelope(native([RULES, WORKTREE, README]), { alreadySent: sent, pinnedContext: first.stableContext });
+    expect(second.userContent).toBe("riaccedi");
+    expect(second.stableContext).toBe(first.stableContext);
+  });
+
+  it("a changed or removed document travels inline once, the system copy stays", () => {
+    const first = adaptEnvelope(native([RULES, WORKTREE, README]));
+    const pinnedContext = first.stableContext;
+    const edited = { ...RULES, content: "answer in two lines" };
+    const changed = adaptEnvelope(native([edited, WORKTREE]), {
+      alreadySent: new Map(first.inlineSlots!.map((s) => [s.slot, s.hash])),
+      pinnedContext,
+    });
+    expect(changed.stableContext).toBe(pinnedContext);
+    expect(changed.userContent).toContain("answer in two lines");
+    expect(changed.userContent).toContain("Context no longer in effect: project documents.");
+    const after = adaptEnvelope(native([edited, WORKTREE]), {
+      alreadySent: new Map(changed.inlineSlots!.map((s) => [s.slot, s.hash])),
+      pinnedContext,
+    });
+    expect(after.userContent).toBe("riaccedi");
+  });
+
+  it("a lean turn with no pinned copy pins nothing, not even an empty text", () => {
+    const out = adaptEnvelope({ ...native([WORKTREE]), lean: true });
+    expect(out.stableContext).toBeUndefined();
+    expect(out.userContent).toContain("/wt/a");
+  });
+
+  it("`claude` gets no split", () => {
+    expect(adaptEnvelope(inlineEnvelope([RULES, WORKTREE, README])).stableContext).toBeUndefined();
   });
 });

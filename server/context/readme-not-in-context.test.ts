@@ -52,9 +52,9 @@ describe("the README in the context block", () => {
     writeFileSync(join(dir, "AGENTS.md"), "# Agents\nAGENTS-RULE: never push to main.\n");
 
     expect(block(dir, "template:README.md")).toBeUndefined();
-    const sent = adaptEnvelope(envelopeFor(dir)).userContent;
-    expect(sent).not.toContain("HEAD-OF-README");
-    expect(sent).toContain("AGENTS-RULE");
+    const payload = adaptEnvelope(envelopeFor(dir));
+    expect(`${payload.stableContext}\n${payload.userContent}`).not.toContain("HEAD-OF-README");
+    expect(payload.stableContext).toContain("AGENTS-RULE");
   });
 
   it("CLAUDE.md is instructions: it arrives whole whatever its size", () => {

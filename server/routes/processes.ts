@@ -20,14 +20,14 @@ import { pushBackgroundChanged } from "../lib/command-background";
 import { isPidAlive } from "../lib/pid-liveness";
 import { commandGroupHooks, commandServiceWatch, settleJobRun, settlePersonRun, settleWakeReadInTurn, startCommandProcess, stopCommand } from "./processes-commands";
 import { bumpProcessDetection } from "./processes-detection";
-import { addToRecent, appendOutput, trimRecent } from "./processes-output";
+import { addToRecent, appendOutput, endOfRow, trimRecent } from "./processes-output";
 import { SCRIPTS_CACHE_TTL, exitPathOf, invalidateScriptsCache, loadProcessRegistry, logPathOf, pidStartTime, saveState } from "./processes-persist";
 // Evaluated for its hook: it installs the registry restore that loadProcessRegistry runs.
 import "./processes-restore";
 import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { finishBackgroundShell, sweepOrphanedShellTree } from "./processes-shells";
 import { broadcastScriptsUpdate, getPortsForProcesses, notifyScriptOutput, publicRow } from "./processes-snapshot";
-import { MAX_RECENT, type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
+import { MAX_RECENT, type ScriptProcess, forgottenEnds, isJobRun, isPersonRun, recentScripts, runningScripts, scriptsResponseCache, setScriptsResponseCache, setBroadcastCtx } from "./processes-state";
 
 export { commandBackgroundWork, commandServices, topicCommandProcesses, liveCommandsOf, isChatServerTask, commandWakeState, stopCommandWakesOf, stopQuietCommandsOf, sessionsAwaitingCommandWake } from "./processes-commands";
 export { startProcessDetection } from "./processes-detection";
@@ -513,6 +513,15 @@ export function createProcessesRouter(ctx: AppContext): RouteHandler {
       if (!sp) return json({ error: "Process not found" }, 404);
       const offset = parseInt(url.searchParams.get("offset") || "0", 10);
       return json(outputPayload(sp, offset));
+    }
+
+    // GET /api/scripts/:id/end — how a run ended, also once the list above no longer carries it
+    const endMatch = method === "GET" && pathname.match(/^\/api\/scripts\/([^/]+)\/end$/);
+    if (endMatch) {
+      const sp = getScript(endMatch[1]);
+      const end = sp ? endOfRow(sp) : forgottenEnds.get(endMatch[1]);
+      if (!end) return json({ error: "Process not found" }, 404);
+      return json(end);
     }
 
     // POST /api/scripts/:id/stop — kill a running process
