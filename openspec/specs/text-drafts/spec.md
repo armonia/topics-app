@@ -29,3 +29,19 @@ The system SHALL fail `check:text-drafts` on a field mounted by the app that kee
 - **GIVEN** a component with a text field held only in component state
 - **WHEN** the check runs
 - **THEN** it exits 1 and names the file, the line and the field
+
+### Requirement: TDRAFT-03 - Unsaved edits of a file come back
+
+The system SHALL keep the unsaved text of a file edited in the app (the Files tab of a project and the file pane) across reloads, restarts and the pane being dropped, and the Files tab SHALL reopen the files that have unsaved text. It SHALL drop that text once the file is saved or the person confirms closing without saving. A file that holds secrets by its name (environment files, keys, credentials) SHALL never be copied to storage.
+
+#### Scenario: Back from other projects
+
+- **GIVEN** an unsaved edit in a file of a project and an unsent commit message
+- **WHEN** the person works on five other projects, reloads and comes back
+- **THEN** the file is open with the edit, and the commit message is there
+
+#### Scenario: A file of secrets
+
+- **GIVEN** an unsaved edit in an environment file
+- **WHEN** the edit is made
+- **THEN** nothing of it is written to storage

@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { GitBranch } from 'lucide-react';
+import { dropFileDraft, fileDraft, keepFileDraft } from '../../state/fileDrafts';
 import { filesApi, gitApi } from '../../lib/api';
 import { HunkActions } from '../Git/HunkActions';
 import { fetchHunks, type HunkSeed } from '../Git/hunkSeed';
@@ -75,8 +76,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // an empty pane. The fetch below leaves anyway and replaces it; what the seed
   // removes is the flash between the two (a spinner is centred, text is not, so
   // on a reload the swap was also a layout shift).
-  const [content, setContent] = useState(() => readFileContentCache(filePath) ?? '');
-  const [originalContent, setOriginalContent] = useState(content);
+  const [content, setContent] = useState(() => (diff ? null : fileDraft(filePath)) ?? readFileContentCache(filePath) ?? '');
+  /** What the file holds on disk, as last read or saved: a draft is the distance from it. */
+  const [originalContent, setOriginalContent] = useState(() => readFileContentCache(filePath) ?? '');
   // Unsaved text lives only in this component: an unmount would drop it in silence.
   usePaneHold(useMemo(() => !sameText(content, originalContent), [content, originalContent]));
   const [diffOriginal, setDiffOriginal] = useState('');
@@ -198,7 +200,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     // would keep the previous file's text on screen until the fetch answers.
     const cached = readFileContentCache(filePath);
     if (cached === null) setLoading(true);
-    else { setContent(cached); setOriginalContent(cached); setLoading(false); setShownPath(filePath); }
+    else { setContent((diff ? null : fileDraft(filePath)) ?? cached); setOriginalContent(cached); setLoading(false); setShownPath(filePath); }
     setError(null);
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)
@@ -207,7 +209,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
         .then(text => {
           if (cancelled) return;
-          setContent(text);
+          setContent(fileDraft(filePath) ?? text);
           setOriginalContent(text);
           setLoading(false);
           setShownPath(filePath);
@@ -246,7 +248,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     } else {
       filesApi.content(filePath).then(text => {
         if (cancelled) return;
-        setContent(text);
+        setContent(fileDraft(filePath) ?? text);
         setOriginalContent(text);
         writeFileContentCache(filePath, text);
         setLoading(false);
@@ -263,11 +265,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   const pinnedRef = useRef(false);
   const handleChange = useCallback((newContent: string) => {
     setContent(newContent);
+    // While another file is loading the editor is read-only and holds the old one.
+    if (shownPathRef.current === filePath) keepFileDraft(filePath, newContent, originalContent);
     if (!pinnedRef.current && onPin) {
       pinnedRef.current = true;
       onPin();
     }
-  }, [onPin]);
+  }, [onPin, filePath, originalContent]);
 
   const handleSave = useCallback(async (text: string) => {
     // During a switch the editor still holds the PREVIOUS file: saving it now
@@ -275,6 +279,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     if (shownPathRef.current !== filePath) return;
     try {
       await filesApi.save(filePath, text);
+      dropFileDraft(filePath, text);
       setContent(text);
       setOriginalContent(text);
       setSaveStatus('saved');
@@ -322,7 +327,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-prose">
           <p className="text-red-500">{error}</p>
           <button
-            onClick={() => { setLoading(true); setError(null); filesApi.content(filePath).then(t => { setContent(t); setOriginalContent(t); setLoading(false); }).catch((e: unknown) => { setError(errorMessage(e)); setLoading(false); }); }}
+            onClick={() => { setLoading(true); setError(null); filesApi.content(filePath).then(t => { setContent(fileDraft(filePath) ?? t); setOriginalContent(t); setLoading(false); }).catch((e: unknown) => { setError(errorMessage(e)); setLoading(false); }); }}
             className="text-primary hover:underline"
           >
             Retry
