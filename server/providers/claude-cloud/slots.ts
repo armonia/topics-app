@@ -61,6 +61,15 @@ export class CloudQuotaError extends Error {
   constructor(message: string) { super(message); this.name = "CloudQuotaError"; }
 }
 
+/**
+ * No account may take the card now (quota, pace, repository): the lane keeps it waiting on the cloud
+ * with these words, on the machine it was given.
+ */
+export class CloudWaitError extends Error {
+  readonly reason = "cloud_wait";
+  constructor(message: string) { super(message); this.name = "CloudWaitError"; }
+}
+
 export interface CloudSlotsSnapshot {
   /** Seats offered now; null until the first measurement. */
   slots: number | null;
