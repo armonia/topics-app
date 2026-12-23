@@ -6,8 +6,8 @@
  * It was a row of its own at the foot of the column, above the user card. On
  * 18/12 it moved in here (asked: merge the System button into the user's
  * dropdown): one door at the foot of the column instead of two. The count
- * did not go behind the gesture with it, it rides on the card as a badge
- * (`IdentityBlock`), from the same store.
+ * is repeated nowhere on the card: each problem is a row of the bell's group
+ * «Sistema», from the same store.
  */
 import { Stethoscope } from 'lucide-react';
 import { useT } from '../../hooks/useT';
