@@ -427,6 +427,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           icon={Activity}
           label={tr('statusBar.system.performance')}
           testId="menu-system-performance"
+          width="panel"
           className="max-h-[min(78vh,560px)] overflow-y-auto"
         >
           <PerfSection />
@@ -453,9 +454,10 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           testId="menu-system-agents"
           defaultOpen={openLevel === 'agents'}
           width="panel"
-          // On the phone the level covers the sheets it came from, as tall as a
-          // sheet can be: one sheet in sight, with its own way back and close.
-          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px))]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
+          // On the phone it has a header of its own (back, and close the whole
+          // menu) and the sheet at its full height: 2rem is the sheet's own frame.
+          ownBack={isMobile}
+          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px)_-_2rem)]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
           tail={waitingOnYou > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums">
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />

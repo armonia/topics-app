@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import { Menu } from './Menu';
 import { useMobile } from '../../hooks/useMobile';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { isTypingSurface } from '../../hooks/useMenuKeyboard';
 import { LevelCloseContext } from './levelClose';
-import { MenuWidthContext } from './menuWidthContext';
-import type { MenuWidth } from '../../lib/popoverStyles';
+import { LevelFrameContext } from './levelFrameContext';
+import { InsideLevel } from './InsideLevel';
+import { menuWidthPx, type MenuWidth } from '../../lib/popoverStyles';
+import { fitsBeside } from '../../lib/popoverPosition';
+import { distanceToPanel, inSafeTriangle } from '../../lib/safeTriangle';
 
 /**
  * SubmenuItem: a menu row that opens a SECOND level beside itself.
@@ -29,12 +33,17 @@ import type { MenuWidth } from '../../lib/popoverStyles';
  *   - the portal, the glass surface, `role="menu"` (`dialog` for a form level;
  *     either lifts it over a native browser pane), the mobile bottom sheet and the z layer.
  *
- * Keyboard: ArrowRight or Enter/Space on the row opens the level and the
- * primitive moves focus into it; ArrowLeft inside the level closes it and the
- * dismissal contract hands focus back to the row. Pointer: hovering the row
- * with a mouse opens it, and leaving both the row and the level closes it
- * after a short grace, so the diagonal path from the row to the panel does
- * not have to be pixel-perfect. Touch and pen get the click only.
+ * WHERE IT DOES NOT FIT BESIDE, IT STEPS INSIDE. In a narrow window and on the
+ * phone the level takes the place of the panel's rows (`LevelFrame`), in the
+ * same width, with «‹ Title» on top as the visible way back.
+ *
+ * Keyboard: ArrowRight or Enter/Space on the row opens the level and moves
+ * focus into it; ArrowLeft and Escape go back ONE level and hand the focus to
+ * the row it was opened from. Pointer: hovering the row with a mouse opens it,
+ * and leaving both the row and the level closes it after a short grace. On the
+ * way from the row to the level the pointer crosses other rows: while it stays
+ * in the safe triangle (`lib/safeTriangle`) none of them takes over. Touch and
+ * pen get the click only.
  *
  * A CLICK PINS THE LEVEL. Hover-open and hover-close is right for a level you
  * are passing through; it is wrong for one you went to READ (the performance
@@ -64,12 +73,22 @@ import type { MenuWidth } from '../../lib/popoverStyles';
 interface SiblingSlot {
   claim: (token: object, close: () => void) => void;
   release: (token: object) => void;
+  /** The pointer is on its way to the level of `token` (null: no longer). */
+  aim: (token: object, on: boolean) => void;
+  /** Is it on its way to a level that is not this row's? */
+  aimedElsewhere: (token: object) => boolean;
 }
 
 function createSiblingSlot(): SiblingSlot {
   let owner: object | null = null;
   let closeOwner: (() => void) | null = null;
+  let aimed: object | null = null;
   return {
+    aim(token, on) {
+      if (on) aimed = token;
+      else if (aimed === token) aimed = null;
+    },
+    aimedElsewhere: (token) => aimed !== null && aimed !== token,
     claim(token, close) {
       if (owner && owner !== token) closeOwner?.();
       owner = token;
@@ -97,19 +116,10 @@ const SiblingContext = createContext<SiblingSlot>(createSiblingSlot());
  * below it, at any depth, carries the mark as `data-popover-owner`, which is
  * the question such a host already asks of the popovers it opens.
  */
-interface LevelHost {
-  owner: string;
-  /** The host's panel. A press on another of its rows is a choice made there
-   *  (another command, another level), not a press outside that only closes
-   *  the open level: the click is not eaten. */
-  panelRef?: React.RefObject<HTMLElement | null>;
-}
+const OwnerContext = createContext<string | undefined>(undefined);
 
-const OwnerContext = createContext<LevelHost | undefined>(undefined);
-
-export function SubmenuOwnerProvider({ owner, panelRef, children }: LevelHost & { children: React.ReactNode }) {
-  const host = useMemo(() => ({ owner, panelRef }), [owner, panelRef]);
-  return <OwnerContext.Provider value={host}>{children}</OwnerContext.Provider>;
+export function SubmenuOwnerProvider({ owner, children }: { owner: string; children: React.ReactNode }) {
+  return <OwnerContext.Provider value={owner}>{children}</OwnerContext.Provider>;
 }
 
 /** A lucide icon, or anything with the same two props. */
@@ -144,6 +154,9 @@ export interface SubmenuItemProps {
    *  inside role=menu is announced as a menu item and has no business there.
    *  The panel keeps `Menu`'s keyboard and dismissal either way. */
   levelRole?: 'menu' | 'dialog';
+  /** The content draws its own way back when the level steps inside its host
+   *  (`LevelInsideContext`), so the «‹ Title» row is not drawn over it. */
+  ownBack?: boolean;
 }
 
 /**
@@ -160,7 +173,13 @@ const HOVER_GRACE_MS = 150;
  * are only travelling through it; and it made the open depend on a race
  * between the hover and the click that follows it. A click never waits.
  */
-const HOVER_OPEN_MS = 120;
+const HOVER_OPEN_MS = 100;
+
+/**
+ * How long the pointer may stand still, or stop getting closer, inside the safe
+ * triangle before it counts as resting on the row it stopped over.
+ */
+const AIM_MS = 300;
 
 export function SubmenuItem({
   label,
@@ -175,18 +194,23 @@ export function SubmenuItem({
   onOpenChange,
   defaultOpen = false,
   levelRole = 'menu',
+  ownBack = false,
 }: SubmenuItemProps) {
   const { isMobile } = useMobile();
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const levelRef = useRef<HTMLDivElement>(null);
+  // Null while closed; decided on opening, by the room beside the row.
+  const [place, setPlace] = useState<'beside' | 'inside' | null>(null);
+  const open = place !== null;
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Opened on purpose, so hover-out must not take it away.
   const pinned = useRef(false);
   const siblings = useContext(SiblingContext);
-  const hostWidth = useContext(MenuWidthContext);
-  const host = useContext(OwnerContext);
-  const hostRefs = useMemo(() => (host?.panelRef ? [host.panelRef] : undefined), [host]);
+  const frame = useContext(LevelFrameContext);
+  const { enter, leave } = frame;
+  const levelWidth = width ?? frame.width;
+  const owner = useContext(OwnerContext);
   // Opened from the keyboard, the focus lands on the level's first row, not on
   // its container: the next key is a choice, not a step into the list.
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -208,21 +232,36 @@ export function SubmenuItem({
       openTimer.current = null;
     }
   }, []);
+  // Stops watching the pointer on its way from the row to the level.
+  const endAim = useRef<(() => void) | null>(null);
+  const cancelAim = useCallback(() => {
+    endAim.current?.();
+    endAim.current = null;
+  }, []);
   const close = useCallback(() => {
     cancelClose();
     cancelHoverOpen();
+    cancelAim();
     pinned.current = false;
     siblings.release(token);
-    setOpen(false);
-  }, [cancelClose, cancelHoverOpen, siblings, token]);
+    // With the row's own commit: the focus goes back to it on close, and a
+    // covered row refuses it.
+    leave(token);
+    setPlace(null);
+  }, [cancelAim, cancelClose, cancelHoverOpen, leave, siblings, token]);
 
-  const scheduleClose = useCallback(() => {
+  const scheduleClose = useCallback((after = HOVER_GRACE_MS) => {
     cancelClose();
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
       if (!pinned.current) close();
-    }, HOVER_GRACE_MS);
+    }, after);
   }, [cancelClose, close]);
+
+  const besideFits = useCallback(() => {
+    const row = triggerRef.current;
+    return !isMobile && !!row && fitsBeside(row.getBoundingClientRect(), menuWidthPx(levelWidth));
+  }, [isMobile, levelWidth]);
 
   const openLevel = useCallback((pin: boolean, fromKeyboard = false) => {
     cancelClose();
@@ -230,23 +269,34 @@ export function SubmenuItem({
     if (pin) pinned.current = true;
     setKeyboardOpen(fromKeyboard);
     siblings.claim(token, close);
-    setOpen(true);
-  }, [cancelClose, cancelHoverOpen, close, siblings, token]);
+    if (besideFits()) {
+      setPlace('beside');
+    } else {
+      enter(token);
+      setPlace('inside');
+    }
+  }, [besideFits, cancelClose, cancelHoverOpen, close, enter, siblings, token]);
 
   useEffect(() => () => {
     cancelClose();
     cancelHoverOpen();
+    cancelAim();
     siblings.release(token);
-  }, [cancelClose, cancelHoverOpen, siblings, token]);
+    leave(token);
+  }, [cancelAim, cancelClose, cancelHoverOpen, leave, siblings, token]);
 
   useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
 
   // A level asked for on mount opens one task later, as a click would: the
   // host panel registers as an open popover in the same commit, and a level
   // registered BEFORE it would be evicted by the host's "one at a time" rule.
+  // Once per request: `openLevel` changes with the window's shape, and a level
+  // the person closed must not come back for that.
+  const openedByHost = useRef(false);
   useEffect(() => {
-    if (!defaultOpen) return;
-    const timer = setTimeout(() => openLevel(true), 0);
+    if (!defaultOpen) openedByHost.current = false;
+    if (!defaultOpen || openedByHost.current) return;
+    const timer = setTimeout(() => { openedByHost.current = true; openLevel(true); }, 0);
     return () => clearTimeout(timer);
   }, [defaultOpen, openLevel]);
 
@@ -254,30 +304,67 @@ export function SubmenuItem({
   // and a level that opened on touch-down would be a level nobody asked for
   // if the finger was only scrolling past. Touch and pen wait for the click.
   //
-  // And NEVER IN A SHEET (`isMobile`, the bottom sheet `Menu` draws under
-  // 768 px), mouse or not: the sheet rises from the bottom of the window, so
-  // it opens right under a pointer that has not moved, and the row there
-  // opened its level by itself (a 390 px window, ⌘, : the «Amici» sheet stacked
-  // on top of the menu nobody had read yet). A level in a sheet is a sheet over
-  // the sheet: it opens on click, tap or keyboard.
+  // And NEVER WHERE THE LEVEL STEPS INSIDE, mouse or not: replacing the rows
+  // under a pointer that is only passing would take away what it was going to.
+  // It also covers the bottom sheet, which rises right under a resting pointer.
   //
   // And only on a MOVE, never on enter alone: rows slide under a resting
   // pointer (the browser pane publishes one late and pushes the others down)
   // and the engine fires `pointerenter` with no gesture behind it. That swapped
   // the level a click had opened for the one of the row that arrived there.
+  const hoverOpen = () => {
+    // Crossed on the way to the level of another row: wait for the verdict.
+    if (siblings.aimedElsewhere(token)) {
+      openTimer.current = setTimeout(hoverOpen, HOVER_OPEN_MS);
+      return;
+    }
+    openTimer.current = null;
+    openLevel(false);
+  };
   const onPointerMove = (e: React.PointerEvent) => {
     cancelClose();
-    if (e.pointerType !== 'mouse' || isMobile) return;
-    if (open || openTimer.current !== null) return;
-    openTimer.current = setTimeout(() => {
-      openTimer.current = null;
-      openLevel(false);
-    }, HOVER_OPEN_MS);
+    cancelAim();
+    if (e.pointerType !== 'mouse') return;
+    if (open || openTimer.current !== null || !besideFits()) return;
+    openTimer.current = setTimeout(hoverOpen, HOVER_OPEN_MS);
   };
-  const onPointerLeave = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'mouse' || isMobile) return;
+
+  /** Follow the pointer from the row to the level, until it gets there, gives
+   *  up, or stops. */
+  const aimAtLevel = (from: { x: number; y: number }) => {
+    cancelAim();
+    const panel = () => levelRef.current?.closest('[data-popover]')?.getBoundingClientRect();
+    const first = panel();
+    if (!first) { scheduleClose(); return; }
+    let nearest = distanceToPanel(from, first);
+    const giveUp = (after?: number) => { cancelAim(); scheduleClose(after); };
+    let timer = setTimeout(() => giveUp(0), AIM_MS);
+    const onMove = (e: PointerEvent) => {
+      const box = panel();
+      const at = { x: e.clientX, y: e.clientY };
+      if (!box || !inSafeTriangle(from, at, box)) { giveUp(); return; }
+      const distance = distanceToPanel(at, box);
+      if (distance >= nearest) return;
+      nearest = distance;
+      clearTimeout(timer);
+      timer = setTimeout(() => giveUp(0), AIM_MS);
+    };
+    document.addEventListener('pointermove', onMove);
+    siblings.aim(token, true);
+    endAim.current = () => {
+      clearTimeout(timer);
+      document.removeEventListener('pointermove', onMove);
+      siblings.aim(token, false);
+    };
+  };
+  const onRowLeave = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse' || place === 'inside') return;
     cancelHoverOpen();
-    scheduleClose();
+    if (open) aimAtLevel({ x: e.clientX, y: e.clientY });
+  };
+  const onLevelEnter = () => { cancelClose(); cancelAim(); };
+  const onLevelLeave = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') scheduleClose();
   };
 
   // See «using a level pins it too» above.
@@ -300,15 +387,23 @@ export function SubmenuItem({
   //
   // NOT FROM A FIELD. A level can hold a form (an API key, a URL): there the
   // left arrow moves the caret, and closing the level under it would throw the
-  // half-typed value away.
+  // half-typed value away. The empty search of a list has no caret to move and
+  // nothing to lose, and it holds the focus from the start: there it goes back.
   const onLevelKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     pinned.current = true;
-    if (e.key === 'ArrowLeft' && !isTypingSurface(e.target)) {
+    const emptySearch = levelRole === 'menu' && (e.target as HTMLInputElement).value === '';
+    if (e.key === 'ArrowLeft' && (emptySearch || !isTypingSurface(e.target))) {
       e.preventDefault();
       close();
     }
   };
+
+  const content = (
+    <SiblingContext.Provider value={nested}>
+      <LevelCloseContext.Provider value={close}>{children}</LevelCloseContext.Provider>
+    </SiblingContext.Provider>
+  );
 
   return (
     <>
@@ -326,7 +421,7 @@ export function SubmenuItem({
         // `detail === 0` is a click made by Enter or Space.
         onClick={(e) => openLevel(true, e.detail === 0)}
         onPointerMove={onPointerMove}
-        onPointerLeave={onPointerLeave}
+        onPointerLeave={onRowLeave}
         onKeyDown={onTriggerKeyDown}
         className={`${menuRowClass(isMobile)} ${rowClassName}`}
       >
@@ -336,31 +431,48 @@ export function SubmenuItem({
         <ChevronRight size={14} className="flex-shrink-0 text-app-text-tertiary" />
       </button>
       {/* `display: contents` so the boundary adds no box to the host's rows;
-          the panel itself is portalled to <body> by `Menu`. */}
+          the level itself is portalled, to <body> or to the host's frame. */}
       <span style={{ display: 'contents' }} onKeyDown={onLevelKeyDown}>
-        <Menu
-          open={open}
-          anchorRef={triggerRef}
-          onClose={close}
-          side="right"
-          role={levelRole}
-          exclusive={false}
-          owner={host?.owner}
-          hostRefs={hostRefs}
-          initialFocus={keyboardOpen ? 'first' : 'panel'}
-          width={width ?? hostWidth}
-          className={className}
-          ariaLabel={ariaLabel ?? label}
-          testId={testId ? `${testId}-menu` : undefined}
-        >
-          <div onPointerEnter={cancelClose} onPointerLeave={onPointerLeave} onPointerDown={pin}>
-            <SiblingContext.Provider value={nested}>
-              <LevelCloseContext.Provider value={close}>
-                {children}
-              </LevelCloseContext.Provider>
-            </SiblingContext.Provider>
-          </div>
-        </Menu>
+        {place === 'inside' && frame.slot ? createPortal(
+          <InsideLevel
+            title={label}
+            role={levelRole}
+            width={frame.width}
+            triggerRef={triggerRef}
+            hostRefs={frame.hosts}
+            focusFirst={keyboardOpen}
+            quietFocus={!isMobile}
+            showBack={!ownBack}
+            className={className}
+            ariaLabel={ariaLabel ?? label}
+            testId={testId ? `${testId}-menu` : undefined}
+            onClose={close}
+          >
+            {content}
+          </InsideLevel>,
+          frame.slot,
+        ) : (
+          <Menu
+            open={place === 'beside'}
+            anchorRef={triggerRef}
+            onClose={close}
+            side="right"
+            role={levelRole}
+            exclusive={false}
+            owner={owner}
+            hostRefs={frame.hosts}
+            restoreToAnchor
+            initialFocus={keyboardOpen ? 'first' : 'panel'}
+            width={levelWidth}
+            className={className}
+            ariaLabel={ariaLabel ?? label}
+            testId={testId ? `${testId}-menu` : undefined}
+          >
+            <div ref={levelRef} onPointerEnter={onLevelEnter} onPointerLeave={onLevelLeave} onPointerDown={pin}>
+              {content}
+            </div>
+          </Menu>
+        )}
       </span>
     </>
   );

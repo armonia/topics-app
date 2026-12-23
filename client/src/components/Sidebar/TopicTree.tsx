@@ -2551,6 +2551,8 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
+          // It holds a form: the limit and the default profile of the project.
+          width="list"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}

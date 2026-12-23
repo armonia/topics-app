@@ -22,11 +22,12 @@
  * The body is passed in already lazy: the row and its tail are all the first
  * paint of the menu needs, and the forms load the first time a level opens.
  */
-import { Suspense, useRef, type ReactNode } from 'react';
-import { X } from 'lucide-react';
+import { Suspense, useContext, useRef, type ReactNode } from 'react';
+import { ChevronLeft, X } from 'lucide-react';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { useCloseLevel } from '../Shared/levelClose';
+import { LevelInsideContext } from '../Shared/levelFrameContext';
 import { useMobile } from '@/hooks/useMobile';
 import { focusableWithin } from '@/hooks/useModalDialog';
 import { stepFocus } from './stepFocus';
@@ -57,6 +58,7 @@ export function FormLevel({ icon, label, testId, tail, defaultOpen = false, onOp
       // A form is not a list of menu items: the level is a dialog named after
       // the level (`SubmenuItem` passes `label` as its aria-label).
       levelRole="dialog"
+      ownBack
     >
       <FormPanelFrame icon={icon} label={label} testId={testId}>
         {children}
@@ -85,6 +87,8 @@ export function FormPanelFrame({ icon: Icon, label, testId, maxHeight, children 
   // The level's own close inside a `SubmenuItem`, the panel's inside the host.
   const close = useCloseLevel();
   const { isMobile } = useMobile();
+  // In place of its host's rows the way out is the way back: same button, on the left.
+  const inside = useContext(LevelInsideContext);
   const frame = useRef<HTMLDivElement>(null);
 
   // TAB STAYS IN THE FORM, AND STEPS THROUGH EVERY CONTROL. The level is
@@ -105,6 +109,21 @@ export function FormPanelFrame({ icon: Icon, label, testId, maxHeight, children 
     stepFocus(items, raw && el.contains(raw) ? raw : null, e.shiftKey).focus();
   };
 
+  const closeLabel = inside ? tr('menu.level.back', { name: label }) : tr('userMenu.level.close', { nome: label });
+  const closeButton = (
+    <button
+      type="button"
+      data-roving-skip=""
+      data-testid={`${testId}-close`}
+      onClick={close}
+      aria-label={closeLabel}
+      title={closeLabel}
+      className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-app-text-tertiary hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"
+    >
+      {inside ? <ChevronLeft size={14} /> : <X size={14} />}
+    </button>
+  );
+
   return (
     <div
       ref={frame}
@@ -122,22 +141,12 @@ export function FormPanelFrame({ icon: Icon, label, testId, maxHeight, children 
       style={!isMobile && maxHeight !== undefined ? { maxHeight } : undefined}
     >
       <div
-        className={`flex flex-shrink-0 items-center gap-2 border-b border-app-border pl-3 pr-1 ${isMobile ? 'sticky top-0 z-10 min-h-11' : 'py-1'}`}
+        className={`flex flex-shrink-0 items-center gap-2 border-b border-app-border ${inside ? 'pl-1 pr-3' : 'pl-3 pr-1'} ${isMobile ? 'sticky top-0 z-10 min-h-11' : 'py-1'}`}
         style={isMobile ? { backgroundColor: 'var(--popover-bg, var(--bg-surface))' } : undefined}
       >
-        <Icon size={14} className="flex-shrink-0 text-app-text-tertiary" />
+        {inside ? closeButton : <Icon size={14} className="flex-shrink-0 text-app-text-tertiary" />}
         <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text">{label}</span>
-        <button
-          type="button"
-          data-roving-skip=""
-          data-testid={`${testId}-close`}
-          onClick={close}
-          aria-label={tr('userMenu.level.close', { nome: label })}
-          title={tr('userMenu.level.close', { nome: label })}
-          className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-app-text-tertiary hover:bg-app-hover hover:text-app-text coarse:h-11 coarse:w-11"
-        >
-          <X size={14} />
-        </button>
+        {!inside && closeButton}
       </div>
       <div className={`min-h-0 flex-1 px-3 py-3 ${isMobile ? '' : 'overflow-y-auto overscroll-contain'}`}>
         {/* A FORM THAT BREAKS TAKES ITS FRAME, NOT THE MENU: the same net the

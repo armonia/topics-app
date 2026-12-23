@@ -359,12 +359,12 @@ test.describe("agents and jobs", () => {
         await level.getByTestId("agents-jobs-filter-waiting").tap();
       }
       await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
-      // One sheet in sight: the level covers the menus it came from, with its way back and its close.
+      // One sheet in sight: the level takes the place of the rows it came from, with its way back and its close.
       await expect(level.getByTestId("agents-jobs-back")).toHaveText("Sistema");
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
-        const sheet = el.closest<HTMLElement>("[data-popover]")!;
+        const sheet = el.closest<HTMLElement>('[data-testid="sidebar-topics-menu-panel"]')!;
         const top = sheet.getBoundingClientRect().top;
         // What is on top just below the sheet's edge is the sheet itself, not the profile menu.
         const hit = document.elementFromPoint(195, top + 30);

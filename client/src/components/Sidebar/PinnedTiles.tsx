@@ -23,6 +23,7 @@ import {
   type PinnedRow,
 } from './pinnedLayout';
 import { liveTranslate, useCellFlip } from './useCellFlip';
+import { PinnedTileRename } from './PinnedTileRename';
 import { fixedFrame } from '@/lib/fixedFrame';
 
 /**
@@ -1118,6 +1119,7 @@ export function PinnedTiles({
                       onTouchDragMove={onTouchDragMove(key)}
                       onTouchDragDrop={onTouchDragDrop(key)}
                     />
+                    <PinnedTileRename topic={item.type === 'chat' ? item.topic : undefined} />
                     {hoverPreview && hoverPreviewKey === key && (
                       <div
                         data-testid="pinned-hover-preview"

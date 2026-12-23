@@ -23,7 +23,7 @@ import { useDismissable } from '@/hooks/useDismissable';
 import { computeMenuPosition } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
 import { POPOVER_PANEL, Z_POPOVER, menuWidthCss, type MenuWidth } from '@/lib/popoverStyles';
-import { MenuWidthContext } from '../Shared/menuWidthContext';
+import { LevelFrame } from '../Shared/LevelFrame';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useMenuKeyboard } from '@/hooks/useMenuKeyboard';
 
@@ -176,7 +176,7 @@ export function PresencePopover({
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
-      <MenuWidthContext.Provider value={width}>{children}</MenuWidthContext.Provider>
+      <LevelFrame width={width}>{children}</LevelFrame>
     </div>,
     document.body,
   );

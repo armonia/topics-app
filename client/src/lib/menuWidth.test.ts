@@ -37,10 +37,10 @@ function tagEnd(code: string, from: number): number {
 
 /** The tag's own props: what sits in a nested element (`tail={<span …>}`) is not the menu's. */
 function ownProps(tag: string): string {
-  return tag.replace(/<\w[\s\S]*?>/g, (inner, at: number) => (at === 0 ? inner : ''));
+  return tag[0] + tag.slice(1).replace(/<\w[\s\S]*?>/g, '');
 }
 
-function widthOffences(file: string, code: string): string[] {
+function widthViolations(file: string, code: string): string[] {
   const found: string[] = [];
   for (const m of code.matchAll(MENU_TAG)) {
     const tag = ownProps(code.slice(m.index, tagEnd(code, m.index + m[0].length)));
@@ -63,16 +63,16 @@ const files = (readdirSync(SRC, { recursive: true }) as string[])
 describe('MENU-01: one scale of menu widths', () => {
   test('no menu in the app writes its own width', () => {
     expect(files.length).toBeGreaterThan(300);
-    expect(files.flatMap((f) => widthOffences(f, readFileSync(join(SRC, f), 'utf8')))).toEqual([]);
+    expect(files.flatMap((f) => widthViolations(f, readFileSync(join(SRC, f), 'utf8')))).toEqual([]);
   });
 
   test('the rail sees each way of writing one', () => {
-    expect(widthOffences('a.tsx', '<Menu open minWidth={230}>')).toHaveLength(1);
-    expect(widthOffences('a.tsx', '<ContextMenuPortal x={1} width={250}>')).toHaveLength(1);
-    expect(widthOffences('a.tsx', '<Menu open\n className="max-h-2 w-96">')).toHaveLength(1);
-    expect(widthOffences('a.tsx', '<Menu width="table">')).toHaveLength(1);
-    expect(widthOffences('a.tsx', '<Menu width={{ anchor: 300 }}>')).toHaveLength(1);
-    expect(widthOffences('a.tsx', '<SubmenuItem width="panel" tail={<span className="w-4">x</span>} label="b">')).toEqual([]);
+    expect(widthViolations('a.tsx', '<Menu open minWidth={230}>')).toHaveLength(1);
+    expect(widthViolations('a.tsx', '<ContextMenuPortal x={1} width={250}>')).toHaveLength(1);
+    expect(widthViolations('a.tsx', '<Menu open\n className="max-h-2 w-96">')).toHaveLength(1);
+    expect(widthViolations('a.tsx', '<Menu width="table">')).toHaveLength(1);
+    expect(widthViolations('a.tsx', '<Menu width={{ anchor: 300 }}>')).toHaveLength(1);
+    expect(widthViolations('a.tsx', '<SubmenuItem width="panel" tail={<span className="w-4">x</span>} label="b">')).toEqual([]);
   });
 
   test('a trigger is followed only inside its bounds, and the window is the ceiling', () => {
