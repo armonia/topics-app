@@ -270,6 +270,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
       // flag, the second could never be the reason a block got emitted. It read
       // like a carve-out for the coordinator and was one only on paper.
       pushLanguageBlock(systemBlocks);
+      pushReplyShapeBlock(systemBlocks);
       pushMemoryBlocks(systemBlocks, topic, ctx, isEnabled);
       pushPinnedMessagesBlock(systemBlocks, topic, ctx, isEnabled, historyOverride);
       if (planMode) pushPlanModeBlock(systemBlocks);
@@ -605,6 +606,24 @@ function pushLanguageBlock(blocks: SystemBlock[]): void {
     category: "synthetic",
     content,
     tokens: estimateTokens(content),
+    enabled: true,
+    countInBudget: true,
+    editable: false,
+    injectedByTopicsApp: true,
+  });
+}
+
+/** The order of a reply, for every chat and every provider (CTX-REPLY-01). */
+export const REPLY_SHAPE_LINE =
+  "In your replies, say first what changes for the reader, then only what they must decide or know. Give technical details when they ask.";
+
+function pushReplyShapeBlock(blocks: SystemBlock[]): void {
+  blocks.push({
+    id: "synthetic:reply-shape",
+    label: "Reply shape",
+    category: "synthetic",
+    content: REPLY_SHAPE_LINE,
+    tokens: estimateTokens(REPLY_SHAPE_LINE),
     enabled: true,
     countInBudget: true,
     editable: false,
