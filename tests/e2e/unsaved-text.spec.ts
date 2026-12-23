@@ -147,7 +147,8 @@ test("a save right after the last key leaves no old copy behind", async ({ conte
 test("the same file open in two windows: neither takes the other's text", async ({ context, request }) => {
   await withTwin(request);
   const main = await openMain(context);
-  await showFile(main);
+  // On the chat: torn off from the file, the twin would open at once, before the typing.
+  await inProject(main, chats[0]!).click();
   await tearOff(main, FILE_TAB);
   const { page: torn, spaceId } = await openAsked(context, main);
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
