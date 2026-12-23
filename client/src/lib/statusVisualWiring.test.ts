@@ -130,11 +130,11 @@ describe('statusVisual wiring', () => {
       expect(el, file).not.toMatch(ROSE);
     }
 
-    // The lit count of the Board tile: the review slot counts "awaiting you".
+    // The lit count of the Board tile: the review slot counts "awaiting you", drawn
+    // as the amber `needsYou` badge (amber fill, dark text, no glyph of its own).
     const counts = read('Sidebar/BoardTileCounts.tsx');
-    const lit = counts.slice(counts.indexOf("kind === 'needsYou'\n"), counts.indexOf('<SparkLoader size={size} state={kind}'));
-    expect(lit).toContain('<STATUS_ICON.wait');
-    expect(lit).toContain('STATUS_INK.wait');
+    const lit = counts.slice(counts.indexOf('export function BoardTileBadge'), counts.indexOf('export function BoardTileWork'));
+    expect(lit).toContain('variant="needsYou"');
 
     const sections = objectOf(read('Sidebar/TopicTree.tsx'), 'STATE_SECTIONS');
     expect(sections).toMatch(/key: 'needs-you', icon: STATUS_ICON\.wait\b/);
@@ -159,9 +159,11 @@ describe('statusVisual wiring', () => {
     expect(lines).toContain('tint: STATUS_INK.working');
     expect(lines).not.toMatch(GREEN);
 
-    const row = elementAround(read('Sidebar/AgentsRow.tsx'), "tr('agents.working', { n: working })");
-    expect(row).toContain('STATUS_INK.working');
+    // The Agents tile says it in a pill tinted by its tone (card 76c69af7).
+    const row = read('Sidebar/AgentsRow.tsx');
+    expect(row).toContain("tone: 'working' as const, text: tr('agents.working', { n: working })");
     expect(row).not.toMatch(GREEN);
+    expect(read('Sidebar/TileCount.tsx')).toContain('STATUS_CHIP[tone]');
 
     const tree = read('Sidebar/TopicTree.tsx');
     expect(objectOf(tree, 'STATE_SECTIONS')).toMatch(/key: 'working', icon: STATUS_ICON\.working\b/);

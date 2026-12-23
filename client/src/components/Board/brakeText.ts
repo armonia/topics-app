@@ -153,3 +153,10 @@ export function columnNoteView(state: DispatchBrakeState, todoIds: ReadonlySet<s
   if (ends.length < brakes.length) return { head, tail: tr(one ? 'brake.column.apiOne' : 'brake.column.api') };
   return { head, tail: tr(one ? 'brake.column.tailOne' : 'brake.column.tail', { when: whenLabel(Math.max(...ends), nowMs, tr, locale) }) };
 }
+
+/** The Board tile's sentence while a wall holds cards: how many, and whose brake. Null when none is held. */
+export function brakeHeldText(state: DispatchBrakeState, tr: Translate): string | null {
+  const holding = holdingBrakes(state);
+  if (holding.length === 0) return null;
+  return tr('sidebar.board.brakeTitle', { n: state.held.size, who: holding.map((b) => providerHoldLabel(b.provider)).join(' + ') });
+}
