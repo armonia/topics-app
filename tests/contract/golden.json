@@ -2585,6 +2585,7 @@
    "cache-control": "no-store"
   },
   "body": {
+   "accepted": "boolean",
    "codeChannel": "boolean",
    "enrolled": "boolean",
    "fingerprint": "null"
