@@ -3,6 +3,7 @@
  *
  * The node's `aliveAt` must reach the primary through the real report route: the
  * stall rule on the primary reads it, and a route that drops it would bury a silent build.
+ * The card's `requires` travels the same road: without it the primary sends the card back.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +20,7 @@ const BOARD_ID = projectIdForPath(REPO_PATH);
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-async function runReport(status: string) {
+async function runReport(status: string, requires?: string[]) {
   const worktree = mkdtempSync(join(tmpdir(), "alive-at-"));
   dirs.push(worktree);
   const db = freshDb();
@@ -32,6 +33,7 @@ async function runReport(status: string) {
   });
   const card = await (await call(tasksRouter, "POST", `/api/boards/${BOARD_ID}/tasks`, { text: "run" }))!.json();
   db.prepare("UPDATE tasks SET status = ? WHERE id = ?").run(status, card.id);
+  if (requires) db.prepare("UPDATE tasks SET requires = ? WHERE id = ?").run(JSON.stringify(requires), card.id);
   const resp = await call(nodesRouter, "GET", `/api/nodes/runs/${card.id}`);
   expect(resp?.status).toBe(200);
   return { body: await resp!.json(), worktree };
@@ -47,5 +49,12 @@ describe("GET /api/nodes/runs/:id carries the node's aliveAt", () => {
   test("a run out of in_progress reports none", async () => {
     const { body } = await runReport("review");
     expect(body.aliveAt).toBeNull();
+  });
+});
+
+describe("GET /api/nodes/runs/:id carries the card's requires", () => {
+  test("what the node's agent declared reaches the primary", async () => {
+    const { body } = await runReport("todo", ["os:macos"]);
+    expect(body.requires).toEqual(["os:macos"]);
   });
 });

@@ -61,7 +61,7 @@ export function bootReattach(scope: AfterGovernor) {
   }
 
   async function reattachSurvivors(adopted: Set<string>): Promise<void> {
-    if (!aiBridgeEnabled()) return;
+    if (!aiBridgeEnabled() && !nativeDetachedEnabled()) return;
     const client = getAiBridgeClient();
     let sessions: Awaited<ReturnType<typeof client.list>>;
     try { sessions = await client.list(); } catch { return; } // no daemon → nothing survived

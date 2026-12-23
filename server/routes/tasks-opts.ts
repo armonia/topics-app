@@ -399,6 +399,8 @@ export interface TasksRouterOpts {
     cwd: string; sha: string; taskId: string; checks: ReviewCheck[];
     /** The links of the wait, as soon as they exist: they go on the card. */
     onCiWait?: (links: { prUrl: string; runUrl?: string }) => void;
+    /** Aborted when the round is cancelled: the wait on GitHub ends with it. */
+    signal?: AbortSignal;
   }) => Promise<CheckRun[]>;
   /**
    * Closes the card's open pull requests on a branch other than the one this

@@ -632,6 +632,7 @@ describe("handleMessage", () => {
       "search_mail",
       "label_task",
       "comment_task",
+      "review_task",
       "send_mail",
       "google_call",
       "create_scheduled_job",
@@ -732,7 +733,7 @@ describe("handleMessage", () => {
       "create_scheduled_job", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
       "create_task", "update_task", "close_goal", "set_goal", "update_goal_steps",
       "ask_open_question", "withdraw_open_question",
-      "comment_task", "label_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
+      "comment_task", "review_task", "label_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait",
       "create_global_task", "update_global_task", "comment_global_task",
       "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "stop_agent",
       "switch_topic", "new_topic", "create_project", "open_project",
@@ -1421,7 +1422,7 @@ describe("callListTasks", () => {
     });
     const text = await callListTasks({ baseUrl: "http://x", sessionKey: "s" }, { status: "todo" }, fetchImpl);
     expect(seen.url).toBe("http://x/api/sessions/s/tasks?status=todo");
-    expect(text).toContain("[todo] Write tests (id=t1 project=proj1)");
+    expect(text).toContain("t1 [todo] Write tests");
   });
 
   test("uno STEP si distingue da una card: porta il padre in coda alla riga", async () => {
@@ -1434,8 +1435,8 @@ describe("callListTasks", () => {
       { status: "todo", text: "Uno step", id: "t2", projectId: "p1", parentTaskId: "t1" },
     ] }), { status: 200 }));
     const text = await callListTasks({ baseUrl: "http://x", sessionKey: "s" }, {}, fetchImpl);
-    expect(text).toContain("[todo] Uno step (id=t2 project=p1 step of=t1)");
-    expect(text, "la card non finge di essere lo step di nessuno").toContain("[in_progress] La card (id=t1 project=p1)");
+    expect(text).toContain("t2 [todo] Uno step step of=t1");
+    expect(text, "la card non finge di essere lo step di nessuno").toContain("t1 [in_progress] La card");
   });
 
   test("omits query when no status, handles empty", async () => {
@@ -2331,11 +2332,11 @@ describe("callSpawnAgent", () => {
 
   test("surfaces a depth/concurrency 429 from the server", async () => {
     const fetchImpl = stubFetch(async () =>
-      new Response(JSON.stringify({ error: "max 5 live sub-agents per session" }), { status: 429 }),
+      new Response(JSON.stringify({ error: "sub-agent depth limit (2) reached" }), { status: 429 }),
     );
     await expect(
       callSpawnAgent({ baseUrl: "http://x", sessionKey: "s" }, { prompt: "go" }, fetchImpl),
-    ).rejects.toThrow(/max 5 live sub-agents/);
+    ).rejects.toThrow(/depth limit \(2\)/);
   });
 });
 

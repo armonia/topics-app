@@ -396,24 +396,45 @@ resume half of this requirement stands.
 - **WHEN** `read_agent` or `send_to_agent` is called with an id shaped like a CLI `Agent` task id (`a` followed by 16 hex)
 - **THEN** the 404 SHALL say that the id belongs to the CLI's own `Agent` tool, not to `spawn_agent`
 
-### Requirement: SUBAGENT-15 — Limits are counted from persisted rows, with a machine-wide cap
+### Requirement: SUBAGENT-15 — Limits are depth and the room of the machine that runs the child
 
 Spawning SHALL be refused (429) past any of these limits:
 
 - depth 2: a child may spawn, a grandchild may not (choice 3 of
   `subagent-nativi`);
-- 5 live children per parent;
-- across the machine, no fixed number: a child SHALL be refused only when the
-  dispatcher's admission, priced for one sub-agent, holds it on memory (the
-  RAM/disk floor or the free-memory quota). The CPU axis SHALL NOT hold a
-  child. Changed on 15/11 (Attilio: «rimuoverlo e farlo dinamico»): the fixed 6
-  dated from CLI children of ~300 MB, and six native children of 40-60 MB were
-  refusing every spawn with 22 GB free.
+- no fixed number of live children while this machine's memory is measured;
+- a child that runs on this machine SHALL be refused when the dispatcher's
+  admission, priced for one sub-agent, holds it on memory (the RAM/disk floor or
+  memory pressure). The CPU axis and the free-memory quota SHALL NOT hold a
+  child. The floor's first-seat exemption SHALL count as our own work the live
+  local sub-agents and the newborn ones: with no card running, the first child
+  goes through below the floor and the next one does not;
+- every local admission (a spawn or a resume) SHALL reserve one child's price for
+  2 minutes, the memory window, since the reading does not show it yet. The
+  reservation is taken when the gate says yes, before the child exists, it is one
+  list for the machine (grandchildren included), and it is added to the reserve
+  the dispatcher already keeps for its cards. A native child is priced at
+  `NATIVE_CHILD_PRICE_GB` (0.5 GB, a declared price: no per-child measure
+  exists), a CLI one like a card with no local check;
+- with no usable reading (no gate, no probe, a window still warming up) each
+  parent SHALL be held to 5 local children, live or starting. Never no brake;
+- a memory refusal SHALL say how many GB are missing and in how many seconds to
+  retry;
+- a child that goes to a paired node SHALL take a free seat on that node's
+  `machines.slots` (SUBAGENT-27), not this machine's memory.
 
-The first two SHALL be counted from the persisted sub-agent rows joined with the
-live PTYs, so a restart does not reset them. The depth walk SHALL cross native
-children through the session key of their chat. A retired child counts toward
-none of them; a native child holds a slot only while its turn runs.
+What this brake is: a forecast that holds for 2 minutes, then the memory reading.
+Children that grow later than that, or weigh more than the price, are seen only
+by the reading, which refuses the next one and stops none already running. The
+reservations live in memory: a restart drops them, and the empty window that
+follows falls back to the cap of 5.
+
+The fixed numbers (6 machine-wide, removed on 15/11; 5 per parent, removed on
+23/12, Attilio: «non ha senso sto limite») dated from CLI children of ~300 MB.
+
+The depth SHALL be counted from the persisted sub-agent rows joined with the
+live PTYs, so a restart does not reset it. The depth walk SHALL cross native
+children through the session key of their chat.
 
 A child at the depth cap on the engine SHALL NOT be offered the five
 sub-agent tools (`spawn_agent`, `send_to_agent`, `read_agent`, `list_agents`,
@@ -422,8 +443,7 @@ sub-agent tools (`spawn_agent`, `send_to_agent`, `read_agent`, `list_agents`,
 The memory refusal SHALL say which memory clause held and with what numbers. The board refusals (`boardSpawnRefusal`) SHALL keep running
 first and unchanged.
 
-Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1); scelta 4
-di `subagent-tool-standard` (il tetto globale).
+Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1).
 
 #### Scenario: a grandchild cannot delegate
 - **GIVEN** a chat, its native child, and that child's native child
@@ -431,21 +451,25 @@ di `subagent-tool-standard` (il tetto globale).
 - **THEN** the route SHALL answer 429 with `depth limit (2)`
 - **AND** the grandchild's turn SHALL NOT declare `spawn_agent`, while the child's does
 
-#### Scenario: native children working hold slots
-- **GIVEN** a parent with 5 native children in the middle of their turns
+#### Scenario: a chat is not held to a number of children
+- **GIVEN** a chat with 11 live sub-agents and memory to spare
 - **WHEN** it calls `spawn_agent` again
-- **THEN** the route SHALL answer 429
+- **THEN** the child SHALL start
 
-#### Scenario: the machine-wide cap refuses the seventh
-- **GIVEN** 6 live sub-agents under 3 different chats
-- **WHEN** a fourth chat calls `spawn_agent`
-- **THEN** the route SHALL answer 429, listing the 6 holders by parent and name
-- **AND** no create frame SHALL reach the bridge
+#### Scenario: no memory holds a chat's next child
+- **GIVEN** memory below the floor, no card running and one live local sub-agent
+- **WHEN** a chat calls `spawn_agent`
+- **THEN** the route SHALL answer 429 with the memory reason
 
-#### Scenario: the per-parent count survives a restart
-- **GIVEN** a parent with 5 live children and a server restart that reattaches them
-- **WHEN** it calls `spawn_agent` again
-- **THEN** the route SHALL answer 429
+#### Scenario: a burst is held by what it will take
+- **GIVEN** 20 GB held free, no card running and a native engine
+- **WHEN** 250 `spawn_agent` calls arrive at once
+- **THEN** 37 children SHALL start and the rest SHALL be refused with the missing GB and the retry delay
+
+#### Scenario: unmeasured memory is not no brake
+- **GIVEN** no usable memory reading
+- **WHEN** a chat asks for 60 children at once
+- **THEN** 5 SHALL start
 
 ### Requirement: SUBAGENT-16 — A `spawn_agent` call has the sub-agent card in chat
 
