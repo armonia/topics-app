@@ -24,6 +24,8 @@ hermetic(test);
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
+// Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants them.
+const SHOTS = "test-results/visual-proof";
 const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
 const CHANNELS_DB = join(E2E_HOME, "Library", "Application Support", "jarvis-channels", "channels.sqlite");
 const ROOT = `${canonicalTmpRoot()}/e2e-project-links-${Date.now()}`;
@@ -85,7 +87,7 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(async ({ page }) => { await cleanJobs(page); });
 
-test("the proposals are confirmed by the person, one unticked, and undo takes them back", async ({ page }, testInfo) => {
+test("the proposals are confirmed by the person, one unticked, and undo takes them back", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const panel = await openPanel(page);
   await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale dicono già il loro progetto");
@@ -101,7 +103,7 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
     if (width === 375) await expect(page.locator('[aria-label="Topics sidebar"]')).not.toBeInViewport();
     await expect(proposed.first()).toBeVisible();
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), `no overflow at ${width}`).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`project-links-${width}.png`) });
+    await page.screenshot({ path: `${SHOTS}/project-links-${width}.png` });
   }
   await page.addScriptTag({ path: AXE_PATH });
   const violations = await page.evaluate(async () => {
@@ -117,7 +119,7 @@ test("the proposals are confirmed by the person, one unticked, and undo takes th
   expect(await placed(page)).toEqual(["Atlante: copia notturna"]);
   expect(await channelsOf(page, "Atlante")).toEqual(["700"]);
   await expect(page.getByTestId("sj-row").filter({ hasText: "copia notturna" }).getByTestId("sj-row-project")).toHaveText("Atlante");
-  await page.screenshot({ path: testInfo.outputPath("project-links-done-1440.png") });
+  await page.screenshot({ path: `${SHOTS}/project-links-done-1440.png` });
 
   await page.getByRole("button", { name: "Annulla", exact: true }).click();
   await expect(panel.getByTestId("pl-summary")).toHaveText("2 automazioni e 1 canale dicono già il loro progetto");
