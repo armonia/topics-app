@@ -8,6 +8,11 @@ stessa curva; nessuna posizione salta, nemmeno premendo più volte di seguito, e
 movimento ridotto il cambio è istantaneo. La fascia di un progetto fissato SHALL aprirsi e
 chiudersi con lo stesso movimento.
 
+Il tastino Board di un progetto SHALL tenere una sola forma e una sola larghezza mentre il
+progetto si apre o si chiude: i contatori si mostrano tutti solo se ci stanno in entrambi gli
+stati. Accanto a una pagina nativa, che copre la metà esterna della presa, il pollice SHALL
+rispondere su 12 px tutti dentro la colonna.
+
 I nomi dei progetti SHALL stare al loro posto dal primo fotogramma: un'icona non ancora nota non
 riserva spazio, e sposta il nome una volta sola, la prima volta che il dispositivo la incontra.
 

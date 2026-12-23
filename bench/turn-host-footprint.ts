@@ -1,5 +1,5 @@
 /**
- * Bun host against Rust host, N text-only agents alive at once (card 735db2e7).
+ * The turn host's footprint with N text-only agents alive at once (card 735db2e7).
  *
  *   cargo build --release --manifest-path native/turn-host/Cargo.toml
  *   bun bench/turn-host-footprint.ts [agents=200] [tools]
@@ -8,8 +8,8 @@
  * Rust host runs for real) and only then streams its long answer, so the host
  * has loaded the tool loop before it is sampled.
  *
- * Same broker, same pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), same scripted
- * API and the same turns; only `TOPICS_NATIVE_HOST` changes. Sums the memory of
+ * The real broker with its pool share (`TOPICS_NATIVE_HOST_POOL_MAX`), a scripted
+ * API, the release binary of the Rust host. Sums the memory of
  * the distinct host processes (Linux: PSS from /proc, shared pages counted once;
  * macOS: phys_footprint from `footprint -p`, RSS only if that fails, and then
  * the output says so; elsewhere RSS from `ps`) and
@@ -28,14 +28,14 @@ process.env.TOPICS_AI_BRIDGE_SOCKET = join(tmpdir(), `host-pool-bench-${process.
 process.env.TOPICS_DATA_DIR = dataDir;
 process.env.TOPICS_AI_BRIDGE = "1";
 process.env.HOME = home;
-// `topicsHome` falls back to `os.homedir()`, which ignores HOME on macOS: a
-// machine's own `hooks.json` there would keep every turn on the Bun host.
+// `topicsHome` falls back to `os.homedir()`, which ignores HOME on macOS: the
+// machine's own files there would leak into the run.
 process.env.TOPICS_HOME = join(home, ".topics");
 process.env.TOPICS_CREDENTIALS_KEYCHAIN = "0";
 delete process.env.ANTHROPIC_BASE_URL;
 
 const { startFakeAnthropic, installFakeAnthropic } = await import("../tests/e2e/helpers/fake-anthropic-api");
-const { runDetachedTurn, brokerIdFor } = await import("../server/providers/native/detached-turn");
+const { runDetachedTurn, brokerIdFor, turnHostBinary } = await import("../server/providers/native/detached-turn");
 const { getAiBridgeClient, __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
 const { stopOwnAiBridges } = await import("../scripts/stray-ai-bridges");
 
@@ -101,10 +101,9 @@ function processName(pid: number): string {
   try { return execFileSync("ps", ["-o", "comm=", "-p", String(pid)]).toString().trim().split("/").pop() || "?"; } catch { return "?"; }
 }
 
-async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
+async function measure(): Promise<{ hosts: number; mb: number; cpuS: number; kinds: string; alive: number; served: number }> {
   delete process.env.TOPICS_NATIVE_HOST_POOL;
-  process.env.TOPICS_NATIVE_HOST = host;
-  const keys = Array.from({ length: N }, (_, i) => `topic:bench${host}${String(i).padStart(3, "0")}`);
+  const keys = Array.from({ length: N }, (_, i) => `topic:bench${String(i).padStart(3, "0")}`);
   const noop = { onTextDelta() {}, onToolStart() {}, onToolResult() {}, onDone() {}, onError() {}, onAborted() {} };
   let settled = 0;
   const requestsBefore = fake.requests.length;
@@ -118,7 +117,6 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
   const kb = [...pids].reduce((sum, p) => sum + memoryKb(p), 0);
   const ticks = [...pids].reduce((sum, p) => sum + cpuTicks(p), 0);
   const kinds = new Set([...pids].map(processName));
-  if (host === "rust" && ![...kinds].includes("turn-host")) console.log(`WARNING: the rust run is served by ${[...kinds].join(",")}, not turn-host: hostChoice kept it on Bun`);
   const result = { hosts: pids.size, mb: kb / 1024, cpuS: ticks / 100, kinds: [...kinds].join(","), alive: N - settled, served: fake.requests.length - requestsBefore };
   await Promise.allSettled(runs.map((_, i) => import("../server/providers/native/detached-turn").then((m) => m.abortDetachedTurn(keys[i], "user"))));
   await Promise.allSettled(runs);
@@ -126,12 +124,10 @@ async function measure(host: "bun" | "rust"): Promise<{ hosts: number; mb: numbe
 }
 
 try {
-  const bun = await measure("bun");
-  const rust = await measure("rust");
+  console.log(`host: ${turnHostBinary()}`);
+  const r = await measure();
   console.log(`agents alive: ${N}${WITH_TOOLS ? " (each ran a tool round first)" : ""}`);
-  console.log(`bun:  ${bun.hosts} hosts (${bun.kinds}), ${bun.mb.toFixed(1)} MB total [${memoryLabel}], ${(bun.mb / bun.hosts).toFixed(1)} MB each, ${bun.cpuS.toFixed(2)} s CPU, ${bun.alive}/${N} turns still streaming, ${bun.served} API requests`);
-  console.log(`rust: ${rust.hosts} hosts (${rust.kinds}), ${rust.mb.toFixed(1)} MB total [${memoryLabel}], ${(rust.mb / rust.hosts).toFixed(1)} MB each, ${rust.cpuS.toFixed(2)} s CPU, ${rust.alive}/${N} turns still streaming, ${rust.served} API requests`);
-  console.log(`reduction: ${(100 * (1 - rust.mb / bun.mb)).toFixed(0)}% memory [${memoryLabel}] (${(bun.mb / rust.mb).toFixed(1)}x)`);
+  console.log(`rust: ${r.hosts} hosts (${r.kinds}), ${r.mb.toFixed(1)} MB total [${memoryLabel}], ${(r.mb / r.hosts).toFixed(1)} MB each, ${r.cpuS.toFixed(2)} s CPU, ${r.alive}/${N} turns still streaming, ${r.served} API requests`);
 } finally {
   undo();
   await fake.close();

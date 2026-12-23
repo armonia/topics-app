@@ -15,14 +15,15 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { E2E_BASE } from "./helpers/test-server";
+import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { hermetic } from "./fixtures/hermetic";
 import { COLUMN_GAP, ROW_INSET } from "../../client/src/lib/selectionStyles";
 import { armFrameProbe, readTimeline } from "./helpers/frame-probe";
-import { expectEvenRhythm, expectFinalFirstFrame, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
+import { expectEvenRhythm, expectFinalFirstFrame, expectHeld, expectOneMotion, expectScrollbarClear, expectScrollbarGrips, expectStableShape, longestFrame, sampleFrames, trip } from "./helpers/motion-contract";
 
 hermetic(test);
 test.use({
@@ -139,6 +140,40 @@ test.describe("sidebar: one shape, one motion", () => {
     await waitForLayoutSettled(page, SIDEBAR);
     expectOneMotion(await sampleFrames(follow, () => arrow(page, TOP).click()), Object.keys(follow));
     await expect(shell(page, TOP).locator(".project-front")).toHaveCount(0);
+  });
+
+  test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
+    // Two numbers of two digits: folded they fit beside the name, open the «+» takes their room.
+    const board = boardIdForPath(paths[TOP]!);
+    const made: string[] = [];
+    try {
+      for (let i = 0; i < 24; i++) {
+        const review = i % 2 === 0;
+        const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `Rivedere la pagina ${i + 1}`, status: review ? "review" : "todo" } });
+        expect(res.ok()).toBe(true);
+        const { id } = (await res.json()) as { id: string };
+        made.push(id);
+        if (!review) expect((await request.post(`${E2E_BASE}/api/test/tasks/${id}/bind-topic`, { data: { topicId: ids[TOP_CHATS[0]!]!, dispatchState: "waiting" } })).ok()).toBe(true);
+      }
+      await openColumn(page);
+      const chip = page.getByTestId(`project-board-${TOP}`);
+      await expect(chip.locator("[data-count]").first()).toHaveAttribute("data-count", "12", { timeout: 20_000 });
+      await waitForLayoutSettled(page, SIDEBAR);
+      for (let round = 0; round < 3; round++) {
+        for (const what of ["fold", "open"]) {
+          const samples = await sampleFrames({ chip: { target: chip, read: "width" }, box: { target: shell(page, TOP), read: "height" } }, () => arrow(page, TOP).click());
+          expect(trip(samples, "box")!.steps, `${what}: the project moved`).toBeGreaterThanOrEqual(3);
+          expectHeld(samples, "chip");
+        }
+      }
+      // The dropdown says every number, short, at the width of a menu.
+      await chip.click();
+      const menu = page.getByTestId("project-board-menu");
+      await expect(menu.getByTestId("project-board-menu-pending")).toHaveText("In attesa: 12");
+      expect(Math.round((await menu.boundingBox())!.width)).toBe(240);
+    } finally {
+      for (const id of made) await deleteTask(request, board, id).catch(() => {});
+    }
   });
 
   test("pressing again and again turns the motion back from where it is", async ({ page }) => {
@@ -318,6 +353,24 @@ test.describe("sidebar: the column's margins and its floating bars", () => {
     await page.mouse.move(edge + 40, rail.y + rail.height - 4, { steps: 5 });
     await page.mouse.up();
     await expect.poll(async () => (await page.locator(SIDEBAR).boundingBox())!.width).toBeGreaterThan(box.width + 30);
+  });
+
+  test("beside a native page the whole grip is inside the column", async ({ page }) => {
+    await openColumn(page);
+    await page.setViewportSize({ width: 1440, height: 360 });
+    await waitForLayoutSettled(page, SIDEBAR);
+    const box = (await page.locator(SIDEBAR).boundingBox())!;
+    const edge = box.x + box.width;
+    // A native page takes the mouse from the strip's outer half, over any z-index: a box that does the same.
+    await page.evaluate((left) => {
+      const slot = document.createElement("div");
+      slot.dataset.nativeBrowserSlot = "";
+      slot.style.cssText = `position:fixed;left:${left}px;top:0;width:400px;height:100vh;z-index:99999`;
+      document.body.append(slot);
+    }, edge);
+    await column(page).hover();
+    await expectScrollbarGrips(page.locator(`${SIDEBAR} .sidebar-column + .scroll-rail`).getByTestId("scroll-thumb"), column(page), edge - ROW_INSET);
+    expect((await page.locator(SIDEBAR).boundingBox())!.width, "the column was not resized").toBe(box.width);
   });
 
   test("a pinned project's rows are one step from the tiles, above and below", async ({ page }) => {

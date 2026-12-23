@@ -1211,6 +1211,10 @@ html {
   .edge-strip.cursor-col-resize[data-on-thumb]::after { opacity: 0; }
   /* The strip is 12px by itself: the dividers' shared grab band would add 7 more, over the cards. */
   .edge-strip.cursor-col-resize::before { content: none; }
+  /* Beside a native page (`markNativeBeside`): the thumb answers up to 12px from the column's edge. */
+  .scroll-rail[data-native-beside][data-overflows] > * { position: relative; pointer-events: auto; }
+  .scroll-rail[data-native-beside] > ::before { content: ''; position: absolute; inset: 0 -1px 0 -7px; }
+  .scroll-rail[data-native-beside]:hover { opacity: 1; }
   .scroll-rail-inner { top: 3px; bottom: 6px; }
   .sidebar-scroll .sidebar-scroll { scroll-padding-block: 6px; }
 
@@ -2412,7 +2416,7 @@ input[type="range"]::-webkit-slider-thumb {
  * the project name's column and their times on the header's.
  * ONE GAP, the column's own (`--row-gap`, COLUMN_GAP from TopicTree): what is drawn is as far from its neighbour here
  * as two cards are, or the tiles and the first card. It holds under the header, between any two rows (chat, card
- * nested under a chat, worktree, Board, «show more») and under the last one.
+ * nested under a chat, worktree, «show more») and under the last one.
  * A row pays part of it with its own transparent edge (`--row-hair`, above and below), which is still the row's
  * target, and the rest with its margin. Every rule below is that one sum. With a finger the edge pays all of it: the
  * rows stack every 44px, all of it target. */
@@ -2476,8 +2480,9 @@ input[type="range"]::-webkit-slider-thumb {
   .row-card:hover > .project-hub-hint { display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; min-width: 4.5ch; height: 16px; line-height: 16px; overflow: hidden; }
   /* Since LAYOUT-43 the chevron trails the name, so the caps leave it 10 more
    * (2 of flow plus a gap), and the name does not grow: the arrow stays beside it. */
-  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px); }
-  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px); }
+  /* `--board-chip` is the room of the row's board chip, set by `ProjectBoardChip`. */
+  .row-card:hover:has(> .project-hub-hint) > [data-testid^="project-toggle-"] { flex: 0 0 auto; max-width: calc(100% - 88px - var(--board-chip, 0px)); }
+  .row-card:hover:has(> .project-hub-hint[data-open]) > [data-testid^="project-toggle-"] { max-width: calc(100% - 116px - var(--board-chip, 0px)); }
   .row-card:hover:has(> .project-hub-hint) > .row-trail { display: none; }
   /* Who gives way when the row is short (an open project inside its island,
    * a wide font): the hint's words, then the hub's signals, never the number
