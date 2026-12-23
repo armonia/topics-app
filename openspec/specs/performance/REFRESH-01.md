@@ -7,8 +7,10 @@ frequenza massima SHALL valere subito, senza ricaricare. Un ritorno a 60 SHALL
 valere al più tardi dal caricamento successivo della pagina: WebKit tiene la
 frequenza alta nella pagina in cui un'animazione ha già girato a quella
 frequenza (misurato su macOS 27.3). Un WebKit senza
-i selettori privati SHALL restare a 60 con una riga di log, e l'impostazione
-SHALL NOT comparire dove il guscio non può cambiare la frequenza.
+i selettori privati SHALL restare a 60 con una riga di log. L'impostazione sta nel
+menu utente, livello Prestazioni, sotto gli fps, e SHALL NOT comparire dove non fa
+niente: finestra su uno schermo che si ferma a 60 Hz, WebKit senza i selettori,
+browser normale.
 
 #### Scenario: si collega l'alimentatore
 - **GIVEN** Fluidità su Automatica e l'app a 60 su uno schermo a 120 Hz
@@ -23,3 +25,8 @@ SHALL NOT comparire dove il guscio non può cambiare la frequenza.
 #### Scenario: WebKit senza i selettori privati
 - **GIVEN** un WebKit che non risponde ai selettori delle feature
 - **THEN** nessun selettore privato viene chiamato e l'app resta a 60
+
+#### Scenario: schermo a 60 Hz o browser normale
+- **GIVEN** la finestra su uno schermo a 60 Hz, oppure Topics aperto in un browser
+- **WHEN** si apre il livello Prestazioni
+- **THEN** la riga «Fluidità» non c'è

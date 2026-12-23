@@ -1,5 +1,6 @@
 //! Checks refresh_rate.rs on a real Tauri webview: the page's own frame count
-//! with the setting on 60 and on Maximum, switched live both ways.
+//! with the setting on 60 and on Maximum, switched live both ways, and on which
+//! displays the setting is offered.
 //! `cargo run --example refresh_rate`, on a Mac with a display above 60 Hz that is
 //! awake. The window never takes focus and sits behind every other window.
 //! Exit 0 = 60 held at 60 and Maximum went above 90; 1 = it did not; 2 = no such display.
@@ -29,9 +30,9 @@ mod refresh_rate;
 #[cfg(target_os = "macos")]
 const COUNTER: &str = "let n=0,t=0;const f=(now)=>{if(!t)t=now;else n++;if(now-t>=1000){document.title='fps '+(n*1000/(now-t)).toFixed(1);n=0;t=now}requestAnimationFrame(f)};requestAnimationFrame(f)";
 
-/// The first display above 60 Hz, as an NSScreen.
+/// The first display above 60 Hz (`fast`) or the first that stops there, as an NSScreen.
 #[cfg(target_os = "macos")]
-fn fast_screen() -> Option<mac::id> {
+fn screen(fast: bool) -> Option<mac::id> {
     use mac::*;
     unsafe {
         let screens: id = msg_send![class!(NSScreen), screens];
@@ -40,9 +41,40 @@ fn fast_screen() -> Option<mac::id> {
             .map(|i| -> id { msg_send![screens, objectAtIndex: i] })
             .find(|s| {
                 let hz: isize = msg_send![*s, maximumFramesPerSecond];
-                hz > 60
+                (hz > 60) == fast
             })
     }
+}
+
+/// Puts the window on that kind of display, behind every other. False if there is none.
+#[cfg(target_os = "macos")]
+fn place(window: &tauri::WebviewWindow, fast: bool) -> bool {
+    use mac::*;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = window.with_webview(move |platform| unsafe {
+        let found = screen(fast);
+        if let Some(s) = found {
+            let w = platform.ns_window() as id;
+            let frame: objc2_foundation::NSRect = msg_send![s, visibleFrame];
+            let _: () = msg_send![w, setFrameOrigin: frame.origin];
+            let _: () = msg_send![w, orderBack: nil];
+        }
+        let _ = tx.send(found.is_some());
+    });
+    rx.recv().unwrap_or(false)
+}
+
+/// What the page is told, asked from this thread and from the main one.
+#[cfg(target_os = "macos")]
+fn offered(app: &tauri::AppHandle) -> [bool; 2] {
+    use tauri::Manager;
+    let webview = app.get_webview("main").expect("the check webview");
+    let here = refresh_rate::refresh_rate_get(webview.clone()).is_some();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = app.run_on_main_thread(move || {
+        let _ = tx.send(refresh_rate::refresh_rate_get(webview).is_some());
+    });
+    [here, rx.recv().unwrap_or(false)]
 }
 
 #[cfg(target_os = "macos")]
@@ -57,7 +89,7 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            if fast_screen().is_none() {
+            if screen(true).is_none() {
                 println!("no display above 60 Hz: nothing to check here");
                 std::process::exit(2);
             }
@@ -70,13 +102,8 @@ fn main() {
                 let view = platform.inner() as id;
                 // Covered by other windows, WebKit would call the page hidden and stop it.
                 let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
-                let w = platform.ns_window() as id;
-                if let Some(screen) = fast_screen() {
-                    let frame: objc2_foundation::NSRect = msg_send![screen, visibleFrame];
-                    let _: () = msg_send![w, setFrameOrigin: frame.origin];
-                }
-                let _: () = msg_send![w, orderBack: nil];
             })?;
+            place(&window, true);
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(1));
@@ -88,6 +115,17 @@ fn main() {
                     let _: () = msg_send![platform.inner() as id, evaluateJavaScript: &*script, completionHandler: done];
                 });
                 let mut ok = true;
+                if place(&window, false) {
+                    std::thread::sleep(Duration::from_millis(500));
+                    let shown = offered(&handle);
+                    println!("setting offered on a 60 Hz display: {shown:?}");
+                    ok &= shown == [false, false];
+                }
+                place(&window, true);
+                std::thread::sleep(Duration::from_millis(500));
+                let shown = offered(&handle);
+                println!("setting offered above 60 Hz: {shown:?}");
+                ok &= shown == [true, true];
                 for mode in [Mode::Sixty, Mode::Max, Mode::Sixty, Mode::Max] {
                     refresh_rate::refresh_rate_set(handle.clone(), mode).expect("the setting is written");
                     std::thread::sleep(Duration::from_millis(3500));
