@@ -52,6 +52,13 @@ describe("MACHINE-33 node before cloud", () => {
     }
   });
 
+  it("side by sides, captures and videos are pictures too; a timing measure is not", () => {
+    const pictures = ["affianca prima e dopo", "prima/dopo affiancate", "catture prima/dopo", "cattura prima e dopo", "video prima e dopo",
+      "confronto visivo prima/dopo", "prova prima e dopo, visiva", "side by side before and after", "before/after video", "before and after captures"];
+    for (const bar of pictures) expect(needsMacBridge({ text: "Header", bar })).toBe(true);
+    expect(needsMacBridge({ text: "Speed up boot", bar: "misura prima/dopo" })).toBe(false);
+  });
+
   it("a declared list without tool:browser does not hide a visual proof", () => {
     const description = "prima e dopo a 1440 e 375";
     expect(needsMacBridge({ text: "Chat", description, requires: [] })).toBe(true);

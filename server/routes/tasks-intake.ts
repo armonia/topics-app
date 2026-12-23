@@ -97,9 +97,9 @@ export function createTasksIntake(core: TasksCore) {
   }
 
   /**
-   * Boards of the registered, not archived projects. The disk scan behind
-   * `namedBoards` also lists folders nobody made a project of: a word of a
-   * title must not send a card there.
+   * Boards of the registered, not archived projects: the only ones a title may
+   * send a card to. The disk scan behind `namedBoards` also lists folders nobody
+   * made a project of; those still count when judging whether a name is ambiguous.
    */
   function registeredBoards(): Set<string> {
     try {
@@ -117,9 +117,9 @@ export function createTasksIntake(core: TasksCore) {
    * otherwise inherit the board of whoever created them.
    */
   /** Boards whose project name appears as a whole word in the text. */
-  function boardsMentionedIn(haystack: string, boards = namedBoards()): Set<string> {
+  function boardsMentionedIn(haystack: string): Set<string> {
     const hits = new Set<string>();
-    for (const { boardId, name } of boards) {
+    for (const { boardId, name } of namedBoards()) {
       const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       if (new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(haystack)) hits.add(boardId);
     }
@@ -128,17 +128,21 @@ export function createTasksIntake(core: TasksCore) {
 
   function boardNamedInTitle(text: unknown): string | null {
     const title = typeof text === "string" ? text.toLowerCase() : "";
-    const registered = registeredBoards();
-    const boards = namedBoards().filter((b) => registered.has(b.boardId));
+    // Ambiguity is judged over every folder, registration only on the single
+    // winner: filtering first would turn a name two folders share into a match.
+    const ifRegistered = (hits: Set<string>) => {
+      const [winner] = hits;
+      return winner && registeredBoards().has(winner) ? winner : null;
+    };
     const lead = title.split(":")[0]!.trim();
     if (title.includes(":") && lead.length >= 4 && lead.length <= 30) {
-      const hits = new Set(boards.filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
-      if (hits.size === 1) return [...hits][0]!;
+      const hits = new Set(namedBoards().filter((b) => b.name === lead || b.name.startsWith(lead)).map((b) => b.boardId));
+      if (hits.size === 1) return ifRegistered(hits);
     }
     // No usable prefix: a title that mentions exactly one project by its whole
     // name ("Connect Instagram @zenocms") belongs to that project too.
-    const words = boardsMentionedIn(title, boards);
-    return words.size === 1 ? [...words][0]! : null;
+    const words = boardsMentionedIn(title);
+    return words.size === 1 ? ifRegistered(words) : null;
   }
 
   function resolveBoardId(projectId: string, text: unknown, description: unknown, byTitle = false): string {

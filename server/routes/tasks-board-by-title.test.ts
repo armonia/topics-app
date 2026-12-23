@@ -14,6 +14,10 @@ const PERSONAL = "/proj/personal";
 const OTHER_PATH = "/proj/zenocms";
 /** A folder found on disk that nobody registered as a project. */
 const LOOSE_FOLDER = "/proj/zenocms/vendor/rust";
+/** A registered project, and a loose folder that shares its name. */
+const NAMESAKE = "/proj/atlas";
+const LOOSE_NAMESAKE = "/elsewhere/atlas";
+const ARCHIVED = "/proj/lighthouse";
 
 function setup() {
   const db = freshDb();
@@ -21,9 +25,11 @@ function setup() {
   for (const [id, path] of [["p1", PERSONAL], ["p2", OTHER_PATH]]) {
     db.run("INSERT INTO projects (id, name, path) VALUES (?, ?, ?)", [id!, id!, path!]);
   }
+  db.run("INSERT INTO projects (id, name, path) VALUES ('p3', 'atlas', ?)", [NAMESAKE]);
+  db.run("INSERT INTO projects (id, name, path, archived) VALUES ('p4', 'lighthouse', ?, 1)", [ARCHIVED]);
   const router = createTasksRouter(makeCtx(db, [], {
     sv: { projectPath: PERSONAL, name: "sv", topicId: "t1" },
-  }), undefined, { listProjectDirs: () => [PERSONAL, OTHER_PATH, LOOSE_FOLDER] });
+  }), undefined, { listProjectDirs: () => [PERSONAL, OTHER_PATH, LOOSE_FOLDER, NAMESAKE, LOOSE_NAMESAKE, ARCHIVED] });
   const post = async (path: string, body: unknown) => {
     const res = (await rawCall(router, "POST", path, body, withOwnSessionToken(path)))!;
     return { status: res.status, body: await res.json() };
@@ -67,6 +73,22 @@ describe("card board follows the project named in the title", () => {
       const res = await post("/api/sessions/sv/tasks", { text, allow_duplicate: true });
       expect(res.status).toBe(201);
       expect(res.body.projectId).toBe(personal);
+    }
+  });
+
+  test("a name shared with an unregistered folder is ambiguous: the card stays with the chat", async () => {
+    const { post } = setup();
+    for (const text of ["Ask Atlas about the button", "Atlas: the button"]) {
+      const res = await post("/api/sessions/sv/tasks", { text, allow_duplicate: true });
+      expect(res.body.projectId).toBe(projectIdForPath(PERSONAL));
+    }
+  });
+
+  test("an archived project never takes a card away", async () => {
+    const { post } = setup();
+    for (const text of ["Repaint the lighthouse", "Lighthouse: repaint"]) {
+      const res = await post("/api/sessions/sv/tasks", { text, allow_duplicate: true });
+      expect(res.body.projectId).toBe(projectIdForPath(PERSONAL));
     }
   });
 

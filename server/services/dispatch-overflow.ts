@@ -512,7 +512,7 @@ function declaredRequires(task: { requires?: readonly string[] | null }): readon
 const GH_TEXT = /(^|[^\w-])gh (auth|run|pr|api|issue|workflow|release)\b|ci-queue-report|github actions/i;
 
 /** Words that make a nearby before/after a pair of pictures: without one it may be two timings or two counts. */
-const IMAGE_WORD = String.raw`\b(?:screen ?shots?|screens?|photos?|pictures?|images?|visual(?:ly)?|foto|immagin[ei]|schermat[ae]|(?:375|390|1440)(?:px)?)\b`; // allow-italian: the words a card is written with
+const IMAGE_WORD = String.raw`\b(?:screen ?shots?|screens?|photos?|pictures?|images?|visual(?:ly)?|visiv[aeio]|videos?|captures?|cattur[ae]|side[- ]by[- ]side|affianc(?:a|are|at[aeio])|foto|immagin[ei]|schermat[ae]|(?:375|390|1440)(?:px)?)\b`; // allow-italian: the words a card is written with
 const BEFORE_AFTER = String.raw`\b(?:prima\s*(?:\/|e)\s*(?:il\s+)?dopo|before\s*(?:\/|and)\s*after)\b`; // allow-italian: the words a card is written with
 /** How far on the same line an image word may sit from the before/after it explains. */
 const NEAR = String.raw`[^\n]{0,40}?`;
