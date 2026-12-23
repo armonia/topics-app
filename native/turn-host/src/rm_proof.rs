@@ -3,7 +3,7 @@
 //! of plain commands from a closed list whose every rm targets what the turn owns.
 
 use crate::guards::Scope;
-use crate::js_path::{basename, realpath};
+use crate::js_path::{basename, from_bash, realpath};
 use crate::rm_floor::prove_ssh_rm;
 use crate::rm_guard::{glob_allowed, glob_target, initial_state, literal_word, mentions_rm, parts_of, plain_parameter, target_allowed, word_values, St};
 use crate::shell_lexer::{Part, Word};
@@ -124,7 +124,7 @@ fn proven_cd_target(args: &[Word], st: &St) -> Option<String> {
     if !dir.starts_with('/') || dir.split('/').any(|s| s == "..") {
         return None;
     }
-    let real = realpath(&dir)?;
+    let real = realpath(&from_bash(&dir))?;
     std::path::Path::new(&real).is_dir().then_some(real)
 }
 

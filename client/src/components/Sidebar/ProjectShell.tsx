@@ -2,11 +2,11 @@ import { useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNo
 import { useFoldAlong } from '@/lib/foldMotion';
 import { pageIsHidden } from '@/lib/motion';
 import { prefersReducedMotion } from '@/lib/reducedMotion';
-import { COLUMN_GAP, PROJECT_SHELL } from '@/lib/selectionStyles';
+import { COLUMN_GAP, PROJECT_ISLAND } from '@/lib/selectionStyles';
 
 const ground = (share: number): Keyframe => ({ opacity: share });
 
-/** A project's box in the column (`PROJECT_SHELL`), always mounted: opening it only brings its ground in. */
+/** A project's box in the column (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
 export function ProjectShell({ open, children, ...rest }: { open: boolean } & HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);
   useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
@@ -17,7 +17,7 @@ export function ProjectShell({ open, children, ...rest }: { open: boolean } & HT
       data-sidebar-flip=""
       data-project-shell=""
       data-project-island={open ? '' : undefined}
-      className={PROJECT_SHELL}
+      className={PROJECT_ISLAND}
       style={{ '--row-gap': `${COLUMN_GAP}px` } as CSSProperties}
     >
       {children}

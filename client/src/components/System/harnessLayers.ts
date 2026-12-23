@@ -22,8 +22,24 @@ export interface HarnessLayers {
   memory: number | null;
 }
 
-const layerTokens = (p: PersonaWeights | undefined, names: string[]): number =>
-  (p?.layers ?? []).filter((l) => names.includes(l.name)).reduce((sum, l) => sum + l.tokens, 0);
+/**
+ * How the persona's own layers group into the harness vocabulary. The agent
+ * page and Harness both read this, so one agent never weighs differently in two
+ * screens; `owner` is the sixth layer some agents add for their owner.
+ */
+export const PERSONA_GROUPS = [
+  { id: 'base', names: ['base'] },
+  { id: 'rules', names: ['rules', 'profile'] },
+  { id: 'agent', names: ['identity', 'agent', 'owner'] },
+] as const;
+
+/** The file behind each layer that is read from one file; the merged ones list theirs in the answer. */
+export const PERSONA_LAYER_FILE: Record<string, string> = { rules: 'RULES.md', profile: 'USER.md', identity: 'IDENTITY.md' };
+
+const layerTokens = (p: Pick<PersonaWeights, 'layers'> | undefined, id: (typeof PERSONA_GROUPS)[number]['id']): number => {
+  const names: readonly string[] = PERSONA_GROUPS.find((g) => g.id === id)!.names;
+  return (p?.layers ?? []).filter((l) => names.includes(l.name)).reduce((sum, l) => sum + l.tokens, 0);
+};
 
 export function harnessLayers(
   personas: PersonaWeights[],
@@ -31,9 +47,9 @@ export function harnessLayers(
   memory: number | null,
 ): HarnessLayers {
   return {
-    base: layerTokens(personas[0], ['base']),
-    rules: layerTokens(personas[0], ['rules', 'profile']),
-    agents: personas.map((p) => ({ id: p.agent, name: p.name, tokens: layerTokens(p, ['identity', 'agent']) })),
+    base: layerTokens(personas[0], 'base'),
+    rules: layerTokens(personas[0], 'rules'),
+    agents: personas.map((p) => ({ id: p.agent, name: p.name, tokens: layerTokens(p, 'agent') })),
     tools,
     memory,
   };

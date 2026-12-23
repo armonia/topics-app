@@ -7,7 +7,7 @@
  * @covers CCLI-04
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -54,7 +54,7 @@ function fixture() {
     const t = Date.now() / 1000 - secondsAgo;
     utimesSync(path, t, t);
   };
-  return { root, tree, crate, bin, calls, failing, run, callCount, age };
+  return { root, tree, crate, bin, calls, fake, failing, run, callCount, age };
 }
 
 describe("ensure-turn-host.sh", () => {
@@ -114,6 +114,26 @@ describe("ensure-turn-host.sh", () => {
     expect(existsSync(join(f.crate, "target", ".ensure-failed"))).toBe(false);
   });
 
+  test("a failed build is tried again after a while, with no source touched", () => {
+    const f = fixture();
+    // The script counts as a source of the marker: run an old copy of it, or a
+    // fresh checkout would retry whatever the marker's age.
+    const script = join(f.root, "ensure-turn-host.sh");
+    copyFileSync(SCRIPT, script);
+    f.age(script, 3600);
+    const run = (env: Record<string, string> = {}) =>
+      spawnSync("/bin/bash", [script, f.tree], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: f.root, ...env } });
+    expect(run({ TOPICS_TURN_HOST_BUILD_CMD: f.failing }).status).toBe(1);
+    expect(run({ TOPICS_TURN_HOST_BUILD_CMD: f.fake }).status).toBe(1);
+    expect(f.callCount()).toBe(1);
+    // The cause was outside the sources (network, disk): the marker grows old.
+    for (const p of ["Cargo.toml", "Cargo.lock", "src/main.rs", "src/shell/guard.sh"]) f.age(join(f.crate, p), 3600);
+    f.age(join(f.crate, "target", ".ensure-failed"), 11 * 60);
+    expect(run({ TOPICS_TURN_HOST_BUILD_CMD: f.fake }).status).toBe(0);
+    expect(f.callCount()).toBe(2);
+    expect(existsSync(f.bin)).toBe(true);
+  });
+
   test("no cargo anywhere: a clear message and exit 1, nothing run", () => {
     const f = fixture();
     const r = spawnSync("/bin/bash", [SCRIPT, f.tree], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: f.root } });
@@ -128,6 +148,20 @@ describe("ensure-turn-host.sh", () => {
     expect(r.status).toBe(0);
     expect(existsSync(join(shared, "release", "turn-host"))).toBe(true);
     expect(existsSync(f.bin)).toBe(true);
+  });
+
+  test("a shared target dir: the new binary replaces the old file, it is not written over it", () => {
+    const f = fixture();
+    const env = { TOPICS_TURN_HOST_TARGET_DIR: join(f.root, "shared-target") };
+    expect(f.run(env).status).toBe(0);
+    // Held open as a running host holds it, so the inode cannot be handed out again.
+    const held = openSync(f.bin, "r");
+    const before = statSync(f.bin).ino;
+    f.age(f.bin, 60);
+    expect(f.run(env).status).toBe(0);
+    expect(statSync(f.bin).ino).not.toBe(before);
+    closeSync(held);
+    expect(readdirSync(join(f.crate, "target", "release"))).toEqual(["turn-host"]);
   });
 
   test("a CARGO_TARGET_DIR inherited from the environment does not take the binary away", () => {
