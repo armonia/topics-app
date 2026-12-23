@@ -1,9 +1,12 @@
-//! Un discorso nuovo su Discord apre un thread suo (il proprietario, 09/11: «gestiamo ogni cosa in un thread»). Nei 7 giorni
-//! prima, 61 messaggi d'iniziativa (invii da fuori del turno, giri dei cron, avvisi) sono partiti nel canale principale.
+//! Discord threads of the channels service. A reply to a message written in the main channel stays in the channel;
+//! a thread opens only for long work, a turn that started a background job (the owner, 22/12). The service's own
+//! initiative (sends from outside a turn, cron rounds, notices, a turn writing to another chat) still opens a thread of
+//! its own (the owner, 09/11).
 //!
-//! Chi apre un discorso non conosce ancora il thread: scrive nel campo `thread` un segnaposto (`marker`) col titolo.
-//! La coda, al primo invio, apre il thread vero, lo registra qui (canale, thread, link, card, topic) e mette l'id vero
-//! al posto del segnaposto in tutte le righe in attesa e nel turno: i messaggi dopo vanno nello stesso thread.
+//! Whoever opens a discourse does not know the thread yet: it writes in the `thread` field a placeholder (`marker`)
+//! with the title. The queue, on the first send, opens the real thread, records it here (channel, thread, link, card,
+//! topic) and puts the real id in place of the placeholder in every waiting row and in the turn: the messages after it
+//! go to the same thread.
 use crate::store::{Db, now_ms};
 
 const PREFIX: &str = "nuovo:";
@@ -27,8 +30,8 @@ pub fn marker(title: &str, card: Option<&str>) -> String {
     format!("{PREFIX}{}:{}|{t}", crate::compat::uuid(), card.unwrap_or(""))
 }
 
-/// The placeholder of a thread to open ON a message: the reply to someone who wrote in the main channel hangs under
-/// their own message. A standalone thread, reused for two hours, left nothing under the next questions: on 05/12 the
+/// The placeholder of a thread to open ON a message: the long work asked in the main channel hangs under the message
+/// that asked for it. A standalone thread, reused for two hours, left nothing under the next questions: on 05/12 the
 /// owner asked the same thing three times in #danceroom-development (card 5e7af567) while all three answers sat in the
 /// thread opened for the first one.
 pub fn marker_on(title: &str, message: &str) -> String {
@@ -105,6 +108,23 @@ fn closed(db: &Db, thread: &str) -> bool {
     db.lock().unwrap().query_row("SELECT EXISTS (SELECT 1 FROM discord_dot_closed WHERE id = ?1)", [thread], |r| r.get(0)).unwrap_or(false)
 }
 
+/// The background work a turn started in a chat: `None` when it started none, else the thread that work already has
+/// (the progress lines of a job open it), if any. One turn, one thread, however many jobs it launched.
+pub fn of_turn(db: &Db, turn: i64, chat: &str) -> Option<Option<String>> {
+    if turn <= 0 {
+        return None;
+    }
+    let threads: Vec<String> = {
+        let c = db.lock().unwrap();
+        let mut q = c.prepare("SELECT coalesce(thread, '') FROM bg_jobs WHERE turn_id = ?1 AND chat = ?2 ORDER BY id").ok()?;
+        q.query_map((turn, chat), |r| r.get(0)).ok()?.filter_map(Result::ok).collect()
+    };
+    if threads.is_empty() {
+        return None;
+    }
+    Some(threads.into_iter().find(|t| !t.is_empty() && !closed(db, t)))
+}
+
 /// Closing a thread as a duplicate of another (`jc thread chiudi <id> --doppione-di <kept>`): the jobs still bound to the
 /// closed thread move to the kept one, so their notices come out there (09/12: a job launched from a duplicate kept
 /// writing into it and reopened it). A moved job doing the same thing (same label) as another job of the kept thread is
@@ -145,7 +165,7 @@ pub const FOLLOW_UP_MS: i64 = 30 * 60_000;
 /// Longest message (in words) still read as a follow-up without a shared topic word.
 const FOLLOW_UP_WORDS: usize = 8;
 
-fn title_of(db: &Db, thread: &str) -> String {
+pub(crate) fn title_of(db: &Db, thread: &str) -> String {
     if let Some((t, _)) = parse(thread) {
         return t;
     }

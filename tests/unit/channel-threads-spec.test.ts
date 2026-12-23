@@ -1,7 +1,7 @@
 /**
  * Links the channel-threads requirements to the Rust tests that exercise them
  * (cargo runs those in the `channels` CI job; the coverage gate only reads TS).
- * @covers CHTHREAD-01, CHTHREAD-02, CHTHREAD-03, CHTHREAD-04
+ * @covers CHTHREAD-01, CHTHREAD-02, CHTHREAD-03, CHTHREAD-04, CHTHREAD-05
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -15,6 +15,8 @@ test("each channel-threads requirement has its Rust test", () => {
     "a_job_progress_line_follows_the_thread_of_its_turn",
     "a_daughter_card_writes_in_the_thread_of_its_mother",
     "closing_a_duplicate_moves_its_jobs_and_stops_the_twin_ones",
+    "a_question_gets_no_thread_without_long_work_and_one_with_it",
+    "jobs_registered_after_a_reply_left_in_the_channel_share_one_thread",
   ]) {
     expect(rust).toContain(`fn ${name}(`);
   }

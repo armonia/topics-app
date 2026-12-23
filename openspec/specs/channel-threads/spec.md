@@ -1,8 +1,9 @@
 ## Purpose
 
-How the channels service chooses the Discord thread a message goes to: a
-follow-up continues the thread already open for that discourse, and a new
-thread is opened only for a genuinely new discourse.
+How the channels service chooses the Discord thread a message goes to: a reply
+to a message of the main channel stays in the channel, a follow-up continues
+the thread already open for that discourse, and a new thread is opened for long
+work (and for the service's own initiative).
 
 ## Requirements
 
@@ -21,11 +22,11 @@ lost: the main channel keeps one pointer line, which is what the earlier
 - **AND** the main channel SHALL get one pointer line per message
 - **AND** no new thread SHALL be created
 
-#### Scenario: A genuinely new question still gets its own thread
+#### Scenario: A genuinely new question is not poured into an older thread
 <!-- @covers CHTHREAD-01 -->
 - **GIVEN** a question in the main channel unrelated to any open thread
 - **WHEN** it is answered
-- **THEN** a thread SHALL be opened on that message
+- **THEN** the answer SHALL NOT go into an older thread: it follows CHTHREAD-05
 
 #### Scenario: A running job is not a topic
 <!-- @covers CHTHREAD-01 -->
@@ -34,7 +35,7 @@ an eleven-hour job asked something unrelated in the main channel, and the
 answer went into that thread with a pointer.
 - **GIVEN** a person with a job still running in a thread they were writing in, and a long message of theirs in the main channel that shares no topic word with that thread
 - **WHEN** it is answered
-- **THEN** a thread SHALL be opened on that message and no pointer to the old thread SHALL be written
+- **THEN** the answer SHALL stay out of the old thread (CHTHREAD-05) and no pointer to it SHALL be written
 - **AND** a message on the same work (a topic word of the thread title) or a short status question SHALL still continue the job's thread, with its pointer
 
 ### Requirement: CHTHREAD-02 — Progress lines and child cards follow the thread of their work
@@ -79,3 +80,27 @@ was written there instead of in the threads of the works.
 - **WHEN** it is queued
 - **THEN** it SHALL be refused, naming each of those threads with its id and title, and nothing SHALL be sent
 - **AND** a `send-to` that touches only one of those threads SHALL still open its own thread as before
+
+### Requirement: CHTHREAD-05 — A reply in the main channel stays there unless the work is long
+
+Born from the 22/12 report ("you are opening threads everywhere"): every answer
+to a message of the main channel opened a thread. It replaces the earlier rule
+where each such reply got its own thread.
+
+#### Scenario: A plain answer opens no thread
+<!-- @covers CHTHREAD-05 -->
+- **GIVEN** a message written in the main channel, unrelated to any open thread, whose turn started no background job
+- **WHEN** it is answered, in text, voice or with a file
+- **THEN** the answer SHALL stay in the channel and no thread SHALL be created
+
+#### Scenario: Long work gets one thread on the message that asked for it
+<!-- @covers CHTHREAD-05 -->
+- **GIVEN** a message written in the main channel whose turn started a background job before answering
+- **WHEN** it is answered
+- **THEN** a thread SHALL be opened on that message, and the progress lines and the outcome of the job SHALL go to it
+
+#### Scenario: Jobs registered after the reply share one thread
+<!-- @covers CHTHREAD-05 -->
+- **GIVEN** a reply left in the channel, and jobs of that turn registered afterwards
+- **WHEN** they post their lines and outcomes, or the turn writes again
+- **THEN** all of them SHALL go to one thread and no second thread SHALL be created

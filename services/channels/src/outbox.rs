@@ -719,15 +719,15 @@ impl Outbox {
         (!who.is_empty() && who.chars().all(|c| c.is_ascii_digit()) && !ours && !tagged).then(|| format!("<@{who}>"))
     }
 
-    /// Il thread di questo messaggio, se apre un discorso: l'iniziativa del servizio (un giro dei cron, un avviso al
-    /// proprietario), un agente che scrive in una chat che non è quella del suo turno, e anche la risposta a chi ha
-    /// scritto nel canale principale di un server: nel canale non resta niente (il proprietario, 04/11: «ogni cosa deve andare
-    /// nel proprio thread»; il 04/12 in #zeno-growth Visione e Jarvis gli hanno risposto nel canale, e negli ultimi 30
-    /// giorni 762 messaggi di risposta ai suoi, scritti nel canale, erano rimasti lì). Una risposta in un thread resta nel thread.
-    /// Prima di aprirne uno si cerca quello del lavoro (il proprietario, 04/12: «ogni attività nel suo thread»; nei 7 giorni prima
-    /// 34 thread aperti da `send-to`, molti sullo stesso lavoro): lo stesso job, la stessa conversazione o lo stesso
-    /// mittente da fuori dei turni nelle ultime due ore, la stessa card (threads.rs). Un file senza didascalia segue
-    /// l'ultimo messaggio della chat e non apre mai niente.
+    /// The thread of this message, if it goes into one. A reply to someone who wrote in the main channel of a server
+    /// STAYS in the channel (the owner, 22/12: "you are opening threads everywhere"; it replaces the rule of 04/11,
+    /// where every such reply opened a thread). A thread is for long work only: the turn that answers started a
+    /// background job (the thread opens on their message, or is the one the job already has: one turn, one thread),
+    /// or the message is a follow-up of a discourse that already has a thread. A reply written in a thread stays there.
+    /// The service's own initiative (a cron round, a notice), an agent writing to a chat that is not the one of its
+    /// turn and the progress lines of a job still get a thread; before opening one, the thread of the work is looked
+    /// up: the same job, the same conversation or outside sender in the last two hours, the same card (threads.rs).
+    /// A file with no caption from outside a turn follows the last message of the chat and never opens anything.
     fn thread_for(&self, m: &Message, text: &str, rerouted: &mut Option<String>) -> Result<Option<String>, String> {
         let now = (self.now)();
         // `send-to --card`: la card ha già un thread in questa chat, e ci si resta
@@ -743,14 +743,14 @@ impl Outbox {
         // thread, or the one its turn answers in
         if kind == "bg" {
             let Some(id) = m.origin.split(':').nth(1).and_then(|t| t.parse::<i64>().ok()) else { return Ok(None) };
-            let Some(known) = self
+            let Some((known, launcher)) = self
                 .db
                 .lock()
                 .unwrap()
                 .query_row(
-                    "SELECT coalesce(nullif(j.thread, ''), t.thread) FROM bg_jobs j LEFT JOIN turns t ON t.id = j.turn_id WHERE j.id = ?1 AND j.chat = ?2",
+                    "SELECT coalesce(nullif(j.thread, ''), t.thread), j.turn_id FROM bg_jobs j LEFT JOIN turns t ON t.id = j.turn_id WHERE j.id = ?1 AND j.chat = ?2",
                     (id, m.chat),
-                    |r| r.get::<_, Option<String>>(0),
+                    |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)),
                 )
                 .ok()
             else {
@@ -765,8 +765,10 @@ impl Outbox {
             if title.is_empty() {
                 return Ok(None);
             }
-            let thread = crate::threads::work_of(&self.db, m.origin)
-                .and_then(|w| crate::threads::of_work(&self.db, m.channel, m.chat, &w, now))
+            // the jobs of one turn share its thread: the turn itself has none when its reply stayed in the channel
+            let thread = crate::threads::of_turn(&self.db, launcher, m.chat)
+                .flatten()
+                .or_else(|| crate::threads::work_of(&self.db, m.origin).and_then(|w| crate::threads::of_work(&self.db, m.channel, m.chat, &w, now)))
                 .unwrap_or_else(|| crate::threads::marker(&title, None));
             self.exec("UPDATE bg_jobs SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (id, &thread));
             return Ok(Some(thread));
@@ -793,8 +795,8 @@ impl Outbox {
                     match row {
                         // il turno ha già un thread in questa chat (aperto o da aprire): ci si resta
                         Some((chat, _, Some(th), _)) if chat == m.chat && !th.is_empty() => return Ok(Some(th)),
-                        // someone wrote in the main channel: the reply opens a thread on THEIR message, never an older
-                        // thread of the same conversation (card 5e7af567), so it shows right under what they asked
+                        // someone wrote in the main channel: the reply stays there, unless it continues a thread or
+                        // the turn started long work (22/12)
                         Some((chat, _, _, Some(msg))) if chat == m.chat && !msg.is_empty() && !headline(text).is_empty() => {
                             // a follow-up of a discourse that already has an open thread goes there, with a pointer left
                             // in the channel (09/12: five follow-ups opened four threads)
@@ -803,12 +805,26 @@ impl Outbox {
                                 *rerouted = Some(title);
                                 return Ok(Some(thread));
                             }
-                            let thread = crate::threads::marker_on(&headline(text), &msg);
+                            let thread = match crate::threads::of_turn(&self.db, t, m.chat) {
+                                None => return Ok(None),
+                                // the job's lines already opened the thread of this work: the reply goes there, with
+                                // the pointer in the channel, never into a second one
+                                Some(Some(thread)) => {
+                                    *rerouted = Some(crate::threads::title_of(&self.db, &thread)).filter(|title| !title.is_empty());
+                                    thread
+                                }
+                                // on THEIR message, never an older thread of the same conversation (card 5e7af567)
+                                Some(None) => crate::threads::marker_on(&headline(text), &msg),
+                            };
                             self.exec("UPDATE turns SET thread = ?2 WHERE id = ?1 AND (thread IS NULL OR thread = '')", (t, &thread));
                             self.adopt_jobs(t, &thread, m.chat);
                             return Ok(Some(thread));
                         }
-                        // un altro canale, un giro dei cron, o la risposta nel canale principale: un thread suo
+                        // a voice note or a file with no words is part of that reply: it stays in the channel with it
+                        Some((chat, _, _, Some(msg))) if chat == m.chat && !msg.is_empty() && headline(text).is_empty() && crate::threads::of_turn(&self.db, t, m.chat).is_none() => {
+                            return Ok(None);
+                        }
+                        // another channel, a cron round, a turn with no message to answer: a thread of its own
                         Some(_) => true,
                         None => kind == "manda",
                     }
