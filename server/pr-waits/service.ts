@@ -13,6 +13,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { spawnCapped, type Got } from "../services/ci-evidence";
+import { judgeChecks, type CheckContext } from "./checks";
 
 export type PrUntil = "merged" | "dequeued" | "checks_done";
 export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
@@ -27,8 +28,10 @@ export interface PrSnapshot {
   queuePosition: number | null;
   /** Open, out of the queue, and the last queue event a removal: its reason. */
   ejectedReason: string | null;
-  /** Rollup of the head commit's checks: PENDING until SUCCESS, FAILURE or ERROR; null when there are none. */
+  /** Verdict on the head commit's checks (`judgeChecks`): PENDING while any is queued or running; null when there are none. */
   checks: string | null;
+  /** The checks that are not green, by name. */
+  checkNotes?: string;
 }
 
 export type PrReader = (repo: string, number: number) => Promise<Got<PrSnapshot | null>>;
@@ -78,7 +81,7 @@ const toWait = (r: Row): PrWait => ({
 function describe(s: PrSnapshot): string {
   const queue = s.inMergeQueue ? `in the merge queue (${s.queueState ?? "state unknown"}${s.queuePosition != null ? `, position ${s.queuePosition}` : ""})`
     : s.ejectedReason != null ? `thrown out of the merge queue (${flat(s.ejectedReason, 80) || "no reason given"})` : "not in the merge queue";
-  return `${s.state}, ${queue}, checks ${s.checks ?? "none"}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}`;
+  return `${s.state}, ${queue}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}, checks ${s.checks ?? "none"}${s.checkNotes ? `; ${s.checkNotes}` : ""}`;
 }
 
 /** The outcome when the event happened, `null` while the wait goes on. A merged or closed pull request ends every wait: nothing else can happen. */
@@ -181,34 +184,52 @@ export function createPrWaits(options: PrWaitsOptions) {
 
 export type PrWaits = ReturnType<typeof createPrWaits>;
 
-const QUERY = "query($o:String!,$n:String!,$num:Int!){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
+const QUERY = "query($o:String!,$n:String!,$num:Int!,$after:String){repository(owner:$o,name:$n){pullRequest(number:$num){state mergeCommit{oid} mergeQueueEntry{state position} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{__typename ... on CheckRun{name status conclusion databaseId isRequired(pullRequestNumber:$num) checkSuite{app{slug} workflowRun{event workflow{name}}}} ... on StatusContext{context state isRequired(pullRequestNumber:$num)}}}}}}} timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}";
 
 interface GraphqlPullRequest {
   state?: string;
   mergeCommit?: { oid?: string } | null;
   mergeQueueEntry?: { state?: string; position?: number } | null;
-  commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] };
+  commits?: { nodes?: { commit?: { statusCheckRollup?: {
+    state?: string;
+    contexts?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string }; nodes?: CheckContext[] };
+  } | null } }[] };
   timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
 }
 
-/** The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change". */
+/** Pages of 100 checks read before giving up on a head commit. */
+const CHECK_PAGES = 10;
+
+/** The production reader: one GraphQL call by PR number (one more per further 100 checks). A call that fails is `ok: false`, never "no change". */
 export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
   return async (repo, number) => {
     const [owner, name] = repo.split("/");
-    const r = await run(["gh", "api", "graphql", "-f", `query=${QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `num=${number}`], process.cwd());
-    if (r.code !== 0) return { ok: false, error: `gh api graphql exited ${r.code}: ${(r.err || r.out).trim().slice(0, 300)}` };
-    try {
-      const pr = (JSON.parse(r.out) as { data?: { repository?: { pullRequest?: GraphqlPullRequest | null } | null } }).data?.repository?.pullRequest;
-      if (!pr) return { ok: true, value: null };
-      const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
-      const last = (pr.timelineItems?.nodes ?? []).at(-1);
-      const queued = state === "OPEN" && pr.mergeQueueEntry != null;
-      return { ok: true, value: {
-        state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
-        queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
-        ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
-        checks: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
-      } };
-    } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
+    const contexts: CheckContext[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < CHECK_PAGES; page++) {
+      const r: Awaited<ReturnType<typeof run>> = await run(["gh", "api", "graphql", "-f", `query=${QUERY}`, "-f", `o=${owner}`, "-f", `n=${name}`, "-F", `num=${number}`, ...(after ? ["-f", `after=${after}`] : [])], process.cwd());
+      if (r.code !== 0) return { ok: false, error: `gh api graphql exited ${r.code}: ${(r.err || r.out).trim().slice(0, 300)}` };
+      try {
+        const pr = (JSON.parse(r.out) as { data?: { repository?: { pullRequest?: GraphqlPullRequest | null } | null } }).data?.repository?.pullRequest;
+        if (!pr) return { ok: true, value: null };
+        const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+        contexts.push(...(rollup?.contexts?.nodes ?? []));
+        if (rollup?.contexts?.pageInfo?.hasNextPage) {
+          after = rollup.contexts.pageInfo.endCursor ?? null;
+          continue;
+        }
+        const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
+        const last = (pr.timelineItems?.nodes ?? []).at(-1);
+        const queued = state === "OPEN" && pr.mergeQueueEntry != null;
+        const judged = judgeChecks(rollup?.state ?? null, contexts, (n) => flat(n, 80));
+        return { ok: true, value: {
+          state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
+          queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
+          ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
+          checks: judged.checks, checkNotes: judged.notes,
+        } };
+      } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
+    }
+    return { ok: false, error: `gh api graphql: more than ${CHECK_PAGES * 100} checks on the head commit` };
   };
 }
