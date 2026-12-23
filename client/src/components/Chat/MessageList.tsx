@@ -1284,6 +1284,9 @@ export function MessageList({
   /** A list grown out of the empty state has nothing to settle behind a
    *  curtain (see `shownEmptyTopicRef`): its rows are the ones just sent. */
   const curtainUp = !listSettled && !grewFromEmpty;
+  /** Nothing to show yet and the emptiness is not known either: a chat the
+   *  device knows empty is already centred, and a skeleton under it would lie. */
+  const waitingForFirstRows = currentLoading && currentMessages.length === 0 && !composerCentered;
   /** Quando questa chat si è aperta. Lo scrive l'effetto qui sotto, che gira
    *  al montaggio e a ogni cambio di topic — cioè in tutti e soli i momenti in
    *  cui «apertura» vuol dire qualcosa. */
@@ -2254,13 +2257,13 @@ export function MessageList({
           e il passaggio dall'uno all'altra era esso stesso un salto. And ONE JSX
           position: two positions remounted it 25-70 ms after its first paint
           (UI audit 2026-09-29, core:F07). */}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
+      {waitingForFirstRows ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
            blocco del composer: i due si centrano insieme e scivolano insieme in
            fondo al primo messaggio. Stando qui — in cima al contenitore che
