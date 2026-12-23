@@ -90,17 +90,17 @@ describe('the editors that can write a file', () => {
   const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
     .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
     .map((f) => ({ file: f.replaceAll('\\', '/'), text: readFileSync(join(src, f), 'utf8') }));
-  const having = (what: RegExp) => sources.filter((s) => what.test(s.text)).map((s) => s.file).sort();
+  const filesWith = (what: RegExp) => sources.filter((s) => what.test(s.text)).map((s) => s.file).sort();
 
   test('save through `fileEdits`, which keeps the text not saved', () => {
     // The new-tab page only fills the note it has just created: no file it could go over.
-    expect(having(/filesApi\s*\.\s*save\b(?!`)/)).toEqual(['components/Browser/NewTabPage.tsx', 'lib/fileEdits.ts']);
+    expect(filesWith(/filesApi\s*\.\s*save\b(?!`)/)).toEqual(['components/Browser/NewTabPage.tsx', 'lib/fileEdits.ts']);
     expect(sources.find((s) => s.file === 'components/Browser/NewTabPage.tsx')!.text).toMatch(/filesApi\.create\([\s\S]*filesApi\.save\(/);
-    expect(having(/['"`]\S*\/files\/save/)).toEqual(['lib/apiWorkspace.ts']);
+    expect(filesWith(/['"`]\S*\/files\/save/)).toEqual(['lib/apiWorkspace.ts']);
   });
 
   test('are these, and each keeps what is typed in it', () => {
-    const editors = having(/<CodeEditor\b|method: 'POST'[^\n]*JSON\.stringify\(\{ content(: \w+)? \}\)/);
+    const editors = filesWith(/<CodeEditor\b|method: 'POST'[^\n]*JSON\.stringify\(\{ content(: \w+)? \}\)/);
     expect(editors).toEqual(['components/Editor/EditorTabs.tsx', 'components/Editor/FilePane.tsx', 'components/System/SystemMemory.tsx']);
     for (const file of editors) {
       const { text } = sources.find((s) => s.file === file)!;
