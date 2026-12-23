@@ -339,6 +339,7 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     systemBlocks,
     history,
     userMessage,
+    ...(leanContext ? { lean: true } : {}),
     diagnostics,
   };
 }

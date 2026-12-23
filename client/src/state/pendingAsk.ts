@@ -24,7 +24,7 @@
 import type { ChatMessage, ToolCall, ToolUserResponse, UserInputSchema } from '../types';
 import { isActionsPanel, isPlanApprovalSchema } from '../../../shared/plan-decision';
 import { lastConversationMessage } from '../components/Chat/machineRow';
-import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
+import { splitOpenQuestionAnswers } from '../../../shared/open-questions';
 
 export interface PendingAsk {
   toolCallId: string;
@@ -75,7 +75,7 @@ export function answerFromText(ask: PendingAsk, text: string): ToolUserResponse 
   const trimmed = text.trim();
   if (!trimmed) return null;
   // The answer to a pinned question names it: it is not the answer to this ask.
-  if (parseOpenQuestionAnswer(trimmed)) return null;
+  if (splitOpenQuestionAnswers(trimmed)[0]?.kind === 'answer') return null;
   const submittedAt = new Date().toISOString();
   if (ask.schema.kind === 'raw') return { kind: 'raw', text: trimmed, submittedAt };
   if (ask.schema.kind === 'questions') {
