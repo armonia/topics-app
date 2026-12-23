@@ -133,15 +133,21 @@ describe("the scheduled review, end to end through the sweep", () => {
 });
 
 describe("the scheduled review: places, triggers and repeats", () => {
-  let db: Database; let svc: TaskService; let inspected: string[]; let running: number; let peak: number;
+  let db: Database; let svc: TaskService; let inspected: string[]; let passes: { running: number; peak: number };
+  /** Ends the inspections of a `held` setup: the test decides when a pass is over, not a number of ms a loaded runner outlives. */
+  let letGo: () => void;
   let gate: ChecksGate | undefined;
   let floor: { held: { measurable: boolean; latestGB: number | null; heldGB: number | null; coveredMs: number }; swap: boolean; load: number } | undefined;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-scheduled-review-lanes-"));
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); delete process.env.TOPICS_CHECKS_LANES; });
 
-  async function setup(ids: number, lanes = 3) {
+  async function setup(ids: number, lanes = 3, held = false) {
     process.env.TOPICS_CHECKS_LANES = String(lanes);
-    db = freshDb(); svc = createTaskService(db); inspected = []; running = 0; peak = 0; floor = undefined;
+    db = freshDb(); svc = createTaskService(db); floor = undefined;
+    // Of this setup alone: a pass of the case before that is still going counts on its own.
+    const seen: string[] = []; const count = { running: 0, peak: 0 };
+    inspected = seen; passes = count;
+    const over = new Promise<void>((resolve) => { letGo = resolve; });
     const router = createTasksRouter(makeCtx(db, []), undefined, {
       taskCheckoutRef: async () => ({ cwd, commit: "abc1234" }),
       realignForChecks: async () => ({ ok: true, note: null }),
@@ -155,9 +161,9 @@ describe("the scheduled review: places, triggers and repeats", () => {
       checksMemoryFloor: { held: () => floor!.held, swap: () => ({ sustained: floor!.swap, pagesReadBackPerS: null, debtGBPerMin: null, swapPct: null, coveredMs: 0 }), floorGB: () => 3, loadPerCore: () => floor!.load } as never,
       scheduledReviewDoors: {
         inspect: async (c: { id: string }) => {
-          inspected.push(c.id); running += 1; peak = Math.max(peak, running);
-          await Bun.sleep(150);
-          running -= 1;
+          seen.push(c.id); count.running += 1; count.peak = Math.max(count.peak, count.running);
+          await (held ? over : Bun.sleep(150));
+          count.running -= 1;
           return { kind: "green", tested: [] } as InspectionReport;
         },
         sense: async () => ({ kind: "ok", note: "fine" }) as SenseVerdict,
@@ -188,12 +194,12 @@ describe("the scheduled review: places, triggers and repeats", () => {
   const toGreenReview = (id: string, extraBar = bar) => db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'pass', checks_commit = 'abc1234', checks_json = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), extraBar, id);
 
   test("three green cards in review are passed together", async () => {
-    const ids = await setup(4);
+    const ids = await setup(4, 3, true);
     for (const id of ids) toGreenReview(id);
     await sweep!();
-    await until(() => running === 3);
-    expect(running).toBe(3);
-    expect(peak).toBe(3);
+    await until(() => passes.running === 3);
+    expect(passes).toEqual({ running: 3, peak: 3 });
+    letGo();
     await Bun.sleep(400);
   }, 30_000);
 
@@ -231,27 +237,28 @@ describe("the scheduled review: places, triggers and repeats", () => {
   }, 30_000);
 
   test("the passes share the checks gate's lanes: two lanes mean two passes, not three", async () => {
-    const ids = await setup(3, 2);
+    const ids = await setup(3, 2, true);
     for (const id of ids) toGreenReview(id);
     await sweep!();
-    await until(() => running === 2);
-    expect(running).toBe(2);
-    expect(peak).toBe(2);
+    await until(() => passes.running === 2);
+    expect(passes).toEqual({ running: 2, peak: 2 });
+    letGo();
     await Bun.sleep(400);
   }, 30_000);
 
   test.each([[1, 0], [2, 1]])("a delivery check holding a lane leaves the passes less room: %i lanes, one check, %i passes", async (lanes, expected) => {
-    const ids = await setup(3, lanes);
+    const ids = await setup(3, lanes, true);
     for (const id of ids) toGreenReview(id);
     let release = () => {};
     void gate!.leg("delivery-check", { commit: null, legMs: 10, run: () => new Promise((resolve) => { release = () => resolve(null); }) });
-    await Bun.sleep(20);
+    await until(() => gate!.runningCount() === 1);
     expect(gate!.runningCount()).toBe(1);
     await sweep!();
     await until(() => inspected.length >= expected);
     await Bun.sleep(100); // an extra start beyond the expected ones would land in this window
     expect(inspected.length).toBe(expected);
     release();
+    letGo();
     await Bun.sleep(400);
   }, 30_000);
 
