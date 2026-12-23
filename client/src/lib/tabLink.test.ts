@@ -124,7 +124,13 @@ afterAll(() => {
   (globalThis as { CustomEvent: unknown }).CustomEvent = realCustomEvent;
 });
 
-/** Lascia sfilare le micro-task della verifica (e i timer a 0ms). */
+/**
+ * Lascia sfilare le micro-task della verifica (e i timer a 0ms).
+ *
+ * Never for an outcome that comes from a timer armed AFTER the check (the retry of an `unavailable`,
+ * the ack at its deadline): a process paused for a few ms between the two let this one fire first
+ * (merge group of 23/12, job 158437008356). Those cases wait for the outcome with `settleUntil`.
+ */
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 /**
@@ -184,7 +190,9 @@ beforeEach(() => {
   __resetTabLinkStateForTests();
   // Il ritentativo esiste per coprire i ~2s del ricarico del server: nei test
   // aspettarli davvero significherebbe una suite che dorme.
-  __setTabLinkRetryDelayForTests(1);
+  // Longer than `settle` on purpose: a case that waits for the retry by the clock is red on every
+  // run, not once in a while on a loaded runner.
+  __setTabLinkRetryDelayForTests(20);
   // Idem per il flag di idratazione: è di modulo, e un test che marca idratato
   // renderebbe immediato il gate di quello dopo.
   __resetServerHydratedForTests();
@@ -804,7 +812,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     stubResolverDown();
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'project', key: '/work/x' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-project'));
     expect(events.some((e) => e.type === 'topics:open-project')).toBe(true);
     expect(notes).toEqual([UNVERIFIED_TAB_MESSAGE]);
   });
@@ -814,7 +822,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     stubResolverBroken(503);
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'chat', key: 'topic-1' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-topic'));
     expect(events.some((e) => e.type === 'topics:open-topic')).toBe(true);
     expect(notes).toEqual([UNVERIFIED_TAB_MESSAGE]);
   });
@@ -833,7 +841,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     };
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'chat', key: 'topic-1' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-topic'));
     expect(colpi).toBe(2);
     expect(events.some((e) => e.type === 'topics:open-topic')).toBe(true);
     expect(notes).toEqual([]);
@@ -863,10 +871,10 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     // Se lo facesse, un blackout di due secondi diventerebbe il permesso a
     // materializzare quel ref per tutta la sessione — cioè la pane fantasma
     // rientrerebbe dalla finestra.
-    stubWindow(`${origin}/`);
+    const { events: whileDown } = stubWindow(`${origin}/`);
     stubResolverDown();
     openTabInApp({ kind: 'project', key: '/work/x' });
-    await settle();
+    await settleUntil(() => whileDown.some((e) => e.type === 'topics:open-project'));
 
     // Server tornato, e il ref NON esiste: dev'essere richiesto di nuovo, e
     // stavolta rifiutato.
@@ -911,8 +919,8 @@ describe('openTabInApp — l’ack di apertura (`topics:tab-opened`)', () => {
   test('la pane non compare mai: l’ack arriva comunque a scadenza, invece di lasciare accesi 8s', async () => {
     const { events } = stubWindow(`${origin}/`);
     stubResolver([{ kind: 'terminal', key: 'sess-in-un-progetto' }]);
-    openTabInApp({ kind: 'terminal', key: 'sess-in-un-progetto' }, { settleMs: 0 });
-    await settle();
+    openTabInApp({ kind: 'terminal', key: 'sess-in-un-progetto' }, { settleMs: 20 });
+    await settleUntil(() => events.some((e) => e.type === 'topics:tab-opened'));
     expect(events.filter((e) => e.type === 'topics:tab-opened')).toEqual([
       { type: 'topics:tab-opened', detail: { paneId: 'terminal:sess-in-un-progetto', dead: false } },
     ]);

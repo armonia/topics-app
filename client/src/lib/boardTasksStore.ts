@@ -22,6 +22,7 @@ import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
 import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
 import { toFeedTask } from '../../../shared/board-feed';
+import { findByTaskRef } from '../../../shared/task-tool';
 
 /** The scope of the cross-project feed inside the rows cache. */
 export const ALL_BOARDS_SCOPE = 'all';
@@ -254,4 +255,16 @@ export function useBoardTasksError(enabled = true): string | null {
     enabled ? getBoardTasksError : noError,
     enabled ? getBoardTasksError : noError,
   );
+}
+
+/**
+ * A card call's row names the card by its title, which the board knows and the
+ * call often does not. A string snapshot, so a row re-renders only when the
+ * title changes.
+ */
+export function useCardNamedByTitle<T extends { summary?: string }>(detail: { type: string; taskId?: string }, label: T): T {
+  const ref = detail.type === 'task_card' ? detail.taskId : undefined;
+  const read = () => findByTaskRef(getBoardTasks(), ref)?.text;
+  const title = useSyncExternalStore(ref ? subscribeBoardTasks : noSubscription, read, read);
+  return title ? { ...label, summary: title } : label;
 }

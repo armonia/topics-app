@@ -697,7 +697,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         comments.push(note(`stall-${input.runId}`, `La sessione cloud non manda eventi da ${minutes} minuti: l'ho fermata. Guardala su ${link}`));
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_session_stalled", comments, reason: `la sessione cloud è rimasta muta per ${minutes} minuti`, ...EMPTY };
       }
-      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
+      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, aliveAt: run.lastEventAt, ...EMPTY };
       deps.bridge?.end?.(run.taskId);
 
       if (run.failed) {

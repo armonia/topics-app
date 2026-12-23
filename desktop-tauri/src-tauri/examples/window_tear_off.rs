@@ -1,6 +1,6 @@
 //! Checks window_tear_off.rs on real Tauri webviews: a real drag, started in the
 //! page and moved by posted mouse events, released outside, on a second window,
-//! inside, and cancelled with Esc.
+//! inside, cancelled with Esc, and released while the app is busy.
 //!
 //! It MOVES THE POINTER, so it runs only on a CI runner (`CI` set).
 //! Exit 0 = every case as expected; 1 = one was not; 2 = this machine does not
@@ -41,6 +41,10 @@ extern "C" {
     fn CGEventCreateKeyboardEvent(source: *const std::ffi::c_void, key: u16, down: bool) -> *mut std::ffi::c_void;
     fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
 }
+
+/// Past this a drag never closed: a failure, not a slow machine.
+#[cfg(target_os = "macos")]
+const DRAG_CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 #[cfg(target_os = "macos")]
 fn mouse(kind: u32, x: f64, y: f64) {
@@ -100,14 +104,15 @@ fn main() {
                 mouse(2, origin.x + 300.0, origin.y + 250.0);
                 std::thread::sleep(Duration::from_millis(500));
                 println!("after the first click: {}", title());
-                let mut ok = true;
                 let cases = [
-                    ("outside", (from.0 + 100.0, 410.0), false),
-                    ("window", (650.0, 240.0), false),
-                    ("inside", (from.0 + 60.0, from.1 + 90.0), false),
-                    ("cancelled", (from.0 + 100.0, 410.0), true),
+                    ("outside", "outside", (from.0 + 100.0, 410.0)),
+                    ("window", "window", (650.0, 240.0)),
+                    ("inside", "inside", (from.0 + 60.0, from.1 + 90.0)),
+                    ("cancelled", "cancelled", (from.0 + 100.0, 410.0)),
+                    // The app is busy from the start of the drag until after the release.
+                    ("busy", "window", (650.0, 240.0)),
                 ];
-                for (n, (expected, to, esc)) in cases.into_iter().enumerate() {
+                for (n, (case, expected, to)) in cases.into_iter().enumerate() {
                     mouse(5, from.0, from.1);
                     mouse(1, from.0, from.1);
                     for i in 1..=5 { mouse(6, from.0 + 3.0 * i as f64, from.1); }
@@ -118,6 +123,15 @@ fn main() {
                         esc: "Esc".into(),
                         esc_hint: "la tab torna al suo posto".into(),
                     };
+                    if case == "busy" {
+                        // The drag has to be under way: a busy app would not start one.
+                        let asked = std::time::Instant::now();
+                        while !title().starts_with(&format!("s{} ", n + 1)) && asked.elapsed() < Duration::from_secs(5) {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                        std::thread::sleep(Duration::from_millis(300));
+                        let _ = app.run_on_main_thread(|| std::thread::sleep(Duration::from_secs(6)));
+                    }
                     let window = app.get_window("main").unwrap();
                     let answer = std::thread::spawn(move || tauri::async_runtime::block_on(window_tear_off::window_drag_track(window, text)));
                     for i in 1..=20 {
@@ -126,28 +140,47 @@ fn main() {
                     }
                     std::thread::sleep(Duration::from_millis(400));
                     if let Some(dir) = std::env::var_os("TEAR_OFF_SHOTS") {
-                        let _ = std::process::Command::new("screencapture").arg("-x").arg(std::path::Path::new(&dir).join(format!("{expected}.png"))).status();
+                        let _ = std::process::Command::new("screencapture").arg("-x").arg(std::path::Path::new(&dir).join(format!("{case}.png"))).status();
                     }
-                    if esc {
+                    if case == "cancelled" {
                         for down in [true, false] {
                             unsafe { CGEventPost(0, CGEventCreateKeyboardEvent(std::ptr::null(), 53, down)) };
                             std::thread::sleep(Duration::from_millis(60));
                         }
                     }
                     mouse(2, to.0, to.1);
+                    let released = std::time::Instant::now();
                     let got = answer.join().unwrap().unwrap();
-                    std::thread::sleep(Duration::from_millis(700));
-                    let seen = title();
+                    // macOS closes a drag after the release (3.5 s on the Intel runner,
+                    // 50 ms on Apple Silicon) and holds the mouse meanwhile: a gesture made
+                    // before the page's `dragend` reaches it late and starts no drag.
+                    let drags = format!("s{} e{} ", n + 1, n + 1);
+                    let mut seen = title();
+                    while !seen.starts_with(&drags) && released.elapsed() < DRAG_CLOSE_LIMIT {
+                        std::thread::sleep(Duration::from_millis(50));
+                        seen = title();
+                    }
+                    let waited = released.elapsed().as_millis();
                     if n == 0 && !seen.starts_with("s1") {
                         println!("the page saw no drag ({seen}): posted events do not reach it here");
                         std::process::exit(2);
                     }
-                    println!("{expected}: {got:?}, page {seen}");
-                    ok &= got.kind == expected && seen.starts_with(&format!("s{}", n + 1));
-                    if expected == "window" { ok &= got.label.as_deref() == Some("space-check"); }
-                    if expected == "outside" { ok &= (got.x + window_tear_off::GRAB.0 - to.0).abs() < 2.0 && (got.y + window_tear_off::GRAB.1 - to.1).abs() < 2.0; }
+                    println!("{case}: {got:?}, page {seen}, {waited} ms after the release");
+                    let mut wrong = Vec::new();
+                    if got.kind != expected { wrong.push(format!("the shell answered {}", got.kind)); }
+                    if !seen.starts_with(&drags) { wrong.push(format!("the page counts \"{seen}\" instead of \"{drags}\" (s = dragstart, e = dragend)")); }
+                    if expected == "window" && got.label.as_deref() != Some("space-check") { wrong.push(format!("the window under the pointer is {:?}", got.label)); }
+                    if expected == "outside" && ((got.x + window_tear_off::GRAB.0 - to.0).abs() >= 2.0 || (got.y + window_tear_off::GRAB.1 - to.1).abs() >= 2.0) {
+                        wrong.push(format!("the new window goes to {},{} for a release at {},{}", got.x, got.y, to.0, to.1));
+                    }
+                    if !wrong.is_empty() {
+                        println!("FAILED {case}: {}", wrong.join("; "));
+                        // The next gestures cannot be read after a drag that did not close.
+                        std::process::exit(1);
+                    }
                 }
-                std::process::exit(if ok { 0 } else { 1 });
+                println!("all {} cases as expected", cases.len());
+                std::process::exit(0);
             });
             Ok(())
         })

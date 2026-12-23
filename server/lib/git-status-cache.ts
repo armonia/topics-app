@@ -122,8 +122,13 @@ export function writeGitStatusCache(projectPath: string, data: GitStatusResult, 
 /** What the last `git:status` frame of each path said, as a hash: the file list can be long. */
 const lastBroadcast = new Map<string, { status: string; worktreeId?: string }>();
 
+/**
+ * The commit's age ("3 seconds ago") stays out: it moves with the clock, not
+ * with the tree, and it used to make an unchanged status look new.
+ */
 function fingerprint(data: GitStatusResult): string {
-  return Bun.hash(JSON.stringify(data)).toString(36);
+  const { ago: _age, ...commit } = data.lastCommit;
+  return Bun.hash(JSON.stringify({ ...data, lastCommit: commit })).toString(36);
 }
 
 /** True when this status is not the one last broadcast for the path, and records it as broadcast. */
