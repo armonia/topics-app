@@ -13,9 +13,9 @@
  */
 import { githubPort, spawnCapped, type Got, type QueuedPullRequest } from "./ci-evidence";
 
-export type MergedPrsByBranch = ReadonlyMap<string, QueuedPullRequest[]>;
+export type MergedPullRequestsByBranch = ReadonlyMap<string, QueuedPullRequest[]>;
 /** The merged pull requests of the repository cloned at `repoPath`, newest first per branch. */
-export type MergedPrIndex = (repoPath: string) => Promise<Got<MergedPrsByBranch>>;
+export type MergedPrIndex = (repoPath: string) => Promise<Got<MergedPullRequestsByBranch>>;
 
 const PAGE_SIZE = 100;
 /** A listing that never ends is not trusted. */

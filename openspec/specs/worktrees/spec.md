@@ -331,14 +331,20 @@ server down with it.
 
 #### Scenario: squash-merged pull request, main edited the same files since
 - **GIVEN** a branch whose pull request is MERGED into the default branch
-- **AND** every file the branch changed is identical in the merge commit, also
-  counting the branch replayed on `main` as it was just before the merge
+- **AND** replaying the branch on `main` as it was just before the merge gives
+  the whole tree of the merge commit, with no conflict (a file the tip and the
+  merge commit both hold identical counts as there)
 - **THEN** it SHALL count as on `main`: no warning, folder and branch cleaned
 - **AND** one differing file SHALL keep the branch and be named in the warning
 - **AND** a `topics/*` branch already left without a worktree, held by no open
   card, SHALL be judged by the same rule
 - **AND** all such branches with a merged pull request SHALL be judged in one
   pass, also the first one after a restart, however many other branches exist
+
+#### Scenario: work added after the merge, under a name main had moved
+- **GIVEN** a merged branch with a later commit on a file or folder `main` had
+  renamed before the merge
+- **THEN** the branch SHALL be kept, with the file named
 
 #### Scenario: the probe cannot answer
 - **GIVEN** a worktree whose `git status` exits non-zero
