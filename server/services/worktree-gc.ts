@@ -474,6 +474,8 @@ export interface WorktreeGcDeps {
    * Absent or false ⇒ the checkout is kept.
    */
   archiveBranch?: (taskId: string, wt: GcWorktree) => Promise<boolean>;
+  /** The other local branch the folder sits on, with commits main lacks; null = none. Read before the folder goes. */
+  folderBranch?: (wt: GcWorktree) => Promise<{ branch: string; storedGone: boolean } | null>;
   /** Reap worktree + branch + row (worktreeManager.delete). */
   reap: (worktreeId: string) => Promise<boolean>;
   /**
@@ -646,7 +648,10 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     // (la riga `worktrees` sparisce e con lei l'unico modo che la card ha di
     // risalirci). Il timbro è ciò che tiene la card LANDABILE, ed è il motivo
     // per cui questa funzione ha bisogno di sapere il task.
-    if (taskId && wt.branchName) {
+    // A folder moved to another branch: the note names it, and a stored branch
+    // that no longer exists is neither stamped nor offered as the way back.
+    const moved = taskId ? await deps.folderBranch?.(wt) ?? null : null;
+    if (taskId && wt.branchName && !moved?.storedGone) {
       try { deps.stampDeliveryBranch?.(taskId, wt.branchName); }
       catch (err) { deps.log(`[worktree-gc] timbro del ramo fallito per ${taskId}: ${String(err)}`); }
     }
@@ -654,7 +659,14 @@ export async function sweepWorktrees(deps: WorktreeGcDeps): Promise<WorktreeGcSu
     if (!ok) return false;
     summary.freed += 1;
     deps.log(`[worktree-gc] checkout liberato ${wt.branchName ?? wt.id} — ${reason} (branch conservato)`);
-    if (taskId && wt.branchName) {
+    if (taskId && moved) {
+      deps.noteOnTask?.(
+        taskId,
+        `Cartella del worktree liberata per fare spazio: ${reason}. ` +
+        `Era sul ramo \`${moved.branch}\`, che è intatto e non risulta su main (\`git switch ${moved.branch}\` per riprenderlo).` +
+        (moved.storedGone ? "" : ` Resta anche il ramo della card, \`${wt.branchName}\`.`),
+      );
+    } else if (taskId && wt.branchName) {
       deps.noteOnTask?.(
         taskId,
         opts.note ??

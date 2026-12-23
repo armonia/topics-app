@@ -70,8 +70,33 @@ export async function headHoldsCommitsOffBranch(
   return (await headStatusOfCheckout({ ...row, mode: "detached" }, repoPath, git)) === "unmerged";
 }
 
+/**
+ * The OTHER local branch this folder's HEAD sits on, when its tip is not on main.
+ * Its commits outlive the folder, because the repository keeps the branch: unlike
+ * a detached HEAD they can be pinned and the folder freed. Null when HEAD is on
+ * the stored branch, detached, already on main, or when `repoPath` does not hold
+ * that branch at that very commit (another repository, or a branch that is gone).
+ */
+export async function otherBranchOffMain(
+  row: { absPath: string; branchName: string | null },
+  repoPath: string,
+  git: GitRunner,
+): Promise<{ branch: string; sha: string } | null> {
+  if (!row.branchName || !existsSync(row.absPath)) return null;
+  const read = async (cwd: string, args: string[]): Promise<string> => {
+    const r = await git(cwd, args).catch(() => null);
+    return r?.code === 0 ? r.stdout.trim() : "";
+  };
+  const ref = await read(row.absPath, ["symbolic-ref", "-q", "HEAD"]);
+  if (!ref.startsWith("refs/heads/") || ref === `refs/heads/${row.branchName}`) return null;
+  const sha = await read(row.absPath, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+  if (!sha || sha !== await read(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])) return null;
+  if ((await commitIsIn(repoPath, sha, await publishedMainRef(repoPath, git), { runGit: git })) === true) return null;
+  return { branch: ref.slice("refs/heads/".length), sha };
+}
+
 /** HEAD in this checkout is the stored branch itself, not a detached or other one. */
-async function headIsOnBranch(absPath: string, branchName: string, git: GitRunner): Promise<boolean> {
+export async function headIsOnBranch(absPath: string, branchName: string, git: GitRunner): Promise<boolean> {
   const ref = await git(absPath, ["symbolic-ref", "-q", "HEAD"]).catch(() => null);
   return !!ref && ref.code === 0 && ref.stdout.trim() === `refs/heads/${branchName}`;
 }
