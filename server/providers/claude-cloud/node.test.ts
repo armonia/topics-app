@@ -293,6 +293,23 @@ describe("nodo cloud", () => {
     expect(r.deliveryBranch).toBeNull();
     expect(r.dispatchError).toBe("cloud_push_denied");
     expect(node.repoRefusal("o/closed")).not.toBeNull();
+    expect(r.reason).toContain("non può scrivere su o/closed");
+  });
+
+  test.each([
+    ["Aggiunta la risposta 403 per chi non è il proprietario.", "cloud_no_branch"],
+    ["The endpoint now answers 403. Nothing to deliver yet.", "cloud_no_branch"],
+    ["remote: Permission to o/closed.git denied to somebody.", "cloud_push_denied"],
+    ["git push: The requested URL returned error: 403", "cloud_push_denied"],
+  ])("un 403 nel riassunto blocca l'account solo se parla del push: %s", async (result, error) => {
+    const cloud = fakeCloud();
+    const git: GitRun = async () => ({ code: 0, stdout: "", stderr: "" });
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, git });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: "https://github.com/o/closed" } });
+    await node.readRun({ runId });
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r403b", result });
+    expect((await node.readRun({ runId })).dispatchError).toBe(error);
+    expect(node.repoRefusal("o/closed") !== null).toBe(error === "cloud_push_denied");
   });
 
   test("sessione in errore anche dopo aver spinto: review senza ramo, col motivo", async () => {
