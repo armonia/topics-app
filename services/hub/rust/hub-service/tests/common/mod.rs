@@ -3,6 +3,7 @@
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 pub struct Proc(pub Child);
@@ -13,8 +14,18 @@ impl Drop for Proc {
     }
 }
 
+/// A port for a test server, never handed out twice by one test binary. A `bind(0)` port is released before the
+/// server takes it, so a parallel test could get the same one and a test would read another test's service (or
+/// nothing). These sit below the ephemeral range (32768 on Linux, 49152 on macOS): no outgoing connection takes them.
 pub fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap()
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let n = std::process::id() * 64 + NEXT.fetch_add(1, Ordering::SeqCst);
+        let port = 20_000 + (n % 12_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 pub fn wait_up(port: u16) {
