@@ -6,13 +6,13 @@
  * server's own functions (`decide`, `recordTurnCreatedPaths`, `executeTool`),
  * called on the same inputs and environment the host saw, and the host's
  * `tool_result` must match it to the byte. Every home, workspace, checkout and
- * config is a temporary folder. Runs on the Rust executable unless
+ * config is a temporary folder. Runs on the release build unless
  * `TOPICS_TURN_HOST_CMD` names another host.
  *
  * @covers CCLI-04
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { events, ON_BUN_HOST, RUST_HOST_CMD, startHost } from "./turn-host-harness";
+import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -54,7 +54,7 @@ function guardSpec(key: string, scen: string, workspace: string, extra: Record<s
 
 /** One turn through the pool, to its exit frame: the tool results in call order. */
 async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}) {
-  const h = startHost({ cmd: RUST_HOST_CMD, fakeApi: fake, env });
+  const h = startHost({ fakeApi: fake, env });
   h.send(`t1\t${guardSpec(`topic:${scen}`, scen, workspace, extra)}`);
   await h.until(() => h.of("t1").includes("\x01exit 0"), 60_000);
   const results = events(h.of("t1")).filter((e: Ev) => e.e === "tool_result") as Array<{ r: string; err?: boolean }>;
@@ -224,7 +224,7 @@ describe("turn host gate, live checkout", () => {
   });
   afterAll(async () => { await fake.close(); });
 
-  test.skipIf(ON_BUN_HOST)("a branch move or an index rewrite in the server's checkout is refused; the same in another repo runs", async () => {
+  test("a branch move or an index rewrite in the server's checkout is refused; the same in another repo runs", async () => {
     const guards = { productionRoot: live };
     const { results, home } = await runTurn(fake, "live-auto", live, { autonomy: "auto-apply", guards });
     const expected = serverVerdicts(callsIn(), "auto-apply", live, guards, home);
@@ -234,7 +234,7 @@ describe("turn host gate, live checkout", () => {
     expect(branch).not.toContain("topics/");
   }, 90_000);
 
-  test.skipIf(ON_BUN_HOST)("yolo does not lift it", async () => {
+  test("yolo does not lift it", async () => {
     const guards = { productionRoot: live };
     const calls = [bash("git checkout -q -b topics/yolo"), bash("git log -1 --format=%s")];
     const { results, home } = await runTurn(fake, "live-yolo", live, { autonomy: "yolo", guards });
@@ -426,7 +426,7 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expectSameVerdicts(results, expected);
   }, 90_000);
 
-  test.skipIf(ON_BUN_HOST)("a heredoc opener, a quoted index file or a byte order mark do not hide a branch move in the live checkout", async () => {
+  test("a heredoc opener, a quoted index file or a byte order mark do not hide a branch move in the live checkout", async () => {
     const guards = { productionRoot: live };
     const { results, home } = await runTurn(fake, "parity-live", live, { autonomy: "auto-apply", guards });
     const expected = serverVerdicts(liveForms(), "auto-apply", live, guards, home);
