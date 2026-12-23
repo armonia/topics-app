@@ -716,6 +716,8 @@ export default defineConfig({
         "**/context-features.spec.ts",
         // Consumi in the Dashboard: the hub's numbers beside the board's, same reason as the bell.
         "**/dashboard-consumi.spec.ts",
+        // Cut text and its fade: ellipsis, `scrollLeft` and masks are where WebKit and Chromium differ.
+        "**/hover-text.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.

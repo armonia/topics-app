@@ -610,7 +610,7 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
       </span>
       <span className="min-w-0 flex-1 text-left">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={`min-w-0 truncate text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`} title={title}>{title}</span>
+          <span className={`min-w-0 truncate text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`}>{title}</span>
           {row.fold && row.fold > 1 && (
             <span className="flex-none rounded-xs border border-app-border-light px-1 text-mini tabular-nums text-app-text-secondary">×{row.fold}</span>
           )}
@@ -619,7 +619,7 @@ function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWi
           {row.tone === 'failed' && <span className={`flex-none rounded-xs px-1 text-mini font-semibold ${STATUS_CHIP.danger}`}>{tr('agentsJobs.chip.failed')}</span>}
         </span>
         {meta && (
-          <span className="flex min-w-0 items-center gap-1 text-mini text-app-text-secondary" title={meta}>
+          <span className="flex min-w-0 items-center gap-1 text-mini text-app-text-secondary">
             <JobProjectIcon iconPath={row.iconPath} hubIcon={row.hubIcon} />
             <span className="min-w-0 truncate">{meta}</span>
           </span>

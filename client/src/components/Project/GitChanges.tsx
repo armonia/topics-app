@@ -860,7 +860,6 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
               // dell'utente, e non c'e niente qui dentro che glielo fa capire.
               <span
                 className="truncate max-w-27.5 text-app-text-muted cursor-default"
-                title={gitStatus!.repoName ? `${gitStatus!.repoName} · ${gitStatus!.branch}` : gitStatus!.branch}
               >
                 {gitStatus!.repoName ? `${gitStatus!.repoName} · ${gitStatus!.branch}` : gitStatus!.branch}
               </span>
@@ -871,7 +870,7 @@ export function GitChanges({ projectPath, compact = false, expanded = true, onTo
                 onClick={(e) => { e.stopPropagation(); setShowBranches(!showBranches); }}
                 className="flex items-center gap-0.5 min-w-0 hover:text-primary transition-colors text-app-text-muted"
               >
-                <span className="truncate max-w-20" title={gitStatus!.branch}>{gitStatus!.branch}</span>
+                <span className="truncate max-w-20">{gitStatus!.branch}</span>
                 <ChevronDown size={10} className={`text-app-text-muted flex-shrink-0 transition-transform ${branchChevronReveal} ${showBranches ? 'rotate-180 !opacity-100' : ''}`} />
               </button>
             ))}

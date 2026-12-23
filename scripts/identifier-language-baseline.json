@@ -678,32 +678,6 @@
     "client/src/components/Shared/Toast.tsx": [
       "dur"
     ],
-    "client/src/components/Shared/Tooltip.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "apri",
-      "centro",
-      "chiudi",
-      "sopra",
-      "sotto"
-    ],
-    "client/src/components/Shared/TooltipDelegate.tsx": [
-      "APERTURA_MS",
-      "CHIUSURA_MS",
-      "MARGINE_FINESTRA",
-      "STACCO",
-      "Stato",
-      "centro",
-      "fuoriPortata",
-      "osservatore",
-      "restituisci",
-      "sopra",
-      "sospeso",
-      "sotto",
-      "testo"
-    ],
     "client/src/components/Sidebar/MobileChromeBar.tsx": [
       "ALTEZZA",
       "BottoneFila",

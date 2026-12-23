@@ -260,8 +260,6 @@
     "client/src/components/Shared/Switch.tsx": 24,
     "client/src/components/Shared/Toast.test.ts": 36,
     "client/src/components/Shared/Toast.tsx": 27,
-    "client/src/components/Shared/Tooltip.tsx": 58,
-    "client/src/components/Shared/TooltipDelegate.tsx": 67,
     "client/src/components/Shared/addMenuItems.ts": 76,
     "client/src/components/Shared/projectIconStore.ts": 30,
     "client/src/components/Sidebar/MobileChromeBar.tsx": 128,

@@ -219,8 +219,8 @@ export function RemoteNodeRequests() {
                   <li key={request.id} className="flex items-center gap-2 rounded-md border border-app-border bg-app-bg-secondary px-2.5 py-2" data-testid="remote-node-authorization">
                     <ShieldCheck size={12} className="shrink-0 text-emerald-500" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-mini font-medium text-app-text" title={firstLine}>{firstLine}</p>
-                      <p className="truncate text-mini text-app-text-muted" title={secondLine}>{secondLine}</p>
+                      <p className="truncate text-mini font-medium text-app-text">{firstLine}</p>
+                      <p className="truncate text-mini text-app-text-muted">{secondLine}</p>
                     </div>
                     <button type="button" disabled={busy === request.id} onClick={() => void revoke(request)} className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-mini text-red-500 hover:bg-red-500/10 disabled:opacity-50" aria-label={t('settings.machines.remote.revoke')}>
                       <Trash2 size={11} />{t('settings.machines.remote.revoke')}
