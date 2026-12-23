@@ -1,7 +1,7 @@
 /**
  * The harness of the turn host contracts: the binary under test and one pool
  * process with an empty HOME of its own (`turn-host-contract.test.ts`,
- * `turn-host-guards-contract.test.ts`).
+ * `turn-host-guards-contract.test.ts`, `turn-host-heavy-contract.test.ts`).
  */
 import type { FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { installFakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
@@ -10,16 +10,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const CHOSEN: string[] | null = process.env.TOPICS_TURN_HOST_CMD ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD) : null;
-
-/** The pool contract's host: the Bun one unless `TOPICS_TURN_HOST_CMD` names another. */
-export const HOST_CMD: string[] = CHOSEN ?? ["bun", resolve(import.meta.dir, "turn-host.ts"), "--pool"];
-
-/** The host of the cases only the Rust executable has: its release build unless `TOPICS_TURN_HOST_CMD` names another. */
-export const RUST_HOST_CMD: string[] = CHOSEN ?? [resolve(import.meta.dir, "../../../native/turn-host/target/release/turn-host"), "--pool"];
-
-/** True when the pool contract runs against the Bun host: the Rust-only cases are skipped. */
-export const ON_BUN_HOST = HOST_CMD.some((a) => a.endsWith("turn-host.ts"));
+/** The host under contract: the release build, unless `TOPICS_TURN_HOST_CMD` (a JSON array) names another. */
+export const HOST_CMD: string[] = process.env.TOPICS_TURN_HOST_CMD
+  ? JSON.parse(process.env.TOPICS_TURN_HOST_CMD)
+  : [resolve(import.meta.dir, "../../../native/turn-host/target/release/turn-host"), "--pool"];
 
 export function startHost(opts: { cmd?: string[]; fakeApi?: FakeAnthropic; env?: Record<string, string>; prepare?: (home: string) => void } = {}) {
   const home = mkdtempSync(join(tmpdir(), "turn-host-contract-"));

@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { GitBranch, Plus } from 'lucide-react';
 import { useT } from '@/hooks/useT';
 import {
-  sidebarRowCard, ROW_CARD, ROW_H, ROW_PX, ROW_GAP, ROW_INSET, ROW_GLYPH, ROW_GLYPH_SLOT,
-  ROW_ACTIONS, ROW_ACTION_BOX, ROW_ACTION_GLYPH, SIDEBAR_INDENT_STEP, TAB_LABEL,
+  sidebarRowCard, ROW_CARD, ROW_H, ROW_PX, ROW_GAP, ROW_GLYPH, ROW_GLYPH_SLOT,
+  ROW_ACTIONS, ROW_ACTION_BOX, ROW_ACTION_GLYPH, rowIndent, TAB_LABEL,
 } from '@/lib/selectionStyles';
 
 interface WorktreeSectionProps {
@@ -52,7 +52,7 @@ export function WorktreeSection({ worktreeId, name, branchName, depth, onNewTopi
     >
       <div
         className={`group ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${sidebarRowCard({})}`}
-        style={{ marginLeft: ROW_INSET + depth * SIDEBAR_INDENT_STEP }}
+        style={{ marginLeft: rowIndent(depth) }}
         data-worktree-header={worktreeId}
       >
         <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
