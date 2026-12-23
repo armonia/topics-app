@@ -39,6 +39,11 @@ export function readForkOrigin(db: Database, sessionKey: string): ForkOrigin | n
   return row ? { runtime: row.runtime, parentRef: row.parent_ref, parentAt: row.parent_at, branchRef: row.branch_ref } : null;
 }
 
+/** The branch starts at `from` because what came before did not fit the model (CHAT-FORK-07). */
+export function markForkCut(db: Database, sessionKey: string, from: string): void {
+  db.prepare(`UPDATE chat_forks SET history_from = ? WHERE session_key = ?`).run(from, sessionKey);
+}
+
 /** The fork consumed: the branch's memory is its own history from now on. */
 export function consumeFork(db: Database, sessionKey: string): void {
   db.prepare(`UPDATE chat_forks SET parent_ref = NULL, parent_at = NULL WHERE session_key = ?`).run(sessionKey);

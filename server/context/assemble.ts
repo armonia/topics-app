@@ -36,6 +36,7 @@ import { languageDirective } from "../lib/topics-agent-prompt";
 import { nativeWorkingDir, readClaudeMemoryIndex, readUserRulesSource, skillsBlock } from "../lib/native-parity";
 import { skillDirs } from "../lib/slash-command-source";
 
+import { isLimitedChat } from "../lib/chat-tools";
 import { contextWindowFor } from "../usage/context-window";
 import type {
   ContextDiagnostics,
@@ -200,6 +201,12 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
   const disabled = disabledSources ?? topic?.disabledContextSources ?? [];
   const isEnabled = (id: string) => !disabled.includes(id);
 
+  // A chat limited to a list of tools (CHAT-FORK-08) gets what belongs to the
+  // chat itself and nothing of the person who owns the installation: no rules,
+  // skills, memory nor files of the project, and no instructions for tools it
+  // does not have.
+  const limited = isLimitedChat(ctx.db, sessionKey);
+
   const systemBlocks: SystemBlock[] = [];
 
   // The order below mirrors the FINAL order of system messages in
@@ -236,11 +243,11 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     // provider is finally known (see SOLO_NATIVO). Not on a LEAN turn: the
     // session already saw them at kickoff, and resending them on every resume is
     // exactly the compound cost `leanContext` exists not to pay.
-    if (!leanContext && (canUseOrdinaryTopicContext || isGlobalOrchestrator)) {
+    if (!leanContext && !limited && (canUseOrdinaryTopicContext || isGlobalOrchestrator)) {
       pushUserRulesBlock(systemBlocks, isEnabled);
       pushSkillsBlock(systemBlocks, isEnabled);
     }
-    if (!leanContext && canUseOrdinaryTopicContext) {
+    if (!leanContext && !limited && canUseOrdinaryTopicContext) {
       pushClaudeMemoryIndexBlock(systemBlocks, nativeWorkingDir(ctx.resolveTopicCwd(topic)), isEnabled);
     }
     // Lean (dispatcher resume/continuation): system prompt + cwd awareness ONLY.
@@ -249,6 +256,12 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
     // grows the cached history for every subsequent call this turn.
     if (leanContext && canUseOrdinaryTopicContext) {
       pushProjectTemplateBlocks(systemBlocks, topic, ctx, isEnabled, { lean: true });
+    } else if (limited && canUseOrdinaryTopicContext) {
+      pushContextFileBlocks(systemBlocks, topic, isEnabled);
+      pushProjectTemplateBlocks(systemBlocks, topic, ctx, isEnabled, { lean: true });
+      pushLanguageBlock(systemBlocks);
+      pushReplyShapeBlock(systemBlocks);
+      pushPinnedMessagesBlock(systemBlocks, topic, ctx, isEnabled, historyOverride);
     } else if (!leanContext && canUseOrdinaryTopicContext) {
       pushContextFileBlocks(systemBlocks, topic, isEnabled);
       pushProjectTemplateBlocks(systemBlocks, topic, ctx, isEnabled);

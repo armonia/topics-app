@@ -1449,9 +1449,11 @@ export interface Topic {
    * from `chat_forks`. Absent for a chat that is not a branch, so the list does
    * not grow for whoever never forks. `topicId` null = the original is gone;
    * `atMessageId` is the branch's copy of the fork point, the row the «Forked
-   * from» divider sits under.
+   * from» divider sits under. `historyFrom` (CHAT-FORK-07) is there only when
+   * a part of the asked history did not fit the model: the branch starts at
+   * that instant.
    */
-  forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
+  forkedFrom?: { topicId: string | null; name: string; atMessageId: string; historyFrom?: string };
   /**
    * CHAT-FORK-06: the only tools this chat may use, fixed at its birth; empty =
    * none. Absent = no limit. Read-only: projected from `chat_tool_limits`.
