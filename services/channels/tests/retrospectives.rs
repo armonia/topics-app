@@ -362,7 +362,9 @@ async fn from_the_copy_nothing_leaves_while_the_original_goes_on_answering() {
             "Lavoro fatto in un giro solo.".into()
         })
     };
-    let b = Bed::new("copy", agent);
+    let mut b = Bed::new("copy", agent);
+    // the default copy has no shell: this one is given it, to try every road
+    b.cfg.tools = ["read_file", "bash"].map(String::from).to_vec();
     unsafe { std::env::set_var("JARVIS_CHANNELS_HOME", &b.home) };
     *place.lock().unwrap() = Some((b.home.clone(), b.db.clone()));
     let channel = Arc::new(Fake::default());
@@ -489,7 +491,7 @@ async fn a_copy_without_its_short_list_of_tools_never_gets_a_message() {
         let copies = b.topics.copies();
         assert_eq!(b.topics.asked(copies[1]["sessionKey"].as_str().unwrap()).len(), 1);
         let tools = copies[1]["tools"].as_array().unwrap();
-        assert!(tools.contains(&json!("bash")) && !tools.contains(&json!("create_task")), "{tools:?}");
+        assert!(tools.contains(&json!("read_file")) && !tools.contains(&json!("bash")), "{tools:?}");
     }
 }
 
@@ -694,7 +696,7 @@ async fn a_copy_that_asks_for_a_decision_stays_open() {
     assert_eq!(b.one::<i64>("SELECT kept_open FROM retro_runs WHERE state = 'done'"), 1);
 }
 
-// ---------- a chat without threads ----------
+// ---------- the lines outside a thread ----------
 
 /// The day of three days ago in a private chat: two jobs and a greeting.
 fn mixed_day(b: &Bed) -> i64 {
@@ -750,6 +752,39 @@ async fn a_job_started_from_another_channel_of_the_same_conversation_holds_it() 
     b.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'closed'", []).unwrap();
     b.service().tick(now_ms()).await;
     assert_eq!(b.topics.copies().len(), 1);
+}
+
+// @covers RETRO-02, RETRO-03, RETRO-04
+#[tokio::test(flavor = "multi_thread")]
+async fn a_channel_with_threads_has_its_plain_questions_divided_and_its_long_work_in_the_thread() {
+    let b = Bed::new("both", divider(&[r#"{"lavori":[{"chiave":"a","titolo":"Ora di Tokyo","messaggi":[21],"stato":"finito"}],"senza_lavoro":[]}"#]));
+    let conv = "discord:100";
+    b.chat(conv, "chan", "Lavori", "topics");
+    let t = (now_ms() / DAY - 3) * DAY + 12 * HOUR;
+    b.heard(21, conv, "100", None, "che ora è a Tokyo?", false, t);
+    b.heard(22, conv, "100", None, "rifai il sito", false, t + 2000);
+    {
+        let c = b.db.lock().unwrap();
+        for (turn, thread, text, at) in [(21, None, "Le nove di sera", 1000), (22, None, "Ci lavoro", 3000), (22, Some("900"), "Il sito è pronto", 60_000)] {
+            c.execute("INSERT INTO job_diary (turn_id, conv, channel, chat, thread, direction, author, text, t) VALUES (?1, ?2, 'discord', '100', ?3, 'out', 'assistant', ?4, ?5)", (turn, conv, thread, text, t + at)).unwrap();
+        }
+        // the job was registered after the answer: its lines opened the thread, the turn never learned it
+        c.execute("INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started, state) VALUES (22, 'k', 'discord', '100', '900', 'group', 'agent', 'sito', 'sito', '{}', 1, 'done')", []).unwrap();
+    }
+    for _ in 0..5 {
+        b.service().tick(now_ms()).await;
+    }
+    let d = b.topics.dividers();
+    assert_eq!(d.len(), 1);
+    let day: Value = serde_json::from_str(&b.topics.asked(d[0]["sessionKey"].as_str().unwrap())[0]).unwrap();
+    assert_eq!(day["giornata"].as_array().unwrap().iter().map(|l| l["testo"].as_str().or(l["assistente"].as_str()).unwrap()).collect::<Vec<_>>(), ["che ora è a Tokyo?", "Le nove di sera"], "only the plain question is divided");
+    let asked: Vec<String> = b.topics.copies().iter().flat_map(|c| b.topics.asked(c["sessionKey"].as_str().unwrap())).collect();
+    assert_eq!(asked.len(), 2, "{asked:#?}");
+    for turn in ["Turni: 21\n", "Turni: 22\n"] {
+        assert_eq!(asked.iter().filter(|a| a.contains(turn)).count(), 1, "{turn} once: {asked:#?}");
+    }
+    assert_eq!(b.one::<i64>("SELECT COUNT(*) FROM job_diary WHERE turn_id = 22 AND thread = '900' AND split = 0"), 3);
+    assert_eq!(b.one::<i64>("SELECT COUNT(*) FROM job_diary WHERE turn_id = 21 AND thread IS NULL AND split = 1"), 2);
 }
 
 // @covers RETRO-03

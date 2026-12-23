@@ -1,7 +1,7 @@
 //! A retrospective for every finished job of a chat. It runs on a fork of the Topics chat: the original is only read, the
 //! copy stays visible as a normal chat, and nothing can leave from it (`quiet.rs`). Off by default, all in `config.rs`.
 //!
-//! A thread is one job. A chat without threads is divided into jobs once a day by a model (`split.rs`). `due.rs` says which
+//! A thread is one job. The lines written outside a thread are divided into jobs once a day by a model (`split.rs`). `due.rs` says which
 //! jobs are ready, `run.rs` does one retrospective at a time.
 pub mod config;
 pub mod diary;

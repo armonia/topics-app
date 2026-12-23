@@ -26,7 +26,7 @@ the compatible command line.
 <!-- @covers RETRO-01 -->
 - **WHEN** the copy is made
 - **THEN** it SHALL be asked with the configured `tools` (CHAT-FORK-06), so none of its tools starts sub-agents, cards or scheduled jobs, writes to other chats or sends mail
-- **AND** the default list SHALL have no tool that does
+- **AND** the default list SHALL only read: no shell, no skills, no writing of files, no network
 - **AND** its instruction SHALL say to look only back: open jobs are not taken up and nothing changes in other systems
 
 #### Scenario: Topics gives a copy without the list
@@ -66,15 +66,26 @@ the compatible command line.
 - **GIVEN** the feature on and the chat in the list
 - **WHEN** a person writes, the turn answers and the agent sends a message on its own
 - **THEN** each line SHALL be kept with its turn, chat, thread, direction, author, quote and time, the assistant's ones cut at 500 characters
-- **AND** a question answered in a new thread SHALL belong to that thread
 - **AND** lines older than `keepDays` SHALL be deleted
+
+#### Scenario: A question of the main channel that starts long work
+<!-- @covers RETRO-02 -->
+- **GIVEN** a question in the main channel whose turn starts a background job, before or after its answer
+- **WHEN** the work gets a thread, written on the turn or only on the job
+- **THEN** the question, the short answer left in the channel and the outcome SHALL belong to that thread
+- **AND** a line already divided SHALL NOT move, nor the answer to one
+
+#### Scenario: A plain question of the main channel
+<!-- @covers RETRO-02 -->
+- **WHEN** a question starts no job and its answer stays in the channel
+- **THEN** its lines SHALL follow no thread, whatever other threads the channel has
 
 #### Scenario: Off, or a chat not in the list
 <!-- @covers RETRO-02 -->
 - **WHEN** the feature is off or the chat is not listed
 - **THEN** nothing SHALL be written
 
-### Requirement: RETRO-03 — A chat without threads is divided into jobs once a day
+### Requirement: RETRO-03 — The lines outside a thread are divided into jobs once a day
 
 #### Scenario: A checked answer
 <!-- @covers RETRO-03 -->
@@ -82,6 +93,12 @@ the compatible command line.
 - **WHEN** the configured model divides them
 - **THEN** the jobs SHALL be written only if every message has a place and no id is invented
 - **AND** a job finished lately that comes back SHALL keep its key
+
+#### Scenario: A channel that has threads too
+<!-- @covers RETRO-03 -->
+- **GIVEN** a channel with a plain question answered there and long work in a thread
+- **WHEN** its retrospectives run
+- **THEN** only the lines outside the thread SHALL be divided, the thread SHALL be one job, and neither SHALL be looked at twice
 
 #### Scenario: An answer that cannot be trusted
 <!-- @covers RETRO-03 -->
@@ -101,7 +118,7 @@ the compatible command line.
 #### Scenario: How many
 <!-- @covers RETRO-04 -->
 - **THEN** one retrospective at a time SHALL run in the whole service, `maxPerDay` a day at most
-- **AND** a chat without threads SHALL get one a day, for every job that is ready
+- **AND** the jobs outside a thread SHALL get one a day per conversation, for every one that is ready
 
 #### Scenario: The chat is working
 <!-- @covers RETRO-04 -->

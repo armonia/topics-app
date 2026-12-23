@@ -17,8 +17,8 @@ pub struct Config {
     pub split_hour: u32,
     /// Model that divides a day into jobs; empty = the model of engine.json. The retrospective itself runs on the model of the chat.
     pub model: String,
-    /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not. No
-    /// `create_task` by default: a card with `wait_minutes` starts by itself, with every tool.
+    /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not. By default
+    /// it only reads: with a shell or the skills it can start an agent without limits through a queue of jobs.
     pub tools: Vec<String>,
     /// Name of the copy: `{chat}` and `{date}` are replaced.
     pub name: String,
@@ -40,7 +40,7 @@ impl Default for Config {
             keep_days: 14,
             split_hour: 4,
             model: String::new(),
-            tools: ["read_file", "write_file", "edit_file", "bash", "grep", "glob", "todo_write", "skill", "web_fetch", "list_tasks", "get_task"].map(String::from).to_vec(),
+            tools: ["read_file", "grep", "glob", "todo_write", "list_tasks", "get_task"].map(String::from).to_vec(),
             name: "Retrospettiva: {chat}, {date}".into(),
             instruction: INSTRUCTION.into(),
             decision_marker: "DA DECIDERE:".into(),
@@ -98,11 +98,15 @@ mod tests {
 
     // @covers RETRO-01
     #[test]
-    fn the_default_tools_start_nothing_and_write_to_nobody() {
+    fn the_default_tools_only_read() {
         let c = Config::default();
         assert!(!c.tools.is_empty());
         for t in &c.tools {
-            let refused = ["create_task", "update_task", "spawn_agent", "create_scheduled_job", "run_command"].contains(&t.as_str()) || t.starts_with("send_");
+            let refused = [
+                "bash", "run_command", "skill", "write_file", "edit_file", "web_fetch", "create_task", "update_task", "spawn_agent", "create_scheduled_job",
+            ]
+            .contains(&t.as_str())
+                || t.starts_with("send_");
             assert!(!refused, "{t} is in the default list");
         }
         assert!(c.instruction.contains("Guarda solo indietro"));

@@ -1,4 +1,4 @@
-//! A chat without threads mixes several jobs: once a day a model reads the day before and says which message belongs to
+//! The lines written outside a thread, in a channel that has threads too, mix several jobs: once a day a model reads the day before and says which message belongs to
 //! which job. Its answer is checked before anything is written: every message placed, no invented id.
 use super::{Retro, blocking, day_start, unreachable};
 use crate::store::{Db, note, note_max};

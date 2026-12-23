@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 const rust = (path: string) => readFileSync(new URL(`../../services/channels/${path}`, import.meta.url), "utf8");
 
 const TESTS: Record<string, string[]> = {
-  "src/retro/config.rs": ["the_default_tools_start_nothing_and_write_to_nobody"],
+  "src/retro/config.rs": ["the_default_tools_only_read"],
   "tests/quiet_sessions.rs": [
     "a_quiet_session_is_refused_every_write_and_changes_nothing",
     "a_quiet_session_can_still_read",
@@ -17,7 +17,9 @@ const TESTS: Record<string, string[]> = {
   ],
   "tests/retro_diary.rs": [
     "a_question_its_answer_and_an_explicit_send_are_kept_with_the_answers_cut",
-    "a_question_answered_in_a_new_thread_belongs_to_that_thread",
+    "a_question_that_starts_long_work_belongs_to_its_thread_with_answer_and_outcome",
+    "a_plain_question_of_the_channel_follows_no_thread",
+    "a_line_already_divided_never_moves_nor_does_a_placeholder_count",
     "off_or_for_a_chat_not_listed_nothing_is_written",
     "a_guest_chat_is_left_out_and_the_log_says_why_once",
     "old_lines_go_away",
@@ -39,6 +41,7 @@ const TESTS: Record<string, string[]> = {
     "a_job_taken_up_again_is_looked_at_again_with_the_outcome_before",
     "a_copy_that_asks_for_a_decision_stays_open",
     "one_retrospective_a_day_covers_every_ready_job_of_the_chat",
+    "a_channel_with_threads_has_its_plain_questions_divided_and_its_long_work_in_the_thread",
     "a_wrong_division_is_asked_once_more",
     "a_division_wrong_twice_is_thrown_away_with_a_line_in_the_log",
   ],

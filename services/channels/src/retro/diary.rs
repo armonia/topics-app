@@ -99,14 +99,37 @@ impl Diary {
     }
 }
 
-/// A question in the main channel is answered in a thread opened on it: the turn learns its thread only then, and the
-/// question belongs to that job.
+/// A question of the main channel belongs to the thread its long work got afterwards, and so does the short answer left
+/// in the channel ("on it"): question, answer and outcome are one job. A plain question gets no thread and stays with the
+/// lines of the channel, to be divided. A line already divided never moves, nor does the answer to one.
 pub fn follow_threads(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
-    c.execute(
-        "UPDATE job_diary SET thread = (SELECT t.thread FROM turns t WHERE t.id = job_diary.turn_id)
-         WHERE direction = 'in' AND thread IS NULL AND split = 0
-           AND EXISTS (SELECT 1 FROM turns t WHERE t.id = job_diary.turn_id AND t.channel = job_diary.channel AND t.chat = job_diary.chat
-                       AND COALESCE(t.thread, '') <> '' AND t.thread NOT LIKE 'nuovo:%')",
-        [],
-    )
+    let waiting: Vec<(i64, String, String)> = c
+        .prepare("SELECT DISTINCT turn_id, channel, chat FROM job_diary WHERE thread IS NULL AND split = 0 AND turn_id > 0")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut moved = 0;
+    for (turn, channel, chat) in waiting {
+        let Some(thread) = thread_of(c, turn, &channel, &chat)? else { continue };
+        moved += c.execute(
+            "UPDATE job_diary SET thread = ?1 WHERE turn_id = ?2 AND channel = ?3 AND chat = ?4 AND thread IS NULL AND split = 0
+               AND NOT EXISTS (SELECT 1 FROM job_diary q WHERE q.turn_id = ?2 AND q.direction = 'in' AND q.split = 1)",
+            (&thread, turn, &channel, &chat),
+        )?;
+    }
+    Ok(moved)
+}
+
+/// The thread of a turn in this chat: its own, or the one of the background work it started. A job registered after the
+/// answer opens the thread with its first line, and only the job's row learns it (`outbox.rs`, `thread_for`). Unlike
+/// `threads::of_turn`, a closed thread counts: closing it is what starts the retrospective.
+fn thread_of(c: &rusqlite::Connection, turn: i64, channel: &str, chat: &str) -> rusqlite::Result<Option<String>> {
+    let found: Vec<String> = c
+        .prepare(
+            "SELECT thread FROM (SELECT 0 AS n, thread FROM turns WHERE id = ?1 AND channel = ?2 AND chat = ?3
+                                 UNION ALL SELECT id, thread FROM bg_jobs WHERE turn_id = ?1 AND chat = ?3)
+             WHERE thread IS NOT NULL ORDER BY n",
+        )?
+        .query_map((turn, channel, chat), |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(found.iter().find_map(|t| real(Some(t))).map(str::to_string))
 }

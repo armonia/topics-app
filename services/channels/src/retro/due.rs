@@ -92,7 +92,7 @@ impl Retro {
             }
             let job = (r.id, r.last_t);
             if r.thread.is_none() {
-                // a chat without threads: one a day, for everything that is ready
+                // outside a thread: one a day for the conversation, for everything that is ready
                 if let Some(d) = rest.iter_mut().find(|d| d.thread.is_none() && d.conv == r.conv) {
                     d.jobs.push(job);
                     continue;

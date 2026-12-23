@@ -1,7 +1,7 @@
 //! The diary of the retrospectives: what is written, for which chats, and for how long.
 use async_trait::async_trait;
 use jarvis_channels::channel::{Channel, Inbound, SendResult};
-use jarvis_channels::outbox::Outbox;
+use jarvis_channels::outbox::{Message, Outbox};
 use jarvis_channels::retro::{Config, diary};
 use jarvis_channels::rules::{Group, Rules};
 use jarvis_channels::store::{self, Db, now_ms};
@@ -106,16 +106,73 @@ async fn a_question_its_answer_and_an_explicit_send_are_kept_with_the_answers_cu
     let _ = std::fs::remove_dir_all(&b.home);
 }
 
+/// The job of a turn, as `bg start` or the reading of the launches leaves it: with no thread yet.
+const JOB: &str = "INSERT INTO bg_jobs (turn_id, key, channel, chat, chat_type, kind, ref, label, meta, started)
+                   SELECT id, 'k', 'discord', '100', 'group', 'agent', 'sito', 'sito', '{\"sender_id\":\"7\"}', 1 FROM turns";
+
 // @covers RETRO-02
 #[tokio::test(flavor = "multi_thread")]
-async fn a_question_answered_in_a_new_thread_belongs_to_that_thread() {
-    let b = bed("thread", on(&["*"]));
-    assert!(b.queue.receive(&message("100", "group", "7", "m1", "controlla il sito per favore")));
+async fn a_question_that_starts_long_work_belongs_to_its_thread_with_answer_and_outcome() {
+    // the job is there before the answer, which opens the thread; or after it, when the answer stayed in the channel and
+    // only the job knows the thread its own lines opened
+    for before in [true, false] {
+        let b = bed(if before { "job-before" } else { "job-after" }, on(&["*"]));
+        if before {
+            b.db.lock().unwrap().execute_batch(&format!("CREATE TRIGGER launch AFTER INSERT ON turns BEGIN {JOB} WHERE id = NEW.id; END")).unwrap();
+        }
+        assert!(b.queue.receive(&message("100", "group", "7", "m1", "controlla il sito per favore")));
+        settle(&b).await;
+        if !before {
+            b.db.lock().unwrap().execute(JOB, []).unwrap();
+        }
+        let job: i64 = b.db.lock().unwrap().query_row("SELECT id FROM bg_jobs", [], |r| r.get(0)).unwrap();
+        for (text, step) in [("⏳ sito: partito", "start"), ("Il sito è a posto", "esito")] {
+            b.outbox.enqueue(Message { channel: "discord", chat: "100", thread: None, text, origin: &format!("bg:{job}:{step}"), media: None });
+            b.outbox.tick().await;
+        }
+        let on_turn: Option<String> = b.db.lock().unwrap().query_row("SELECT thread FROM turns", [], |r| r.get(0)).unwrap();
+        assert_eq!(on_turn.as_deref(), before.then_some("900"), "where the thread is written");
+        let answer = lines(&b.db).into_iter().find(|x| x.5.contains("Risposta")).unwrap_or_else(|| panic!("no answer: {:?}", lines(&b.db)));
+        assert_eq!(answer.3.as_deref(), before.then_some("900"), "where the answer was sent");
+
+        diary::follow_threads(&b.db.lock().unwrap()).unwrap();
+        let l = lines(&b.db);
+        assert!(l.iter().any(|x| x.4 == "in") && l.iter().any(|x| x.5.contains("Risposta")) && l.iter().any(|x| x.5.contains("a posto")), "{l:?}");
+        assert!(l.iter().all(|x| x.3.as_deref() == Some("900")), "before={before}: {l:?}");
+        let _ = std::fs::remove_dir_all(&b.home);
+    }
+}
+
+// @covers RETRO-02
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_question_of_the_channel_follows_no_thread() {
+    let b = bed("plain", on(&["*"]));
+    // another work of the same channel has its thread
+    b.db.lock().unwrap().execute("INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (99, 'k', 'discord', '100', '800', 'group', 'agent', 'x', 'x', '{}', 1)", []).unwrap();
+    assert!(b.queue.receive(&message("100", "group", "7", "m1", "che ora è a Tokyo?")));
     settle(&b).await;
-    diary::follow_threads(&b.db.lock().unwrap()).unwrap();
+    assert_eq!(diary::follow_threads(&b.db.lock().unwrap()).unwrap(), 0);
     let l = lines(&b.db);
-    assert!(l.len() >= 2 && l.iter().all(|x| x.3.as_deref() == Some("900")), "{l:?}");
+    assert!(l.len() == 2 && l.iter().all(|x| x.3.is_none()), "{l:?}");
     let _ = std::fs::remove_dir_all(&b.home);
+}
+
+// @covers RETRO-02
+#[test]
+fn a_line_already_divided_never_moves_nor_does_a_placeholder_count() {
+    let db = store::open(":memory:").unwrap();
+    {
+        let c = db.lock().unwrap();
+        for (turn, direction, split) in [(1, "in", 1), (1, "out", 0), (2, "in", 0)] {
+            c.execute("INSERT INTO job_diary (turn_id, channel, chat, direction, author, text, t, split) VALUES (?1, 'discord', '100', ?2, 'a', 'x', 1, ?3)", (turn, direction, split)).unwrap();
+        }
+        let marker = jarvis_channels::threads::marker("Sito", None);
+        for (turn, thread) in [(1, "900"), (2, marker.as_str())] {
+            c.execute("INSERT INTO bg_jobs (turn_id, key, channel, chat, thread, chat_type, kind, ref, label, meta, started) VALUES (?1, 'k', 'discord', '100', ?2, 'group', 'agent', ?2, 'x', '{}', 1)", (turn, thread)).unwrap();
+        }
+        assert_eq!(diary::follow_threads(&c).unwrap(), 0);
+    }
+    assert!(lines(&db).iter().all(|x| x.3.is_none()));
 }
 
 // @covers RETRO-02, RETRO-06
