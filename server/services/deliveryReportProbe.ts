@@ -596,7 +596,7 @@ return {
     const cited = new Set(reports.flatMap((report) =>
       extractClaims(report, context.knownIds).flatMap((c) => (c.kind === "file" ? [c.path] : []))));
     // Git is asked only about the names the tracked list does not answer.
-    const listed = answering(new Map(), new Map(), files);
+    const listed = answering(new Map(), new Map(), files, undefined, undefined, undefined, undefined, home);
     for (const path of cited) {
       if (!listed.fileMatches(path) && (await ignoredByName(path))) ignored.add(path);
     }
