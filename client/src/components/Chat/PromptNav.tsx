@@ -9,6 +9,7 @@ import { Spinner } from '../Shared/Spinner';
 import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
 import { PromptList } from './PromptList';
+import { PromptRail } from './PromptRail';
 import { promptEdge, promptLineHeight, promptLineTop } from './promptLanding';
 import { usePromptIndex } from './usePromptIndex';
 import { useReadingPrompt } from './useReadingPrompt';
@@ -25,6 +26,8 @@ interface PromptNavProps {
   listRef: RefObject<HTMLElement | null>;
   scrollerEl: HTMLElement | null;
   hidden: boolean;
+  /** Height the composer covers at the bottom of the transcript. */
+  bottomInset: number;
   isMobile: boolean;
 }
 
@@ -32,11 +35,12 @@ interface PromptNavProps {
  * The person's own messages, one gesture away (CHAT-MYPROMPTS-01, -02): the
  * message being answered by what is on screen stays on one line at the top once
  * it has scrolled out, with the one before, the one after and the whole list.
+ * Beside the text, where there is room, the rail shows them all (-03).
  *
  * Laid over the transcript, never in its flow: appearing it moves nothing. A
  * sibling of the `role="log"` box, so a scroll is not announced as a message.
  */
-export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, numbers, partial, listRef, scrollerEl, hidden, isMobile }: PromptNavProps) {
+export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, numbers, partial, listRef, scrollerEl, hidden, bottomInset, isMobile }: PromptNavProps) {
   const tr = useT();
   const paneId = useFindPaneId() ?? topicId;
   const navRef = useRef<HTMLElement>(null);
@@ -94,6 +98,7 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
       nav.style.top = `${promptLineTop(list)}px`;
       nav.style.left = `${list.offsetLeft}px`;
       nav.style.width = `${list.offsetWidth}px`;
+      nav.style.height = `${list.offsetTop + list.offsetHeight - promptLineTop(list)}px`;
     };
     const ro = new ResizeObserver(place);
     ro.observe(list);
@@ -101,15 +106,17 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     return () => ro.disconnect();
   }, [listRef]);
 
-  const [listOpen, setListOpen] = useState(false);
+  /** The list, opened from the line on the message being read or from a tick of the rail on its own. */
+  const [list, setList] = useState<{ from: 'line' | 'rail'; n: number } | null>(null);
+  const railAnchorRef = useRef<HTMLElement | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   const expanded = shown && openText === current.id;
   const button = 'h-full w-7 coarse:w-11 flex items-center justify-center flex-shrink-0 text-app-text-muted hover:text-app-text hover:bg-app-hover -outline-offset-2 aria-disabled:opacity-40 aria-disabled:pointer-events-none';
   const before = adjacent(n, -1);
   const after = adjacent(n, 1);
 
-  // The line lies outside the scroller: a wheel over it is still the reader's
-  // wheel on the transcript, gesture included.
+  // The rail and the line lie outside the scroller: a wheel over them is still
+  // the reader's wheel on the transcript, gesture included.
   const onWheel = (e: React.WheelEvent) => {
     if (!scrollerEl || (e.target as Element).closest('[data-testid="my-prompt-text"], [data-popover]')) return;
     scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey }));
@@ -117,14 +124,14 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   };
 
   return (
-    <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 h-0">
+    <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 pointer-events-none">
       {current && (
         <div
           data-testid="my-prompt-line"
           data-prompt-number={current.n}
           data-shown={shown}
           inert={!shown}
-          className={`chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant motion-reduce:transition-none ${shown ? '' : 'opacity-0 pointer-events-none'}`}
+          className={`chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant motion-reduce:transition-none ${shown ? 'pointer-events-auto' : 'opacity-0'}`}
         >
           <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
             <button
@@ -145,7 +152,7 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
             <button type="button" className={button} data-testid="my-prompt-next" title={tr('chat.prompts.next')} aria-label={tr('chat.prompts.next')} aria-disabled={!after} onClick={() => { if (after) goTo(after); }}>
               <ArrowDown size={14} aria-hidden />
             </button>
-            <button ref={listButtonRef} type="button" className={button} data-testid="my-prompt-list-open" title={tr('chat.prompts.list')} aria-label={tr('chat.prompts.list')} aria-haspopup="dialog" aria-expanded={listOpen} onClick={() => setListOpen((v) => !v)}>
+            <button ref={listButtonRef} type="button" className={button} data-testid="my-prompt-list-open" title={tr('chat.prompts.list')} aria-label={tr('chat.prompts.list')} aria-haspopup="dialog" aria-expanded={list?.from === 'line'} onClick={() => setList((v) => (v ? null : { from: 'line', n }))}>
               <List size={14} aria-hidden />
             </button>
             {/* On a phone the words need that width: the message itself is one tap away. */}
@@ -160,7 +167,17 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
           )}
         </div>
       )}
-      <PromptList open={listOpen} anchorRef={listButtonRef} prompts={prompts} current={n} onClose={() => setListOpen(false)} onPick={(p) => { setListOpen(false); goTo(p); }} />
+      {!isMobile && (
+        <PromptRail
+          prompts={prompts}
+          current={n}
+          boxRef={navRef}
+          bottomInset={bottomInset}
+          onPick={goTo}
+          onOpenBand={(anchor, first) => { railAnchorRef.current = anchor; setList({ from: 'rail', n: first.n }); }}
+        />
+      )}
+      <PromptList open={list !== null} anchorRef={list?.from === 'rail' ? railAnchorRef : listButtonRef} beside={list?.from === 'rail'} prompts={prompts} current={list?.n ?? n} onClose={() => setList(null)} onPick={(p) => { setList(null); goTo(p); }} />
     </nav>
   );
 });

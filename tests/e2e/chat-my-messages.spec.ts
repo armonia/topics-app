@@ -25,6 +25,7 @@ test.describe.configure({ timeout: 120_000 });
  *
  * @covers CHAT-MYPROMPTS-01
  * @covers CHAT-MYPROMPTS-02
+ * @covers CHAT-MYPROMPTS-03
  */
 const LINE = '[data-testid="my-prompt-line"]';
 const shownLine = (page: Page) => page.locator(`${LINE}[data-shown="true"]`);
@@ -121,19 +122,74 @@ test("the arrows and the list reach a message that is not loaded, and it lands c
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
-test("a message far up a long chat is reached, in both directions", async ({ page, request }) => {
+test("the rail previews a message, goes to it, and never lies over the text", async ({ page, request }) => {
+  const chat = await longChat(request, "Listino d'inverno", 40);
+  await openChat(page, chat.name);
+  const rail = page.getByTestId("my-prompt-rail");
+  await expect(rail.locator("[data-tick]")).toHaveCount(40);
+  const box = (await rail.boundingBox())!;
+  const pane = (await page.locator(SCROLLER).boundingBox())!;
+  expect(Math.round(pane.x + pane.width - box.x - box.width)).toBe(6);
+  const text = (await page.locator('[data-role="user"]').last().boundingBox())!;
+  expect(text.x + text.width).toBeLessThan(box.x);
+
+  const pitch = box.height / 40;
+  await page.mouse.move(box.x + 8, box.y + pitch * 9.5);
+  await expect(page.getByTestId("my-prompt-preview")).toContainText("#10");
+  await expect(page.getByTestId("my-prompt-preview")).toContainText(askOf(10));
+  await page.mouse.down();
+  await page.mouse.up();
+  await expectLanded(page, 10);
+  await expect(rail.locator('[data-current="true"]')).toHaveAttribute("data-tick", "9");
+
+  // Dragging shows what is passed and moves nothing until the button is let go.
+  const resting = await gapUnderLine(page, 10);
+  await page.mouse.move(box.x + 8, box.y + pitch * 9.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 8, box.y + pitch * 20.5, { steps: 6 });
+  await expect(page.getByTestId("my-prompt-preview")).toContainText("#21");
+  expect(Math.abs((await gapUnderLine(page, 10)) - resting)).toBeLessThanOrEqual(1);
+  await page.mouse.up();
+  await expectLanded(page, 21);
+
+  // One stop for the keyboard.
+  await rail.focus();
+  await rail.press("ArrowUp");
+  await rail.press("Enter");
+  await expectLanded(page, 20);
+  // The wheel over the rail is the transcript's.
+  await page.mouse.move(box.x + 8, box.y + 20);
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(async () => Number(await page.locator(LINE).getAttribute("data-prompt-number"))).toBeLessThan(20);
+  await deleteTopic(request, chat.id).catch(() => {});
+});
+
+test("past sixty messages a tick is a group and opens the list on it; without room there is no rail", async ({ page, request }) => {
   // Long enough for the sizes of the rows never drawn to be a guess: at 130 a
   // jump that bounced between two places still landed.
   const chat = await longChat(request, "Assistenza clienti", 400);
   await openChat(page, chat.name);
-  await wheel(page, -400);
+  const rail = page.getByTestId("my-prompt-rail");
+  await expect(rail).toBeVisible();
+  const ticks = await rail.locator("[data-tick]").count();
+  expect(ticks).toBeLessThanOrEqual(60);
+  expect(ticks).toBeGreaterThan(40);
+  const box = (await rail.boundingBox())!;
+  await page.mouse.click(box.x + 8, box.y + 1);
+  const entries = page.getByTestId("my-prompt-entry");
+  await expect(entries.first()).toHaveAttribute("data-prompt-number", "1");
+  await entries.nth(1).click();
+  await expectLanded(page, 2);
+  // Far, in both directions, once the whole history is here.
   for (const n of [215, 390, 40]) {
-    await page.getByTestId("my-prompt-list-open").click();
+    await page.mouse.click(box.x + 8, box.y + 1);
     await page.getByTestId("my-prompt-filter").fill(`(${n})`);
     await page.getByTestId("my-prompt-filter").press("Enter");
     await expectLanded(page, n);
     await expect(page.locator(LINE)).toHaveAttribute("data-prompt-number", String(n));
   }
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(rail).toHaveCount(0);
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
@@ -167,6 +223,7 @@ test.describe("on a phone", () => {
     await page.getByTestId("my-prompt-list-open").click();
     const sheet = (await page.getByTestId("my-prompt-list").boundingBox())!;
     expect(sheet.width).toBeGreaterThan(330);
+    await expect(page.getByTestId("my-prompt-rail")).toHaveCount(0);
     await page.getByTestId("my-prompt-filter").fill("(2)");
     await page.getByTestId("my-prompt-entry").first().click();
     await expectLanded(page, 2);

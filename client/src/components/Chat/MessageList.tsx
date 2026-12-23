@@ -2599,6 +2599,7 @@ export function MessageList({
       listRef={chatContainerRef}
       scrollerEl={scrollerEl}
       hidden={curtainUp || waitingForFirstRows || composerCentered}
+      bottomInset={inputAreaHeight}
       isMobile={isMobile}
     />
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>

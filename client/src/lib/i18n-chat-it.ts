@@ -112,6 +112,7 @@ const CHAT_IT: Dict = {
   'chat.prompts.list': 'Tutti i tuoi messaggi',
   'chat.prompts.full': 'Testo intero',
   'chat.prompts.filter': 'Filtra i tuoi messaggi',
+  'chat.prompts.group': '{n} messaggi',
   'chat.prompts.none': 'Nessun messaggio corrisponde',
   'chat.message.promptNumber': 'Il tuo prompt numero {n} in questa chat',
   'chat.message.reply': 'Rispondi',
