@@ -25,6 +25,7 @@ import { attachMediaOfTurn } from "../lib/attach-media-of-turn";
 import { resolveTurnCheckpointsEnabled } from "../services/app-settings";
 import { captureTurnCheckpoint } from "../services/turn-checkpoints";
 import type { ChatTurnScope } from "./chat-turn-scope";
+import { messageQuotaField } from "../usage/project-quota";
 import { onChatTurnEnd } from "../boot/chat-preview";
 
 /** Builds `finalizeStream`, the one place a streamed turn ends. */
@@ -537,6 +538,10 @@ export function createFinalizeStream(turn: ChatTurnScope): void {
         usagePromptTokens: turn.usagePromptTokens,
         usageCompletionTokens: turn.usageCompletionTokens,
         costCents: turn.costCents,
+        ...messageQuotaField(db, {
+          timestamp: partialMsg.timestamp, model: turn.usageModel, usagePromptTokens: turn.usagePromptTokens, usageCompletionTokens: turn.usageCompletionTokens,
+          cacheReadTokens: turn.cacheReadTokens, cacheCreationTokens: turn.cacheCreationTokens, cacheCreation1hTokens: turn.cacheCreation1hTokens,
+        }, matchedTopic?.provider),
         ...(turn.usageModel ? { model: turn.usageModel } : {}),
         // Lo scorporo della cache va anche sul filo, non solo nella riga
         // salvata: la UI mostra il piede del messaggio appena il turno

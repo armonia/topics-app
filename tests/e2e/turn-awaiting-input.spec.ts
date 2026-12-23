@@ -174,7 +174,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       calls: 7,
       promptTokens: 1_000_000,
       completionTokens: 12_000,
-      costCents: 42,
+      costCents: 42, quotaPct: 0.42,
       cacheReadTokens: 900_000,
       cacheCreationTokens: 40_000,
       cacheCreation1hTokens: 0,
@@ -206,17 +206,18 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       },
     });
 
-    // La domanda parcheggia il turno => compare la striscia di chiusura, con la
-    // stessa contabilita' di un messaggio finito, in UNA sola unita' (token
-    // grezzi): contesto letto, di cui da cache, prodotti; e il costo in tutto.
+    // The question parks the turn: its closing row appears, one line like a finished message's.
+    // At rest the duration and the consumption as a share of the week, never dollars.
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    // 1.000.000 letti di cui 900.000 da cache, 12.000 prodotti. Il costo pesato
-    // (`shared/token-cost.ts`) sta solo nel title, non in riga.
-    const split = page.getByTestId("message-token-split").last();
-    await expect(split).toContainText(/1[.,]?000\s?k token letti|1\s?M token letti/);
-    await expect(split).toContainText(/di cui 900\s?k da cache/);
-    await expect(footer).toContainText(/12\s?k token prodotti/);
-    await expect(footer).toContainText("0,42 $ in tutto");
+    await expect(footer.getByTestId("message-usage")).toHaveText("≈0,4% sett.");
+    await expect(footer).not.toContainText("$");
+    // The account of the figures is one click away: 900k of the 1M read came from the cache.
+    await footer.getByTestId("message-figures").click();
+    const detail = page.getByTestId("message-meta-detail");
+    await expect(detail).toContainText(/Riletti dalla cache\s*900[.,]?000/);
+    await expect(detail).toContainText(/Token prodotti\s*12[.,]?000/);
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
     // E i numeri NON sono più anche in riga: detti due volte sarebbero rumore.
     await expect(inlineUsage).toHaveCount(0);
 
@@ -236,14 +237,14 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // scriverli tutti a scatola chiusa azzerava i campi mancanti, e la striscia
     // di fine turno spariva del tutto (nessuna durata, nessun token, nessun
     // prezzo → il footer non disegna niente). Qui arriva un frame con i soli
-    // token letti: il costo e lo scorporo di prima devono sopravvivere.
+    // token letti: la quota e lo scorporo di prima devono sopravvivere.
     ws.send({ type: "stream:usage", sessionKey, topicId, calls: 8, promptTokens: 1_100_000 });
-    await expect(inlineUsage.first()).toContainText("$0.42");
+    await expect(page.getByTestId("turn-consumption").first()).toHaveText("≈0,4% sett.");
 
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer).toContainText("0,42 $");
+    await expect(footer).toContainText("≈0,4% sett.");
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {
@@ -283,7 +284,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       schema: { kind: "questions", questions: [{ question: "Quale strada?", header: "Strada", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] },
     });
 
-    const split = page.getByTestId("message-token-split").last();
+    const split = page.getByTestId("message-usage").last();
     await expect(split).toBeVisible({ timeout: 10_000 });
     const bar = page.getByTestId("goal-bar");
     await expect(bar).toBeVisible({ timeout: 10_000 });

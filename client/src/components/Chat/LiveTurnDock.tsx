@@ -57,6 +57,7 @@ export function LiveTurnDock({
   bottomInset,
   sessionKey,
   topicId,
+  provider,
   onMessage,
 }: {
   messages: readonly ChatMessage[];
@@ -65,6 +66,7 @@ export function LiveTurnDock({
   bottomInset: number;
   sessionKey: string;
   topicId: string;
+  provider?: string | null;
   onMessage?: (handler: (msg: WSMessage) => void) => () => void;
 }) {
   // Read before the first paint (layout effect): a live row in view never sees the dock flash.
@@ -114,6 +116,8 @@ export function LiveTurnDock({
           promptTokens={live?.usagePromptTokens}
           completionTokens={live?.usageCompletionTokens}
           costCents={live?.costCents}
+          quotaPct={live?.quotaPct}
+          provider={provider}
           cacheReadTokens={live?.cacheReadTokens}
           cacheCreationTokens={live?.cacheCreationTokens}
           cacheCreation1hTokens={live?.cacheCreation1hTokens}

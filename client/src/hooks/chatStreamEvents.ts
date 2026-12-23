@@ -450,7 +450,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
       // finito. Il server manda i TOTALI già accumulati: qui non si somma.
       case 'stream:usage': {
         const u = event as unknown as {
-          promptTokens?: number; completionTokens?: number; costCents?: number;
+          promptTokens?: number; completionTokens?: number; costCents?: number; quotaPct?: number;
           cacheReadTokens?: number; cacheCreationTokens?: number; cacheCreation1hTokens?: number;
           model?: string;
         };
@@ -465,6 +465,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
         if (u.promptTokens != null) patch.usagePromptTokens = u.promptTokens;
         if (u.completionTokens != null) patch.usageCompletionTokens = u.completionTokens;
         if (u.costCents != null) patch.costCents = u.costCents;
+        if (u.quotaPct != null) patch.quotaPct = u.quotaPct;
         if (u.cacheReadTokens != null) patch.cacheReadTokens = u.cacheReadTokens;
         if (u.cacheCreationTokens != null) patch.cacheCreationTokens = u.cacheCreationTokens;
         if (u.cacheCreation1hTokens != null) patch.cacheCreation1hTokens = u.cacheCreation1hTokens;
@@ -562,6 +563,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
           if (typeof event.usagePromptTokens === 'number') finalPatch.usagePromptTokens = event.usagePromptTokens;
           if (typeof event.usageCompletionTokens === 'number') finalPatch.usageCompletionTokens = event.usageCompletionTokens;
           if (typeof event.costCents === 'number') finalPatch.costCents = event.costCents;
+          if (typeof event.quotaPct === 'number') finalPatch.quotaPct = event.quotaPct;
           if (typeof event.model === 'string' && event.model) finalPatch.model = event.model;
           // Lo scorporo della cache, sullo stesso principio degli altri: si applica
           // SOLO se il server l'ha mandato. Un `?? 0` qui scriverebbe "misurato,

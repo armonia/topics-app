@@ -246,7 +246,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
       try {
         const reading = await sharedProjectQuotaAsync(db);
         if (!reading) return ctx.errorResponse(503, "Project quota is still being computed");
-        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...withLimits(db, reading.data) };
+        const { rates: _rates, ...table } = withLimits(db, reading.data);
+        const body: ProjectQuotaResponse = { cachedAt: new Date(reading.at).toISOString(), ...table };
         return json(body);
       } catch (err) {
         console.error("[Usage] project quota failed:", err);

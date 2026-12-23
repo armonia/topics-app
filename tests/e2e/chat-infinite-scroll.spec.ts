@@ -677,10 +677,17 @@ test.describe("Infinite scroll della chat", () => {
     await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
   });
 
-  // CHAT-USAB-05: the metadata row is always visible on a finished message, with one unit and named figures; shot at 1440 and 375.
+  // CHAT-USAB-05: time, duration and consumption always in sight, the rest on hover in the same line, the account on click.
   for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
-    test(`la riga dei metadati e' sempre visibile (${name})`, async ({ page, request }) => {
+    test(`la riga di stato: poche cose a riposo, il resto al passaggio (${name})`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
+      // The test server has no quota history: the share is added to the page it serves, as the real server does.
+      await page.route("**/api/history/**", async (route) => {
+        const res = await route.fetch();
+        const body = await res.json().catch(() => null);
+        for (const m of body?.messages ?? []) if (m.usagePromptTokens) Object.assign(m, { quotaPct: 0.31, model: "claude-opus-5-6" });
+        await route.fulfill({ response: res, ...(body ? { json: body } : {}) });
+      });
       // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
       await openOnTail(page, request);
       await page.setViewportSize({ width, height });
@@ -696,35 +703,45 @@ test.describe("Infinite scroll della chat", () => {
         const b = await row.boundingBox();
         return !!b && b.y >= 0 && b.y + b.height <= height;
       }).toBe(true);
-      // No hover at all: the pointer is parked in a corner and the row is fully opaque.
       await page.mouse.move(2, 2);
-      expect(await row.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
-      // One unit (raw tokens), each figure named, the cache a part of the read, the cost a total with its part.
+      const extras = row.getByTestId("message-meta-extras");
+      await expect(row.getByTestId("message-time")).toBeVisible();
       await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3s$/);
-      await expect(row.getByTestId("message-token-split")).toHaveText(/^88\s?k (token letti \(di cui 87\s?k da cache\)|tokens read \(87\s?k from cache\))$/);
-      await expect(row.getByTestId("message-token-out")).toHaveText(/^1[.,]4\s?k (token prodotti|tokens produced)$/);
-      await expect(row.getByTestId("message-cost")).toHaveText(/(\$0[.,]03|0[.,]03\s\$) (in tutto|total)/);
-      // The raw weighted cost never shows next to the raw read: it lives in the title only.
-      await expect(row.getByTestId("message-token-split")).toHaveAttribute("title", /\d/);
-      // Nothing runs past the pane edge: every voice sits inside the viewport.
-      const boxes = await row.locator(`span:not([data-testid="meta-separator"])`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width }; }));
-      for (const b of boxes.filter((x) => x.w > 0)) {
-        expect(b.l, "a voice starts inside the viewport").toBeGreaterThanOrEqual(0);
-        expect(b.r, "a voice ends inside the viewport").toBeLessThanOrEqual(width);
-      }
-      // A wrapped line never opens with a separator: every `·` still inside the row has a voice on its left.
-      const orphans = await row.evaluate((el) => {
-        const left = el.getBoundingClientRect().left;
-        const voices = [...el.querySelectorAll("span")].filter((s) => !s.querySelector("span") && s.textContent?.trim() !== "·");
-        return [...el.querySelectorAll('[data-testid="meta-separator"]')].filter((dot) => {
-          const d = dot.getBoundingClientRect();
-          if (d.right <= left + 0.5) return false;
-          return !voices.some((v) => { const r = v.getBoundingClientRect(); return Math.abs(r.top - d.top) < 7 && r.right <= d.left + 0.5; });
-        }).length;
-      });
-      expect(orphans, "no line opens with a separator").toBe(0);
-      await expect(row).toHaveCSS("overflow-x", "clip");
-      await page.screenshot({ path: test.info().outputPath(`metadati-sempre-${name}.png`) });
+      await expect(row.getByTestId("message-usage")).toHaveText(/^≈0[.,]3% (sett\.|wk)$/);
+      await expect(row).not.toContainText("$");
+      await expect(row).not.toContainText("·");
+      await expect(extras).toHaveCSS("opacity", "0");
+      const boxes = () => row.evaluate((el) => [el, ...el.querySelectorAll('[data-testid="message-time"], [data-testid="message-figures"]')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height].map(Math.round);
+      }));
+      const atRest = await boxes();
+      expect(atRest[0]![3]).toBe(14);
+      for (const [left, , w] of atRest.slice(1)) expect(left! + w!).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`riga-riposo-${name}.png`) });
+
+      // Hover: the extras fade in where they already were, and nothing moves.
+      await row.hover();
+      await expect(extras).toHaveCSS("opacity", "1");
+      await expect(extras.getByTestId("message-model")).toHaveText(/Opus/);
+      await expect(extras.getByTestId("message-token-split")).toHaveText(/^88\s?k (token letti|tokens read)$/);
+      await expect(extras.getByTestId("message-token-out")).toHaveText(/^1[.,]4\s?k (token prodotti|tokens produced)$/);
+      await expect(row.getByTestId("message-meta-copy")).toBeVisible();
+      expect(await boxes()).toEqual(atRest);
+      const more = (await row.getByTestId("message-meta-more").boundingBox())!;
+      expect(more.x + more.width, "the actions stay inside the window").toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`riga-passaggio-${name}.png`) });
+
+      // Click: the whole account, a sheet on the phone.
+      await row.getByTestId("message-figures").click();
+      const detail = page.getByTestId("message-meta-detail");
+      await expect(detail).toContainText(/(Riletti dalla cache|Read back from cache)\s*87[.,]?\d*/);
+      const box = (await detail.boundingBox())!;
+      if (width < 768) expect(Math.round(box.width)).toBe(width);
+      expect(await boxes()).toEqual(atRest);
+      await page.screenshot({ path: test.info().outputPath(`riga-dettaglio-${name}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
     });
   }
 });

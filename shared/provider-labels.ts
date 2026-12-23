@@ -29,3 +29,10 @@ export function providerLabel(name: string): string {
   }
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
+
+/** Billed per call on an API key: its cost is real money. Every other provider runs on a plan or on a machine, where a price in dollars is nobody's bill. */
+const METERED_PROVIDERS: ReadonlySet<string> = new Set(["claude", "openai"]);
+
+export function isMeteredProvider(name: string | null | undefined): boolean {
+  return !!name && METERED_PROVIDERS.has(name);
+}

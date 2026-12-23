@@ -69,21 +69,37 @@ se è venuto prima (riquadro P3).
 - **WHEN** il puntatore entra nel ragionamento
 - **THEN** il pulsante «Originale» compare
 
-### Requirement: CHAT-USAB-05 — La riga dei metadati del messaggio è sempre visibile e coerente
+### Requirement: CHAT-USAB-05 — La riga di stato del messaggio dice poche cose, e il consumo in quota
 
-La riga dei metadati di un messaggio finito (ora, durata, token, costo) SHALL essere visibile senza hover, focus o tap, su desktop e touch. SHALL contare i token grezzi, in una sola unità, con voci che dicono cosa sono; il costo pesato SHALL stare solo nel title. Il costo SHALL dirsi totale e la quota cache una sua parte.
+La riga di stato di un messaggio finito SHALL mostrare a riposo ora, durata e consumo, ciascuno con la sua icona (per il consumo il marchio di chi ha fatto il modello) e separati solo da spazio, senza hover, focus o tap, su desktop e touch. Al passaggio o al focus SHALL comparire sulla stessa riga modello, token letti, token prodotti, velocità, copia e dettaglio, senza cambiare altezza né spostare niente. Un clic sui numeri SHALL aprire il dettaglio, che sul telefono è un foglio.
 
-#### Scenario: Riga dei metadati sempre visibile
-- **GIVEN** un turno finito con 88k token letti, di cui 87k da cache, 1,4k prodotti, 5,3s e 3 centesimi
+Il consumo SHALL essere la percentuale stimata della settimana di un account; senza storico della quota SHALL essere in token; solo su una chiave API a consumo SHALL essere in valuta. L'unità SHALL sceglierla un componente solo (`UsageAmount`). La quota di un messaggio SHALL essere i punti persi dagli account in quell'ora per il suo peso diviso il peso di tutta l'ora; nell'ora in corso SHALL valere il rapporto delle ultime 24 ore.
+
+#### Scenario: Riga di stato a riposo
+- **GIVEN** un turno finito in 5,3s che ha preso lo 0,31% della settimana di un account
 - **WHEN** il messaggio è mostrato, senza che il puntatore lo tocchi, a 1440 e a 375 di larghezza
-- **THEN** la riga ha opacità piena e mostra «5,3s», «88 k token letti (di cui 87 k da cache)», «1,4 k token prodotti» e il costo «in tutto»
+- **THEN** la riga è alta 14 px e mostra ora, «5,3s» e «≈0,3% sett.», senza «·» e senza dollari
 - **AND** a 375 nessuna voce esce dal bordo della finestra
 
-#### Scenario: Riga che va a capo
-- **GIVEN** la stessa riga in una pane larga 375
-- **WHEN** le voci non stanno su una riga sola
-- **THEN** la riga va a capo
-- **AND** nessuna riga comincia con il separatore «·»
+#### Scenario: Passaggio e clic
+- **GIVEN** la stessa riga, con 88k token letti di cui 87k da cache e 1,4k prodotti
+- **WHEN** il puntatore ci passa sopra
+- **THEN** compaiono modello, «88 k token letti», «1,4 k token prodotti», copia e dettaglio, e nessuna voce a riposo si sposta
+- **WHEN** si clicca sui numeri
+- **THEN** il dettaglio scorpora i token freschi, quelli riletti dalla cache, quelli scritti in cache e quelli prodotti
+
+#### Scenario: Unità del consumo
+- **WHEN** la quota stimata è sotto lo 0,1%
+- **THEN** la riga dice «meno dello 0,1%» e il dettaglio dà la cifra
+- **WHEN** il messaggio non ha storico della quota, o il modello non è di un account Claude
+- **THEN** la riga conta i token, mai i dollari
+- **WHEN** la chat usa una chiave API a consumo
+- **THEN** la riga mostra la spesa in valuta
+
+#### Scenario: Le quote di un'ora tornano
+- **GIVEN** più messaggi Claude nella stessa ora, anche di chat senza transcript collegato
+- **WHEN** gli account hanno perso 4 punti in quell'ora
+- **THEN** le quote dei messaggi e delle altre chiamate dell'ora sommano a 4
 
 #### Scenario: Una sola locale
 - **GIVEN** l'interfaccia in italiano

@@ -115,6 +115,8 @@ export interface ChatMessage extends Message {
   usageCompletionTokens?: number | null;
   /** Best-effort cost in USD cents. May be null even when token counts exist. */
   costCents?: number | null;
+  /** Estimated points of an account's week (100 = the whole week), computed by the server on read; absent when the quota history cannot tell. */
+  quotaPct?: number | null;
   /**
    * Lo SCORPORO di `usagePromptTokens`: quanta parte era cache. Quote DISGIUNTE —
    * prompt = fresco + read + creation + creation1h, e `cacheCreationTokens` NON
@@ -511,6 +513,7 @@ export interface WSStreamEndMessage {
   usageCompletionTokens?: number;
   /** Cost in cents (USD). Computed via `calculateCost` from prompt+completion. */
   costCents?: number;
+  quotaPct?: number;
   /** Il modello del turno, accanto al costo che ha prodotto. */
   model?: string;
   /** Lo scorporo della cache del turno appena finito (quote disgiunte). Assenti
@@ -689,6 +692,7 @@ export interface WSStreamUsageMessage {
   promptTokens?: number;
   completionTokens?: number;
   costCents?: number;
+  quotaPct?: number;
   /** Scorporo dei letti — quote DISGIUNTE, sommano a `promptTokens`. */
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
