@@ -16,7 +16,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic } from "./helpers/api-fixtures";
 import type { TopSession, TopSessionsResult } from "../../shared/top-sessions";
 
 hermetic(test);
@@ -68,59 +67,6 @@ for (const width of [375, 1440]) {
     }
   });
 }
-
-test("«Open» goes to the chat that runs the session; a session living elsewhere offers its command instead", async ({ page, request }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const chat = await createTopic(request, "Landing page redesign");
-  try {
-    const [mine, other] = FIXTURE.sessions;
-    await page.route("**/api/usage/top-sessions", (route) => route.fulfill({ json: { ...FIXTURE, sessions: [{ ...mine, topicId: chat.id }, other] } }));
-    await openDashboard(page);
-    const rows = page.getByTestId("top-session-row");
-    await expect(rows.nth(1).getByTestId("top-session-open")).toHaveText("Copia comando", { timeout: 30_000 });
-    await expect(rows.first().getByTestId("top-session-open")).toHaveText("Apri");
-    await rows.first().getByTestId("top-session-open").getByRole("button").click();
-    await expect(page.locator(`[data-pane-id="${chat.id}"]`).first()).toBeVisible({ timeout: 15_000 });
-  } finally {
-    await deleteTopic(request, chat.id).catch(() => {});
-  }
-});
-
-test("«Open» goes to the terminal that runs the session, when no chat does", async ({ page, request }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  // A real terminal of the server. Only the id of the CLI session it runs is
-  // written into the list on its way to the page (both roads it travels):
-  // whether the Claude CLI starts is a fact of the machine, not of this list.
-  const terminal = await createTerminalSession(request, { name: "Landing page redesign" });
-  const running = (rows: Array<{ id: string }>) => rows.map((r) => (r.id === terminal.id ? { ...r, claudeSessionId: FIXTURE.sessions[0]!.id } : r));
-  try {
-    await page.route("**/api/terminal/sessions", async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      const response = await route.fetch();
-      await route.fulfill({ response, json: running(await response.json()) });
-    });
-    await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
-      const server = ws.connectToServer();
-      server.onMessage((message) => {
-        const text = String(message);
-        if (!text.includes('"type":"terminal:sessions"')) return ws.send(message);
-        const frame = JSON.parse(text);
-        ws.send(JSON.stringify({ ...frame, sessions: running(frame.sessions) }));
-      });
-    });
-    await page.route("**/api/usage/top-sessions", (route) => route.fulfill({ json: FIXTURE }));
-    await openDashboard(page);
-    const rows = page.getByTestId("top-session-row");
-    const tab = page.locator(`[data-pane-id="terminal:${terminal.id}"]`);
-    await expect(rows.first().getByTestId("top-session-open")).toHaveText("Apri", { timeout: 30_000 });
-    await expect(rows.nth(1).getByTestId("top-session-open")).toHaveText("Copia comando");
-    await expect(tab).toHaveCount(0);
-    await rows.first().getByTestId("top-session-open").getByRole("button").click();
-    await expect(tab.first()).toBeVisible({ timeout: 15_000 });
-  } finally {
-    await deleteTerminalSession(request, terminal.id).catch(() => {});
-  }
-});
 
 test("Write posts the message to the listed session", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

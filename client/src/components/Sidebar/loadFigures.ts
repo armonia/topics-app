@@ -109,9 +109,11 @@ export interface MacFigure {
 /**
  * HOW LOADED THE WHOLE MAC IS, named as such. Same number and tone as every
  * other load surface (`lib/machineBusy`); what this adds is the axis that set
- * it, on the phone's load dot.
+ * it, and the alarm in words when there is one: the mark pulses amber when the
+ * connection is down or the data carries a notice, and a pulse nobody can
+ * read was half of the «the yellow dot is not clear» report.
  */
-export function macFigure(load: SystemLoad | null, tr: Translate): MacFigure {
+export function macFigure(load: SystemLoad | null, tr: Translate, alarm: string | null): MacFigure {
   const cpu = load?.machineCpuPct ?? null;
   const ram = machineMemPct({ machineMemPct: load?.machineMemPct ?? null });
   const pct = load?.misurato ? Math.round(load.livello * 100) : null;
@@ -128,5 +130,6 @@ export function macFigure(load: SystemLoad | null, tr: Translate): MacFigure {
       });
   const lines = [head];
   if (tone !== 'unknown') lines.push(tr('userBar.mac.scale'));
+  if (alarm) lines.unshift(alarm);
   return { tone, pct, axis, label: lines.join('\n') };
 }

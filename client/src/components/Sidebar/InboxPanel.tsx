@@ -4,7 +4,7 @@
  *
  *   - «Now»: the groups of `bellGroups`, in their one order: «Decide» (the
  *     waits of Topics and the hub's items together, deadlines first), «Broken»,
- *     «Quotas and accounts», «To look at», «System», «Finished» (each with «Mark seen»,
+ *     «Quotas and accounts», «To look at», «Finished» (each with «Mark seen»,
  *     and «Mark all seen» on its heading). An empty group is not drawn; a
  *     group of the hub's warnings shows five rows and «N more». A row of chips
  *     on top jumps to a group, a band says when the hub stopped answering.
@@ -29,7 +29,7 @@ import { DoorSheetHeader } from '../Shared/DoorSheet';
 import { atTopAttrs } from '../../lib/doorSheet';
 import {
   Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
-  MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
+  MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 import type { WSMessage } from '../../types';
@@ -84,7 +84,6 @@ const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; tone: string; label: 
   broken: { icon: CircleX, tone: DANGER_TEXT, label: 'bell.group.broken' },
   quota: { icon: Gauge, tone: 'text-app-text-muted', label: 'bell.group.quota' },
   look: { icon: Eye, tone: 'text-app-text-muted', label: 'bell.group.look' },
-  system: { icon: Stethoscope, tone: 'text-app-text-muted', label: 'system.row' },
   finished: { icon: CircleCheck, tone: 'text-app-text-muted', label: 'inbox.section.finished' },
 };
 
@@ -94,7 +93,6 @@ const GROUP_CHIP: Record<BellGroupKey, string> = {
   broken: 'bell.group.broken',
   quota: 'bell.chip.quota',
   look: 'bell.group.look',
-  system: 'system.row',
   finished: 'inbox.section.finished',
 };
 

@@ -47,7 +47,7 @@ export interface OpenTwoDevicesOptions {
    * pane + tombstone sync lives — is left real. Default: true.
    */
   stubBrowserStream?: boolean;
-  /** Assert the user card is visible on both before returning. Default: true. */
+  /** Assert `connection-status` is visible on both before returning. Default: true. */
   waitConnected?: boolean;
   /**
    * Seed shared server state before the first load. Runs AFTER the contexts
@@ -95,8 +95,8 @@ export async function openTwoDevices(
   await goToApp(pageB);
 
   if (waitConnected) {
-    await expect(pageA.locator('[data-testid="identity-me-profile"]')).toBeVisible({ timeout: 10000 });
-    await expect(pageB.locator('[data-testid="identity-me-profile"]')).toBeVisible({ timeout: 10000 });
+    await expect(pageA.locator('[data-testid="connection-status"]')).toBeVisible({ timeout: 10000 });
+    await expect(pageB.locator('[data-testid="connection-status"]')).toBeVisible({ timeout: 10000 });
   }
 
   return {

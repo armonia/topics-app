@@ -22,7 +22,7 @@
  * The reads poll every 15 s while the level is open and the window visible.
  * With the hub silent, a band says since when, the hub's last answer stays
  * on screen, and the retry reads again. On the phone the level is the one
- * sheet in sight, with its own way back to its parent and its own close.
+ * sheet in sight, with its own way back to System and its own close.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -45,9 +45,6 @@ import { openAutomation, openAutomationsCalendar } from '../../state/automationT
 import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
 import { exchangeRateOf, formatCurrency } from '../../lib/hubUsage';
 import { JobProjectIcon } from './JobProjectIcon';
-import { menuRowClass } from './menuRow';
-import { Segmented } from '../Shared/Segmented';
-import { Button } from '../../ui/primitives/Button';
 import { useCloseLevel } from '../Shared/levelClose';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { setGateWaits } from '../../state/gateWaits';
@@ -400,14 +397,15 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
     </span>
   );
 
+  const pad = isMobile ? 'px-4' : 'px-3';
   return (
     <div data-testid="agents-jobs-level" data-filter={filter} className="flex min-w-0 flex-col">
       {isMobile ? (
-        // The phone: one sheet in sight, the way back to its parent and the close of the whole menu.
+        // The phone: one sheet in sight, the way back to System and the close of the whole menu.
         <>
           <div className="relative flex h-11 items-center px-1">
             <button type="button" data-testid="agents-jobs-back" onClick={closeLevel} className="flex h-11 items-center gap-0.5 px-2 text-body-lg text-primary">
-              <ChevronLeft size={18} aria-hidden="true" />{tr('userBar.activity')}
+              <ChevronLeft size={18} aria-hidden="true" />{tr('agentsJobs.back')}
             </button>
             <span className="pointer-events-none absolute inset-x-0 text-center text-body-lg font-semibold text-app-text">{tr('agentsJobs.open')}</span>
             <button type="button" data-testid="agents-jobs-close" aria-label={tr('agentsJobs.close')} onClick={() => onNavigate?.()} className="ml-auto grid h-11 w-11 place-items-center text-app-text-secondary">
@@ -416,28 +414,36 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
           </div>
           <div className="flex justify-center pb-2">{freshness}</div>
         </>
-      ) : freshness && (
-        // No title here: the row that opened this level says it, right beside.
-        <div className={`flex justify-end ${PAD} pt-2`}>{freshness}</div>
+      ) : (
+        <div className={`flex items-center gap-2 ${pad} pb-1.5 pt-2.5`}>
+          <span className="flex-1 text-compact font-semibold text-app-text">{tr('agentsJobs.open')}</span>
+          {freshness}
+        </div>
       )}
 
-      <Segmented
-        value={filter}
-        options={FILTERS.map((f) => ({
-          value: f,
-          label: tr(`agentsJobs.filter.${f}`),
-          count: view.counts[f],
-          countClassName: f === 'waiting' && view.decide > 0 ? STATUS_INK.wait : undefined,
-        }))}
-        onChange={(f) => { setChosen(f); setShowAllToday(false); }}
-        ariaLabel={tr('agentsJobs.open')}
-        testId="agents-jobs-filter"
-        className="mx-3 mb-1.5 mt-2"
-      />
+      <div role="tablist" className="mx-2.5 mb-1.5 grid grid-cols-3 gap-0.5 rounded border border-app-border bg-app-inset p-0.5">
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            type="button"
+            role="tab"
+            aria-selected={f === filter}
+            data-testid={`agents-jobs-filter-${f}`}
+            onClick={() => { setChosen(f); setShowAllToday(false); }}
+            className={`flex items-center justify-center gap-1.5 rounded-sm ${isMobile ? 'min-h-11 text-body-lg' : 'h-7 text-compact coarse:min-h-11'} transition-colors ${
+              f === filter ? 'border border-app-border-light bg-elevated text-app-text' : 'border border-transparent text-app-text-secondary hover:text-app-text'
+            }`}
+          >
+            {f === 'waiting' && view.decide > 0 && <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT.wait}`} />}
+            <span>{tr(`agentsJobs.filter.${f}`)}</span>
+            <span data-testid={`agents-jobs-count-${f}`} className="tabular-nums text-app-text-muted">{view.counts[f]}</span>
+          </button>
+        ))}
+      </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-1">
         {filter === 'running' && view.decide > 0 && (
-          <div data-testid="agents-jobs-band" className={`mx-3 mb-1 flex items-center gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-compact`}>
+          <div data-testid="agents-jobs-band" className={`mx-2.5 mb-1 flex items-center gap-2 rounded border border-amber-500/30 bg-amber-500/10 ${pad} py-1.5 text-compact`}>
             <span className={`h-1.5 w-1.5 flex-none rounded-full ${STATUS_DOT.wait}`} />
             <span className="flex-1 font-semibold text-app-text">{view.decide === 1 ? tr('agentsJobs.bandOne') : tr('agentsJobs.band', { n: view.decide })}</span>
             <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={() => setChosen('waiting')}>
@@ -447,32 +453,33 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
         )}
         {filter === 'running' && view.conflicts.map((c) => (
           // Two sessions editing one file: the proxy's warning, as the hub's sessions page raised it.
-          <div key={c.path} data-testid="agents-jobs-conflict" title={c.path} className={`mx-3 mb-1 flex items-center gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-compact`}>
+          <div key={c.path} data-testid="agents-jobs-conflict" title={c.path} className={`mx-2.5 mb-1 flex items-center gap-2 rounded border border-amber-500/30 bg-amber-500/10 ${pad} py-1.5 text-compact`}>
             <AlertTriangle size={12} className={`flex-none ${WARNING_TEXT}`} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate text-app-text">{tr('agentsJobs.conflict', { n: c.count, file: c.file })}</span>
           </div>
         ))}
         {hubPresent && hub.state === 'ok' && filter !== 'waiting' && view.proxyState !== 'ok' && (
-          <div data-testid="agents-jobs-proxy-state" className={`flex items-center gap-2 ${PAD} py-1.5 text-mini text-app-text-secondary`}>
+          <div data-testid="agents-jobs-proxy-state" className={`flex items-center gap-2 ${pad} py-1.5 text-mini text-app-text-secondary`}>
             <Route size={12} className="flex-none" aria-hidden="true" />
             <span className="flex-1">{tr(view.proxyState === 'monitorOff' ? 'agentsJobs.proxyMonitorOff' : 'agentsJobs.proxySilent')}</span>
           </div>
         )}
         {hubDown && (
-          <div data-testid="agents-jobs-hub-down" className={`flex items-center gap-2 ${PAD} py-1.5 text-mini ${WARNING_TEXT}`}>
+          <div data-testid="agents-jobs-hub-down" className={`flex items-center gap-2 ${pad} py-1.5 text-mini ${WARNING_TEXT}`}>
             <CloudOff size={12} className="flex-none" aria-hidden="true" />
             <span className="flex-1">{hub.okAt !== null ? tr('agentsJobs.hubDownSince', { t: downFor, time: clock(hub.okAt) }) : tr('agentsJobs.hubDown')}</span>
             <button type="button" className="text-primary hover:underline" onClick={hub.reread}>{tr('agentsJobs.retry')}</button>
           </div>
         )}
         {sections.length === 0 && (
-          <div data-testid="agents-jobs-empty" className={`${PAD} py-3 text-mini text-app-text-secondary`}>{tr(`agentsJobs.empty.${filter}`)}</div>
+          <div data-testid="agents-jobs-empty" className={`${pad} py-3 text-mini text-app-text-secondary`}>{tr(`agentsJobs.empty.${filter}`)}</div>
         )}
         {sections.map((s) => (
           <Section
             key={s.id}
             section={s}
             tr={tr}
+            pad={pad}
             limit={s.id === 'today' && !showAllToday ? TODAY_VISIBLE : null}
             onMore={() => setShowAllToday(true)}
             renderRow={(row) => (
@@ -480,6 +487,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
                 key={row.key}
                 row={row}
                 tr={tr}
+                pad={pad}
                 isMobile={isMobile}
                 meta={metaOf(tr, row, locale, now, hub.rate)}
                 right={rightOf(tr, row, clock, now)}
@@ -495,7 +503,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
         ))}
       </div>
 
-      <div className={`flex min-w-0 items-center gap-1.5 border-t border-app-border ${PAD} ${isMobile ? 'py-2.5 text-body' : 'py-2 text-mini'} text-app-text-secondary`}>
+      <div className={`flex min-w-0 items-center gap-1.5 border-t border-app-border ${pad} ${isMobile ? 'py-2.5 text-body' : 'py-2 text-mini'} text-app-text-secondary`}>
         <SquareKanban size={12} className="flex-none" aria-hidden="true" />
         <span className="min-w-0 truncate">
           {tr(isMobile ? 'agentsJobs.footer.short' : 'agentsJobs.footer')}{' '}
@@ -527,13 +535,10 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
   );
 }
 
-/** The one inset of the level, the menu rows' own (`menuRowClass`); under a title starts past inset, glyph and gap. */
-const PAD = 'px-3';
-const UNDER_TITLE = 'ml-9.5';
-
-function Section({ section, tr, limit, onMore, renderRow }: {
+function Section({ section, tr, pad, limit, onMore, renderRow }: {
   section: JobSection;
   tr: Tr;
+  pad: string;
   limit: number | null;
   onMore: () => void;
   renderRow: (row: JobRow) => ReactNode;
@@ -544,7 +549,7 @@ function Section({ section, tr, limit, onMore, renderRow }: {
   const decide = section.id === 'decide';
   return (
     <div data-testid={`agents-jobs-section-${section.id}`} className="mt-1.5 first:mt-0.5">
-      <div className={`flex items-center gap-1.5 ${PAD} pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide ${text.tone ?? 'text-app-text-secondary'}`}>
+      <div className={`flex items-center gap-1.5 ${pad} pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide ${text.tone ?? 'text-app-text-secondary'}`}>
         {text.Icon && <text.Icon size={12} className="flex-none" aria-hidden="true" />}
         <span>{tr(text.label)}</span>
         <span className="tabular-nums font-normal">{section.rows.length}</span>
@@ -552,11 +557,11 @@ function Section({ section, tr, limit, onMore, renderRow }: {
       </div>
       {decide
         ? rows.map((r) => (
-          <div key={r.key} data-testid="agents-jobs-decide-card">{renderRow(r)}</div>
+          <div key={r.key} data-testid="agents-jobs-decide-card" className="mx-2 mb-1.5 rounded border border-amber-500/40 bg-amber-500/[0.07] pb-2">{renderRow(r)}</div>
         ))
         : rows.map(renderRow)}
       {hidden > 0 && (
-        <button type="button" data-testid="agents-jobs-more" onClick={onMore} className={`flex w-full items-center gap-1.5 ${PAD} py-1 text-mini text-app-text-secondary hover:text-app-text`}>
+        <button type="button" data-testid="agents-jobs-more" onClick={onMore} className={`flex w-full items-center gap-1.5 ${pad} py-1 text-mini text-app-text-secondary hover:text-app-text`}>
           <ChevronDown size={12} aria-hidden="true" />{tr('agentsJobs.more', { n: hidden })}
         </button>
       )}
@@ -564,9 +569,10 @@ function Section({ section, tr, limit, onMore, renderRow }: {
   );
 }
 
-function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdraw, onAutomation, timelineOpen = false, onTimeline }: {
+function Row({ row, tr, pad, isMobile, meta, right, failedWithdraw, onOpen, onWithdraw, onAutomation, timelineOpen = false, onTimeline }: {
   row: JobRow;
   tr: Tr;
+  pad: string;
   isMobile: boolean;
   meta: string;
   right: string;
@@ -634,30 +640,31 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
       {right && <span className="mt-0.5 flex-none text-mini tabular-nums text-app-text-secondary">{right}</span>}
     </>
   );
-  // `min-w-0`: a long second line is cut, it never pushes the row's own button off the level.
-  const rowClass = (still: boolean) => `${menuRowClass(isMobile, { lines: true, still })} min-w-0`;
+  const rowClass = `flex w-full items-start gap-2 ${pad} ${isMobile ? 'py-2.5' : 'py-1.5'}`;
   if (row.tone === 'you') {
-    // What it asks, in its words, and the one way to answer it from here.
-    const touch = isMobile ? 'h-11' : 'coarse:h-11';
+    // A card: what it asks, in its words, and the one way to answer it from here.
+    const act = `inline-flex items-center gap-1 whitespace-nowrap rounded-sm bg-primary px-2.5 font-medium text-white hover:bg-primary/90 ${isMobile ? 'h-9 text-body' : 'h-6 text-mini coarse:h-11'}`;
     return (
-      <div {...rowMenu.target} data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone} className="pb-1.5">
+      <div {...rowMenu.target} data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone}>
         {rowMenu.menu}
-        <div className={rowClass(true)}>{body}</div>
+        <div className={rowClass}>{body}</div>
         {row.question && (
-          <div data-testid="agents-jobs-question" className={`${UNDER_TITLE} mr-3 text-app-text ${isMobile ? 'text-body-lg' : 'text-compact'}`}>“{row.question}”</div>
+          <div data-testid="agents-jobs-question" className={`${isMobile ? 'ml-11.5 text-body' : 'ml-9.5 text-compact'} mr-3 text-app-text`}>“{row.question}”</div>
         )}
         {(onOpen || onAutomation) && (
-          <div className={`${UNDER_TITLE} mt-1.5 flex flex-wrap gap-1.5`}>
+          <div className={`${isMobile ? 'ml-11.5' : 'ml-9.5'} mt-2 flex flex-wrap gap-1.5`}>
             {onOpen && (
-              <Button variant="primary" size="compact" testId="agents-jobs-open" onClick={onOpen} className={touch} trailing={<ChevronRight size={12} aria-hidden="true" />}>
+              <button type="button" data-testid="agents-jobs-open" onClick={onOpen} className={act}>
                 {tr(row.source === 'terminal' ? 'agentsJobs.openTerminal' : 'agentsJobs.openChat')}
-              </Button>
+                <ChevronRight size={12} aria-hidden="true" />
+              </button>
             )}
             {!onOpen && onAutomation && (
               // Topics' own Automazioni, on this automation: on the phone too, and after the hub's pages are gone.
-              <Button variant="primary" size="compact" testId="agents-jobs-open-hub" onClick={onAutomation} className={touch} trailing={<ChevronRight size={12} aria-hidden="true" />}>
+              <button type="button" data-testid="agents-jobs-open-hub" onClick={onAutomation} className={act}>
                 {tr('agentsJobs.openAutomations')}
-              </Button>
+                <ChevronRight size={12} aria-hidden="true" />
+              </button>
             )}
           </div>
         )}
@@ -668,8 +675,8 @@ function Row({ row, tr, isMobile, meta, right, failedWithdraw, onOpen, onWithdra
     <div {...rowMenu.target} data-testid={rowTestId(row)} data-kind={row.source} data-tone={row.tone} className="group flex items-start">
       {rowMenu.menu}
       {onOpen
-        ? <button type="button" onClick={onOpen} className={rowClass(false)}>{body}</button>
-        : <div className={rowClass(true)}>{body}</div>}
+        ? <button type="button" onClick={onOpen} className={`${rowClass} hover:bg-app-hover`}>{body}</button>
+        : <div className={rowClass}>{body}</div>}
       {onTimeline && (
         <button
           type="button"

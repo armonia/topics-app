@@ -61,9 +61,11 @@ declare const __BUILD_SHA__: string;
  * connected, the "cached data" notice, the shell's degraded boot. Statistics
  * live behind a gesture, alarms cannot. See `SidebarStatusBar`.
  *
- * AND WHAT STAYED IN SIGHT IN THEIR PLACE: Topics' memory, CPU and frame rate
- * on the user card, and on the phone a dot on the profile door whose colour is
- * the Mac's load (`TopicsLoadDot`).
+ * AND WHAT STAYED IN SIGHT IN THEIR PLACE: a dot next to the word «Topics»,
+ * whose colour is the load (`TopicsLoadDot`). The numbers answer "how much";
+ * the dot answers "is it fine", and only the second question gets asked all
+ * day. This menu shows both: the dot's own colour rides on the first row, so
+ * opening the menu after noticing a hot dot lands on the row that explains it.
  *
  * ── WHO YOU ARE DOES NOT LIVE HERE ─────────────────────────────────────────
  * The account sat at the top of this menu for two days. It was behind a
@@ -410,8 +412,8 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               onFocus={showInventory}
               className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
             >
-              {/* No Mac load here (18/12): it is the first line of the
-                  performance level, and the row has to stay on one line. */}
+              {/* No Mac load bar here any more (18/12): the card's laptop
+                  mark says it, and the row has to stay on one line. */}
               {/* The card's own chips: same icons, same sentences (as the
                   accessible names; the tooltip here is the inventory's). */}
               <LoadFigureChips load={load} labelled={false} />

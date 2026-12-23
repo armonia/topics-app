@@ -368,6 +368,7 @@ const NOT_AN_OBJECT: Record<string, string> = {
   'components/Agents/AgentDetail.tsx#tab': 'the view switch of the agent detail',
   'components/Automations/AutomationsPane.tsx#tab': 'the view switch of the automations pane',
   'components/Features/FeaturesPane.tsx#tab': 'the view switch of the features pane',
+  'components/Sidebar/AgentsJobsLevel.tsx#tab': 'the view switch of agents and jobs',
   'components/Sidebar/InboxPanel.tsx#tab': 'the view switch of the inbox',
 };
 

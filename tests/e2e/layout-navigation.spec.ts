@@ -95,7 +95,10 @@ test.describe("Layout & Navigation", () => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-02" });
     await goToApp(page);
 
-    await expect(layoutPage.userCard).toBeVisible({ timeout: 10000 });
+    // Verify connection status badge is visible
+    // NB: the aria-label / role="status" contract was dropped — the button is
+    // now testid-only (data-testid="connection-status"), so we assert visibility.
+    await expect(layoutPage.connectionStatus).toBeVisible({ timeout: 10000 });
   });
 
   test("LAYOUT-03: sidebar toggle via Cmd+B and toggle button", async ({
@@ -232,7 +235,7 @@ test.describe("Layout & Navigation", () => {
     // Ensure the app is loaded and WS is connected before testing sync.
     // NB: the aria-label / role="status" contract was dropped — the button is
     // testid-only now, so we assert visibility instead of the old attributes.
-    await expect(layoutPage.userCard).toBeVisible({ timeout: 10000 });
+    await expect(layoutPage.connectionStatus).toBeVisible({ timeout: 10000 });
 
     // The AUTHORITATIVE open-panels channel is pane-store-v2 now — the client
     // no longer writes localStorage['topics-open-panels']. Read the current

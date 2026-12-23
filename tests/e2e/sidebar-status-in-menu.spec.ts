@@ -56,18 +56,24 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     }));
     expect(titleShape, `the title is ${JSON.stringify(titleShape)}`).toEqual({ tag: "span", buttons: 0, svgs: 0, dots: 0, haspopup: null });
 
-    // 3) THE CARD IS IN THE LOWER HALF OF THE COLUMN: measured, not inferred.
-    //    It carries no lamp (23/12): the figures are enough, and an alarm has
-    //    its own row right above.
+    // 3) THE DOT IS ON THE CARD, in the LOWER half of the column: measured,
+    //    not inferred. It moved with the door: it used to sit on the title
+    //    because the title was the only thing always on screen.
+    const lamp = page.getByTestId("connection-status");
+    await expect(lamp).toBeVisible();
+    await expect(card.getByTestId("connection-status")).toHaveCount(1);
     const where = await page.evaluate(() => {
+      const s = document.querySelector('[data-testid="connection-status"]')!.getBoundingClientRect();
       const c = document.querySelector('[data-testid="identity-me-profile"]')!.getBoundingClientRect();
       const col = document.querySelector('[aria-label="Topics sidebar"]')!.getBoundingClientRect();
-      return { cardY: Math.round(c.y), halfway: Math.round(col.y + col.height / 2) };
+      return { lampY: Math.round(s.y), cardY: Math.round(c.y), halfway: Math.round(col.y + col.height / 2) };
     });
+    expect(where.lampY, `the dot is at ${where.lampY}, the column's halfway at ${where.halfway}`).toBeGreaterThan(where.halfway);
     expect(where.cardY, `the card is at ${where.cardY}, the column's halfway at ${where.halfway}`).toBeGreaterThan(where.halfway);
-    await expect(page.getByTestId("connection-status")).toHaveCount(0);
 
-    // 4) IT DOES NOT SHOUT WHEN ALL IS WELL.
+    // 4) IT DOES NOT SHOUT WHEN ALL IS WELL: no alarm declared, no pulse.
+    await expect(lamp).not.toHaveAttribute("data-alarm", "true");
+    await expect(lamp).not.toHaveClass(/animate-pulse/);
     await expect(page.getByTestId("ws-connection-status")).toHaveCount(0);
   });
 
@@ -95,16 +101,23 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
   });
 
-  test("la card non ha spie, e non cambia misura al click", async ({ page }) => {
+  test("la card ha UNA spia sola, e non cambia misura al click", async ({ page }) => {
     await goToApp(page);
     const card = page.getByTestId("identity-me-profile");
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    // 1) NO LAMP. A dot nobody can read was reported twice («I now see two dots
-    //    in the trigger», «the yellow dot is not clear»), and the laptop glyph
-    //    that took its place was asked to go on 23/12. Small ROUND things are
-    //    counted, not testids: the face is round too, but it is 14px, above the
-    //    12px a dot can be. The inside of the icons is geometry and is skipped.
+    // 1) ONE. Reported from the real UI: «I now see two dots in the trigger».
+    //    There were two because the alarm lamp had been added NEXT TO
+    //    `TopicsLoadDot`, which already did that job. Two dots 4px apart are not
+    //    two signals: they are one signal that looks broken. Small ROUND things
+    //    are counted, not testids, because the defect was precisely having two
+    //    different elements that look alike. The face is round too, but it is
+    //    14px, above the 12px a dot can be.
+    //    Since 18/12 the lamp is a laptop MARK (`data-load-dot`), not a dot: it
+    //    is counted by its handle, and the round-thing sweep must then find NO
+    //    dot at all. The sweep skips the inside of the card's icons: the strokes
+    //    of an SVG glyph are geometry, not a lamp anybody could mistake.
+    await expect(card.locator('[data-load-dot="true"]')).toHaveCount(1);
     const round = await card.evaluate((el) =>
       Array.from(el.querySelectorAll("*")).filter((n) => {
         if (n.closest("svg")) return false;
@@ -270,16 +283,30 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     }
   });
 
-  test("SIDEBAR-STATUS-01f: quando il collegamento cade, la riga lo dice senza aprire niente", async ({ page }) => {
+  test("SIDEBAR-STATUS-01f: quando il collegamento cade, la spia lo DICHIARA", async ({ page }) => {
+    // THE ALARM IS THE REASON THE TWO DOTS BECAME ONE, and until now no test
+    // could see it lit: `data-alarm` was asserted once and in the NEGATIVE
+    // (all well), and `ws-connection-status` once and in the negative (after
+    // reconnecting). Two guards saying "it is not here now" do not prove it
+    // knows how to appear.
+    //
     // The WS never connects: every attempt is closed in the client's face,
     // which is the state the requirement describes.
     await page.routeWebSocket(/\/ws/, (ws) => { ws.close(); });
     await goToApp(page);
 
-    // The row names it at the foot of the column, with the menu closed, and it
-    // is the one place that does.
-    await expect(page.getByTestId("ws-connection-status")).toBeVisible({ timeout: 20_000 });
+    const lamp = page.getByTestId("connection-status");
+    await expect(lamp).toBeVisible({ timeout: 20_000 });
+    // 1) THE DOT DECLARES IT, as an attribute: reading a hue back out of a
+    //    pixel means asserting the palette instead of the state. And it is
+    //    the dot ON THE CARD, with the menu closed: nobody opened anything.
+    await expect(lamp).toHaveAttribute("data-alarm", "true", { timeout: 20_000 });
+    await expect(lamp).toHaveClass(/animate-pulse/);
+    await expect(page.getByTestId("identity-me-profile").getByTestId("connection-status")).toHaveCount(1);
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
-    await expect(page.getByTestId("connection-status")).toHaveCount(0);
+    // 2) AND THE ROW NAMES IT, at the foot of the column, without opening
+    //    anything — the scenario in openspec/specs/topics whose own title is
+    //    «l'allarme si legge senza aprire niente». allow-italian: quoted title.
+    await expect(page.getByTestId("ws-connection-status")).toBeVisible({ timeout: 20_000 });
   });
 });

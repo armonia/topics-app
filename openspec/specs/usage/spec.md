@@ -1001,12 +1001,7 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 
 ### Requirement: USAGE-29 — The Dashboard names the sessions that spent the most in the last 24 hours, read as a stream
 
-`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists. A row's first action SHALL be «Apri» when a chat or a terminal of Topics runs the session, and open it there; for a session living elsewhere it SHALL be «Copia comando» and copy the command that resumes it, so no action says it opens what it only copies.
-
-#### Scenario: Open means open
-- **GIVEN** one session run by a chat of Topics and one of the desktop app
-- **WHEN** the list is drawn
-- **THEN** the first SHALL offer «Apri», which brings that chat to the front, and the second «Copia comando»
+`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists.
 
 #### Scenario: A subagent counts on its parent
 - **GIVEN** a session transcript and a subagent transcript of the same session

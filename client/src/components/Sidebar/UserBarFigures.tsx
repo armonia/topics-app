@@ -10,8 +10,8 @@
  *
  * ── THE FRAME RATE COSTS NOTHING MORE THAN IT DID ──────────────────────────
  * The sparkline reads `useFpsHistory`, the ring buffer of the one shared
- * monitor (`lib/fpsMonitor`) that `useLoadSampler` already keeps subscribed
- * for the published load. It does NOT call `requestActive`: the continuous 1 Hz
+ * monitor (`lib/fpsMonitor`) that the Mac mark already keeps subscribed for
+ * the published load. It does NOT call `requestActive`: the continuous 1 Hz
  * cadence keeps a `requestAnimationFrame` loop running every frame, which is
  * the cost the monitor's resting cadence (a 0.4 s burst every ~4.4 s, paused
  * whenever the window is hidden or unfocused) exists to avoid. The curve is
@@ -33,7 +33,7 @@ addCatalogue('en', SYSTEM_ROW_EN);
 
 const GLYPH = 11;
 
-function FigureChip({ figure, testId, icon: Icon, labelled }: {
+function FigureChip({ figure, testId, icon: Icon, labelled, yields = false }: {
   figure: Figure;
   testId: string;
   icon: typeof Cpu;
@@ -41,6 +41,8 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
    *  hover lists what holds the memory): the sentence stays as the accessible
    *  name, the native tooltip is the host's. */
   labelled: boolean;
+  /** Steps aside on a narrow card (see `LoadFigureChips`). */
+  yields?: boolean;
 }) {
   return (
     <span
@@ -48,7 +50,7 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
       role="img"
       aria-label={figure.label}
       title={labelled ? figure.label : undefined}
-      className="flex flex-shrink-0 items-center gap-0.5"
+      className={`${yields ? YIELDS : 'flex'} flex-shrink-0 items-center gap-0.5`}
     >
       <Icon size={GLYPH} aria-hidden="true" className="flex-shrink-0 opacity-80" />
       <span aria-hidden="true">{figure.text}</span>
@@ -56,15 +58,20 @@ function FigureChip({ figure, testId, icon: Icon, labelled }: {
   );
 }
 
-/** Memory and CPU of Topics, app and server. */
-export function LoadFigureChips({ load, labelled = true }: { load: SystemLoad | null; labelled?: boolean }) {
+/** A figure that yields to the quota badge: hidden on a card narrower than
+ *  20rem (`@xs`), a flex row from there up. */
+const YIELDS = 'hidden @xs:flex';
+
+/** Memory and CPU of Topics, app and server. `yieldsToBadge`: both chips
+ *  step aside on a narrow card, so the quota badge keeps its words whole. */
+export function LoadFigureChips({ load, labelled = true, yieldsToBadge = false }: { load: SystemLoad | null; labelled?: boolean; yieldsToBadge?: boolean }) {
   const tr = useT();
   const memory = memoryFigure(load, tr);
   const cpu = cpuFigure(load, tr);
   return (
     <>
-      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} />}
-      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled={labelled} />}
+      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} yields={yieldsToBadge} />}
+      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled={labelled} yields={yieldsToBadge} />}
     </>
   );
 }
@@ -83,7 +90,7 @@ function toneClass(tone: FpsTone): string {
  * a separate one beside it would spend twelve pixels of a 236px card to say
  * what the curve already shows.
  */
-export function FpsFigureChip() {
+export function FpsFigureChip({ yieldsToBadge = false }: { yieldsToBadge?: boolean }) {
   const tr = useT();
   const figure = fpsFigure(useFpsHistory(), tr);
   if (!figure) return null;
@@ -108,7 +115,7 @@ export function FpsFigureChip() {
       role="img"
       aria-label={figure.label}
       title={figure.label}
-      className={`flex flex-shrink-0 items-center gap-0.5 ${toneClass(figure.tone)}`}
+      className={`${yieldsToBadge ? YIELDS : 'flex'} flex-shrink-0 items-center gap-0.5 ${toneClass(figure.tone)}`}
     >
       {/* THE CURVE GOES FIRST WHEN ROOM RUNS OUT (18/12): under 224 px of
           card content (the 248 column: 236 wide, 220 inside its padding) it

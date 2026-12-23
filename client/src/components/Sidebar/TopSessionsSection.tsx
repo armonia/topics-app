@@ -4,16 +4,13 @@
  * opens from `GET /api/usage/top-sessions`. With no transcripts the section is
  * not drawn at all.
  *
- * Actions: "Open" goes to the chat or the terminal of Topics that runs the
- * session. A session living elsewhere (the desktop app, another terminal) may
- * be running there, and resuming it here would put a second writer next to
- * the first: its action copies the resume command, and says so. "Write" sends a message into it through the server.
+ * Actions: "Open" copies the command that resumes the session in its folder;
+ * "Write" sends a message into it through the server.
  */
 import { useEffect, useState } from 'react';
-import { Copy, ExternalLink, MessageSquare } from 'lucide-react';
+import { Copy, MessageSquare, Terminal } from 'lucide-react';
 import { useCopyWithToast } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
-import { useTerminalSessions } from '../../contexts/TopicsContext';
 import { useT } from '../../hooks/useT';
 import { apiFetch } from '../../lib/shell/net';
 import { Button } from '../../ui/primitives/Button';
@@ -39,7 +36,6 @@ export function TopSessionsSection() {
   const [text, setText] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const copy = useCopyWithToast();
-  const terminals = useTerminalSessions();
 
   useEffect(() => {
     let alive = true;
@@ -52,18 +48,8 @@ export function TopSessionsSection() {
 
   if (sessions.length === 0) return null;
 
-  /** The row's first action: the place of Topics that runs the session, else the command that resumes it. */
-  const reach = (s: TopSession) => {
-    const terminal = terminals.find((t) => t.claudeSessionId === s.id);
-    if (s.topicId || terminal) {
-      return {
-        label: tr('topSessions.openAction'), icon: ExternalLink,
-        run: () => window.dispatchEvent(s.topicId
-          ? new CustomEvent('topics:open-topic', { detail: { topicId: s.topicId, mode: 'permanent', reveal: true } })
-          : new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: terminal!.id, name: terminal!.name } })),
-      };
-    }
-    return { label: tr('topSessions.copyCommand'), icon: Copy, run: () => copy(`claude --resume ${s.id}`) };
+  const open = (s: TopSession) => {
+    void navigator.clipboard?.writeText(`claude --resume ${s.id}`).then(() => setNote(tr('topSessions.copied')), () => {});
   };
   const send = async (s: TopSession) => {
     const res = await apiFetch('/api/usage/top-sessions/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: s.id, text }) });
@@ -73,26 +59,24 @@ export function TopSessionsSection() {
 
   return (
     <div data-testid="top-sessions" className="mb-2 border-b border-app-border pb-2">
-      <div className="px-1 pb-1 text-mini uppercase tracking-wide text-app-text-faint">{tr('topSessions.title')}</div>
-      {sessions.map((s) => {
-        const first = reach(s);
-        return (
+      <div className="px-1 pb-1 text-mini font-medium text-app-text">{tr('topSessions.title')}</div>
+      {sessions.map((s) => (
         // A session is an object: right-click offers the row's own verbs (open, write) plus its id.
         <WithObjectMenu
           key={s.id}
           label={s.title || s.id.slice(0, 8)}
           testId="top-session-menu"
           items={[
-            { id: 'open', ...first },
+            { id: 'open', label: tr('topSessions.openAction'), icon: Terminal, run: () => open(s) },
             { id: 'write', label: tr('topSessions.writeAction'), icon: MessageSquare, run: () => setWriting(writing === s.id ? null : s.id) },
             { id: 'copy-id', label: tr('objectMenu.copyId'), icon: Copy, run: () => copy(s.id), separated: true },
           ]}
         >
         {(menuTarget) => (
-        <div data-testid="top-session-row" className="-mx-2 px-3 py-1.5 transition-colors hover:bg-app-hover" {...menuTarget}>
+        <div data-testid="top-session-row" className="px-1 py-1" {...menuTarget}>
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-compact text-app-text coarse:text-body-lg" title={s.cwd ?? undefined}>{s.title || s.id.slice(0, 8)}</span>
-            {s.dominatesProject && <span data-testid="top-session-badge" className="flex-shrink-0 rounded-xs bg-primary/15 px-1 text-mini text-primary">{tr('topSessions.dominates')}</span>}
+            <span className="min-w-0 flex-1 truncate text-app-text" title={s.cwd ?? undefined}>{s.title || s.id.slice(0, 8)}</span>
+            {s.dominatesProject && <span data-testid="top-session-badge" className="flex-shrink-0 rounded bg-primary/15 px-1 text-mini text-primary">{tr('topSessions.dominates')}</span>}
             <span className="w-10 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{Math.round(s.weekShare * 100)}%</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-2 text-mini text-app-text-faint">
@@ -101,7 +85,7 @@ export function TopSessionsSection() {
             <span>{tr('topSessions.context', { tokens: compactTokens(s.avgContext) })}</span>
             <span>{tr('topSessions.open', { time: openFor(s.openMs) })}</span>
             <span className="ml-auto flex gap-1">
-              <span data-testid="top-session-open" className="inline-flex"><Button size="sm" variant="ghost" onClick={first.run}>{first.label}</Button></span>
+              <span data-testid="top-session-open" className="inline-flex"><Button size="sm" variant="ghost" onClick={() => open(s)}>{tr('topSessions.openAction')}</Button></span>
               <span data-testid="top-session-write" className="inline-flex"><Button size="sm" variant="ghost" onClick={() => setWriting(writing === s.id ? null : s.id)}>{tr('topSessions.writeAction')}</Button></span>
             </span>
           </div>
@@ -114,8 +98,7 @@ export function TopSessionsSection() {
         </div>
         )}
         </WithObjectMenu>
-        );
-      })}
+      ))}
       {note && <div className="px-1 pt-1 text-mini text-app-text-faint">{note}</div>}
     </div>
   );

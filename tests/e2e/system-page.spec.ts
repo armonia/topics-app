@@ -137,9 +137,9 @@ test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   const { fix } = await stage(page);
 
-  // The bell counts the one that asks something of the person (the job with no agent).
-  const count = page.getByTestId("inbox-count");
-  await expect(count).toHaveText("1", { timeout: 10_000 });
+  const count = page.getByTestId("identity-system-problems");
+  await expect(count).toHaveText("2", { timeout: 10_000 });
+  await expect(count).toHaveAttribute("data-severity", "error");
   const rows = page.getByTestId("system-health-row");
   await expect(rows).toHaveCount(2);
   await expect(rows.first().getByTestId("system-health-open")).toBeVisible();
@@ -147,7 +147,8 @@ test("tutto ciò che è rotto in un posto, e il numero scende (SYSTEM-04)", asyn
   fix();
   await page.getByTestId("system-health-refresh").click();
   await expect(rows).toHaveCount(1);
-  await expect(count).toHaveCount(0, { timeout: 10_000 });
+  await expect(count).toHaveText("1", { timeout: 10_000 });
+  await expect(count).toHaveAttribute("data-severity", "warning");
 });
 
 test("memorie spiegate e cercabili (SYSTEM-05)", async ({ page }, info) => {

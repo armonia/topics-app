@@ -15,6 +15,7 @@ const AGENTS_JOBS_IT: Dict = {
   'agentsJobs.hubDown': 'Hub non raggiungibile: vedi solo Topics',
   'agentsJobs.hubDownSince': 'Hub fermo da {t} · dati delle {time}',
   'agentsJobs.hubDownFor': 'hub giù da {t}',
+  'agentsJobs.back': 'Sistema',
   'agentsJobs.close': 'Chiudi',
   'agentsJobs.retry': 'Riprova',
   'agentsJobs.filter.running': 'In corso',

@@ -34,7 +34,8 @@ test.describe("System & Infrastructure", () => {
     // installation, and restarts nothing.
     await goToApp(page);
 
-    await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 15000 });
+    const lamp = page.getByTestId("connection-status");
+    await expect(lamp).toBeVisible({ timeout: 15000 });
 
     await openMachinePanel(page);
     const panel = page.getByTestId("system-status-panel");

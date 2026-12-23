@@ -16,22 +16,17 @@
  *      switched, a token expired.
  *   4. «To look at»: the Mac under strain, projects over their budget,
  *      contradictions between the agents' rules.
- *   5. «System»: what the agents' health check found, one row per problem,
- *      each opening the place that fixes it (until 23/12 a bare number on the
- *      face of the user card).
- *   6. «Finished»: as the inbox has always listed them.
+ *   5. «Finished»: as the inbox has always listed them.
  *
  * An empty group is not there at all. Without the hub the hub's parts are
  * empty, so the panel is the Topics inbox of before.
  *
  * ONE LEDGER: the bell's button, the «Ora» tab, the Dock and the tray all say
- * how many rows of these groups ask for the person (`bellTotal`), nothing
- * else: every row but the system's housekeeping, listed and not counted. Before, the Dock
+ * how many rows these groups hold (`bellTotal`), nothing else. Before, the Dock
  * counted the lit subjects of Topics, the button the «Decide» group alone and
  * the tab every row: three numbers for one list (153, 104, 224 on 22/11).
  */
 import type { NeedsYouRow } from '../../../shared/needs-you';
-import type { HealthProblem } from '../../../shared/agents-health';
 import type { OpenQuestion } from '../../../shared/open-questions';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
@@ -43,7 +38,7 @@ import type { HubLiveState } from '../state/hubLive';
 import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } from './hubSignals';
 import type { AutomationWait } from './hubGates';
 
-export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'system', 'finished'] as const;
+export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'finished'] as const;
 export type BellGroupKey = (typeof BELL_GROUP_ORDER)[number];
 
 /** A hub group shows this many rows, then «N more». */
@@ -67,7 +62,6 @@ export type BellEntry =
   | { source: 'alert'; key: string; alert: FiringAlert }
   | { source: 'account'; key: string; event: AccountEvent }
   | { source: 'contradiction'; key: string; item: Contradiction }
-  | { source: 'health'; key: string; problem: HealthProblem }
   | { source: 'needs-you'; key: string; row: NeedsYouRow }
   | { source: 'open-question'; key: string; question: OpenQuestion; chatName: string; sessionKey: string };
 
@@ -164,22 +158,11 @@ function needsYouEntries(rows: readonly NeedsYouRow[]): BellEntry[] {
   return rows.map((row) => ({ source: 'needs-you' as const, key: row.key, row }));
 }
 
-/**
- * Whether a system problem asks something of the person: something does not
- * work (an error: a job nobody runs, a tool server down), or two sources
- * disagree and only the person can say which one counts. The rest (an index
- * near its limit, a chat with no name) is housekeeping: listed, never counted.
- */
-export function healthAsks(problem: Pick<HealthProblem, 'severity' | 'type'>): boolean {
-  return problem.severity === 'error' || problem.type === 'source-contradiction';
-}
-
 export function bellGroups(
   model: { waiting: readonly InboxItem[]; finished: readonly InboxItem[] },
   hub: BellHub,
   needsYou: readonly NeedsYouRow[] | null = null,
   openQuestions: readonly BellOpenQuestion[] = [],
-  health: readonly HealthProblem[] = [],
 ): BellGroup[] {
   const budget = hub.alerts.filter((a) => a.source === PROJECT_BUDGET_SOURCE);
   const pace = hub.alerts.filter((a) => a.source !== PROJECT_BUDGET_SOURCE);
@@ -220,19 +203,14 @@ export function bellGroups(
         ...hub.contradictions.map((item): BellEntry => ({ source: 'contradiction', key: item.id, item })),
       ],
     },
-    {
-      key: 'system',
-      entries: [...health.filter(healthAsks), ...health.filter((p) => !healthAsks(p))]
-        .map((problem): BellEntry => ({ source: 'health', key: `health:${problem.id}`, problem })),
-    },
     { key: 'finished', entries: model.finished.filter((item) => item.kind !== 'job').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
   ];
   return groups.filter((g) => g.entries.length > 0);
 }
 
-/** THE ONE NUMBER: the rows of «Ora» that ask for the person. The button, the tab, the Dock and the tray all say this. */
+/** THE ONE NUMBER: how many rows «Ora» lists. The button, the tab, the Dock and the tray all say this. */
 export function bellTotal(groups: readonly BellGroup[]): number {
-  return groups.reduce((n, g) => n + g.entries.filter((e) => e.source !== 'health' || healthAsks(e.problem)).length, 0);
+  return groups.reduce((n, g) => n + g.entries.length, 0);
 }
 
 /** The colour of the button's pill: amber when something waits for an answer, blue for the finished, grey for warnings alone. */

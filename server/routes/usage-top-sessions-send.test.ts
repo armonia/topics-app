@@ -24,10 +24,9 @@ function fixture(ageMs: number) {
   return root;
 }
 
-function router(role: "owner" | "guest", root: string, chat: { id: string; archived: boolean } | null = null) {
+function router(role: "owner" | "guest", root: string) {
   const ctx = {
-    db: { prepare: () => ({ get: () => (chat ? { sessionKey: "k" } : null) }) },
-    getTopicBySessionKey: () => chat,
+    db: {},
     json: (body: unknown, status = 200) => new Response(JSON.stringify(body), { status }),
     requestIdentity: () => ({ role, deviceId: "d1" }),
   } as unknown as AppContext;
@@ -38,22 +37,6 @@ const call = (r: ReturnType<typeof router>, path: string, init?: RequestInit) =>
   r(new Request(`http://x${path}`, init), new URL(`http://x${path}`), path, init?.method ?? "GET");
 const send = (r: ReturnType<typeof router>) =>
   call(r, "/api/usage/top-sessions/send", { method: "POST", body: JSON.stringify({ sessionId: ID, text: "hi" }) });
-
-describe("GET /api/usage/top-sessions", () => {
-  const listed = async (chat: { id: string; archived: boolean } | null) => {
-    const res = (await call(router("owner", fixture(3_600_000), chat), "/api/usage/top-sessions"))!;
-    return ((await res.json()) as { sessions: Array<{ topicId?: string }> }).sessions[0];
-  };
-
-  test("a session run by a chat names it, so «Open» has somewhere to go", async () => {
-    expect((await listed({ id: "chat-1", archived: false }))?.topicId).toBe("chat-1");
-  });
-
-  test("a session of nobody, or of an archived chat, names none", async () => {
-    expect((await listed(null))?.topicId).toBeUndefined();
-    expect((await listed({ id: "chat-1", archived: true }))?.topicId).toBeUndefined();
-  });
-});
 
 describe("POST /api/usage/top-sessions/send", () => {
   test("a guest gets 403, the owner gets 200 with a fake binary", async () => {

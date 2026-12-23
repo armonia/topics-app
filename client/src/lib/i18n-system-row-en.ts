@@ -9,6 +9,8 @@ const SYSTEM_ROW_EN: Dict = {
   'system.row': 'System',
   'system.rowTitle': 'Health, harness, tools and memories of the agents',
   'system.rowProblems': '{n} to fix',
+  'system.problemsOne': '1 problem to fix: open System from the menu',
+  'system.problemsMany': '{n} problems to fix: open System from the menu',
   'userBar.memory': 'Memory used by Topics, app and server: {value}',
   'userBar.memoryPartial': 'Memory used by Topics, app and server: about {value}, one of the two parts cannot be measured from here',
   'userBar.cpu': 'Processor used by Topics, app and server: {value} of the whole Mac (100% = every core busy)',
@@ -23,6 +25,8 @@ const SYSTEM_ROW_EN: Dict = {
   'userBar.mac.scale': 'This is the whole Mac, not just Topics: green under 60%, amber up to 85%, red above.',
   'userBar.mac.axisCpu': 'CPU',
   'userBar.mac.axisRam': 'RAM',
+  'userBar.alarm.offline': 'Connection to the server lost: the figures stay at the last reading until it is back.',
+  'userBar.alarm.data': 'Data notice: {text}',
   'userBar.menuShortcut': '{keys} opens the menu',
   'userBar.activity': 'Activity',
 };

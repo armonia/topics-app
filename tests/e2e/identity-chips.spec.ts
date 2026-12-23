@@ -544,6 +544,8 @@ test.describe("the foot of the column", () => {
     await expect(numbers).toContainText(/\d+(\.\d+)?\s?(MB|GB)/, { timeout: 20000 });
     await expect(numbers).toContainText(/\d+%/);
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    // And the dot, whose tint is the verdict, is on the same card.
+    await expect(card.getByTestId("connection-status")).toBeVisible();
   });
 
   test("CHIPS-08: the delivery clip, the band at the three widths", async () => {

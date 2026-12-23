@@ -399,11 +399,7 @@ pastiglie erano l'unica via d'accesso, questa riga no — le stesse persone, e
 anche quelle non connesse, stanno a un click nel menu della card.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
-CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
-sta in un posto solo: la card NON SHALL portare i problemi del Sistema (sono righe
-della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
-di collegamento (SIDEBAR-STATUS-01). Il nome SHALL leggersi intero già nella
-colonna più stretta, quando lo spazio c'è.
+CONSUMO della macchina (memoria, CPU, e il pallino la cui tinta è il verdetto).
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un
 menu solo, che tiene: account, amici, organizzazioni, i comandi della colonna e
@@ -438,13 +434,7 @@ dal dizionario.
 #### Scenario: il consumo è sulla card
 
 - **GIVEN** un desktop con le misure disponibili
-- **THEN** la card mostra memoria, CPU e fluidità senza aprire niente
-
-#### Scenario: il Sistema ha dei problemi e una quota è finita
-
-- **GIVEN** due problemi nel Sistema e un piano al 100%
-- **THEN** la card è quella di sempre, senza numeri sulla faccia e senza quota
-- **AND** la campanella li elenca, una riga ciascuno
+- **THEN** la card mostra memoria e CPU senza aprire niente
 
 ### Requirement: TOPIC-PREVIEW-01 — Le due gemelle della potatura hanno UNA testata sola
 
@@ -737,16 +727,29 @@ fascia dell'identita' non esiste — ma le voci SHALL essere quelle, non una cop
 
 Il taglio non e' «tutto dentro». Un ALLARME non e' una statistica: dire «sei
 offline» o «mi sto riconnettendo» dietro un gesto significa che l'app e'
-scollegata e chi la guarda non lo sa finche' non apre un menu. Quindi le righe
-che NOMINANO il guasto (WebSocket non connesso, avvio degradato, avviso sui dati)
-SHALL comparire in fondo alla colonna, sopra la fascia, senza aprire niente, e
-solo quando c'e' qualcosa da dire.
+scollegata e chi la guarda non lo sa finche' non apre un menu. Quindi la fascia
+in fondo SHALL portare un pallino — piccolo, senza testo, senza costare altezza —
+che SHALL DICHIARARE l'allarme quando c'e' qualcosa che non puo' aspettare:
+WebSocket non connesso, avvio degradato, avviso sui dati. E le righe che NOMINANO
+il guasto SHALL comparire in fondo alla colonna, sopra la fascia, senza aprire
+niente.
 
-LA CARD NON SHALL PORTARE UNA SPIA. Fino al 23/12 ne aveva una, prima un pallino
-e poi un portatile, che diceva insieme il carico del Mac e l'allarme: due volte
-chi la guardava non ha capito cosa fosse, e l'allarme era gia' scritto in parole
-una riga piu' su. Sul telefono il pallino resta sulla porta Profilo
-(MOBILE-CHROME-07).
+E' UN PALLINO SOLO, e risponde a due domande diverse. Il testo di questo
+requisito ne pretendeva uno che a tutto a posto fosse INVISIBILE, e per due
+giorni ce ne sono stati davvero due: quello del carico, che c'era sempre, e una
+seconda spia accanto, accesa solo in allarme. Segnalato dal vivo il 31/08 —
+«ora vedo due pallini nel trigger» — e la lettura era giusta: due tondi a
+quattro pixel di distanza non sono due segnali, sono un segnale che sembra
+rotto. Sono stati fusi. Quindi il pallino SHALL essere sempre dipinto (la sua
+tinta e' il carico: risponde a «quanto»), e l'allarme SHALL essere una
+DICHIARAZIONE su di lui — un attributo che un test puo' leggere, piu' la
+pulsazione — che SHALL scavalcare la tinta del carico: «sei offline» conta piu'
+di «la macchina e' impegnata», e dipingere le due cose sullo stesso tondo
+vorrebbe dire non dirne nessuna. A tutto a posto il pallino NON SHALL dichiarare
+nessun allarme e NON SHALL pulsare, perche' una spia sempre accesa non e' una
+spia. Il pallino sta sulla CARD, che e' l'elemento sempre montato del chrome:
+prima stava sul titolo perche' il titolo era l'unica cosa sempre a video, e
+quella ragione si e' spostata insieme alla porta.
 
 L'identita' resta desktop-only. Gli scenari di questo requisito cominciavano
 TUTTI con «GIVEN un desktop», e intanto quelle righe erano le uniche superfici
@@ -767,7 +770,7 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **WHEN** si guarda la colonna dei topic
 - **THEN** in fondo NON c'e' nessuna barra di stato: solo le chip e la card
 - **AND** in alto c'e' la sola parola «Topics», senza chevron e senza pallino
-- **AND** sulla card non c'e' nessuna spia
+- **AND** il pallino sulla card NON dichiara nessun allarme e non pulsa
 
 #### Scenario: l'allarme si legge senza aprire niente
 - **GIVEN** un desktop col WebSocket non connesso, o un avvio degradato
@@ -777,7 +780,8 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 #### Scenario: la connessione cade
 - **GIVEN** la stessa colonna, col menu CHIUSO
 - **WHEN** il WebSocket passa a non connesso
-- **THEN** in fondo alla colonna compare la riga che nomina il guasto
+- **THEN** il pallino sulla card DICHIARA l'allarme e pulsa
+- **AND** in fondo alla colonna compare la riga che nomina il guasto
 - **AND** succede senza che nessuno abbia aperto niente
 
 #### Scenario: i numeri si leggono dal menu
