@@ -33,6 +33,10 @@ struct State {
     requests: Vec<String>,
     /// An older Topics: `tools` is not known and is left out of the chat.
     ignores_tools: bool,
+    /// The bodies of the forks asked.
+    forks: Vec<Value>,
+    /// The beginning did not fit: where the copy starts.
+    history_from: Option<String>,
 }
 
 /// What the agent of a chat answers: (session key, text it received).
@@ -149,7 +153,11 @@ fn serve(mut stream: std::net::TcpStream, s: Arc<Mutex<State>>, working: Arc<Ato
                 let mut st = s.lock().unwrap();
                 let parent = st.topics.iter().find(|t| t["id"] == *id).cloned().unwrap();
                 let n = st.topics.len();
-                let copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "gone": parent["gone"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x"}, "tools": if st.ignores_tools { Value::Null } else { v["tools"].clone() }});
+                st.forks.push(v.clone());
+                let mut copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "gone": parent["gone"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x"}, "tools": if st.ignores_tools { Value::Null } else { v["tools"].clone() }});
+                if let Some(from) = &st.history_from {
+                    copy["forkedFrom"]["historyFrom"] = json!(from);
+                }
                 st.topics.push(copy.clone());
                 copy
             };
@@ -838,6 +846,30 @@ async fn a_finished_job_that_comes_back_opens_again_under_its_key() {
     assert_eq!(copies.len(), 2);
     let asked = &b.topics.asked(copies[1]["sessionKey"].as_str().unwrap())[0];
     assert!(asked.contains("Turni: 11, 12, 21") && asked.contains("manca lo sconto") && asked.contains("<esito-precedente>\nEsito") && !asked.contains("Tokyo"), "{asked}");
+}
+
+// ---------- what the copy carries ----------
+
+// @covers RETRO-08
+#[tokio::test(flavor = "multi_thread")]
+async fn the_copy_is_asked_for_the_period_of_its_jobs_and_only_the_text() {
+    // the beginning fits, it does not, and it does not in a copy found again after a cut request
+    for (name, from, cut) in [("period", None, false), ("period-cut", Some("2026-12-07T09:30:00.000Z"), false), ("period-found", Some("2026-12-07T09:30:00.000Z"), true)] {
+        let b = Bed::new(name, quick("fatto"));
+        let (first, last) = (now_ms() - 5 * DAY, now_ms() - 3 * DAY);
+        b.thread("900", 1, first, true);
+        b.heard(2, "discord:100:900", "100", Some("900"), "ancora una cosa", false, last);
+        b.topics.s.lock().unwrap().history_from = from.map(String::from);
+        b.topics.cut_fork.store(cut, Ordering::SeqCst);
+        b.service().tick(now_ms()).await;
+        b.service().tick(now_ms()).await;
+        let asked = b.topics.s.lock().unwrap().forks.clone();
+        assert_eq!((asked.len(), asked[0]["textOnly"].as_bool()), (1, Some(true)), "{asked:?}");
+        let at = |k: &str| chrono::DateTime::parse_from_rfc3339(asked[0][k].as_str().unwrap()).unwrap().timestamp_millis();
+        assert_eq!((at("from"), at("until")), (first - 6 * HOUR, last + HOUR));
+        let question = b.topics.asked(b.topics.copies()[0]["sessionKey"].as_str().unwrap()).remove(0);
+        assert_eq!(question.contains("questa copia comincia dal 07/12/2026"), from.is_some(), "{question}");
+    }
 }
 
 // ---------- guests ----------

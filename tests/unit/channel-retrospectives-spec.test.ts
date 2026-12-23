@@ -1,7 +1,7 @@
 /**
  * Links the channel-retrospectives requirements to the Rust tests that exercise
  * them (cargo runs those in the `channels` CI job; the coverage gate only reads TS).
- * @covers RETRO-01, RETRO-02, RETRO-03, RETRO-04, RETRO-05, RETRO-06, RETRO-07
+ * @covers RETRO-01, RETRO-02, RETRO-03, RETRO-04, RETRO-05, RETRO-06, RETRO-07, RETRO-08
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -47,6 +47,7 @@ const TESTS: Record<string, string[]> = {
     "a_channel_with_threads_has_its_plain_questions_divided_and_its_long_work_in_the_thread",
     "a_wrong_division_is_asked_once_more",
     "a_division_wrong_twice_is_thrown_away_with_a_line_in_the_log",
+    "the_copy_is_asked_for_the_period_of_its_jobs_and_only_the_text",
     "guests_and_the_others_of_one_thread_never_share_a_retrospective",
     "a_day_of_guests_and_the_others_is_divided_apart",
     "guests_switched_off_again_are_left_alone",

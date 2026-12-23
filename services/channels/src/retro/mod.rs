@@ -42,8 +42,10 @@ pub(crate) fn init(c: &Connection) -> rusqlite::Result<()> {
     )?;
     // walled: messages of guests. A thread where guests and others both write is two jobs
     for table in ["job_diary", "retro_jobs", "retro_splits", "retro_runs"] {
-        add_walled(c, table)?;
+        add_column(c, table, "walled", "INTEGER NOT NULL DEFAULT 0")?;
     }
+    // the instant the copy starts from, when the beginning did not fit the model
+    add_column(c, "retro_runs", "history_from", "TEXT")?;
     c.execute_batch(
         "DROP INDEX IF EXISTS retro_jobs_thread;
          CREATE UNIQUE INDEX IF NOT EXISTS retro_jobs_place ON retro_jobs(channel, chat, thread, walled) WHERE thread IS NOT NULL;",
@@ -51,12 +53,12 @@ pub(crate) fn init(c: &Connection) -> rusqlite::Result<()> {
 }
 
 /// Another process may add the column at the same moment, so what counts is that it is there afterwards.
-fn add_walled(c: &Connection, table: &str) -> rusqlite::Result<()> {
-    let there = || c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = 'walled')", [table], |r| r.get::<_, bool>(0));
+fn add_column(c: &Connection, table: &str, name: &str, kind: &str) -> rusqlite::Result<()> {
+    let there = || c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)", [table, name], |r| r.get::<_, bool>(0));
     if there()? {
         return Ok(());
     }
-    let added = c.execute(&format!("ALTER TABLE {table} ADD COLUMN walled INTEGER NOT NULL DEFAULT 0"), []);
+    let added = c.execute(&format!("ALTER TABLE {table} ADD COLUMN {name} {kind}"), []);
     if there()? { Ok(()) } else { added.map(|_| ()) }
 }
 
