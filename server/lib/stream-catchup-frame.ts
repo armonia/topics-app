@@ -118,6 +118,25 @@ export function withLiveToolTails<M extends { toolCalls?: readonly ToolCall[]; b
   return { ...message, blocks, toolCalls: callsChanged ? toolCalls : message.toolCalls };
 }
 
+/**
+ * A row of a turn in flight as its readers must see it: on a re-adopted turn,
+ * the replay so far in place of the body on disk (`ActiveStream.replayedBlocks`).
+ * The same reference on any other turn.
+ */
+export function asReplayed<M extends Pick<StoredMessage, "content" | "thinking" | "toolCalls" | "blocks">>(
+  message: M,
+  stream: Pick<ActiveStream, "content" | "thinking" | "replayedBlocks"> | undefined,
+): M {
+  if (!stream?.replayedBlocks) return message;
+  return {
+    ...message,
+    content: stream.content,
+    thinking: stream.thinking || undefined,
+    toolCalls: undefined,
+    blocks: stream.replayedBlocks(),
+  };
+}
+
 /** What the frame carries of the partial message, once trimmed. */
 export interface CatchupMessagePayload {
   toolCalls?: readonly ToolCall[];
@@ -139,7 +158,7 @@ export function leanCatchupMessage(partial: Pick<StoredMessage, "toolCalls" | "b
 }
 
 /** The stream state the frame is built from: the registry entry, minus what it does not ship. */
-export type CatchupStreamState = Pick<ActiveStream, "content" | "thinking" | "isThinking" | "messageId" | "retry" | "slow" | "liveToolTails">;
+export type CatchupStreamState = Pick<ActiveStream, "content" | "thinking" | "isThinking" | "messageId" | "retry" | "slow" | "liveToolTails" | "replayedBlocks">;
 
 /**
  * The whole `stream:catchup` frame for one active stream.
@@ -154,7 +173,8 @@ export function buildStreamCatchupFrame(args: {
   partial: Pick<StoredMessage, "toolCalls" | "blocks">;
 }): Record<string, unknown> {
   const { sessionKey, topicId, stream, partial } = args;
-  const { toolCalls, blocks } = withLiveToolTails(leanCatchupMessage(partial), stream.liveToolTails);
+  const shown = stream.replayedBlocks ? { blocks: stream.replayedBlocks() } : partial;
+  const { toolCalls, blocks } = withLiveToolTails(leanCatchupMessage(shown), stream.liveToolTails);
   return {
     type: "stream:catchup",
     sessionKey,
@@ -165,6 +185,9 @@ export function buildStreamCatchupFrame(args: {
     isThinking: stream.isThinking,
     toolCalls,
     blocks,
+    // This frame REPLACES what the client shows: an empty field means the
+    // replay has not re-emitted it yet, not that the server has nothing to say.
+    ...(stream.replayedBlocks ? { reattached: true } : {}),
     // The wait the turn is in, if any: `stream:retry` / `stream:slow`
     // were broadcast before this client existed (`ActiveStream.retry`).
     ...(stream.retry ? { retry: stream.retry } : {}),
