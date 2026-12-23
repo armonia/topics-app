@@ -162,11 +162,12 @@ test.describe('from the second visit on, with the service worker in control', ()
     await context.exposeBinding('handoffAsked', (_source, body: string) => { asked.push(body); });
     await context.addInitScript((endpoint) => {
       const realFetch = window.fetch.bind(window);
-      window.fetch = async (input, init) => {
+      const stubbedFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         if (input !== endpoint) return realFetch(input, init);
         await (window as unknown as { handoffAsked: (body: unknown) => Promise<void> }).handoffAsked(init?.body);
         return Response.json({ opened: true });
       };
+      window.fetch = Object.assign(stubbedFetch, window.fetch);
       window.close = () => {};
     }, OPEN_IN_APP_PATH);
     const outside = await context.newPage();
