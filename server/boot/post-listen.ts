@@ -30,6 +30,8 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
+import { nativeDetachedEnabled } from "../providers/native/detached-turn";
+import { bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -50,6 +52,9 @@ export function bootPostListen(scope: AfterRelay) {
   // Phase B · DAEMON-01: finalise state file once Bun.serve owns a port.
   // `server.port` reflects the *actual* port (Bun resolves 0 → ephemeral).
   const daemonState = writeState(server.port ?? PORT);
+
+  // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
+  if (nativeDetachedEnabled()) void bootTurnHost();
 
   // The release after a land: its hook, and the end of one a restart interrupted.
   // Quiet mode publishes nothing: a copy's settings still name the real production checkout.

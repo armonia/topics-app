@@ -63,6 +63,22 @@ describe("callSendMail", () => {
     expect(called).toBe(false);
   });
 
+  test("the key is the caller's call id when it has one, so the same call made again is the same mail", async () => {
+    const keys: unknown[] = [];
+    const fetchImpl = stubFetch(async (_url, init) => {
+      keys.push((JSON.parse(String(init?.body)) as { key: unknown }).key);
+      return jsonResponse({ sent: true, account: "primo" });
+    });
+    const mail = { to: "a@esempio.test", subject: "x", body: "y" };
+    const again = { ...args, callId: "18a2-1f-0" };
+    await callSendMail(again, mail, fetchImpl);
+    await callSendMail(again, mail, fetchImpl);
+    await callSendMail(args, mail, fetchImpl);
+    await callSendMail(args, mail, fetchImpl);
+    expect(keys.slice(0, 2)).toEqual(["18a2-1f-0", "18a2-1f-0"]);
+    expect(new Set(keys).size).toBe(3);
+  });
+
   test("`pending` non e' un esito: si torna a chiedere finche' non c'e' una risposta", async () => {
     const legs: number[] = [];
     let call = 0;

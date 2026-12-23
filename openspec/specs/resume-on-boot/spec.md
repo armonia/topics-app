@@ -243,7 +243,7 @@ passata dopo.
 ### Requirement: RESUME-06 — Un riavvio non taglia i turni del motore nativo
 
 Un turno del motore nativo (`topics`, il predefinito per chat e card) SHALL girare in
-un processo suo sotto il broker AI (`server/providers/native/turn-host.ts`, id
+un processo suo sotto il broker AI (il binario Rust `native/turn-host`, id
 `native:<sessione>`), così che un SIGTERM del server non lo tocchi. Il server che
 riparte SHALL ritrovarlo dal diario del broker e seguirlo fino in fondo: la chat
 nella stessa riga, la card sulla stessa sessione dal ramo `live` del dispatcher,
