@@ -8,7 +8,7 @@
  * reserved to the person, an agent gets 403 with any header.
  * Card 3f468723.
  */
-import { sendPushToAll } from "../push-service";
+import { sendNotice } from "../push-service";
 import type { AppContext, RouteHandler } from "../types";
 import {
   defaultRunner,
@@ -46,7 +46,7 @@ function publicRow(r: ConnectionRow): PublicConnection {
 }
 
 /** The push to every device of the person, loaded on first use so the router stays light in tests. */
-const pushToPerson = (p: RequestPush) => sendPushToAll(p);
+const pushToPerson = (p: RequestPush) => sendNotice("decide", p);
 
 export function createConnectionsRouter(ctx: AppContext, opts: ConnectionsRouterOptions = {}): RouteHandler {
   const { json } = ctx;

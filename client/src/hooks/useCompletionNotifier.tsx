@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { AppSettings, WSMessage } from '../types';
 import { useRefMirror } from './useRefMirror';
-import { notifyNative } from '../lib/shell/app';
+import { shellKind } from '../lib/shell';
+import { notificationStatus, notifyNative, webNotificationPermission } from '../lib/shell/app';
+import { apiFetch } from '../lib/shell/net';
+import { describeNativeNotifications } from '../lib/notificationStatus';
+import { playNoticeSound } from '../lib/notify/noticeSound';
+import { runNoticeTest } from '../lib/notify/noticeTest';
+import { noticeChannelOfDevice } from '../../../shared/notice-routing';
 import { initFocusStatus, isFocusSilencing } from '../lib/shell/focus';
 import { bannerClaimant, claimMessageBanner } from '../lib/notify/messageBannerClaim';
 import { announceBannerOf, createAnnounceLedger } from '../lib/notify/announceBanner';
@@ -15,65 +21,14 @@ interface CompletionNotifierProps {
   settings: AppSettings;
 }
 
-/**
- * Internal helper — plays a short, low-volume "ding" via WebAudio.
- *
- * We deliberately avoid bundling an mp3 asset:
- *   - keeps the bundle smaller
- *   - sidesteps autoplay-policy issues (a user gesture has already happened
- *     by the time an agent completes — they typed the prompt — so resuming
- *     a brand new AudioContext is allowed)
- *   - failures are silent (some envs lock AudioContext entirely; we never
- *     throw to the caller)
- */
-function playCompletionTone(): void {
-  try {
-    const Ctx: typeof AudioContext | undefined =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.type = 'sine';
-    // Two-tone descending blip — short enough to not be annoying.
-    osc.frequency.setValueAtTime(880, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(523, ctx.currentTime + 0.18);
-
-    // Quick attack, exponential release. Peak gain stays well below 1 so
-    // even users with high system volume get a discreet cue.
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
-
-    osc.start();
-    osc.stop(ctx.currentTime + 0.25);
-
-    // Closing exactly once, whatever happens. `onended` is the happy path, but it
-    // is NOT guaranteed: if the context never leaves `suspended` (autoplay policy,
-    // a machine with no audio device, the window backgrounded at the wrong moment)
-    // the oscillator never runs and the callback never fires — and an unclosed
-    // AudioContext is not garbage: WebKit keeps a live RemoteAudioDestinationProxy
-    // render thread per context, forever. One ding per agent completion means a
-    // long session quietly accumulates them. The timer is the backstop; whichever
-    // arrives first wins and the other becomes a no-op.
-    let closed = false;
-    const close = (): void => {
-      if (closed) return;
-      closed = true;
-      clearTimeout(fallback); // sempre inizializzato: `close` non parte mai sincrono
-      ctx.close().catch(() => {});
-    };
-    const fallback = setTimeout(close, 1000);
-    osc.onended = close;
-  } catch {
-    /* never propagate audio errors — they're cosmetic */
-  }
+/** Whether the system would show a banner of ours: the shell's own reading, or the browser's permission. */
+async function bannersAllowed(): Promise<boolean> {
+  if (shellKind === 'tauri') return describeNativeNotifications(await notificationStatus()).health !== 'broken';
+  return webNotificationPermission() === 'granted';
 }
+
+/** A computer or a phone: the channel of the preferences this device follows. */
+const DEVICE = shellKind === 'tauri' ? 'mac' : noticeChannelOfDevice(typeof navigator === 'undefined' ? null : navigator.userAgent);
 
 /**
  * THE BANNERS OF THIS WINDOW, from the server's announces only
@@ -83,7 +38,8 @@ function playCompletionTone(): void {
  * announced, with which words and buttons (PUSH-04), and leaves out a subject
  * silenced, archived or of a board agent (MUTE-01). It writes the history row
  * too: this hook writes no row any more. What is left here:
- *   - `announceBannerOf`: live, an epoch this window has not announced, the
+ *   - `announceBannerOf`: live, wanted on this channel by the person's notice
+ *     preferences (`announce.route`, decided on the server), an epoch this window has not announced, the
  *     master switch, born seen only with «notify even when focused», and the
  *     push's own voice on a device subscribed to it;
  *   - the claim between windows on `subject#epoch`: two windows, the main one
@@ -114,18 +70,38 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
   const ledgerRef = useRef(createAnnounceLedger());
 
   useEffect(() => onWSMessage((msg) => {
+    if (msg.type === 'notice:test') {
+      // The phone's test is its push; a computer subscribed to push gets one too.
+      if (DEVICE !== 'mac' || isPushSubscribed()) return;
+      void claimMessageBanner(`notice-test:${msg.id}`, bannerClaimant()).then(async (won) => {
+        if (!won) return;
+        const outcome = await runNoticeTest(msg.sound, {
+          notificationsEnabled: !!settingsRef.current.notificationsEnabled,
+          notificationsSound: !!settingsRef.current.notificationsSound,
+          focusSilencing: isFocusSilencing(),
+          bannersAllowed,
+          show: () => { notifyNative(msg.title, msg.body, { silent: true, tag: 'notice-test' }); },
+          play: playNoticeSound,
+        });
+        await apiFetch(`/api/notifications/test/${msg.id}/answer`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(outcome),
+        });
+      }).catch(() => { /* no answer: the server says no device heard it */ });
+      return;
+    }
     if (msg.type !== 'attention:init' && msg.type !== 'attention:updated') return;
     const cfg = settingsRef.current;
     const banner = announceBannerOf(msg, {
       notificationsEnabled: !!cfg.notificationsEnabled,
       notifyEvenWhenFocused: !!cfg.notifyEvenWhenFocused,
       pushSubscribed: isPushSubscribed(),
+      device: DEVICE,
     }, ledgerRef.current);
     if (!banner) return;
     void claimMessageBanner(banner.claimKey, bannerClaimant()).then((won) => {
       if (!won || isFocusSilencing()) return;
       notifyNative(banner.title, banner.body, { silent: true, target: banner.target, tag: banner.tag, actions: banner.actions });
-      if (settingsRef.current.notificationsSound) playCompletionTone();
+      if (banner.sound && settingsRef.current.notificationsSound) playNoticeSound(banner.sound);
     });
   }), [onWSMessage, settingsRef]);
 }

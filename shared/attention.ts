@@ -12,6 +12,7 @@
  * server's, so that two copies cannot diverge.
  */
 
+import type { NoticeRoute, NoticeType } from "./notice-routing";
 import type { NotifyAction, NotifyActionRequest } from "./notify-actions";
 
 /**
@@ -98,6 +99,10 @@ export interface AttentionAnnounce {
   /** The subject: a second announce of the same subject replaces the first. */
   tag: string;
   url: string;
+  /** Which of the bell's groups it belongs to. */
+  noticeType?: NoticeType;
+  /** What the preferences of the person receiving the frame say of it. Absent = everywhere, with the usual sound. */
+  route?: NoticeRoute;
   /** The buttons (PUSH-04), with the call each one makes. */
   actions?: NotifyAction[];
   requests?: Record<string, NotifyActionRequest>;
