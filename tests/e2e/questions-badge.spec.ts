@@ -93,6 +93,25 @@ const box = (l: Locator) => l.evaluate((el) => {
   return { height: r.height, top: r.top, name: n.left };
 });
 
+/** How many letters of the row's name are read, the ellipsis taken off; all of them when it is whole. */
+const lettersRead = (l: Locator) => l.locator("[data-row-name]").first().evaluate((el) => {
+  const text = el.firstChild as Text;
+  const box = el.getBoundingClientRect();
+  const upTo = (n: number) => { const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, n); return range.getBoundingClientRect().right; };
+  if (upTo(text.length) <= box.right + 0.5) return text.length;
+  const ellipsis = parseFloat(getComputedStyle(el).fontSize);
+  let n = text.length;
+  while (n > 0 && upTo(n) > box.right - ellipsis) n -= 1;
+  return n;
+});
+
+/** The air above and below the two lines of a row: negative = its edge cuts them. */
+const linesInside = (l: Locator) => l.evaluate((el) => {
+  const row = el.getBoundingClientRect();
+  const parts = [...el.querySelector("[data-row-name]")!.parentElement!.children].map((c) => c.getBoundingClientRect());
+  return { above: Math.min(...parts.map((r) => r.top)) - row.top, below: row.bottom - Math.max(...parts.map((r) => r.bottom)) };
+});
+
 test.beforeAll(async ({ request }) => {
   const root = canonicalTmpDir("e2e-questions-badge");
   dir = join(root, PROJECT);
@@ -153,15 +172,21 @@ test("the row counts its questions first, without moving, and the answer takes t
   await expect(count(asking)).toHaveText("2");
   await expect(count(asking)).toHaveAttribute("data-signal", "open");
   expect(await box(asking)).toEqual(before);
-  // First of the three, same height, same line.
-  const chips = await asking.evaluate((el) => ["questions-chip", "subagents-chip", "topic-cards-chip"].map((id) => {
+  // First of the row, same height, same line; its children in one chip, with their numbers in its label.
+  await expect(asking.getByTestId("subagents-chip")).toBeHidden();
+  await expect(asking.getByTestId("chat-children-chip")).toHaveAttribute("data-tip", /1 sotto-agente.*1 card/);
+  const chips = await asking.evaluate((el) => ["questions-chip", "chat-children-chip"].map((id) => {
     const r = el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
     return { left: r.left, right: r.right, top: r.top, height: r.height };
   }));
   expect(new Set(chips.map((c) => c.height)).size).toBe(1);
   expect(new Set(chips.map((c) => c.top)).size).toBe(1);
   expect(chips[0]!.right).toBeLessThan(chips[1]!.left);
-  expect(chips[1]!.right).toBeLessThan(chips[2]!.left);
+  // The name reads, and no letter of it is cut by the edge of the row.
+  expect(await lettersRead(asking)).toBeGreaterThanOrEqual(12);
+  const lines = await linesInside(asking);
+  expect(lines.above).toBeGreaterThanOrEqual(0);
+  expect(lines.below).toBeGreaterThanOrEqual(0);
   // The plain count has nothing to add on hover.
   await expect(chip(asking)).not.toHaveAttribute("data-tip");
 
@@ -232,8 +257,6 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
   await pin(request, AGENT, QUESTIONS[1]!);
   await seedTabs(request, [QUIET, STOPPED]);
   await goToApp(page);
-  // The project's window has its own tabs back before the others open over it.
-  await expect(page.locator(`[data-pane-id="chat:${chat[STOPPED]!.id}"]`)).toBeVisible({ timeout: 20_000 });
   const chipBox = (scope: Locator) => chip(scope).evaluate((el) => ({ h: el.getBoundingClientRect().height, radius: getComputedStyle(el).borderRadius, svg: el.querySelector("svg")!.innerHTML }));
 
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
@@ -254,6 +277,48 @@ test("the tab, the Agents page and the board card draw the same chip", async ({ 
   await shot(page, "board-1440");
   await chip(boardCard).click();
   await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
+});
+
+test("a press on the board's card opens its chat, not the one the project was left on", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
+  await pin(request, STOPPED, QUESTIONS[0]!);
+  await seedTabs(request, [QUIET, STOPPED]);
+  await goToApp(page);
+  const quietTab = page.locator(`[data-pane-id="chat:${chat[QUIET]!.id}"]`);
+  await quietTab.first().click();
+  await expect(quietTab.first()).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+  const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
+  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
+  // After a reload the project's window is not there yet: the press builds it, and its restore runs last.
+  await page.reload();
+  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
+  await expect(quietTab).toHaveCount(0);
+  await chip(boardCard).click();
+  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
+});
+
+test("a closed section says the sum", async ({ page, request }) => {
+  await pin(request, PINNED, QUESTIONS[0]!);
+  await pin(request, QUIET, QUESTIONS[1]!);
+  await seedTabs(request, [PINNED, QUIET, STOPPED]);
+  const state = (viewMode: string) => page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode, showArchived: false, expandedNodes: [], pinnedItems: [], pinnedLayout: [] } });
+  await state("state");
+  try {
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+    await goToApp(page);
+    // The view draws its sections only once something stands apart from the rest.
+    await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+    const header = page.getByTestId("sidebar-state-section-rest").locator("[data-sidebar-flip]", { has: page.locator('button[aria-label^="sezione"]') }).first();
+    await expect(header).toBeVisible({ timeout: 20_000 });
+    await expect(chip(header)).toHaveCount(0);
+    await header.locator('button[aria-label^="sezione"]').click();
+    // Two chats with a question each; the stopped one is in the section above.
+    await expect(count(header)).toHaveText("2");
+    await shot(page, "sezione-chiusa-1440");
+  } finally {
+    await state("timeline");
+  }
 });
 
 test("a pinned tile and a closed group say the questions of what they hold", async ({ page, request }) => {
@@ -297,15 +362,16 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     const fits = await asking.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const c = el.querySelector('[data-testid="questions-chip"]')!;
-      const name = el.querySelector("[data-row-name]")!.getBoundingClientRect();
-      return { inside: c.getBoundingClientRect().right <= r.right, whole: c.scrollWidth <= c.clientWidth, name: name.width };
+      return { inside: c.getBoundingClientRect().right <= r.right, whole: c.scrollWidth <= c.clientWidth };
     });
     expect(fits.inside).toBe(true);
     expect(fits.whole).toBe(true);
-    expect(fits.name).toBeGreaterThan(40);
+    expect(await lettersRead(asking)).toBeGreaterThanOrEqual(12);
     await shot(page, `riga-${width}`);
     await page.getByTestId(`project-chevron-${PROJECT}`).click();
-    await expect(count(page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) }))).toHaveText("13");
+    const project = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
+    await expect(count(project)).toHaveText("13");
+    expect(await lettersRead(project)).toBe(PROJECT.length);
     await shot(page, `progetto-chiuso-${width}`);
   });
 }

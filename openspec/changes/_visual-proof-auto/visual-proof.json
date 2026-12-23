@@ -122,12 +122,12 @@
   {
     "component": "client/src/components/Sidebar/TopicCardsNest.tsx",
     "widths": {
-      "375": "review-375.jpg",
-      "768": "review-768.jpg",
-      "1440": "review-1440.jpg",
-      "3440": "review-3440.jpg"
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
     },
-    "reference": "before-1440.jpg"
+    "reference": "question-badge-before-1440.jpg"
   },
   {
     "component": "client/src/components/Sidebar/TopicItem.tsx",
@@ -691,6 +691,36 @@
   },
   {
     "component": "client/src/components/Chat/QuestionsDeck.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/SessionActivity.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/WorktreeChip.tsx",
+    "widths": {
+      "375": "question-badge-375.jpg",
+      "768": "question-badge-768.jpg",
+      "1440": "question-badge-1440.jpg",
+      "3440": "question-badge-3440.jpg"
+    },
+    "reference": "question-badge-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
     "widths": {
       "375": "question-badge-375.jpg",
       "768": "question-badge-768.jpg",

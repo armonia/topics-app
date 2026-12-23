@@ -16,3 +16,21 @@ A closed project, a closed group and a closed section SHALL show the sum of the 
 - **GIVEN** a project with a chat whose agent is stopped on a question and has one pinned, and another chat with one pinned
 - **WHEN** the person closes the project in the sidebar
 - **THEN** its row shows «3» with the glyph of a stopped agent, and pressing it opens the chat whose agent is stopped
+
+#### Scenario: The name keeps its room
+
+- **GIVEN** the column at its usual width and a chat with a sub-agent, a card and twelve questions
+- **THEN** the questions' chip shows «12» whole, the sub-agents and the cards share one chip whose label says both numbers, and at least twelve letters of the name are read, none of them cut by the edge of the row
+- **AND** on a closed project of the same width the questions take the place of the board's numbers
+
+#### Scenario: A chat drawn out of its project is counted once
+
+- **GIVEN** the view by state, a chat whose agent is stopped in its own section, and two chats with a question each left in their project
+- **WHEN** the person closes the section that holds the project
+- **THEN** it shows «2», and the stopped chat's own row shows «1»
+
+#### Scenario: Pressed while the project is not there yet
+
+- **GIVEN** a card on the Board whose agent asks, and its project left on another chat and not opened since the reload
+- **WHEN** the person presses the chip on the card
+- **THEN** the project opens on the chat that asks

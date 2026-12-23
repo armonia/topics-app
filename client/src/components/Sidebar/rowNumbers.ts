@@ -1,4 +1,4 @@
-import type { SidebarItem } from '@/lib/buildSidebarItems';
+import type { SidebarItem, SidebarStateBucket } from '@/lib/buildSidebarItems';
 import { useTopics } from '../../contexts/TopicsContext';
 import { projectChatIds } from '../../state/attentionRollups';
 import { NO_QUESTIONS, beyondQuestions, sumQuestions, useQuestionsByChat, type QuestionsByChat } from '../../state/chatQuestions';
@@ -13,6 +13,12 @@ export function numberBeyondQuestions(item: SidebarItem, questions: QuestionsByC
   const children = (item.children ?? []).map((c) => ({ ...c, notificationCount: rest(c) }));
   const asked = (item.children ?? []).filter((c, i) => c.notificationCount > 0 && children[i].notificationCount === 0).length;
   return { count: item.type === 'project' ? Math.max(0, item.notificationCount - asked) : rest(item), children };
+}
+
+/** The chats the view by state draws in their own section, their sub-agents with them, instead of in their project. */
+export function liftedChatIds(groups: Record<SidebarStateBucket, SidebarItem[]> | null): Set<string> {
+  const ids = (items: readonly SidebarItem[]): string[] => items.flatMap((i) => [...(i.topic ? [i.topic.id] : []), ...ids(i.subAgents ?? [])]);
+  return new Set(groups ? ids([...groups['needs-you'], ...groups.finished, ...groups.working]) : []);
 }
 
 /** What a pinned tile counts: the row's chip and number; a project says its chats' questions only while it is shut. */

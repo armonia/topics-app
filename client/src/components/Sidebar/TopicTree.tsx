@@ -40,7 +40,7 @@ import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
 import { QuestionsChip } from './QuestionsChip';
-import { numberBeyondQuestions } from './rowNumbers';
+import { liftedChatIds, numberBeyondQuestions } from './rowNumbers';
 import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
@@ -68,7 +68,7 @@ import { RowMenuItem } from './RowMenuItem';
 import { tauriInvoke } from '@/lib/shell/tauri';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
-import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
+import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_WIDTH_SCOPE, WIDE_ROW_ONLY, NARROW_ROW_ONLY, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
@@ -1470,10 +1470,13 @@ export function TopicTree({
 
   // ── Project item (accordion) ─────────────────────────────────────────────
 
+  // By state, a chat that stands apart has its row above, out of its project: the project does not count it again.
+  const lifted = liftedChatIds(stateGroups);
+  const chatsHeldBy = (pp: string) => projectChatIds(pp, topics).filter((id) => !lifted.has(id));
   // The chats of these rows, their sub-agents, and what their projects hold.
   const chatIdsUnder = (items: readonly SidebarItem[]): string[] => items.flatMap((i) => [
     ...(i.topic ? [i.topic.id] : []),
-    ...(i.type === 'project' && i.projectPath ? projectChatIds(i.projectPath, topics) : []),
+    ...(i.type === 'project' && i.projectPath ? chatsHeldBy(i.projectPath) : []),
     ...chatIdsUnder(i.subAgents ?? []),
   ]);
 
@@ -1502,7 +1505,7 @@ export function TopicTree({
     // The row says for its chats what they cannot say themselves: all of them
     // folded; open, the ones with no row, like a chat whose tab was closed.
     const withRow = new Set(isExpanded ? chatIdsUnder(children) : []);
-    const askingChats = sumQuestions(questions, projectChatIds(pp, topics).filter((id) => !withRow.has(id))).chats;
+    const askingChats = sumQuestions(questions, chatsHeldBy(pp).filter((id) => !withRow.has(id))).chats;
     const ringing = askingChats.length > 0 ? numberBeyondQuestions(item, questions) : { count: item.notificationCount, children };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
@@ -1536,7 +1539,7 @@ export function TopicTree({
           // `pl-1 pr-2` che il codice non porta più da tempo: un'asimmetria
           // documentata e non applicata è peggio di nessun commento, perché il
           // prossimo che legge crede di sapere dove comincia la riga.
-          className={`group/proj ${ROW_CARD} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
+          className={`group/proj ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_H} ${ROW_PX} select-none ${allArchived ? ARCHIVED_ROW : ''} ${
             // "Ho guardato un progetto" vuol dire: ho guardato ciò che stava
             // segnalando — guardarne l'INTESTAZIONE non è aver letto le chat che ci
             // stanno dentro. Quel pezzo ora sta dentro `projectAttentionTier`, che
@@ -1640,7 +1643,7 @@ export function TopicTree({
             // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
             // `ROW_PX`): the 8px left of the name used to answer no click. The
             // name does not move, and the width cap gives the same 8px back.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${askingChats.length > 0 ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${askingChats.length > 0 ? (isExpanded ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-5.5rem)]') : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1702,7 +1705,7 @@ export function TopicTree({
             <FoldChevron open={isExpanded} />
           </button>
           {askingChats.length > 0 && (
-            <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:-mr-1.5' : ''}`}>
+            <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:@min-[300px]/row:-mr-1.5' : ''}`}>
               <QuestionsChip
                 topicIds={askingChats}
                 nameOf={(id) => topics[id]?.name}
@@ -1711,10 +1714,16 @@ export function TopicTree({
               />
             </span>
           )}
-          {boardChipShown ? (
-            <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
-          ) : (
-            <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
+          {/* Narrow, the board's numbers give their place to the questions: the name could not be read beside both. */}
+          {boardChipShown && (
+            <span className={askingChats.length > 0 ? WIDE_ROW_ONLY : 'contents'}>
+              <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
+            </span>
+          )}
+          {(!boardChipShown || askingChats.length > 0) && (
+            <span className={boardChipShown ? NARROW_ROW_ONLY : 'contents'}>
+              <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
+            </span>
           )}
           {/* Window-position mini-map: where THIS project's window sits in the
               tiled top-level split (PanelGrid publishes it keyed by project
