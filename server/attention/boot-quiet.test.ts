@@ -15,14 +15,15 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import type { AttentionSnapshot } from "../../shared/attention";
+import { attentionActions, attentionOf, needsSeen, useAttentionStore } from "../../client/src/state/attention";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { configureNotificationRegistry, __resetNotificationRegistry } from "../notification-registry";
 import {
   attentionInitFrame,
   configureAttentionStore,
   getAttention,
-  listAttentionSnapshots,
   markAttentionSeen,
+  noteUnreadChanged,
   recomposeAttentionOnBoot,
   recomposeAttentionOnBootYielding,
   resetAttentionStore,
@@ -54,6 +55,8 @@ const pushes: unknown[] = [];
 const frames: Frame[] = [];
 const unread = new Map<string, number>();
 const windows = new Set<Window>();
+/** Whether the store reads the chats with unread at once, as the server does, or one by one. */
+let oneRead = true;
 
 const shows = (r: AttentionSnapshot) => r.state !== "idle" || r.lit || r.unread > 0 || r.turnUnseen || r.background.length > 0;
 
@@ -72,6 +75,8 @@ function configure(): void {
     sendPush: (p) => { pushes.push(p); },
     broadcast: (f) => { const frame = structuredClone(f) as Frame; frames.push(frame); for (const w of windows) w.take(frame); },
     unreadOf: (id) => unread.get(id) ?? 0,
+    unreadTopics: () => (oneRead ? new Set([...unread].filter(([, n]) => n > 0).map(([id]) => id)) : null),
+    resetUnread: (id) => { unread.delete(id); },
     graceMs: 0,
   });
 }
@@ -91,7 +96,9 @@ beforeEach(() => {
 });
 
 const writtenAt = () => getDatabase().query("SELECT subject, updated_at FROM subject_attention ORDER BY subject").all();
-const truth = () => new Map(listAttentionSnapshots().map((r) => [r.subject, r]));
+/** What a window must hold, asked of the store subject by subject. */
+const truth = () => new Map((getDatabase().query("SELECT subject FROM subject_attention").all() as Array<{ subject: string }>)
+  .map(({ subject }) => getAttention(subject)).filter(shows).map((r) => [r.subject, r]));
 const task = (id: string) => ({ [id]: { kind: "bash" as const, label: "build", startedAt: "2026-12-23T07:00:00.000Z" } });
 
 /** `n` subjects as a real table holds them: nearly all idle, a few finished and not seen, a few cards that wait. */
@@ -153,14 +160,67 @@ describe("the start of the server", () => {
     expect(frames.map((f) => f.type)).toEqual(["attention:init"]);
     const { rows } = window;
     expect(rows.get("topic:t1")?.unread).toBe(3);
-    rows.delete("topic:t1");
     expect(rows).toEqual(truth());
-    expect(rows.size).toBe(61);
+    expect(rows.size).toBe(62);
     expect(pushes).toEqual([]);
     // And the next change of one of them is heard: the frame counted as said.
     frames.length = 0;
     setCard("task:c0", null);
     expect(frames.map((f) => [f.type, f.row?.state])).toEqual([["attention:updated", "idle"]]);
+  });
+
+  for (const atOnce of [true, false]) {
+    it(`chats at rest keep their unread through the one frame, and «Mark all as read» clears them (read ${atOnce ? "at once" : "one by one"})`, () => {
+      oneRead = atOnce;
+      try {
+        seed(500);
+        const atRest = ["t1", "t2", "t3"];
+        const news = () => ({
+          liveProcess: () => true,
+          cards: () => Array.from({ length: 30 }, (_, i) => ({ taskId: `c${i}`, status: "review" as const, since: "2026-12-23T07:00:00.000Z" })),
+        });
+        // Already said before the start's recomposition: they are not news of it.
+        for (const id of atRest) { unread.set(id, 2); noteUnreadChanged(id); }
+        const connected = new Window();
+        attentionActions.applyFrame(attentionInitFrame());
+        frames.length = 0;
+        recomposeAttentionOnBoot(news());
+        expect(frames.map((f) => f.type)).toEqual(["attention:init"]);
+        const sent = frames[0];
+        // Nothing to say, not in the frame.
+        expect(sent.rows!.every(shows)).toBe(true);
+        expect(sent.rows!.some((r) => r.subject === "topic:t4")).toBe(false);
+        // The rule is one: a window that connects now is given the same rows.
+        expect(sent.rows).toEqual((attentionInitFrame() as Frame).rows!);
+        for (const id of atRest) expect(connected.rows.get(`topic:${id}`)).toMatchObject({ state: "idle", unread: 2 });
+
+        // The client itself: its store takes the frame, its rule says which chats «Mark all as read» sends.
+        attentionActions.applyFrame(sent);
+        const toSee = () => atRest.map((id) => attentionOf(useAttentionStore.getState().rows, `topic:${id}`)).filter(needsSeen);
+        expect(toSee().map((a) => a.unread)).toEqual([2, 2, 2]);
+        frames.length = 0;
+        markAttentionSeen(toSee().map((a) => ({ subject: a.subject, epoch: a.epoch, turnAt: a.lastTurnAt })));
+        for (const f of frames) attentionActions.applyFrame(f);
+        expect(toSee()).toEqual([]);
+        expect([...unread.values()]).toEqual([]);
+        for (const id of atRest) expect(connected.rows.has(`topic:${id}`)).toBe(false);
+      } finally {
+        oneRead = true;
+        attentionActions.reset();
+      }
+    });
+  }
+
+  it("16,500 unchanged subjects, 300 of them at rest with unread: still no frame", () => {
+    seed(16_500);
+    for (let i = 0; i < 300; i++) unread.set(`t${i * 50 + 1}`, 1);
+    const window = new Window();
+    expect(window.rows.size).toBe(630);
+    const before = writtenAt();
+    recomposeAttentionOnBoot({ liveProcess: () => true });
+    expect(frames.length).toBe(0);
+    expect(writtenAt()).toEqual(before);
+    expect(window.rows).toEqual(truth());
   });
 
   it("a turn that closes while the start runs rings at once, and only once", async () => {
@@ -207,12 +267,13 @@ describe("the start of the server", () => {
       let step = 0;
       const act = () => {
         const id = `topic:t${pick(120)}`;
-        const what = pick(5);
+        const what = pick(6);
         if (what === 0) all.push(new Window());
         if (what === 1) { turnStarted(id); turnEnded(id, { turnId: `r${round}-${step}`, outcome: pick(3) ? "done" : "error" }); }
         if (what === 2) { const a = getAttention(id); markAttentionSeen([{ subject: id, epoch: a.epoch, turnAt: a.lastTurnAt }]); }
         if (what === 3) setCard(`task:c${pick(40)}`, pick(2) ? { status: "review", since: "2026-12-23T07:00:00.000Z" } : null);
         if (what === 4) turnStarted(id);
+        if (what === 5) { unread.set(id.slice("topic:".length), 1 + pick(5)); noteUnreadChanged(id.slice("topic:".length)); }
       };
       for (let i = 0; i < pick(4); i++) act();
       const boot = recomposeAttentionOnBootYielding({
@@ -224,7 +285,10 @@ describe("the start of the server", () => {
       void boot.then(() => { running = false; });
       while (running) { act(); await new Promise<void>((r) => setImmediate(r)); }
       all.push(new Window());
-      for (const w of all) expect(new Map([...w.rows].sort())).toEqual(new Map([...truth()].sort()));
+      // The hour of a turn already seen is on no frame of its own, on main too: it says nothing to a window.
+      const drawn = (rows: Map<string, AttentionSnapshot>) => [...rows.values()]
+        .map((r) => (r.turnUnseen ? r : { ...r, lastTurnAt: null })).sort((a, b) => (a.subject < b.subject ? -1 : 1));
+      for (const w of all) expect(drawn(w.rows)).toEqual(drawn(truth()));
     }
   });
 });
