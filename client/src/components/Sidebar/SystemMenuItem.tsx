@@ -43,7 +43,6 @@ export function SystemMenuItem({ onNavigate }: { onNavigate?: () => void }) {
         <span
           data-testid="menu-system-page-count"
           data-severity={severity}
-          title={tr('system.rowProblems', { n: count })}
           className={`flex-shrink-0 text-mini font-semibold tabular-nums ${severity === 'error' ? DANGER_TEXT : WARNING_TEXT}`}
         >
           {tr('system.rowProblems', { n: count })}

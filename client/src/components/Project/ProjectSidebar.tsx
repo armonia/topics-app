@@ -401,7 +401,7 @@ function GitSectionRow({
         </div>
         <div className="flex items-center gap-1 min-w-0 ml-auto">
           {git && (
-            <span className="truncate max-w-27.5 text-app-text-muted" title={git.branch}>{git.branch}</span>
+            <span className="truncate max-w-27.5 text-app-text-muted">{git.branch}</span>
           )}
           {git && git.fileCount > 0 && (
             <span className="text-mini font-medium text-primary bg-primary/10 px-1.5 py-0.25 rounded-full">
