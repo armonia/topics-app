@@ -1,7 +1,8 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
-import { ReasoningOriginalButton, reasoningTextsOf } from './ReasoningOriginalButton';
+import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { reasoningTextsOf } from './reasoningTexts';
 import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
 import { SubAgentResultRow } from './SubAgentResultCard';
 import { ProcessExitRow } from './ProcessExitRow';
