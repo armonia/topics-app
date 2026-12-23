@@ -58,7 +58,8 @@ import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { loadSettings, saveSettings } from '@/lib/settings';
 import { ContextMenuPortal } from '@/components/Shared/ContextMenuPortal';
 import { RowMenuItem } from './RowMenuItem';
-import { tauriInvoke } from '@/lib/shell/tauri';
+import { ElsewhereGlyph } from './ElsewhereGlyph';
+import { showPaneInWindow } from '@/lib/windowTabs';
 import { isTauri } from '@/lib/shell';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { sidebarRowCard, sectionIsland, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CHEVRON, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_INDENT_STEP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
@@ -1127,11 +1128,7 @@ export function TopicTree({
             label: tr('topic.openHere'),
             onClick: () => onTopicClick(topicId),
           });
-        void tauriInvoke<boolean>('window_focus_label', { label: detachedWindowLabel })
-          .then((focused) => {
-            if (!focused) notReachable();
-          })
-          .catch(notReachable);
+        void showPaneInWindow(detachedWindowLabel, topicId).then((shown) => { if (!shown) notReachable(); });
         return;
       }
       onTopicClick(topicId, e);
@@ -1886,6 +1883,7 @@ export function TopicTree({
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
+            <ElsewhereGlyph paneId={projectPaneId} />
             <NotificationBadge count={totalUnread} />
           </div>
         </div>
@@ -2857,6 +2855,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             <Pin size={12} />
           </span>
         )}
+        <ElsewhereGlyph paneId={`terminal:${s.id}`} />
         <NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />
       </div>
 
@@ -3269,6 +3268,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className="flex-shrink-0 text-mini text-app-text-tertiary tabular-nums"
         />
+        <ElsewhereGlyph paneId={`browser:${bc.id}`} />
         {/* Pin glyph — same "Fissato" indicator as chat / terminal / project
             rows, nella stessa colonna perché ora sta nello stesso binario. */}
         {pinned && (

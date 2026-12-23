@@ -6,7 +6,8 @@ import { DEFAULT_SPACE_ID } from '../state/pane/types';
 import { useSpaceWindows } from '../state/windowPresence';
 import { useGoToSpace } from '../components/Sidebar/useSpaceCards';
 import { spaceWindowId } from '../lib/windowRole';
-import { focusSpaceWindow, isSpaceClaimedLocally } from '../lib/popOutSpace';
+import { isSpaceClaimedLocally } from '../lib/popOutSpace';
+import { isWindowSpace } from '../lib/windowTabs';
 import { groupChromeActive, isDetachedWindow, firstOtherLiveSpace, tabsPerSpace } from '../components/Layout/spaceHelpers';
 
 /**
@@ -24,9 +25,16 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   const paneSpaces = usePaneStore(
     useShallow((s) => openPanels.map((id) => resolvePaneSpace(s.panes[id], s.spaces))),
   );
+  // A tab in a torn-off window keeps its row where it was, under the main group.
   const paneSpaceById = useMemo(
-    () => new Map(openPanels.map((id, i) => [id, paneSpaces[i]])),
+    () => new Map(openPanels.map((id, i) => [id, isWindowSpace(paneSpaces[i]) ? DEFAULT_SPACE_ID : paneSpaces[i]])),
     [openPanels, paneSpaces],
+  );
+  // The rows of a sidebar without groups: this window's tabs and those that
+  // live in another window, marked as such.
+  const ungroupedRows = useMemo(
+    () => openPanels.filter((_, i) => isWindowSpace(spaceWindowId()) || paneSpaces[i] === activeSpaceId || isWindowSpace(paneSpaces[i])),
+    [openPanels, paneSpaces, activeSpaceId],
   );
   // The groups that live in a window of their own. It is needed twice, and the
   // first is just below: a detached group counts as "there" even at zero tabs.
@@ -50,8 +58,7 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   const activeSpaceWindow = spaceWindows.get(activeSpaceId);
   // ── The group lives over there: we do NOT show a sign, we move ────────────
   // The right thing to do when this window finds itself on a group that already
-  // has a home is to show WHERE IT LIVES: its window is brought to the front and
-  // this one is put on another group (a FREE one, sending itself to another
+  // has a home is to put this one on another group (a FREE one, sending itself to another
   // detached group would be a bounce). The panel stays only for the case where
   // there is no other place to go.
   //
@@ -64,7 +71,8 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
     // when that window was not responding), the old presence does not send it
     // back.
     if (isSpaceClaimedLocally(activeSpaceId)) return;
-    void focusSpaceWindow(activeSpaceWindow);
+    // Its window is NOT raised here: this runs on a presence frame, not on a
+    // gesture (WINDOW-05). A click on the group raises it (`goToSpace`).
     const store = usePaneStore.getState();
     const next = firstOtherLiveSpace(store.spaces, activeSpaceId, spaceWindows);
     if (next) store.dispatch({ type: 'SET_ACTIVE_SPACE', payload: { id: next } });
@@ -95,5 +103,5 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   }, [activeSpaceId, activeSpaceHasTabs, activeSpaceLive, activeSpaceWindow, pinnedSpaceForHandoff]);
 
   const spaceScoped = spaceChrome && !isDetachedWindow();
-  return { paneSpaceById, goToSpace, activeSpaceWindow, spaceScoped };
+  return { paneSpaceById, ungroupedRows, goToSpace, activeSpaceWindow, spaceScoped };
 }

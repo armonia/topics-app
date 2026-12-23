@@ -1,0 +1,83 @@
+/**
+ * Which window a tab lives in, and how it goes from one to another (WINDOW-01,
+ * -02, -03).
+ *
+ * A tab dragged out gets a group of its own in a window of its own: the same
+ * live window a group detached by hand has (`popOutSpace`), so tabs of every
+ * kind work in it and nothing is closed to move them. The difference is only
+ * that this group exists FOR the window: it is not listed among the user's
+ * groups, and when the window closes its tabs go back to the main one.
+ */
+import type { Pane, SpaceMeta } from '../state/pane/types';
+import { resolvePaneSpace } from '../state/pane/reducers/spaces';
+import { generateUUID } from '../utils/uuid';
+import { isTauri } from './shell/index';
+import { tauriInvoke } from './shell/tauri';
+
+/** In the ID and not in a new field: the id crosses every older client's
+ *  whitelist, a new field would be erased by the first one that syncs. */
+const WINDOW_SPACE_PREFIX = 'space:window-';
+
+export function createWindowSpaceId(): string {
+  return `${WINDOW_SPACE_PREFIX}${generateUUID()}`;
+}
+
+/** Is this the group of a window made by dragging a tab out? */
+export function isWindowSpace(id: string | null | undefined): boolean {
+  return !!id && id.startsWith(WINDOW_SPACE_PREFIX);
+}
+
+interface Whereabouts {
+  panes: Record<string, Pane>;
+  spaces: Record<string, SpaceMeta>;
+  /** The group this window is pinned to, `null` in the main one. */
+  ownSpace: string | null;
+  /** Groups that live in ANOTHER window, with its label. */
+  spaceWindows: ReadonlyMap<string, string>;
+}
+
+/**
+ * The label of the other window that shows `paneId`, or `null` when the tab is
+ * this window's own, or open nowhere. Everything without a window of its own
+ * lives in the main one.
+ */
+export function windowHolding(paneId: string, at: Whereabouts): string | null {
+  const pane = at.panes[paneId];
+  if (!pane) return null;
+  const space = resolvePaneSpace(pane, at.spaces);
+  if (space === at.ownSpace) return null;
+  return at.spaceWindows.get(space) ?? (at.ownSpace ? 'main' : null);
+}
+
+export const SHOW_PANE_EVENT = 'topics:show-pane';
+const TEAR_OFF_EVENT = 'topics:tear-off';
+
+export interface ShowPaneDetail { paneId: string; adopt?: boolean }
+export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
+
+/** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
+export async function showPaneInWindow(label: string, paneId: string, adopt = false): Promise<boolean> {
+  if (!isTauri || !label) return false;
+  try {
+    return (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt })) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Ask this window to move these tabs into a new one. `false` off the desktop
+ *  app, where the caller keeps its own pop-out. */
+export function requestTearOff(paneIds: string[]): boolean {
+  if (!isTauri || paneIds.length === 0) return false;
+  return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
+}
+
+export function onTearOffRequest(handle: (detail: TearOffDetail) => void): () => void {
+  const listener = (e: Event) => {
+    // Answered: `requestTearOff` reads it, so a window with no handler falls back.
+    e.preventDefault();
+    handle((e as CustomEvent<TearOffDetail>).detail);
+  };
+  window.addEventListener(TEAR_OFF_EVENT, listener);
+  return () => window.removeEventListener(TEAR_OFF_EVENT, listener);
+}

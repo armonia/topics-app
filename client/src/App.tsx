@@ -471,7 +471,7 @@ function App() {
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
 
-  const { paneSpaceById, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const { paneSpaceById, ungroupedRows, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
 
   // WHERE THE TABS ARE, decided once for the strip and the column, so the two
   // can never both list them (or both leave them out). The strip shows the
@@ -847,7 +847,7 @@ function App() {
             focusedTopicId={focusedPanelId}
             projectActiveTopics={projectActiveTopics}
             previewPanelId={previewPanelId}
-            openPanels={spaceScoped ? openPanels : visiblePanels}
+            openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
             onTopicDoubleClick={handleTopicDoubleClick}
             onTopicContextMenu={handleTopicContextMenu}

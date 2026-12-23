@@ -32,6 +32,8 @@ import { showTrafficLights } from '../lib/shell/window';
 import { usePaneStore } from '../state/pane/store';
 import { hasVisiblePane } from '../state/pane/selectors';
 import { mediaQueryMatches } from '../lib/mediaQuery';
+import { spaceWindowId } from '../lib/windowRole';
+import { isWindowSpace } from '../lib/windowTabs';
 
 /**
  * Il cassetto del TELEFONO: aperto o chiuso, ricordato per dispositivo.
@@ -194,11 +196,15 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, reload);
   }, []);
 
+  // A window made for its tabs opens on them, and its column is its own: the
+  // choice made there must not fold the main window's.
+  const ownWindow = isDetached || isWindowSpace(spaceWindowId());
+
   // Sidebar width / collapsed — collapsed by default in detached + mobile
   // Clamped on read too: a width saved under an older, lower minimum.
   const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(appSettings.sidebarWidth || 256));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    if (isDetached) return true;
+    if (ownWindow) return true;
     // SUL TELEFONO SI RIAPRE DOVE ERAVAMO, non dove il contenuto suggerisce.
     //
     // Prima passata (07/08): «se non c'è niente da riaprire, trovarmi sulla
@@ -340,14 +346,14 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
   const handleSidebarDoubleClick = useCallback(() => {
     setSidebarCollapsed(prev => {
       const newVal = !prev;
-      if (!isDetached) {
+      if (!ownWindow) {
         const newSettings = { ...appSettings, sidebarCollapsed: newVal };
         saveSettings(newSettings);
         setAppSettings(newSettings);
       }
       return newVal;
     });
-  }, [appSettings, isDetached]);
+  }, [appSettings, ownWindow]);
 
   useEffect(() => {
     const dropChrome = () => {
@@ -400,7 +406,7 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
       sidebarExpandedWidth.current = expanded;
       setSidebarWidth(finalWidth);
       setSidebarCollapsed(collapsed);
-      if (!isDetached) {
+      if (!ownWindow) {
         const newSettings = {
           ...loadSettings(),
           sidebarWidth: finalWidth,
@@ -432,7 +438,7 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
     startTransition(() => {
       setSidebarCollapsed(prev => {
         const newVal = !prev;
-        if (!isDetached) {
+        if (!ownWindow) {
           const newSettings = { ...appSettings, sidebarCollapsed: newVal };
           saveSettings(newSettings);
           setAppSettings(newSettings);
@@ -440,7 +446,7 @@ export function useSidebarAndLayout(args: UseSidebarAndLayoutArgs): UseSidebarAn
         return newVal;
       });
     });
-  }, [appSettings, isDetached]);
+  }, [appSettings, ownWindow]);
 
   return {
     state: {
