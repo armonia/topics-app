@@ -484,6 +484,9 @@ unsafe fn row_title(r: &TableRow) -> id {
         let _: () = msg_send![out, appendAttributedString: piece];
         let _: () = msg_send![piece, release];
     }
+    // The icons come without a style, and a paragraph takes the one of its first character: an icon.
+    let len: usize = msg_send![out, length];
+    let _: () = msg_send![out, addAttribute: ns("NSParagraphStyle"), value: para, range: objc2_foundation::NSRange::new(0, len)];
     let _: () = msg_send![para, release];
     msg_send![out, autorelease]
 }
