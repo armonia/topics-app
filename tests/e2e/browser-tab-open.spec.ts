@@ -88,7 +88,7 @@ test.describe("BROWSER-CHAT-04 browser tab open + agent integration (@plan-30-05
         .catch(() => { /* if not clickable, the dispatch path below is the fallback */ });
 
       // Approach 1: try the +/Add pane menu if visible.
-      const addPaneBtn = page.locator('button[title="Add pane"]').first();
+      const addPaneBtn = page.locator('button[title="Aggiungi un pannello"]').first();
       const hasAddPane = (await addPaneBtn.count()) > 0 && (await addPaneBtn.isVisible().catch(() => false));
       if (hasAddPane) {
         await addPaneBtn.click();

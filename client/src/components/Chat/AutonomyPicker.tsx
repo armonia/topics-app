@@ -6,6 +6,7 @@ import { POPOVER_PANEL, POPOVER_MARGIN, Z_POPOVER } from '@/lib/popoverStyles';
 import { useExitGhost } from '@/lib/exitGhost';
 import { toFixed } from '@/lib/fixedFrame';
 import type { AutonomyLevel } from '../../types';
+import { useT } from '../../hooks/useT';
 
 /**
  * Quanto può fare da sé questa chat — nel composer, SEMPRE in vista.
@@ -31,26 +32,20 @@ import type { AutonomyLevel } from '../../types';
  * Adesso i tre glifi raccontano una cosa sola, quanta rete c'è sotto: il piano
  * da approvare, lo scudo dei permessi, lo scudo tolto.
  */
-const LEVELS: { value: AutonomyLevel; label: string; short: string; desc: string; icon: typeof ShieldCheck }[] = [
+const LEVELS: { value: AutonomyLevel; key: string; icon: typeof ShieldCheck }[] = [
   {
     value: 'auto-apply',
-    label: 'Agisce',
-    short: 'Agisce',
-    desc: 'Legge, scrive ed esegue senza chiedere. È il modo normale di lavorare.',
+    key: 'autonomy.acts',
     icon: ShieldCheck,
   },
   {
     value: 'ask',
-    label: 'Propone prima',
-    short: 'Propone',
-    desc: 'Scrive un piano e aspetta il tuo Approva sopra il campo di testo. Non tocca niente finché non dici di sì.',
+    key: 'autonomy.proposes',
     icon: ClipboardList,
   },
   {
     value: 'yolo',
-    label: 'Nessun freno',
-    short: 'Libero',
-    desc: 'Come «agisce», ma senza nessuna barriera di permessi. Serve raramente.',
+    key: 'autonomy.free',
     icon: ShieldOff,
   },
 ];
@@ -65,6 +60,7 @@ export function AutonomyPicker({ value, onChange, openRef }: {
   /** Filled with the door a typed `/permissions` opens (CMDUI-02): the panel, with the focus on the current level. */
   openRef?: React.RefObject<(() => void) | null>;
 }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   // Il pannello va in PORTAL sul body, come ogni altro popover di questa
   // superficie: aperto in flusso finiva sotto il contenitore dei messaggi, che
@@ -113,13 +109,13 @@ export function AutonomyPicker({ value, onChange, openRef }: {
           place();
           setOpen((o) => !o);
         }}
-        title={`Autonomia: ${current.label} · ${current.desc}`}
+        title={`${tr('names.autonomy', { label: tr(`${current.key}.label`) })} · ${tr(`${current.key}.desc`)}`}
         // Il nome accessibile diceva solo «Agisce»: fuori contesto non è il nome
         // di niente. Chi ascolta sente adesso di che cosa è il livello — ed è
         // anche l'unico modo di agganciarlo dal ruolo, che è come si distingue
         // il composer VISIBILE da quello di una pane nascosta (l'albero di
         // accessibilità la esclude, un selettore CSS no).
-        aria-label={`Autonomia: ${current.label}`}
+        aria-label={tr('names.autonomy', { label: tr(`${current.key}.label`) })}
         aria-haspopup="menu"
         aria-expanded={open}
         className={`h-7 coarse:h-11 px-2 inline-flex items-center gap-1 rounded-lg text-mini font-medium transition-colors ${
@@ -129,7 +125,7 @@ export function AutonomyPicker({ value, onChange, openRef }: {
         }`}
       >
         <Icon size={13} className="flex-shrink-0" />
-        <span>{current.short}</span>
+        <span>{tr(`${current.key}.short`)}</span>
       </button>
       {open && pos && createPortal(
         <div
@@ -161,8 +157,8 @@ export function AutonomyPicker({ value, onChange, openRef }: {
               >
                 <LIcon size={13} className="mt-0.5 flex-shrink-0 text-app-text-muted" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-compact font-medium text-app-text">{l.label}</span>
-                  <span className="block text-mini text-app-text-muted leading-snug">{l.desc}</span>
+                  <span className="block text-compact font-medium text-app-text">{tr(`${l.key}.label`)}</span>
+                  <span className="block text-mini text-app-text-muted leading-snug">{tr(`${l.key}.desc`)}</span>
                 </span>
                 {active && <Check size={13} className="mt-0.5 flex-shrink-0 text-primary" />}
               </button>

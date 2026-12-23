@@ -757,7 +757,7 @@ test.describe("split, from zero", () => {
       const buttons = {
         toggle: `${HEAD} [data-testid="sidebar-collapse"]`,
         bell: `${HEAD} [data-testid="inbox-button"]`,
-        search: `${HEAD} [aria-label="Search, open the command palette"]`,
+        search: `${HEAD} [aria-label="Cerca e comandi"]`,
         add: `${HEAD} [data-testid="pane-add-menu-trigger"]`,
       };
       const look = () => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([k, sel]) => {

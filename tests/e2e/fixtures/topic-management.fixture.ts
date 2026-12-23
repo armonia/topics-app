@@ -72,7 +72,7 @@ export class TopicManagementPage {
 
   /** Create a topic through the "New" button in the top bar (opens modal with templates) */
   async openNewTopicModalViaTopBar() {
-    await this.page.locator('[aria-label="New"]').click();
+    await this.page.locator('[aria-label="Nuovo"]').click();
   }
 }
 

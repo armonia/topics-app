@@ -26,32 +26,48 @@ export async function tooltipText(el: Locator): Promise<string> {
   );
 }
 
-/** The controls a hint must not sit on. No product selector here: it holds for any page. */
+/** The controls a hint should step around. No product selector here: it holds for any page. */
 const CONTROLS =
   'button, a[href], input, textarea, select, [role="button"], [role="treeitem"], [role="tab"], [role="option"], [role^="menuitem"]';
 
-/** The hint on screen covers neither its element nor a control beside it, stays in the window and lets the mouse through. */
-export async function expectNoCoveringTooltip(owner: Locator): Promise<void> {
+/**
+ * The hint on screen stands 4 to 8 px from its element (or from the row the
+ * element sits in), covers neither, stays in the window and lets the mouse
+ * through. `spares` says which controls must stay in sight: all of them where
+ * there is a free side, those on the element's own line, where the pointer goes
+ * next, or none, for an element laid over others.
+ */
+export async function expectNoCoveringTooltip(owner: Locator, { spares = "all" }: { spares?: "all" | "line" | "none" } = {}): Promise<void> {
   await expect(owner.page().getByRole("tooltip")).toBeVisible();
-  const covered = await owner.evaluate((el, controls) => {
+  const found = await owner.evaluate((el, { controls, spares }) => {
     const node = document.querySelector('[role="tooltip"]')!;
     const t = node.getBoundingClientRect();
+    const own = el.getBoundingClientRect();
+    const around = el.parentElement?.closest(controls)?.getBoundingClientRect();
+    const row = around && around.height <= 48 && around.height >= own.height ? around : own;
     const meets = (b: DOMRect) => b.width > 0 && t.left < b.right - 1 && t.right > b.left + 1 && t.top < b.bottom - 1 && t.bottom > b.top + 1;
-    const found: string[] = [];
-    if (meets(el.getBoundingClientRect())) found.push("its own element");
-    if (t.left < 0 || t.top < 0 || t.right > innerWidth || t.bottom > innerHeight) found.push("the edge of the window");
-    if (getComputedStyle(node).pointerEvents !== "none") found.push("the mouse");
-    if (t.width > 281) found.push(`${t.width}px of the page`);
-    for (const c of document.querySelectorAll(controls)) {
+    const away = (b: DOMRect) => Math.hypot(Math.max(0, t.left - b.right, b.left - t.right), Math.max(0, t.top - b.bottom, b.top - t.bottom));
+    const out: string[] = [];
+    if (meets(own)) out.push("covers its own element");
+    if (meets(row)) out.push("covers the row under the pointer");
+    // The entrance scales the box by a hair: a pixel of slack below, none above.
+    const distance = Math.min(away(own), away(row));
+    if (distance < 3.5 || distance > 8) out.push(`stands ${distance.toFixed(1)}px away`);
+    if (t.left < 0 || t.top < 0 || t.right > innerWidth || t.bottom > innerHeight) out.push("leaves the window");
+    if (getComputedStyle(node).pointerEvents !== "none") out.push("takes the mouse");
+    if (t.width > 281) out.push(`is ${t.width}px wide`);
+    for (const c of spares === "none" ? [] : document.querySelectorAll(controls)) {
       const box = c.getBoundingClientRect();
       if (c === el || c.contains(el) || el.contains(c) || !meets(box)) continue;
+      const middle = (box.top + box.bottom) / 2;
+      if (spares === "line" && (middle < own.top || middle > own.bottom)) continue;
       // A control scrolled out or under something else is not covered by the hint.
       const hit = document.elementFromPoint(Math.max(t.left, box.left) + 1, Math.max(t.top, box.top) + 1);
-      if (c.contains(hit)) found.push(c.getAttribute("aria-label") ?? c.textContent?.trim().slice(0, 40) ?? c.tagName);
+      if (c.contains(hit)) out.push(`covers ${c.getAttribute("aria-label") ?? c.textContent?.trim().slice(0, 40) ?? c.tagName}`);
     }
-    return found;
-  }, CONTROLS);
-  expect(covered, "the hint covers").toEqual([]);
+    return out;
+  }, { controls: CONTROLS, spares });
+  expect(found, "the hint").toEqual([]);
 }
 
 /**

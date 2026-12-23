@@ -106,7 +106,7 @@ export function ContextSourceRow({ source, onToggle, onEdit }: ContextSourceRowP
           <button
             onClick={(e) => { e.stopPropagation(); handleStartEdit(); }}
             className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-tertiary hover:text-primary transition-colors flex-shrink-0"
-            title="Edit"
+            title={tr('names.edit')}
           >
             <Edit3 size={12} />
           </button>
@@ -121,7 +121,7 @@ export function ContextSourceRow({ source, onToggle, onEdit }: ContextSourceRowP
                 ? 'text-primary hover:bg-primary/10'
                 : 'text-app-text-muted hover:bg-app-hover'
             }`}
-            title={source.enabled ? 'Disable this source' : 'Enable this source'}
+            title={source.enabled ? tr('names.disableSource') : tr('names.enableSource')}
           >
             {source.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
           </button>

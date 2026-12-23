@@ -252,7 +252,7 @@ async function navigateAndOpenTerminal(page: Page, terminalPage: TerminalPage) {
   await projectHeader.hover();
   const addBtn = projectHeader
     .locator("..")
-    .locator('button[title="Add to project"]');
+    .locator('button[title="Aggiungi al progetto"]');
   await addBtn.waitFor({ state: "visible", timeout: 5_000 });
   await addBtn.click();
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { getPreviewUrl } from '../../lib/api';
+import { useT } from '../../hooks/useT';
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif']);
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'ogv']);
@@ -30,6 +31,7 @@ export function isHtmlFile(filename: string): boolean {
 }
 
 export function MediaViewer({ filePath, mediaType, filename }: { filePath: string; mediaType: MediaType; filename: string }) {
+  const tr = useT();
   // Use /preview/ endpoint which serves any absolute path with correct MIME type
   const mediaUrl = getPreviewUrl(filePath);
   const [zoom, setZoom] = useState(1);
@@ -42,17 +44,17 @@ export function MediaViewer({ filePath, mediaType, filename }: { filePath: strin
       <div className="flex flex-col h-full">
         {/* Toolbar */}
         <div className="flex items-center gap-1 px-2 py-1 border-b border-app-border bg-elevated flex-shrink-0">
-          <button onClick={() => setZoom(z => Math.max(0.1, z - 0.25))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title="Zoom out">
+          <button onClick={() => setZoom(z => Math.max(0.1, z - 0.25))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title={tr('names.zoomOut')}>
             <ZoomOut size={14} />
           </button>
-          <button onClick={resetZoom} className="px-1.5 h-6 flex items-center justify-center rounded hover:bg-app-hover text-mini text-app-text-muted tabular-nums min-w-10" title="Reset zoom">
+          <button onClick={resetZoom} className="px-1.5 h-6 flex items-center justify-center rounded hover:bg-app-hover text-mini text-app-text-muted tabular-nums min-w-10" title={tr('names.zoomReset')}>
             {Math.round(zoom * 100)}%
           </button>
-          <button onClick={() => setZoom(z => Math.min(5, z + 0.25))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title="Zoom in">
+          <button onClick={() => setZoom(z => Math.min(5, z + 0.25))} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title={tr('names.zoomIn')}>
             <ZoomIn size={14} />
           </button>
           <div className="flex-1" />
-          <a href={mediaUrl} download={filename} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title="Download">
+          <a href={mediaUrl} download={filename} className="w-6 h-6 flex items-center justify-center rounded hover:bg-app-hover text-app-text-muted" title={tr('names.download')}>
             <Download size={14} />
           </a>
         </div>

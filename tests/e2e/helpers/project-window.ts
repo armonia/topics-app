@@ -36,7 +36,7 @@ export function projectWindow(page: Page): Locator {
 /**
  * Add a pane INSIDE the project window.
  *
- * The "+" is taken there and not with `getByTitle("Add pane").first()`: the
+ * The "+" is taken there and not with the first trigger of the page: the
  * first one on the page belongs to the STANDALONE bar above the window, and
  * the pane it creates is born at app level, next to the project's tab instead
  * of inside it. A test that asks for "the project" and clicks that one

@@ -334,7 +334,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // esiste, e senza portale il modale resterebbe imprigionato nella pane invece
   // di coprire la finestra. Vedi PaneKeepAlive.
   return createPortal(
-    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center" onClick={handleClose} role="dialog" aria-modal="true" aria-label={`${topic.name} Settings`}>
+    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center" onClick={handleClose} role="dialog" aria-modal="true" aria-label={tr('names.settingsOf', { name: topic.name })}>
       <div className={`absolute ${MODAL_BACKDROP}`} />
       <div
         ref={dialogRef}
@@ -361,7 +361,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 evitare. La regola «non sulle bozze» sta dentro
                 `TopicShareAction`, sopra. */}
             <TopicShareAction topicId={topic.id} />
-            <button onClick={handleClose} className="w-7 h-7 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label="Close settings">
+            <button onClick={handleClose} className="w-7 h-7 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label={tr('names.closeSettings')}>
               <X size={14} />
             </button>
           </div>
@@ -528,7 +528,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               How much this chat may do on its own before stopping to ask you something.
               {!autonomy && ' You have not chosen yet: for now it does everything without asking.'}
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="Autonomy level">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label={tr('names.autonomyLevel')}>
               {AUTONOMY_CHOICES.map((c) => {
                 // Nessun livello scelto ⇒ nessuno evidenziato. Illuminare «Fa
                 // tutto» sarebbe mentire due volte: dice che qualcuno ha scelto,
@@ -615,7 +615,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               rows={4}
               readOnly={!promptLoaded}
               className="w-full px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors resize-y"
-              aria-label="System prompt"
+              aria-label={tr('names.systemPrompt')}
             />
           </div>
 
@@ -628,14 +628,14 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               File paths included as context in every conversation.
             </p>
             {contextFilesList.length > 0 && (
-              <ul className="space-y-1 mb-2" aria-label="Context files list">
+              <ul className="space-y-1 mb-2" aria-label={tr('names.contextFiles')}>
                 {contextFilesList.map((file, i) => (
                   <li key={i} className="flex items-center gap-2 text-compact text-app-text-secondary bg-app-hover rounded px-2 py-1">
                     <span className="flex-1 truncate">{file}</span>
                     <button
                       onClick={() => setContextFilesList(prev => prev.filter((_, idx) => idx !== i))}
                       className="text-app-text-tertiary hover:text-red-500 transition-colors"
-                      aria-label={`Remove ${file}`}
+                      aria-label={tr('names.removeNamed', { name: file })}
                     >
                       <X size={12} />
                     </button>
@@ -656,7 +656,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                 }}
                 placeholder="/path/to/file.md"
                 className="flex-1 px-3 py-2 border border-app-border-light rounded-lg text-prose bg-surface dark:bg-elevated text-app-text placeholder-app-placeholder focus:outline-none focus:ring-2 focus:ring-primary transition-colors"
-                aria-label="Add context file"
+                aria-label={tr('names.addContextFile')}
               />
               <button
                 onClick={() => {

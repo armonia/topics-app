@@ -16,7 +16,7 @@ export class SidebarPage {
   }
 
   get newButton() {
-    return this.page.locator('[aria-label="New"]');
+    return this.page.locator('[aria-label="Nuovo"]');
   }
 
   findTopic(name: string | RegExp) {

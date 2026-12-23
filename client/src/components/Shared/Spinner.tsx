@@ -14,6 +14,7 @@
  */
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import type { LoaderActivity } from '../Layout/squareLoader';
+import { useT } from '../../hooks/useT';
 
 const SIZES = {
   /** Inside a narrow button, next to a 10px icon. */
@@ -48,6 +49,7 @@ export function Spinner({ size = 'sm', tone = 'default', activity = 'sync', box,
   decorative?: boolean;
   className?: string;
 }) {
+  const tr = useT();
   const px = typeof size === 'number' ? size : SIZES[size];
   const slot = Math.max(box ?? px, px);
   // SparkLoader paints its own ink class; `!text-current` makes the canvas read
@@ -57,7 +59,7 @@ export function Spinner({ size = 'sm', tone = 'default', activity = 'sync', box,
   return (
     <span
       role={decorative ? undefined : 'status'}
-      aria-label={decorative ? undefined : 'Loading'}
+      aria-label={decorative ? undefined : tr('names.loading')}
       aria-hidden={decorative ? true : undefined}
       // The one hook e2e specs use to find a wait (the ring used to be `.animate-spin`).
       data-spinner=""

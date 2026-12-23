@@ -518,7 +518,7 @@ export function ProjectSidebar({
   // (`touch: 'shown'`) invece di restare bersagli invisibili sull'header.
   const filesHeaderReveal = useHoverReveal('files', { touch: 'shown' });
   // Project name = the display override (task title) or the path's folder name.
-  const projectName = displayName || projectPath.split('/').filter(Boolean).pop() || 'Project';
+  const projectName = displayName || projectPath.split('/').filter(Boolean).pop() || tr('common.project');
   // Auto-collapse on mobile
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
   useEffect(() => {

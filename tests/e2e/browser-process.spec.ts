@@ -161,7 +161,7 @@ test.describe("ScriptRunner", () => {
     await expect(devName).toBeVisible();
 
     // Stop button should be visible (title="Stop")
-    const stopBtn = devRow.locator('button[title="Stop"]');
+    const stopBtn = devRow.locator('button[title="Ferma"]');
     await expect(stopBtn).toBeVisible();
   });
 
@@ -219,7 +219,7 @@ test.describe("ScriptRunner", () => {
 
     // Click the Stop button on running "dev" script
     const devRow = runner.locator('[data-script-id="package.json#dev"]');
-    const stopBtn = devRow.locator('button[title="Stop"]');
+    const stopBtn = devRow.locator('button[title="Ferma"]');
     await stopBtn.click();
 
     const stopReq = await stopPromise;

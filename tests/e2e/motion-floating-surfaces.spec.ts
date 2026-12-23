@@ -77,7 +77,7 @@ test.describe("Floating surfaces enter and leave", () => {
   test("MOTION-04b: the add menu (the shared Menu primitive)", async ({ page }) => {
     await ready(page);
     // The tab bar's "+" is the dropdown; the sidebar header's "+" is the ⌘N palette (MOTION-04g).
-    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
+    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi un pannello"]').first();
     await expect(tabBarPlus).toBeVisible({ timeout: 10_000 });
     await watch(page, '[data-testid="pane-add-menu"]');
     await tabBarPlus.click();
@@ -231,7 +231,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04o: the keyboard shortcuts dialog", async ({ page }) => {
     await ready(page);
-    const dialog = '[role="dialog"][aria-label="Keyboard Shortcuts"]';
+    const dialog = '[role="dialog"][aria-label="Scorciatoie da tastiera"]';
     await watch(page, `${dialog} > :first-child`);
     await page.keyboard.press("Meta+Slash");
     await expect(page.locator(dialog)).toBeVisible();
@@ -259,7 +259,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     const tab = page.locator(`[data-testid="panel-tab-bar"] [data-pane-id="${topic!.id}"]`).first();
     await tab.click({ button: "right" });
     await expect(page.getByTestId("tab-sheet")).toBeVisible();
-    const dialog = `[role="dialog"][aria-label="${topic!.name} Settings"]`;
+    const dialog = `[role="dialog"][aria-label="Impostazioni di ${topic!.name}"]`;
     await watch(page, `${dialog} > :first-child`);
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
     await expect(page.locator(dialog)).toBeVisible();
@@ -310,7 +310,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
   test("MOTION-04s: the app tooltip", async ({ page }) => {
     await ready(page);
     await watch(page, '[data-testid="app-tooltip"]');
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().hover();
+    await page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi un pannello"]').first().hover();
     await expect(page.getByTestId("app-tooltip")).toBeVisible();
     await expectEntrance(page, "tooltip", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");

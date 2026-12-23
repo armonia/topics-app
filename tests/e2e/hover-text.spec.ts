@@ -163,26 +163,60 @@ test.describe("hints that say something", () => {
   });
 });
 
-test("the icons at the head of the sidebar keep their neighbours in sight", async ({ page, request }) => {
-  test.info().annotations.push({ type: "spec", description: "TOOLTIP-03" });
-  const topic = await createTopic(request, LONG);
-  await resetPaneStore(request, [topic.id]);
-  await goToApp(page);
-  await expect(page.getByRole("treeitem", { name: LONG })).toBeVisible({ timeout: 15_000 });
-  const icons = page.locator("button[title]:visible, button[data-tip]:visible").filter({ hasNotText: /\S/ });
-  const head: number[] = [];
-  for (let i = 0; i < await icons.count(); i++) {
-    const box = (await icons.nth(i).boundingBox())!;
-    if (box.x < 256 && box.y < 40) head.push(i);
-  }
-  expect(head.length, "icons at the head of the column").toBeGreaterThan(2);
-  for (const i of head) {
-    await icons.nth(i).hover();
-    await expect(tip(page)).toHaveText((await tooltipText(icons.nth(i))));
-    await expectNoCoveringTooltip(icons.nth(i));
-  }
-  await cleanupAll(request, { topics: [topic.id] });
-});
+for (const width of [1440, 768]) {
+  test.describe(`a hint stands beside its icon, ${width} wide`, () => {
+    test.use({ viewport: { width, height: 900 } });
+    test.beforeEach(({}, info) => { info.annotations.push({ type: "spec", description: "TOOLTIP-03" }); });
+
+    test("each icon at the head of the sidebar", async ({ page, request }) => {
+      const topic = await createTopic(request, LONG);
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await expect(page.getByRole("treeitem", { name: LONG })).toBeVisible({ timeout: 15_000 });
+      // Marked once: the set must not change while the pointer walks along it.
+      const count = await page.evaluate(() => {
+        const head = [...document.querySelectorAll("button[title], button[data-tip]")].filter((b) => {
+          const box = b.getBoundingClientRect();
+          return box.width > 0 && box.right <= 260 && box.top < 40;
+        });
+        head.forEach((b, i) => b.setAttribute("data-probe-head", String(i)));
+        return head.length;
+      });
+      expect(count, "icons at the head of the column").toBeGreaterThanOrEqual(4);
+      for (let i = 0; i < count; i++) {
+        const icon = page.locator(`[data-probe-head="${i}"]`);
+        await icon.hover();
+        await expect(tip(page)).toHaveText(await tooltipText(icon));
+        await expectNoCoveringTooltip(icon, { spares: "line" });
+      }
+      await cleanupAll(request, { topics: [topic.id] });
+    });
+
+    test("an icon at each edge of the window", async ({ page }) => {
+      await goToApp(page);
+      await page.evaluate(() => {
+        const edges: Record<string, string> = {
+          "top-left": "left:0;top:0", top: "left:50%;top:0", "top-right": "right:0;top:0",
+          left: "left:0;top:50%", right: "right:0;top:50%",
+          "bottom-left": "left:0;bottom:0", bottom: "left:50%;bottom:0", "bottom-right": "right:0;bottom:0",
+        };
+        for (const [edge, css] of Object.entries(edges)) {
+          const b = document.createElement("button");
+          b.id = `edge-${edge}`;
+          b.title = `Apri il riepilogo della settimana, ${edge}`;
+          b.style.cssText = `position:fixed;z-index:60;width:24px;height:24px;background:#888;${css}`;
+          document.body.appendChild(b);
+        }
+      });
+      for (const edge of ["top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left"]) {
+        const icon = page.locator(`#edge-${edge}`);
+        await icon.hover();
+        await expect(tip(page)).toHaveText(new RegExp(`, ${edge}$`));
+        await expectNoCoveringTooltip(icon, { spares: "none" });
+      }
+    });
+  });
+}
 
 test.describe("cut text", () => {
   test.beforeEach(async ({ page }, info) => {

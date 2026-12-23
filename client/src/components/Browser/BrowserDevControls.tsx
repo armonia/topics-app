@@ -48,6 +48,7 @@ const AT_BOTTOM_SLACK = 8;
 const COPIED_FEEDBACK_MS = 1400;
 
 function ConsoleRow({ row }: { row: ConsoleLogRow }) {
+  const tr = useT();
   const tone = LEVEL_STYLE[row.level];
   return (
     <div className="px-3 py-0.5 flex gap-2 hover:bg-app-hover/50" data-testid="browser-console-row">
@@ -61,7 +62,7 @@ function ConsoleRow({ row }: { row: ConsoleLogRow }) {
       {row.count > 1 && (
         <span
           className="shrink-0 self-start px-1 rounded bg-app-hover text-app-text-secondary tabular-nums"
-          title={`Ripetuto ${row.count} volte di fila`}
+          title={tr('names.repeated', { n: row.count })}
         >
           x{row.count}
         </span>

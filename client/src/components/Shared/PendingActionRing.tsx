@@ -35,6 +35,7 @@
  * always semantically "complete this", whether it commits a tab close or
  * archives a topic.
  */
+import { useT } from '../../hooks/useT';
 import { Check } from 'lucide-react';
 import type { PendingActionStatus } from '../../contexts/PendingActionContext';
 
@@ -109,22 +110,23 @@ export function PendingActionRing({
   onIdleClick,
   done,
   onDoneClick,
-  idleAriaLabel = 'Mark as done',
-  pendingAriaLabel = 'Annulla',
-  doneAriaLabel = 'Ripristina',
-  idleTitle = 'Done',
-  pendingTitle = 'Annulla',
-  doneTitle = 'Ripristina',
+  idleAriaLabel,
+  pendingAriaLabel,
+  doneAriaLabel,
+  idleTitle,
+  pendingTitle,
+  doneTitle,
   className,
   testId,
 }: Props) {
+  const tr = useT();
   if (!status && !done) {
     return (
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onIdleClick?.(); }}
-        aria-label={idleAriaLabel}
-        title={idleTitle}
+        aria-label={idleAriaLabel ?? tr('names.markDone')}
+        title={idleTitle ?? tr('names.done')}
         data-testid={testId}
         className={`${baseBtn} ${boxClassName ?? ''} ${className ?? ''}`}
         // Il box viene dalle CLASSI quando il chiamante ne dà (`boxClassName`),
@@ -148,8 +150,8 @@ export function PendingActionRing({
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); if (status) status.cancel(); else onDoneClick?.(); }}
-      aria-label={status ? pendingAriaLabel : doneAriaLabel}
-      title={status ? pendingTitle : doneTitle}
+      aria-label={status ? pendingAriaLabel ?? tr('common.cancel') : doneAriaLabel ?? tr('names.restore')}
+      title={status ? pendingTitle ?? tr('common.cancel') : doneTitle ?? tr('names.restore')}
       data-testid={testId}
       className={`${baseBtn} ${boxClassName ?? ''} ${className ?? ''}`}
       style={boxClassName ? { color: accent } : { width: size, height: size, color: accent }}

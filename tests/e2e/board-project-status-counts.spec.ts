@@ -90,7 +90,7 @@ test.describe("project Board tab: per-status counts", () => {
       const row = projectRow(page, /e2e-board-counts/);
       if (width < 768) {
         // Phone layout: the sidebar is a drawer, reach the project through it if the row is not on screen.
-        if (!(await row.isVisible().catch(() => false))) await page.getByTitle("Toggle sidebar").first().click().catch(() => {});
+        if (!(await row.isVisible().catch(() => false))) await page.getByTitle("Mostra o nascondi la colonna").first().click().catch(() => {});
       }
       await expect(row).toBeVisible({ timeout: 15000 });
       await row.click();

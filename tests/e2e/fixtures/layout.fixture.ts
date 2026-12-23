@@ -20,7 +20,7 @@ export class LayoutPage {
   }
 
   get sidebarToggleButton() {
-    return this.page.getByTitle("Toggle sidebar");
+    return this.page.getByTitle("Mostra o nascondi la colonna");
   }
 
   async toggleSidebar() {

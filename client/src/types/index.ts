@@ -1379,7 +1379,7 @@ export interface TopicTemplate {
   icon: string;
   color: string;
   systemPrompt: string;
-  description: string;
+  descriptionKey: string;
 }
 
 export type { FileNode } from '../../../shared/file-tree';

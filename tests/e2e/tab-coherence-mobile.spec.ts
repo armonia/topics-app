@@ -181,7 +181,7 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
     // l'utente.
     await page.getByText(`E2E-Sel-Scelta-${stamp}`).first().click({ timeout: 15000 });
     await page.waitForTimeout(1200);
-    const riapri = page.getByRole("button", { name: /Toggle sidebar|Expand sidebar/i }).first();
+    const riapri = page.getByRole("button", { name: /Apri la colonna|Mostra o nascondi la colonna/i }).first();
     await riapri.click({ timeout: 8000 });
     await expect
       .poll(async () => (await colonna.boundingBox())?.width ?? 0, { timeout: 15000 })

@@ -115,7 +115,7 @@ test.describe("Escape non ammazza il turno se c'è un modale aperto", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Meta+Slash");
 
-    const panel = page.getByRole("dialog", { name: "Keyboard Shortcuts" });
+    const panel = page.getByRole("dialog", { name: "Scorciatoie da tastiera" });
     await expect(panel).toBeVisible({ timeout: 5_000 });
 
     // Le famiglie che prima non esistevano nel pannello.

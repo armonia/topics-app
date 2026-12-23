@@ -40,7 +40,7 @@ const MEDIA_DIR = join(homedir(), ".topics", "media");
 const SIDEBAR = '[aria-label="Topics sidebar"]';
 const HEADER = `${SIDEBAR} .sidebar-header`;
 const WORD = '[data-testid="sidebar-topics-title"]';
-const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
+const SEARCH = `${SIDEBAR} [aria-label="Cerca e comandi"]`;
 const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
 const HINTS = `${HEADER} .kbd-hint`;
 const BUTTONS = ["sidebar-collapse", "inbox-button", "pane-add-menu-trigger"].map((id) => `${HEADER} [data-testid="${id}"]`).concat(SEARCH);

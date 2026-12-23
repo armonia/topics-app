@@ -185,20 +185,20 @@ test.describe("Topic Management - Settings & Organization", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // --- System prompt ---
-    const promptTextarea = page.getByLabel("System prompt");
+    const promptTextarea = page.getByLabel("Prompt di sistema");
     await expect(promptTextarea).toBeVisible();
     await promptTextarea.fill(
       "You are a helpful test assistant for E2E testing."
     );
 
     // --- Context files ---
-    const fileInput = page.getByLabel("Add context file");
+    const fileInput = page.getByLabel("Aggiungi un file di contesto");
     await expect(fileInput).toBeVisible();
     await fileInput.fill("/tmp/test-context.md");
     await fileInput.press("Enter");
 
     // Verify file appears in the context files list
-    const filesList = page.getByLabel("Context files list");
+    const filesList = page.getByLabel("File di contesto", { exact: true });
     await expect(filesList).toContainText("test-context.md");
 
     // Save changes
@@ -247,12 +247,12 @@ test.describe("Topic Management - Settings & Organization", () => {
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: 5000 });
 
     // Verify system prompt persisted
-    await expect(page.getByLabel("System prompt")).toHaveValue(
+    await expect(page.getByLabel("Prompt di sistema")).toHaveValue(
       "You are a helpful test assistant for E2E testing."
     );
 
     // Verify context file persisted
-    await expect(page.getByLabel("Context files list")).toContainText(
+    await expect(page.getByLabel("File di contesto", { exact: true })).toContainText(
       "test-context.md"
     );
   });
@@ -352,7 +352,7 @@ test.describe("Topic Management - Settings & Organization", () => {
     // The unread badge shows the count inside a styled span. Target by aria-label
     // (NotificationBadge renders aria-label=`${count} unread`) — the broad
     // span+hasText:"3" also matched the topic-name span (strict-mode violation).
-    const badge = alphaTopic.locator('span[aria-label="3 unread"]');
+    const badge = alphaTopic.locator('span[aria-label="Non letti: 3"]');
     await expect(badge).toBeVisible({ timeout: 5000 });
   });
 

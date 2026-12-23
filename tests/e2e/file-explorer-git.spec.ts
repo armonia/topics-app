@@ -418,7 +418,7 @@ test.describe("File Explorer — Git", () => {
     // hover e' una condizione, non una formalita'.
     await newfileRow.hover();
 
-    const stageButton = newfileRow.locator('button[title="Stage"]');
+    const stageButton = newfileRow.locator('button[title="Metti in stage"]');
     await expect(stageButton).toBeVisible();
     await stageButton.click();
 
@@ -453,7 +453,7 @@ test.describe("File Explorer — Git", () => {
     // Hover over the Changes header to reveal Stage All button
     const changesRow = changesHeader.first().locator("..");
     await changesRow.hover();
-    const stageAllBtn = changesRow.locator('button[title="Stage all"]');
+    const stageAllBtn = changesRow.locator('button[title="Metti tutto in stage"]');
     await expect(stageAllBtn).toBeVisible();
     await stageAllBtn.click();
 
@@ -469,7 +469,7 @@ test.describe("File Explorer — Git", () => {
     await commitInput.fill("e2e test commit");
 
     // Click the commit button (contains GitCommit icon)
-    const commitBtn = gitChanges.locator('button[title="Commit staged changes"]');
+    const commitBtn = gitChanges.locator('button[title="Fai il commit di ciò che è in stage"]');
     await expect(commitBtn).toBeVisible();
     await expect(commitBtn).toBeEnabled();
     await commitBtn.click();
@@ -535,7 +535,7 @@ test.describe("File Explorer — Git", () => {
     await expect(changesHeader.first()).toBeVisible({ timeout: 10000 });
     const changesRow = changesHeader.first().locator("..");
     await changesRow.hover();
-    const stageAllBtn = changesRow.locator('button[title="Stage all"]');
+    const stageAllBtn = changesRow.locator('button[title="Metti tutto in stage"]');
     await expect(stageAllBtn).toBeVisible();
     await stageAllBtn.click();
 
@@ -543,7 +543,7 @@ test.describe("File Explorer — Git", () => {
 
     const commitInput = gitChanges.locator('[data-testid="commit-message-input"]');
     await commitInput.fill("questo commit verra' rifiutato");
-    await gitChanges.locator('button[title="Commit staged changes"]').click();
+    await gitChanges.locator('button[title="Fai il commit di ciò che è in stage"]').click();
 
     // La ragione di git, per esteso, dentro al pannello.
     const commitError = gitChanges.locator('[data-testid="commit-error"]');

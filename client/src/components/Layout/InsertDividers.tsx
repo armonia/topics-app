@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { DND_TYPES, dragMatchesScope, STANDALONE_SCOPE } from '../../lib/dndTypes';
+import { useT } from '../../hooks/useT';
 
 /**
  * True for a PANE_TAB drag that belongs to a project window (any scope other
@@ -68,6 +69,7 @@ export function ColumnInsertDivider({
   onInsertBetween,
   onClaimDropTarget,
 }: ColumnInsertDividerProps) {
+  const tr = useT();
   const [hoverDuringDrag, setHoverDuringDrag] = useState(false);
 
   const handleDragOver = useCallback(
@@ -117,7 +119,7 @@ export function ColumnInsertDivider({
       // dice ora con l'attributo del contratto. Sta sul DIVISORE e non su un
       // figlio, perché il divisore È il bersaglio.
       data-drop-active={hoverDuringDrag ? 'before' : undefined}
-      title={onEqualize ? 'Double-click to equalize widths' : undefined}
+      title={onEqualize ? tr('names.equalWidths') : undefined}
       onMouseDown={onResizeStart}
       onDoubleClick={onEqualize}
       onDragOver={handleDragOver}
@@ -165,6 +167,7 @@ export function RowInsertDivider({
   onInsertBetween,
   onClaimDropTarget,
 }: RowInsertDividerProps) {
+  const tr = useT();
   const [hoverDuringDrag, setHoverDuringDrag] = useState(false);
 
   const handleDragOver = useCallback(
@@ -208,7 +211,7 @@ export function RowInsertDivider({
       // bersaglio (`data-drop-axis`, vedi index.css).
       data-drop-axis="y"
       data-drop-active={hoverDuringDrag ? 'before' : undefined}
-      title={onEqualize ? 'Double-click to equalize heights' : undefined}
+      title={onEqualize ? tr('names.equalHeights') : undefined}
       onMouseDown={onResizeStart}
       onDoubleClick={onEqualize}
       onDragOver={handleDragOver}

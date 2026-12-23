@@ -59,10 +59,10 @@ const HEADER_TOGGLE = '[data-testid="sidebar-collapse"]';
 /** A column wide enough for the word next to the four buttons: it hides
  *  whole below about 302 (`.sidebar-header` in index.css). */
 const WORD_COLUMN = 320;
-const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
+const SEARCH = `${SIDEBAR} [aria-label="Cerca e comandi"]`;
 const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
 const BAR = ".pane-chrome-bar";
-const BAR_TOGGLE = `${BAR} button[aria-label="Toggle sidebar"]`;
+const BAR_TOGGLE = `${BAR} button[aria-label="Mostra o nascondi la colonna"]`;
 const BAR_FIRST_TAB = `${BAR} [data-testid^="pane-tab-"]`;
 
 type Rect = { left: number; right: number; top: number; bottom: number; width: number; height: number };
@@ -325,9 +325,9 @@ test.describe("The room for the native lights", () => {
     await loadMacChrome(page);
     await page.keyboard.press("Meta+b");
     await expect.poll(() => sidebarIsAway(page)).toBe(true);
-    const toggle = page.getByTitle(/Expand sidebar/);
+    const toggle = page.getByTitle(/Apri la colonna/);
     await expect(toggle).toBeVisible();
-    const r = await rectOf(page, 'button[title^="Expand sidebar"]');
+    const r = await rectOf(page, 'button[title^="Apri la colonna"]');
     expect(r.left, `floating toggle left ${r.left} < ${CLEAR}`).toBeGreaterThanOrEqual(CLEAR - TOL);
   });
 });

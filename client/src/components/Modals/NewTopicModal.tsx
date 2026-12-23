@@ -9,6 +9,7 @@ import { projectsApi, worktreesApi } from '../../lib/api';
 import { useWorktrees } from '../../hooks/useWorktrees';
 import { Select } from '../Shared/Select';
 import { Spinner } from '../Shared/Spinner';
+import { useT } from '../../hooks/useT';
 
 const TEMPLATES: TopicTemplate[] = [
   {
@@ -16,28 +17,28 @@ const TEMPLATES: TopicTemplate[] = [
     icon: 'Search',
     color: '#7c3aed',
     systemPrompt: 'You are an expert code reviewer. Focus on code quality, best practices, potential bugs, performance issues, and security concerns. Provide specific, actionable feedback.',
-    description: 'Get expert code review feedback',
+    descriptionKey: 'newTopic.template.review',
   },
   {
     name: 'Brainstorming',
     icon: 'Lightbulb',
     color: '#eab308',
     systemPrompt: 'You are a creative brainstorming partner. Help generate ideas, explore possibilities, and think outside the box. Build on ideas and suggest creative combinations.',
-    description: 'Generate and explore ideas',
+    descriptionKey: 'newTopic.template.brainstorm',
   },
   {
     name: 'Debug Helper',
     icon: 'Bug',
     color: '#dc2626',
     systemPrompt: 'You are a debugging expert. Help identify root causes, suggest debugging strategies, and provide solutions. Ask clarifying questions when needed to narrow down the issue.',
-    description: 'Diagnose and fix issues',
+    descriptionKey: 'newTopic.template.debug',
   },
   {
     name: 'Writing',
     icon: 'PenLine',
     color: '#059669',
     systemPrompt: 'You are a writing assistant. Help with drafting, editing, and improving text. Focus on clarity, tone, and structure. Suggest improvements while maintaining the author\'s voice.',
-    description: 'Draft and improve text',
+    descriptionKey: 'newTopic.template.writing',
   },
 ];
 
@@ -72,6 +73,7 @@ interface NewTopicModalProps {
 }
 
 export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktreeId, onMessage }: NewTopicModalProps) {
+  const tr = useT();
   const [name, setName] = useState('');
   const [selectedTemplate, setSelectedTemplate] = useState<TopicTemplate | null>(null);
   const [showTemplates, setShowTemplates] = useState(true);
@@ -236,7 +238,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-app-border">
           <h2 id="new-topic-title" className="text-title font-semibold text-app-text">New Topic</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label="Close dialog">
+          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/5 text-app-text-tertiary hover:text-app-text transition-colors" aria-label={tr('names.closeDialog')}>
             <X size={14} />
           </button>
         </div>
@@ -283,7 +285,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                       <TopicIcon name={template.icon} size={16} color={template.color} />
                       <span className="text-prose font-medium text-app-text">{template.name}</span>
                     </div>
-                    <p className="text-mini text-app-text-muted">{template.description}</p>
+                    <p className="text-mini text-app-text-muted">{tr(template.descriptionKey)}</p>
                   </button>
                 ))}
               </div>
@@ -307,7 +309,7 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
                   Change
                 </button>
               </div>
-              <p className="text-mini text-app-text-muted">{selectedTemplate.description}</p>
+              <p className="text-mini text-app-text-muted">{tr(selectedTemplate.descriptionKey)}</p>
             </div>
           )}
 
