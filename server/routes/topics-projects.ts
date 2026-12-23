@@ -12,6 +12,7 @@ import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-sessi
 import { matchProjectRefAll, type ProjectRefCandidate } from "../lib/project-ref";
 import { projectIdForPath } from "../../shared/board";
 import { effectivePolicies, legacyAutonomyForPolicy, widenedChats } from "../lib/permission-policy";
+import { listIfOnlyProjectChat } from "../lib/project-listing";
 import { moveTerminalPaneToProject as relocateTerminalPaneToProject, moveTopicToProject } from "../lib/relocate-pane";
 
 /** What the router (and the route groups split out of it) share about binding a chat to a project folder. */
@@ -216,7 +217,8 @@ export function createProjectBinding(ctx: AppContext) {
         return false;
       }
     } catch { /* stat fallito: si lascia passare, come per un path assente */ }
-    if (t.projectPath !== targetDir) {
+    const moved = t.projectPath !== targetDir;
+    if (moved) {
       // Nobody signed this bind (an agent or a heuristic asks for it): the chat keeps the
       // policy it had when the new project would hand it a looser one.
       const was = effectivePolicies(db as never, [{ id: t.id, permission_policy: t.permissionPolicy ?? null, project_path: t.projectPath ?? null }]);
@@ -226,7 +228,10 @@ export function createProjectBinding(ctx: AppContext) {
         t.permissionPolicy = kept;
         t.autonomyLevel = legacyAutonomyForPolicy(kept);
       }
-      t.projectPath = targetDir;
+    }
+    t.projectPath = targetDir;
+    // Also with the folder unchanged: an adopted session is born already in it.
+    if (listIfOnlyProjectChat(ctx, t) || moved) {
       t.updatedAt = new Date().toISOString();
       saveSingleTopic(t);
       broadcastToAll({ type: "topic:updated", topic: t });

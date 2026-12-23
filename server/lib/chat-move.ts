@@ -35,6 +35,7 @@ import { effectivePolicies, widenedChats } from "./permission-policy";
 import {
   adoptChat, getSubagent, getSubagentBySessionKey, pendingResultsOf, releaseSubagentRow, reparentSubagent,
 } from "./subagent-store";
+import { listIfOnlyProjectChat } from "./project-listing";
 
 type Db = Pick<Database, "query" | "run">;
 
@@ -51,6 +52,7 @@ export type MoveAnswer =
 export interface ChatMoveDeps {
   db: Db;
   getTopicById(id: string): Topic | null;
+  topicIdsInProject(projectPath: string): string[];
   getTopicBySessionKey(sessionKey: string): Topic | null;
   /** Persist a topic whose project changed. */
   saveTopic(topic: Topic): void;
@@ -192,11 +194,13 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
   if (projectChanges || leavesParent) {
     const fresh = deps.getTopicById(chat.id) ?? chat;
     const projectPath = projectChanges ? to.projectPath ?? undefined : fresh.projectPath;
-    deps.saveTopic({
+    const next: Topic = {
       ...fresh, projectPath,
       ...(leavesParent ? { listed: true } : {}),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    if (projectChanges) listIfOnlyProjectChat(deps, next);
+    deps.saveTopic(next);
   }
 
   const changed = parentChanges || projectChanges;
