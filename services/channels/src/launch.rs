@@ -35,6 +35,11 @@ pub trait Probe: Send + Sync {
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         self.script_output(process_id).map(|o| (o, None))
     }
+    /// `GET /api/scripts/<id>/end`: how a command ended, also once `GET /api/scripts` no longer lists it (it keeps only
+    /// the latest finished ones). An error is «not known»: an unknown id, or a Topics without the route.
+    fn script_end(&self, _process_id: &str) -> Result<Value, String> {
+        Err("fine del comando non leggibile".into())
+    }
     /// `POST /api/digest/reply`: the owner's text as a possible reply to the decision digest. Without a reading the message goes on as a normal one.
     fn digest_reply(&self, _text: &str) -> Result<Value, String> {
         Err("riepilogo non raggiungibile".into())
@@ -155,6 +160,9 @@ impl Probe for HttpProbe {
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         let v = self.get(&format!("/api/scripts/{process_id}/output"), false)?;
         Ok((v["output"].as_str().unwrap_or_default().to_string(), v["follows"].as_str().map(str::to_string)))
+    }
+    fn script_end(&self, process_id: &str) -> Result<Value, String> {
+        self.get(&format!("/api/scripts/{process_id}/end"), false)
     }
     fn transcript(&self, key: &str) -> Result<String, String> {
         let sessions: std::collections::HashMap<String, String> =
@@ -441,6 +449,11 @@ pub fn script_row(scripts: &Value, process_id: &str) -> Option<ScriptRow> {
     pid: s["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1) })
 }
 
+/// The end of a command from `GET /api/scripts/<id>/end` (the field names of a list row). `None` = not ended.
+pub fn end_of(body: &Value) -> Option<End> {
+    script_end(body, instant(&body["startedAt"]).unwrap_or(0)).flatten()
+}
+
 /// Il nome con cui un lavoro si presenta in chat quando non ne ha uno leggibile.
 pub const GENERIC_LABEL: &str = "il lavoro lanciato";
 
@@ -636,6 +649,54 @@ pub fn note_announced_eta(db: &Db, turn_id: i64, text: &str, at: i64) {
     let Some(left) = crate::tick::eta_from_text(text) else { return };
     let _ = db.lock().unwrap().execute("INSERT INTO log (t, what, detail) VALUES (?1, 'eta_annunciata', ?2)", rusqlite::params![at, format!("turno:{turn_id} {left} {at}")]);
     set_eta(db, turn_id, left, at);
+}
+
+/// How long a delivery time told to the chat stays on record: the longest work seen ran a couple of days.
+const DELIVERY_TIME_KEEP_MS: i64 = 7 * 86_400_000;
+
+/// A message leaving for the chat at `at` with a delivery time («entro le 19:00», «la consegna slitta alle 13:30»): it
+/// is kept with the turn that said it, for the ⏳ lines of the work (`delivery_due`). The ⏳ lines the code writes carry
+/// the step of a job, not a word given to the person: of the `bg:` origins only the agent's answers and outcomes count.
+pub fn note_delivery_time(db: &Db, m: &crate::outbox::Message, at: i64) {
+    let mut origin = m.origin.split(':');
+    let kind = origin.next().unwrap_or_default();
+    let id = origin.next().and_then(|i| i.parse::<i64>().ok());
+    let said = match kind {
+        "invio" | "turno" | "manda" => true,
+        "bg" => matches!(origin.next(), Some("appeso" | "esito")),
+        _ => false,
+    };
+    let Some(due) = said.then(|| crate::promises::delivery_time(m.text, at)).flatten() else { return };
+    let c = db.lock().unwrap();
+    let turn: Option<i64> = match kind {
+        "invio" | "turno" => id,
+        "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get(0)).ok(),
+        _ => None,
+    };
+    let _ = c.execute("DELETE FROM delivery_times WHERE t < ?1", [at - DELIVERY_TIME_KEEP_MS]);
+    let _ = c.execute("INSERT INTO delivery_times (channel, chat, thread, turn_id, t, due) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", rusqlite::params![m.channel, m.chat, m.thread, turn, at, due]);
+}
+
+/// The last delivery time told about the work of this chat that started at `started`. A time said by a turn belongs to
+/// the works that turn launched; one said by a turn that launched nothing, or by no turn, belongs to the work only if
+/// no other was running in the thread then.
+pub(crate) fn delivery_due(db: &Db, channel: &str, chat: &str, thread: Option<&str>, started: i64) -> Option<i64> {
+    db.lock()
+        .unwrap()
+        .query_row(
+            "SELECT d.due FROM delivery_times d
+             WHERE EXISTS (SELECT 1 FROM bg_jobs b WHERE b.turn_id = d.turn_id AND b.channel = ?1 AND b.chat = ?2
+                           AND COALESCE(b.thread, '') = COALESCE(?3, '') AND COALESCE(b.work_started, b.started) = ?4)
+                OR (d.channel = ?1 AND d.chat = ?2 AND COALESCE(d.thread, '') = COALESCE(?3, '') AND d.t >= ?4
+                    AND NOT EXISTS (SELECT 1 FROM bg_jobs b WHERE b.turn_id = d.turn_id)
+                    AND NOT EXISTS (SELECT 1 FROM bg_jobs b WHERE b.channel = ?1 AND b.chat = ?2
+                                    AND COALESCE(b.thread, '') = COALESCE(?3, '') AND COALESCE(b.work_started, b.started) <> ?4
+                                    AND COALESCE(b.work_started, b.started) <= d.t AND (b.state = 'running' OR COALESCE(b.ended, 0) >= d.t)))
+             ORDER BY d.t DESC, d.rowid DESC LIMIT 1",
+            rusqlite::params![channel, chat, thread, started],
+            |r| r.get(0),
+        )
+        .ok()
 }
 
 /// The estimates sent with `invia` since `since` (`note_announced_eta`) go to the turn's jobs that have none, oldest
