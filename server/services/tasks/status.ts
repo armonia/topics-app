@@ -13,6 +13,7 @@ import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
+import { capReviewBounce } from "./review-bounce";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
@@ -272,7 +273,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (!row || (projectId && row.project_id !== projectId)) {
         throw new TaskServiceError("not_found", `task ${taskId} not found`);
       }
-      const current: TaskStatus = row.status;
+      const current: TaskStatus = row.status; patch = capReviewBounce(this, db, row, current, taskId, patch, actor, by);
 
       // A task model choice configures its next new session. Updating this
       // field cannot migrate an already-bound conversation to another agent.
