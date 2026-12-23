@@ -122,9 +122,8 @@ pub fn client() -> Option<reqwest::Client> {
 }
 
 fn max_wait() -> Duration {
-    // Two names for one setting: the first is the older.
     let set = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0);
-    let ms = set("TOPICS_NATIVE_HOST_MCP_WAIT_MS").or_else(|| set("TOPICS_TURN_HOST_MCP_WAIT_MS")).unwrap_or(DEFAULT_WAIT_MS);
+    let ms = set("TOPICS_TURN_HOST_MCP_WAIT_MS").unwrap_or(DEFAULT_WAIT_MS);
     Duration::from_millis(ms)
 }
 
