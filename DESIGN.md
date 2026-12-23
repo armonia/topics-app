@@ -377,3 +377,8 @@ barra dei menu.
 - 23/12 «scorrere facilmente il messaggio che ho inviato precedente [...] fissato in alto [...] navigarli
   sulla destra col mouse [...] sessioni da migliaia di prompt» → i propri messaggi si raggiungono sempre,
   da mouse e tastiera, senza che la chat perda spazio e con la stessa resa a dieci e a diecimila.
+- 23/12 «le domande dovrebbero essere anche mostrate a livello design card come l'indicazione del n
+  agenti/card» → le domande di una chat si contano sulla sua riga con la stessa pastiglia di agenti e
+  card, per prima perché aspetta chi legge; quella che ferma l'agente ha la campanella ambra del mazzo.
+  Progetto e gruppo chiusi dicono la somma; tab, pagina Agenti, fissate e card della Board usano la
+  stessa. Il numero di notifica non ripete la domanda che la pastiglia conta già.

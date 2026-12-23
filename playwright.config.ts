@@ -718,6 +718,8 @@ export default defineConfig({
         "**/dashboard-consumi.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
+        // The questions chip of a row, a closed project and a tab (OPENQ-11): the engine that ships.
+        "**/questions-badge.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.
         "**/palette-hub.spec.ts",
         // The Board's origin filters, owner chips and Workflow view, shot on the engine the desktop app ships in.

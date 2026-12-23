@@ -3219,6 +3219,10 @@ slot. L'icona e lo slot SHALL avere una larghezza fissa. Il nome SHALL prendere
 lo spazio che resta, e SHALL mai scendere sotto i 56 px. A riposo nessun altro
 elemento SHALL stare fra il nome e lo slot.
 
+Lo slot SHALL crescere solo per i numeri di una Board e per la pastiglia delle
+domande (OPENQ-11), che stanno dentro lo slot, prima del segnale: il bordo
+sinistro del nome resta dov'era, e il nome cede solo la coda.
+
 Un cambio di stato SHALL NON spostare il nome: un segnale che compare, che
 cambia testo o che sparisce, e il passaggio del mouse, lasciano il bordo
 sinistro e la larghezza del nome dove erano. I comandi che al passaggio

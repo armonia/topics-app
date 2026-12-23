@@ -70,6 +70,8 @@ import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
+import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
@@ -980,6 +982,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // Il gesto e la SCHEDA sono due cose diverse (il click nudo sulla card apre la
   // scheda), quindi qui si offre solo ciò che esiste davvero: la sessione viva
   // si apre, la sessione finita si DICE e non si apre. Vedi `lib/taskSession.ts`.
+  // The questions of the card's own agent, answered in its chat.
+  const asks = useQuestionsByChat().has(task.assignedTopicId ?? '');
   const canOpenSession = !!onOpenTopic && canOpenTaskSession(sessionState);
   // Le due domande, una volta sola: quanto e' COSTATO (il chip) e quanto
   // CONTESTO e' passato (il tooltip). La regola sta in `shared/token-cost.ts`.
@@ -1161,7 +1165,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
@@ -1390,6 +1394,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
               la aspettano, ha un padre); questo dice che sotto può non esserci
@@ -1700,8 +1705,9 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
-      {compact && (channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
+      {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
           {!titleOnly && plannedChip && (

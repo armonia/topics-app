@@ -1,0 +1,311 @@
+/**
+ * THE QUESTIONS OF A CHAT ARE COUNTED ON ITS ROW (23/12, "shown on the card
+ * like the number of agents and cards"): the same chip, first of the three,
+ * with the number of the deck above the composer. A closed project says the
+ * sum, and the tab, the Agents page and the board's card draw the same one.
+ *
+ * Real pieces: the questions go through the server's route and come back on
+ * its socket; only the state of a stopped agent is staged, with its message.
+ *
+ * @covers OPENQ-11
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { hermetic } from "./fixtures/hermetic";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { attentionUpdated, markSeenNow, sessionKeyOf, stageAttention } from "./helpers/attention";
+import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { waitForLayoutSettled } from "./helpers/layout";
+import { seedMessage } from "./helpers/seed-messages";
+import { E2E_BASE } from "./helpers/test-server";
+import { interceptWebSocket } from "./helpers/ws-helpers";
+import { videoAt } from "./video-evidence";
+
+hermetic(test);
+const DESKTOP = { width: 1440, height: 900 };
+const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
+test.use({ viewport: DESKTOP, storageState: SIDE_TABS, video: videoAt("on", DESKTOP) });
+test.describe.configure({ timeout: 120_000 });
+
+const SHOTS = process.env.QUESTIONS_BADGE_SHOTS;
+const PROJECT = "sito-armonia";
+const [STOPPED, PINNED, QUIET, AGENT] = ["Prezzi in pagina", "Rifinire la landing", "Form contatti", "Punto del mattino"] as const;
+const QUESTIONS = ["Tengo il vecchio logo?", "Quale foto in apertura?"];
+const BLOCKING = "Mostro i prezzi con o senza IVA?";
+
+const chat: Record<string, { id: string; key: string }> = {};
+let dir = "";
+let card: [string, string] | null = null;
+
+const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
+const chip = (scope: Locator) => scope.getByTestId("questions-chip");
+const count = (scope: Locator) => chip(scope).locator("[data-count]");
+
+async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
+  const res = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat[name]!.key)}/open-questions`, {
+    data: { question, options: [{ label: "Sì" }, { label: "No" }] },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  return ((await res.json()) as { question: { id: string } }).question.id;
+}
+
+async function clearQuestions(request: APIRequestContext): Promise<void> {
+  for (const { key } of Object.values(chat)) {
+    const url = `${E2E_BASE}/api/sessions/${encodeURIComponent(key)}/open-questions`;
+    const { questions } = (await (await request.get(url)).json()) as { questions: { id: string }[] };
+    for (const q of questions) await request.delete(`${url}/${q.id}`);
+  }
+}
+
+async function seedTabs(request: APIRequestContext, names: readonly string[]) {
+  await resetPaneStore(request, []);
+  await seedProjectPane(request, dir);
+  await seedProjectInnerChats(request, dir, names.map((n) => chat[n]!.id));
+}
+
+/** The app with the project open in the sidebar, the rows of these chats drawn. */
+async function openSidebar(page: Page, request: APIRequestContext, names: readonly string[] = [PINNED, STOPPED, QUIET]) {
+  await seedTabs(request, names);
+  const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+  await goToApp(page);
+  const chevron = page.getByTestId(`project-chevron-${PROJECT}`);
+  await expect(chevron).toBeVisible({ timeout: 20_000 });
+  if ((await chevron.getAttribute("aria-expanded")) !== "true") await chevron.click();
+  await expect(row(page, names[0]!)).toBeVisible();
+  return ws;
+}
+
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.mouse.move(page.viewportSize()!.width - 5, page.viewportSize()!.height - 5);
+  await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+}
+
+const box = (l: Locator) => l.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  const n = el.querySelector("[data-row-name]")!.getBoundingClientRect();
+  return { height: r.height, top: r.top, name: n.left };
+});
+
+test.beforeAll(async ({ request }) => {
+  const root = canonicalTmpDir("e2e-questions-badge");
+  dir = join(root, PROJECT);
+  mkdirSync(dir, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: PROJECT }));
+  for (const name of [QUIET, STOPPED, PINNED]) {
+    const { id } = await createTopic(request, name, { projectPath: dir, provider: "claude-code" });
+    chat[name] = { id, key: await sessionKeyOf(request, id) };
+  }
+  // A sub-agent and a card, so the three chips stand side by side.
+  const child = await createTopic(request, "Controllo dei link", { projectPath: dir, provider: "claude-code" });
+  chat["Controllo dei link"] = { id: child.id, key: await sessionKeyOf(request, child.id) };
+  const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { parent: chat[PINNED]!.id } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  // The session of an always-on agent, the row of the Agents page: its folder is `.topics/agents/<id>`.
+  const agentDir = join(root, ".topics", "agents", "jarvis");
+  mkdirSync(agentDir, { recursive: true });
+  const agent = await createTopic(request, AGENT, { projectPath: agentDir, provider: "claude-code" });
+  chat[AGENT] = { id: agent.id, key: await sessionKeyOf(request, agent.id) };
+  const board = boardIdForPath(dir);
+  const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: "Rivedere la testata", status: "review", originTopicId: chat[PINNED]!.id } });
+  expect(res.status(), await res.text()).toBe(201);
+  card = [board, ((await res.json()) as { id: string }).id];
+  await request.post(`${E2E_BASE}/api/test/tasks/${card[1]}/bind-topic`, { data: { topicId: chat[STOPPED]!.id } });
+  const options = [{ label: "Con IVA" }, { label: "Senza IVA" }];
+  await seedMessage(request, { sessionKey: chat[STOPPED]!.key, role: "user", content: "Sistema la pagina dei prezzi" });
+  await seedMessage(request, {
+    sessionKey: chat[STOPPED]!.key, role: "assistant", content: "Mi serve una scelta:",
+    toolCalls: [{
+      id: "badge-ask", name: "mcp__topics__ask_user_question", args: { questions: [{ question: BLOCKING, header: "IVA", options }] },
+      status: "waiting_for_input", startedAt: Date.now() - 4_000,
+      userInputSchema: { kind: "questions", questions: [{ question: BLOCKING, header: "IVA", options, multiSelect: false }] },
+    }],
+  });
+});
+
+test.beforeEach(async ({ request }) => {
+  await clearQuestions(request);
+  // Read already: an unread fill would hide the chip's own ink in the pictures.
+  await markSeenNow(request, Object.values(chat).map((c) => `topic:${c.id}`));
+});
+
+test.afterAll(async ({ request }) => {
+  await resetPaneStore(request, []).catch(() => {});
+  if (card) await deleteTask(request, ...card).catch(() => {});
+  for (const { id } of Object.values(chat)) await deleteTopic(request, id).catch(() => {});
+  if (dir) removeTmpDir(join(dir, ".."));
+});
+
+test("the row counts its questions first, without moving, and the answer takes the chip away in every window", async ({ page, request, context }) => {
+  await openSidebar(page, request);
+  const asking = row(page, PINNED);
+  await expect(chip(asking)).toHaveCount(0);
+  const before = await box(asking);
+
+  for (const q of QUESTIONS) await pin(request, PINNED, q);
+  await expect(count(asking)).toHaveText("2");
+  await expect(count(asking)).toHaveAttribute("data-signal", "open");
+  expect(await box(asking)).toEqual(before);
+  // First of the three, same height, same line.
+  const chips = await asking.evaluate((el) => ["questions-chip", "subagents-chip", "topic-cards-chip"].map((id) => {
+    const r = el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, height: r.height };
+  }));
+  expect(new Set(chips.map((c) => c.height)).size).toBe(1);
+  expect(new Set(chips.map((c) => c.top)).size).toBe(1);
+  expect(chips[0]!.right).toBeLessThan(chips[1]!.left);
+  expect(chips[1]!.right).toBeLessThan(chips[2]!.left);
+  // The plain count has nothing to add on hover.
+  await expect(chip(asking)).not.toHaveAttribute("data-tip");
+
+  const other = await context.newPage();
+  await openSidebar(other, request);
+  await expect(count(row(other, PINNED))).toHaveText("2");
+
+  // The press opens the chat, the deck in sight, with the same number. The
+  // second window came in front: a page behind it draws no frame to click on.
+  await page.bringToFront();
+  await chip(asking).click();
+  await expect(page.getByTestId("questions-deck")).toBeInViewport();
+  await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+2/);
+
+  await page.getByTestId("open-question").getByText("Sì", { exact: true }).click();
+  await expect(count(asking)).toHaveText("1");
+  await expect(count(row(other, PINNED))).toHaveText("1");
+  await page.getByTestId("open-question").getByText("Sì", { exact: true }).click();
+  await expect(chip(asking)).toHaveCount(0);
+  await expect(chip(row(other, PINNED))).toHaveCount(0);
+  await other.close();
+});
+
+test("a stopped agent reads apart from a pinned question, and the closed project says the sum", async ({ page, request }) => {
+  const ws = await openSidebar(page, request);
+  await pin(request, STOPPED, QUESTIONS[0]!);
+  await pin(request, PINNED, QUESTIONS[1]!);
+  await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+  const stopped = row(page, STOPPED);
+  await expect(count(stopped)).toHaveText("2");
+  await expect(count(stopped)).toHaveAttribute("data-signal", "blocking");
+  await expect(chip(stopped)).toHaveAttribute("data-tip", "L'agente è fermo finché non rispondi");
+  // The question is said once: the notification number does not repeat it.
+  await expect(stopped.locator("[data-notification-count]")).toHaveCount(0);
+  // Two shapes, not two inks.
+  const glyph = (l: Locator) => chip(l).locator("svg").first().evaluate((el) => el.innerHTML);
+  expect(await glyph(stopped)).not.toBe(await glyph(row(page, PINNED)));
+
+  const toggle = page.getByTestId(`project-toggle-${PROJECT}`);
+  const nameAt = () => toggle.locator("[data-row-name]").evaluate((el) => el.getBoundingClientRect().left);
+  const header = page.locator(".row-card", { has: toggle });
+  await expect(chip(header)).toHaveCount(0);
+  const left = await nameAt();
+  await page.getByTestId(`project-chevron-${PROJECT}`).click();
+  await expect(count(header)).toHaveText("3");
+  await expect(count(header)).toHaveAttribute("data-signal", "blocking");
+  await expect(chip(header)).toHaveAttribute("data-tip", new RegExp(`${STOPPED}, ${PINNED}`));
+  expect(await nameAt()).toBe(left);
+  // It leads to the chat whose agent is stopped.
+  await chip(header).click();
+  await expect(page.getByTestId("deck-blocking-ask")).toBeVisible();
+  await expect(page.getByTestId("questions-deck-counter")).toHaveText(/1\D+2/);
+});
+
+test("a question of a chat with no row stays in sight on the open project", async ({ page, request }) => {
+  await openSidebar(page, request, [QUIET]);
+  await expect(row(page, PINNED)).toHaveCount(0);
+  await pin(request, PINNED, QUESTIONS[0]!);
+  const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
+  await expect(count(header)).toHaveText("1");
+  await chip(header).click();
+  await expect(page.getByTestId("questions-deck")).toBeInViewport();
+});
+
+test("the tab, the Agents page and the board card draw the same chip", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ tabsPosition: "top" })));
+  await pin(request, STOPPED, QUESTIONS[0]!);
+  await pin(request, AGENT, QUESTIONS[1]!);
+  await seedTabs(request, [QUIET, STOPPED]);
+  await goToApp(page);
+  // The project's window has its own tabs back before the others open over it.
+  await expect(page.locator(`[data-pane-id="chat:${chat[STOPPED]!.id}"]`)).toBeVisible({ timeout: 20_000 });
+  const chipBox = (scope: Locator) => chip(scope).evaluate((el) => ({ h: el.getBoundingClientRect().height, radius: getComputedStyle(el).borderRadius, svg: el.querySelector("svg")!.innerHTML }));
+
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+  const session = page.getByTestId("agents-pane").getByTestId("agents-session").filter({ hasText: AGENT });
+  await expect(count(session)).toHaveText("1", { timeout: 15_000 });
+  const inAgents = await chipBox(session);
+  await shot(page, "agenti-1440");
+
+  // The project's tab is out of sight behind Agents: it says its chats' questions.
+  const tab = page.locator('[role="tab"]', { has: page.getByTestId("questions-chip") }).first();
+  await expect(count(tab)).toHaveText("1");
+  expect(await chipBox(tab)).toEqual(inAgents);
+
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
+  const boardCard = page.locator(`[data-task-card="${card![1]}"]`);
+  await expect(count(boardCard)).toHaveText("1", { timeout: 20_000 });
+  expect(await chipBox(boardCard)).toEqual(inAgents);
+  await shot(page, "board-1440");
+  await chip(boardCard).click();
+  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
+});
+
+test("a pinned tile and a closed group say the questions of what they hold", async ({ page, request }) => {
+  await pin(request, PINNED, QUESTIONS[0]!);
+  await pin(request, STOPPED, QUESTIONS[1]!);
+  const group = "space:sito";
+  await seedPaneStore(request, () => {
+    const pane = `project:${encodeURIComponent(dir)}`;
+    return {
+      panes: { [pane]: { id: pane, type: "project", projectPath: dir, title: PROJECT, openedAt: Date.now(), spaceId: group } },
+      groups: { "group:default": { id: "group:default", paneIds: [pane], splitRatio: 1, splitAxis: "horizontal" } },
+      projects: {}, groupOrder: ["group:default"], closedStack: [],
+      spaces: { [group]: { id: group, name: "Sito", order: 1, updatedAt: Date.now() } },
+    };
+  });
+  await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: [chat[PINNED]!.id], pinnedLayout: [] } });
+  try {
+    await goToApp(page);
+    const tile = page.getByTestId("pinned-tile").filter({ hasText: PINNED });
+    await expect(count(tile)).toHaveText("1", { timeout: 20_000 });
+    const card = page.locator(`[role="tab"][data-space-id="${group}"]`);
+    await expect(chip(card)).toHaveCount(0);
+    await card.locator("button[aria-expanded]").click();
+    await expect(count(card)).toHaveText("2");
+    await shot(page, "fissata-e-gruppo-1440");
+    await tile.click();
+    await expect(page.getByTestId("questions-deck")).toBeInViewport();
+  } finally {
+    await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: [], pinnedLayout: [] } });
+  }
+});
+
+for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
+  test(`twelve questions read whole at ${width}`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height });
+    const ws = await openSidebar(page, request);
+    for (let i = 0; i < 12; i++) await pin(request, PINNED, `${QUESTIONS[i % 2]} (${i + 1})`);
+    await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+    const asking = row(page, PINNED);
+    await expect(count(asking)).toHaveText("12");
+    const fits = await asking.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const c = el.querySelector('[data-testid="questions-chip"]')!;
+      const name = el.querySelector("[data-row-name]")!.getBoundingClientRect();
+      return { inside: c.getBoundingClientRect().right <= r.right, whole: c.scrollWidth <= c.clientWidth, name: name.width };
+    });
+    expect(fits.inside).toBe(true);
+    expect(fits.whole).toBe(true);
+    expect(fits.name).toBeGreaterThan(40);
+    await shot(page, `riga-${width}`);
+    await page.getByTestId(`project-chevron-${PROJECT}`).click();
+    await expect(count(page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) }))).toHaveText("13");
+    await shot(page, `progetto-chiuso-${width}`);
+  });
+}

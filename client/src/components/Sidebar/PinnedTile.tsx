@@ -10,6 +10,8 @@ import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
+import { useTileNumbers } from './rowNumbers';
+import { QuestionsChip } from './QuestionsChip';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
@@ -282,6 +284,7 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
+  const { askingChats, shownCount, nameOf } = useTileNumbers(item, expanded);
 
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
@@ -710,7 +713,7 @@ export function PinnedTile({
         {item.name}
       </span>
 
-      {item.notificationCount > 0 && (
+      {(shownCount > 0 || askingChats.length > 0) && (
         // IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW.
         // In the middle of a row the count is one more thing on the line, and
         // it belongs there. In a grid it would steal width from the identity
@@ -720,12 +723,20 @@ export function PinnedTile({
         // rule written as a width instead of as a form.
         // It disappears under the pointer because the "+" lands in that very
         // spot, and two things on top of each other do not read.
-        <NotificationBadge
-          count={item.notificationCount}
-          className={`flex-shrink-0 group-hover/cell:invisible ${
+        // The questions' chip leads the number, as on a row; a tile too narrow
+        // for it keeps its icon, and its own fill says that someone waits.
+        <span
+          className={`flex flex-shrink-0 items-center gap-1 group-hover/cell:invisible ${
             isRow ? 'relative' : 'pinned-tile-count'
           }`}
-        />
+        >
+          {askingChats.length > 0 && (
+            <span className={isRow ? 'flex' : 'hidden @min-[76px]/tile:flex'}>
+              <QuestionsChip topicIds={askingChats} nameOf={nameOf} onFill={!!tier} />
+            </span>
+          )}
+          <NotificationBadge count={shownCount} className="flex-shrink-0" />
+        </span>
       )}
 
       {/* LO SLOT DEL «+» — spazio VUOTO, e per una volta è il punto.

@@ -54,6 +54,19 @@ export function projectChildSubjects(
   return out;
 }
 
+/** The live chats of a project, sub-agents included: whose questions its closed row and tab add up. */
+export function projectChatIds(projectPath: string, topics: Record<string, Topic>): string[] {
+  return projectChildSubjects(projectPath, topics, []).map((c) => c.id);
+}
+
+/** The live chats among a group's panes, those of its projects included. */
+export function spaceChatIds(spaceId: string, panes: Record<string, Pane>, spaces: Record<string, SpaceMeta>, topics: Record<string, Topic>): string[] {
+  const ids = Object.values(panes)
+    .filter((pane) => resolvePaneSpace(pane, spaces) === spaceId)
+    .flatMap((pane) => (pane.type === 'chat' ? [pane.topicId ?? pane.id] : pane.type === 'project' && pane.projectPath ? projectChatIds(pane.projectPath, topics) : []));
+  return [...new Set(ids)];
+}
+
 /** The lit children of a project, by name: the tooltip and the tab's accessible name say who. */
 export function projectAttentionChildren(
   rows: AttentionRows,

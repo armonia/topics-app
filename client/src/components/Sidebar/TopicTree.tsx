@@ -39,6 +39,9 @@ import { ProjectStreamingSpinner, TerminalStreamingSpinner, BrowserStreamingSpin
 import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
+import { QuestionsChip } from './QuestionsChip';
+import { numberBeyondQuestions } from './rowNumbers';
+import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
@@ -52,7 +55,7 @@ import { attentionOf, needsSeen, sendAttentionSeen, useAttentionRows, useLitAtte
 import { isAccordionOpen, readOpenedAccordions, summarizeSubagents, toggledAccordions, writeOpenedAccordions } from '@/lib/subagentAccordion';
 import { useChildren } from '@/state/childWork';
 import { agentsAtWorkUnder } from '../../../../shared/live-work';
-import { projectAttention } from '@/state/attentionRollups';
+import { projectAttention, projectChatIds } from '@/state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../../shared/attention';
 import { useProjectFocusStore } from '@/state/projectFocus';
 import { usePaneStore } from '@/state/pane/store';
@@ -592,6 +595,7 @@ export function TopicTree({
    *  gone (10/12), so this menu is where a closed page is archived. */
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; name: string; entries: { item: MenuItemModel; run: () => void }[] } | null>(null);
   const [pinOnlyMenu, setPinOnlyMenu] = useState<{ x: number; y: number; id: string; name: string; calendarTile?: HTMLElement | null } | null>(null);
+  const questions = useQuestionsByChat();
   const expandedProjects = useMemo(() => new Set(expandedProjectsProp), [expandedProjectsProp]);
   const { isTouch, isMobile } = useMobile();
   // The attention state, read once here so the (non-component)
@@ -1466,6 +1470,13 @@ export function TopicTree({
 
   // ── Project item (accordion) ─────────────────────────────────────────────
 
+  // The chats of these rows, their sub-agents, and what their projects hold.
+  const chatIdsUnder = (items: readonly SidebarItem[]): string[] => items.flatMap((i) => [
+    ...(i.topic ? [i.topic.id] : []),
+    ...(i.type === 'project' && i.projectPath ? projectChatIds(i.projectPath, topics) : []),
+    ...chatIdsUnder(i.subAgents ?? []),
+  ]);
+
   const renderProjectItem = (item: SidebarItem) => {
     const pp = item.projectPath!;
     const isExpanded = expandedProjects.has(item.id);
@@ -1488,6 +1499,11 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
+    // The row says for its chats what they cannot say themselves: all of them
+    // folded; open, the ones with no row, like a chat whose tab was closed.
+    const withRow = new Set(isExpanded ? chatIdsUnder(children) : []);
+    const askingChats = sumQuestions(questions, projectChatIds(pp, topics).filter((id) => !withRow.has(id))).chats;
+    const ringing = askingChats.length > 0 ? numberBeyondQuestions(item, questions) : { count: item.notificationCount, children };
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -1624,7 +1640,7 @@ export function TopicTree({
             // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
             // `ROW_PX`): the 8px left of the name used to answer no click. The
             // name does not move, and the width cap gives the same 8px back.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 [@media(hover:hover)]:max-w-[calc(100%-4.75rem)] text-left ${TAB_LABEL} transition-colors ${
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${askingChats.length > 0 ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1685,6 +1701,16 @@ export function TopicTree({
           >
             <FoldChevron open={isExpanded} />
           </button>
+          {askingChats.length > 0 && (
+            <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:-mr-1.5' : ''}`}>
+              <QuestionsChip
+                topicIds={askingChats}
+                nameOf={(id) => topics[id]?.name}
+                onOpen={(id) => handleChatRowClick(id, children.find((c) => c.topic?.id === id)?.detachedWindowLabel)}
+                onFill={projOnFill}
+              />
+            </span>
+          )}
           {boardChipShown ? (
             <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
           ) : (
@@ -1751,16 +1777,16 @@ export function TopicTree({
                 notification badge (unread / "needs you" attention) stays. Git
                 and process status live where they're actionable (git/terminal
                 panes + the project tab). */}
-            {item.notificationCount > 0 && (
+            {ringing.count > 0 && (
               <NotificationBadge
-                count={item.notificationCount}
+                count={ringing.count}
                 variant={projOnFill ? 'onFill' : 'default'}
                 // Il numero del progetto è una SOMMA sui figli, e il figlio che
                 // lo produce può non avere una riga sott'occhio (accordion
                 // chiuso) né una tab che lo mostri (quella selezionata non porta
                 // badge, per contratto). Il tooltip dice di chi è il numero.
                 // Stessa frase del tooltip sulla tab di progetto.
-                title={describeChildAttention(item.children)}
+                title={describeChildAttention(ringing.children)}
               />
             )}
           </div>
@@ -1856,6 +1882,7 @@ export function TopicTree({
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
+            {isCollapsed && <QuestionsChip topicIds={chatIdsUnder(items)} nameOf={(id) => topics[id]?.name} onOpen={(id) => handleChatRowClick(id, undefined)} />}
             <NotificationBadge count={totalUnread} />
           </div>
         </div>

@@ -31,6 +31,8 @@ import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
 import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
+import { QuestionsChip } from './QuestionsChip';
+import { NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
@@ -61,7 +63,7 @@ interface TopicItemProps {
    *  gone, folded into this single count. */
   notificationCount?: number;
   onToggle: () => void;
-  onClick: (e: React.MouseEvent) => void;
+  onClick: (e?: React.MouseEvent) => void;
   onDoubleClick: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onArchive?: (topicId: string, archive: boolean) => void;
@@ -187,6 +189,7 @@ export const TopicItem = memo(function TopicItem({
   // (`useSeenFocusedPane`).
   const attentionTier = useTopicAttentionFill(topic.id);
   const onFill = attentionTier !== null;
+  const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
   const channelMark = CHANNEL_MARKS[topic.icon];
   // `data-attention` and `data-attention-fill` say the same thing now: the
   // tier is lit or it is not. Both stay, so a test reads one state on the row
@@ -533,7 +536,9 @@ export const TopicItem = memo(function TopicItem({
       {/* The chat's children, counted in the row itself (17/12): its
           sub-agents and the cards it opened, one chip each, the same chip.
           The chat stays one row; closed, these counts are all that is left of
-          the children, and a chip opens them under it like the chevron. */}
+          the children, and a chip opens them under it like the chevron. The
+          questions come first: they alone wait for the person. */}
+      <QuestionsChip topicIds={[topic.id]} onFill={onFill} onOpen={() => onClick()} />
       {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
       {cards && <TopicCardsChip state={cards} onFill={onFill} />}
       {worktree && <WorktreeChip worktree={worktree} onFill={onFill} />}
@@ -573,7 +578,7 @@ export const TopicItem = memo(function TopicItem({
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}
-        {!isFocused && <NotificationBadge count={notificationCount} variant={onFill ? 'onFill' : 'default'} />}
+        {!isFocused && <NotificationBadge count={beyondQuestions(notificationCount, questions)} variant={onFill ? 'onFill' : 'default'} />}
         {pinned && (
           <span
             className={cn('flex-shrink-0 flex items-center', onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary')}
