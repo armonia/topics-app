@@ -85,9 +85,20 @@ export function mergeFacts(told: string[], facts: string[]): string[] {
   return [...new Set([...kept, ...facts])];
 }
 
-/** Removes `done` and `failed` once the card is elsewhere. True when something went. */
-export function dropEndings(facts: Set<string>, outcome: CardOutcome | null): boolean {
-  let dropped = false;
-  for (const ending of ["done", "failed"]) if (ending !== outcome && facts.delete(ending)) dropped = true;
+/**
+ * Forgets what the card's move made untrue. `done` and `failed` go once the card
+ * is elsewhere. The delivery and its commit go when the card is reopened, or sent
+ * back to work with no decision to land it: coming back is then news, even with
+ * the same delivery. True when something went.
+ */
+export function dropStale(facts: Set<string>, outcome: CardOutcome | null, sentBack: boolean): boolean {
+  let reopened = false;
+  for (const ending of ["done", "failed"]) if (ending !== outcome && facts.delete(ending)) reopened = true;
+  let dropped = reopened;
+  if (!reopened && !sentBack) return dropped;
+  for (const f of facts) if (/^(delivery|commit):/.test(f)) dropped = facts.delete(f);
   return dropped;
 }
+
+/** Stored while an outcome waits to go out: a restart in between must not take it as told. */
+export const owedMark = (outcome: CardOutcome) => `owed:${outcome}`;

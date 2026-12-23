@@ -204,24 +204,30 @@ describe("the question of a card opened from a channel goes back to that channel
 });
 
 /** One server life: what was told lives in `db`, everything else dies with `restart()`. */
-function server() {
+function server(first: { quietMs?: number } = {}) {
   const db = new Database(":memory:");
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261223090000-card-outcome-told.sql"), "utf8"));
   const posted: string[] = [];
-  let status = 200;
-  const boot = () => createCardOutcomeWake({
-    pollMs: 1, debounceMs: 1, told: createToldStore(db),
+  let status: number | "throw" = 200;
+  // Only the life that is current may post: a restart kills the timers of the one before.
+  let life = 0;
+  const boot = ({ quietMs }: { quietMs?: number } = {}, mine = ++life) => createCardOutcomeWake({
+    pollMs: 1, debounceMs: 1, quietMs, told: createToldStore(db),
     isBusy: () => false, sessionKeyOfTopic: (id) => `session:${id}`, canWake: () => "wake",
     route: async (req) => {
+      if (mine !== life) return new Response(null, { status: 500 });
+      if (status === "throw") throw new Error("route down");
       if (status === 200) posted.push(((await req.json()) as { messages: Array<{ content: string }> }).messages[0]!.content);
       return new Response("data: [DONE]\n\n", { status });
     },
   });
-  let wake = boot();
+  let wake = boot(first);
   return {
     posted,
-    restart() { wake = boot(); },
-    answer(code: number) { status = code; },
+    restart(next: { quietMs?: number } = {}) { wake = boot(next); },
+    answer(code: number | "throw") { status = code; },
+    /** A frame whose wake is left waiting. */
+    observe(over: Partial<CardFrame>) { wake.observe(frame(over)); },
     async see(over: Partial<CardFrame>) {
       wake.observe(frame(over));
       await wake.idle();
@@ -238,6 +244,9 @@ const inReview = (n: number, over: Partial<CardFrame> = {}): Partial<CardFrame> 
   status: "review", dispatchState: "needs_input", deliveryCommit: `commit-${n}`, recentComments: [delivery(n)], ...over,
 });
 const atWork: Partial<CardFrame> = { status: "in_progress", dispatchState: "working" };
+/** Bounced by CI or the merge queue: the system keeps the decision to land on the card. */
+const inCiRound: Partial<CardFrame> = { ...atWork, landIntent: "human" };
+const done: Partial<CardFrame> = { status: "done", dispatchState: null };
 
 describe("only news wakes the chat", () => {
   test("card d9569283: one wake per delivery, none for queued lands, CI rounds and restarts", async () => {
@@ -253,7 +262,7 @@ describe("only news wakes the chat", () => {
         s.restart();
         await s.see(approved);
         // CI and queue: out of review and back with the same delivery.
-        await s.see(atWork);
+        await s.see(inCiRound);
         await s.see(approved);
       }
       await s.see(atWork);
@@ -267,7 +276,7 @@ describe("only news wakes the chat", () => {
     await s.see(atWork);
     await s.see(inReview(1));
     await s.see(inReview(1, { landIntent: "auto", deliveryCommit: "realigned" }));
-    await s.see(atWork);
+    await s.see({ ...inCiRound, landIntent: "auto" });
     s.restart();
     await s.see(inReview(1, { landIntent: "auto", deliveryCommit: "realigned" }));
     expect(s.posted.length).toBe(1);
@@ -283,7 +292,6 @@ describe("only news wakes the chat", () => {
 
   test("a done card wakes once, a restart included; reopened and closed again, it wakes again", async () => {
     const s = server();
-    const done: Partial<CardFrame> = { status: "done", dispatchState: null };
     await s.see(done);
     s.restart();
     await s.see(done);
@@ -352,6 +360,46 @@ describe("only news wakes the chat", () => {
     wake.observe(frame({ ...inReview(1), openerTopicId: "topic-b" }));
     await wake.idle();
     expect(posted).toEqual(["session:topic-b 1"]);
+  });
+
+  test("sent back and not approved: coming back with the same delivery wakes, a restart included", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    await s.see(atWork);
+    await s.see(inReview(1));
+    expect(s.posted.length).toBe(2);
+    await s.see(atWork);
+    s.restart();
+    await s.see(inReview(1));
+    expect(s.posted.length).toBe(3);
+  });
+
+  test("reopened after done and back in review with the same delivery, it wakes", async () => {
+    const s = server();
+    await s.see(inReview(1));
+    await s.see(done);
+    await s.see(inReview(1));
+    expect(s.posted.length).toBe(3);
+  });
+
+  test("an outcome still waiting when the server restarts is told after it, even on an old row", async () => {
+    const s = server({ quietMs: 60_000 });
+    s.observe(inReview(1));
+    s.restart({ quietMs: 1 });
+    const old = inReview(1, { updatedAt: new Date(Date.now() - 3_600_000).toISOString() });
+    await s.see(old);
+    s.restart();
+    await s.see(old);
+    expect(s.posted.length).toBe(1);
+  });
+
+  test("a chat route that throws does not count as told", async () => {
+    const s = server();
+    s.answer("throw");
+    await s.see(inReview(1));
+    s.answer(200);
+    await s.see(inReview(1));
+    expect(s.posted.length).toBe(1);
   });
 
   test("a wake the chat route refused is not taken as told", async () => {

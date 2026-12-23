@@ -13,26 +13,29 @@
  *    goes after `debounceMs` and takes the waiting ones with it (`lib/wake-window.ts`).
  *  - ONCE per piece of news (`lib/card-outcome-news.ts`): a wake needs something
  *    the chat was not told yet (a delivery, a red, a question, a failed land,
- *    done, failed). A card that leaves review and comes back with the same
- *    delivery is the CI and queue going round, not news. When the frame carries
- *    nothing that identifies the delivery, coming back counts as news.
- *  - What was told is stored (`told`), so a restart does not tell it again.
- *  - A card never seen before is told only when its row changed a moment ago: the
- *    first frames after a restart re-emit old rows and must not wake anybody.
+ *    done, failed). A card APPROVED for its land that leaves review and comes
+ *    back with the same delivery is the CI and queue going round, not news; one
+ *    sent back with no approval, or reopened after done, is news when it returns.
+ *    When the frame carries nothing that identifies the delivery, coming back
+ *    counts as news.
+ *  - What was told is stored (`told`), so a restart does not tell it again. An
+ *    outcome still waiting to go is stored as owed, so a restart does not lose it.
+ *  - A card never seen before is told only when its row changed a moment ago (or
+ *    it is owed): the first frames after a restart re-emit old rows and must not
+ *    wake anybody.
  *  - A busy chat is not interrupted: the wake waits for its turn to end.
  *  - A chat that only READ the card is not its opener, so it gets nothing.
  *  - While the opener's project is paused (quota brake) nothing is sent: the
  *    outcomes are parked under the project and go on "Continua". The parking is
- *    memory only: a card outcome waiting to go has no durable copy, and after a
- *    restart the board re-emits old rows that count as seen, so an outcome parked
- *    across a restart is not woken (the chat can still read the card with get_task).
+ *    memory only: across a restart the owed mark wakes it when the board emits
+ *    the card again.
  */
 import type { TaskStatus } from "../../shared/board";
 import type { WakeLaunch } from "../lib/wake-adoption";
 import { holdUntilResumed } from "./turn-gate";
 import { sleep } from "../lib/unref-sleep";
 import { calmWakeMaxMs, calmWakeQuietMs, wakeDeadline } from "../lib/wake-window";
-import { dropEndings, factsOf, landProblem, mergeFacts, newsIn, type ToldStore } from "../lib/card-outcome-news";
+import { dropStale, factsOf, landProblem, mergeFacts, newsIn, owedMark, type ToldStore } from "../lib/card-outcome-news";
 import { noteCardClosed, noteCardOpen, forgetCardOutcome, noteCardOutcomeDelivered, noteCardOutcomeQueued } from "../lib/card-outcome-registry";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
@@ -221,22 +224,27 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       pending.delete(sessionKey);
       if (!batch.length) return;
       const url = new URL("http://localhost/api/chat");
-      const resp = await deps.route(
-        new Request(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sessionKey,
-            messages: [{ role: "user", content: batch.map((b) => cardOutcomeText(b.frame, b.outcome)).join("\n\n") }],
-            // Not `dispatched`: that says «a card is the subject of this chat»,
-            // and the attention state then kept the person's own chat idle for
-            // the whole turn, no loader in the tab, no «finished» at its end.
-            // This turn is the chat's; the mark only says nobody typed the row.
-            cardOutcome: true,
+      let resp: Response | null = null;
+      try {
+        resp = await deps.route(
+          new Request(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sessionKey,
+              messages: [{ role: "user", content: batch.map((b) => cardOutcomeText(b.frame, b.outcome)).join("\n\n") }],
+              // Not `dispatched`: that says «a card is the subject of this chat»,
+              // and the attention state then kept the person's own chat idle for
+              // the whole turn, no loader in the tab, no «finished» at its end.
+              // This turn is the chat's; the mark only says nobody typed the row.
+              cardOutcome: true,
+            }),
           }),
-        }),
-        url, "/api/chat", "POST",
-      );
+          url, "/api/chat", "POST",
+        );
+      } catch (err) {
+        deps.log?.(`${sessionKey}: ${err instanceof Error ? err.message : String(err)}`);
+      }
       if (resp?.status === 409) {
         // Somebody took the session first: the batch goes back, in front.
         pending.set(sessionKey, [...batch, ...(pending.get(sessionKey) ?? [])]);
@@ -250,7 +258,8 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
       }
       for (const b of batch) {
         noteCardOutcomeDelivered(sessionKey, b.frame.id);
-        deps.told?.write(sessionKey, b.frame.id, mergeFacts(deps.told.read(sessionKey, b.frame.id), b.facts));
+        const stored = deps.told?.read(sessionKey, b.frame.id).filter((f) => f !== owedMark(b.outcome)) ?? [];
+        deps.told?.write(sessionKey, b.frame.id, mergeFacts(stored, b.facts));
       }
       if (resp.body) void resp.body.cancel().catch(() => {});
       deps.log?.(`${sessionKey}: woken with ${batch.length} card outcome(s)`);
@@ -265,6 +274,8 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
     // own, but only while the outcome is held for a real wake (not paused, not dropped).
     if (!deps.pausedProject?.(sessionKey)) noteCardOutcomeQueued(sessionKey, frame.id);
     pending.set(sessionKey, list);
+    const stored = deps.told?.read(sessionKey, frame.id) ?? [];
+    if (!stored.includes(owedMark(outcome))) deps.told?.write(sessionKey, frame.id, [...stored, owedMark(outcome)]);
     if (workers.has(sessionKey)) return;
     const job = work(sessionKey)
       .catch((err) => deps.log?.(`${sessionKey}: ${err instanceof Error ? err.message : String(err)}`))
@@ -291,16 +302,17 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
     else noteCardClosed(sessionKey, frame.id);
 
     const facts = knownFacts(sessionKey, frame.id);
-    // A card that is no longer done or failed can end that way again.
-    if (dropEndings(facts, outcome)) {
+    // The system's own bounces (CI, merge queue) keep the decision to land.
+    const sentBack = !column && !frame.landIntent;
+    if (dropStale(facts, outcome, sentBack)) {
       const stored = new Set(deps.told?.read(sessionKey, frame.id) ?? []);
-      if (dropEndings(stored, outcome)) deps.told?.write(sessionKey, frame.id, [...stored]);
+      if (dropStale(stored, outcome, sentBack)) deps.told?.write(sessionKey, frame.id, [...stored]);
     }
     if (!outcome) return;
     const current = factsOf(frame, outcome);
     const changedAt = frame.updatedAt ? Date.parse(frame.updatedAt) : NaN;
     // The first frames after a restart re-emit old rows: taken as known, not told.
-    const old = firstSight && (!Number.isFinite(changedAt) || now() - changedAt > freshMs);
+    const old = firstSight && !facts.has(owedMark(outcome)) && (!Number.isFinite(changedAt) || now() - changedAt > freshMs);
     const news = !old && newsIn(facts, current, outcome, entered);
     if (news && deps.canWake(sessionKey, { taskId: frame.id }) !== "row") {
       known.set(keyOf(sessionKey, frame.id), new Set(mergeFacts([...facts], current)));
