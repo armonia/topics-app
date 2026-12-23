@@ -319,7 +319,7 @@ const EN = {
   'topic.waitingOnTool': 'Waiting for work that is not yours (a sub-agent, a process, a job). Nothing is asked of you',
   'loader.pending': 'Waiting for something that is not you',
   'board.counts.working': 'Agents at work: {n}',
-  'board.counts.pending': 'Waiting on checks, the land queue or a condition: {n}',
+  'board.counts.pending': 'Waiting on checks and more: {n}',
   'topic.backgroundResuming': 'The background work reported back and the chat is about to resume. It is free meanwhile, you can write',
   'ctx.removeFromContext': 'Remove from the context',
   'ctx.removeFile': 'Remove the file',

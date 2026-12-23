@@ -122,7 +122,7 @@ export function ProjectBoardChip({ projectPath, name, onOpen, onPressRow, onFill
       {/* The panel is portalled, but its events still climb the React tree:
           they stop here, or a press in it would also press the project's row. */}
       <span className="contents" onClick={keepInChip} onDoubleClick={keepInChip} onContextMenu={keepInChip} onTouchStart={keepInChip} onPointerDown={keepInChip}>
-        <Menu open={menuOpen && hidesSome} anchorRef={anchorRef} onClose={() => setMenuOpen(false)} ariaLabel={tr('sidebar.projectBoard', { name })} testId="project-board-menu" minWidth={180}>
+        <Menu open={menuOpen && hidesSome} anchorRef={anchorRef} onClose={() => setMenuOpen(false)} align="right" ariaLabel={tr('sidebar.projectBoard', { name })} testId="project-board-menu" minWidth={180}>
           {counts.map((c) => (
             <div key={c.kind} data-testid={`project-board-menu-${c.kind}`} className="flex items-center gap-2 px-3 py-1 text-mini tabular-nums text-app-text-secondary">
               <WorkCountGlyph kind={c.kind} />
