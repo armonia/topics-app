@@ -54,6 +54,14 @@ function readPid(path: string): number {
   return Number.parseInt(readFileSync(path, "utf8").trim(), 10);
 }
 
+// The scripts publish their pid with `echo > file`, which truncates before it
+// writes: a read in that window is empty, and "empty" is not a new process.
+function hasNewPid(path: string, previous: number): boolean {
+  if (!existsSync(path)) return false;
+  const pid = readPid(path);
+  return pid > 0 && pid !== previous;
+}
+
 function lastPid(path: string): number {
   const lines = readFileSync(path, "utf8").trim().split("\n");
   return Number.parseInt(lines.at(-1) ?? "0", 10);
@@ -228,8 +236,7 @@ describe("production server watcher supervision", () => {
       process.kill(firstWatcher, "SIGKILL");
       await waitUntil(
         () =>
-          existsSync(fixture.watcherPidfile) &&
-          readPid(fixture.watcherPidfile) !== firstWatcher &&
+          hasNewPid(fixture.watcherPidfile, firstWatcher) &&
           lastPid(fixture.watchProcessIds) !== initialWatchProcess,
         "watcher was not restored",
       );
@@ -451,8 +458,7 @@ wait
         () =>
           alive(gatePid) &&
           alive(helperPid) &&
-          existsSync(fixture.watcherPidfile) &&
-          readPid(fixture.watcherPidfile) !== firstWatcher,
+          hasNewPid(fixture.watcherPidfile, firstWatcher),
         () =>
           `detached gate state: gate=${alive(gatePid)} helper=${alive(helperPid)} watcher=${existsSync(fixture.watcherPidfile) ? readFileSync(fixture.watcherPidfile, "utf8").trim() : "none"} first=${firstWatcher} supervisor=${supervisor.exitCode}`,
         5_000,
@@ -516,8 +522,7 @@ wait
       () =>
         existsSync(fixture.supervisorPidfile) &&
         readPid(fixture.supervisorPidfile) === successor.pid &&
-        existsSync(fixture.watcherPidfile) &&
-        readPid(fixture.watcherPidfile) !== firstWatcher &&
+        hasNewPid(fixture.watcherPidfile, firstWatcher) &&
         lastPid(fixture.watchProcessIds) !== firstWatchProcess,
       "successor watcher tree did not acquire both leases",
       5_000,
