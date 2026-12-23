@@ -300,10 +300,6 @@ export interface RealServer {
  * What every server a test spawns takes from this process, on top of the env
  * built from scratch.
  *
- * `TMPDIR` is the file's private temp folder: without it the child writes in the
- * machine's real one (`/tmp/topics-mcp` at its first agent turn), which the
- * unit runner reports as a leak and fails the shard.
- *
  * The bind host: the server defaults to "::"
  * (dual stack, every interface): a test child left on the default is
  * reachable from the LAN for as long as it runs, and these tests only ever
