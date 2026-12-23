@@ -14,19 +14,19 @@ import type { MergeMode } from '../../../../shared/project-family';
 const nameOf = projectDisplayName;
 
 /**
- * The entries of the project's context menu. Drawn only once the project row is
- * known: offering «Accorpa» on a project that already is would do nothing.
+ * The entries of the project's context menu. Until the project row is known one
+ * entry holds the place, not pressable: coming in later it moved the rows below
+ * under the pointer, and pressable it would offer «Accorpa» on a project that
+ * already is. It stays that way with nothing to merge into, for the same reason.
  */
 export function ProjectFamilyMenu({ projectPath, onDone }: { projectPath: string; onDone: () => void }) {
   const tr = useT();
   const { loaded, own, parent, hasChildren, mergedChildren, choices, busy, apply } = useProjectFamily({ path: projectPath });
   const [picking, setPicking] = useState(false);
-
-  if (!loaded || !own) return null;
   const done = (change: { parentId?: string | null; mergeMode?: MergeMode }, targetId?: string) => { void apply(change, targetId); onDone(); };
 
   // A parent: its merged children have no row in the sidebar, so this is where they are separated.
-  if (hasChildren) {
+  if (mergedChildren.length > 0) {
     return (
       <>
         {mergedChildren.map((kid) => (
@@ -39,8 +39,8 @@ export function ProjectFamilyMenu({ projectPath, onDone }: { projectPath: string
     );
   }
 
-  if (parent) {
-    const merged = (own.mergeMode ?? 'accorpa') === 'accorpa';
+  if (parent && !hasChildren) {
+    const merged = (own?.mergeMode ?? 'accorpa') === 'accorpa';
     return (
       <>
         <button disabled={busy} data-testid="project-family-toggle" onClick={() => done({ mergeMode: merged ? 'separa' : 'accorpa' })} className={POPOVER_ITEM}>
@@ -55,11 +55,10 @@ export function ProjectFamilyMenu({ projectPath, onDone }: { projectPath: string
     );
   }
 
-  const options = [...choices.suggested.map((r) => ({ r, suggested: true })), ...choices.others.map((r) => ({ r, suggested: false }))];
-  if (options.length === 0) return null;
+  const options = !loaded || hasChildren ? [] : [...choices.suggested.map((r) => ({ r, suggested: true })), ...choices.others.map((r) => ({ r, suggested: false }))];
   return (
     <>
-      <button data-testid="project-family-merge" onClick={() => setPicking((v) => !v)} aria-expanded={picking} className={POPOVER_ITEM}>
+      <button disabled={options.length === 0} data-testid="project-family-merge" onClick={() => setPicking((v) => !v)} aria-expanded={picking} className={`${POPOVER_ITEM} disabled:pointer-events-none disabled:opacity-50`}>
         <FolderTree size={14} />
         <span>{tr('family.merge')}</span>
       </button>

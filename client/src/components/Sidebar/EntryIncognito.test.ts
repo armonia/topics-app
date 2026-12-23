@@ -61,3 +61,15 @@ describe('EntryIncognito · the outcome of the toggle', () => {
     expect(d.toasts()).toEqual([]);
   });
 });
+
+describe('EntryIncognito · before the record is read', () => {
+  test('it holds its place, not pressable, so the rows below do not move when it arrives', async () => {
+    const d = drive(200);
+    const button = () => harness!.last().hosts.find((h) => h.type === 'button');
+    expect(button()?.props.disabled).toBe(true);
+    d.click();
+    expect(d.done()).toBe(0);
+    await settle();
+    expect(button()?.props.disabled).toBe(false);
+  });
+});

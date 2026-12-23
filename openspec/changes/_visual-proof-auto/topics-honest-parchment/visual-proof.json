@@ -628,5 +628,45 @@
       "3440": "project-menu-3440.jpg"
     },
     "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SettingSelect.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/EntryIncognito.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectFamilyMenu.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SessionDefaultsSection.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "768": "project-menu-768.jpg",
+      "1440": "project-menu-1440.jpg",
+      "3440": "project-menu-3440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
   }
 ]

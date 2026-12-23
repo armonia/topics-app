@@ -324,8 +324,7 @@ async function openProjectMenuWithLateRows(page: Page, { finder = true } = {}) {
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/projects/quota-limit?*", async (route) => { await held; await route.continue(); });
-  // The entry that hides the project is drawn once its record is read: the row
-  // that makes the menu taller after it opened.
+  // The entry that hides the project waits for its record.
   await page.route("**/api/projects?path=*", async (route) => {
     await held;
     await route.fulfill({ json: { id: "e2e-late-project", incognito: false } });
@@ -346,7 +345,7 @@ for (const [height, finder] of [[900, true], [900, false], [700, true], [700, fa
       await openSceneInSidebar(request, scene);
       await page.setViewportSize({ width: 1440, height });
       const { panel, release } = await openProjectMenuWithLateRows(page, { finder });
-      // Opened again where it fits by 10 px: the late row is one too many there.
+      // Opened again where it fits by 10 px: one more row would be too many there.
       // Taller than the window, it stands on the top margin from the start.
       const tall = (await panel.boundingBox())!.height;
       const y = Math.max(8, Math.floor(height - 8 - tall - 10));
@@ -359,12 +358,19 @@ for (const [height, finder] of [[900, true], [900, false], [700, true], [700, fa
       const at = () => panel.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left }; });
       const opened = await at();
       expect(opened, "it opens at the pointer").toEqual({ top: y, left: 40 });
-      const content = () => panel.evaluate((el) => el.scrollHeight);
-      const before = await content();
+      // Where every entry and every section stands inside the menu: a late one
+      // that comes in between moves «Archive» to where «Close» was.
+      const rows = () => panel.evaluate((el) => {
+        const top = el.getBoundingClientRect().top - el.scrollTop;
+        return [...el.querySelectorAll("button, h3")].map((row) => Math.round(row.getBoundingClientRect().top - top));
+      });
+      const before = await rows();
+      const incognito = panel.getByRole("button", { name: /incognito/i });
+      await expect(incognito, "its place is held while its record is read").toBeDisabled();
       release();
-      await expect(panel.getByRole("button", { name: /incognito/i })).toBeVisible();
+      await expect(incognito).toBeEnabled();
       await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
-      expect(await content(), "the late row made the content taller").toBeGreaterThan(before);
+      expect(await rows(), "no row moves under the pointer").toEqual(before);
       expect(await at(), "an open menu stays where it opened").toEqual(opened);
       const box = (await panel.boundingBox())!;
       expect(box.y + box.height, "it ends inside the window").toBeLessThanOrEqual(height);
