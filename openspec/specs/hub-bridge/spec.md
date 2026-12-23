@@ -45,7 +45,7 @@ The server SHALL read `/api/pace`, `/api/mac`, `/api/services`, `/api/attesa`, `
 #### Scenario: Hub down drops the old numbers
 - **GIVEN** the hub stops answering
 - **WHEN** the next tick runs
-- **THEN** one `hub:live` frame with `error` and no `data` SHALL be sent per topic, and `GET /api/hub-live` SHALL report the error instead of the last numbers
+- **THEN** one `hub:live` frame with `error` and no `data` SHALL be sent per topic, each with `down: true` because no topic answered, and `GET /api/hub-live` SHALL report the error instead of the last numbers
 
 ### Requirement: HUBBR-03 — Live hub data in the client
 
@@ -63,12 +63,17 @@ The client SHALL keep the latest `hub:live` reading per topic, seed it from `GET
 
 ### Requirement: HUBBR-04 — Without the hub, no trace
 
-The client SHALL show nothing of the hub where the hub is absent or down: no status strip in the sidebar or above the phone's bottom row, no «Sistema» entry in the command palette, and no error in the console. The small System pane and the status strip are retired (HUBBR-05 is withdrawn): what they showed moves to the places listed in `openspec/changes/hub-smistamento/proposal.md`. A System pane (`__system__`) saved by an older version SHALL be dropped when the pane store loads, with every group reference to it.
+The client SHALL show nothing of the hub where the hub is absent or down: no status strip in the sidebar or above the phone's bottom row, no «Sistema» entry in the command palette, and no error in the console. Since a browser writes every failed request there by itself, the client SHALL read the hub's routes through one door that does not ask a hub known to be down. The small System pane and the status strip are retired (HUBBR-05 is withdrawn): what they showed moves to the places listed in `openspec/changes/hub-smistamento/proposal.md`. A System pane (`__system__`) saved by an older version SHALL be dropped when the pane store loads, with every group reference to it.
 
 #### Scenario: Hub down after it answered
 - **GIVEN** the bell open with the hub's groups listed
 - **WHEN** the hub stops answering
 - **THEN** the hub's groups SHALL go, the band with «Riprova» SHALL show, and «Riprova» with the hub back SHALL bring the groups back
+
+#### Scenario: Hub down in an open window
+- **GIVEN** a window that listed the hub's rows
+- **WHEN** the hub stops answering, and starts again later
+- **THEN** no request SHALL go to `/api/hub/` while the hub is known to be down, not even on «Riprova», which asks Topics alone, and the rows SHALL come back without a reload
 
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address
