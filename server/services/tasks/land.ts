@@ -1,3 +1,4 @@
+import { mergedIntoNote } from "../../../shared/card-merge-note";
 import type { Database } from "bun:sqlite";
 import type { ServiceOpts, TaskService } from "../tasks";
 import type { createTasksShared } from "./shared";
@@ -260,7 +261,7 @@ reviewDecision(this: TaskService, { taskId, by, decision, comment, projectId, or
           ? ` Anche ${moved.blockers} card che aspettavano quella ora aspettano questa.`
           : "";
       addNote(intoTaskId, by, `Assorbita la card ${short(taskId)}, «${loser.text}». Commenti e sottotask sono qui.${anche}`);
-      addNote(taskId, by, `Fusa nella card ${short(intoTaskId)}, «${winner.text}».`);
+      addNote(taskId, by, mergedIntoNote(short(intoTaskId), winner.text));
 
       const [survivor] = withSubtaskCounts([rowToTask(getTaskRow(intoTaskId))]);
       return {

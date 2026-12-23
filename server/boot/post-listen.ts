@@ -30,8 +30,8 @@ import { listRunningScriptPids } from "../routes/processes-snapshot";
 import { getFleetSessionRefs } from "../routes/terminal-queries";
 import { getListeningPorts } from "../lib/listening-ports";
 import { quietSkip } from "../lib/quiet-mode";
-import { nativeDetachedEnabled } from "../providers/native/detached-turn";
-import { bootTurnHost } from "../providers/native/turn-host-binary";
+import { nativeDetachedEnabled, nativeTurnsInServer } from "../providers/native/detached-turn";
+import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-binary";
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
@@ -55,6 +55,7 @@ export function bootPostListen(scope: AfterRelay) {
 
   // Before anything that can start a turn: a turn that finds no binary waits for the build this starts.
   if (nativeDetachedEnabled()) void bootTurnHost();
+  else if (!nativeTurnsInServer()) console.error(`[turn-host] NATIVE TURNS CANNOT START, every one will fail in its chat. ${BROKER_OFF_MESSAGE}`);
 
   // The release after a land: its hook, and the end of one a restart interrupted.
   // Quiet mode publishes nothing: a copy's settings still name the real production checkout.
