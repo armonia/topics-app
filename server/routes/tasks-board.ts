@@ -1246,7 +1246,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
-          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || (await isVerifiedPerson(req, ctx.db));
+          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || isPersonByInterface(req, ctx.db); // no signature on a send
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).
