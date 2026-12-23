@@ -350,9 +350,9 @@ export const appSettingsApi = {
   },
   async update(patch: Partial<AppBehaviorSettings>): Promise<AppBehaviorSettings> {
     const r = await request<{ ok: boolean; settings: AppBehaviorSettings }>('/app-settings', {
-      method: 'PUT',
-      // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's:
-      // the server takes it only from the interface, so every write from here carries the mark.
+      method: 'PUT', ...('firstRunDoneAt' in patch ? {} : { personGesture: true as const }),
+      // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's: the server takes it only from
+      // the interface, so every write carries the mark. The app records `firstRunDoneAt` by itself: no gesture there.
       headers: { 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(patch),
     });
