@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
-import { YOUNG_SESSION_MS } from "../../usage/cloud-pace";
+import { createAccountLoad } from "./account-load";
+import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
 import { isPermissionAsk } from "./events";
@@ -200,31 +201,6 @@ interface CloudRun {
 /** `account`: the login folder that created the session; every later call goes through it. */
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
-function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
-  return [
-    ...(bridgeSection ? [bridgeSection, "", "---", ""] : []),
-    body.text,
-    body.description?.trim() ? `\n${body.description.trim()}` : "",
-    "",
-    "---",
-    `Lavora su un ramo nuovo \`${branch}\`, creato da \`${revision}\`. Committa il lavoro e fai push di quel ramo su origin.`,
-    // The cloud harness may force its own name or a suffix on a session's branch (ff0bb951): that one
-    // wins. What counts is that it reaches origin, because work left only in the VM is lost (b5ab4b4c).
-    "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.",
-    "Non aprire pull request e non toccare altri rami.",
-    // The cloud box has no settings file of ours, so the attribution is switched off by instruction: a trailer
-    // would be copied into the squash message on main (the repo copies commit messages).
-    "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.", // allow-italian: prompt text the cloud agent reads
-    ...(body.gitIdentity?.name || body.gitIdentity?.email
-      ? [
-          // Passed by the origin from its own git configuration: nothing is written in this code.
-          `Prima di committare imposta l'identità git: \`git config user.name ${JSON.stringify(body.gitIdentity.name)}\` e \`git config user.email ${JSON.stringify(body.gitIdentity.email)}\` (oppure GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME e GIT_COMMITTER_EMAIL con gli stessi valori). Ogni commit deve avere quell'autore, mai un altro.`, // allow-italian: prompt text the cloud agent reads
-        ]
-      : []),
-    "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
-  ].join("\n");
-}
-
 const ORIGIN_RETRIES = 10;
 /** What a session writes when GitHub refuses its push. */
 const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
@@ -257,23 +233,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     if (sid in all) { delete all[sid]; savePersisted(all); }
   }
 
-  /** Launches chosen and not yet registered: the next choice counts them. */
-  const pending = new Map<string, number>();
-
-  /** Sessions alive on an account (in flight and persisted included), and how many of them are young. */
-  function loadOf(account: string): { live: number; young: number } {
-    const persisted = loadPersisted();
-    let live = pending.get(account) ?? 0;
-    let young = live;
-    for (const sid of new Set([...Object.keys(persisted), ...runs.keys()])) {
-      const run = runs.get(sid);
-      if ((run?.account ?? persisted[sid]?.account) !== account || run?.done || run?.finished || run?.refused) continue;
-      live++;
-      const startedAt = run?.startedAt ?? persisted[sid]?.startedAt;
-      if (startedAt !== undefined && now() - startedAt < YOUNG_SESSION_MS) young++;
-    }
-    return { live, young };
-  }
+  const load = createAccountLoad({ now, persisted: loadPersisted, runs });
 
   function newRun(p: PersistedRun): CloudRun {
     return { ...p, reported: false, done: false, failed: false, resultText: "", pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
@@ -523,7 +483,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
   const client = {
-    loadOf,
+    loadOf: load.of,
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -583,7 +543,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
       const session = (environment: string) => ({
         title: body.text.slice(0, 60),
-        prompt: prompt(body, branch, revision, bridged.section),
+        prompt: sessionPrompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
         extraSources: companionSources(`${body.text}\n${body.description ?? ""}`, slug),
         deliveryBranch: branch,
@@ -604,10 +564,10 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         for (;;) {
           const rest = open.filter((a) => !skipped.includes(a) && !tried.has(a));
           // Chosen and reserved with no await in between: two launches never both take an account's last room.
-          const account = (deps.chooseAccounts?.(body.originTaskId, rest, loadOf) ?? rest)[0];
+          const account = (deps.chooseAccounts?.(body.originTaskId, rest, load.of) ?? rest)[0];
           if (!account) break;
           tried.add(account);
-          pending.set(account, (pending.get(account) ?? 0) + 1);
+          const release = load.reserve(account);
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
@@ -628,7 +588,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
           } finally {
-            pending.set(account, (pending.get(account) ?? 1) - 1);
+            release();
           }
         }
         if (tried.size === 0 && (open.length === 0 || open.some((a) => !skipped.includes(a)))) {
