@@ -204,11 +204,10 @@ export function InboxBell({ open, onClick, isMobile = false, className = '', tri
         <NotificationBadge
           count={badge.count}
           variant={BADGE_VARIANT[badge.tone]}
-          // On a phone the bell sits at the very top of the viewport (the
-          // header's `top` is the safe-area inset, 0 under the status bar of a
-          // PWA or a Safari tab): 4px above the button meant 4px outside the
-          // page, and the chip was cut flat. There it stays inside the button.
-          className={isMobile ? 'absolute top-0.5 right-0' : 'absolute -top-1 -right-1'}
+          // Inside the button, never above it: the bell sits on the window's
+          // first row on every width, and 4px higher the chip touched the
+          // window's edge on the desktop and was cut flat on a phone.
+          className="absolute top-0.5 right-0"
           ariaLabel={label}
           testId="inbox-count"
         />

@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import {
-  _adoptForTests, _everReadForTests, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, _subscribeForTests, hubFetch, refreshHubLive,
+  _adoptForTests, _everReadForTests, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, subscribeHubLive, hubFetch, refreshHubLive,
 } from './hubLive';
 
 afterEach(() => {
@@ -79,7 +79,7 @@ describe('HUBBR-03: hub live data in the client', () => {
     });
     // The first open of the page is not a reconnect: nothing re-reads.
     dispatchLifecycle('open');
-    const off = _subscribeForTests(() => {});
+    const off = subscribeHubLive(() => {});
     await new Promise((r) => setTimeout(r, 0));
     const afterBoot = asks;
     list = ['b'];
