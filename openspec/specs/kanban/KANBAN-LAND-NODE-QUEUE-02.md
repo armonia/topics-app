@@ -1,6 +1,6 @@
 ### Requirement: KANBAN-LAND-NODE-QUEUE-02 — A card that leaves its delivery gives its meter slot back
 
-A node delivery being measured SHALL keep its slot only while its card is in progress or in review. When the card is seen elsewhere (todo, backlog, done, archived) for two legs in a row, the meter SHALL end the measure with no verdict: a run still queued for a lane SHALL never start, a running one SHALL have its commands killed and its wait on the CI stopped. The throwaway checkout SHALL be released only after the run is over, and then the slot SHALL go to the next card. A card that comes back within a leg SHALL keep the measure it has, and a verdict already reached for a commit SHALL stay valid for that commit. A card that left while it waited for the slot SHALL open no checkout.
+A node delivery being measured SHALL keep its slot only while its card is in progress or in review. When the card is seen elsewhere (todo, backlog, done, archived) for two legs in a row, the meter SHALL end the measure with no verdict: a run still queued for a lane SHALL never start, a running one SHALL have its commands killed and its wait on the CI stopped, and a command not started yet SHALL never start. The throwaway checkout SHALL be released only after the run is over, and then the slot SHALL go to the next card. A card that comes back within a leg SHALL keep the measure it has, and a verdict already reached for a commit SHALL stay valid for that commit. A card that left while it waited for the slot SHALL open no checkout.
 
 #### Scenario: the card goes back to todo with its run queued
 - **GIVEN** a measured card whose run waits for a busy lane, and another delivery waiting for the slot
@@ -17,4 +17,4 @@ A node delivery being measured SHALL keep its slot only while its card is in pro
 - **WHEN** the round ends
 - **THEN** its verdict SHALL be the one of the run already going, started once
 
-> Tests: `server/services/node-delivery-meter.abandon.test.ts`, `server/services/checks-gate.test.ts`, `server/routes/tasks.checks-cancelled.test.ts`.
+> Tests: `server/services/node-delivery-meter.abandon.test.ts`, `server/services/checks-gate.test.ts`, `server/routes/tasks.checks-cancelled.test.ts`, `server/services/review-checks.remote.test.ts`.
