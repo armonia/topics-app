@@ -239,7 +239,7 @@ export const TOOLS = [
   {
     name: "list_tasks",
     description:
-      "List Kanban board tasks for THIS session's project. Optionally filter by status. Pass scope='all' for the flat cross-project feed (each row shows its project). SUBTASKS ARE INCLUDED: a nested checklist step is listed like any other row, marked `step of=<parent id>` so you can tell it from a card. A step you inherited from a previous attempt on the same task shows up here too, in todo. Row ids feed get_task / update_task / comment_task.",
+      "List Kanban board tasks for THIS session's project, one short row each: 8-character id, status, title, machine (@name) and why it waits. Filter by status and/or query (text in title or description, or an id). Pass scope='all' for every project. SUBTASKS ARE INCLUDED, marked `step of=<parent id>`. A long board is cut and the last line says how many are left out. The short id feeds get_task / update_task / comment_task / review_task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -249,6 +249,7 @@ export const TOOLS = [
         // `TASK_STATUSES` e non è ricopiata: una copia a mano è la prossima a
         // restare indietro.
         status: { type: "string", enum: [...TASK_STATUSES], description: "Optional filter: backlog | todo | in_progress | review | done." },
+        query: { type: "string", description: "Optional text filter: matches title, description, or the start of the id." },
         scope: { type: "string", description: "'project' (default — this session's project) or 'all' (every project)." },
       },
     },
@@ -285,7 +286,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
       },
       required: ["task_id"],
     },
@@ -394,7 +395,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         status: { type: "string", enum: [...TASK_STATUSES], description: "backlog | todo | in_progress | review — plus done, but ONLY on subtask steps of your assigned task." },
         summary: {
           type: "string",
@@ -449,7 +450,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         labels: {
           type: "array",
           items: { type: "string" },
@@ -467,7 +468,7 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        task_id: { type: "string", description: "Task id from list_tasks." },
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
         content: { type: "string", description: "Markdown comment body — or, with `options`, the one-line question." },
         options: { type: "array", items: { type: "string" }, description: `Answer choices for a human decision (renders quick-reply buttons on the board card). Omit for a plain comment. ${RECOMMENDED_OPTION_RULE}` },
         media: { type: "array", items: { type: "string" }, description: "Absolute file paths to attach (screenshots, artifacts you produced) — rendered inline on the board." },
@@ -475,6 +476,21 @@ export const TOOLS = [
         for_person: { type: "boolean", description: "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»." },
       },
       required: ["task_id", "content"],
+    },
+    annotations: MODIFICA,
+  },
+  {
+    name: "review_task",
+    description:
+      "Give the verdict on a card that is in REVIEW: merge it, or send it back with the reason. Use this instead of calling the board's REST API. It runs the same checks as the board (red checks, the person's sight-ok, the delivery) and signs as this session; a refusal says what is missing and there is no force. Only when the person asked you to review or to decide: the verdict is theirs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Card id, full or the 8-character short one." },
+        decision: { type: "string", enum: ["merge", "send_back"], description: "merge: accept and land its code. send_back: return it to the agent." },
+        reason: { type: "string", description: "Why. Required with send_back; written on the card." },
+      },
+      required: ["task_id", "decision"],
     },
     annotations: MODIFICA,
   },
