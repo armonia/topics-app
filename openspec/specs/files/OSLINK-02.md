@@ -27,3 +27,9 @@ incorniciare l'app. Una finestra staccata dell'app NON SHALL aprire il link.
 - **GIVEN** nessuna app collegata
 - **WHEN** il browser apre la stessa pagina
 - **THEN** SHALL caricarsi Topics nel browser
+
+#### Scenario: dalla seconda visita
+- **GIVEN** l'app collegata e il service worker di Topics già attivo nel browser
+- **WHEN** si apre da fuori un link di Topics, in Safari o in Chrome
+- **THEN** SHALL passare all'app come alla prima visita
+- **AND** un link aperto da dentro Topics SHALL restare nel browser

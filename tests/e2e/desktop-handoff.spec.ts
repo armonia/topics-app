@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fakeTauriShell } from './helpers/fake-tauri-shell';
 import { hermetic } from './fixtures/hermetic';
+import { OPEN_IN_APP_PATH } from '../../shared/desktop-handoff';
 
 hermetic(test);
 
@@ -148,6 +149,51 @@ test('a link shown in the app browser pane loads there', async ({ context, page,
   await expect(pane.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
   await expect(pane.getByTestId('desktop-handoff')).toHaveCount(0);
   expect(app.asked).toBe(0);
+});
+
+test.describe('from the second visit on, with the service worker in control', () => {
+  // The bench blocks workers by default; this is the state of every real browser.
+  test.use({ serviceWorkers: 'allow' });
+
+  test('a link from outside goes to the app, one from inside Topics does not', async ({ context, page, baseURL }) => {
+    // The worker answers the page's own fetch out of reach of `context.route`, so the
+    // running app is stubbed inside the page, and each ask reaches the test by a binding.
+    const asked: string[] = [];
+    await context.exposeBinding('handoffAsked', (_source, body: string) => { asked.push(body); });
+    await context.addInitScript((endpoint) => {
+      const realFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        if (input !== endpoint) return realFetch(input, init);
+        await (window as unknown as { handoffAsked: (body: unknown) => Promise<void> }).handoffAsked(init?.body);
+        return Response.json({ opened: true });
+      };
+      window.close = () => {};
+    }, OPEN_IN_APP_PATH);
+    const outside = await context.newPage();
+
+    // First visit: boot.js installs the worker, the reload hands it the page.
+    await page.goto('/');
+    await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
+
+    const fromInside = context.waitForEvent('page');
+    await page.evaluate((href) => {
+      const a = Object.assign(document.createElement('a'), { href, target: '_blank', rel: 'noreferrer', textContent: 'card' });
+      document.body.append(a);
+      a.click();
+    }, TAB_LINK);
+    const inside = await fromInside;
+    await expect(inside.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
+    expect(await inside.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    expect(asked).toEqual([]);
+
+    const tab = await openFromOutside(context, outside, baseURL);
+    await expect(tab.getByTestId('desktop-handoff')).toBeVisible({ timeout: 15_000 });
+    expect(await tab.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    expect(asked).toEqual([JSON.stringify({ path: TAB_LINK })]);
+  });
 });
 
 /** The app window, and the frame the server sends it when it hands a link over. */
