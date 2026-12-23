@@ -9,8 +9,10 @@
  * @covers KANBAN-WORK-CLOCK-01
  */
 import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
-import { TASK, dispatch, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
+import { TASK, dispatch, flush, harness, poll, report } from "./task-dispatcher-remote-node-test-support";
 import { emitHumanHoldChange } from "../lib/human-hold-events";
+import { beginAsk, endAsk } from "../lib/ask-user-bridge";
+import type { DispatcherDeps } from "./task-dispatcher-types";
 
 const MIN = 60_000;
 const START = Date.parse("2026-12-23T10:00:00.000Z");
@@ -39,23 +41,28 @@ describe("a card on another machine", () => {
 
   it("does not count the time it waits in that machine's queue", async () => {
     at(0);
-    const h = harness({ readRun: async () => report({ status: "todo", dispatchState: "queued" }) });
+    let answer = report({ status: "todo", dispatchState: "queued" });
+    const h = harness({ readRun: async () => answer });
     h.seed();
     await dispatch(h);
     for (const m of [1, 2, 3, 4]) { at(m); await poll(h, 1); }
     expect(minutes(h)).toBe(0);
+    // Zero alone would also be the card nobody keeps the time of: from here it works, and only this counts.
+    answer = report({ status: "in_progress", dispatchState: "working" });
+    for (const m of [5, 6, 7, 8]) { at(m); await poll(h, 1); }
+    expect(minutes(h)).toBe(3);
   });
 });
 
 /** A card that works here, with its turn left open. */
-async function workingHere() {
+async function workingHere(deps: Partial<DispatcherDeps> = {}, waitOpen = true) {
   let opened: () => void = () => {};
   const open = new Promise<void>((done) => { opened = done; });
-  const h = harness({}, { runTurn: () => { opened(); return new Promise<void>(() => {}); }, usageTickMs: 60 * MIN });
+  const h = harness({}, { runTurn: () => { opened(); return new Promise<void>(() => {}); }, usageTickMs: 60 * MIN, ...deps });
   h.seed();
   h.db.run("UPDATE tasks SET machine_id = NULL WHERE id = ?", [TASK]);
   await dispatch(h);
-  await open;
+  if (waitOpen) await open;
   const session = (h.db.query("SELECT assigned_topic_id AS id FROM tasks WHERE id = ?").get(TASK) as { id: string }).id;
   return { h, session: `topic:${session}` };
 }
@@ -92,6 +99,91 @@ describe("a card on this machine", () => {
     h.dispatcher.releaseWork(TASK, `cpu:${process.pid}`);
     at(7); await poll(h, 1);
     expect(minutes(h)).toBe(2);
+  });
+
+  it("a window that was open through a sleep is told what counts", async () => {
+    at(0);
+    const cards: Array<{ agentMs: number; workSince?: string }> = [];
+    const { h } = await workingHere({ broadcast: (frame) => { if (frame.type === "task:updated") cards.push(frame.task as (typeof cards)[number]); } });
+    at(2); await poll(h, 1);
+    // What a window counts from the last card it was sent.
+    const shown = () => { const { agentMs, workSince } = cards.at(-1)!; return (agentMs + Date.now() - Date.parse(workSince!)) / MIN; };
+    expect(shown()).toBe(2);
+    const told = cards.length;
+    at(3); await poll(h, 1);
+    expect(cards.length).toBe(told);
+    at(300); await poll(h, 1);
+    expect(shown()).toBe(3);
+  });
+
+  const running = (h: ReturnType<typeof harness>) =>
+    (h.db.query("SELECT work_since AS since FROM tasks WHERE id = ?").get(TASK) as { since: string | null }).since !== null;
+
+  it("stops with its turn, at the minute the turn ends", async () => {
+    at(0);
+    let end: () => void = () => {};
+    const { h } = await workingHere({ runTurn: () => new Promise<void>((done) => { end = done; }) }, false);
+    at(3);
+    h.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [TASK]);
+    end();
+    await flush(40);
+    expect(running(h)).toBe(false);
+    expect(minutes(h)).toBe(3);
+  });
+
+  it("a clock left running by a turn nobody owns is stopped at the next pass", async () => {
+    at(0);
+    const h = harness();
+    h.seed();
+    h.db.run("UPDATE tasks SET status = 'review', machine_id = NULL, work_since = ? WHERE id = ?", [new Date(START).toISOString(), TASK]);
+    at(2); await poll(h, 1);
+    expect(running(h)).toBe(false);
+    expect(minutes(h)).toBe(2);
+  });
+
+  it("a server that stepped down does not stop the clocks of the one at work", async () => {
+    at(0);
+    const { h } = await workingHere();
+    const steppedDown = harness({}, { svc: h.svc, isActive: () => false });
+    await steppedDown.dispatcher.reconcile({ reason: "poll" });
+    await flush();
+    for (const m of [1, 2, 3]) { at(m); await poll(h, 1); }
+    expect(minutes(h)).toBe(3);
+  });
+
+  /** The server restarts with a question on screen, and the turn is taken up again where it was. */
+  async function restartedOnAQuestion() {
+    at(0);
+    const { h, session } = await workingHere({ hasLiveSession: async () => true, reattach: () => new Promise<void>(() => {}) });
+    at(2); await poll(h, 1);
+    beginAsk(session);
+    const next = h.restart();
+    // What the bridge knew died with the server.
+    endAsk(session);
+    const pass = async (m: number) => { at(m); await next.reconcile({ reason: "poll" }); await flush(); };
+    await next.reconcile({ reason: "boot" });
+    await flush();
+    return { h, session, pass };
+  }
+
+  it("a question open across a restart still holds the clock, until it is answered", async () => {
+    const { h, session, pass } = await restartedOnAQuestion();
+    await pass(3);
+    beginAsk(session);
+    for (const m of [4, 9, 14]) await pass(m);
+    expect(minutes(h)).toBe(2);
+    expect(h.task().workHeld?.reason).toBe("question");
+    endAsk(session);
+    await pass(17);
+    expect(minutes(h)).toBe(5);
+  });
+
+  it("a question nobody asks again after a restart does not hold the clock for good", async () => {
+    const { h, pass } = await restartedOnAQuestion();
+    await pass(5);
+    expect(h.task().workHeld).toBeUndefined();
+    await pass(8);
+    expect(minutes(h)).toBe(5);
   });
 
   it("a command that died frozen lets the card go on", async () => {

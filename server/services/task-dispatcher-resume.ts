@@ -501,7 +501,7 @@ export function createResume(ctx: DispatcherCtx) {
       try { idleMin = deps.svc.getBoardSettings(t.projectId).dispatchIdleMin; } catch { /* default */ }
       const t0 = Date.now();
       const usage0 = ctx.usage.anchorUsage(taskId, sessionKey, t.model ?? null);
-      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null);
+      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null, true);
       let turnEnd: TurnEndInfo | undefined;
       try {
         turnEnd = (await runWithDelegatedDeadline({

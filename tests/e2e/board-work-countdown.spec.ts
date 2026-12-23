@@ -266,6 +266,9 @@ test.describe("Board: countdown and weight of work in progress", () => {
         const bell = page.getByTestId("inbox-button").first();
         if (await bell.isVisible().catch(() => false)) {
           await bell.click();
+          // The panel comes in its own chunk: before it, the picture is of the loading lines.
+          await expect(page.getByTestId("inbox-tab-now")).toBeVisible({ timeout: 15_000 });
+          await expect(page.locator('[data-testid="inbox-empty"], [data-bell-group], [data-testid="inbox-quiet"]').first()).toBeVisible({ timeout: 15_000 });
           await page.screenshot({ path: `${SHOTS}/bell-${width}-${scheme}.png` });
           await page.keyboard.press("Escape");
         }

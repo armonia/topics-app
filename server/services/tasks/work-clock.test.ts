@@ -94,6 +94,32 @@ describe("the time worked", () => {
     expect(booked(there)).toBe(40);
   });
 
+  test("a stretch thrown away is told: the board holds a start hours old", () => {
+    const id = atWork();
+    const seen = svc.startWork({ taskId: id })!;
+    at(2); expect(svc.bookWork({ taskId: id })).toBeNull();
+    at(300);
+    const told = svc.bookWork({ taskId: id });
+    expect(workedMs(cardClock(seen), nowMs()) / MIN).toBe(300);
+    expect(told && workedMs(cardClock(told), nowMs()) / MIN).toBe(2);
+
+    at(600);
+    const adopted = svc.startWork({ taskId: id });
+    expect(adopted && workedMs(cardClock(adopted), nowMs()) / MIN).toBe(2);
+  });
+
+  test("a card left on a question keeps its wait until somebody takes it up", () => {
+    const [asked, frozen] = [atWork("asked"), atWork("frozen")];
+    for (const id of [asked, frozen]) svc.startWork({ taskId: id });
+    at(4);
+    svc.holdWork({ taskId: asked, reason: "question" });
+    svc.holdWork({ taskId: frozen, reason: "load" });
+    expect(svc.stopForgottenWork(() => false).map((t) => t.id)).toEqual([frozen]);
+    expect(card(asked).workHeld?.reason).toBe("question");
+    db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [asked]);
+    expect(svc.stopForgottenWork(() => false).map((t) => t.id)).toEqual([asked]);
+  });
+
   test("a run seen over long after its end counts up to its last sign of life", () => {
     const id = atWork();
     svc.startWork({ taskId: id });

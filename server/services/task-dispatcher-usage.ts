@@ -11,6 +11,8 @@ import { daySpendSentence } from "./dispatch-block-signal";
 import { bookSessionCost, type SessionLedger } from "./task-dispatcher-spend-cap";
 import { describeTurnEnd, type TurnEndInfo } from "../providers/stop-reason";
 import { summarizeToolInput, RESUME_WAIT_OPENINGS } from "./task-dispatcher-support";
+import { ASK_BUFFER_TTL_MS } from "../lib/ask-user-bridge";
+import { isHumanHold } from "../lib/human-hold";
 import type { DispatcherCtx, FrameMark } from "./task-dispatcher-context";
 
 export function createUsageLedger(ctx: DispatcherCtx) {
@@ -130,9 +132,26 @@ export function createUsageLedger(ctx: DispatcherCtx) {
    *
    * What holds a card is counted by source: a question and a freeze can overlap,
    * and the clock goes on only when the last of them is gone. In memory on
-   * purpose: after a restart neither exists any more.
+   * purpose: after a restart a freeze is gone, and a question is taken up again
+   * from the card (`adoptHold`).
    */
   const holds = new Map<string, Map<string, WorkHoldReason>>();
+
+  /** Questions taken up after a restart: until when each holds the clock without its panel being back. */
+  const adoptedHolds = new Map<string, { sessionKey: string; source: string; until: number }>();
+
+  /**
+   * The turn goes on across the restart, its question too: the bridge asks again
+   * within its grace, and the wait is the same one. True = the clock stays stopped.
+   */
+  function adoptHold(task: Task, sessionKey: string): boolean {
+    const reason = task.workHeld?.reason;
+    if (reason !== "question" && reason !== "permission") return false;
+    const source = `${reason === "question" ? "ask" : "permission"}:${sessionKey}`;
+    holds.set(task.id, new Map([[source, reason]]));
+    adoptedHolds.set(task.id, { sessionKey, source, until: Date.now() + ASK_BUFFER_TTL_MS });
+    return true;
+  }
 
   /** `cpu:<pid>` and `swap:<pid>` are the two freezers' (`boot/governor.ts`). */
   function frozenGone(source: string): boolean {
@@ -145,11 +164,13 @@ export function createUsageLedger(ctx: DispatcherCtx) {
 
   function startWork(taskId: string): void {
     holds.delete(taskId);
+    adoptedHolds.delete(taskId);
     try { tell(deps.svc.startWork({ taskId })); } catch (err) { log(`work clock of ${taskId} not started`, err); }
   }
 
   function stopWork(taskId: string): void {
     holds.delete(taskId);
+    adoptedHolds.delete(taskId);
     try { tell(deps.svc.stopWork({ taskId })); } catch (err) { log(`work clock of ${taskId} not stopped`, err); }
   }
 
@@ -169,6 +190,7 @@ export function createUsageLedger(ctx: DispatcherCtx) {
     held.delete(source);
     if (held.size > 0) return;
     holds.delete(taskId);
+    adoptedHolds.delete(taskId);
     try { tell(deps.svc.startWork({ taskId, reason: reason === "load" ? "load" : "answered" })); }
     catch (err) { log(`work clock of ${taskId} not resumed`, err); }
   }
@@ -178,8 +200,10 @@ export function createUsageLedger(ctx: DispatcherCtx) {
     try {
       // A frozen command that died frozen is never thawed: nothing holds the card any more.
       for (const [taskId, held] of holds) for (const source of [...held.keys()]) if (frozenGone(source)) releaseWork(taskId, source);
-      for (const [taskId, slot] of inFlight) if (!slot.node) deps.svc.bookWork({ taskId });
-      deps.svc.stopForgottenWork((taskId) => inFlight.has(taskId)).forEach((task) => { holds.delete(task.id); tell(task); });
+      for (const [taskId, { sessionKey, source, until }] of adoptedHolds) if (Date.now() > until && !isHumanHold(sessionKey)) releaseWork(taskId, source);
+      for (const [taskId, slot] of inFlight) if (!slot.node) tell(deps.svc.bookWork({ taskId }));
+      // Two servers can share the database during a switch: the one that stepped down does not know the runs of the other.
+      if (deps.isActive?.() !== false) deps.svc.stopForgottenWork((taskId) => inFlight.has(taskId)).forEach((task) => { holds.delete(task.id); tell(task); });
     } catch (err) { log("work clocks not kept", err); }
   }
 
@@ -289,14 +313,14 @@ export function createUsageLedger(ctx: DispatcherCtx) {
     } catch { /* the task may have moved */ }
   }
 
-  function startLiveTurn(task: Task, sessionKey: string, t0: number, usage0: SessionUsage | null, model: string | null): void {
+  function startLiveTurn(task: Task, sessionKey: string, t0: number, usage0: SessionUsage | null, model: string | null, adopted = false): void {
     const frame = (task.agentMs ?? 0) === 0 ? framingSnapshot(task.id) : null;
     liveTurns.set(task.id, {
       projectId: task.projectId, sessionKey, turnStartedAt: t0,
       baseMs: task.agentMs ?? 0, baseTokens: task.agentTokens ?? 0, usage0, model,
       triage: frame !== null, frame,
     });
-    startWork(task.id);
+    if (!adopted || !adoptHold(task, sessionKey)) startWork(task.id);
     if (!shared.usageTicker) shared.usageTicker = setInterval(broadcastLiveUsage, deps.usageTickMs ?? 4000);
     broadcastLiveUsage(); // paint immediately, don't wait a full interval
   }
