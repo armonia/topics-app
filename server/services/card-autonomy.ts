@@ -1,16 +1,23 @@
 /**
- * HOW MANY CARDS REACH `done` ON THEIR OWN (KANBAN-RECON-09): a read-only look
+ * HOW MANY CARDS REACH `done` ON THEIR OWN (KANBAN-AUTONOMY-01): a read-only look
  * at the board's database that says, for every card the dispatcher sent off and
  * that closed in a window, who acted at each status change and what kind of
  * step somebody outside the engine had to take.
  *
- * Actors: a `person`, a `chat` (an agent session that is not the card's own),
- * the `engine` (the board itself and the card's own agent), or `unattributed`
- * when the row carries no usable signature. A missing signature never counts
- * as the card running on its own.
+ * THE RULE, one signature at a time:
+ *  - `person`: `user` written from the interface (`origin = 'interface'`), a
+ *    `guest:` collaborator, or a chat turn that carries a person id.
+ *  - `chat` (a chat or an agent): `agent:<id>` of a session known here that is
+ *    not the card's own.
+ *  - `engine`: `system`, `dispatcher`, `verifier`, the card's own sessions, and
+ *    a bare `agent` on a delivery (a node delivers that way).
+ *  - `unattributed`: everything else. `user` through the API (scripts and the
+ *    automatic review sign like that), `agent:unknown`, a merge nobody signed.
+ * A card counts once: with a person, else with a chat or agent, else
+ * unattributed, else on its own. A missing signature never counts as alone.
  */
 import type { Database } from "bun:sqlite";
-import { agentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID, canonicalAgentAuthor } from "../../shared/comment-author";
+import { AGENT_AUTHOR, agentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID, canonicalAgentAuthor } from "../../shared/comment-author";
 import { parseStatusEvent } from "../../shared/board-base";
 import { MACHINE_ROW_SQL } from "../../shared/prompt-number";
 
@@ -21,7 +28,7 @@ export const INTERVENTION_CLASSES = [
 ] as const;
 export type InterventionClass = (typeof INTERVENTION_CLASSES)[number];
 
-export type Outcome = "alone" | "unattributed" | "touched";
+export type Outcome = "alone" | "chat" | "person" | "unattributed";
 
 export interface Transition { at: string; from: string; to: string; actor: Actor; reason: string | null }
 export interface Intervention { at: string; cls: InterventionClass; actor: Actor }
@@ -38,7 +45,7 @@ export interface CardReport {
   interventions: Intervention[];
 }
 
-export interface Tally { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; unattributed: number; touched: number }
+export interface Tally { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
 
 export interface AutonomyReport {
   from: string;
@@ -71,18 +78,23 @@ export interface AutonomyQuery {
 
 interface TaskRow {
   id: string; project_id: string; text: string; completed_at: string; parent_task_id: string | null;
-  assigned_topic_id: string | null; done_actor: string | null; dispatch_attempts: number | null;
+  assigned_topic_id: string | null; done_actor: string | null; dispatch_attempts: number | null; land_intent: string | null;
 }
-interface CommentRow { author: string | null; kind: string | null; content: string; created_at: string }
+interface CommentRow { author: string | null; kind: string | null; content: string; created_at: string; origin: string | null }
 
 function tableExists(db: Database, name: string): boolean {
   return !!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
 }
 
-/** Who signed a row, seen from a card whose own sessions are `own`. */
-export function actorOf(author: string | null | undefined, own: ReadonlySet<string>, knownTopics: ReadonlySet<string>): Actor {
+/** Who signed a row, seen from a card whose own sessions are `own`. `origin` is the surface the write came from. */
+export function actorOf(
+  author: string | null | undefined, origin: string | null | undefined,
+  own: ReadonlySet<string>, knownTopics: ReadonlySet<string>,
+): Actor {
   const a = (author ?? "").trim();
-  if (a === "user" || a.startsWith("guest:")) return "person";
+  // `user` is also what a script gets through the API: only the interface's mark proves a person.
+  if (a === "user") return origin === "interface" ? "person" : "unattributed";
+  if (a.startsWith("guest:")) return "person";
   if (a === "system" || a === "dispatcher" || a === "verifier") return "engine";
   const agent = canonicalAgentAuthor(a);
   if (!agent) return "unattributed"; // bare `agent`, free text, nothing
@@ -91,6 +103,12 @@ export function actorOf(author: string | null | undefined, own: ReadonlySet<stri
   if (own.has(id)) return "engine";
   if (id === "coordinator" || id === "session" || knownTopics.has(id)) return "chat";
   return "unattributed"; // an id this database cannot place, e.g. a session on another machine
+}
+
+/** A node delivers signing a bare `agent`: on a delivery that is the card's own agent, so the engine. */
+function isBareAgentDelivery(c: CommentRow, ev: { from: string; to: string } | null): boolean {
+  if ((c.author ?? "").trim() !== AGENT_AUTHOR) return false;
+  return c.kind === "delivery" || (ev?.from === "in_progress" && ev.to === "review");
 }
 
 function classOfTransition(from: string, to: string): InterventionClass {
@@ -147,22 +165,31 @@ function analyzeCard(
   let clockReview = false;
   let autoLanded = false;
   let merged: string | null = null;
-  let landRequests = 0;
+  let landFailed = false;
+  /** A land queued again after a failed one; `auto` once the auto-land's note shows it was the engine's. */
+  let retry: { at: string; auto: boolean } | null = null;
+  let personLeftReview = false;
+  const closeRetry = () => {
+    if (retry) add(retry.at, "merge_retry", retry.auto ? "engine" : "unattributed");
+    retry = null;
+  };
 
   for (const c of comments) {
     if (c.kind === "status") {
       const ev = parseStatusEvent(c.content);
       if (!ev) continue;
-      const actor = actorOf(c.author, own, knownTopics);
+      const actor = isBareAgentDelivery(c, ev) ? "engine" : actorOf(c.author, c.origin, own, knownTopics);
       transitions.push({ at: c.created_at, from: ev.from, to: ev.to, actor, reason: ev.reason });
       if (ev.reason && CLOCK_REVIEW.test(ev.reason)) clockReview = true;
       if (ev.reason && LANDED_REASON.test(ev.reason)) merged ??= c.created_at;
+      if (c.author === "user" && ev.from === "review") personLeftReview = true;
       if (c.created_at <= since) continue;
       if (ev.reason && CONFLICT.test(ev.reason)) add(c.created_at, "conflict", actor);
       if (actor !== "engine") add(c.created_at, classOfTransition(ev.from, ev.to), actor);
       continue;
     }
-    const actor = actorOf(c.author, own, knownTopics);
+    if (isBareAgentDelivery(c, null)) continue;
+    const actor = actorOf(c.author, c.origin, own, knownTopics);
     if (actor !== "engine") {
       if (c.created_at > since) add(c.created_at, "message", actor);
       continue;
@@ -170,37 +197,51 @@ function analyzeCard(
     // The card's own agent may quote any of these words: only the board's notes are facts.
     if (canonicalAgentAuthor(c.author)) continue;
     if (CLOCK_REVIEW.test(c.content)) clockReview = true;
-    if (c.content.startsWith(AUTO_LAND_NOTE)) autoLanded = true;
+    if (c.content.startsWith(AUTO_LAND_NOTE)) {
+      autoLanded = true;
+      if (retry) retry.auto = true;
+    }
     if (c.content.startsWith(MERGED_NOTE)) merged ??= c.created_at;
-    if (c.content.startsWith(LAND_QUEUED_NOTE) || c.content.includes(LAND_FAILED)) landRequests++;
+    if (c.content.includes(LAND_FAILED)) {
+      closeRetry();
+      landFailed = true;
+    } else if (c.content.startsWith(LAND_QUEUED_NOTE) && landFailed) {
+      // Every land writes this note when queued: only one after a failure is a merge run again.
+      closeRetry();
+      landFailed = false;
+      if (c.created_at > since) retry = { at: c.created_at, auto: false };
+    }
     if (c.created_at > since && CONFLICT.test(c.content)) add(c.created_at, "conflict", "engine");
   }
+  closeRetry();
 
   if (has.approvals) {
     const rows = db.query(
       "SELECT status, reviewed_by, reviewed_at AS at FROM approvals WHERE task_id = ? AND status IN ('approved','rejected') AND reviewed_by IS NOT NULL",
     ).all(task.id) as { status: string; reviewed_by: string; at: string | null }[];
     for (const r of rows) {
-      const actor = actorOf(r.reviewed_by, own, knownTopics);
+      // An approval row has no origin: a `user` one is read from the status row it wrote, when there is one.
+      if (r.reviewed_by === "user" && personLeftReview) continue;
+      const actor = actorOf(r.reviewed_by, null, own, knownTopics);
       if (actor !== "engine") add(r.at ?? task.completed_at, r.status === "approved" ? "approval" : "sent_back", actor);
     }
   }
   if (has.messages) interventions.push(...sessionInterventions(db, own, since, task.completed_at));
 
-  // A second land request is a merge run again. Its own note is unsigned: only the auto-land's note names who asked.
-  if (landRequests > 1) add(merged ?? task.completed_at, "merge_retry", autoLanded ? "engine" : "unattributed");
-
   const signedClose = interventions.some((i) => (i.cls === "approval" || i.cls === "manual_close") && (i.actor === "person" || i.actor === "chat"));
   if (!signedClose) {
-    if (task.done_actor === "human") add(task.completed_at, "approval", "person");
-    // The code reached main and no row says who asked: not the auto-land, not the clock review.
-    else if (merged && !autoLanded && !clockReview) add(merged, "approval", "unattributed");
+    // `done_actor = 'human'` is the permission a caller had, API scripts included: it names no person.
+    if (task.done_actor === "human") add(task.completed_at, "approval", "unattributed");
+    // The code reached main and nothing says who asked: not the auto-land, not the clock review, not
+    // `land_intent = 'auto'` (the CI phase lands without the auto-land's note and leaves only this).
+    else if (merged && !autoLanded && !clockReview && task.land_intent !== "auto") add(merged, "approval", "unattributed");
   }
   // With no history at all there is nothing to prove the card ran alone.
   if (!transitions.length) add(task.completed_at, "manual_close", "unattributed");
 
-  const outcome: Outcome = interventions.some((i) => i.actor === "person" || i.actor === "chat") ? "touched"
-    : interventions.some((i) => i.actor === "unattributed") ? "unattributed" : "alone";
+  const actors = new Set(interventions.map((i) => i.actor));
+  const outcome: Outcome = actors.has("person") ? "person" : actors.has("chat") ? "chat"
+    : actors.has("unattributed") ? "unattributed" : "alone";
   return {
     id: task.id, projectId: task.project_id, title: task.text, completedAt: task.completed_at,
     outcome, clockReview, transitions, interventions,
@@ -208,14 +249,16 @@ function analyzeCard(
 }
 
 function tally(cards: readonly CardReport[]): Tally {
-  const alone = cards.filter((c) => c.outcome === "alone");
+  const of = (outcome: Outcome) => cards.filter((c) => c.outcome === outcome);
+  const alone = of("alone");
   return {
     total: cards.length,
     alone: alone.length,
     aloneNoReview: alone.filter((c) => !c.clockReview).length,
     aloneClockReview: alone.filter((c) => c.clockReview).length,
-    unattributed: cards.filter((c) => c.outcome === "unattributed").length,
-    touched: cards.filter((c) => c.outcome === "touched").length,
+    chat: of("chat").length,
+    person: of("person").length,
+    unattributed: of("unattributed").length,
   };
 }
 
@@ -229,11 +272,11 @@ export function cardAutonomy(db: Database, q: AutonomyQuery): AutonomyReport {
     tableExists(db, "topics") ? (db.query("SELECT id FROM topics").all() as { id: string }[]).map((r) => r.id) : [],
   );
   const rows = db.query(
-    `SELECT id, project_id, text, completed_at, parent_task_id, assigned_topic_id, done_actor, dispatch_attempts
+    `SELECT id, project_id, text, completed_at, parent_task_id, assigned_topic_id, done_actor, dispatch_attempts, land_intent
      FROM tasks WHERE status = 'done' AND completed_at >= ?1 AND completed_at < ?2 AND (?3 IS NULL OR project_id = ?3)
      ORDER BY completed_at`,
   ).all(q.from, q.to, q.projectId ?? null) as TaskRow[];
-  const commentsOf = db.query("SELECT author, kind, content, created_at FROM task_comments WHERE task_id = ? ORDER BY created_at, rowid");
+  const commentsOf = db.query("SELECT author, kind, content, created_at, origin FROM task_comments WHERE task_id = ? ORDER BY created_at, rowid");
 
   const cards: CardReport[] = [];
   let subtasks = 0;

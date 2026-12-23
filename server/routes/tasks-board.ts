@@ -5,7 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
-import { cardAutonomy } from "../services/card-autonomy";
+import { boardAutonomy } from "../services/card-autonomy-reading";
 import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
@@ -712,11 +712,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     const bAutonomy = matchRoute(pathname, "/api/boards/:projectId/autonomy");
     if (bAutonomy && method === "GET") {
       try {
-        const now = Date.now();
-        const { totals } = cardAutonomy(ctx.db, {
-          from: new Date(now - 7 * 86_400_000).toISOString(), to: new Date(now + 1).toISOString(), projectId: bAutonomy.projectId,
-        });
-        return json(totals);
+        return json(await boardAutonomy(ctx.db, bAutonomy.projectId));
       } catch (e) { return fail(e); }
     }
 

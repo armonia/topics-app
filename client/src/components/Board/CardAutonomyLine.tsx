@@ -1,6 +1,6 @@
 /**
  * How many of this board's cards reached `done` on their own in the last 7 days
- * (KANBAN-RECON-09). The server counts; a card with an unsigned step is shown
+ * (KANBAN-AUTONOMY-01). The server counts; a card with an unsigned step is shown
  * apart and never as "on its own". A read that fails says so instead of a zero.
  */
 import { useEffect, useState } from 'react';
@@ -13,7 +13,7 @@ export function CardAutonomyText({ totals }: { totals: CardAutonomyTotals | null
   const text = totals === null ? tr('board.settings.autonomy.loading')
     : totals === 'failed' ? tr('board.settings.autonomy.failed')
     : totals.total === 0 ? tr('board.settings.autonomy.empty')
-    : tr('board.settings.autonomy.line', { alone: totals.alone, total: totals.total, unattributed: totals.unattributed });
+    : tr('board.settings.autonomy.line', { alone: totals.alone, total: totals.total, person: totals.person, chat: totals.chat, unattributed: totals.unattributed });
   return <p className="text-mini text-app-text-secondary" data-testid="card-autonomy" title={tr('board.settings.autonomy.title')}>{text}</p>;
 }
 

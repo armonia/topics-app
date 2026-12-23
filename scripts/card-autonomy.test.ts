@@ -15,7 +15,7 @@ import { runMigrations } from "../server/db";
 import { formatStatusEvent } from "../shared/board-base";
 import { autoLandedNote } from "../shared/person-copy";
 import { cardAutonomy } from "../server/services/card-autonomy";
-import { window } from "./card-autonomy";
+import { sample, window } from "./card-autonomy";
 
 const dir = mkdtempSync(join(tmpdir(), "card-autonomy-"));
 const dbPath = join(dir, "topics.db");
@@ -32,9 +32,15 @@ const template = join(dir, "template.db");
 let seq = 0;
 const at = (minute: number) => `2026-12-20T10:${String(minute).padStart(2, "0")}:00.000Z`;
 
-type Row = [author: string, kind: "status" | "service" | "comment" | "delivery", content: string];
+type Row = [author: string, kind: "status" | "service" | "comment" | "delivery", content: string, origin?: string];
 const move = (author: string, from: string, to: string, reason?: string): Row => [author, "status", formatStatusEvent(from, to, reason)];
 const note = (content: string): Row => ["system", "service", content];
+/** A move made by a person in the interface. */
+const ui = (from: string, to: string): Row => ["user", "status", formatStatusEvent(from, to), "interface"];
+const api = (from: string, to: string): Row => ["user", "status", formatStatusEvent(from, to), "api"];
+const QUEUED = note("Land accodato: la card si chiude solo quando il merge è CONFERMATO su main.");
+const FAILED: Row = ["system", "comment", "⚠️ Land NON riuscito: main si è mosso."];
+const LANDED: Row[] = [note("Mergiato su main (commit abcdef12)."), move("system", "review", "done", "landed: the code is on main")];
 
 const DEPART = move("dispatcher", "todo", "in_progress");
 const DELIVER: Row[] = [["agent:w", "delivery", "done, ripasso a orario and conflitto are just words here"], move("agent:w", "in_progress", "review")];
@@ -47,7 +53,7 @@ const AUTO_LAND: Row[] = [
   move("system", "review", "done", "landed: the code is on main (abcdef12)"),
 ];
 
-function board(cards: Record<string, { rows: Row[]; parent?: string; completed?: string; attempts?: number; doneActor?: string }>): Database {
+function board(cards: Record<string, { rows: Row[]; parent?: string; completed?: string; attempts?: number; doneActor?: string; landIntent?: string }>): Database {
   copyFileSync(template, dbPath);
   const db = new Database(dbPath);
   db.run("PRAGMA foreign_keys = OFF");
@@ -56,12 +62,12 @@ function board(cards: Record<string, { rows: Row[]; parent?: string; completed?:
   }
   for (const [id, c] of Object.entries(cards)) {
     db.run(
-      `INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, completed_at, parent_task_id, assigned_topic_id, done_actor, dispatch_attempts)
-       VALUES (?1, 'p', ?1, 'done', ?2, ?2, ?3, ?4, 'w', ?5, ?6)`,
-      [id, at(0), c.completed ?? at(59), c.parent ?? null, c.doneActor ?? null, c.attempts ?? 0],
+      `INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, completed_at, parent_task_id, assigned_topic_id, done_actor, dispatch_attempts, land_intent)
+       VALUES (?1, 'p', ?1, 'done', ?2, ?2, ?3, ?4, 'w', ?5, ?6, ?7)`,
+      [id, at(0), c.completed ?? at(59), c.parent ?? null, c.doneActor ?? null, c.attempts ?? 0, c.landIntent ?? null],
     );
-    c.rows.forEach(([author, kind, content], i) => {
-      db.run("INSERT INTO task_comments (id, task_id, author, content, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)", [`c${seq++}`, id, author, content, at(i + 1), kind]);
+    c.rows.forEach(([author, kind, content, origin], i) => {
+      db.run("INSERT INTO task_comments (id, task_id, author, content, created_at, kind, origin) VALUES (?, ?, ?, ?, ?, ?, ?)", [`c${seq++}`, id, author, content, at(i + 1), kind, origin ?? null]);
     });
   }
   return db;
@@ -78,7 +84,7 @@ describe("cardAutonomy", () => {
       silent: { rows: [DEPART, ...DELIVER, move("system", "review", "done", "recurring report with no question")] },
     });
     const r = run(db);
-    expect(r.totals).toEqual({ total: 2, alone: 2, aloneNoReview: 1, aloneClockReview: 1, unattributed: 0, touched: 0 });
+    expect(r.totals).toEqual({ total: 2, alone: 2, aloneNoReview: 1, aloneClockReview: 1, chat: 0, person: 0, unattributed: 0 });
     expect(r.boards).toEqual([{ projectId: "p", ...r.totals }]);
     expect(r.cards.find((c) => c.id === "reviewed")!.transitions.map((t) => t.actor)).toEqual(["engine", "engine", "engine"]);
     db.close();
@@ -87,11 +93,11 @@ describe("cardAutonomy", () => {
   test("a chat or a person is named at the step they took, with its class", () => {
     const db = board({
       chat: { rows: [DEPART, ...DELIVER, move("agent:other-chat", "review", "todo"), DEPART, ...DELIVER, ...AUTO_LAND] },
-      person: { rows: [DEPART, ...DELIVER, move("user", "review", "done")], doneActor: "human" },
+      person: { rows: [DEPART, ...DELIVER, ui("review", "done")], doneActor: "human" },
       hand: { rows: [DEPART, move("agent:coordinator", "in_progress", "done")] },
     });
     const r = run(db);
-    expect(r.totals.touched).toBe(3);
+    expect(r.totals).toMatchObject({ chat: 2, person: 1 });
     expect(r.classes.sent_back.chat).toBe(1);
     expect(r.classes.approval.person).toBe(1);
     expect(r.classes.manual_close.chat).toBe(1);
@@ -110,6 +116,76 @@ describe("cardAutonomy", () => {
     db.close();
   });
 
+  test("`user` is a person only from the interface, and done_actor alone names nobody", () => {
+    const db = board({
+      scripted: { rows: [DEPART, ...DELIVER, api("review", "todo"), DEPART, ...DELIVER, ...AUTO_LAND] },
+      flagOnly: { rows: [DEPART, ...DELIVER, move("system", "review", "done")], doneActor: "human" },
+    });
+    expect(outcomes(db)).toEqual({ scripted: "unattributed", flagOnly: "unattributed" });
+    db.close();
+  });
+
+  test("an approval row is read with its status row, or counted unsigned", () => {
+    const db = board({
+      fromUi: { rows: [DEPART, ...DELIVER, ui("review", "done")] },
+      rowOnly: { rows: [DEPART, ...DELIVER, move("system", "review", "done")] },
+      byChat: { rows: [DEPART, ...DELIVER, move("system", "review", "done")] },
+    });
+    for (const [task, by] of [["fromUi", "user"], ["rowOnly", "user"], ["byChat", "agent:other-chat"]]) {
+      db.run(
+        "INSERT INTO approvals (id, task_id, requested_by, approval_type, from_status, to_status, status, reviewed_by, reviewed_at, created_at) VALUES (?1, ?2, 'dispatcher', 'review', 'review', 'done', 'approved', ?3, ?4, ?4)",
+        [`a-${task}`, task!, by!, at(3)],
+      );
+    }
+    expect(outcomes(db)).toEqual({ fromUi: "person", rowOnly: "unattributed", byChat: "chat" });
+    db.close();
+  });
+
+  test("the engine's own steps are not interventions: node delivery, queued land, CI phase land", () => {
+    const db = board({
+      node: { rows: [DEPART, ["agent", "delivery", "done"], move("agent", "in_progress", "review"), ...AUTO_LAND] },
+      queuedTwice: { rows: [DEPART, ...DELIVER, QUEUED, QUEUED, note(autoLandedNote()), ...LANDED] },
+      ciPhase: { rows: [DEPART, ...DELIVER, QUEUED, ...LANDED], landIntent: "auto" },
+    });
+    expect(outcomes(db)).toEqual({ node: "alone", queuedTwice: "alone", ciPhase: "alone" });
+    expect(run(db).classes.merge_retry).toEqual({ person: 0, chat: 0, engine: 0, unattributed: 0 });
+    db.close();
+  });
+
+  test("a land queued after a failed one is a retry, unsigned unless the auto-land's note says it was its own", () => {
+    const db = board({
+      asked: { rows: [DEPART, ...DELIVER, note(autoLandedNote()), QUEUED, FAILED, QUEUED, ...LANDED] },
+      own: { rows: [DEPART, ...DELIVER, QUEUED, note(autoLandedNote()), FAILED, QUEUED, note(autoLandedNote()), ...LANDED] },
+    });
+    expect(outcomes(db)).toEqual({ asked: "unattributed", own: "alone" });
+    expect(run(db).classes.merge_retry).toEqual({ person: 0, chat: 0, engine: 1, unattributed: 1 });
+    db.close();
+  });
+
+  test("a conflict is counted with who reported it", () => {
+    const db = board({
+      a: { rows: [DEPART, ...DELIVER, note("Merge automatico in conflitto con main."), move("system", "review", "in_progress", "il land ha fatto conflitto con main"), ...DELIVER, ...AUTO_LAND] },
+      b: { rows: [DEPART, ...DELIVER, move("agent:other-chat", "review", "todo", "conflitto"), DEPART, ...DELIVER, ...AUTO_LAND] },
+    });
+    expect(outcomes(db)).toEqual({ a: "alone", b: "chat" });
+    expect(run(db).classes.conflict).toEqual({ person: 0, chat: 1, engine: 1, unattributed: 0 });
+    db.close();
+  });
+
+  test("the sample takes every class it can and is the same every time", () => {
+    const db = board({
+      a1: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] },
+      a2: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] },
+      a3: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] },
+      p: { rows: [DEPART, ...DELIVER, ui("review", "done")] },
+    });
+    const cards = run(db).cards;
+    expect(sample(cards, 2).map((c) => c.outcome)).toEqual(["alone", "person"]);
+    expect(sample(cards, 20)).toHaveLength(4);
+    expect(sample(cards, 2)).toEqual(sample(cards, 2));
+    db.close();
+  });
+
   test("words typed into the card's own session count, the machine's do not", () => {
     const db = board({ a: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] } });
     const say = (blocks: string | null, person: string | null) =>
@@ -119,7 +195,7 @@ describe("cardAutonomy", () => {
     say(null, null);
     expect(outcomes(db)).toEqual({ a: "unattributed" });
     say(null, "owner");
-    expect(outcomes(db)).toEqual({ a: "touched" });
+    expect(outcomes(db)).toEqual({ a: "person" });
     db.close();
   });
 
@@ -127,7 +203,7 @@ describe("cardAutonomy", () => {
     const db = board({
       counted: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] },
       sub: { rows: [DEPART], parent: "counted" },
-      manual: { rows: [move("user", "todo", "done")] },
+      manual: { rows: [ui("todo", "done")] },
       old: { rows: [DEPART], completed: "2026-12-01T00:00:00.000Z" },
     });
     expect(run(db).funnel).toEqual({ closed: 3, subtasks: 1, neverDispatched: 1, counted: 1 });
@@ -148,6 +224,7 @@ describe("cardAutonomy", () => {
 
   test("both days of the window are included, and a bad day is refused", () => {
     expect(window("2026-12-16", "2026-12-23", 0)).toEqual(RANGE);
+    expect(window("2026-12-16", "2026-12-23T10:00Z", 0).to).toBe("2026-12-23T10:00:00.000Z");
     expect(() => window("16/12", undefined, 0)).toThrow("YYYY-MM-DD");
   });
 });

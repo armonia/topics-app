@@ -1283,7 +1283,7 @@ function listBoardPage(
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
 /** The board's card count by who had to step in (`server/services/card-autonomy.ts`). */
-export interface CardAutonomyTotals { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; unattributed: number; touched: number }
+export interface CardAutonomyTotals { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
 
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
