@@ -12,7 +12,8 @@ import { VISIBLE_CHAT_SCROLLER as SCROLLER } from "./helpers/wheel-scroll";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
-test.use({ video: VIDEO_ON });
+// With motion: a row that fades in is part of what an empty frame is made of.
+test.use({ video: VIDEO_ON, contextOptions: { reducedMotion: "no-preference" } });
 test.describe.configure({ timeout: 120_000 });
 
 /**
@@ -49,7 +50,7 @@ async function expectLanded(page: Page, n: number): Promise<void> {
 /**
  * Counts, right after every paint, the frames with no line of text between the
  * pinned line and the composer. The old view kept over a jump counts as text:
- * it is what is seen.
+ * it is what is seen. A row still fading in does not.
  */
 async function watchBlankFrames(page: Page): Promise<() => Promise<{ frames: number; blank: number }>> {
   await page.evaluate(() => {
@@ -60,9 +61,9 @@ async function watchBlankFrames(page: Page): Promise<() => Promise<{ frames: num
       const list = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="chat-message-list"]')).find((l) => l.offsetParent)!;
       const top = list.getBoundingClientRect().top + 76;
       const bottom = document.querySelector('[data-testid="chat-input-area"]')!.getBoundingClientRect().top;
-      const texts = list.parentElement!.querySelectorAll('p, [data-role="user"]');
+      const texts = list.parentElement!.querySelectorAll('p');
       seen.frames++;
-      if (!Array.from(texts).some((t) => { const r = t.getBoundingClientRect(); return r.width > 0 && r.bottom > top && r.top < bottom; })) seen.blank++;
+      if (!Array.from(texts).some((t) => { const r = t.getBoundingClientRect(); return r.width > 0 && r.bottom > top && r.top < bottom && Number(getComputedStyle(t.closest('.message-appear') ?? t).opacity) > 0.5; })) seen.blank++;
     };
     const frame = () => { channel.port1.postMessage(0); requestAnimationFrame(frame); };
     requestAnimationFrame(frame);
@@ -135,14 +136,23 @@ test("nothing is readable above the line, and a wheel over it moves the chat onc
   expect(await ground.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/rgba|\/|transparent/);
 
   const at = () => page.locator(SCROLLER).evaluate((el) => el.scrollTop);
-  const before = await at();
+  /** Chromium animates a wheel: where the list is once it has stopped, ten frames in one place. */
+  const rest = () => page.locator(SCROLLER).evaluate((el) => new Promise<number>((done) => {
+    let last = el.scrollTop;
+    let still = 0;
+    const frame = () => {
+      still = el.scrollTop === last ? still + 1 : 0;
+      last = el.scrollTop;
+      if (still >= 10) done(last); else requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }));
+  const before = await rest();
   await page.mouse.move(line.x + 200, line.y + 12);
   await page.mouse.wheel(0, -200);
   await expect.poll(at).toBeLessThan(before - 100);
-  let last = NaN;
-  await expect.poll(async () => { const now = await at(); const still = now === last; last = now; return still; }).toBe(true);
   // The rows drawn on the way correct the offset a little; twice the wheel is 400.
-  expect(before - last).toBeLessThan(330);
+  expect(before - (await rest())).toBeLessThan(330);
   await deleteTopic(request, chat.id).catch(() => {});
 });
 

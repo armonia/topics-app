@@ -46,6 +46,10 @@ export class MessageEntrance {
     }
     const list = [...ids];
     const present = new Set(list);
+    // Nothing arrives ABOVE a row already here: that is the rest of the history,
+    // merged. Taken for arrivals, a jump into it drew the whole page from
+    // opacity 0, an empty chat for a frame.
+    const firstKnown = list.findIndex((id) => this.known.has(id));
     list.forEach((id, i) => {
       if (this.known.has(id)) return;
       this.known.add(id);
@@ -62,7 +66,7 @@ export class MessageEntrance {
         if (at !== undefined) this.arrivedAt.set(id, at);
         return;
       }
-      if (settled) this.arrivedAt.set(id, now);
+      if (settled && i >= firstKnown) this.arrivedAt.set(id, now);
     });
     this.lastIds = list;
   }
