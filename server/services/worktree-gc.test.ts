@@ -227,6 +227,7 @@ function makeDeps(over: Partial<WorktreeGcDeps> = {}): WorktreeGcDeps {
     diskPresent: () => true,
     realDirt: async () => ({ ok: true, paths: [] }),
     branchStatus: async () => "merged",
+    ownIgnored: async () => null,
     reap: async () => true,
     log: () => {},
     ...over,
@@ -248,6 +249,15 @@ describe("sweepWorktrees", () => {
     expect(notes[0]![1]).toContain(`git switch ${wt("rv").branchName}`);
     const kept = await sweepWorktrees(reviewDeps({ ...free, ownIgnored: async () => "file ignorato suo: .env.local" }));
     expect([freed.length, kept.kept, Object.keys(kept.keptReasons)]).toEqual([1, 1, ["file ignorato suo: .env.local"]]);
+  });
+
+  test("an ignored-file check that throws keeps the folder, card or no card", async () => {
+    for (const task of [{ taskId: "t", status: "done" as const, archived: false }, { taskId: null }]) {
+      const s = await sweepWorktrees(makeDeps({
+        listWorktrees: () => [wt("a")], resolveTask: () => task, ownIgnored: async () => { throw new Error("EIO"); },
+      }));
+      expect([s.reaped, s.kept, s.errors]).toEqual([0, 1, 0]);
+    }
   });
 
   test("reaps a done+clean+merged worktree", async () => {
@@ -686,6 +696,7 @@ describe("sweepWorktrees — perché i kept sono tenuti", () => {
       branchStatus: async () => "unmerged",
       diskPresent: () => true,
       realDirt: async () => ({ ok: true, paths: [] }),
+      ownIgnored: async () => null,
       reap: async () => true,
       log: () => {},
       ...rest,
@@ -941,6 +952,7 @@ describe("sweepWorktrees — re-dispatch con worktree sporco", () => {
       resolveTask: () => ({ taskId: "clean-task", status: "done", archived: false }),
       realDirt: async () => ({ ok: true, paths: [] }),
       branchStatus: async () => "merged",
+      ownIgnored: async () => null,
       reap: async () => true,
       noteOnTask: (taskId, msg) => notes.push([taskId, msg]),
     }));

@@ -314,6 +314,13 @@ trusting a reported outcome: neither the card's recorded landing state nor what 
 land (the manual one, which shares this guard) said it did. On 2026-07-19 a task
 lost 139 lines because the outcome was believed.
 
+Before ANY removal of a folder (reap, freed checkout, abandonment, unbinding, the cap,
+a folder of another tool), card or no card, the sweep SHALL ask for ignored files only
+that folder has (`own-ignored-file.ts`), because git deletes them without a word. One of
+them SHALL keep the folder with the file named in the plan. A file identical to the main
+checkout's, or output that a command rebuilds, SHALL NOT count. A read that fails SHALL
+keep. A folder whose registration git lost SHALL be read through the main checkout.
+
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
 
@@ -324,6 +331,11 @@ server down with it.
 - **GIVEN** a `done` or archived task whose worktree holds real uncommitted changes
 - **THEN** the action SHALL be `keep`, with the task's `topics:` lock left in place
 - **AND** nothing SHALL be committed for it: the person who closed the card decides what those files are (card 06f34e5c, 2026-12-18)
+
+#### Scenario: an ignored file only the folder has
+- **GIVEN** a closed card, or no card, and a clean folder with a `.env` that the main checkout lacks or has with other contents
+- **THEN** the folder SHALL stay and the plan SHALL read `file ignorato suo: .env`
+- **AND** with an identical `.env`, or only `openspec/coverage-map.json`, the folder SHALL go
 
 #### Scenario: clean but unmerged
 - **GIVEN** a clean worktree whose branch is not in `main`
