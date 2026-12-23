@@ -2193,3 +2193,74 @@ fn a_one_off_fix_that_fails_leaves_no_done_marker() {
     assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_notes WHERE mark = 'lost_told'"), 1);
     h.done();
 }
+
+/// A message leaving for the chat at `at`, through the outbox like the real ones (`invio:<turn>`, `manda:`).
+fn say_at(h: &Harness, origin: &str, at: i64, text: &str) {
+    let outbox = Outbox::new(h.db.clone(), HashMap::new(), Some(Arc::new(move || at)));
+    outbox.enqueue(jarvis_channels::outbox::Message { channel: "whatsapp", chat: "1", thread: Some("th1"), text, origin, media: None });
+}
+
+fn turn_of(h: &Harness, job: i64) -> i64 {
+    h.db.lock().unwrap().query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [job], |r| r.get(0)).unwrap()
+}
+
+fn progress_lines(h: &Harness) -> Vec<String> {
+    h.lines().into_iter().filter(|l| l.0.starts_with("bg:")).map(|l| l.3).collect()
+}
+
+// the sentences of 22/12, as they left for the chat
+const SLIPS_TO_13_30: &str = "⏳ Sito r47: le correzioni sono finite, compresi i collegamenti che ora stanno al massimo su 3 righe da 768 px in su. Il revisore la sta riguardando, quindi la consegna slitta alle 13:30.";
+const DELIVERS_BY_19: &str = "Preso: faccio ripassare da capo al nuovo Opus tutti i tuoi feedback, con mockup, mano e braccio rifatti per primi. Te lo consegno qui come r48 con le affiancate entro le 19:00.";
+
+/// 22/12 12:19: «in corso da 18 h 12 min, oltre la stima di 18 h 8 min» fifteen minutes after «la consegna slitta alle
+/// 13:30», said by a send no turn owns (`manda:`): one work runs in the thread, so the time is its own.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_delivery_moved_by_voice_is_the_estimate_of_the_progress_line() {
+    let h = Harness::new("due-moved", "printf mai");
+    let started = utc(17, 7) - DAY;
+    let id = h.owner_job("p1", "Sito r47", started);
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET eta_min = 1088 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    say_at(&h, "manda:", utc(11, 4), SLIPS_TO_13_30);
+    // a step with a duration of its own does not take the place of the time told to the person
+    h.probe.set_output("p1", "Il revisore ricontrolla, circa 5 min\n");
+    h.tick(utc(11, 19)).await;
+    let t = progress_lines(&h);
+    // 71 minutes: the line writes hours from two on
+    assert!(t.last().unwrap().contains("manca circa 71 min"), "{t:?}");
+    h.done();
+}
+
+/// 22/12 14:43: «Te lo consegno qui come r48 … entro le 19:00», then four lines «stima non data».
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_delivery_time_said_at_launch_is_told_by_the_first_progress_line() {
+    let h = Harness::new("due-launch", "printf mai");
+    let id = h.owner_job("p1", "Sito r48", utc(13, 44));
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    say_at(&h, &format!("invio:{}", turn_of(&h, id)), utc(13, 43), DELIVERS_BY_19);
+    h.tick(utc(13, 59)).await;
+    let t = progress_lines(&h);
+    assert!(t.last().unwrap().contains("in corso da 15 min, manca circa 4 h 1 min"), "{t:?}");
+    h.done();
+}
+
+/// With two works in a thread the time belongs to the work of the turn that says it; said by no turn, to neither.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn in_a_thread_with_two_works_the_time_stays_with_the_turn_that_said_it() {
+    let h = Harness::new("due-two", "printf mai");
+    let a = h.owner_job("p1", "landing", day());
+    // an hour earlier: two works, not two jobs of one
+    h.owner_job("p2", "fatture", day() - 60 * MIN);
+    h.probe.set_scripts(vec![script("p1", "running", None, false), script("p2", "running", None, false)]);
+    say_at(&h, &format!("turno:{}", turn_of(&h, a)), day() + MIN, "La landing: te la consegno entro le 13:00.");
+    say_at(&h, "manda:", day() + 2 * MIN, "La consegna slitta alle 18:00.");
+    h.tick(day() + 16 * MIN).await;
+    let said = progress_lines(&h).join("\n");
+    let line = |name: &str| said.lines().find(|l| l.contains(name)).unwrap_or_else(|| panic!("{said}")).to_string();
+    assert!(line("landing").contains("manca circa 104 min"), "{said}");
+    assert!(line("fatture").contains("stima non data"), "{said}");
+    h.done();
+}
