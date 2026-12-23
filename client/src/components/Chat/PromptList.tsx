@@ -3,6 +3,8 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { useLocale, useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { readableDate } from '../../lib/readableDate';
+import { Button } from '../../ui/primitives/Button';
+import { TextField } from '../../ui/primitives/Field';
 import { Menu } from '../Shared/Menu';
 import type { PromptEntry } from '../../../../shared/prompt-index';
 
@@ -20,6 +22,9 @@ interface PromptListProps {
 
 /** Width of a panel of data, from the menu scale (240 / 320 / 420). */
 const PANEL_WIDTH = 420;
+
+/** Eleven rows; less in a low window. */
+const LIST_MAX_HEIGHT = 360;
 
 /** Every message of the person in this chat, to filter and jump to (CHAT-MYPROMPTS-01). */
 export function PromptList({ open, anchorRef, beside = false, onClose, ...rest }: PromptListProps) {
@@ -54,22 +59,19 @@ function PromptListBody({ prompts: all, current, onPick }: Pick<PromptListProps,
   return (
     <div className="flex flex-col h-full">
       <div className="px-2 py-1 flex-shrink-0">
-        <input
+        <TextField
           // On a phone the keyboard would cover the list before it is read.
           autoFocus={!isMobile}
+          size={isMobile ? 'lg' : 'md'}
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setChosen(0); }}
+          onChange={(v) => { setQuery(v); setChosen(0); }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); move(active + 1); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); move(active - 1); }
-            else if (e.key === 'Enter' && found[active]) { e.preventDefault(); onPick(found[active]); }
           }}
+          onEnter={() => { if (found[active]) onPick(found[active]); }}
           placeholder={tr('chat.prompts.filter')}
-          aria-label={tr('chat.prompts.filter')}
-          data-testid="my-prompt-filter"
-          spellCheck={false}
-          autoComplete="off"
-          className="w-full h-7 coarse:h-11 px-2 text-compact rounded bg-surface border border-app-border text-app-text placeholder:text-app-text-faint focus:outline-none focus:border-primary"
+          testId="my-prompt-filter"
         />
       </div>
       {found.length === 0 ? (
@@ -77,23 +79,22 @@ function PromptListBody({ prompts: all, current, onPick }: Pick<PromptListProps,
       ) : (
         <Virtuoso
           ref={listRef}
-          style={isMobile ? { flex: 1 } : { height: 'min(50vh, 360px)' }}
+          style={isMobile ? { flex: 1 } : { height: Math.min(window.innerHeight / 2, LIST_MAX_HEIGHT) }}
           data={found}
           initialTopMostItemIndex={{ index: start, align: 'center' }}
           computeItemKey={(_, p) => p.id}
           itemContent={(i, p) => (
-            <button
-              type="button"
-              data-testid="my-prompt-entry"
-              data-prompt-number={p.n}
-              aria-current={p.n === current ? 'true' : undefined}
-              onClick={() => onPick(p)}
-              className={`w-full h-8 coarse:h-11 px-3 flex items-center gap-2 text-left text-compact hover:bg-app-hover ${i === active ? 'bg-app-hover' : ''} ${p.n === current ? 'text-app-text font-medium' : 'text-app-text-secondary'}`}
-            >
-              <span className="w-9 flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{p.n}</span>
-              <span className="flex-1 min-w-0 truncate">{p.text}</span>
-              <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{p.at ? readableDate(new Date(p.at).toISOString(), undefined, locale) : ''}</span>
-            </button>
+            <div data-testid="my-prompt-entry" data-prompt-number={p.n} aria-current={p.n === current ? 'true' : undefined}>
+              <Button
+                variant="ghost"
+                className={`h-8! coarse:h-11! w-full justify-start! rounded-none! px-3! gap-2! text-compact! ${i === active ? 'bg-app-hover' : ''} ${p.n === current ? 'text-app-text' : 'font-normal!'}`}
+                onClick={() => onPick(p)}
+              >
+                <span className="w-9 flex-shrink-0 text-left text-mini tabular-nums text-app-text-muted">#{p.n}</span>
+                <span className="flex-1 min-w-0 truncate text-left">{p.text}</span>
+                <span className="flex-shrink-0 text-mini font-normal tabular-nums text-app-text-muted">{p.at ? readableDate(new Date(p.at).toISOString(), undefined, locale) : ''}</span>
+              </Button>
+            </div>
           )}
         />
       )}

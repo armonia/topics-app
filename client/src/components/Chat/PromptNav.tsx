@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, List } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, List, type LucideIcon } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { searchApi } from '../../lib/api';
 import { useFindPaneId } from '../../state/findRegistry';
 import { registerPromptStep } from '../../state/promptStep';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
+import { Button } from '../../ui/primitives/Button';
 import { Spinner } from '../Shared/Spinner';
 import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
 import type { ChatMessage } from '../../types';
@@ -44,7 +45,7 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   const tr = useT();
   const paneId = useFindPaneId() ?? topicId;
   const navRef = useRef<HTMLElement>(null);
-  const listButtonRef = useRef<HTMLButtonElement>(null);
+  const listButtonRef = useRef<HTMLSpanElement>(null);
   const { prompts, rowOf, numberAt } = usePromptIndex(sessionKey, items, numbers, partial);
 
   /** Where the last jump went. While the reader stays there the line stays too, or the second press of an arrow would find no arrow. */
@@ -111,7 +112,6 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
   const railAnchorRef = useRef<HTMLElement | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   const expanded = shown && openText === current.id;
-  const button = 'h-full w-7 coarse:w-11 flex items-center justify-center flex-shrink-0 text-app-text-muted hover:text-app-text hover:bg-app-hover -outline-offset-2 aria-disabled:opacity-40 aria-disabled:pointer-events-none';
   const before = adjacent(n, -1);
   const after = adjacent(n, 1);
 
@@ -125,41 +125,34 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
 
   return (
     <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 pointer-events-none">
-      {current && (
+      {/* Mounted only while it shows: hidden, it would say every message twice to whoever reads the page. */}
+      {shown && (
         <div
           data-testid="my-prompt-line"
           data-prompt-number={current.n}
-          data-shown={shown}
-          inert={!shown}
-          className={`chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant motion-reduce:transition-none ${shown ? 'pointer-events-auto' : 'opacity-0'}`}
+          className="pointer-events-auto chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant starting:opacity-0 motion-reduce:transition-none"
         >
           <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
-            <button
-              type="button"
-              data-testid="my-prompt-go"
+            <Button
+              variant="ghost"
+              testId="my-prompt-go"
               title={tr('chat.prompts.goTo', { n: current.n })}
-              className="flex-1 min-w-0 flex items-center gap-1.5 px-4 max-md:px-2 text-left text-compact text-app-text-secondary hover:text-app-text -outline-offset-2"
+              className="h-full! flex-1 min-w-0 shrink! justify-start! rounded-none! px-4! max-md:px-2! text-compact! font-normal! focus-visible:ring-inset"
               onClick={() => goTo(current)}
             >
               {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
               <span key={`n-${current.id}`} className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{current.n}</span>
               <span key={current.id} className="truncate">{current.text}</span>
               {at && partial && !rowOf.has(at.id) && <Spinner size={12} />}
-            </button>
-            <button type="button" className={button} data-testid="my-prompt-prev" title={tr('chat.prompts.prev')} aria-label={tr('chat.prompts.prev')} aria-disabled={!before} onClick={() => { if (before) goTo(before); }}>
-              <ArrowUp size={14} aria-hidden />
-            </button>
-            <button type="button" className={button} data-testid="my-prompt-next" title={tr('chat.prompts.next')} aria-label={tr('chat.prompts.next')} aria-disabled={!after} onClick={() => { if (after) goTo(after); }}>
-              <ArrowDown size={14} aria-hidden />
-            </button>
-            <button ref={listButtonRef} type="button" className={button} data-testid="my-prompt-list-open" title={tr('chat.prompts.list')} aria-label={tr('chat.prompts.list')} aria-haspopup="dialog" aria-expanded={list?.from === 'line'} onClick={() => setList((v) => (v ? null : { from: 'line', n }))}>
-              <List size={14} aria-hidden />
-            </button>
+            </Button>
+            <LineButton icon={ArrowUp} label={tr('chat.prompts.prev')} testId="my-prompt-prev" onClick={before && (() => goTo(before))} />
+            <LineButton icon={ArrowDown} label={tr('chat.prompts.next')} testId="my-prompt-next" onClick={after && (() => goTo(after))} />
+            <span ref={listButtonRef} className="flex">
+              <LineButton icon={List} label={tr('chat.prompts.list')} testId="my-prompt-list-open" expanded={list?.from === 'line'} onClick={() => setList((v) => (v ? null : { from: 'line', n }))} />
+            </span>
             {/* On a phone the words need that width: the message itself is one tap away. */}
             {!isMobile && (
-              <button type="button" className={button} data-testid="my-prompt-expand" title={tr('chat.prompts.full')} aria-label={tr('chat.prompts.full')} aria-expanded={expanded} onClick={() => setOpenText(expanded ? null : current.id)}>
-                <ChevronDown size={14} aria-hidden className={expanded ? 'rotate-180' : ''} />
-              </button>
+              <LineButton icon={expanded ? ChevronUp : ChevronDown} label={tr('chat.prompts.full')} testId="my-prompt-expand" expanded={expanded} onClick={() => setOpenText(expanded ? null : current.id)} />
             )}
           </div>
           {expanded && (
@@ -181,6 +174,23 @@ export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, n
     </nav>
   );
 });
+
+/** A command of the line, as tall as the line: 44 px wide too under a finger. Without `onClick` there is nowhere to go. */
+function LineButton({ icon: Icon, label, testId, expanded, onClick }: { icon: LucideIcon; label: string; testId: string; expanded?: boolean; onClick: (() => void) | undefined }) {
+  return (
+    <Button
+      variant="ghost"
+      testId={testId}
+      expanded={expanded}
+      title={onClick && label}
+      className={`h-full! w-7 coarse:w-11 rounded-none! p-0! focus-visible:ring-inset ${onClick ? '' : 'bg-transparent! opacity-40'}`}
+      onClick={onClick ?? false}
+    >
+      <Icon size={14} aria-hidden />
+      <span className="sr-only">{label}</span>
+    </Button>
+  );
+}
 
 /** The whole text of a prompt, from its row or, above the loaded page, from the server. */
 function WholePrompt({ sessionKey, prompt, loaded, maxHeight }: { sessionKey: string; prompt: PromptEntry; loaded: string | undefined; maxHeight: number }) {

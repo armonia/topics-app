@@ -28,14 +28,15 @@ test.describe.configure({ timeout: 120_000 });
  * @covers CHAT-MYPROMPTS-03
  */
 const LINE = '[data-testid="my-prompt-line"]';
-const shownLine = (page: Page) => page.locator(`${LINE}[data-shown="true"]`);
+/** The line is in the page only while it shows. */
+const shownLine = (page: Page) => page.locator(LINE);
 
-/** Px between the pinned line's bottom (or where it would be) and the nth message of the person. */
+/** Px between the pinned line's bottom and the nth message of the person; NaN until both are drawn. */
 async function gapUnderLine(page: Page, n: number): Promise<number> {
   return page.evaluate(({ line, text }) => {
-    const bar = document.querySelector(line)!.getBoundingClientRect();
+    const bar = document.querySelector(line)?.getBoundingClientRect();
     const row = Array.from(document.querySelectorAll('[data-role="user"]')).find((r) => r.textContent?.includes(text));
-    return row ? row.getBoundingClientRect().top - bar.bottom : NaN;
+    return row && bar ? row.getBoundingClientRect().top - bar.bottom : NaN;
   }, { line: LINE, text: `(${n})` });
 }
 
@@ -66,29 +67,28 @@ test("the message being answered stays on one line at the top, and changes with 
     } catch { /* WebKit has no Layout Instability API */ }
   });
   await openChat(page, chat.name);
-  await expect(page.locator(LINE)).toHaveCount(1);
 
   const seen = new Set<string>();
   for (let i = 0; i < 40; i++) {
     await wheel(page, -300);
     const state = await page.evaluate(({ line, sel }) => {
-      const bar = document.querySelector(line)!;
+      const bar = document.querySelector(line);
+      if (!bar) return null;
       const box = bar.getBoundingClientRect();
       const list = Array.from(document.querySelectorAll(sel)).find((l) => (l as HTMLElement).offsetParent)!;
       const rows = Array.from(list.querySelectorAll('[data-role="user"]')).map((r) => r.getBoundingClientRect());
       return {
-        shown: bar.getAttribute("data-shown") === "true",
         n: bar.getAttribute("data-prompt-number"),
         height: box.height,
         // A message of the person partly behind the line, with its body still readable below it.
         covered: rows.some((r) => r.top < box.bottom - 1 && r.bottom > box.bottom + 8),
       };
     }, { line: LINE, sel: '[data-testid="chat-message-list"]' });
-    if (state.shown) {
+    if (state) {
       seen.add(state.n!);
       expect(state.covered, `the line covers the message it should stand for (#${state.n})`).toBe(false);
+      expect(state.height).toBeLessThanOrEqual(30);
     }
-    expect(state.height).toBeLessThanOrEqual(30);
   }
   expect(seen.size, `numbers seen: ${[...seen].join(", ")}`).toBeGreaterThan(3);
   expect(await page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBe(0);
@@ -160,7 +160,7 @@ test("the rail previews a message, goes to it, and never lies over the text", as
   // The wheel over the rail is the transcript's.
   await page.mouse.move(box.x + 8, box.y + 20);
   await page.mouse.wheel(0, -2000);
-  await expect.poll(async () => Number(await page.locator(LINE).getAttribute("data-prompt-number"))).toBeLessThan(20);
+  await expect.poll(async () => Number(await rail.getAttribute("aria-valuenow"))).toBeLessThan(20);
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
