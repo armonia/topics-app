@@ -19,6 +19,7 @@ import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
 import { Switch } from '../Shared/Switch';
 import { MAX_CHECKS, boardApi, personPathsFromText, personPathsToText, type BoardSettings, type BoardSettingsPatch, type BoardTask, type BoardWorkflowView, type ReviewCheck } from '../../lib/board';
+import { CardAutonomyLine } from './CardAutonomyLine';
 import { DelegatedSightOkList } from './DelegatedSightOkList';
 import { NightModeCard } from './NightModeCard';
 import { ProjectFamilySettings } from './ProjectFamilySettings';
@@ -83,6 +84,10 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         {dispatchOn && (
           <p className="text-mini text-amber-800/80 dark:text-amber-300/80">{tr('board.settings.dispatchOnActive')}</p>
         )}
+      </div>
+
+      <div className="border-t border-app-border-subtle pt-2">
+        <CardAutonomyLine key={projectId} projectId={projectId} />
       </div>
 
       {/* The per-board rows sit under their own divider, closed by default. */}

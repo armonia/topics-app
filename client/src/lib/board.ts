@@ -1282,6 +1282,9 @@ function listBoardPage(
 /** One delegated sight-ok close, as the server lists it. */
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
+/** The board's card count by who had to step in (`server/services/card-autonomy.ts`). */
+export interface CardAutonomyTotals { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; unattributed: number; touched: number }
+
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`
    *  sui progetti). Assente = i vivi, cioè la board di sempre. */
@@ -1466,6 +1469,9 @@ export const boardApi = {
    */
   nightStatus: (projectId: string) =>
     req<NightStatus>(`/boards/${enc(projectId)}/night-status`),
+  /** Cards of the last 7 days that reached `done` on their own. */
+  cardAutonomy: (projectId: string) =>
+    req<CardAutonomyTotals>(`/boards/${enc(projectId)}/autonomy`),
   /** Every close an independent reviewer gave in place of the person, newest first. */
   delegatedSightOks: (projectId: string) =>
     req<{ items: DelegatedSightOkItem[] }>(`/boards/${enc(projectId)}/delegated-sight-oks`).then((r) => r.items),

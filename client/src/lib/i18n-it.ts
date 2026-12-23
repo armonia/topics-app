@@ -1939,6 +1939,11 @@ const IT: Dict = {
   'board.settings.workflow.pathsHint': '(un percorso per riga, «percorso # perché»)',
   'board.settings.workflow.pathsTitle': 'Una card che tocca questi percorsi aspetta una persona prima di atterrare. Dipendenze, CI, file di interfaccia, sicurezza e soldi ci sono già per ogni board; qui vanno i percorsi di questo repo. I test non contano mai.',
   'board.settings.sec.delivery': 'Alla consegna',
+  'board.settings.autonomy.title': 'Card spedite dal motore e chiuse negli ultimi 7 giorni. Da sole = nessuna persona né chat è intervenuta dopo la partenza. I passaggi senza firma si contano a parte.',
+  'board.settings.autonomy.line': 'Ultimi 7 giorni: {alone} card su {total} arrivate in fondo da sole · {unattributed} non attribuibili',
+  'board.settings.autonomy.empty': 'Ultimi 7 giorni: nessuna card finita',
+  'board.settings.autonomy.loading': 'Conto le card arrivate in fondo da sole…',
+  'board.settings.autonomy.failed': 'Card arrivate in fondo da sole: dato non disponibile',
   'board.publish.toPublish': 'Su main, non ancora pubblicato',
   // COSA SUCCEDE DOPO IL PUSH, detto PRIMA del clic.
   // Su questo repo il push su main non e' un salvataggio: fa scattare la CI, e
