@@ -1,6 +1,6 @@
 import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { useMemo, memo } from 'react';
+import { Fragment, useMemo, memo } from 'react';
 import { useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
@@ -37,6 +37,7 @@ import { splitDeliverySummary } from '../../../../shared/board';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from '../Chat/composerStyles';
 import { BoardCommandHint } from './BoardCommandHint';
 import { MessageContent } from '../MessageContent';
+import { ReasoningOriginalButton, reasoningTextsOf } from '../Chat/ReasoningOriginalButton';
 import { taskSessionSegments } from './taskSessionPresentation';
 import { type TaskSessionRunItem } from './taskSessionRuns';
 import { TaskWorkAccordion } from '../Chat/TaskWorkAccordion';
@@ -107,13 +108,16 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
         ? <MachineStopLine key={message.id} cause={machineStopOf(message.blocks)!} closed={backgroundNoticeOf(message.blocks)} />
         : backgroundNoticeOf(message.blocks)
         ? <BackgroundNoticeLine key={message.id} notice={backgroundNoticeOf(message.blocks)!} />
-        : <MessageContent
-        key={message.id}
-        content={message.content ?? ''} role={message.role}
-        thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
-        partial={message.partial}
-        sessionKey={sessionKey ?? undefined} messageId={originalId}
-      />);
+        : <Fragment key={message.id}>
+        {/* No message menu in the card: «Original» of a translated reasoning sits here (THINK-07). */}
+        {originalId && <ReasoningOriginalButton messageId={originalId} texts={reasoningTextsOf(message)} className="ml-auto flex text-app-text-muted hover:text-app-text" />}
+        <MessageContent
+          content={message.content ?? ''} role={message.role}
+          thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
+          partial={message.partial}
+          sessionKey={sessionKey ?? undefined} messageId={originalId}
+        />
+      </Fragment>);
       // The task drawer already folds the session's work into «Session
       // details»: the turn fold of the chat (`Chat/turnFold.ts`) would nest a
       // second closed row inside it, so it is switched off here the same way

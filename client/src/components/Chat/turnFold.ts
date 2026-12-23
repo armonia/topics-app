@@ -1,5 +1,5 @@
 /**
- * A FINISHED TURN SHOWS ITS ANSWER; THE WORK THAT LED THERE FOLDS INTO ONE ROW.
+ * A FINISHED TURN FOLDS ITS COMMANDS; WHAT WAS WRITTEN STAYS, IN ORDER.
  *
  * Measured on 23/09 on the real DB: a closed turn is 59-93 rows (topic d6158ec6:
  * 59 rows before an answer of 128 characters), because the agent alternates a
@@ -9,26 +9,21 @@
  * turn (ctrl+o) and Codex shows «Explored» lines; here it stayed spread out.
  *
  * The rule, on the timeline of ONE finished message:
- *  - the ANSWER is the last text of the turn: it stays in plain sight;
- *  - everything BEFORE it (tools and the running commentary between them)
- *    folds into one closed row that says how much happened;
- *  - the REASONING stays out of the fold (THINK-07): what the model thought is
- *    read like the transcript of a terminal agent, during and after the turn,
- *    so it is lifted out in order and drawn above the answer;
+ *  - only TOOL CALLS fold: each run of them, before the answer (the last text),
+ *    becomes a closed row where it happened, saying how much was done;
+ *  - TEXTS and REASONING stay readable, in the order they were written
+ *    (THINK-07): the person asked for the commands alone to fold;
  *  - nothing that needs a person folds: a question, a permission, a plan
  *    waiting for approval, a tool still running. If any is there, the turn is
  *    shown as it always was;
- *  - media drawn in the work stays out of the fold: an image is a result, and
- *    so is a page the agent opened (CHAT-BROWSER-01);
- *  - so is a question the person already ANSWERED (or a plan they decided):
- *    the choice is a fact of the conversation, not machinery. The agent that
- *    asks mid-turn, works on and closes with a text is the common shape, and
- *    folded, the choice was out of sight again after a reload (04/10). The
- *    call is lifted out of its run alone; the rest of the run still folds;
- *  - a turn with no work, or with no answer, is not folded: there is nothing to
- *    hide, or nothing to show instead.
+ *  - media and pages the agent opened (CHAT-BROWSER-01) are not tool runs, so
+ *    they stay;
+ *  - so does a question the person already ANSWERED (or a plan they decided):
+ *    the call is lifted out of its run alone, the rest of the run still folds;
+ *  - a run of one call is left as it is: a row hiding one row saves nothing;
+ *  - a turn with no answer is not folded.
  *
- * Nothing is removed: the row opens onto exactly the same groups, in order.
+ * Nothing is removed: each row opens onto exactly the calls it replaced.
  * Pure, so the rule has a test that needs no DOM.
  */
 import type { ToolCall } from '../../types';
@@ -47,23 +42,16 @@ export type FoldableGroup =
   | { kind: 'browser'; idx: number; marker: BrowserMarker }
   | { kind: 'view'; idx: number; tool: ToolCall; view: ViewOpen };
 
-export interface TurnFold<G extends FoldableGroup> {
-  /** Everything up to and including a compaction recap: never folded. */
-  head: G[];
-  /** Reasoning that happened BEFORE the first piece of work: drawn above the row (CHAT-USAB-04). */
-  lead: G[];
-  /** The work before the answer, to render inside the closed row. */
-  work: G[];
-  /** The answer, and anything the fold must not swallow, in order. */
-  shown: G[];
-  /** The tool calls folded, for the summary line. */
-  tools: ToolCall[];
-}
+/** One piece of a folded turn, in the order of the timeline. */
+export type TurnPart<G extends FoldableGroup> =
+  | { folded: false; group: G }
+  /** A run of calls, to draw inside one closed row. */
+  | { folded: true; groups: G[]; tools: ToolCall[] };
 
-/** Fewer than this many tool calls is not worth a row that hides them. */
+/** A run of fewer tool calls than this is not worth a row that hides them. */
 export const FOLD_MIN_TOOLS = 2;
 
-export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], partial: boolean | undefined): TurnFold<G> | null {
+export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], partial: boolean | undefined): TurnPart<G>[] | null {
   if (partial) return null;
   // A COMPACTION INSIDE THE TURN IS A BOUNDARY, NOT WORK. The CLI writes its
   // recap as text in the middle of a turn that ran out of context; folded, the
@@ -76,7 +64,6 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
     const g = groups[i];
     if (g.kind === 'text' && g.text.includes(COMPACTION_PREAMBLE)) { recapAt = i; break; }
   }
-  const head = groups.slice(0, recapAt + 1);
   const tail = groups.slice(recapAt + 1);
   let answerAt = -1;
   for (let i = tail.length - 1; i >= 0; i--) {
@@ -84,41 +71,36 @@ export function foldFinishedTurn<G extends FoldableGroup>(groups: readonly G[], 
     if (g.kind === 'text' && g.text.trim().length > 0) { answerAt = i; break; }
   }
   if (answerAt <= 0) return null;
-  // The answer is the LAST text; what follows it (a trailing tool, an image
-  // the answer points at) is shown too, never folded behind the answer.
-  const before = tail.slice(0, answerAt);
   for (const g of groups) {
     if (g.kind !== 'tools') continue;
     if (g.tools.some((tc) => isAwaitingHuman(tc.status) || isActiveTool(tc))) return null;
   }
-  // The run is split around each answered call: the call stands alone among
-  // what stays in sight, its neighbours go on folding. The key of a split run
-  // is its start plus the offset inside it, which stays between that run's
-  // first block and the next run's, so no two runs share one.
-  const work: G[] = [];
-  const kept: G[] = [];
-  const lead: G[] = [];
-  for (const g of before) {
-    if (g.kind === 'thinking' && work.length === 0) { lead.push(g); continue; }
-    if (g.kind === 'media' || g.kind === 'browser' || g.kind === 'view' || g.kind === 'thinking') { kept.push(g); continue; }
-    if (g.kind !== 'tools' || !g.tools.some(isAnswered)) { work.push(g); continue; }
-    let run: ToolCall[] = [];
-    let runStart = 0;
-    g.tools.forEach((tc, i) => {
-      if (!isAnswered(tc)) {
-        if (run.length === 0) runStart = i;
-        run.push(tc);
-        return;
-      }
-      if (run.length > 0) work.push({ ...g, startIdx: g.startIdx + runStart, tools: run } as G);
-      run = [];
-      kept.push({ ...g, startIdx: g.startIdx + i, tools: [tc] } as G);
+  const parts: TurnPart<G>[] = groups.slice(0, recapAt + 1).map((group) => ({ folded: false, group }));
+  let rows = 0;
+  // A run is split around each answered call: the call stands alone in sight,
+  // its neighbours go on folding. The key of a split run is its start plus the
+  // offset inside it, so no two runs share one.
+  const addRun = (g: G & { kind: 'tools' }, from: number, to: number) => {
+    if (to <= from) return;
+    const run = { ...g, startIdx: g.startIdx + from, tools: g.tools.slice(from, to) };
+    if (run.tools.length < FOLD_MIN_TOOLS) { parts.push({ folded: false, group: run }); return; }
+    parts.push({ folded: true, groups: [run], tools: run.tools });
+    rows++;
+  };
+  tail.forEach((g, at) => {
+    // What follows the answer (a trailing tool, an image it points at) is shown as is.
+    if (at >= answerAt || g.kind !== 'tools') { parts.push({ folded: false, group: g }); return; }
+    const tools = g as G & { kind: 'tools' };
+    let from = 0;
+    tools.tools.forEach((tc, i) => {
+      if (!isAnswered(tc)) return;
+      addRun(tools, from, i);
+      parts.push({ folded: false, group: { ...tools, startIdx: tools.startIdx + i, tools: [tc] } });
+      from = i + 1;
     });
-    if (run.length > 0) work.push({ ...g, startIdx: g.startIdx + runStart, tools: run } as G);
-  }
-  const folded = work.flatMap((g) => (g.kind === 'tools' ? g.tools : []));
-  if (folded.length < FOLD_MIN_TOOLS) return null;
-  return { head, lead, work, shown: [...kept, ...tail.slice(answerAt)], tools: folded };
+    addRun(tools, from, tools.tools.length);
+  });
+  return rows > 0 ? parts : null;
 }
 
 /** A call that asked the person something and got the answer. */

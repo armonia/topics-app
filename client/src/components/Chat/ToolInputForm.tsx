@@ -280,7 +280,7 @@ function QuestionsForm({
   return (
     <form
       ref={formRef}
-      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? '65dvh' : 'min(24rem, 35dvh)' } : room !== null ? { maxHeight: room } : undefined}
+      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? '65dvh' : 'min(26rem, 38dvh)' } : room !== null ? { maxHeight: room } : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (submitting) return;
@@ -363,10 +363,10 @@ function QuestionsForm({
         <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5 min-w-0 max-w-full">
           {/* Type scale: the question and its options are the CHAT's content —
               something to read and act on — so they sit at the message body
-              size (13px, see MessageBubble), not at the 10-11px log chrome the
-              surrounding tool row uses. Only the eyebrow/header/hint stay
+              scale (question `title`, options `body-lg`, descriptions `prose`),
+              not at the 10-11px log chrome the surrounding tool row uses. Only the eyebrow/header/hint stay
               small, because those are labels about the content, not content. */}
-          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-prose leading-snug font-medium text-app-text">
+          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-title leading-snug font-medium text-app-text">
             {/* Una domanda su più righe è una domanda più il suo CONTESTO: il
                 permesso mette sotto al nome dello strumento gli argomenti con
                 cui verrebbe eseguito. Renderizzate di fila collasserebbero in
@@ -402,7 +402,7 @@ function QuestionsForm({
                 if (showRec) already = true;
                 return (
               <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>
-              <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
+              <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -428,7 +428,7 @@ function QuestionsForm({
                   {/* Wraps instead of truncating: the description is often the
                       only thing that distinguishes two options. */}
                   {opt.description && (
-                    <div className="text-compact leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
+                    <div className="text-prose leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
                   )}
                 </div>
                 {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
@@ -459,7 +459,11 @@ function QuestionsForm({
                 ragione per cui il composer non accetta prosa su questa domanda
                 (`answerFromText`): qui la si prende premendo. */}
             {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
-            <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+            // In the deck the options scroll BEHIND the free answer, so it stays
+            // within reach on a narrow screen. Not on a very short one, where it
+            // would cover the options.
+            <div data-testid="ask-other" className={inDeck ? 'bottom-0 bg-app-bg [@media(min-height:560px)]:sticky' : undefined}>
+            <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
               <input
                 type={inputType}
                 name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -482,6 +486,7 @@ function QuestionsForm({
                 />
               </div>
             </label>
+            </div>
             )}
           </div>
         </fieldset>

@@ -207,7 +207,7 @@ export function formatTokensCompact(tokens: number): string {
 }
 
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */
-const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait']);
+const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait', 'AskUserQuestion']);
 
 /** The row name in the interface language; names without a catalogue entry stay as the tool calls them. */
 export function toolNameLabel(name: string, tr: (key: string) => string): string {

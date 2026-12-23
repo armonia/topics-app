@@ -94,16 +94,19 @@ test.describe("chat browser open marker", () => {
     await openTopic(page, new RegExp(topicName));
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
 
-    // Finished turn: the work folds, the marker does not, and is not counted.
-    const fold = page.getByTestId("turn-work-fold").first();
-    await expect(fold).toHaveAttribute("data-actions", "11", { timeout: 15_000 });
+    // Finished turn: the commands fold on both sides of the marker, which stays
+    // where it happened and is not counted.
+    const folds = page.getByTestId("turn-work-fold");
+    await expect(folds.nth(1)).toHaveAttribute("data-actions", "5", { timeout: 15_000 });
+    const fold = folds.first();
+    await expect(fold).toHaveAttribute("data-actions", "6");
     await expect(fold).toHaveAttribute("data-open", "false");
     const marker = page.locator(`[data-testid="browser-open-marker"][data-context-id="${ctx}"]`).first();
     await expect(marker).toBeVisible();
     await expect(marker.getByTestId("browser-open-marker-title")).toHaveText("Example Domain");
     await expect(marker.getByTestId("browser-open-marker-host")).toHaveText("example.com");
     const answer = page.getByText("La pagina di esempio è aperta.").last();
-    expect(await precedes(fold, marker), "the marker sits after the folded work").toBe(true);
+    expect(await precedes(fold, marker), "the marker sits after the first folded run").toBe(true);
     expect(await precedes(marker, answer), "and before the answer").toBe(true);
 
     // Three openings of one context are one marker; another context is its own.

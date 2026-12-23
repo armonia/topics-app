@@ -58,6 +58,20 @@ export function useReasoningTranslationsVersion(): number {
   return useSyncExternalStore(subscribe, getVersion, getVersion);
 }
 
+/** The messages whose reasoning is shown as the model wrote it. */
+const originals = new Set<string>();
+
+export function toggleReasoningOriginal(messageId: string): void {
+  if (!originals.delete(messageId)) originals.add(messageId);
+  version++;
+  for (const listener of listeners) listener();
+}
+
+export function useShowReasoningOriginal(messageId: string | undefined): boolean {
+  const read = () => !!messageId && originals.has(messageId);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
 interface AppliedTranslation {
   /** The text with every translated sentence swapped in; the original where there is none. */
   text: string;
@@ -173,6 +187,7 @@ async function translateBlock(content: string): Promise<void> {
 
 /** @internal Test seam: back to an empty store. */
 export function resetReasoningTranslations(): void {
+  originals.clear();
   entries.clear();
   asked.clear();
   waiting.length = 0;
