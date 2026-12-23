@@ -221,7 +221,7 @@ pub fn paths_created_by(command: &str, cwd: &str) -> Vec<PathBuf> {
     static WORKTREE: OnceLock<Regex> = OnceLock::new();
     let mkdir = MKDIR.get_or_init(|| crate::js_text::regex(r"\bmkdir\b([^;&|\n]*)"));
     let worktree = WORKTREE.get_or_init(|| crate::js_text::regex(r"\bgit\s+worktree\s+add\s+([^;&|\n]*)"));
-    let abs = |a: &str| PathBuf::from(crate::js_path::resolve(cwd, a));
+    let abs = |a: &str| PathBuf::from(crate::js_path::resolve(cwd, &crate::js_path::from_bash(a)));
     let mut found = Vec::new();
     for m in mkdir.captures_iter(command) {
         found.extend(words(&m[1]).filter(|a| !a.starts_with('-')).map(abs));
@@ -255,22 +255,14 @@ mod tests {
     #[test]
     fn rm_outside_temp_is_refused_and_inside_it_is_not() {
         assert!(refuse("rm -rf /home/x/project").unwrap().contains("Comando bloccato (rm ricorsivo o forzato)"));
-        // The real path of a target is read from the file system. On Windows the
-        // host sees no `/tmp` (that name exists only inside Git Bash), so a POSIX
-        // temp path cannot be proved a temp folder and is refused: the safe side.
-        #[cfg(unix)]
+        // On Windows `/tmp` is Git Bash's name for the user's temp folder.
         assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_none());
-        #[cfg(windows)]
-        assert!(refuse("rm -rf /tmp/topics-contract-not-there").is_some());
         assert!(refuse("rm -rf /tmp/../etc").is_some());
         assert!(refuse("rm -rf /").unwrap().contains("rm sulla radice o sulla home"));
         assert!(refuse("echo rm -rf").is_none());
         assert!(refuse("rm file.txt").is_none());
         assert!(refuse("cd /opt && rm -rf x").is_some());
-        #[cfg(unix)]
         assert!(refuse("cd /tmp && rm -rf x").is_none());
-        #[cfg(windows)]
-        assert!(refuse("cd /tmp && rm -rf x").is_some());
         assert!(refuse("sudo rm -rf /opt/x").is_some());
         assert!(refuse("bash -c 'rm -rf /opt/x'").is_some());
         assert!(refuse("echo 'unterminated").unwrap().contains("comando che non si riesce ad analizzare"));
@@ -299,5 +291,22 @@ mod tests {
     #[test]
     fn mkdir_and_worktree_add_are_owned() {
         assert_eq!(paths_created_by("mkdir -p a b && git worktree add ../wt -b x", "/w/p"), vec![PathBuf::from("/w/p/a"), PathBuf::from("/w/p/b"), PathBuf::from("/w/wt")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_temp_folder_is_the_same_under_both_its_names() {
+        let ws = std::env::temp_dir().parent().unwrap().join("turn-host-ws-not-there");
+        let created = HashSet::new();
+        let server = ServerScope::from_spec(&serde_json::json!({}));
+        let scope = server.scope(&ws, &created);
+        let may = |target: &str| bash_refusal(&format!("rm -rf {target}"), "auto-apply", &scope).is_none();
+        // By its real name: the variable can hold the short one (`RUNNER~1`), and a `~` in a word is refused.
+        let temp = crate::js_path::to_git_bash(&crate::js_path::realpath(&std::env::temp_dir().to_string_lossy()).unwrap());
+        assert!(may("/tmp/topics-contract-not-there"));
+        assert!(may(&format!("{}/topics-contract-not-there", temp.trim_end_matches('/'))));
+        for target in ["/tmp", "/tmp/", temp.as_str(), "/c", "/c/Users", "/tmp/../c/Users", "/usr/bin"] {
+            assert!(!may(target), "{target}");
+        }
     }
 }

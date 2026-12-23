@@ -73,8 +73,9 @@ export type ChecksLeg = ChecksVerdict | { pending: true } | ChecksInterrupted | 
 export type ChecksInterrupted = { interrupted: true; reason?: InterruptReason };
 
 /** Why a round was cut: the server stopping, or the swap brake taking memory back
- *  from the youngest round (`createSwapBrake`). Neither is a verdict. */
-export type InterruptReason = "shutdown" | "swap";
+ *  from the youngest round (`createSwapBrake`), or the card leaving its delivery
+ *  (`cancel`). None is a verdict. */
+export type InterruptReason = "shutdown" | "swap" | "cancelled";
 
 /** Thrown by the round when the server stops it (`stopReviewChecks`) or the swap
  *  brake kills its tree: the gate turns it into `ChecksInterrupted` instead of the
@@ -84,19 +85,25 @@ export class ChecksInterruptedError extends Error {
   constructor(reason: InterruptReason = "shutdown") {
     super(reason === "swap"
       ? "pre-review checks interrupted for sustained swap: no verdict recorded, the delivery restarts"
-      : "pre-review checks interrupted by the server shutdown: no verdict recorded");
+      : reason === "cancelled"
+        ? "pre-review checks cancelled: the card is no longer being delivered, no verdict recorded"
+        : "pre-review checks interrupted by the server shutdown: no verdict recorded");
     this.name = "ChecksInterruptedError";
     this.reason = reason;
   }
 }
 
 /** Handed to a run: `release()` gives its lane back while the run stays live.
- *  Idempotent; the gate releases it anyway when the run ends. */
-export type ChecksLane = { release(): void };
+ *  Idempotent; the gate releases it anyway when the run ends. `signal` aborts
+ *  when the run is cancelled: its commands must die before it settles. */
+export type ChecksLane = { release(): void; readonly signal: AbortSignal };
 
 type Corsa = {
   commit: string | null;
   offLane: boolean;
+  abort: AbortController;
+  /** Set only while the run waits for a lane: takes it out of the queue, never started. */
+  unqueue: (() => void) | null;
   promise: Promise<ChecksVerdict | ChecksInterrupted | null>;
   verdict: ChecksVerdict | null;
   endedAt: number | null;
@@ -127,6 +134,13 @@ export type ChecksGate = {
   verdictFor(key: string, commit: string | null): boolean;
   /** Drops a FINISHED run of this key, so the next leg measures again; a live run is never touched. */
   forget(key: string): void;
+  /**
+   * Ends the live run of this key without a verdict: one still queued never
+   * starts, one running gets its signal aborted. Resolves once the run is OVER,
+   * so the caller can remove the checkout it was reading. A finished run keeps
+   * its verdict: the same delivery asked again still finds it.
+   */
+  cancel(key: string): Promise<void>;
   /**
    * Quante corse stanno GIRANDO adesso (non conteggiate quelle in coda).
    * Letto dal dispatcher per includere le barre di check nel freno del dispatch:
@@ -203,15 +217,18 @@ export function createChecksGate(opts: {
   }
 
   function start(key: string, commit: string | null, run: (lane: ChecksLane) => Promise<ChecksVerdict | null>): Corsa {
-    const corsa: Corsa = { commit, offLane: false, promise: Promise.resolve(null), verdict: null, endedAt: null };
+    const abort = new AbortController();
+    const corsa: Corsa = { commit, offLane: false, abort, unqueue: null, promise: Promise.resolve(null), verdict: null, endedAt: null };
     // Il wrapper non rigetta MAI: una promise memorizzata che nessuno sta
     // aspettando (la gamba puo' essere gia' scaduta) e che rigetta diventa un
     // unhandled rejection, cioe' un processo che muore per un test rosso.
     corsa.promise = new Promise<ChecksVerdict | ChecksInterrupted | null>((resolveCorsa) => {
       const execute = () => {
+        corsa.unqueue = null;
         activeCount += 1;
         let holding = true;
         const lane: ChecksLane = {
+          signal: abort.signal,
           release() {
             if (!holding) return;
             holding = false;
@@ -230,11 +247,15 @@ export function createChecksGate(opts: {
           } catch (err) {
             corsa.endedAt = now();
             corse.delete(key);
-            if (err instanceof ChecksInterruptedError) {
-              console.warn(err.reason === "swap"
+            // Whatever a cancelled run died of, the cancel is the reason.
+            const reason = abort.signal.aborted ? "cancelled" : err instanceof ChecksInterruptedError ? err.reason : null;
+            if (reason) {
+              console.warn(reason === "swap"
                 ? `[checks-gate] run ${key} interrupted for sustained swap: no verdict, the delivery restarts`
-                : `[checks-gate] run ${key} interrupted by the shutdown: no verdict`);
-              resolveCorsa({ interrupted: true, reason: err.reason });
+                : reason === "cancelled"
+                  ? `[checks-gate] run ${key} cancelled: the card is no longer being delivered`
+                  : `[checks-gate] run ${key} interrupted by the shutdown: no verdict`);
+              resolveCorsa({ interrupted: true, reason });
               return;
             }
             console.error(`[checks-gate] corsa ${key} esplosa`, err);
@@ -253,6 +274,13 @@ export function createChecksGate(opts: {
         // gia' nel registro (corse.set sotto), cosi' le gambe che arrivano nel
         // frattempo si agganciano alla stessa promise invece di creare doppioni.
         coda.push(execute);
+        corsa.unqueue = () => {
+          coda.splice(coda.indexOf(execute), 1);
+          corsa.endedAt = now();
+          corse.delete(key);
+          console.warn(`[checks-gate] run ${key} cancelled in the queue: it never started`);
+          resolveCorsa({ interrupted: true, reason: "cancelled" });
+        };
       }
     });
     corse.set(key, corsa);
@@ -281,6 +309,13 @@ export function createChecksGate(opts: {
     forget(key) {
       const corsa = corse.get(key);
       if (corsa && corsa.endedAt !== null) corse.delete(key);
+    },
+    async cancel(key) {
+      const corsa = corse.get(key);
+      if (!corsa || corsa.endedAt !== null) return;
+      corsa.abort.abort();
+      corsa.unqueue?.();
+      await corsa.promise;
     },
     async leg(key, { commit, legMs, run }) {
       let corsa = corse.get(key);

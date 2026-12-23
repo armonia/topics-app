@@ -169,3 +169,52 @@ test("the card and the sub-agent card, side by side at four widths", async ({ pa
   await resetPaneStore(request, [cardTopic.id]);
   await shootAt(page, cardTopic.id, `[data-testid="task-tool-card"][data-task-id="${id}"]`, "card");
 });
+
+/** A card named by its 8-character id reads as its title, in the row and in the card. */
+test("the card tools say the card's title, not its id", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  test.info().annotations.push({ type: "spec", description: "CHAT-TASK-CARD-01" });
+  const stamp = Date.now();
+  const topic = await createTopic(request, `Card titles ${stamp}`);
+  const sessionKey = await sessionKeyOf(request, topic.id);
+  const open = async (title: string) => {
+    const created = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: title, status: "backlog" } });
+    expect(created.ok(), "the board API refused to open the card").toBe(true);
+    return ((await created.json()) as { id: string }).id;
+  };
+  const calls = [
+    { tool: "get_task", title: "Short ids in the card tools", args: {} },
+    { tool: "update_task", title: "Shorter rows for list_tasks", args: { priority: 1 } },
+    { tool: "comment_task", title: "A verdict tool for review", args: { content: "Looks right" } },
+    { tool: "review_task", title: "Titles in the chat", args: { decision: "send_back", reason: "The photo at 390 is missing" } },
+  ];
+  const seeded: { call: string; title: string; short: string; id: string }[] = [];
+  for (const [i, c] of calls.entries()) {
+    const id = await open(c.title);
+    seeded.push({ call: `short-${i}-${stamp}`, title: c.title, short: id.slice(0, 8), id });
+  }
+  await seedMessage(request, {
+    sessionKey, role: "assistant", content: "",
+    toolCalls: calls.map((c, i) => ({
+      id: seeded[i]!.call, name: `mcp__topics__${c.tool}`, args: { task_id: seeded[i]!.short, ...c.args }, status: "success" as const,
+      result: "ok", startedAt: stamp - 2000 + i, endedAt: stamp - 1000 + i,
+    })),
+  });
+
+  await resetPaneStore(request, [topic.id]);
+  mkdirSync(EVIDENCE_DIR, { recursive: true });
+  for (const { w, h } of [{ w: 1440, h: 900 }, { w: 390, h: 844 }]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
+    await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
+    await page.setViewportSize({ width: w, height: h });
+    for (const s of seeded) {
+      const row = page.getByTestId(`tool-call-row-${s.call}`);
+      await expect(row).toContainText(s.title, { timeout: 20_000 });
+      await expect(row).not.toContainText(s.short);
+      await expect(page.locator(`[data-testid="task-tool-card"][data-task-id="${s.id}"]`)).toBeVisible();
+    }
+    await page.screenshot({ path: join(EVIDENCE_DIR, `titles-${w}.png`) });
+  }
+});

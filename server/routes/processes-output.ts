@@ -9,7 +9,7 @@ import { stdoutTargetOf } from "../lib/command-redirect";
 import { noteRunAlive } from "../lib/command-runs";
 import { getPersistDir, logPathOf } from "./processes-persist";
 import { notifyScriptOutput } from "./processes-snapshot";
-import { type CommandMeta, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx, tailTimer, setTailTimer } from "./processes-state";
+import { type CommandMeta, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT, type ForgottenEnd, type ScriptProcess, forgottenEnds, MAX_FORGOTTEN, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx, tailTimer, setTailTimer } from "./processes-state";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -51,7 +51,27 @@ export function addToRecent(sp: ScriptProcess) {
 export function trimRecent(): void {
   for (let i = recentScripts.length - 1; recentScripts.length > MAX_RECENT && i >= 0; i--) {
     const sp = recentScripts[i]!;
-    if (!sp.cmd?.wake && !(isPersonRun(sp) && !_broadcastCtx) && !(isJobRun(sp) && !sp.jobSettled)) recentScripts.splice(i, 1);
+    if (!sp.cmd?.wake && !(isPersonRun(sp) && !_broadcastCtx) && !(isJobRun(sp) && !sp.jobSettled)) {
+      recentScripts.splice(i, 1);
+      rememberEnd(endOfRow(sp));
+    }
+  }
+}
+
+export function endOfRow(sp: ScriptProcess): ForgottenEnd {
+  return {
+    processId: sp.processId, status: sp.status, exitCode: sp.exitCode,
+    ...(sp.cmd?.stopped || sp.stopped || sp.shell?.stopped ? { stopped: true } : {}),
+    startedAt: sp.startedAt, completedAt: sp.completedAt,
+  };
+}
+
+/** The list keeps only MAX_RECENT ended rows: a reader slower than ten endings asks for the outcome here. */
+export function rememberEnd(end: ForgottenEnd): void {
+  forgottenEnds.set(end.processId, end);
+  for (const id of forgottenEnds.keys()) {
+    if (forgottenEnds.size <= MAX_FORGOTTEN) break;
+    forgottenEnds.delete(id);
   }
 }
 
