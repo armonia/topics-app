@@ -1,0 +1,17 @@
+name: Test the Rust access gate
+description: Run native/gate on the truth table of the Bun gate, when the crate or the table changed
+runs:
+  using: composite
+  steps:
+    # HEAD^1 is the base on a pull request, in the queue and on main. A change of rule in Bun
+    # rewrites tests/gate-table, so watching the table also watches the TypeScript gate.
+    - id: sources
+      shell: bash
+      run: |
+        git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
+        if git diff --quiet HEAD^1 HEAD -- native/gate tests/gate-table .github/actions/test-gate-crate; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@stable
+      if: steps.sources.outputs.changed == 'true'
+    - run: cargo test --locked --manifest-path native/gate/Cargo.toml
+      if: steps.sources.outputs.changed == 'true'
+      shell: bash

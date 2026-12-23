@@ -72,10 +72,19 @@ Il port di S1 aspetta l'unione della PR #5282.
 
 ### S2. Cancello di accesso
 - [ ] Host, Origin, identità, ospite, schermo e nodo decisi in Rust; `devices`
-      resta scritta solo da Bun.
-- [ ] Nuovi casi per ogni ruolo (proprietario, ospite, nodo, schermo) sul token
-      appaiato e sulla revoca a socket aperto.
-- [ ] Tabella di verità del cancello eseguita identica sui due.
+      resta scritta solo da Bun. La decisione c'è come libreria (`native/gate`,
+      apre il database in sola lettura); nessun server la chiama ancora.
+- [x] Nuovi casi per ogni ruolo (proprietario, ospite, nodo, schermo) sul token
+      appaiato e sulla revoca a socket aperto (`tests/contract/roles.test.ts`).
+- [x] Tabella di verità del cancello eseguita identica sui due
+      (`tests/gate-table`; `scripts/rust-port/gate-diff.ts` confronta richieste
+      casuali).
+- [ ] Aggancio sul server Rust di S1. Deve: passare a Bun l'identità decisa su
+      un canale che solo il front può usare; far scrivere a Bun gli effetti
+      (`Effects`), la marcatura di nodo prima di inoltrare la richiesta; passare
+      `pathname_of`, non il percorso grezzo; rispondere 500 su `GateError`;
+      riaprire il database quando il passaggio del primario lo sposta; essere
+      spento di default e spegnibile da impostazione.
 
 ### S3. File e git
 - [ ] 56 rotte su 56 a contratto, compresi percorsi fuori progetto, symlink e
