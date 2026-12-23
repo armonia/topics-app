@@ -38,7 +38,7 @@ export function prepareTurnMessages(turn: ChatTurnScope): Response | undefined {
         sessionKey, "user", lastUserMsg.content,
         authorFor(req),
         userRowMarks({
-          goalNudge: body.goalNudge, hookNudge: body.hookNudge, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
+          goalNudge: body.goalNudge, hookNudge: body.hookNudge, hookAsker: body.hookAsker, toolBudgetResume: body.toolBudgetResume, dispatched, commentIds: dispatchedFor, processExit: body.processExit, subagentResults: body.subagentResults, subagentResultsShown: body.subagentResultsShown, cardOutcome: body.cardOutcome, scheduledJob: body.scheduledJob,
           fromAgent: sentByAgent,
           repeats: repeatedRowMarks(ctx.db, sessionKey, lastUserMsg.content),
           // A resend that spent no attempt (a free probe while the API was down

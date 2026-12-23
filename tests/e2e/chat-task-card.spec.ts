@@ -4,8 +4,9 @@
  * The chat creates a card through the same door the `create_task` tool uses
  * (`/api/sessions/:key/tasks`, which stamps the opener), and its transcript
  * carries the tool call. The card drawn there must follow the board without a
- * reload (todo, in progress, review), and the waiting line under the last
- * message must name the card while an agent has it and leave when it reaches review.
+ * reload (todo, in progress, review). The row under the last message that says
+ * what the chat waits for (CHAT-CLOSE-02) names the card, and the background
+ * work line, which used to, does not say it a second time.
  *
  * The phase is drawn by the status glyph (`data-testid="status-glyph"` with
  * `data-status`), never by the four-dot spinner.
@@ -65,6 +66,7 @@ test("the card in the transcript and the waiting line follow the board without a
 
   const card = page.locator(`[data-testid="task-tool-card"][data-task-id="${id}"]`);
   const line = page.locator('[data-testid="background-work-line"]');
+  const waiting = page.getByTestId("close-chat-waiting");
   await expect(card).toBeVisible({ timeout: 20_000 });
   // The title is said once, by the row; the card under it does not repeat it.
   await expect(page.getByTestId(`tool-call-row-ct-${stamp}`)).toContainText(title);
@@ -72,7 +74,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await expect(card).toHaveAttribute("data-phase", "todo", { timeout: 20_000 });
   await expect(card).toHaveAttribute("data-action", "created");
   await expect(card.getByTestId("status-glyph")).toHaveAttribute("data-status", "todo");
-  await expect(line).toContainText(title);
+  await expect(waiting).toContainText(title);
+  await expect(line).toHaveCount(0);
 
   const patch = (data: Record<string, unknown>) =>
     request.patch(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks/${id}`, { data });
@@ -96,7 +99,8 @@ test("the card in the transcript and the waiting line follow the board without a
   await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 20_000 });
   if (!(await card.isVisible())) await page.locator(`[data-pane-id="${topic.id}"]`).first().click();
   await expect(card).toHaveAttribute("data-phase", "working", { timeout: 20_000 });
-  await expect(line).toContainText(title, { timeout: 20_000 });
+  await expect(waiting).toContainText(title, { timeout: 20_000 });
+  await expect(line).toHaveCount(0);
 
   expect((await patch({ status: "review" })).ok()).toBe(true);
   await expect(card).toHaveAttribute("data-phase", "review", { timeout: 20_000 });
