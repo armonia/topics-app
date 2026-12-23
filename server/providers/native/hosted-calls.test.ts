@@ -56,6 +56,8 @@ beforeAll(async () => {
     // At every round: a keep-alive comes after a conversation of two.
     refused: [refusal, refusal, refusal],
     "signed-out": [{ requireToken: "none-has-this" }],
+    full: [{ failFirst: { status: 429, times: 999, retryAfterSec: 1 } }],
+    overloaded: [{ failFirst: { status: 529, times: 999, retryAfterSec: 1 } }],
     dying: [{ textPieces: 200, pieceMs: 100 }],
     blank: [{ text: " " }],
   });
@@ -155,6 +157,14 @@ describe("complete() in the turn host", () => {
     expect(Date.now() - started).toBeLessThan(3_000);
     await until(async () => (await liveCalls()).length === 0);
   }, 30_000);
+
+  for (const [scen, reason] of [["full", "the plan's limit is reached (API 429)"], ["overloaded", "the API is overloaded (API 529)"]] as const) {
+    test(`its deadline spent on refusals says why: ${scen}`, async () => {
+      const why = await ask(scen, { purpose: "goal-judge", timeoutMs: 900 }).then(() => null, (e: Error) => e);
+      expect(why?.name).toBe("TimeoutError");
+      expect(why?.message).toContain(reason);
+    }, 30_000);
+  }
 });
 
 describe("the prompt cache's keep-alive in the turn host", () => {

@@ -31,6 +31,12 @@ interface HostedAnswer {
 
 const noUsage = (): RoundUsage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 });
 
+/** A deadline spent while the API kept refusing says so: "timed out" sends whoever reads it to the network. */
+function outOfTime(timeout: unknown, refused: string | undefined): unknown {
+  const why = /429|rate_limit|credit/i.test(refused ?? "") ? "the plan's limit is reached" : /529|overloaded/.test(refused ?? "") ? "the API is overloaded" : null;
+  return why ? Object.assign(new Error(`${why} (${refused}): no answer in the time given`), { name: "TimeoutError" }) : timeout;
+}
+
 /** One call to its end. A deadline also covers the start: a host that never answers must not hold a caller past it. */
 async function call(
   spec: Pick<TurnSpec, "sessionKey" | "model" | "history" | "workspace"> & Partial<TurnSpec>,
@@ -38,15 +44,20 @@ async function call(
   signal: AbortSignal | undefined,
   onUsage: (u: RoundUsage) => void,
 ): Promise<{ result: DetachedTurnResult; turnEnd: TurnEndInfo }> {
+  let refused: string | undefined;
   const running = runDetachedTurn(
     { v: 1, tools: [], mcpTools: [], server: { baseUrl: topicsAppBaseUrl(), topicsHome: topicsHome() }, hold: providerHold(), ...spec },
-    { onTextDelta: () => {}, onToolStart: () => {}, onToolResult: () => {}, onDone: () => {}, onError: () => {}, ...heard },
+    {
+      onToolStart: () => {}, onToolResult: () => {}, onDone: () => {}, onError: () => {}, ...heard,
+      onRetry: (info) => { refused = info.reason; },
+      onTextDelta: (...text) => { refused = undefined; heard.onTextDelta?.(...text); },
+    },
     { signal, onUsage },
   );
   running.catch(() => { /* read below, or late after the deadline */ });
   let late: (() => void) | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    late = () => reject(signal!.reason);
+    late = () => reject(outOfTime(signal!.reason, refused));
     if (signal?.aborted) late();
     else signal?.addEventListener("abort", late, { once: true });
   });
