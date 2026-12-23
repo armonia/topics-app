@@ -199,6 +199,9 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
         return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
     }
     let what = crate::rm_guard::rm_guard_refusal(command, Some(scope))?;
+    if what == crate::push_guard::REASON_PUSH {
+        return Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL}"));
+    }
     Some(format!("Comando bloccato ({what}): {AUTONOMY_REFUSAL} rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso."))
 }
 
@@ -296,6 +299,14 @@ mod tests {
             assert!(refuse(&format!("git push {option} origin HEAD")).unwrap().contains("git push forzato"), "{option}");
         }
         assert!(refuse("git push origin HEAD").is_none());
+        for args in ["push origin +HEAD:main", "push origin :old", "push --mirror", "push --delete origin old", "-C /x push -f", "push \\\n --force"] {
+            for line in [format!("git {args}"), format!("sudo git {args}"), format!("sh -c 'git {args}'"), format!("echo $(git {args})")] {
+                assert!(refuse(&line).unwrap().contains("Comando bloccato (git push"), "{line}");
+            }
+        }
+        for args in ["push -u origin HEAD", "push --follow-tags", "push -n origin a:b", "-C /x push origin x", "log --format=:x"] {
+            assert!(refuse(&format!("git {args}")).is_none(), "{args}");
+        }
     }
 
     #[test]

@@ -100,7 +100,7 @@ describe("PERMPOL-03 every other forced push stays a fixed refusal", () => {
     refused(`${own} && ${push("origin", "HEAD:main")}`);
     refused(`${push("origin", OWN)}; ${own}`);
     refused(`${own} && ${own}`);
-    for (const before of ["git checkout main", "git switch main", "git config push.default upstream", "git rebase origin/main main", "git rebase --onto a b", "git rebase -x 'git checkout main' origin/main", "git rebase --exe 'x' origin/main", "git fetch ext::x", "bun run x", "cd /tmp", "cd .."]) refused(`${before} && ${own}`);
+    for (const before of ["git checkout main", "git switch main", "git config push.default upstream", "git rebase origin/main main", "git rebase --onto a b", "git rebase -x 'git checkout main' origin/main", "git rebase --exe 'x' origin/main", "git fetch ext::x", "git fetch --set-upstream origin main", "git fetch --set-up origin main", "bun run x", "cd /tmp", "cd .."]) refused(`${before} && ${own}`);
   });
 
   test("a target the text does not say: variable, substitution, URL, unknown remote, prefix, nested shell", () => {
@@ -117,6 +117,8 @@ describe("PERMPOL-03 every other forced push stays a fixed refusal", () => {
     withSetting("push.default", "matching", () => { refused(push(LEASE)); refused(push(LEASE, "origin", OWN)); });
     withSetting("remote.origin.push", "refs/heads/*:refs/heads/*", () => refused(push(LEASE, "origin", OWN)));
     withSetting("remote.origin.mirror", "true", () => refused(push(LEASE, "origin", OWN)));
+    withSetting("remote.origin.pushurl", "/elsewhere.git", () => { refused(push(LEASE, "origin", OWN)); refused(push(LEASE)); });
+    withSetting("url./elsewhere/.pushInsteadOf", root, () => refused(push(LEASE, "origin", OWN)));
     git(card, "branch", "-q", "--set-upstream-to=origin/main");
     try {
       refused(push(LEASE));

@@ -31,6 +31,7 @@
  */
 
 import { killGuardReason } from "./kill-guard";
+import { REASON_PUSH } from "./push-guard";
 import { rmGuardRefusal } from "./rm-guard";
 import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
 import { isAbsolute, resolve } from "path";
@@ -217,8 +218,8 @@ export function decide(
         allow: false,
         reason:
           `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
-          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente. ` +
-          `rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`,
+          `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.` +
+          (what === REASON_PUSH ? "" : ` rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`),
       };
     }
   }

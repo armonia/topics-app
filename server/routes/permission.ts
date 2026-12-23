@@ -20,6 +20,7 @@ import {
 import { decideGrantForToolInProject, addProjectToolGrant, addToolGrant, listToolGrants, removeToolGrant } from "../lib/tool-grants";
 import { effectivePolicyForTopic, permissionRulesForPath, projectForPath } from "../lib/permission-policy";
 import { reviewPermission, type ReviewResult } from "../lib/permission-reviewer";
+import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { readDispatchBinding } from "../services/agent-job-quota";
 import { decidePermissionPaint, toolNameOnRow as toolNameOnPaintRow } from "../lib/permission-paint";
 import { cliDecisionFor, decisionFreesSession, isPermissionDecision } from "../../shared/permission-decision";
@@ -83,6 +84,8 @@ const MAX_REVIEWED_REQUESTS = 500;
 export interface PermissionRouterOptions {
   /** Injected by the test: the reviewer's model call. */
   reviewAsk?: (prompt: string) => Promise<string>;
+  /** Injected by the test: the checkout the server runs from, whose branch no agent moves. */
+  productionRoot?: string;
   /**
    * The board writer. Defaults to the real task service; injected by the test,
    * which has no board to write on and everything to check about WHEN a
@@ -441,6 +444,7 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
               toolName,
               input: body?.input,
               onCard,
+              scope: { productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT },
               // Where the CLI actually runs: a card's worktree sits outside the project folder.
               cwd: ctx.resolveTopicCwd(liveTopic) ?? topicRow.project_path,
               projectRules: permissionRulesForPath(ctx.db as never, topicRow.project_path),
