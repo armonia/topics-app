@@ -4,7 +4,7 @@
  * four widths of the board and in the dark theme.
  *
  * @covers THINK-07
- * @covers ASK-13
+ * @covers ASK-14
  */
 import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
