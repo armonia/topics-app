@@ -138,9 +138,12 @@ test("a save right after the last key leaves no old copy behind", async ({ conte
   await tearOff(main, FILE_TAB);
   const { page: torn, spaceId } = await openAsked(context, main);
   await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await torn.clock.install();
   await type(torn, "salvata subito");
   await torn.keyboard.press("Meta+s");
   await expect.poll(() => readFileSync(FILE, "utf8")).toContain("salvata subito");
+  // Any write still pending lands now.
+  await torn.clock.runFor(1_000);
   await expect.poll(() => torn.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("unsaved-text:")))).toEqual([]);
   writeFileSync(FILE, "Prima riga\nriscritta dall'agente\n");
   await closeAsked(main, torn, spaceId);
