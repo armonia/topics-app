@@ -99,6 +99,7 @@ import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
 import { useProjectFolderDrag } from './useProjectFolderDrag';
+import { rememberFolderChoice } from '../../lib/projectFolderState';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
@@ -628,11 +629,13 @@ export function TopicTree({
   // The open cards each chat opened: nested under its row, in their own accordion.
   const cardsByTopic = useMemo(() => openCardsByTopic(boardTasks), [boardTasks]);
 
-  const toggleProject = useCallback((projectId: string) => {
+  const toggleProject = useCallback((item: SidebarItem) => {
+    const isFolder = item.children?.some(child => child.inFolder);
     onToggleProject(prev => {
       const set = new Set(prev);
-      if (set.has(projectId)) set.delete(projectId);
-      else set.add(projectId);
+      const open = !set.delete(item.id);
+      if (open) set.add(item.id);
+      if (isFolder) rememberFolderChoice(item.id, open);
       return Array.from(set);
     });
   }, [onToggleProject]);
@@ -1604,7 +1607,7 @@ export function TopicTree({
             onClick={() => {
               if (isMobile) {
                 // Primo tocco su un progetto chiuso: si apre e basta.
-                if (!isExpanded) { toggleProject(item.id); return; }
+                if (!isExpanded) { toggleProject(item); return; }
                 // Secondo tocco: si entra. «Se c'è almeno una tab, seleziono la
                 // prima» — `onTopicClick` su una chat di progetto apre la pane
                 // del progetto E ci atterra sopra (`setPendingProjectFocus`),
@@ -1618,10 +1621,10 @@ export function TopicTree({
               }
               if (isProjectFocused) {
                 // Already the focused project — repeat click collapses/expands.
-                toggleProject(item.id);
+                toggleProject(item);
               } else {
                 if (!reopenClosed(item) && onProjectClick) onProjectClick(pp);
-                if (!isExpanded) toggleProject(item.id);
+                if (!isExpanded) toggleProject(item);
               }
             }}
             // Hugs its title (no `flex-1`), so the accordion arrow follows the
@@ -1683,7 +1686,7 @@ export function TopicTree({
           {/* A folder's project with nothing open has nothing to unfold. */}
           {!(item.inFolder && children.length === 0) && (
             <button
-              onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
+              onClick={(e) => { e.stopPropagation(); toggleProject(item); }}
               // To the right of the title, as in the project sidebar's panels.
               // Under a finger the box is 44 wide (the glyph stays 14): it trails
               // the title, so the extra width takes nothing from a neighbour.
