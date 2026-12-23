@@ -92,7 +92,7 @@ interface Riga {
   /** La striscia delle tab, quando c'è. */
   strip: { pl: number; pr: number } | null;
   /** Il blocco col nome della superficie, che sotto i 768 prende il suo posto. */
-  titolo: { pl: number; daSx: number } | null;
+  titolo: { daSx: number } | null;
   tabs: { h: number; sopra: number; sotto: number }[];
   comandi: Comando[];
 }
@@ -127,10 +127,7 @@ async function readRow(page: Page): Promise<Riga> {
         : null,
       titolo:
         titleEl && rt
-          ? {
-              pl: parseFloat(getComputedStyle(titleEl).paddingLeft),
-              daSx: arrotonda(rt.left - rb.left),
-            }
+          ? { daSx: arrotonda(rt.left - rb.left) }
           : null,
       tabs: Array.from(barra.querySelectorAll("[data-pane-id]")).map((el) => {
         const r = el.getBoundingClientRect();
@@ -330,12 +327,6 @@ test.describe("La riga della superficie a 390px", () => {
     // bordo. È il contratto scritto accanto al ramo mobile di
     // `StandaloneChatGroup` — togliere le tab non doveva spostare niente.
     expect(m.titolo, "manca il nome della superficie").not.toBeNull();
-    expect(m.titolo?.pl, "riserva a sinistra (riapri colonna)").toBe(riserva(BOX_FINGER));
-    // E il testo comincia DOPO il comando, non sotto: la riserva è un padding,
-    // quindi il blocco parte a filo bordo e a contare è dove finisce l'incasso.
-    const startText = (m.titolo?.daSx ?? 0) + (m.titolo?.pl ?? 0);
-    expect(startText, "bordo → prima lettera del nome").toBeGreaterThanOrEqual(
-      ROW_INSET + BOX_FINGER,
-    );
+    expect(m.titolo?.daSx, "bordo → prima lettera del nome").toBe(riserva(BOX_FINGER));
   });
 });

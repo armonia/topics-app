@@ -6,8 +6,10 @@ spostarsi. Una pane browser tiene 300 px, una board 190. L'altezza SHALL restare
 34 px a ogni larghezza. Quando lo spazio non basta SHALL accorciarsi prima ciò
 che sta a sinistra (il progetto fino alla sola icona, poi la chat madre o la
 cartella) e per ultimo il nome, su una riga coi puntini. In una cella sotto i
-320 px i livelli prima del nome NON SHALL esserci: restano nella colonna. Sul telefono il nome va
-a capo fino a due righe (`MOBILE-CHROME-15`) e il progetto è la sua sola icona.
+320 px i livelli prima del nome NON SHALL esserci: restano nella colonna.
+
+Sul telefono il nome va a capo fino a due righe (`MOBILE-CHROME-15`), sta a 6 px
+dal bottone che apre la colonna, e il progetto è la sua sola icona.
 
 #### Scenario: un nome lungo in una finestra larga
 - **GIVEN** una chat col nome di 120 caratteri a 1440 e 3440 px

@@ -997,8 +997,11 @@ export const CHROME_ROW_ACTION_RESERVE = 'pr-[48px] md:pr-[40px]';
  * Letterali per la stessa ragione dell'altra: Tailwind legge il sorgente come
  * testo. E come l'altra, `selectionStyles.test.ts` ricalcola i due numeri dal
  * box e dall'incasso, così non possono più separarsi in silenzio.
+ *
+ * Under a finger the box grows to 44 ({@link ROW_ACTION_BOX}): 48 put the
+ * phone's title 2px under the button that opens the column (23/12).
  */
-export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[40px]';
+export const CHROME_ROW_ACTION_RESERVE_LEFT = 'pl-[48px] md:pl-[40px] coarse:max-md:pl-[56px]';
 /**
  * The same room on the title row, where the command that reopens the column
  * is a tab button ({@link TAB_BUTTON}: 44 with the finger, 34 with the mouse)

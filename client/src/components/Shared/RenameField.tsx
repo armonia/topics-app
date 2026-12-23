@@ -11,13 +11,15 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
-export function RenameField({ value, onSave, onDone, ariaLabel, className = '' }: {
+export function RenameField({ value, onSave, onDone, onDraft, ariaLabel, className = '' }: {
   value: string;
   /** Called with a name that is not empty and not the old one. */
   onSave: (name: string) => unknown;
   /** The field is over, saved or not. `byKey`: ended from the keyboard, so the
    *  focus is still here to be handed back. */
   onDone: (byKey: boolean) => void;
+  /** Every keystroke, for a host whose box grows with the text. */
+  onDraft?: (draft: string) => void;
   ariaLabel: string;
   className?: string;
 }) {
@@ -58,7 +60,7 @@ export function RenameField({ value, onSave, onDone, ariaLabel, className = '' }
       maxLength={120}
       spellCheck={false}
       autoComplete="off"
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => { setDraft(e.target.value); onDraft?.(e.target.value); }}
       onBlur={() => finish(true, false)}
       onKeyDown={(e) => {
         e.stopPropagation();
