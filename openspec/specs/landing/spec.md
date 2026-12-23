@@ -811,6 +811,12 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **AND** un job fallito su un gate o un test SHALL dare un land fallito che rimanda la card all'agente con job, step, link e coda del log, senza rimetterla in coda
 - **AND** alla seconda uscita per la stessa testa, con un rosso obbligatorio sulla testa, o senza un run `merge_group` da leggere, il land SHALL risultare fallito come sopra
 
+#### Scenario: PR tolta a mano dalla coda, poi approvata
+- **GIVEN** la PR della card è uscita dalla coda con motivo `manual`, la testa è la punta del ramo e l'approvazione è successiva all'uscita
+- **WHEN** il land riparte
+- **THEN** la board SHALL rimettere in coda la PR una sola volta
+- **AND** con ogni altro motivo di uscita diverso da un rosso dei controlli (conflitto, coda svuotata, motivo non detto) NON SHALL rimetterla in coda: il land resta in attesa
+
 #### Scenario: coda attiva, main locale indietro
 - **GIVEN** la merge queue su main e main locale indietro rispetto a origin
 - **WHEN** passa la spazzata dei main non pubblicati
@@ -855,7 +861,7 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 #### Scenario: PR espulsa dalla coda, la board non tocca il ramo
 - **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
 - **WHEN** il land o i check prima della review ripartono
-- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`, salvo il primo rosso su test non toccati (LAND-31)
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`, salvo il primo rosso su test non toccati (LAND-31) e l'approvazione successiva a un'uscita a mano
 - **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
 - **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
 

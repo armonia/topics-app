@@ -4156,6 +4156,11 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** la card SHALL restare in coda col motivo `node_unreachable`
 - **AND** nessun turno SHALL partire su questa macchina
 
+#### Scenario: GitHub rifiuta il push della sessione cloud
+- **GIVEN** una sessione cloud il cui `git push` riceve un 403 da GitHub e non arriva nessun ramo
+- **THEN** la card SHALL andare in review con `cloud_push_denied`, nominando l'account
+- **AND** un 403 citato solo nel riassunto finale SHALL NOT bloccare l'account
+
 ### Requirement: KANBAN-77 — Un nodo è vivo finché i suoi POLL rispondono, non finché l'orologio dice di sì
 
 La vitalità di una corsa remota SHALL essere contata in POLL FALLITI

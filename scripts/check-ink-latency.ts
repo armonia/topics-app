@@ -77,6 +77,7 @@ const GESTURES: Array<{ key: string; label: string; answer: string }> = [
   { key: "cmdk-open", label: "open the command palette (1000-topic seed)", answer: "the palette dialog" },
   { key: "cmdk-filter", label: "type a query in the palette (1000-topic seed)", answer: "the first filtered result" },
   { key: "menu-open", label: "open the add-pane menu", answer: "the menu rows" },
+  { key: "menu-close", label: "close the add-pane menu", answer: "the menu gone from the screen" },
   { key: "pane-open", label: "open a new pane from the menu", answer: "the new pane" },
   { key: "board-open", label: "open the board tab", answer: "a card's title on the board" },
   { key: "project-switch", label: "switch to another project", answer: "that project's window" },

@@ -319,4 +319,23 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(after).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
     expect(calls).toEqual(["requeueState(4959)", `enqueue(PR_4959, ${tip})`]);
   }, WITH_REAL_GIT);
+
+  test("(e) only a removal by hand is re-armed by a later approval: any other reason keeps waiting", async () => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    const calls: string[] = [];
+    const port = new Proxy({}, { get: (_t, name) => async () => {
+      calls.push(String(name));
+      return { ok: false, error: "spy" };
+    } }) as GithubPort;
+    for (const reason of ["merge_conflict", "queue_cleared", "roll_back", "branch_protections", ""]) {
+      const removed = JSON.stringify({
+        mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4959, state: "OPEN", headRefOid: tip,
+        timelineItems: { nodes: [{ __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason, createdAt: "2026-12-21T02:32:00Z" }] },
+      });
+      const got = await landOn(dir, { cardPullRequest: github(removed), githubPort: () => port, approvedAt: () => "2026-12-21T07:00:00Z", staticGates: async () => null }).tryMerge("t-demo", "Demo");
+      expect(got).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
+    }
+    expect(calls).toEqual([]);
+  }, WITH_REAL_GIT);
 });

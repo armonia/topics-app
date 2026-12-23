@@ -248,3 +248,13 @@ describe("i buchi che un avversario aveva trovato, chiusi", () => {
     expect(e.blockers.join(" ")).toContain("measured_at");
   });
 });
+
+describe("the CI profile budget", () => {
+  const ci = JSON.parse(readFileSync(join(import.meta.dir, "budgets/ci/scroll-fluidity-baseline.json"), "utf8")) as Baseline;
+  const at = (dropped_pct: number): Measurement => ({ ...CLEAN, calibration_gap_ms: 16.7, median: { ...CLEAN.median, dropped_pct, worst_gap_ms: 16.8 } });
+
+  it("fails a doubled per frame cost and passes the healthy run", () => {
+    expect(judge(at(20), ci).exitCode).toBe(1);
+    expect(judge(at(0), ci).exitCode).toBe(0);
+  });
+});

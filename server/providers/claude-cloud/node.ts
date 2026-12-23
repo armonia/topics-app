@@ -179,6 +179,9 @@ interface CloudRun {
   bridgeAsks?: BridgeRequest[];
   /** Bridge lines for the thread (audit, results), written on the next report. */
   bridgeNotes?: NodeRunComment[];
+  /** Ids of the session's `git push` calls, and whether GitHub refused one of them. */
+  pushCalls: Set<string>;
+  pushDenied: boolean;
   /** Branches the session itself says it pushed, in the order it pushed them. */
   pushedBranches: string[];
   asks: Map<string, { tool: string; answered: boolean }>;
@@ -222,8 +225,13 @@ function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSec
 }
 
 const ORIGIN_RETRIES = 10;
-/** What a session writes when GitHub refuses its push. */
-const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
+/**
+ * What git itself prints when GitHub refuses a push for lack of write access. Read ONLY in the
+ * output of a `git push` the session ran: its closing summary may cite a 403 for any reason
+ * (a test, an API call), and that alone took a good account off a repository for six hours.
+ */
+const PUSH_DENIED = /requested URL returned error: 403|remote: Permission to \S+ denied|Write access to repository not granted/i;
+const GIT_PUSH = /\bgit\b[^\n;&|]*\bpush\b/;
 
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
@@ -254,7 +262,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
   }
 
   function newRun(p: PersistedRun): CloudRun {
-    return { ...p, reported: false, done: false, failed: false, resultText: "", pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
+    return { ...p, reported: false, done: false, failed: false, resultText: "", pushCalls: new Set(), pushDenied: false, pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
   }
 
   /** `undefined` = origin did not answer (retry), `null` = the branch is not there. */
@@ -329,7 +337,23 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     }
   }
 
+  function watchPush(run: CloudRun, ev: CloudEvent) {
+    if (ev.type !== "assistant" && ev.type !== "user") return;
+    const content = (ev.message as { content?: unknown } | undefined)?.content;
+    if (!Array.isArray(content)) return;
+    for (const b of content as Array<Record<string, unknown>>) {
+      if (b.type === "tool_use" && typeof b.id === "string") {
+        const command = (b.input as { command?: unknown } | undefined)?.command;
+        if (typeof command === "string" && GIT_PUSH.test(command)) run.pushCalls.add(b.id);
+      } else if (b.type === "tool_result" && typeof b.tool_use_id === "string" && run.pushCalls.has(b.tool_use_id)) {
+        // No `is_error` check: `git push 2>&1 | tail` exits 0 on a refusal.
+        if (PUSH_DENIED.test(JSON.stringify(b.content ?? ""))) run.pushDenied = true;
+      }
+    }
+  }
+
   function apply(run: CloudRun, ev: CloudEvent) {
+    watchPush(run, ev);
     if (deps.bridge && ev.type === "assistant" && !ev.parent_tool_use_id) {
       const blocks = ((ev.message as { content?: unknown } | undefined)?.content ?? []) as Array<{ type?: string; text?: string }>;
       for (const b of Array.isArray(blocks) ? blocks : []) {
@@ -741,13 +765,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       if (!branch && unreachable) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_origin_unreachable", comments, reason: `origin non risponde, e il ramo \`${run.branch}\` non si è potuto cercare`, ...EMPTY };
       }
-      // The session says GitHub refused its push (403): the work stays in the VM and no branch name
+      // GitHub refused the session's push (403): the work stays in the VM and no branch name
       // can fix it. The account cannot write to this repository, so remember it: the next launch
       // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
-      if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
+      if (!branch && ambiguous.length === 0 && run.pushDenied) {
         const slug = await resolveGithubSlug(run.originUrl);
-        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
-        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
+        const account = run.account ?? currentAccount;
+        if (slug) repoRefusals.refuse(account, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account${account ? ` ${account}` : ""} non può scrivere su questo repository`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length

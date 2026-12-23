@@ -67,6 +67,9 @@ export interface CardPullRequest {
 }
 
 const FAILED_CHECKS = /failed[\s_-]*checks?/i;
+// The only removal an approval answers: a hand took the PR out. A conflict, a cleared queue or a
+// reason nobody named says nothing about that, so the land keeps waiting on it.
+const BY_HAND = /^manual$/i;
 
 /** The last queue event, when it is a removal (any reason: `manual` too). */
 function ejectionOf(nodes: readonly QueueTimelineJson[] | undefined): QueueEjection | null {
@@ -140,7 +143,7 @@ export async function mergeQueueHold(
     // A person or the crew approved AFTER the removal: the removal no longer means "leave it out".
     // One re-arm per removal: the new removal is later than the approval, so the next land waits again.
     const at = Date.parse(pr.value.ejected.at ?? "");
-    if (rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
+    if (BY_HAND.test(pr.value.ejected.reason) && rearm?.approvedAt && Number.isFinite(at) && Date.parse(rearm.approvedAt) > at) {
       const put = await rearm.enqueue(pr.value.number, pr.value.headRefOid).catch((e: unknown): Got<string> => ({ ok: false, error: String(e) }));
       if (put.ok) {
         return { code: "pull-request-waiting-ci", reason: `PR #${pr.value.number} rimessa nella merge queue dopo l'approvazione: decide il gruppo di merge`,
