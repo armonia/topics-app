@@ -70,6 +70,8 @@ export interface WSData {
   remote?: boolean;
   /** The peer is WebKit, which fails compressed fragmented messages: its frames go out raw (`ws-compression.ts`). */
   webkitDeflate?: boolean;
+  /** The socket of the desktop app running on this machine (OSLINK-02). */
+  desktopShell?: boolean;
   /** When the socket was upgraded: the close line reports how long it lived. */
   openedAt?: number;
   focusedTopicId: string | null;
