@@ -10,7 +10,7 @@ import { reapBrowserSocket } from "../browser-socket-reaper";
 import type { AfterHeartbeat } from "./scope";
 
 export function bootTerminalsWs(scope: AfterHeartbeat) {
-  const { browserWsClients, ctx, externalSessions, hostMirror, loadTopics, loadUnread, nativeHostLiveness, saveUnread, viewerCountPublisher, wsClients } = scope;
+  const { browserWsClients, ctx, externalSessions, hostMirror, loadUnread, nativeHostLiveness, saveUnread, viewerCountPublisher, wsClients } = scope;
   // External-session census: poll + broadcast so a `claude` started in iTerm
   // surfaces on the board within ~20s without any client polling.
   // Le sessioni fuori da Topics, per la barra e per la presence: quante sono e
@@ -113,11 +113,11 @@ export function bootTerminalsWs(scope: AfterHeartbeat) {
 
   // Startup cleanup: remove orphaned unread entries
   {
-    const topicsData = loadTopics();
     const unreadData = loadUnread();
     let cleaned = false;
     for (const topicId of Object.keys(unreadData)) {
-      if (!topicsData.topics[topicId]) { delete unreadData[topicId]; cleaned = true; }
+      // One row per unread entry: the whole table is mostly archive.
+      if (!ctx.getTopicById(topicId)) { delete unreadData[topicId]; cleaned = true; }
     }
     if (cleaned) { saveUnread(unreadData); console.log("[Startup] Cleaned orphaned unread entries"); }
   }

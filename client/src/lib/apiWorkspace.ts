@@ -4,7 +4,7 @@ import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs'
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
 import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
-import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
+import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
 
 // Files API
 export const filesApi = {
@@ -17,6 +17,11 @@ export const filesApi = {
    */
   async list(path: string, depth = 3, signal?: AbortSignal): Promise<FileNode[]> {
     return request<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, { signal });
+  },
+
+  /** `list` for a caller that holds the previous answer: `null` when the tree is the same. */
+  async listIfChanged(path: string, depth: number, etag: string | null, signal?: AbortSignal): Promise<{ data: FileNode[]; etag: string | null } | null> {
+    return requestIfChanged<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, etag, { signal });
   },
 
   async content(path: string): Promise<string> {
