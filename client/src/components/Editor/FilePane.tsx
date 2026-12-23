@@ -131,7 +131,6 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
           // Our own file already landed: nothing to bridge.
           if (shownPathRef.current !== null) return;
           setContent(from.content);
-          setOriginalContent(from.content);
           setDiffOriginal(from.diffOriginal);
           setHunkSeed(from.hunks);
           setShownPath((cur) => cur ?? from.path);
@@ -227,7 +226,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     // would keep the previous file's text on screen until the fetch answers.
     const cached = readFileContentCache(filePath);
     if (cached === null) setLoading(true);
-    else { setContent(cached); setOriginalContent(cached); setLoading(false); setShownPath(filePath); }
+    else { setContent(cached); setLoading(false); setShownPath(filePath); }
     setError(null);
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)

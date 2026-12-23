@@ -179,8 +179,9 @@ export function createUnsavedText(place: string | null = null): UnsavedText {
   const mine = new Map<string, UnsavedEntry>();
   const watchers = new Set<() => void>();
   const keep = (openAs: string, entry: UnsavedEntry) => {
+    const first = mine.size === 0;
     mine.set(openAs, entry);
-    if (mine.size === 1) watchers.forEach((tell) => tell());
+    if (first) watchers.forEach((tell) => tell());
   };
   const forget = (openAs: string) => {
     if (mine.delete(openAs) && mine.size === 0) watchers.forEach((tell) => tell());
