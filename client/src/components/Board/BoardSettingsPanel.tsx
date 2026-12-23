@@ -361,8 +361,8 @@ function KickoffRulesField({ value, onSave }: { value: string; onSave: (v: strin
     <div className="space-y-1" title={tr('board.settings.kickoffRulesTitle')}>
       <TextArea
         testId="board-kickoff-rules"
-        label={tr('board.settings.kickoffRules')}
-        hint={tr('board.settings.kickoffRulesHint')}
+        label={<>{tr('board.settings.kickoffRules')} <span className="text-app-text-muted">{tr('board.settings.kickoffRulesHint')}</span></>}
+        filled
         value={text}
         maxLength={8000}
         onChange={setDraft}

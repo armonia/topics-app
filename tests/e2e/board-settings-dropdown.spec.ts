@@ -537,7 +537,16 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     const again = panel(page).getByTestId("board-kickoff-rules");
     await again.scrollIntoViewIfNeeded();
     await expect(again).toHaveValue("Run the unit tests before delivering.\nKeep the public API unchanged.");
-    await panel(page).screenshot({ path: join(SHOTS, "kickoff-rules.png") });
+    // The real panel at the three widths the reviewer looks at.
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      if (!(await again.isVisible())) {
+        await gear(page).click();
+        await openThisBoard(page);
+      }
+      await again.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(SHOTS, `kickoff-rules-${width}.png`) });
+    }
     // Put the board back as it was born.
     await again.fill("");
     await again.blur();

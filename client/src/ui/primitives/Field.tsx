@@ -37,10 +37,14 @@ const BORDER_ERROR = 'border-rose-500/70 dark:border-rose-400/70';
  */
 const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-text placeholder:text-app-placeholder outline-none';
 
+/** The borderless fill of the fields in a settings dropdown, at its text size. */
+const FILLED = 'w-full min-w-0 resize-none rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-mini text-app-text outline-none placeholder:text-app-placeholder focus:bg-white/10';
+
 /** Label above, hint or error below: the frame every text control shares. */
-function FieldFrame({ id, label, hint, error, hintId, className, children }: {
+function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-text-secondary', hint, error, hintId, className, children }: {
   id: string;
-  label?: string;
+  label?: ReactNode;
+  labelClass?: string;
   hint?: ReactNode;
   error?: string;
   hintId: string;
@@ -49,7 +53,7 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 }) {
   return (
     <div className={clsx('flex min-w-0 flex-col gap-1', className)}>
-      {label && <label htmlFor={id} className="text-mini font-medium text-app-text-secondary">{label}</label>}
+      {label && <label htmlFor={id} className={labelClass}>{label}</label>}
       {children}
       {error ? (
         <p id={hintId} className="flex items-start gap-1 text-mini leading-4 text-rose-600 dark:text-rose-400">
@@ -168,8 +172,8 @@ export function TextField({
 
 /** A text box of several lines; it grows by hand, never sideways.
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId }: {
-  label?: string;
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled }: {
+  label?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -181,11 +185,13 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
   onBlur?: () => void;
   maxLength?: number;
   testId?: string;
+  /** Looks like the fields of a settings dropdown: plain label, filled box. */
+  filled?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <FieldFrame id={id} label={label} hint={hint} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} hint={hint} hintId={hintId} className={className}>
       <textarea
         id={id}
         value={value}
@@ -202,8 +208,8 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
           e.currentTarget.blur();
         }}
         aria-describedby={hint ? hintId : undefined}
-        aria-label={label ? undefined : placeholder}
-        className={clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
+        aria-label={label || !placeholder ? undefined : placeholder}
+        className={filled ? FILLED : clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
       />
     </FieldFrame>
   );
