@@ -3137,21 +3137,10 @@
    "content-type": "application/json",
    "cache-control": "no-store"
   },
-  "body": {
-   "checkedAt": "string",
-   "subsystems": [
-    {
-     "id": "string",
-     "params": {
-      "projects": "number",
-      "seconds": "number",
-      "sizeKb": "number"
-     },
-     "reason": "string",
-     "state": "string"
-    }
-   ]
-  }
+  "body": [
+   "checkedAt",
+   "subsystems"
+  ]
  },
  "sweep GET /api/system/machine-readout": {
   "request": "GET /api/system/machine-readout",

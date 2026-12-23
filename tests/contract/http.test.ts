@@ -102,3 +102,13 @@ describe("every exact GET route, without parameters", () => {
     }, 30_000);
   }
 });
+
+// The figures of each subsystem follow what the machine is doing: what a client draws does not.
+test("health names every subsystem, with a state and a reason", async () => {
+  const { subsystems } = (await (await fetch(`${target.base}/api/system/health`)).json()) as { subsystems: Array<{ id: string; state: string; reason: string }> };
+  expect(subsystems.map((s) => s.id).sort()).toEqual(["ai-bridge", "browser-engines", "claude-cli", "database", "pty-bridge", "relay", "server", "watcher"]);
+  for (const s of subsystems) {
+    expect(["ok", "warn", "error", "off"]).toContain(s.state);
+    expect(s.reason).toBeString();
+  }
+}, 30_000);
