@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ComponentProps } from 'react';
 import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import type { WorkCount, WorkCountKind } from '../../lib/boardTabCounts';
 import { useAttentionRows } from '../../state/attention';
@@ -6,31 +6,75 @@ import { boardAttention } from '../../state/attentionRollups';
 import { useT } from '../../hooks/useT';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import { NotificationBadge } from '../Shared/NotificationBadge';
+import { useDispatchBrakes } from '../../state/dispatchBrakes';
+import { brakeHeldText, holdingBrakes } from '../Board/brakeText';
+import { BoardBrakeTag } from './BoardBrakeTag';
+import { DoorRow } from './DoorRow';
+import { TileCount } from './TileCount';
 
-/**
- * The Board tile's counts, beside its glyph: the three numbers of every board
- * (`boardWorkCounts`): what needs you (ATTN-16, the lit cards the inbox
- * counts), what works, what waits on something that is not you. Zeros are
- * left out. The per-project chips the old Board row drew are gone
- * (LAYOUT-43): each project's own Board sub-tab says whose tasks they are.
- */
-export function BoardTileCounts() {
+/** The tile's three numbers (`boardWorkCounts`), the lit cards (ATTN-16) on the needs-you one. */
+function useTileCounts() {
   const rows = useAttentionRows();
   const lit = useMemo(() => boardAttention(rows, null, null).count, [rows]);
-  const counts = useBoardWorkCounts(undefined, lit);
-  // Three numbers do not fit on one side of a glyph centred in a third of the
-  // column (about 48px a side at 1440): what needs you hangs on its left, what
-  // works and what waits on its right, both out of the flow so the glyph stays
-  // centred like its siblings'.
-  const left = counts.filter((c) => c.kind === 'needsYou');
-  const right = counts.filter((c) => c.kind !== 'needsYou');
+  return useBoardWorkCounts(undefined, lit);
+}
+
+/**
+ * The Board tile's badge: what needs you (ATTN-16, the lit cards the inbox
+ * counts), in the amber of a wait, hung on the glyph's corner the way
+ * Automazioni hangs its own (card 76c69af7: badges small, attached to the
+ * glyph, never over it). The caller places it (`NAV_TILE_BADGE`).
+ */
+export function BoardTileBadge({ className }: { className: string }) {
+  const tr = useT();
+  const needs = useTileCounts().find((c) => c.kind === 'needsYou');
+  if (!needs) return null;
+  const label = tr('attention.board.waiting', { n: needs.n });
+  return <NotificationBadge count={needs.n} variant="needsYou" title={label} ariaLabel={label} className={className} testId="board-count-review" />;
+}
+
+/**
+ * What runs behind the Board, on the glyph's line (card 76c69af7): the brake while a provider's wall holds
+ * cards, else the cards in work, else the ones waiting on their own work. The rest is in the tile's tooltip.
+ */
+export function BoardTileWork({ className }: { className: string }) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const state = useDispatchBrakes();
+  const holding = holdingBrakes(state);
+  if (holding.length > 0) return <BoardBrakeTag className={className} />;
+  const work = counts.find((c) => c.kind === 'working') ?? counts.find((c) => c.kind === 'pending');
+  if (!work) return null;
+  const working = work.kind === 'working';
   return (
-    <>
-      {left.length > 0 && <span className="absolute right-full top-1/2 mr-1 -translate-y-1/2"><WorkCountChips counts={left} testIdPrefix="board" /></span>}
-      {right.length > 0 && <span className="absolute left-full top-1/2 ml-1 -translate-y-1/2"><WorkCountChips counts={right} testIdPrefix="board" /></span>}
-    </>
+    <TileCount
+      tone={working ? 'working' : 'pending'}
+      state={working ? 'working' : 'pending'}
+      testId={`board-${TEST_ID[work.kind]}`}
+      title={tr(COUNT_TEXT[work.kind], { n: work.n })}
+      className={className}
+    >
+      {work.n}
+    </TileCount>
   );
 }
+
+/** The Board tile: its tooltip says every count in words, the one a narrow tile has no room for included. */
+export function BoardDoorRow({ title, ...row }: ComponentProps<typeof DoorRow>) {
+  const tr = useT();
+  const counts = useTileCounts();
+  const brake = brakeHeldText(useDispatchBrakes(), tr);
+  const words = counts.map((c) => tr(COUNT_TEXT[c.kind], { n: c.n }));
+  return <DoorRow {...row} title={[title, ...words, brake].filter(Boolean).join(' · ')} />;
+}
+
+/** Each number in words. */
+const COUNT_TEXT: Record<WorkCountKind, string> = {
+  needsYou: 'attention.board.waiting',
+  working: 'board.counts.working',
+  pending: 'board.counts.pending',
+};
 
 /**
  * The same three numbers for ONE project's Board sub-tab, read through the

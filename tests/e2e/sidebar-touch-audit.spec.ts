@@ -467,13 +467,18 @@ test.describe("Sidebar col dito — audit misurato", () => {
         // A tile of the nav row (LAYOUT-43) sits beside the first one: only
         // the row itself, i.e. its first tile, opens on the column's edge.
         const tile = el.parentElement?.matches('[data-testid="sidebar-nav-row"]') && el !== el.parentElement.firstElementChild;
-        return { h: Math.round(r.height), x: Math.round(r.x), label: el.getAttribute("aria-label") ?? "", tile };
+        return { h: Math.round(r.height), x: Math.round(r.x), label: el.getAttribute("aria-label") ?? "", tile, inNav: !!el.parentElement?.matches('[data-testid="sidebar-nav-row"]') };
       }),
     );
     expect(geom.length, "nessuna riga misurata: il test sarebbe verde per vuoto").toBeGreaterThan(0);
 
-    const heights = [...new Set(geom.map((g) => g.h))];
+    // The nav tiles (Automations, Agents, Board) stack glyph, name and status
+    // line on purpose (card 76c69af7), so they are taller than a row: they only
+    // have to stay at or above the 44 px tap target. Every other row is 44.
+    const heights = [...new Set(geom.filter((g) => !g.inNav).map((g) => g.h))];
     expect(heights, `altezze diverse fra le righe: ${JSON.stringify(geom)}`).toEqual([44]);
+    const tileHeights = geom.filter((g) => g.inNav).map((g) => g.h);
+    for (const h of tileHeights) expect(h, `tessera sotto il tap target: ${JSON.stringify(geom)}`).toBeGreaterThanOrEqual(44);
 
     const lefts = [...new Set(geom.filter((g) => !g.tile).map((g) => g.x))];
     expect(lefts, `bordi sinistri disallineati: ${JSON.stringify(geom)}`).toHaveLength(1);

@@ -113,6 +113,8 @@ export interface TopicsToolContext {
   /** Whose daemon-state.json token goes out as X-Daemon-Token. */
   topicsHome?: string;
   profile?: string;
+  /** See `ParsedArgs.callId`. */
+  callId?: string;
 }
 
 /**
@@ -147,6 +149,7 @@ export async function executeTopicsTool(
     topicsHome: ctx.topicsHome,
     profile: ctx.profile,
     ...(signal ? { turnSignal: signal } : {}),
+    ...(ctx.callId ? { callId: ctx.callId } : {}),
   };
 
   try {
