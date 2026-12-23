@@ -13,7 +13,8 @@ import { DoorSheet, DoorSheetBody, DoorSheetHeader } from './DoorSheet';
 // una riga.
 import { computeMenuPosition } from '../../lib/popoverPosition';
 import { toFixed } from '../../lib/fixedFrame';
-import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER } from '../../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_SHEET, Z_POPOVER, menuWidthCss, type MenuWidth } from '../../lib/popoverStyles';
+import { MenuWidthContext } from './menuWidthContext';
 import { useExitGhost } from '../../lib/exitGhost';
 import { keepSystemMenuOffPanel } from '../../lib/contextMenuOrigin';
 
@@ -56,14 +57,9 @@ export interface MenuProps {
   /** Container role — 'menu' for action menus, 'listbox' for pickers, 'dialog'
    *  for a panel that holds a form (fields are not menu items). Default 'menu'. */
   role?: 'menu' | 'listbox' | 'dialog';
-  /** Desktop min panel width in px (default 150). */
-  minWidth?: number;
-  /** Desktop max panel width in px. Unset by default: most panels are meant
-   *  to fill whatever `minWidth` floor they were handed (the anti-staircase
-   *  rule in `SubmenuItem`). A panel of fixed-format rows (`label · value`,
-   *  not a list of names) needs the opposite: a ceiling, so a wide sidebar
-   *  column does not stretch its rows into a mostly-empty card. */
-  maxWidth?: number;
+  /** Desktop width, a role of the one scale (`MENU_WIDTH`, default 'menu'). On
+   *  the phone the panel is a sheet and takes the whole width. */
+  width?: MenuWidth;
   /** Extra class names appended to the desktop panel. */
   className?: string;
   /** Let the panel own its focus + keyboard (e.g. a search field + custom list).
@@ -113,8 +109,7 @@ export function Menu({
   side = 'bottom',
   gap,
   role = 'menu',
-  minWidth = 150,
-  maxWidth,
+  width = 'menu',
   className = '',
   unmanagedFocus = false,
   restoreFocus = true,
@@ -225,7 +220,7 @@ export function Menu({
   if (!open) return null;
 
   return createPortal(
-    <>
+    <MenuWidthContext.Provider value={width}>
       {/* Il velo del foglio dal basso era TRASPARENTE — nessuno sfondo — quindi
           non c'era niente a staccarlo dalla pagina. Da quando su mobile le
           superfici di base collassano in una sola, il foglio dipinge il pixel
@@ -301,7 +296,7 @@ export function Menu({
             // generato, non quello nell'attributo. Lo stile inline non ha
             // questa ambiguita'.
             ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} outline-none overscroll-contain ${className}`
-            : `${POPOVER_SURFACE} outline-none ${className}`
+            : `${POPOVER_SURFACE} wrap-break-word outline-none ${className}`
         }
         style={
           isMobile
@@ -315,8 +310,7 @@ export function Menu({
                 position: 'fixed',
                 top: pos?.top ?? -9999,
                 left: pos?.left ?? -9999,
-                minWidth,
-                maxWidth,
+                width: menuWidthCss(width),
                 zIndex: Z_POPOVER,
                 // Hidden for the one layout pass before we've measured, so the
                 // menu never flashes at the guess position.
@@ -328,7 +322,7 @@ export function Menu({
         {children}
       </div>
       )}
-    </>,
+    </MenuWidthContext.Provider>,
     document.body,
   );
 }

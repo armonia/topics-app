@@ -46,9 +46,6 @@ import { bringPaneIntoSpace, firstOtherLiveSpace } from '../Layout/spaceHelpers'
 import { useGoToSpace, type SpaceCard } from './useSpaceCards';
 import { useT } from '../../hooks/useT';
 
-/** Larghezza minima del menu. */
-const MENU_MIN_W = 190;
-
 interface CardMenuState {
   x: number;
   y: number;
@@ -287,7 +284,6 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          minWidth={MENU_MIN_W}
           testId="space-menu"
           ariaLabel={card.name}
         >

@@ -328,8 +328,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         icon={Tag}
         label={tr('statusBar.version.title')}
         testId="menu-version"
-        minWidth={260}
-        maxWidth={300}
         className="p-3 space-y-3"
         onOpenChange={setMostraVersione}
         tail={
@@ -389,7 +387,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         label={tr('userBar.activity')}
         testId="menu-system-status"
         defaultOpen={openLevel === 'agents'}
-        minWidth={312}
         // The tallest level of the menu: the names of what is running, then
         // the numbers. On a short window the two together are more than the
         // screen, and the placement can only move a panel, not shrink it.
@@ -430,7 +427,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           icon={Activity}
           label={tr('statusBar.system.performance')}
           testId="menu-system-performance"
-          minWidth={300}
           className="max-h-[min(78vh,560px)] overflow-y-auto"
         >
           <PerfSection />
@@ -456,8 +452,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           label={tr('agentsJobs.open')}
           testId="menu-system-agents"
           defaultOpen={openLevel === 'agents'}
-          minWidth={400}
-          maxWidth={420}
+          width="panel"
           // On the phone the level covers the sheets it came from, as tall as a
           // sheet can be: one sheet in sight, with its own way back and close.
           className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px))]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}

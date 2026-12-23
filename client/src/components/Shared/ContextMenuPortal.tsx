@@ -2,7 +2,8 @@ import { useRef, useState, useLayoutEffect, useEffect, useCallback } from 'react
 import { createPortal } from 'react-dom';
 import { useDismissable } from '../../hooks/useDismissable';
 import { useMenuKeyboard } from '../../hooks/useMenuKeyboard';
-import { POPOVER_SURFACE, Z_CONTEXT_MENU } from '@/lib/popoverStyles';
+import { POPOVER_SURFACE, Z_CONTEXT_MENU, menuWidthCss, menuWidthPx, type MenuWidth } from '@/lib/popoverStyles';
+import { MenuWidthContext } from './menuWidthContext';
 import { useExitGhost } from '@/lib/exitGhost';
 import { computeMenuPosition, placeAtPoint, type AnchorRect } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
@@ -39,8 +40,8 @@ export interface ContextMenuPortalProps {
   y: number;
   onClose: () => void;
   children: React.ReactNode;
-  /** Min width in px (default 160). */
-  minWidth?: number;
+  /** A role of the one scale (`MENU_WIDTH`, default 'menu'). */
+  width?: MenuWidth;
   /** Extra classes on the menu card. */
   className?: string;
   /** Extra nodes that count as "inside" for dismissal (nested panels). */
@@ -82,7 +83,7 @@ const MARGIN = 8;
 
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
-export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 160, className = '', extraRefs, exclusive = true, testId, ariaLabel, anchor, contain = false }: ContextMenuPortalProps) {
+export function ContextMenuPortal({ open, x, y, onClose, children, width = 'menu', className = '', extraRefs, exclusive = true, testId, ariaLabel, anchor, contain = false }: ContextMenuPortalProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
@@ -100,24 +101,20 @@ export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 16
   const place = useCallback(() => {
     const el = menuRef.current;
     if (!el) return;
-    // Measured at the left edge of the window, then put back. Where it stands,
-    // a fixed menu with an auto width is only as wide as the room to its right:
-    // opened 30px from the right edge, its first pass is squeezed to
-    // `minWidth`, it is placed for that width, and it then grows past the
-    // pointer, a step per frame until the ResizeObserver catches up (1.89px
-    // past the pointer on CI, where Linux fonts make the menu 161.89px wide).
+    // Measured at the left edge of the window, then put back: where it stands a
+    // panel wider than the room beside it could be squeezed by that room.
     // `getBoundingClientRect` and `Math.ceil` instead of `offsetWidth`, which
     // rounds 161.4 down and places the menu 0.4px over the pointer.
     const standing = el.style.left;
     el.style.left = '0px';
     const rect = el.getBoundingClientRect();
     el.style.left = standing;
-    const size = { width: Math.ceil(rect.width) || minWidth, height: Math.ceil(rect.height) };
+    const size = { width: Math.ceil(rect.width) || menuWidthPx(width), height: Math.ceil(rect.height) };
     const next = toFixed(aTop !== undefined && aRight !== undefined && aBottom !== undefined && aLeft !== undefined
       ? computeMenuPosition({ top: aTop, right: aRight, bottom: aBottom, left: aLeft }, size, { margin: MARGIN })
       : placeAtPoint({ x, y }, size, { margin: MARGIN }));
     setPos((prev) => (prev && prev.left === next.left && prev.top === next.top ? prev : { left: next.left, top: next.top }));
-  }, [x, y, minWidth, aTop, aRight, aBottom, aLeft]);
+  }, [x, y, width, aTop, aRight, aBottom, aLeft]);
 
   // Measure the real menu and place it BEFORE paint, so it never spills
   // off-screen and never flashes at the raw cursor point. And again whenever it
@@ -161,17 +158,18 @@ export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 16
       tabIndex={-1}
       aria-label={ariaLabel}
       data-testid={testId}
-      className={`fixed ${POPOVER_SURFACE} outline-none ${className}`}
+      className={`fixed ${POPOVER_SURFACE} wrap-break-word outline-none ${className}`}
       style={{
         left: pos?.left ?? x,
         top: pos?.top ?? y,
-        minWidth,
+        width: menuWidthCss(width),
         // Un tetto e lo scroll: senza, un menu più alto della finestra si
         // incolla a `top: MARGIN` e il resto esce sotto, irraggiungibile — il
         // clamp da solo sposta il problema, non lo toglie. Con nove voci a
         // bersaglio touch (45px l'una) bastano 380px di finestra.
         maxHeight: `calc(100vh - ${MARGIN * 2}px)`,
         overflowY: 'auto',
+        overflowX: 'hidden',
         overscrollBehavior: 'contain',
         zIndex: Z_CONTEXT_MENU,
         // Hidden for the one pre-measure pass so it never flashes unclamped.
@@ -186,7 +184,7 @@ export function ContextMenuPortal({ open, x, y, onClose, children, minWidth = 16
       onTouchStart={contain ? stop : undefined}
       onTouchEnd={contain ? stop : undefined}
     >
-      {children}
+      <MenuWidthContext.Provider value={width}>{children}</MenuWidthContext.Provider>
     </div>,
     document.body,
   );

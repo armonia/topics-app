@@ -5,6 +5,8 @@ import { useMobile } from '../../hooks/useMobile';
 import { menuRowClass } from '../Sidebar/menuRow';
 import { isTypingSurface } from '../../hooks/useMenuKeyboard';
 import { LevelCloseContext } from './levelClose';
+import { MenuWidthContext } from './menuWidthContext';
+import type { MenuWidth } from '../../lib/popoverStyles';
 
 /**
  * SubmenuItem: a menu row that opens a SECOND level beside itself.
@@ -85,30 +87,6 @@ function createSiblingSlot(): SiblingSlot {
 const SiblingContext = createContext<SiblingSlot>(createSiblingSlot());
 
 /**
- * HOW WIDE THE PANEL THIS ROW LIVES IN IS, so its own level can be at least as
- * wide.
- *
- * Without it every call site wrote its own `minWidth` by hand - 244, 230, 312,
- * 300, 260 - and while the host was a constant too, nobody could see the
- * staircase. Now that the user menu is as wide as the column (which drags
- * between 180 and 400) a host can be 400 while its levels stay at 230: a
- * ragged staircase, caused by nothing anyone could read in one place. The
- * number at the call site survives, as a FLOOR: the wider of it and the host
- * wins.
- *
- * Every level republishes its own width to its children, so a third level
- * inherits from the second and not from the first.
- */
-const HostWidthContext = createContext<number>(0);
-
-/** For whoever owns a panel of known width (the user menu, which measures the
- *  card that opens it) to hand that measure down to every level it contains,
- *  at any depth. */
-export function MenuWidthProvider({ width, children }: { width: number; children: React.ReactNode }) {
-  return <HostWidthContext.Provider value={width}>{children}</HostWidthContext.Provider>;
-}
-
-/**
  * WHO OWNS THE LEVELS, when the host is not a `Menu`.
  *
  * A level is portalled to <body>, so to a host that closes on a press outside
@@ -148,14 +126,10 @@ export interface SubmenuItemProps {
   testId?: string;
   /** Accessible name of the level (`aria-label` on its panel). Defaults to `label`. */
   ariaLabel?: string;
-  /** Desktop min panel width in px (forwarded to `Menu`, default 180). */
-  minWidth?: number;
-  /** Desktop max panel width in px (forwarded to `Menu`), and a ceiling on the
-   *  host-width floor below. Two shapes need it: a level of fixed `label ·
-   *  value` rows, which a wide sidebar column would stretch apart, and a level
-   *  whose content can be one long line, which would otherwise grow to that
-   *  line instead of wrapping it. */
-  maxWidth?: number;
+  /** The level's width role. Unset, it is the host's: a menu keeps one width
+   *  through all of its levels. Set only for a level of another kind, a form
+   *  or a panel of data opened from a list of commands. */
+  width?: MenuWidth;
   /** Extra class names on the level's panel. */
   className?: string;
   /** Extra class names on the trigger row. */
@@ -195,8 +169,7 @@ export function SubmenuItem({
   tail,
   testId,
   ariaLabel,
-  minWidth = 180,
-  maxWidth,
+  width,
   className = '',
   rowClassName = '',
   onOpenChange,
@@ -211,17 +184,12 @@ export function SubmenuItem({
   // Opened on purpose, so hover-out must not take it away.
   const pinned = useRef(false);
   const siblings = useContext(SiblingContext);
-  // The call site's number is a FLOOR, not the measure: the wider of it and
-  // the host's width wins. See `HostWidthContext`.
-  const hostWidth = useContext(HostWidthContext);
+  const hostWidth = useContext(MenuWidthContext);
   const host = useContext(OwnerContext);
   const hostRefs = useMemo(() => (host?.panelRef ? [host.panelRef] : undefined), [host]);
   // Opened from the keyboard, the focus lands on the level's first row, not on
   // its container: the next key is a choice, not a step into the list.
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const levelWidth = maxWidth
-    ? Math.min(Math.max(minWidth, hostWidth), maxWidth)
-    : Math.max(minWidth, hostWidth);
   // Who this row is, for the slot it competes in: an identity, created once.
   const token = useMemo(() => ({}), []);
   // The slot THIS level hands to its own rows, so a nested level registers
@@ -363,7 +331,7 @@ export function SubmenuItem({
         className={`${menuRowClass(isMobile)} ${rowClassName}`}
       >
         {Icon && <Icon size={14} className="flex-shrink-0" />}
-        <span className="flex-1 text-left">{label}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
         {tail}
         <ChevronRight size={14} className="flex-shrink-0 text-app-text-tertiary" />
       </button>
@@ -380,8 +348,7 @@ export function SubmenuItem({
           owner={host?.owner}
           hostRefs={hostRefs}
           initialFocus={keyboardOpen ? 'first' : 'panel'}
-          minWidth={levelWidth}
-          maxWidth={maxWidth}
+          width={width ?? hostWidth}
           className={className}
           ariaLabel={ariaLabel ?? label}
           testId={testId ? `${testId}-menu` : undefined}
@@ -389,7 +356,7 @@ export function SubmenuItem({
           <div onPointerEnter={cancelClose} onPointerLeave={onPointerLeave} onPointerDown={pin}>
             <SiblingContext.Provider value={nested}>
               <LevelCloseContext.Provider value={close}>
-                <HostWidthContext.Provider value={levelWidth}>{children}</HostWidthContext.Provider>
+                {children}
               </LevelCloseContext.Provider>
             </SiblingContext.Provider>
           </div>
