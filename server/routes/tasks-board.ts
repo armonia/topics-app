@@ -5,6 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
@@ -191,7 +192,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
-  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ db: ctx.db, svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
   // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
   // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
@@ -522,7 +523,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               if (root && root.status === "review" && root.assignedTopicId) {
                 const rejected = svc.reviewDecision({ taskId: root.id, by: signer, decision: "reject", projectId, origin: actionOrigin });
                 broadcastToAll({ type: "task:updated", projectId, task: rejected });
-                dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
+                if (rejected.status === "in_progress") dispatcher.resume(root.id, `L'umano ha aggiunto un nuovo step al tuo task: "${task.text.slice(0, 80)}" (id=${task.id}). Lavoralo e marcalo done prima della consegna.`, { origin: PERSON })
                   .catch((err) => console.warn(`[Tasks] resume after add-step failed for ${root.id}:`, err));
               }
             }
@@ -706,6 +707,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
+      const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
+      if (archived) return archived;
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
@@ -746,6 +749,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
         recordPathEvent(ctx.db, bReview.taskId, "approved");
+        // Why it was approved, when the verdict says so (`review_task`): a comment of the signer, after the gates.
+        const note = typeof body?.note === "string" ? body.note.trim() : "";
+        if (note) {
+          try { svc.addComment({ taskId: bReview.taskId, author: signer, content: note, projectId: bReview.projectId, origin: actionOrigin }); }
+          catch { /* the verdict counts more than its note */ }
+        }
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
         // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
         // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
@@ -908,10 +917,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // that node, so resuming the topic bound to it starts an agent HERE, on this Mac, where the branch
         // is not ("the work is on the node, not here"). It goes back to todo, where the dispatcher launches
         // it again on its node with the thread (the comments route already does this for the same card).
-        if (dispatcher && decision === "reject" && task.assignedTopicId && !isNodeCard(task)) {
+        // The bounce cap can refuse the reject: the card stays in review, with nothing to resume or requeue.
+        const sentBack = decision === "reject" && task.status === "in_progress";
+        if (dispatcher && sentBack && task.assignedTopicId && !isNodeCard(task)) {
           dispatcher.resume(bReview.taskId, comment ?? "", rejectCommentId ? { commentIds: [rejectCommentId], origin: PERSON } : { origin: PERSON })
             .catch((err) => console.warn(`[Tasks] resume after reject failed for ${bReview.taskId}:`, err));
-        } else if (dispatcher && decision === "reject") {
+        } else if (dispatcher && sentBack) {
           // No session to resume: the binding was released (a restart with
           // dispatch off, a requeue) before the human rejected. Left here the
           // card sits in_progress with nobody on it and nothing that will ever
@@ -1348,8 +1359,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
               taskId: task.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
             });
             broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
-            const { queued } = requeueUnboundReject(task.id, bComments.projectId);
-            if (queued) delivery = 'queued';
+            if (rejected.status === "in_progress" && requeueUnboundReject(task.id, bComments.projectId).queued) delivery = 'queued';
           } else {
             // A human comment on a dispatched task is DELIVERED to the agent, not
             // left as an unread note. Two live cases, both through resume():
@@ -1382,6 +1392,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
                   taskId: root.id, by: signer, decision: "reject", projectId: bComments.projectId, origin: actionOrigin,
                 });
                 broadcastToAll({ type: "task:updated", projectId: bComments.projectId, task: rejected });
+                // Refused by the bounce cap: the comment stays a note.
+                if (rejected.status !== "in_progress") return json({ ...comment, delivery }, 201);
               }
               const text = typeof body?.content === "string" ? body.content : "";
               let msg = root.id === bComments.taskId

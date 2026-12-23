@@ -19,9 +19,16 @@ test("the guard prunes _diag after 3 days and dedups files of at least 1 MB, alw
   expect(guard).toMatch(/hardlink -n -o -t -s 1M/);
 });
 
+test("job scratch is emptied at job end and swept by the guard, no cache is pruned file by file", () => {
+  expect(guard).toMatch(/\njob_tmp\n/);
+  expect(guard).not.toMatch(/-atime\b/);
+  expect(readFileSync(join(dir, "ci-runners.sh"), "utf8")).toMatch(/runner@\*\.service\) find \/tmp/);
+});
+
 const hasSameFile = process.platform === "linux" && spawnSync("sh", ["-c", "command -v hardlink"]).status === 0;
 
 if (hasSameFile) {
+  // The script waits 13 s for its "idle" entries to really get old, past bun's 5 s default.
   test("the runner basins script passes against the repo guard", () => {
     const r = spawnSync("bash", [join(dir, "test-node-disk-guard-runners.sh")], {
       env: { ...process.env, G: join(dir, "node-disk-guard.sh") },
@@ -29,5 +36,5 @@ if (hasSameFile) {
     });
     expect(r.stdout).not.toMatch(/^FAIL/m);
     expect(r.status).toBe(0);
-  });
+  }, 90_000);
 }

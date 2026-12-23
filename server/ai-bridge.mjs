@@ -15,10 +15,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { userInfo } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { StringDecoder } from 'node:string_decoder';
 // runtime-dep-ok: import ESM fratello, non uno spawn (come in pty-bridge.mjs).
-import { guiSessionName } from './pty-bridge-platform.mjs';
+import { aiBridgeSocketPath, augmentedPath, guiSessionName, pidPathFor, socketIsFile } from './pty-bridge-platform.mjs';
 // runtime-dep-ok: sibling ESM import (pool module), not a spawn.
 import { createPool } from './ai-bridge-pool.mjs';
 
@@ -57,8 +57,8 @@ function argOf(flag) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const socketPath = argOf('--socket') || getDefaultSocketPath();
-const pidPath = socketPath.replace(/\.sock$/, '.pid');
-const storeDir = argOf('--store-dir') || path.join('/tmp', `topics-ai-bridge-store-${hashCwd()}`);
+const pidPath = pidPathFor(socketPath);
+const storeDir = argOf('--store-dir') || path.join(process.platform === 'win32' ? tmpdir() : '/tmp', `topics-ai-bridge-store-${hashCwd()}`);
 // PID of the server that spawned us, for the orphan monitor. NOT derivable from
 // process.ppid here — Bun never refreshes it after reparenting to init (see the
 // monitor in start()). Absent when the daemon is started by hand.
@@ -77,7 +77,7 @@ function hashCwd() {
   return createHash('md5').update(process.cwd()).digest('hex').slice(0, 8);
 }
 function getDefaultSocketPath() {
-  return `/tmp/topics-ai-bridge-${hashCwd()}.sock`;
+  return aiBridgeSocketPath(hashCwd());
 }
 
 try { fs.mkdirSync(storeDir, { recursive: true }); } catch { /* best effort */ }
@@ -126,6 +126,12 @@ function buildEnv(env) {
   const hasUtf8 = [merged.LC_ALL, merged.LC_CTYPE, merged.LANG].some((v) => typeof v === 'string' && /utf-?8/i.test(v));
   if (!hasUtf8) { merged.LANG = 'en_US.UTF-8'; merged.LC_CTYPE = 'en_US.UTF-8'; }
   const home = merged.HOME || realHome();
+  if (process.platform === 'win32') {
+    const { key, value, drop } = augmentedPath(merged, home);
+    for (const k of drop) delete merged[k];
+    merged[key] = value;
+    return merged;
+  }
   const extra = [`${home}/.local/bin`, `${home}/.bun/bin`, '/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
   merged.PATH = [...extra, merged.PATH || ''].filter(Boolean).join(':');
   return merged;
@@ -424,7 +430,7 @@ function pidAlive(pid) {
 
 function probeBridge(timeoutMs = 1500) {
   return new Promise((resolve) => {
-    if (!fs.existsSync(socketPath)) { resolve({ ok: false, reason: 'no-socket' }); return; }
+    if (socketIsFile() && !fs.existsSync(socketPath)) { resolve({ ok: false, reason: 'no-socket' }); return; }
     const conn = net.connect(socketPath);
     let buffer = '';
     let done = false;
@@ -445,7 +451,8 @@ function probeBridge(timeoutMs = 1500) {
   });
 }
 
-const lockPath = `${socketPath}.lock`;
+// Beside the socket, or beside the pidfile where the socket is a pipe and has no folder.
+const lockPath = `${socketIsFile() ? socketPath : pidPath}.lock`;
 
 /**
  * Exclusive lock on TAKING OVER the socket.
@@ -534,7 +541,10 @@ async function checkExistingBridge() {
   // collegarsi, che e' quello che deve succedere quando qualcuno c'e' gia'.
   if (probe.reason === 'timeout') return 'busy';
 
-  if (ownerAlive) {
+  // A pipe goes with the process that opened it, so one that refuses has no
+  // owner to evict: the pid on file is a daemon ended without its handlers (the
+  // way processes end on Windows), and that number may be anybody's by now.
+  if (ownerAlive && socketIsFile()) {
     console.error(`[AI Bridge] Recorded owner ${recordedPid} unreachable (${probe.reason}). SIGTERM.`);
     try { process.kill(recordedPid, 'SIGTERM'); } catch { /* process may already have exited */ }
     await new Promise((r) => setTimeout(r, 1000));
