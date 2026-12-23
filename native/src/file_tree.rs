@@ -3,17 +3,20 @@ use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 
 use ignore::{DirEntry, WalkBuilder};
+#[cfg(feature = "addon")]
 use napi::bindgen_prelude::AsyncTask;
+#[cfg(feature = "addon")]
 use napi::Task;
+#[cfg(feature = "addon")]
 use napi_derive::napi;
 use time::OffsetDateTime;
 use unicode_normalization::UnicodeNormalization;
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 #[derive(Clone)]
 pub struct FileNode {
     pub name: String,
-    #[napi(js_name = "type")]
+    #[cfg_attr(feature = "addon", napi(js_name = "type"))]
     pub kind: String,
     pub path: String,
     pub size: Option<f64>,
@@ -26,12 +29,14 @@ struct EntryNode {
     node: FileNode,
 }
 
+#[cfg(feature = "addon")]
 pub struct FileTreeTask {
     root: String,
     depth: u32,
     home: Option<String>,
 }
 
+#[cfg(feature = "addon")]
 impl Task for FileTreeTask {
     type Output = Vec<FileNode>;
     type JsValue = Vec<FileNode>;
@@ -46,12 +51,13 @@ impl Task for FileTreeTask {
     }
 }
 
+#[cfg(feature = "addon")]
 #[napi]
 pub fn walk_file_tree(root: String, depth: u32, home: Option<String>) -> AsyncTask<FileTreeTask> {
     AsyncTask::new(FileTreeTask { root, depth, home })
 }
 
-fn compute_file_tree(root: &str, depth: u32, home: Option<&str>) -> Result<Vec<FileNode>, Box<dyn std::error::Error + Send + Sync>> {
+pub fn compute_file_tree(root: &str, depth: u32, home: Option<&str>) -> Result<Vec<FileNode>, Box<dyn std::error::Error + Send + Sync>> {
     let root = PathBuf::from(root);
     // Entry errors can be skipped, but an unreadable root must trigger the JavaScript fallback.
     std::fs::read_dir(&root)?;
@@ -199,7 +205,7 @@ fn protected_areas(path: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     areas
 }
 
-fn is_protected(path: &Path, root: &Path, home: Option<&Path>) -> bool {
+pub fn is_protected(path: &Path, root: &Path, home: Option<&Path>) -> bool {
     let root_areas = protected_areas(root, home);
     protected_areas(path, home).into_iter().any(|area| {
         path_starts_with(path, &area) && !root_areas.iter().any(|root_area| path_starts_with(root, root_area) && path_starts_with(root_area, &area))
