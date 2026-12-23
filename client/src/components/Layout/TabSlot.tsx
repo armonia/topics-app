@@ -423,7 +423,7 @@ export function TabRename({ paneId, name, children }: { paneId: string; name: st
   return (
     <span className="relative flex min-w-32 flex-1 items-center">
       <span className="invisible truncate" aria-hidden="true">{name}</span>
-      <RenameField value={name} onSave={save} onDone={() => endInlineRename(id)} ariaLabel={tr('tab.newName')} className="absolute -left-1 h-6 w-[calc(100%+4px)]" />
+      <RenameField value={name} onSave={save} onDone={() => endInlineRename(id)} ariaLabel={tr('tab.newName')} className="absolute -left-1 h-6 w-full" />
     </span>
   );
 }

@@ -150,6 +150,8 @@ test.describe("the window's title", () => {
     await inProject(request, [inside.medium, inside.short]);
     await page.goto("/?windowChrome=mac");
     await expect(titleTab(page)).toHaveCount(1, { timeout: 20_000 });
+    // Until the topics list answers the title is the placeholder.
+    await expect(titleLabel(page)).toHaveText(new RegExp(`^(${NAMES.short}|${NAMES.medium})$`), { timeout: 20_000 });
     const before = (await titleLabel(page).textContent())!;
     const next = before === NAMES.short ? NAMES.medium : NAMES.short;
     // The chevron before the chat: the project's chats, the one in front marked.
