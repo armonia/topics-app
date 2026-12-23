@@ -93,6 +93,11 @@ export interface TaskComment {
    */
   quiet?: boolean | null;
   /**
+   * The writer marked a note between agents (verdict, progress, wait): the
+   * drawer folds it under «Details». Absent = stays in view.
+   */
+  agentNote?: boolean | null;
+  /**
    * Resolved at READ time from `author` (`guest:<deviceId>`), never stored:
    * the person's display name and the device's own name (`devices.name`, e.g.
    * "iPhone di Attilio"), so `commentAuthorLabel`'s generic 'guest' placeholder
