@@ -23,7 +23,7 @@ mod sidecar_boot {
 }
 #[cfg(target_os = "macos")]
 #[path = "../src/refresh_rate.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod refresh_rate;
 
 #[cfg(target_os = "macos")]
@@ -79,9 +79,14 @@ fn main() {
             })?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                // Not an initialization script: about:blank is never navigated to, so none runs.
                 std::thread::sleep(Duration::from_secs(1));
-                window.eval(COUNTER).expect("the counter starts");
+                // Straight to WebKit: Tauri never navigates to about:blank, so its own
+                // scripts wait for a load that does not come.
+                let _ = window.with_webview(|platform| unsafe {
+                    let script = objc2_foundation::NSString::from_str(COUNTER);
+                    let done: Option<&block2::Block<dyn Fn(id, id)>> = None;
+                    let _: () = msg_send![platform.inner() as id, evaluateJavaScript: &*script, completionHandler: done];
+                });
                 let mut ok = true;
                 for mode in [Mode::Sixty, Mode::Max, Mode::Sixty, Mode::Max] {
                     refresh_rate::refresh_rate_set(handle.clone(), mode).expect("the setting is written");
