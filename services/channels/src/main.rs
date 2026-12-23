@@ -1285,7 +1285,7 @@ async fn run(home: &Path) {
     let diary_days = cfg.retrospectives.keep_days;
     tokio::spawn(async move {
         loop {
-            let n = store::prune(&pdb, 30) + jarvis_channels::retro::diary::prune(&pdb, diary_days, store::now_ms());
+            let n = store::prune(&pdb, 30) + jarvis_channels::retro::prune(&pdb, diary_days, store::now_ms());
             jarvis_channels::media::prune();
             if n > 0 {
                 note(&pdb, "pulizia", &format!("{n} righe oltre 30 giorni"));

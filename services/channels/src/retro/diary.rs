@@ -110,8 +110,3 @@ pub fn follow_threads(c: &rusqlite::Connection) -> rusqlite::Result<usize> {
         [],
     )
 }
-
-/// Runs with the feature off too: switching it off must not keep the lines forever.
-pub fn prune(db: &Db, keep_days: u32, now: i64) -> usize {
-    db.lock().unwrap().execute("DELETE FROM job_diary WHERE t < ?1", [now - i64::from(keep_days) * 86_400_000]).unwrap_or(0)
-}

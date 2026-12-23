@@ -156,6 +156,6 @@ fn old_lines_go_away() {
     for t in [0, 10 * day] {
         db.lock().unwrap().execute("INSERT INTO job_diary (channel, chat, direction, author, text, t) VALUES ('discord', '1', 'in', 'a', 'x', ?1)", [t]).unwrap();
     }
-    assert_eq!(diary::prune(&db, 14, 15 * day), 1);
+    assert_eq!(jarvis_channels::retro::prune(&db, 14, 15 * day), 1);
     assert_eq!(lines(&db).len(), 1);
 }
