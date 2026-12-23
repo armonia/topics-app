@@ -521,7 +521,7 @@ export const TopicItem = memo(function TopicItem({
             onSave={saveName}
             onDone={() => endInlineRename(topic.id)}
             ariaLabel={tr('ctx.renameTopic')}
-            className="-mx-1 -my-0.75 h-5 w-[calc(100%+8px)]"
+            className="-my-0.75 -ml-1 h-5 w-full"
           />
         ) : <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
