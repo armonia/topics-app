@@ -159,12 +159,17 @@ fn a_running_answer_survives_and_no_request_is_refused() {
     assert_eq!(two["reload"]["ok"], json!(true), "{two}");
     assert_eq!(two["generation"], json!(3));
     std::thread::sleep(Duration::from_millis(500));
+    assert!(alive(first), "il primo worker deve vivere finché ha una risposta in corso");
+    // A loaded runner serves fewer requests per second (30 to 42 on CI): wait for the volume, not for a fixed time.
+    let end = Instant::now() + Duration::from_secs(60);
+    while done.load(Ordering::SeqCst) <= 50 && bad.lock().unwrap().is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     stop.store(true, Ordering::SeqCst);
     hammers.into_iter().for_each(|t| t.join().unwrap());
     let bad = bad.lock().unwrap().clone();
     assert!(bad.is_empty(), "{} richieste perse su {}: {:?}", bad.len(), done.load(Ordering::SeqCst) + bad.len(), &bad[..bad.len().min(3)]);
     assert!(done.load(Ordering::SeqCst) > 50, "troppo poche richieste: {}", done.load(Ordering::SeqCst));
-    assert!(alive(first), "il primo worker deve vivere finché ha una risposta in corso");
     let (status, text) = slow.join().unwrap().expect("la risposta lenta");
     assert_eq!(status, 200);
     assert!(text.contains("message_start") && text.contains("message_stop"), "risposta tagliata: {text}");
