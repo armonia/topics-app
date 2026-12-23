@@ -4,8 +4,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { titoloMigliore } from "../services/task-title";
-import { loadRegisteredProjects } from "../services/project-display-name";
-import { AUTO_PROJECT_ID, projectIdForPath, TaskServiceError, UNASSIGNED_PROJECT_ID } from "../services/tasks";
+import { AUTO_PROJECT_ID, projectIdForPath, UNASSIGNED_PROJECT_ID } from "../services/tasks";
 import type { TasksCore } from "./tasks-scope";
 
 export function createTasksIntake(core: TasksCore) {
@@ -150,45 +149,5 @@ export function createTasksIntake(core: TasksCore) {
     return existsSync(dir) ? projectIdForPath(dir) : UNASSIGNED_PROJECT_ID;
   }
 
-  /** Every board that has a folder on this host, with the directory name; empty when it cannot list projects. */
-  function boardsWithFolder(): Map<string, string> {
-    let dirs: string[] = [];
-    try { dirs = opts?.listProjectDirs?.() ?? []; } catch { /* best-effort */ }
-    const boards = new Map<string, string>();
-    if (!dirs.length) return boards;
-    const catchAll = opts?.workspaceDir ? join(opts.workspaceDir, "generale") : null;
-    const paths = [...dirs, ...loadRegisteredProjects(db).map((r) => r.path), catchAll && existsSync(catchAll) ? catchAll : null];
-    for (const raw of paths) {
-      if (typeof raw !== "string" || !raw.startsWith("/")) continue;
-      const path = raw.replace(/\/+$/, "");
-      if (path) boards.set(projectIdForPath(path), basename(path));
-    }
-    return boards;
-  }
-
-  /** A board with no folder that somebody configured on purpose (`*` holds the global settings). */
-  function isConfiguredBoard(boardId: string): boolean {
-    if (boardId === "*") return false;
-    return !!db.query("SELECT 1 FROM board_settings WHERE project_id = ?").get(boardId);
-  }
-
-  /**
-   * The board a caller NAMES as the destination of a card. A short project name
-   * resolves to the real id. A name that fits no project, or several, is
-   * refused: the card would sit on a board with no folder, unable to dispatch.
-   */
-  function targetBoard(raw: string): string {
-    const id = boardIdFromProjectRowId(raw);
-    if (id === UNASSIGNED_PROJECT_ID) return id;
-    const boards = boardsWithFolder();
-    if (!boards.size || boards.has(id)) return id;
-    const named = [...boards].filter(([, name]) => name.toLowerCase() === id.toLowerCase()).map(([boardId]) => boardId);
-    if (named.length === 1) return named[0]!;
-    if (!named.length && isConfiguredBoard(id)) return id;
-    const reason = named.length ? "names more than one project" : "does not match any project";
-    const choices = (named.length ? named : [...boards.keys()]).sort().join(", ");
-    throw new TaskServiceError("invalid_input", `board "${id}" ${reason}. Use one of: ${choices}, ${AUTO_PROJECT_ID}, ${UNASSIGNED_PROJECT_ID}`);
-  }
-
-  return { titoloInSottofondo, boardIdFromProjectRowId, resolveBoardId, targetBoard };
+  return { titoloInSottofondo, boardIdFromProjectRowId, resolveBoardId };
 }
