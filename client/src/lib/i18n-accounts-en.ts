@@ -222,7 +222,7 @@ const ACCOUNTS_EN: Dict = {
   'accounts.chip.sub.expired': 'expired',
   'accounts.expiring': 'API credit ending within 7 days: {n}',
   'accounts.expiring.one': '{name}: {left} unused, ends {date} (in {n} d)',
-  'accounts.access.toggle': 'Login and spending',
+  'accounts.access.toggle': 'Login and usage',
   'accounts.access.link': 'Open the subscription page',
   'accounts.access.payLink': 'Pay the overdue invoice',
   'accounts.top.title': 'Who spent the last 24 hours',

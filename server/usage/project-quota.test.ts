@@ -5,7 +5,7 @@
  * @covers USAGE-31
  * @covers HUBBR-12
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { projectIdForPath } from "../../shared/board";
 import type { ProjectQuotaRow } from "../../shared/usage-shapes";
 import { createUsageRouter } from "../routes/usage";
+import { sampleQuotaOnce } from "./quota-sampler";
 import { callWeight, listTranscripts } from "./project-calls";
 import { pointsPerHour, type QuotaHistorySample } from "./person-usage";
 import { PROJECT_QUOTA_TTL_MS, freshProjectQuota, projectQuota, refreshProjectQuota, setProjectQuotaRunnerForTests, sharedProjectQuota, type ProjectQuotaRunner } from "./project-quota";
@@ -388,6 +389,53 @@ describe("GET /api/usage/projects/quota", () => {
     expect(typeof body.cachedAt).toBe("string");
     expect(body.projects.find((p) => p.projectPath === "/proj/A")?.limit).toBe(10);
   }, 30_000);
+});
+
+describe("GET /api/usage/quota-rate", () => {
+  afterEach(() => setProjectQuotaRunnerForTests());
+
+  /** The history as the sampler writes it: one line per reading of the account's week. */
+  async function sampled(readings: Array<[atMs: number, pct: number]>): Promise<string> {
+    const file = join(mkdtempSync(join(scratch, "rate-")), "history.jsonl");
+    for (const [nowMs, pct] of readings) {
+      const wrote = await sampleQuotaOnce({ file, nowMs, account: async () => "login-rate", read: async () => ({ fiveHour: null, sevenDay: { utilization: pct, resetsAtMs: null } }) });
+      expect(wrote).toBe(true);
+    }
+    return file;
+  }
+  const DAY = 24 * 3_600_000;
+  const TOKENS = { usage: [400_000, 2_000, 300_000, 0, 0] as const, usd: callWeight("claude-opus-5-5", { input: 100_000, output: 2_000, cacheRead: 300_000, cacheWrite: 0, cacheWrite1h: 0 }) / 1_000_000 };
+
+  /** The first request of a server that has no reading yet. */
+  async function rateFrom(historyFile: string): Promise<unknown> {
+    const db = makeDb();
+    db.run("INSERT INTO messages VALUES ('m1', ?, 'assistant', ?, 'claude-opus-5-5', ?, ?, ?, ?, ?)", [topic(db, "tA", { path: "/proj/A" }), new Date(T0).toISOString(), ...TOKENS.usage]);
+    setProjectQuotaRunnerForTests(async (d) => projectQuota(d, { now: NOW, historyFile, listTranscripts: NONE }));
+    const ctx = { db, json: (b: unknown, status = 200) => Response.json(b, { status }) } as never;
+    const req = new Request("http://x/api/usage/quota-rate");
+    const res = await createUsageRouter(ctx)(req, new URL(req.url), "/api/usage/quota-rate", "GET");
+    expect(res!.status).toBe(200);
+    return res!.json();
+  }
+
+  test("a history that rose by 3 points: those points over the list price, already at the first request", async () => {
+    const { pointsPerUsd } = await rateFrom(await sampled([[HOUR_START - 60_000, 20], [T0, 23]])) as { pointsPerUsd: number };
+    expect(pointsPerUsd * TOKENS.usd).toBeCloseTo(3, 10);
+  });
+
+  test("no history, or one with no line yet: null, never a zero", async () => {
+    const empty = join(scratch, "empty-history.jsonl");
+    writeFileSync(empty, "");
+    expect(await rateFrom(NO_HISTORY)).toEqual({ pointsPerUsd: null });
+    expect(await rateFrom(empty)).toEqual({ pointsPerUsd: null });
+  });
+
+  test("a rise older than 7 days gives no rate, and does not count in a newer one", async () => {
+    const old: Array<[number, number]> = [[NOW - 9 * DAY, 10], [NOW - 8 * DAY, 60]];
+    expect(await rateFrom(await sampled(old))).toEqual({ pointsPerUsd: null });
+    const { pointsPerUsd } = await rateFrom(await sampled([...old, [T0, 62]])) as { pointsPerUsd: number };
+    expect(pointsPerUsd * TOKENS.usd).toBeCloseTo(2, 10);
+  });
 });
 
 describe("a run on a node counts in the project of its card", () => {

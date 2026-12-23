@@ -28,6 +28,6 @@ describe('sideCallsLine', () => {
 
   test('calls without a price and failed calls are named too', () => {
     expect(sideCallsLine({ ...base, calls: 5, unpriced: 2, failed: 2 }, '0%', tr))
-      .toBe('Chiamate di servizio fuori dalle chat: 5 chiamate, 2 senza prezzo, 2 fallite, 0%');
+      .toBe('Chiamate di servizio fuori dalle chat: 5 chiamate, 2 senza quota, 2 fallite, 0%');
   });
 });

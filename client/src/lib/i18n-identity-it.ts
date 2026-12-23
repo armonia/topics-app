@@ -147,7 +147,7 @@ const IDENTITY_IT: Dict = {
   'profile.banner.hint': 'SVG con questi numeri, sempre aggiornato: il link va nel README, non il file.',
   // Public profile: the shareable page.
   'profile.public.label': 'Pagina pubblica',
-  'profile.public.hint': 'Un URL senza login. Chi lo raggiunge vede queste statistiche, senza la spesa.',
+  'profile.public.hint': 'Un URL senza login. Chi lo raggiunge vede queste statistiche.',
   'profile.public.open': 'Apri',
   'profile.public.copy': 'Copia link',
   'profile.public.copied': 'Copiato',

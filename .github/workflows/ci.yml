@@ -468,7 +468,9 @@ jobs:
       # the base on both events (a PR checks out its merge commit, whose first parent is the base).
       - name: Read the CI quarantine
         run: |
-          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          # Only when HEAD^1 is missing: on a PR it would shorten the history fetched above, and a PR
+          # stacked on another branch then has no merge base with main (run 51261132663).
+          git rev-parse -q --verify HEAD^1 > /dev/null || git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
           git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
           echo "TOPICS_QUARANTINE_FILE=$RUNNER_TEMP/quarantine.json" >> "$GITHUB_ENV"
           echo "TOPICS_QUARANTINE_EVENTS_OUT=$GITHUB_WORKSPACE/quarantine-events/unit-${{ matrix.shard }}.json" >> "$GITHUB_ENV"

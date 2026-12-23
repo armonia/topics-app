@@ -132,9 +132,9 @@ describe('the 24h spend cap, which stops every card whatever its provider', () =
 
   test('the Todo strip counts the cards it stops, and says when they restart', () => {
     const state = readBrakeAnswer(answer, NOW);
-    expect(columnNoteView(state, new Set(['a', 'b']), NOW, tr, 'it')).toEqual({ head: '2 aspettano il tetto di spesa', tail: 'Partono da sole domani alle 01:56.' });
+    expect(columnNoteView(state, new Set(['a', 'b']), NOW, tr, 'it')).toEqual({ head: '2 aspettano il tetto di consumo', tail: 'Partono da sole domani alle 01:56.' });
     const open = readBrakeAnswer({ ...answer, spend: { ...answer.spend, untilMs: null } }, NOW);
-    expect(columnNoteView(open, new Set(['b']), NOW, tr, 'it')).toEqual({ head: '1 aspetta il tetto di spesa', tail: 'Parte quando la spesa delle 24 ore rientra sotto il tetto.' });
+    expect(columnNoteView(open, new Set(['b']), NOW, tr, 'it')).toEqual({ head: '1 aspetta il tetto di consumo', tail: 'Parte quando il consumo delle 24 ore rientra sotto il tetto.' });
   });
 
   test('past its restart, or holding no card, the stop is dropped', () => {

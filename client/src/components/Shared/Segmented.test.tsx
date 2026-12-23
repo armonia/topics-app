@@ -39,6 +39,14 @@ describe('Segmented', () => {
     expect(html).toContain('data-testid="seg-dark"');
   });
 
+  test('perRow wraps a long list, and the indicator follows onto the second row', () => {
+    const steps = ['none', '5', '10', '20', '30', '40', '50'].map((v) => ({ value: v, label: v }));
+    const html = renderToStaticMarkup(<Segmented value="40" options={steps} onChange={() => {}} ariaLabel="Limit" perRow={5} />);
+    expect(html).toContain('repeat(5, minmax(0, 1fr))');
+    expect(html).toContain('translate(0%, 100%)');
+    expect(renderToStaticMarkup(<Segmented value="40" options={steps} onChange={() => {}} ariaLabel="Limit" />)).toContain('translate(500%, 0%)');
+  });
+
   test('left and right move and wrap; up and down are left to the menu', () => {
     expect(segmentTarget('ArrowRight', 0, 3)).toBe(1);
     expect(segmentTarget('ArrowRight', 2, 3)).toBe(0);

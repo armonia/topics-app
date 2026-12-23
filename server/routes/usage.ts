@@ -239,7 +239,7 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
     }
 
     // GET /api/usage/quota-rate: what turns a list price into a share of an account's week, for every surface that only knows the price.
-    if (method === "GET" && pathname === "/api/usage/quota-rate") return json({ pointsPerUsd: quotaPointsPerUsd(db) });
+    if (method === "GET" && pathname === "/api/usage/quota-rate") return json({ pointsPerUsd: await quotaPointsPerUsd(db) });
 
     // GET /api/usage/projects/quota: every project's share of the weekly Claude
     // quota (project quota, USAGE-31), not to be confused with

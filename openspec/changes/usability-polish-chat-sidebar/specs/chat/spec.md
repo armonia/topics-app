@@ -102,6 +102,18 @@ Il consumo SHALL essere la percentuale stimata della settimana di un account; se
 - **WHEN** un'altra superficie mostra un consumo che conosce solo a listino (azioni, card, tetti, dashboard, account, progetti)
 - **THEN** lo scrive in quota coi punti per dollaro misurati sugli ultimi 7 giorni, e senza storico in token o con un trattino
 - **AND** il denaro resta solo per le chiavi API a consumo, i crediti API prepagati e i server a noleggio, e un test fallisce se compare altrove
+- **AND** le etichette sopra quei valori dicono quota o consumo, mai costo o spesa
+
+#### Scenario: Il rapporto punti per dollaro
+- **GIVEN** uno storico della quota con salite negli ultimi 7 giorni
+- **WHEN** una superficie chiede il rapporto, anche come prima richiesta dopo un avvio
+- **THEN** la rotta aspetta la prima lettura e risponde i punti persi diviso il listino degli stessi 7 giorni
+- **WHEN** lo storico manca, è vuoto o ha solo salite più vecchie di 7 giorni
+- **THEN** risponde `null`, mai zero
+
+#### Scenario: Le scelte del limite al telefono
+- **GIVEN** il menu di un progetto a 375 px
+- **THEN** le scelte del limite stanno su due righe e nessuna è troncata
 
 #### Scenario: Un tetto si legge in quota e non si sposta da solo
 - **GIVEN** un tetto salvato in centesimi e un rapporto punti per dollaro che cambia

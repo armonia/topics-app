@@ -132,7 +132,7 @@ const IDENTITY_EN: Dict = {
   'profile.banner.hint': 'An SVG with these numbers, to save and drop into a README.',
   // ── Public profile: the shareable page.
   'profile.public.label': 'Public page',
-  'profile.public.hint': 'A URL with no login required. Anyone who reaches it sees these stats, without the spend.',
+  'profile.public.hint': 'A URL with no login required. Anyone who reaches it sees these stats.',
   'profile.public.open': 'Open',
   'profile.public.copy': 'Copy link',
   'profile.public.copied': 'Copied',

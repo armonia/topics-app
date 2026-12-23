@@ -38,7 +38,7 @@ interface KPICardGridProps {
  */
 function uncertainNote(n: number | undefined): string | null {
   if (!n || n <= 0) return null;
-  return `${n} messagg${n === 1 ? 'io' : 'i'} non contati: costo registrato prima che la cache fosse misurata, quindi sovrastimato di un fattore che non e' ricostruibile.`;
+  return `${n} messagg${n === 1 ? 'io' : 'i'} non contati: registrati prima che la cache fosse misurata, la loro quota sarebbe sovrastimata.`;
 }
 
 export function KPICardGrid({ kpis }: KPICardGridProps) {

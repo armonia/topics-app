@@ -19,7 +19,7 @@ const SPEND_IT: Dict = {
   'board.spend.title': 'Consumo degli agenti',
   'board.spend.window': '{amount} nelle ultime 24h',
   'board.spend.total': '{amount} in tutto',
-  'board.spend.unpriced': '{tokens} token non prezzabili (modello senza listino): non sono in questa cifra.',
+  'board.spend.unpriced': '{tokens} token di modelli senza quota nota: non sono in questa cifra.',
   'board.spend.capTask': 'Tetto per card (% della settimana)',
   'board.spend.capDay': 'Tetto per macchina, 24h (% della settimana)',
   'board.spend.capNone': 'nessuno',
@@ -29,8 +29,9 @@ const SPEND_IT: Dict = {
   'board.spend.noCaps': 'Nessun tetto: nessun freno, nessun avviso. Il numero sopra si vede comunque.',
   'board.spend.saveFailed': 'Il tetto non è stato salvato: vale ancora quello di prima. Riprova.',
 
+  'cost.title': 'Consumo · contesto × chiamate',
   'cost.agent': 'Agente della board',
-  'cost.agentUnpriced': '(+{tokens} non prezzabili)',
+  'cost.agentUnpriced': '(+{tokens} senza quota)',
 };
 
 export default SPEND_IT;

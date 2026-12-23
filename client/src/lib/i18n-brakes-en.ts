@@ -55,12 +55,12 @@ const BRAKES_EN: Dict = {
   'brake.spend.title': 'The 24-hour usage cap stops the queue',
   'brake.why.spend': '{spent} of {cap} of the week, resumes {when}',
   'brake.why.spendOpen': '{spent} of {cap} of the week, resumes when it falls back',
-  'brake.pop.leadSpend': 'Agent spend over the last 24 hours went past the cap: no card starts, whatever its model. The cap is changed in the board settings.',
-  'brake.column.spendHead': '{n} wait for the spend cap',
-  'brake.column.spendHeadOne': '1 waits for the spend cap',
-  'brake.column.spendOpen': 'They start when the 24-hour spend falls back under the cap.',
-  'brake.column.spendOpenOne': 'It starts when the 24-hour spend falls back under the cap.',
-  'brake.card.spend': 'Waits for the spend cap',
+  'brake.pop.leadSpend': 'Agent usage over the last 24 hours went past the cap: no card starts, whatever its model. The cap is changed in the board settings.',
+  'brake.column.spendHead': '{n} wait for the usage cap',
+  'brake.column.spendHeadOne': '1 waits for the usage cap',
+  'brake.column.spendOpen': 'They start when the 24-hour usage falls back under the cap.',
+  'brake.column.spendOpenOne': 'It starts when the 24-hour usage falls back under the cap.',
+  'brake.card.spend': 'Waits for the usage cap',
 };
 
 export default BRAKES_EN;

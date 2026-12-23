@@ -44,7 +44,7 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.chart.empty': 'Nessuna richiesta Claude in questa finestra.',
   'hubUsage.other': 'Altri modelli',
   'hubUsage.cut': 'Il proxy tiene le ultime 50 mila richieste: i dati partono da {when}.',
-  'hubUsage.proxyDown': 'Il proxy degli account non risponde: token, costo e risparmio tornano quando risponde.',
+  'hubUsage.proxyDown': 'Il proxy degli account non risponde: token, quota e resa tornano quando risponde.',
   'hubUsage.byModel': 'Per modello',
   'hubUsage.byModelMeta': 'parte dei token',
   'hubUsage.byAccount': 'Per account',

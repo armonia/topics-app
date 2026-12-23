@@ -46,7 +46,7 @@ export function CostProbePanel({ probe }: { probe: SessionCostProbe | null }) {
           className="text-compact font-medium text-app-text"
           title={tr('cost.hint')}
         >
-          Costo · contesto × chiamate
+          {tr('cost.title')}
         </span>
         {/* The CHAT total. Without the multiplier there is no chat bill to show
             (zero calls, zero context): printing $0.0000 next to a ninety-dollar

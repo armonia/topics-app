@@ -181,12 +181,12 @@ export function ProfileStatsSection() {
         {fromWhen ? t('profile.stats.blurbSince', { data: fromWhen }) : t('profile.stats.blurb')}
       </p>
 
-      <div className="space-y-3 rounded-lg border border-app-border px-3 py-3" data-testid="profile-stats">
+      <div className="@container space-y-3 rounded-lg border border-app-border px-3 py-3" data-testid="profile-stats">
         {!s ? (
           <div className="text-mini text-app-text-tertiary">{t('profile.stats.loading')}</div>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+            <div className="grid grid-cols-3 gap-3 @lg:grid-cols-5">
               <Cifra
                 valore={compactCount(s.sessions.total)}
                 etichetta={t('profile.stats.sessions')}
