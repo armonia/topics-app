@@ -540,11 +540,14 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // The real panel at the three widths the reviewer looks at.
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      if (!(await again.isVisible())) {
-        await gear(page).click();
-        await openThisBoard(page);
-      }
-      await again.scrollIntoViewIfNeeded();
+      // The panel changes shape with the width and may close on the way: retried until the field holds.
+      await expect(async () => {
+        if (!(await again.isVisible())) {
+          await gear(page).click();
+          await openThisBoard(page);
+        }
+        await again.scrollIntoViewIfNeeded({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
       await page.screenshot({ path: join(SHOTS, `kickoff-rules-${width}.png`) });
     }
     // Put the board back as it was born.
