@@ -17,20 +17,22 @@
 import {
   MessageSquare, TerminalSquare, Globe, GitBranch, Activity, BookOpen, Cpu, Kanban,
   BarChart3, LayoutGrid, FolderOpen, FolderTree, FileCode, Eye, Terminal,
-  Brain, Clock, UserRound, Bot, type LucideIcon,
+  Brain, Clock, UserRound, Bot, type LucideIcon, HardDrive,
 } from 'lucide-react';
 import { getPaneConfig, getAddableTypesForScope, type PaneScope } from '../../state/pane/adapters';
 import { ADD_MENU_MNEMONICS, type AddMenuItemId } from '../../state/pane/adapters/paneMnemonics';
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
-import { isDesktop } from '../../lib/shell';
+import { isDesktop, shellKind } from '../../lib/shell';
+import { serverHttpBase } from '../../lib/shell/net';
+import { revealOffered } from '../../lib/revealInFinder';
 import type { PaneType } from '../../types';
 
 /** Lookup `PaneConfig.icon` → componente lucide. Da tenere allineata ai nomi in
  *  `PANE_CONFIG`; un nome non mappato non disegna icona (e non rompe niente). */
 const ICON_MAP: Record<string, LucideIcon> = {
   MessageSquare, Terminal, TerminalSquare, Globe, GitBranch, FolderTree, FolderOpen,
-  FileCode, Activity, BookOpen, Cpu, Kanban, Brain, BarChart3, LayoutGrid, Eye, Clock, UserRound,
+  FileCode, Activity, BookOpen, Cpu, Kanban, Brain, BarChart3, LayoutGrid, Eye, Clock, UserRound, HardDrive,
 };
 
 /** Come si dipinge ogni agente del terminale. `Record<TerminalAgentType, …>`
@@ -174,6 +176,8 @@ export function buildAddMenuItems({
       ...scopeTypes.filter((t) => !CURATED_ORDER.includes(t)),
     ];
     for (const type of ordered) {
+      // Only in the app on the computer that holds them: elsewhere the server refuses (HOME-FILE-02).
+      if (type === 'home-files' && !revealOffered(shellKind, serverHttpBase())) continue;
       if (type === 'terminal') {
         // SOLO la shell qui. Prima questo ramo sputava tutti e quattro gli
         // agenti in blocco, ed era QUELLO — non `CURATED_ORDER` — il motivo per

@@ -336,11 +336,6 @@
       "closest",
       "closestDist"
     ],
-    "client/src/components/Editor/BreadcrumbNav.tsx": [
-      "BreadcrumbNav",
-      "BreadcrumbNavProps",
-      "BreadcrumbSegment"
-    ],
     "client/src/components/Editor/CodeEditor.tsx": [
       "langCompartment",
       "langExt"
@@ -354,7 +349,6 @@
     ],
     "client/src/components/Editor/FilePane.tsx": [
       "filename",
-      "handleBreadcrumbOpen",
       "obs"
     ],
     "client/src/components/Git/BranchList.tsx": [
@@ -6001,11 +5995,7 @@
       "nuovo",
       "riga"
     ],
-    "tests/e2e/file-explorer-panels.spec.ts": [
-      "breadcrumb"
-    ],
     "tests/e2e/file-explorer.spec.ts": [
-      "breadcrumb",
       "newfileItem",
       "newfileTabContainer",
       "newfileTabSpan",

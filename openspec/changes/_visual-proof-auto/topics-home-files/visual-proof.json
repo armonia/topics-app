@@ -1,0 +1,152 @@
+[
+  {
+    "component": "client/src/components/Chat/ChatPane.tsx",
+    "widths": {
+      "375": "chat-375.jpg",
+      "768": "chat-768.jpg",
+      "1440": "chat-1440.jpg",
+      "3440": "chat-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/fileMedia.tsx",
+    "widths": {
+      "375": "file-tab-375.jpg",
+      "768": "file-tab-768.jpg",
+      "1440": "file-tab-1440.jpg",
+      "3440": "file-tab-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeFilePane.tsx",
+    "widths": {
+      "375": "file-tab-375.jpg",
+      "768": "file-tab-768.jpg",
+      "1440": "file-tab-1440.jpg",
+      "3440": "file-tab-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeFilePreview.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeFilesDoors.tsx",
+    "widths": {
+      "375": "consent-375.jpg",
+      "768": "consent-768.jpg",
+      "1440": "consent-1440.jpg",
+      "3440": "consent-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeFilesList.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeFilesPane.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/HomeFiles/HomeTrail.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/BreadcrumbTrail.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/CommandPalette.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PinnedTile.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/PlaceRow.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
+  }
+]

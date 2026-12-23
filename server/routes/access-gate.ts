@@ -13,7 +13,7 @@ import { isNodeAllowedRequest, markNodeDevice, shouldLearnNodeDevice } from "../
 import { isBillingWebhookPath } from "../routes/billing";
 import { isPrimaryConfirmPath } from "../routes/nodes-primary";
 import { evaluateAuth, isLoopbackAddress, isOriginGatedPath, resolveAllowedOrigins } from "../lib/auth-gate";
-import { isViaTunnel, isLocalTransport } from "../lib/tunnel";
+import { isViaTunnel, isLocalTransport, markLocalTransport } from "../lib/tunnel";
 import type { Server } from "bun";
 import type { WSData } from "../types";
 import type { AfterHttp } from "../boot/scope";
@@ -41,6 +41,7 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
       // esentarne uno di troppo e' un buco, uno di meno un vicolo cieco in cui
       // non ci si puo' appaiare.
       const peerIp = server.requestIP(req)?.address ?? null;
+      if (isLocalTransport(req, peerIp, isLoopbackAddress)) markLocalTransport(req);
       // Il webhook di Stripe non ha — e non può avere — un'identità di
       // dispositivo: arriva da un server, non da un browser appaiato. Si
       // autentica da sé, con un HMAC sul corpo ESATTO (`server/lib/stripe.ts`),
