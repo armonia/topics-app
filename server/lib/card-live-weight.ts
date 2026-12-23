@@ -169,9 +169,10 @@ export function createCardLiveWeights(deps: {
       return withChecks(w);
     },
 
-    /** The highest session memory the card ever showed, even after it left (the weight meter's reading); null = never read. */
-    lastPeakMB(taskId: string): number | null {
-      return (live.get(taskId) ?? finished.get(taskId))?.peakMB ?? null;
+    /** The highest session memory the card ever showed, even after it left (the weight meter's reading); null = read fewer than `minReadings` times. */
+    lastPeakMB(taskId: string, minReadings = 1): number | null {
+      const w = live.get(taskId) ?? finished.get(taskId);
+      return w && w.samples >= minReadings ? w.peakMB : null;
     },
 
     /** Every card measured on the last beat, with the memory of its check tree when one runs. */

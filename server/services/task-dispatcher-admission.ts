@@ -69,7 +69,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     }
   }
   /** What the board's cards weighed once they ran (`dispatch-card-weight.ts`), fed by the host's minute reading. */
-  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId) => deps.cardLastPeakGB?.(taskId) ?? null, store: deps.cardWeightStore });
+  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId, minReadings) => deps.cardLastPeakGB?.(taskId, minReadings) ?? null, store: deps.cardWeightStore });
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
