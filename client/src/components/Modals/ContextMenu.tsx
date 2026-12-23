@@ -161,7 +161,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
         </SubmenuItem>
       )}
       {canMove && moveTargets && (
-        <SubmenuItem icon={FolderInput} label={tr('chatMove.menu.move')} testId="topic-menu-move" className="max-h-[min(70vh,560px)] overflow-y-auto overflow-x-hidden">
+        <SubmenuItem icon={FolderInput} label={tr('chatMove.menu.move')} testId="topic-menu-move" className="max-h-[70vh] overflow-y-auto overflow-x-hidden">
           <MoveLevel topic={topic} parentKey={parentKey} targets={moveTargets} onMove={moveTo} />
         </SubmenuItem>
       )}
