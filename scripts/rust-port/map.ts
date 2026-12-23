@@ -160,9 +160,9 @@ function sliceOfRequest(key: string): string {
 }
 
 // A route is under contract when a recorded case of `tests/contract` answers from it.
-const goldenFile = join(ROOT, "tests/contract/golden.json");
+const goldenFiles = ["golden.json", "golden-files.json"].map((name) => join(ROOT, "tests/contract", name));
 const underContract = new Set<Claim>();
-if (existsSync(goldenFile)) {
+for (const goldenFile of goldenFiles.filter((f) => existsSync(f))) {
   for (const { request } of Object.values<{ request: string }>(JSON.parse(readFileSync(goldenFile, "utf8")))) {
     const [method, path] = request.split(" ") as [string, string];
     for (const router of API_ROUTER_ORDER) {

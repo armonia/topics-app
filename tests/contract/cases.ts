@@ -18,6 +18,8 @@ export interface Case {
   headers?: Record<string, string>;
   /** The server lists in the order of the filesystem: compared sorted. */
   unordered?: boolean;
+  /** A multipart body, instead of `body`. */
+  form?: () => FormData;
   /** Keeps a figure of the answer for later paths, e.g. the id of what was created. */
   keep?: (body: any) => void;
 }
@@ -47,7 +49,7 @@ export function writeFixtureRepo(target: Target): string {
 }
 
 /** Routes whose nested fields come and go with what the machine is doing: only the top-level keys are compared. */
-export const SWEEP_KEYS_ONLY = new Set(["/api/system/status", "/api/system/health"]);
+export const SWEEP_KEYS_ONLY = new Set(["/api/system/status", "/api/system/health", "/api/disk-space"]);
 
 /** Shape fields that depend on the programs installed on the machine (`maskInstalled`). */
 export const SWEEP_INSTALLED: Record<string, string[]> = {
