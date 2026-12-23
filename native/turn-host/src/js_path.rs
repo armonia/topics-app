@@ -1,25 +1,54 @@
 //! Node's POSIX `path` functions on strings (`resolve`, `join`, `relative`,
 //! `dirname`, `basename`), so the guards ported from the server compare paths
 //! exactly as they do there, trailing slashes and `..` included.
+//!
+//! On Windows a path is spelled `C:/a/b` here: both separators are read, the
+//! drive stays in front, and the file system compares names without case. Read
+//! as POSIX, `C:\a\b` was one single name and nothing was inside anything.
+
+use std::borrow::Cow;
+
+/// `p` with the one separator this module splits on.
+fn slashed(p: &str) -> Cow<'_, str> {
+    if cfg!(windows) && p.contains('\\') {
+        return Cow::Owned(p.replace('\\', "/"));
+    }
+    Cow::Borrowed(p)
+}
+
+/// `C:` on Windows.
+fn is_drive(seg: &str) -> bool {
+    cfg!(windows) && seg.len() == 2 && seg.ends_with(':') && seg.starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    a == b || (cfg!(windows) && a.to_lowercase() == b.to_lowercase())
+}
 
 /// Folds `.` and `..` of a path that is already absolute.
 fn normalize_abs(p: &str) -> String {
+    let p = slashed(p);
     let mut out: Vec<&str> = Vec::new();
     for seg in p.split('/') {
         match seg {
             "" | "." => {}
             ".." => {
-                out.pop();
+                if !(out.len() == 1 && is_drive(out[0])) {
+                    out.pop();
+                }
             }
             s => out.push(s),
         }
     }
-    format!("/{}", out.join("/"))
+    match out.first() {
+        Some(d) if is_drive(d) => format!("{d}/{}", out[1..].join("/")),
+        _ => format!("/{}", out.join("/")),
+    }
 }
 
 /// `path.resolve(base, p)`; `base` is absolute.
 pub fn resolve(base: &str, p: &str) -> String {
-    if p.starts_with('/') {
+    if is_absolute(p) {
         normalize_abs(p)
     } else {
         normalize_abs(&format!("{base}/{p}"))
@@ -47,7 +76,7 @@ pub fn relative(from: &str, to: &str) -> String {
     let t = normalize_abs(to);
     let fs: Vec<&str> = f.split('/').filter(|s| !s.is_empty()).collect();
     let ts: Vec<&str> = t.split('/').filter(|s| !s.is_empty()).collect();
-    let common = fs.iter().zip(ts.iter()).take_while(|(a, b)| a == b).count();
+    let common = fs.iter().zip(ts.iter()).take_while(|(a, b)| same_name(a, b)).count();
     let mut out: Vec<&str> = vec![".."; fs.len() - common];
     out.extend(&ts[common..]);
     out.join("/")
@@ -55,18 +84,21 @@ pub fn relative(from: &str, to: &str) -> String {
 
 /// `path.basename`.
 pub fn basename(p: &str) -> &str {
-    let trimmed = p.trim_end_matches('/');
+    let separator = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    let trimmed = p.trim_end_matches(separator);
     if trimmed.is_empty() {
         return "";
     }
-    trimmed.rsplit('/').next().unwrap_or(trimmed)
+    trimmed.rsplit(separator).next().unwrap_or(trimmed)
 }
 
 /// `path.dirname` of an absolute path.
 pub fn dirname(p: &str) -> String {
+    let p = slashed(p);
     let trimmed = p.trim_end_matches('/');
     match trimmed.rfind('/') {
         Some(0) | None => "/".to_string(),
+        Some(i) if is_drive(&trimmed[..i]) => format!("{}/", &trimmed[..i]),
         Some(i) => trimmed[..i].to_string(),
     }
 }
@@ -77,9 +109,19 @@ pub fn inside(abs: &str, dir: &str) -> bool {
     rel.is_empty() || !rel.starts_with("..")
 }
 
-/// `realpathSync`, or none when the file system refuses.
+/// `realpathSync`, or none when the file system refuses. Windows answers with
+/// `\\?\C:\...`, a spelling nothing else here uses: without the prefix, as Node.
 pub fn realpath(p: &str) -> Option<String> {
-    std::fs::canonicalize(p).ok().map(|r| r.to_string_lossy().into_owned())
+    let real = std::fs::canonicalize(p).ok()?.to_string_lossy().into_owned();
+    match real.strip_prefix(r"\\?\") {
+        Some(plain) if !plain.starts_with("UNC") => Some(plain.to_string()),
+        _ => Some(real),
+    }
+}
+
+/// `path.isAbsolute`: from the root, on Windows also from a drive.
+pub fn is_absolute(p: &str) -> bool {
+    p.starts_with('/') || std::path::Path::new(p).is_absolute()
 }
 
 /// `existsSync`: symlinks followed.
@@ -90,6 +132,19 @@ pub fn exists(p: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_path_keeps_its_drive_and_reads_both_separators() {
+        assert_eq!(resolve_abs(r"C:\work\.\a\..\b"), "C:/work/b");
+        assert_eq!(resolve_abs(r"C:\..\.."), "C:/");
+        assert_eq!(resolve(r"C:\work", r"D:\x"), "D:/x");
+        assert_eq!(resolve(r"C:\work", "sub/../c"), "C:/work/c");
+        assert_eq!(relative(r"C:\Work", "c:/work/sub/f"), "sub/f");
+        assert!(relative(r"C:\work", r"C:\workshop\f").starts_with(".."));
+        assert!(relative(r"C:\work", r"D:\work\f").starts_with(".."));
+        assert_eq!((basename(r"C:\work\f.txt"), dirname(r"C:\work").as_str()), ("f.txt", "C:/"));
+    }
 
     #[test]
     fn matches_node() {
