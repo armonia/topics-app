@@ -28,7 +28,7 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -1198,7 +1198,22 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // The compact delivery band is there when the card carries a delivery: a review to decide, a branch to merge, checks, files or a declared delivery.
   const hasDelivery = !!task && (canDecideReview(task) || hasDeliveryToMerge(task) || !!task.checksState || mediaPaths.length > 0 || !!deliveryWord);
   const headOutcome = deliveryWord ? (stripMarkdown(deliveryWord.content).split('\n').find((l) => l.trim()) ?? null) : null;
-  const pinnedDeliveryId = task?.status === 'done' ? deliveryWord?.id ?? null : null;
+  // A delivery with its five fields leads the column on a card to judge too: the list below must not paint it again.
+  const hasDigest = (task?.status === 'review' || task?.status === 'done') && !!deliveryWord && !!splitDeliverySummary(deliveryWord.content);
+  const pinnedDeliveryId = task?.status === 'done' || hasDigest ? deliveryWord?.id ?? null : null;
+  // A card to judge opens on what changes, not at the tail: following resumes when the reader sends or scrolls down.
+  const opensOnLead = hasDigest && task?.status === 'review';
+  useLayoutEffect(() => {
+    if (!opensOnLead) return;
+    stickRef.current = false;
+    if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
+  }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
+  // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
+  const phoneLead = isMobile && opensOnLead && !workspaceOpen;
+  const tabsBar = (inline?: boolean) => (
+    <TaskTabsBar inline={inline} browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
+      toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+  );
   const timelineRef = useRef<TimelineItem[]>([]);
   const timeline = useMemo(
     () => mergeTaskTimeline(threadComments, storeMessages, { status: task?.status ?? '', pinnedDeliveryId }, timelineRef.current),
@@ -1382,16 +1397,15 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
           setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
       </div>
-      <TaskTabsBar browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
-        toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+      {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
             {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
             <div className="shrink-0" data-testid="task-head-cap">
-            <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+            <TaskHeadStrip phoneLead={phoneLead ? tabsBar(true) : null} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
               hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
-              outcome={headOutcome} scrollRequestedRef={detailsScrollRequested}
+              outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
               setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}
               stickRef={stickRef} task={task} tr={tr}
               expandedDetails={detailsOpen ? <div className="overflow-y-auto border-t border-app-border-subtle" style={{ maxHeight: `min(30vh, max(5rem, calc(100dvh - ${composerHeight + 380}px)))` }}>
@@ -1424,14 +1438,20 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               sending={sending} sessionKey={sessionKey} sessionRuns={sessionRuns} stickRef={stickRef} task={task} threadContentRef={threadContentRef}
               threadScrollRef={threadScrollRef} timeline={timeline} tr={tr} uploading={uploading}
               details={<>
-                  {task.status === 'review' && (
-                    <div className="-mx-3 -mt-3 mb-3 px-3 pt-3">
+                  {/* Under a lead the question rides above the composer, however long the
+                      text over it is; with «Details» open it takes its own place again.
+                      The dock is a direct child of the column: a sticky box travels only
+                      inside its parent. The exits stay in the flow, they would cover the text. */}
+                  {task.status === 'review' && (<>
+                    <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
                         options={pending ? replyOptions : []}
                         busy={sending || busy || uploading}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
+                    </div>
+                    <div className="mb-3">
                       {/* The same two exits on every card in Review, whatever the question. */}
                       <div data-testid="task-review-bar" className="mt-1.5 flex flex-wrap gap-1.5">
                         <button type="button" disabled={busy || sending} data-testid="task-resend-note"
@@ -1446,7 +1466,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                         </button>
                       </div>
                     </div>
-                  )}
+                  </>)}
                 </>} />
           </div>
           {workspaceOpen && !twoCol && (

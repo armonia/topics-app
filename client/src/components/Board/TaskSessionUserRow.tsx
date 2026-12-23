@@ -15,6 +15,8 @@ import { processExitOf, subagentResultOf } from '../Chat/machineRow';
 import { SubAgentResultRow } from '../Chat/SubAgentResultCard';
 import { ProcessExitRow } from '../Chat/ProcessExitRow';
 import { COMPACT_MD_CLS } from './constants';
+import { MessageWithAnswers } from '../Chat/QuestionAnswer';
+import { carriesAnswer, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import type { ChatMessage } from '../../types';
 
 export function TaskSessionUserRow({ message }: { message: Pick<ChatMessage, 'id' | 'content' | 'blocks'> }) {
@@ -22,10 +24,12 @@ export function TaskSessionUserRow({ message }: { message: Pick<ChatMessage, 'id
   if (exit) return <ProcessExitRow messageId={message.id} block={exit} content={message.content} />;
   const result = subagentResultOf(message.blocks);
   if (result) return <SubAgentResultRow messageId={message.id} block={result} />;
+  const parts = splitOpenQuestionAnswers(message.content);
+  const markdown = (text: string) => <div className={COMPACT_MD_CLS}><ChatMarkdown components={{}}>{text}</ChatMarkdown></div>;
   return (
     <div className="flex justify-end">
       <div className="user-bubble max-w-[88%] rounded-lg bg-app-user-bubble px-2.5 py-1.5 text-body-lg leading-5 text-app-text">
-        <div className={COMPACT_MD_CLS}><ChatMarkdown components={{}}>{message.content}</ChatMarkdown></div>
+        {carriesAnswer(parts) ? <MessageWithAnswers parts={parts} renderText={markdown} /> : markdown(message.content)}
       </div>
     </div>
   );
