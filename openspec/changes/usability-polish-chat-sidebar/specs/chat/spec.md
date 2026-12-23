@@ -52,8 +52,8 @@ Ogni percorso di file in una riga di strumento (Read, Edit, Write, Grep, riepilo
 
 Il ragionamento del modello SHALL comparire nella posizione cronologica in cui è avvenuto (prima delle
 azioni che ha motivato), aperto, allineato a sinistra come il resto del turno, senza un clic per
-leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo all'hover o al focus del
-ragionamento (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
+leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo nel menu del messaggio, all'hover o al
+focus (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
 se è venuto prima (riquadro P3).
 
 #### Scenario: Ordine cronologico

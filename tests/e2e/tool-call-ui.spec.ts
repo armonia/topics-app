@@ -140,10 +140,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const assistant = page.locator('[data-testid="message-content-assistant"]').last();
     await assistant.waitFor({ state: "visible", timeout: RENDER });
 
-    // Reasoning row is present (collapsed by default).
+    // The reasoning is there as plain text (THINK-07).
     const reasoning = assistant.locator('[data-testid="reasoning-row"]');
     await expect(reasoning).toBeVisible();
-    await expect(reasoning).toContainText("Ragionamento");
+    await expect(reasoning).toContainText("I should list the files");
 
     // Both tool-call rows are present, each labelled with the tool name.
     const bashRow = assistant.locator('[data-testid="tool-call-row-tc-bash-1"]');
