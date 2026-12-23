@@ -37,6 +37,11 @@
  *
  * ARMING IS ASSERTED. `armInk` refuses to start when the target is ALREADY
  * painted, because that measurement would return ~0ms whatever the app did.
+ *
+ * A GESTURE THAT REMOVES (closing a menu) sets `gone`: the answer is the first
+ * frame with no painted match left, and arming asserts the opposite, that there
+ * is something on screen to remove. The fading copy `lib/exitGhost.ts` leaves
+ * behind carries no test id, so it does not hold the surface open here.
  */
 import type { Page } from "@playwright/test";
 
@@ -51,6 +56,8 @@ export interface InkTarget {
   text?: string;
   /** How many painted matches are required. Default 1. Used for "one more message". */
   minCount?: number;
+  /** The answer is the DISAPPEARANCE of every painted match, not their arrival. */
+  gone?: boolean;
 }
 
 /** One measured interaction. */
@@ -94,7 +101,13 @@ export async function armInk(
 ): Promise<void> {
   const alreadyPainted = await page.evaluate(paintedCountInPage, target);
   const required = target.minCount ?? 1;
-  if (alreadyPainted >= required) {
+  if (target.gone && alreadyPainted === 0) {
+    throw new Error(
+      `armInk: nothing to remove, no painted match for ${describeTarget(target)}. ` +
+        `Measuring from here would return ~0ms no matter how slow the app is. Open the surface before arming.`,
+    );
+  }
+  if (!target.gone && alreadyPainted >= required) {
     throw new Error(
       `armInk: the target is ALREADY painted (${alreadyPainted} >= ${required} matches for ` +
         `${describeTarget(target)}). Measuring from here would return ~0ms no matter how slow ` +
@@ -140,14 +153,14 @@ export async function armInk(
             finish(t0 === null ? null : ts - t0, t0 === null ? `no '${gestureName}' captured` : null);
             return;
           }
-          if (t0 !== null && paintedCount() >= required) {
+          if (t0 !== null && (want.gone ? paintedCount() === 0 : paintedCount() >= required)) {
             domReady = true;
           } else if (performance.now() > deadline) {
             finish(
               null,
               t0 === null
                 ? `no '${gestureName}' event in ${budget}ms`
-                : `the ink (${want.selector}) never painted within ${budget}ms`,
+                : `the ink (${want.selector}) never ${want.gone ? "left the screen" : "painted"} within ${budget}ms`,
             );
             return;
           }

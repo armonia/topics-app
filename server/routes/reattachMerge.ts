@@ -118,6 +118,22 @@ function openingMarks(blocks: unknown[]): unknown[] {
   return end < 0 ? [...blocks] : blocks.slice(0, end);
 }
 
+/**
+ * What a re-adopted turn SHOWS while its replay runs: only what has been
+ * re-emitted, with the two things no replay writes (the row's opening marks
+ * and the person's side of a question). The opposite of the rule for the row,
+ * which may not lose anything: a view that keeps the old body gets the replay
+ * appended to it.
+ */
+export function replayedView<T>(snapshot: RowSnapshot | null, blocks: readonly T[]): T[] {
+  let before: unknown[] = [];
+  try {
+    const parsed = JSON.parse(snapshot?.blocksJson ?? "[]");
+    if (Array.isArray(parsed)) before = parsed;
+  } catch { /* unreadable row: nothing to carry over */ }
+  return withHumanSide([...openingMarks(before), ...blocks], before) as T[];
+}
+
 /** Quando si sta scrivendo.
  *
  *  `final` è il verdetto del turno: quello che il riattacco ha prodotto è tutto
