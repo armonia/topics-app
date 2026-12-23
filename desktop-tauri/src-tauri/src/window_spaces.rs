@@ -1,0 +1,150 @@
+//! The windows that hold a group of tabs: what is remembered of them across a
+//! restart, and what the pages are told when one closes (WINDOW-03, WINDOW-04).
+//!
+//! The tabs themselves live in the pane store. This file only remembers which
+//! windows were open and where.
+
+use super::*;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Frame {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+type Frames = BTreeMap<String, Frame>;
+
+/// `None` until the file is read, once per run.
+static FRAMES: Mutex<Option<Frames>> = Mutex::new(None);
+static LAST_WRITE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    app.path().app_config_dir().ok().map(|d| d.join("topics-space-windows.json"))
+}
+
+pub(crate) fn parse(text: &str) -> Frames {
+    let all: Frames = serde_json::from_str(text).unwrap_or_default();
+    all.into_iter().filter(|(_, f)| f.w >= 200.0 && f.h >= 200.0 && f.x.is_finite() && f.y.is_finite()).collect()
+}
+
+fn with_frames<T>(app: &tauri::AppHandle, f: impl FnOnce(&mut Frames) -> T) -> T {
+    let mut slot = FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let frames = slot.get_or_insert_with(|| {
+        file(app).and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse(&t)).unwrap_or_default()
+    });
+    f(frames)
+}
+
+pub(crate) fn write(app: &tauri::AppHandle) {
+    let text = with_frames(app, |f| serde_json::to_string(f).unwrap_or_default());
+    if let Some(path) = file(app) {
+        // Through a second file: a crash half way must not lose the list.
+        let part = path.with_extension("json.part");
+        if std::fs::write(&part, text).is_ok() {
+            let _ = std::fs::rename(&part, &path);
+        }
+    }
+    *LAST_WRITE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+}
+
+/// A window moved or changed size. Written at most twice a second; the exit
+/// writes the last position.
+pub(crate) fn remember(app: &tauri::AppHandle, space: &str, win: &tauri::Window) {
+    if win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let Some((pos, size)) = window_logical_geometry(win) else { return };
+    let frame = Frame { x: pos.0 as f64, y: pos.1 as f64, w: size.0 as f64, h: size.1 as f64 };
+    with_frames(app, |f| f.insert(space.to_string(), frame));
+    let recent = LAST_WRITE.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < GEOMETRY_SAVE_INTERVAL);
+    if !recent {
+        write(app);
+    }
+}
+
+/// The user closed the window: forget it, and tell the main page, which brings
+/// the tabs back. A quit is not a close, the window must be there next time.
+pub(crate) fn closed(app: &tauri::AppHandle, space: &str) {
+    use tauri::Manager;
+    if QUITTING.load(Ordering::Relaxed) {
+        return;
+    }
+    with_frames(app, |f| f.remove(space));
+    write(app);
+    let Ok(id) = serde_json::to_string(space) else { return };
+    if let Some(main) = app.get_webview("main") {
+        let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('topics:space-window-closed',{{detail:{{spaceId:{id}}}}}))"));
+    }
+}
+
+/// Where to put a new window: the asked corner, or the nearest place that can
+/// still be reached when that display is gone.
+pub(crate) fn place(win: &tauri::Window, x: f64, y: f64, w: f64, h: f64) {
+    let asked = (x.round() as i32, y.round() as i32);
+    match clamp_position_to_monitors(asked, (w as u32, h as u32), &logical_monitors(win)) {
+        Some((x, y)) => { let _ = win.set_position(tauri::LogicalPosition::new(x as f64, y as f64)); }
+        None => { let _ = win.center(); }
+    }
+}
+
+/// The windows that were open when the app last stopped, by group.
+#[tauri::command]
+pub(crate) fn window_spaces_saved(app: tauri::AppHandle) -> BTreeMap<String, Frame> {
+    with_frames(&app, |f| f.clone())
+}
+
+/// Drop from the list a group that no longer exists.
+#[tauri::command]
+pub(crate) fn window_space_forget(app: tauri::AppHandle, space: String) {
+    if with_frames(&app, |f| f.remove(&space)).is_some() {
+        write(&app);
+    }
+}
+
+/// Bring `label` to the front and show `pane` in it. `adopt` moves the tab into
+/// that window's group first. Called for a gesture of the user, never by itself.
+/// `false`: no such window on this machine.
+#[tauri::command]
+pub(crate) fn window_show_pane(app: tauri::AppHandle, label: String, pane: String, adopt: bool) -> bool {
+    use tauri::Manager;
+    no_abort("window_show_pane", || {
+        let (Some(win), Some(page)) = (app.get_window(&label), app.get_webview(&label)) else { return Ok(false) };
+        let id = serde_json::to_string(&pane).map_err(|e| e.to_string())?;
+        page.eval(format!("window.dispatchEvent(new CustomEvent('topics:show-pane',{{detail:{{paneId:{id},adopt:{adopt}}}}}))"))
+            .map_err(|e| e.to_string())?;
+        ensure_window_visible(&win);
+        Ok(true)
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_list_reopens_nothing() {
+        assert!(parse("").is_empty());
+        assert!(parse("{\"space:a\":{\"x\":1").is_empty());
+    }
+
+    #[test]
+    fn a_window_too_small_to_use_is_dropped() {
+        let text = r#"{"a":{"x":-900.0,"y":10.0,"w":1100.0,"h":760.0},"b":{"x":0.0,"y":0.0,"w":10.0,"h":10.0}}"#;
+        let frames = parse(text);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames["a"], Frame { x: -900.0, y: 10.0, w: 1100.0, h: 760.0 });
+    }
+
+    #[test]
+    fn a_window_on_a_missing_display_comes_back_on_the_one_left() {
+        let left = [(0, 0, 1440, 900)];
+        let (x, y) = clamp_position_to_monitors((3000, 200), (1100, 760), &left).unwrap();
+        assert!(x >= 0 && x + 1100 <= 1440 && y >= 0 && y + 760 <= 900);
+    }
+}

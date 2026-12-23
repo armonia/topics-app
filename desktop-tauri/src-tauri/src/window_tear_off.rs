@@ -1,0 +1,464 @@
+//! Dragging a tab out of its window (WINDOW-01): where the pointer is, what is
+//! under it and how the drag ended, all read from macOS.
+//!
+//! Never from the page: WKWebView loses `dragend`, or reports it at 0,0, and a
+//! decision taken on it used to close the tab during a split.
+
+#[cfg(target_os = "macos")]
+use super::mac::*;
+#[cfg(target_os = "macos")]
+use super::no_abort;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+pub(crate) type Rect = (f64, f64, f64, f64);
+
+/// A window on screen, front to back. `label` is set only for one of ours.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OnScreen {
+    pub label: Option<String>,
+    pub rect: Rect,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Zone {
+    /// Over the window the drag started from: the page's own drop targets decide.
+    Inside,
+    /// Over another Topics window that can hold the tab.
+    Window(String, Rect),
+    Outside,
+}
+
+#[derive(serde::Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DragOutcome {
+    /// `inside`, `window`, `outside`, `cancelled` or `unsupported`.
+    pub kind: &'static str,
+    pub label: Option<String>,
+    /// Where the new window's top-left corner goes, in logical points.
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The sentences of the preview, already in the user's language.
+#[derive(serde::Deserialize, Debug, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DragText {
+    pub title: String,
+    pub release_new: String,
+    pub release_there: String,
+    pub esc: String,
+    pub esc_hint: String,
+}
+
+/// The pointer keeps this offset inside the preview and inside the new window.
+pub(crate) const GRAB: (f64, f64) = (145.0, 28.0);
+
+/// Windows that run the live pane store. A `detach-` pop-out does not: a tab
+/// dropped there would be lost when it closes.
+fn holds_tabs(label: &str) -> bool {
+    label == "main" || label.starts_with("space-")
+}
+
+pub(crate) fn zone_at(point: (f64, f64), front_to_back: &[OnScreen], source: &str) -> Zone {
+    let hit = front_to_back.iter().find(|w| {
+        let (x, y, width, height) = w.rect;
+        point.0 >= x && point.0 < x + width && point.1 >= y && point.1 < y + height
+    });
+    match hit.and_then(|w| w.label.as_deref().map(|l| (l, w.rect))) {
+        Some((label, _)) if label == source => Zone::Inside,
+        Some((label, rect)) if holds_tabs(label) => Zone::Window(label.to_string(), rect),
+        _ => Zone::Outside,
+    }
+}
+
+/// `None` while the drag goes on. Esc wins over a release seen in the same look.
+pub(crate) fn drag_end(pressed: bool, cancelled: bool) -> Option<bool> {
+    if cancelled { Some(false) } else if pressed { None } else { Some(true) }
+}
+
+pub(crate) fn outcome_of(zone: &Zone, point: (f64, f64)) -> DragOutcome {
+    let (kind, label) = match zone {
+        Zone::Inside => ("inside", None),
+        Zone::Window(l, _) => ("window", Some(l.clone())),
+        Zone::Outside => ("outside", None),
+    };
+    DragOutcome { kind, label, x: point.0 - GRAB.0, y: point.1 - GRAB.1 }
+}
+
+fn ended(kind: &'static str) -> DragOutcome {
+    DragOutcome { kind, label: None, x: 0.0, y: 0.0 }
+}
+
+/// Which drag is being followed. A newer one retires the older follower.
+static CURRENT: AtomicU64 = AtomicU64::new(0);
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// Follows the drag that just started in `window` and answers when it is over.
+#[tauri::command]
+pub(crate) async fn window_drag_track(window: tauri::Window, text: DragText) -> Result<DragOutcome, String> {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || follow(&window, &text)).await.map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, text, ended as fn(&'static str) -> DragOutcome);
+        Ok(ended("unsupported"))
+    }
+}
+
+/// The page saw its drag end. With the button still down that is Esc, which the
+/// page can hear when the keyboard state does not show it.
+#[tauri::command]
+pub(crate) fn window_drag_ended() {
+    #[cfg(target_os = "macos")]
+    if button_down() {
+        CANCELLED.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventCreate(source: *const std::ffi::c_void) -> *mut std::ffi::c_void;
+    fn CGEventGetLocation(event: *const std::ffi::c_void) -> NSPoint;
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> id;
+}
+#[cfg(target_os = "macos")]
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFRelease(cf: *const std::ffi::c_void);
+}
+
+#[cfg(target_os = "macos")]
+fn button_down() -> bool {
+    // 0 = the combined session state, 0 = the left button.
+    unsafe { CGEventSourceButtonState(0, 0) }
+}
+
+/// Global, logical, origin at the top left of the primary display: the space
+/// `window_logical_geometry` uses.
+#[cfg(target_os = "macos")]
+fn pointer() -> (f64, f64) {
+    unsafe {
+        let event = CGEventCreate(std::ptr::null());
+        if event.is_null() {
+            return (0.0, 0.0);
+        }
+        let p = CGEventGetLocation(event);
+        CFRelease(event);
+        (p.x, p.y)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn number_of(dict: id, key: &str) -> f64 {
+    unsafe {
+        let key = objc2_foundation::NSString::from_str(key);
+        let n: id = msg_send![dict, objectForKey: &*key];
+        if n == nil { 0.0 } else { msg_send![n, doubleValue] }
+    }
+}
+
+/// Every ordinary window on screen, front to back, other apps included: a
+/// Topics window hidden behind another app is not what the pointer is over.
+/// Panels, the Dock and the dragged image sit on other layers and are skipped.
+#[cfg(target_os = "macos")]
+fn windows_on_screen(ours: &std::collections::HashMap<i64, String>) -> Vec<OnScreen> {
+    // On screen only (1) and without the desktop (16).
+    let list = unsafe { CGWindowListCopyWindowInfo(1 | 16, 0) };
+    if list == nil {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    unsafe {
+        let count: usize = msg_send![list, count];
+        for i in 0..count {
+            let w: id = msg_send![list, objectAtIndex: i];
+            if number_of(w, "kCGWindowLayer") != 0.0 || number_of(w, "kCGWindowAlpha") == 0.0 {
+                continue;
+            }
+            let key = objc2_foundation::NSString::from_str("kCGWindowBounds");
+            let bounds: id = msg_send![w, objectForKey: &*key];
+            if bounds == nil {
+                continue;
+            }
+            out.push(OnScreen {
+                label: ours.get(&(number_of(w, "kCGWindowNumber") as i64)).cloned(),
+                rect: (number_of(bounds, "X"), number_of(bounds, "Y"), number_of(bounds, "Width"), number_of(bounds, "Height")),
+            });
+        }
+        CFRelease(list as *const std::ffi::c_void);
+    }
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn our_window_numbers(app: &tauri::AppHandle) -> std::collections::HashMap<i64, String> {
+    use tauri::Manager;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let mut map = std::collections::HashMap::new();
+        for (label, w) in handle.windows() {
+            if let Ok(ns) = w.ns_window() {
+                let n: isize = unsafe { msg_send![ns as id, windowNumber] };
+                map.insert(n as i64, label);
+            }
+        }
+        let _ = tx.send(map);
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn follow(window: &tauri::Window, text: &DragText) -> DragOutcome {
+    use tauri::Manager;
+    let mine = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
+    CANCELLED.store(false, Ordering::SeqCst);
+    let app = window.app_handle().clone();
+    let source = window.label().to_string();
+    let ours = our_window_numbers(&app);
+    let started = std::time::Instant::now();
+    let mut shown = Zone::Inside;
+    let outcome = loop {
+        // 53 = Esc.
+        let esc = CANCELLED.load(Ordering::SeqCst) || unsafe { CGEventSourceKeyState(0, 53) };
+        let retired = CURRENT.load(Ordering::SeqCst) != mine || started.elapsed().as_secs() > 300;
+        let end = drag_end(button_down(), esc || retired);
+        let at = pointer();
+        // An unreadable window table must not turn a drop into a new window.
+        let zone = if ours.is_empty() {
+            Zone::Inside
+        } else {
+            objc2::rc::autoreleasepool(|_| zone_at(at, &windows_on_screen(&ours), &source))
+        };
+        match end {
+            Some(true) => break outcome_of(&zone, at),
+            Some(false) => break ended("cancelled"),
+            None => {}
+        }
+        if std::mem::discriminant(&zone) != std::mem::discriminant(&shown) {
+            tell_page(&app, &source, zone != Zone::Inside);
+        }
+        if zone == Zone::Outside || zone != shown {
+            draw_preview(&app, zone.clone(), at, text.clone());
+        }
+        shown = zone;
+        std::thread::sleep(std::time::Duration::from_millis(16));
+    };
+    draw_preview(&app, Zone::Inside, (0.0, 0.0), text.clone());
+    tell_page(&app, &source, false);
+    outcome
+}
+
+/// The page leaves an outline where the tab was while it is out of the window.
+#[cfg(target_os = "macos")]
+fn tell_page(app: &tauri::AppHandle, label: &str, away: bool) {
+    use tauri::Manager;
+    if let Some(page) = app.get_webview(label) {
+        let _ = page.eval(format!("window.dispatchEvent(new CustomEvent('topics:drag-away',{{detail:{{away:{away}}}}}))"));
+    }
+}
+
+const PREVIEW: (f64, f64) = (400.0, 280.0);
+const HINT: (f64, f64) = (400.0, 70.0);
+const HINT_GAP: f64 = 16.0;
+
+/// The panel's frame and, inside it, the outline and the hint, y growing down.
+fn preview_layout(zone: &Zone, at: (f64, f64)) -> Option<(Rect, Rect, Rect)> {
+    match zone {
+        Zone::Inside => None,
+        Zone::Outside => Some((
+            (at.0 - GRAB.0, at.1 - GRAB.1, PREVIEW.0, PREVIEW.1 + HINT_GAP + HINT.1),
+            (0.0, 0.0, PREVIEW.0, PREVIEW.1),
+            (0.0, PREVIEW.1 + HINT_GAP, HINT.0, HINT.1),
+        )),
+        Zone::Window(_, r) => {
+            let width = HINT.0.min(r.2 - 24.0).max(0.0);
+            Some((*r, (0.0, 0.0, r.2, r.3), ((r.2 - width) / 2.0, r.3 - HINT.1 - 24.0, width, HINT.1)))
+        }
+    }
+}
+
+/// The one panel of the preview, by address: made once, on the main thread.
+#[cfg(target_os = "macos")]
+static PANEL: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+#[cfg(target_os = "macos")]
+fn draw_preview(app: &tauri::AppHandle, zone: Zone, at: (f64, f64), text: DragText) {
+    let _ = app.run_on_main_thread(move || {
+        let _ = no_abort("tear_off_preview", || {
+            unsafe { paint(&zone, at, &text) };
+            Ok(())
+        });
+    });
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn paint(zone: &Zone, at: (f64, f64), text: &DragText) {
+    let mut slot = PANEL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((frame, outline, hint)) = preview_layout(zone, at) else {
+        if *slot != 0 {
+            let _: () = msg_send![*slot as id, orderOut: nil];
+        }
+        return;
+    };
+    let screens: id = msg_send![class!(NSScreen), screens];
+    let primary: id = msg_send![screens, firstObject];
+    if primary == nil {
+        return;
+    }
+    let screen: NSRect = msg_send![primary, frame];
+    // AppKit counts from the bottom, the pointer from the top.
+    let place = NSRect::new(
+        NSPoint::new(frame.0, screen.size.height - frame.1 - frame.3),
+        NSSize::new(frame.2, frame.3),
+    );
+    if *slot == 0 {
+        let panel: id = msg_send![class!(NSPanel), alloc];
+        // Borderless (0), non activating (1 << 7).
+        let panel: id = msg_send![panel, initWithContentRect: place, styleMask: 1usize << 7, backing: 2usize, defer: false];
+        if panel == nil {
+            return;
+        }
+        let clear: id = msg_send![class!(NSColor), clearColor];
+        let _: () = msg_send![panel, setBackgroundColor: clear];
+        let _: () = msg_send![panel, setOpaque: false];
+        let _: () = msg_send![panel, setHasShadow: false];
+        let _: () = msg_send![panel, setReleasedWhenClosed: false];
+        // The drop must reach the window underneath.
+        let _: () = msg_send![panel, setIgnoresMouseEvents: true];
+        let _: () = msg_send![panel, setHidesOnDeactivate: false];
+        let _: () = msg_send![panel, setLevel: 101isize];
+        // All spaces, transient, not in the window cycle, over full screen.
+        let _: () = msg_send![panel, setCollectionBehavior: (1usize << 0) | (1 << 3) | (1 << 6) | (1 << 8)];
+        *slot = panel as usize;
+    }
+    let panel = *slot as id;
+    let visible: bool = msg_send![panel, isVisible];
+    let now: NSRect = msg_send![panel, frame];
+    let same_shape = visible && now.size.width == place.size.width && now.size.height == place.size.height;
+    let _: () = msg_send![panel, setFrame: place, display: false];
+    if !same_shape {
+        fill(panel, zone, frame.3, outline, hint, text);
+    }
+    if !visible {
+        let _: () = msg_send![panel, orderFrontRegardless];
+    }
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn fill(panel: id, zone: &Zone, height: f64, outline: Rect, hint: Rect, text: &DragText) {
+    let from_top = |r: Rect| NSRect::new(NSPoint::new(r.0, height - r.1 - r.3), NSSize::new(r.2, r.3));
+    let root: id = msg_send![class!(NSView), new];
+    let there = matches!(zone, Zone::Window(..));
+    let frame_card = card(from_top(outline), !there, 2.0);
+    let hint_card = card(from_top(hint), true, 1.0);
+    if !there {
+        label(frame_card, &text.title, 13.0, true, NSRect::new(NSPoint::new(18.0, outline.3 - 34.0), NSSize::new(outline.2 - 36.0, 18.0)));
+    }
+    let first = if there { &text.release_there } else { &text.release_new };
+    label(hint_card, first, 12.0, true, NSRect::new(NSPoint::new(14.0, 40.0), NSSize::new(hint.2 - 28.0, 16.0)));
+    let esc = format!("{}  {}", text.esc, text.esc_hint);
+    label(hint_card, &esc, 12.0, false, NSRect::new(NSPoint::new(14.0, 14.0), NSSize::new(hint.2 - 28.0, 16.0)));
+    for view in [frame_card, hint_card] {
+        let _: () = msg_send![root, addSubview: view];
+        let _: () = msg_send![view, release];
+    }
+    let _: () = msg_send![panel, setContentView: root];
+    let _: () = msg_send![root, release];
+}
+
+/// A rounded box in the system's own colours, so it follows light and dark.
+#[cfg(target_os = "macos")]
+unsafe fn card(frame: NSRect, filled: bool, border: f64) -> id {
+    let view: id = msg_send![class!(NSBox), alloc];
+    let view: id = msg_send![view, initWithFrame: frame];
+    // Custom box, no title.
+    let _: () = msg_send![view, setBoxType: 4usize];
+    let _: () = msg_send![view, setTitlePosition: 0usize];
+    let _: () = msg_send![view, setCornerRadius: 10.0f64];
+    let _: () = msg_send![view, setBorderWidth: border];
+    let _: () = msg_send![view, setContentViewMargins: NSSize::new(0.0, 0.0)];
+    let edge: id = if border > 1.0 {
+        // `primary-ink`, #1447e6.
+        msg_send![class!(NSColor), colorWithSRGBRed: 0.078f64, green: 0.278f64, blue: 0.902f64, alpha: 1.0f64]
+    } else {
+        msg_send![class!(NSColor), separatorColor]
+    };
+    let _: () = msg_send![view, setBorderColor: edge];
+    let fill: id = if filled { msg_send![class!(NSColor), windowBackgroundColor] } else { msg_send![class!(NSColor), clearColor] };
+    let _: () = msg_send![view, setFillColor: fill];
+    view
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn label(parent: id, text: &str, size: f64, strong: bool, frame: NSRect) {
+    let text = objc2_foundation::NSString::from_str(text);
+    let field: id = msg_send![class!(NSTextField), labelWithString: &*text];
+    let font: id = if strong {
+        msg_send![class!(NSFont), boldSystemFontOfSize: size]
+    } else {
+        msg_send![class!(NSFont), systemFontOfSize: size]
+    };
+    let _: () = msg_send![field, setFont: font];
+    // Cut at the end, on one line.
+    let _: () = msg_send![field, setLineBreakMode: 4usize];
+    let _: () = msg_send![field, setFrame: frame];
+    let _: () = msg_send![parent, addSubview: field];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn win(label: Option<&str>, rect: Rect) -> OnScreen {
+        OnScreen { label: label.map(str::to_string), rect }
+    }
+
+    #[test]
+    fn the_frontmost_window_under_the_pointer_decides() {
+        let stack = [
+            win(Some("space-1"), (900.0, 0.0, 500.0, 500.0)),
+            win(None, (1500.0, 0.0, 400.0, 400.0)),
+            win(Some("main"), (0.0, 0.0, 1000.0, 800.0)),
+            win(Some("space-2"), (1500.0, 0.0, 400.0, 400.0)),
+        ];
+        assert_eq!(zone_at((10.0, 10.0), &stack, "main"), Zone::Inside);
+        assert_eq!(zone_at((950.0, 10.0), &stack, "main"), Zone::Window("space-1".into(), stack[0].rect));
+        // Another app covers space-2: the pointer is over that app.
+        assert_eq!(zone_at((1600.0, 10.0), &stack, "main"), Zone::Outside);
+        assert_eq!(zone_at((5000.0, 10.0), &stack, "main"), Zone::Outside);
+    }
+
+    #[test]
+    fn a_pop_out_that_keeps_nothing_is_not_a_target() {
+        let stack = [win(Some("detach-1"), (0.0, 0.0, 100.0, 100.0))];
+        assert_eq!(zone_at((5.0, 5.0), &stack, "main"), Zone::Outside);
+    }
+
+    #[test]
+    fn displays_left_of_the_primary_have_negative_points() {
+        let stack = [win(Some("space-1"), (-1900.0, -200.0, 800.0, 600.0))];
+        assert!(matches!(zone_at((-1500.0, -100.0), &stack, "main"), Zone::Window(..)));
+    }
+
+    #[test]
+    fn esc_wins_and_a_held_button_goes_on() {
+        assert_eq!(drag_end(true, false), None);
+        assert_eq!(drag_end(false, false), Some(true));
+        assert_eq!(drag_end(true, true), Some(false));
+        assert_eq!(drag_end(false, true), Some(false));
+    }
+
+    #[test]
+    fn the_new_window_opens_where_the_preview_was() {
+        let out = outcome_of(&Zone::Outside, (1000.0, 500.0));
+        let (panel, _, _) = preview_layout(&Zone::Outside, (1000.0, 500.0)).unwrap();
+        assert_eq!((out.kind, out.x, out.y), ("outside", panel.0, panel.1));
+        assert!(preview_layout(&Zone::Inside, (0.0, 0.0)).is_none());
+    }
+}
