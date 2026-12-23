@@ -327,7 +327,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     }
   });
 
-  test("a stored Bash row is labelled by its description, the command stays on hover and in the open card", async ({ page, request }) => {
+  test("a stored Bash row shows its command first, the description beside it, the whole command in the open card", async ({ page, request }) => {
     // A row written before the shell detail carried `description`: the typed
     // detail has only the command, the description sits in `args`, and the
     // history empties `args` for a typed detail. The label has to survive that.
@@ -362,10 +362,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const row = page.locator('[data-testid="tool-call-row-tc-bash-label"]');
       await row.waitFor({ state: "visible", timeout: RENDER });
 
-      // CLOSED: the description is the label, the command is its tooltip.
-      await expect(row).toContainText("Print the label marker");
-      await expect(row).not.toContainText("echo labelled-by-description");
-      await expect(row.getByTitle(command)).toHaveText("(Print the label marker)");
+      // CLOSED (CHAT-USAB-02): the command, without its leading cd, is the
+      // main text and the description sits beside it as secondary text.
+      await expect(row).toContainText("(echo labelled-by-description)");
+      await expect(row.getByTestId("shell-description")).toHaveText("Print the label marker");
 
       // OPEN: the whole command is in the card.
       await row.locator("button").first().click();

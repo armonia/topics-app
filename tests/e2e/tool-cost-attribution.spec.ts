@@ -158,7 +158,7 @@ test.describe.serial("Costo per-azione sulle righe di tool", () => {
     expect(boxAtRest!.width).toBeGreaterThan(0);
 
     // Sotto il puntatore: si accendono entrambi.
-    await readRow.hover();
+    await readRow.hover({ position: { x: 12, y: 8 } });
     await expect.poll(() => opacity(cost)).toBe("1");
     expect(await opacity(duration)).toBe("1");
     const boxOnHover = await cost.boundingBox();
@@ -171,10 +171,10 @@ test.describe.serial("Costo per-azione sulle righe di tool", () => {
     const groupCost = group.locator('[data-testid="tool-group-cost"]');
     await expect(group).toBeVisible();
     expect(await opacity(groupCost)).toBe("0");
-    await group.locator('[data-testid="tool-group-summary"]').hover();
+    await group.locator('[data-testid="tool-group-summary"]').hover({ position: { x: 12, y: 8 } });
     await expect.poll(() => opacity(groupCost)).toBe("1");
     // Tornati sulla riga singola, il riepilogo si rispegne.
-    await readRow.hover();
+    await readRow.hover({ position: { x: 12, y: 8 } });
     await expect.poll(() => opacity(groupCost)).toBe("0");
   });
 });
