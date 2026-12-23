@@ -75,7 +75,7 @@ The Automations view SHALL let a person create, edit, pause, run now and delete 
 - **THEN** the history shows the run with its outcome and output, and the person can pause, run now and delete it
 
 ### Requirement: SCHED-15 — A waiting job is found at once
-The Automations view SHALL list first the jobs that were made without the person and never switched on, saying that they wait for them, and SHALL filter the jobs by name with the view's search, with the hub configured or not. A job waits when it is off, has never run nor had a next occurrence, can still be switched on, and was made neither by the person nor by an import, whatever name its maker wrote.
+The Automations view SHALL list first the jobs that were made without the person and never switched on, saying that they wait for them, and SHALL filter the jobs by name with the view's search, with the hub configured or not. A waiting job SHALL carry a button that says «Switch on» in words, not the bare play glyph of a paused job. A job waits when it is off, has never run nor had a next occurrence, can still be switched on, and was made neither by the person nor by an import, whatever name its maker wrote.
 
 #### Scenario: A job an agent made, under a long list of paused ones
 - **WHEN** an agent has made a job and the person opens the view

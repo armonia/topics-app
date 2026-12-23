@@ -388,6 +388,7 @@ const AUTOMATIONS_IT: Dict = {
   'sj.paused': 'in pausa',
   'sj.waits': 'aspetta che tu lo accenda',
   'sj.switchOn': 'Accendi {name}',
+  'sj.switchOnShort': 'Accendi',
   'sj.neverRan': 'mai partito',
   'sj.runNow': 'Esegui subito',
   'sj.pause': 'Metti in pausa {name}',
