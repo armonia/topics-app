@@ -32,11 +32,11 @@ import {
   resolveWorktreeDiskFloorGb,
   resolveCargoTargetMode,
   resolveGcForeign,
-  resolveWorktreeGcMode,
   resolveWorktreeAbandonDays,
   resolveTaskSubagentModel,
   readAppSettings,
 } from "./app-settings";
+import { resolveWorktreeGcMode } from "./worktree-gc-mode";
 
 let tmpRoot: string;
 const ENV_KEYS = [

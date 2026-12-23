@@ -20,7 +20,7 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
-import { resolveWorktreeGcMode } from "../services/app-settings";
+import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
