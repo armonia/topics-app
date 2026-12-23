@@ -42,7 +42,7 @@ import { createFilesRouter } from "./routes/files";
 import type { AppContext } from "./types";
 import { gitEnv } from "../tests/setup/bun-test-preload";
 import { slackMs } from "../tests/helpers/time-slack";
-import { gitStatusGeneration, invalidateGitCache, readGitStatusCache } from "./lib/git-status-cache";
+import { claimGitStatusBroadcast, gitStatusGeneration, invalidateGitCache, readGitStatusCache } from "./lib/git-status-cache";
 
 /** `git` with the machine's own config (hooks, signing) kept out — see the preload. */
 function git(cwd: string, ...args: string[]): { code: number; out: string; err: string } {
@@ -292,6 +292,16 @@ describe("WORKTREE-05 — the watcher speaks for the worktree, not for its paren
     await refreshGitStatus(tree, ctx);
     expect(sent.length).toBe(2);
     expect(sent[1]!.status.files.map((f) => f.path)).toContain("new.txt");
+  });
+
+  test("the last commit growing older is not a change, a new commit is", async () => {
+    watch(tree, "w-age");
+    await refreshGitStatus(tree, ctx);
+    const told = readGitStatusCache(tree)!;
+    const later = { ...told, lastCommit: { ...told.lastCommit, ago: "3 hours ago" } };
+    expect(claimGitStatusBroadcast(tree, later, "w-age"), "only the clock moved").toBe(false);
+    const committed = { ...told, lastCommit: { ...told.lastCommit, hash: "0".repeat(40) } };
+    expect(claimGitStatusBroadcast(tree, committed, "w-age"), "another commit is news").toBe(true);
   });
 
   test("a client that connects after a silenced refresh reads the state from the route", async () => {

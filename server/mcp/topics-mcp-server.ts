@@ -48,6 +48,7 @@ import {
   callCommentGlobalTask, callCommentTask, callCreateGlobalTask, callCreateTask, callGetGlobalTask, callGetTask,
   callLabelTask, callListGlobalTasks, callListTasks, callUpdateGlobalTask, callUpdateTask, callWaitForCondition, callWaitForMail, callWaitForPr, callCancelMailWait, callReadMail, callSearchMail,
 } from "./board-tools";
+import { callReviewTask } from "./review-tools";
 import { callApprovalPrompt, callAskUserQuestion } from "./human-prompt-tools";
 
 // Re-exported so the tests and callers that import these from the server keep
@@ -136,6 +137,8 @@ const DISPATCH_EXCLUDED_TOOLS = new Set([
   "move_chat",
   "create_project",
   "open_project",
+  // A card's agent delivers its own card; judging cards belongs to the chat that reviews them.
+  "review_task",
 ]);
 
 // Codex task sessions use the same focused dispatch surface, but cannot own
@@ -390,6 +393,7 @@ export const TOOL_HANDLERS: Record<
         : undefined,
     }),
   comment_task: (a, t) => callCommentTask(a, t),
+  review_task: (a, t) => callReviewTask(a, t),
   label_task: (a, t) => callLabelTask(a, t),
   send_mail: (a, t, ctx) =>
     callSendMail(a, t, fetch, {
