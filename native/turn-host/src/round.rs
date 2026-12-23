@@ -195,7 +195,7 @@ async fn stream_round(
                             Step::ThinkingStart => emit(json!({"e":"think_start"})),
                             Step::ThinkingEnd => emit(json!({"e":"think_end"})),
                             Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
-                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"])).into_iter().for_each(&mut *emit),
+                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"]), std::time::Instant::now()).into_iter().for_each(&mut *emit),
                             Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
                             Step::Error { error_type, message } => {
                                 return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
