@@ -39,6 +39,7 @@ import { FindToolIdContext, useFindFocusTool } from '../../state/chatFindFocus';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY } from './useComposerDock';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLearnedPhrases } from '../../state/toolPhraseFallback';
+import { useCardNamedByTitle } from '../../lib/boardTasksStore';
 
 /**
  * Where a `scrollIntoView` of the row lands (the row a failure badge opened):
@@ -250,7 +251,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   const wholeCall = fetched?.args ? { ...shownCall, args: fetched.args } : shownCall;
   const baseDetail = resolveToolDetail(wholeCall);
   const detail = fetched?.detail ? { ...baseDetail, ...fetched.detail } : baseDetail;
-  const display = buildToolDisplayLabel(detail, toolCall.name);
+  const display = useCardNamedByTitle(detail, buildToolDisplayLabel(detail, toolCall.name));
   const summaryRef = useRef<HTMLSpanElement>(null);
   const summaryCut = useIsTextCut(summaryRef, display.summary);
   const Icon = iconForCall(toolCall.name, detail);

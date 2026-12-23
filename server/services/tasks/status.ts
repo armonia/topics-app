@@ -13,6 +13,7 @@ import { markTargetNotificationsSeen } from "../../db/notification-log";
 import { WORKFLOW_COLUMNS } from "../../../shared/workflow";
 import { parseAskClass, SYSTEM_ASK_CLASS } from "../../../shared/ask-class";
 import { openReviewThread } from "../review-discord-thread";
+import { capReviewBounce } from "./review-bounce";
 import { liveAgentCount } from "../agent-census";
 import { agentWaitWindowMinutes, AGENT_WAIT_STREAK_CAP } from "../../../shared/agent-wait-cap";
 import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_SQL, QUEUED_ROOT_BOARDS_SQL, MEMORY_WAITER_IDS_SQL } from "../../lib/task-timer-reads";
@@ -272,7 +273,7 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       if (!row || (projectId && row.project_id !== projectId)) {
         throw new TaskServiceError("not_found", `task ${taskId} not found`);
       }
-      const current: TaskStatus = row.status;
+      const current: TaskStatus = row.status; patch = capReviewBounce(this, db, row, current, taskId, patch, actor, by);
 
       // A task model choice configures its next new session. Updating this
       // field cannot migrate an already-bound conversation to another agent.
@@ -1273,7 +1274,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
         const untilMs = Date.parse(until);
         if (!Number.isFinite(untilMs)) throw new TaskServiceError("invalid_input", "until is not a date");
         const note = (reason?.trim() || "In attesa di una mail") + `. La card resta ferma fino all'arrivo della mail o alla scadenza (${until}), senza turni a vuoto.`;
-        try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+        try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
         let branchKept: string | null = null;
         try {
           const root = row.assigned_topic_id
@@ -1335,7 +1336,7 @@ deferForWait(this: TaskService, { taskId, reason, minutes, by, source, until, ma
       const note = waitNote(detto, mins, streak);
       // Note first (author = the agent by default) so the "perché è fermo" trail
       // survives clearing the topic link.
-      try { this.addComment({ taskId, author: by ?? "agent", content: note }); } catch { /* dedupe/best-effort */ }
+      try { this.addComment({ taskId, author: by ?? "agent", content: note, agentNote: true }); } catch { /* dedupe/best-effort */ }
       // Back to todo, slot freed (topic/agent cleared), chip `waiting`, and a
       // deferral window that keeps it out of the claim until it elapses.
       // The slot is freed and the topic link with it: the worktree's branch, if

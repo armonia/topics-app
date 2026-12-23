@@ -822,8 +822,8 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         }
         // WORKTREE-14, and the opt-in IS the point: without `isolation` the
         // child inherits the parent's directory exactly as it always has. A
-        // checkout is ~600 MB and MAX_CHILDREN_PER_PARENT allows five of them,
-        // so a worktree default would bill that to every chat that delegates.
+        // checkout is ~600 MB and the number of children has no fixed cap, so a
+        // worktree default would bill that to every chat that delegates.
         const isolation = body.isolation === "worktree" ? "worktree" : "inherit";
         // SUBAGENT-25/26/27 wiring (SUBAGENT-28, `subagent-remote-wiring.ts`):
         // sequenced on the PARENT's own cwd, before any local worktree or

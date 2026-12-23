@@ -5,11 +5,12 @@
  * @covers HUBBR-07
  */
 import { describe, expect, test } from 'bun:test';
-import { BELL_GROUP_ORDER, NO_HUB, bellGroups, bellTimeLabel, bellTone, bellTotal, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
+import { BELL_GROUP_ORDER, NO_HUB, bellGroups, bellTimeLabel, bellTone, bellTotal, healthAsks, liveBellHub, urgentAccountEvents, type BellHub } from './bellGroups';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
 import type { InboxItem } from './inboxModel';
+import type { HealthProblem } from '../../../shared/agents-health';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -46,7 +47,7 @@ const LIVE: HubLiveState = {
 };
 
 describe('HUBBR-06: the groups of the bell', () => {
-  test('the five groups in their one order, an empty group not there at all', () => {
+  test('the groups in their one order, an empty group not there at all', () => {
     const hub: BellHub = {
       ...liveBellHub(LIVE),
       failed: [{ key: 'gh:docs', title: 'Docs index reindex', at: NOW - HOUR, reason: 'ha fallito alle 21:26' }],
@@ -54,7 +55,8 @@ describe('HUBBR-06: the groups of the bell', () => {
       automations: [],
       contradictions: [{ id: 'c0', why: 'one says English comments, the other Italian' }],
     };
-    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [topicsItem('topic:f', NOW, 'done')] }, hub);
+    const groups = bellGroups({ waiting: [topicsItem('topic:q', NOW - HOUR)], finished: [topicsItem('topic:f', NOW, 'done')] }, hub, null, [],
+      [{ id: 'tool-down:docs', type: 'tool-down', severity: 'error', sentence: 's', destination: { section: 'tools' } }]);
     expect(groups.map((g) => g.key)).toEqual([...BELL_GROUP_ORDER]);
     expect(groups.find((g) => g.key === 'broken')!.entries.map((e) => e.key)).toEqual(['job:gh:docs', 'service:docs']);
     // A project over budget is to look at; the pace of a provider is a quota; only the window at 90% or more enters.
@@ -233,6 +235,37 @@ describe('HUBBR-06: the groups of the bell', () => {
   test('contradictions keep the sentence only, never the files', () => {
     const data = { contradictions: { at: 1, items: [{ a: { file: '~/AGENTS.md', text: 'x' }, b: { file: '~/CLAUDE.md', text: 'y' }, why: 'comments in two languages' }, { why: '' }] } };
     expect(contradictions(data)).toEqual([{ id: 'contradiction-0', why: 'comments in two languages' }]);
+  });
+});
+
+describe('HUBBR-06: the group «Sistema»', () => {
+  const problem = (id: string, type: string, severity: HealthProblem['severity']): HealthProblem => ({ id, type, severity, sentence: id, destination: { section: 'memory' } });
+  const PROBLEMS = [
+    problem('chat-unnamed:c1', 'chat-unnamed', 'warning'),
+    problem('source-contradiction:k', 'source-contradiction', 'warning'),
+    problem('tool-down:docs', 'tool-down', 'error'),
+  ];
+  const empty = { waiting: [], finished: [] };
+
+  test('one row per problem, none lost, the ones that ask something first, even without the hub', () => {
+    const groups = bellGroups(empty, NO_HUB, null, [], PROBLEMS);
+    expect(groups.map((g) => g.key)).toEqual(['system']);
+    expect(groups[0]!.entries.map((e) => e.key)).toEqual(['health:source-contradiction:k', 'health:tool-down:docs', 'health:chat-unnamed:c1']);
+  });
+
+  test('the number counts only the problems that ask something of the person', () => {
+    expect(PROBLEMS.map(healthAsks)).toEqual([false, true, true]);
+    expect(bellTotal(bellGroups(empty, NO_HUB, null, [], PROBLEMS))).toBe(2);
+    // Housekeeping alone: the rows are there, the button stays without a number.
+    const quiet = bellGroups(empty, NO_HUB, null, [], [PROBLEMS[0]!]);
+    expect(quiet).toHaveLength(1);
+    expect(bellTotal(quiet)).toBe(0);
+    expect(bellTone(quiet)).toBe('quiet');
+  });
+
+  test('it sits after «To look at» and before «Finished»', () => {
+    expect(BELL_GROUP_ORDER.indexOf('system')).toBe(BELL_GROUP_ORDER.indexOf('look') + 1);
+    expect(BELL_GROUP_ORDER.indexOf('system')).toBe(BELL_GROUP_ORDER.indexOf('finished') - 1);
   });
 });
 

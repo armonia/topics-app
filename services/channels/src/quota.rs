@@ -32,6 +32,8 @@ pub fn path_of(walled: bool) -> &'static str {
 pub const MARGIN_MS: i64 = 60_000;
 /// Né l'errore né l'hub dicono l'ora: si riprova fra mezz'ora.
 pub const UNKNOWN_WAIT_MS: i64 = 30 * 60_000;
+/// Access to Claude is down (`is_access_error`): it comes back the moment a person fixes it, so the wait is short.
+pub const ACCESS_WAIT_MS: i64 = 10 * 60_000;
 /// Un blocco con l'ora solo stimata si prova con un messaggio del proprietario ogni tre minuti (`probe_held`).
 pub const PROBE_EVERY_MS: i64 = 3 * 60_000;
 /// Un blocco dura almeno cinque minuti: un «resets 7pm» arrivato alle 19:00:20 non fa ripartire tutto subito.
@@ -72,9 +74,28 @@ static RESERVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)reserve_conf
 
 /// L'errore del motore è di quota o di credito: finestra di 5 ore, settimana, credito API, uso extra finito.
 /// Non lo è il limite di richieste al minuto («Rate limit reached», «overloaded»): passa da solo in pochi secondi.
+/// Losing access counts too: the same stop, with the same wait and resume.
 pub fn is_quota_error(why: &str) -> bool {
-    QUOTA.is_match(why)
+    QUOTA.is_match(why) || is_access_error(why)
 }
+
+/// Claude refuses the account itself: subscription ended or unpaid, login expired. 22/12 22:53: every engine path failed
+/// for minutes, the results of two stopped jobs died with it, and since this was not a block nothing took them up again
+/// when access came back at 22:57. One restarted at 23:35, only because the owner wrote «?».
+pub fn is_access_error(why: &str) -> bool {
+    ACCESS.is_match(why)
+}
+
+static ACCESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        // Claude Code, guest turns
+        r"(?i)can't use your claude subscription",
+        r"|please run /login",
+        // Topics writes this sentence for a 401 or 403 of the API (`shared/error-text.ts`)
+        r"|accesso al servizio non autorizzato",
+    ))
+    .unwrap()
+});
 
 static ISO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"resets[ _]at:? (\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:?\d{2}))").unwrap());
 static EARLIEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)earliest reset: (\d{1,2}):(\d{2})").unwrap());
@@ -168,13 +189,16 @@ pub struct Block {
     pub told: bool,
     /// Lo stop è sulla riserva (`is_reserve_error` sull'ultimo errore, salvato in `why`): il rimedio è la conferma del proprietario.
     pub reserve: bool,
+    /// Claude refuses the account (`is_access_error` on the saved `why`): there is no return time, a person fixes it.
+    pub access: bool,
 }
 
 /// Le colonne di `read_block`, nell'ordine.
 const COLS: &str = "since, until, known, told, COALESCE(why, '')";
 
 fn read_block(r: &rusqlite::Row) -> rusqlite::Result<Block> {
-    Ok(Block { since: r.get(0)?, until: r.get(1)?, known: r.get::<_, i64>(2)? != 0, told: r.get::<_, i64>(3)? != 0, reserve: is_reserve_error(&r.get::<_, String>(4)?) })
+    let why: String = r.get(4)?;
+    Ok(Block { since: r.get(0)?, until: r.get(1)?, known: r.get::<_, i64>(2)? != 0, told: r.get::<_, i64>(3)? != 0, reserve: is_reserve_error(&why), access: is_access_error(&why) })
 }
 
 /// Il blocco in corso sul percorso, se c'è: finisce un minuto dopo l'ora annunciata.
@@ -188,11 +212,11 @@ pub fn active(db: &Db, path: &str, now: i64) -> Option<Block> {
 pub fn record(db: &Db, path: &str, until: Option<i64>, why: &str, now: i64) -> Block {
     let (until, known) = match until {
         Some(u) => (u.max(now + MIN_BLOCK_MS), true),
-        None => (now + UNKNOWN_WAIT_MS, false),
+        None => (now + if is_access_error(why) { ACCESS_WAIT_MS } else { UNKNOWN_WAIT_MS }, false),
     };
     let c = db.lock().unwrap();
     let prev = c.query_row(&format!("SELECT {COLS} FROM quota WHERE path = ?1"), [path], read_block).ok();
-    let reserve = is_reserve_error(why);
+    let (reserve, access) = (is_reserve_error(why), is_access_error(why));
     let block = match prev {
         Some(p) if p.until + MARGIN_MS > now => {
             let (until, known) = match (p.known, known) {
@@ -200,11 +224,11 @@ pub fn record(db: &Db, path: &str, until: Option<i64>, why: &str, now: i64) -> B
                 (false, true) => (until, true),
                 _ => (p.until, p.known),
             };
-            Block { until, known, reserve, ..p }
+            Block { until, known, reserve, access, ..p }
         }
         // finito da poco e già di nuovo senza quota: è lo stesso blocco, l'ora annunciata era corta
-        Some(p) if now - (p.until + MARGIN_MS) < SAME_BLOCK_MS => Block { until, known, reserve, ..p },
-        _ => Block { since: now, until, known, told: false, reserve },
+        Some(p) if now - (p.until + MARGIN_MS) < SAME_BLOCK_MS => Block { until, known, reserve, access, ..p },
+        _ => Block { since: now, until, known, told: false, reserve, access },
     };
     let why: String = why.trim().chars().take(300).collect();
     let _ = c.execute(
@@ -279,6 +303,13 @@ pub fn notice(path: &str, b: &Block, now: i64) -> String {
             (false, _) => format!("⏸️ È rimasta solo la riserva di Claude e non so fino a quando: riprovo da solo {at} e intanto tengo da parte i tuoi messaggi. {confirm}"),
         };
     }
+    if b.access && !b.known {
+        return if path == WALL {
+            "⏸️ Claude non accetta l'accesso (abbonamento o login): i turni degli ospiti sono fermi. Riprovo da solo ogni pochi minuti, ma i loro messaggi non li riprendo.".into()
+        } else {
+            "⏸️ Claude non accetta l'accesso (abbonamento o login): sono fermo. Riprovo da solo ogni pochi minuti e riprendo messaggi e lavori appena torna. Se dura, controlla l'abbonamento.".into()
+        };
+    }
     match (path, b.known) {
         (WALL, true) => format!("⏸️ I turni degli ospiti sono senza quota Claude {until}: a chi scrive dico quando riprovare, i loro messaggi non li riprendo da solo."),
         (WALL, false) => format!("⏸️ I turni degli ospiti sono senza quota Claude e non so fino a quando: riprovo {at}."),
@@ -294,6 +325,7 @@ pub fn cron_notice(name: &str, b: &Block, now: i64) -> String {
     match (b.known, long) {
         (true, true) => format!("⏸️ «{name}» è fermo: Claude è senza quota o credito {}, oltre la mezza giornata che aspetto. Se torna prima riparte da solo, se no resta fermo e lo dico qui.", until_text(b.until, now)),
         (true, false) => format!("⏸️ «{name}» è fermo: Claude è senza quota o credito {}. Riparte da solo appena torna, da dove era arrivato.", until_text(b.until, now)),
+        (false, _) if b.access => format!("⏸️ «{name}» è fermo: Claude non accetta l'accesso (abbonamento o login). Riprovo da solo ogni pochi minuti, per mezza giornata al massimo."),
         (false, _) => format!("⏸️ «{name}» è fermo: Claude è senza quota o credito e non so fino a quando. Riprovo da solo {}, per mezza giornata al massimo.", when(b.until, now)),
     }
 }
@@ -302,6 +334,8 @@ pub fn cron_notice(name: &str, b: &Block, now: i64) -> String {
 pub fn guest_line(b: &Block, now: i64) -> String {
     if b.known {
         format!("❌ Ora non riesco a rispondere: il servizio AI torna {}. Riscrivimi dopo quell'ora.", when(b.until, now))
+    } else if b.access {
+        "❌ Ora non riesco a rispondere: il servizio AI è fermo. Riscrivimi fra una decina di minuti.".into()
     } else {
         "❌ Ora non riesco a rispondere: il servizio AI è fermo. Riscrivimi fra mezz'ora.".into()
     }
@@ -342,6 +376,13 @@ mod tests {
         ];
         for q in quota {
             assert!(is_quota_error(q), "quota: {q}");
+        }
+        // 22/12, the account refused: same stop as the quota, but it says so
+        for q in [
+            "Topics: turno chiuso come error: Accesso al servizio non autorizzato.",
+            "errore di Claude: Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)",
+        ] {
+            assert!(is_quota_error(q) && is_access_error(q), "access: {q}");
         }
         let passing = [
             "⚠️ Rate limit reached. The AI service is temporarily overloaded. Please wait a moment and try again.",
@@ -480,7 +521,7 @@ mod tests {
         assert_eq!(when(at(2026, 11, 6, 19, 0).timestamp_millis(), now), "alle 19:00");
         assert_eq!(when(at(2026, 11, 7, 5, 0).timestamp_millis(), now), "domani alle 5:00");
         assert_eq!(when(at(2026, 11, 11, 5, 0).timestamp_millis(), now), "mer 11/11 alle 5:00");
-        let week = Block { since: now, until: at(2026, 11, 11, 5, 0).timestamp_millis(), known: true, told: false, reserve: false };
+        let week = Block { since: now, until: at(2026, 11, 11, 5, 0).timestamp_millis(), known: true, told: false, reserve: false, access: false };
         let n = notice(TOPICS, &week, now);
         assert!(n.starts_with("⏸️ Sono senza quota Claude fino a mer 11/11 alle 5:00:") && !n.contains("riprendo"), "oltre mezza giornata non promette la ripresa: {n}");
         let five = Block { until: at(2026, 11, 6, 19, 0).timestamp_millis(), ..week };

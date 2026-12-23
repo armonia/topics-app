@@ -166,7 +166,7 @@ test.describe("agents and jobs", () => {
     // Why the hub holds it, in its words, and since when it waits in line.
     await expect(quota).toContainText("in pausa: Claude frenato");
     await expect(quota).toContainText("in coda da 1 h 00");
-    await expect(level.getByTestId("agents-jobs-count-waiting")).toHaveText(withTopics ? "5" : "4");
+    await expect(level.getByTestId("agents-jobs-filter-waiting-count")).toHaveText(withTopics ? "5" : "4");
     await expect(level).not.toContainText("Rilascio di acme-web");
     // The way to the Board and to Automazioni (its calendar), inside Topics.
     await expect(level.getByTestId("agents-jobs-automations")).toHaveText("Automazioni");
@@ -255,7 +255,7 @@ test.describe("agents and jobs", () => {
     await second.getByTestId("agents-jobs-withdraw").click();
     await expect.poll(() => hub!.posts.filter((p) => p.path === "queue" && p.method === "DELETE").map((p) => p.id)).toEqual(["j-l2"]);
     await expect(level.getByTestId("agents-jobs-section-line").getByTestId("agents-jobs-row")).toHaveCount(1);
-    await expect(level.getByTestId("agents-jobs-count-waiting")).toHaveText(withTopics ? "4" : "3");
+    await expect(level.getByTestId("agents-jobs-filter-waiting-count")).toHaveText(withTopics ? "4" : "3");
   });
 
   test("a link opens the level on its filter; Automazioni opens on the gate and on the calendar, the late reminder kept", async ({ page }, testInfo) => {
@@ -363,7 +363,7 @@ test.describe("agents and jobs", () => {
       }
       await expect(level.getByTestId("agents-jobs-section-line")).toBeVisible({ timeout: 20_000 });
       // One sheet in sight: the level covers the menus it came from, with its way back and its close.
-      await expect(level.getByTestId("agents-jobs-back")).toHaveText("Sistema");
+      await expect(level.getByTestId("agents-jobs-back")).toHaveText("Attività");
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
@@ -382,7 +382,7 @@ test.describe("agents and jobs", () => {
       expect(widths.doc).toBeLessThanOrEqual(390);
       expect(widths.level).toBeLessThanOrEqual(390);
       await page.screenshot({ path: testInfo.outputPath("vero-agenti-e-lavori-telefono.png") });
-      // Back goes to System, one level up.
+      // Back goes one level up, to the parent it names.
       await level.getByTestId("agents-jobs-back").tap();
       await expect(level).toHaveCount(0);
       await expect(page.getByTestId("menu-system-status-menu")).toBeVisible();

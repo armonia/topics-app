@@ -69,7 +69,7 @@ export function createAdmission(ctx: DispatcherCtx) {
     }
   }
   /** What the board's cards weighed once they ran (`dispatch-card-weight.ts`), fed by the host's minute reading. */
-  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId) => deps.cardLastPeakGB?.(taskId) ?? null, store: deps.cardWeightStore });
+  const cardWeights: ReturnType<typeof createCardWeightMeter> = createCardWeightMeter({ now: () => deps.now?.() ?? Date.now(), checkPeakGB: (taskId) => deps.cardCheckPeakGB?.(taskId) ?? null, livePeakGB: (taskId, minReadings) => deps.cardLastPeakGB?.(taskId, minReadings) ?? null, store: deps.cardWeightStore });
   /** What one more card is priced at in memory, per board (`dispatch-card-price.ts`); no board in hand reads the dearer price. */
   const cardPrices: ReturnType<typeof createCardPrices> = createCardPrices({
     measured: (projectId) => cardWeights.measuredGB(projectId),
@@ -127,7 +127,7 @@ export function createAdmission(ctx: DispatcherCtx) {
   function localTurns(): number {
     return [...inFlight.values()].filter((slot) => !isNodeSessionKey(slot.sessionKey)).length;
   }
-  function floorVerdict(cleanupReservations = true, projectId?: string | null, priceGB?: number, floorGB?: number, nativeChild = false): ResourceFloorVerdict {
+  function floorVerdict(cleanupReservations = true, projectId?: string | null, priceGB?: number, floorGB?: number, nativeChild = false, childrenHere = false): ResourceFloorVerdict {
     const price = priceGB ?? agentMemPrice(projectId);
     const launchEntries = regularLocalLaunchEntries(cleanupReservations);
     const launches = launchEntries.map(([, at]) => at);
@@ -138,7 +138,11 @@ export function createAdmission(ctx: DispatcherCtx) {
     const exemptReservedCards = exemptTaskIds.length;
     // A native child is judged on the real memory alone: the cards' reserve is a forecast and
     // the kernel's reading already holds what they really use.
-    const reserved = resources ? 0 : (nativeChild ? 0 : cardPrices.reservedMemGB(launchEntries, Date.now())) + exemptReservedGB;
+    // A newborn sub-agent is the exception: it is in no reading yet, so it is reserved in both
+    // modes, for children and cards alike (SUBAGENT-15).
+    const recentChildren = deps.recentSubagents?.() ?? 0;
+    const reserved = (resources ? 0 : (nativeChild ? 0 : cardPrices.reservedMemGB(launchEntries, Date.now())) + exemptReservedGB)
+      + recentChildren * childPriceGB();
     // TWO QUESTIONS, AND EACH GETS ITS OWN CENSUS WHOLE.
     //
     // `ourWorkRunning` is the SAME "zero" the budget axis counts for
@@ -160,10 +164,10 @@ export function createAdmission(ctx: DispatcherCtx) {
       cardGB: price,
       ...(floorGB != null ? { floorGB } : {}),
       reservedGB: reserved,
-      reservedCards: resources ? 0 : launches.length + exemptReservedCards,
-      spendingHere: launches.length + exemptReservedCards + Math.max(0, checks) > 0,
+      reservedCards: (resources ? 0 : launches.length + exemptReservedCards) + recentChildren,
+      spendingHere: launches.length + exemptReservedCards + recentChildren + Math.max(0, checks) > 0,
       ourWorkRunning: (localMemorySeatTaken() ? 1 : 0) + Math.max(0, checks)
-        + noCheckExemptions.untrackedCount(new Set(inFlight.keys())) > 0,
+        + noCheckExemptions.untrackedCount(new Set(inFlight.keys())) > 0 || childrenHere,
     }) ?? { reason: null, kind: null, memoryFirstCardExempt: false };
   }
   function admissionVerdictNow(): ResourceFloorVerdict {
@@ -345,18 +349,43 @@ export function createAdmission(ctx: DispatcherCtx) {
    * pays its real cost (a message array in the running server, with a floor of
    * its own); a CLI child is a process and keeps the CLI price and floor.
    */
+  function childPriceGB(): number {
+    return deps.isCliRuntime?.() ? reservationForRuntime(true) : NATIVE_CHILD_PRICE_GB;
+  }
   function childAdmissionPreview(): DispatchAdmission | null {
     const cli = deps.isCliRuntime?.() ?? false;
-    const price = cli ? reservationForRuntime(true) : NATIVE_CHILD_PRICE_GB;
+    const price = childPriceGB();
+    let needGB: number | undefined;
     const floorGB = cli ? undefined : NATIVE_CHILD_FLOOR_GB;
-    return buildDispatchAdmissionPreview({
+    const preview = buildDispatchAdmissionPreview({
       frozenCount: activeFrozenCount,
       drainBlock: ctx.runs.drainBlock,
-      floorVerdict: () => floorVerdict(false, undefined, price, floorGB, !cli),
+      floorVerdict: () => {
+        const ask = (childrenHere: boolean) => {
+          const v = floorVerdict(false, undefined, price, floorGB, !cli, childrenHere);
+          needGB = v.startGB;
+          return v;
+        };
+        const verdict = ask(false);
+        // The first-seat exemption is for a machine with nothing of ours on it, and live sub-agents
+        // are ours: without this a chat with no card running is never held by memory (SUBAGENT-15).
+        // A newborn counts too: in a burst its row is not written yet.
+        if (!verdict.memoryFirstCardExempt || !(deps.liveLocalSubagents?.() || deps.recentSubagents?.())) return verdict;
+        const held = ask(true);
+        // A window still warming up measures nothing: it holds no child that the exemption let through.
+        return held.kind === "memory_warmup" ? verdict : held;
+      },
       globalCap: () => deps.svc.getGlobalCap(),
       budgetVerdict: (cap) => budgetVerdict(cap, price, undefined, undefined, !cli),
       memoryClause,
     });
+    // `null` is how a count-mode preview says yes: this door needs an answer, with the memory on it.
+    const answer: DispatchAdmission = preview ?? { admit: true, blockedBy: null, firstAgentExempt: false, costCoreUnits: 0 };
+    const held = (() => { try { return deps.heldMemory?.() ?? null; } catch { return null; } })();
+    const freeGB = held?.measurable ? held.heldGB : null;
+    // No reading, or no line it was held against (no resource gate): unmeasured.
+    if (freeGB == null || needGB == null) return { ...answer, memoryUnknown: true };
+    return { ...answer, memoryFreeGB: freeGB, memoryNeedGB: needGB };
   }
   /**
    * A LIGHT CARD IS HELD BY THE MEMORY GATES ONLY IF IT WOULD STILL BE HELD AT
