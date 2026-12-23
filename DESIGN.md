@@ -321,3 +321,6 @@ barra dei menu.
   alla finestra: sta in fondo alla barra laterale, dove stanno gli avvisi di aggiornamento, e si
   chiude con la X. All'avvio non si chiede niente a nessuno: una conferma dal telefono parte solo da
   un gesto, in un dialogo che dice cosa fare e, scaduto, si chiude e non torna.
+- 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
+  quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
+  puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.

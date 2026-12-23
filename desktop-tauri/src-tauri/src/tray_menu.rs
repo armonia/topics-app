@@ -45,24 +45,22 @@ pub enum Table {
     Week,
 }
 
-/// The widest a tab stop may go: `menuTextMax` of the original tray (540 - 104). AppKit puts about 103 pt of
-/// image and margins around a row's text, and past this the menu grows wider than its cards; the original
-/// itself notes that beyond ~460 the menu clips (ClaudeUsage.swift, agents table).
-#[cfg(test)]
-pub const TAB_MAX: f64 = 436.0;
+/// What AppKit puts around a row's text: margins, icon, submenu arrow or the ⌘ keys (102 pt measured, 2 spare).
+const ROW_CHROME: f64 = 104.0;
+/// The widest the text of a native row may be: past it the menu grows wider than its cards, empty on their right.
+pub const TAB_MAX: f64 = crate::tray_menu_pic::MENU_W as f64 - ROW_CHROME;
 
 impl Table {
     pub fn tabs(self) -> &'static [f64] {
         match self {
             Table::Plain => &[],
-            Table::Projects => &[238.0, 280.0, 322.0, 366.0, 436.0],
-            // The original's [275, 330, 405, 470] ended 34 pt past the margin, where the menu clips; the same
-            // steps (55, 75, 65) are squeezed to 56, 62, 56 so the memory column ends on 436 like the projects'.
-            Table::Procs => &[262.0, 318.0, 380.0, 436.0],
-            Table::RemoteProcs => &[380.0, 436.0],
-            Table::Agents => &[145.0, 235.0, 315.0, 436.0],
-            Table::AgentWork => &[300.0, 436.0],
-            Table::Week => &[225.0, 315.0, 405.0],
+            // the width of each column is the step to the next stop, the last one always the edge
+            Table::Projects => &[TAB_MAX - 198.0, TAB_MAX - 156.0, TAB_MAX - 114.0, TAB_MAX - 70.0, TAB_MAX],
+            Table::Procs => &[TAB_MAX - 174.0, TAB_MAX - 118.0, TAB_MAX - 56.0, TAB_MAX],
+            Table::RemoteProcs => &[TAB_MAX - 56.0, TAB_MAX],
+            Table::Agents => &[TAB_MAX - 291.0, TAB_MAX - 201.0, TAB_MAX - 121.0, TAB_MAX],
+            Table::AgentWork => &[TAB_MAX - 136.0, TAB_MAX],
+            Table::Week => &[TAB_MAX - 211.0, TAB_MAX - 121.0, TAB_MAX - 31.0],
         }
     }
 }
@@ -717,8 +715,8 @@ pub(crate) fn automation_nodes(body: &Option<String>, now_secs: i64, offset: i64
     if let Some(c) = v.get("calendar") {
         let next = c.get("next").filter(|x| !s(x, "title").is_empty());
         let when = next.and_then(|x| x.get("at").and_then(Value::as_i64)).map(|at| format!(" · {}", when_text(at, now_secs, offset)));
-        // the count and the time on the row, the next event's title whole on the small line under it: a title is
-        // free text, and on the row it ran past the menu or was cut
+        // the count and the time on the row, the next event's title on the small line under it, where the menu
+        // shortens it to its own width
         let mut cells = vec![format!("In calendario · {}{}", n(c, "count") as i64, when.unwrap_or_default())];
         cells.extend(next.map(|x| second_line(s(x, "title"))));
         out.push(with_icon("sf:calendar", Node::Row { id: "open:calendar".into(), cells, header: false, table: Table::Plain, look: Look::default(), children: Vec::new() }));
