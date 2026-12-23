@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useImperativeHandle, forwardRef, useRef, Suspense } from 'react';
+import { useState, useEffect, useCallback, useImperativeHandle, forwardRef, Suspense } from 'react';
 import { copyText } from '../../lib/clipboard';
 import { X, File, Copy, Check, Pin } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
