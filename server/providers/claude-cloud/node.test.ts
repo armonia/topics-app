@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
 import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSlug, type GitRun } from "./node";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
+import { NODE_STALL_MS, observeRun, type StallWatch } from "../../services/node-run-stall";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
 
 const sh = (args: string[], cwd?: string) => {
@@ -366,6 +367,27 @@ describe("nodo cloud", () => {
     expect(r.dispatchState).toBe("needs_input");
     expect(r.dispatchError).toBe("cloud_session_stalled");
     expect(r.deliveryBranch).toBeNull();
+  });
+
+  // A working session moves nothing in the report: without `aliveAt` the lane requeued it after three hours.
+  test("a session that sends events and no comment is not stalled for the lane", async () => {
+    const cloud = fakeCloud();
+    const launchedAt = 1_000;
+    let t = launchedAt;
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, now: () => t });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
+    await node.readRun({ runId });
+    let watch: StallWatch | undefined;
+    let stalled = false;
+    for (let i = 1; t <= launchedAt + NODE_STALL_MS + 30 * 60_000; i++) {
+      t += 10 * 60_000;
+      cloud.events.push({ type: "assistant", uuid: `beat-${i}` });
+      const report = await node.readRun({ runId });
+      expect(report.aliveAt).toBe(t);
+      ({ watch, stalled } = observeRun(watch, report, { now: t, launchedAt }));
+      if (stalled) break;
+    }
+    expect(stalled).toBe(false);
   });
 
   test("un permesso chiesto riceve la risposta della politica, una volta sola", async () => {

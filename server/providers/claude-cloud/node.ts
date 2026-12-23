@@ -697,7 +697,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         comments.push(note(`stall-${input.runId}`, `La sessione cloud non manda eventi da ${minutes} minuti: l'ho fermata. Guardala su ${link}`));
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_session_stalled", comments, reason: `la sessione cloud è rimasta muta per ${minutes} minuti`, ...EMPTY };
       }
-      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
+      // `aliveAt`: a working session changes nothing else in the report, and the lane's stall rule (`node-run-stall.ts`) needs a beat.
+      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY, aliveAt: run.lastEventAt };
       deps.bridge?.end?.(run.taskId);
 
       if (run.failed) {
