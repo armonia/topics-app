@@ -131,8 +131,10 @@ export function gitQuestions(report: string, knownIds?: ReadonlySet<string>): { 
 /** Extensions that make a backticked token a path rather than a name. */
 const EXTENSIONS = /\.(ts|tsx|js|jsx|mjs|sql|json|md|sh|rs|css|html|yml|yaml)$/;
 
-/** `.md/.txt/.js`: a list of extensions, which names no file. */
-const EXTENSION_LIST = /^\.[a-z0-9]+(?:\/\.[a-z0-9]+)+$/i;
+/** `.md/.txt/.js`, `.test.ts/.test.tsx`: bare suffixes, which name no file.
+ *  Only known compounds, so `.cache/.x.json` stays a path. */
+const SUFFIX = String.raw`(?:\.(?:test|spec|d))?\.[a-z0-9]+`;
+const EXTENSION_LIST = new RegExp(`^${SUFFIX}(?:/${SUFFIX})*$`, "i");
 
 /** What the path pattern leaves behind in front of a match: `~/`, the `/` of an
  *  absolute path, or the dot of `.github/` and `.md`. Not the `//` of a URL. */
