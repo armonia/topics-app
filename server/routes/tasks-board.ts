@@ -5,6 +5,7 @@
  * here, and every closure value the block used arrives through
  * `BoardRouteDeps` under the same name.
  */
+import { refuseArchived } from "./tasks-archived";
 import { boardListBody, parseDoneLimit } from "./board-list";
 import { askClassRefusal, parseAskClass, restartAskRefusal } from "../../shared/ask-class";
 import { resolveReservedAskClasses } from "../services/app-settings";
@@ -191,7 +192,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     } catch { return false; }
   };
 
-  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
+  const { landAfterPersonOk, approveCardAsPerson, approvableCards } = createPersonOkLand({ db: ctx.db, svc, checksRedGate, json, enqueueLand, broadcastToAll, boardOfSession });
   // A person's answer in a chat that names this card (lib/chat-card-approval.ts), and the panel's
   // look at the same cards before the click.
   ctx.approveCardAsPerson = approveCardAsPerson;
@@ -706,6 +707,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const body = (await readJSON(req)) as any;
       const decision = body?.decision === "approve" ? "approve" : body?.decision === "reject" ? "reject" : null;
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
+      const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
+      if (archived) return archived;
       // A task with red checks is not accepted by inattention: see
       // `checksRedGate`, which is the land's gate too.
       if (decision === "approve") {
@@ -746,6 +749,12 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         const said = typeof body?.comment === "string" ? body.comment.trim() : "";
         // The clock of a real approval: a queue removal older than it is re-armed (`lastApprovalAt`).
         recordPathEvent(ctx.db, bReview.taskId, "approved");
+        // Why it was approved, when the verdict says so (`review_task`): a comment of the signer, after the gates.
+        const note = typeof body?.note === "string" ? body.note.trim() : "";
+        if (note) {
+          try { svc.addComment({ taskId: bReview.taskId, author: signer, content: note, projectId: bReview.projectId, origin: actionOrigin }); }
+          catch { /* the verdict counts more than its note */ }
+        }
         // "Already on main" is a merge a land saw, not a deduced `landed` (c2908b93): that one enters the phase.
         // Merge switch off and code to land: the card waits in review with the land spelled out. Shared by
         // the normal approve and by `force` (the red-checks override clears the checks gate only, never this).
@@ -1243,7 +1252,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const target = root?.id ?? bComments.taskId;
           const answerTo = typeof body?.answerTo === "string" ? body.answerTo : undefined;
           const open = pendingRoutedAsk(target);
-          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || (await isVerifiedPerson(req, ctx.db));
+          const text = typeof body?.content === "string" ? body.content : "", mayConfirm = !isConfirmReply(text) || isPersonByInterface(req, ctx.db); // no signature on a send
           // A MAIL WAITING IN THE REGISTER is answered from its row: after a
           // restart nobody polls for this question any more, and the yes still
           // belongs to the message it was asked about (lib/outbound-mail-ledger.ts).

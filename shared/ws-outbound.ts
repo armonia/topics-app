@@ -1442,8 +1442,10 @@ const attentionSnapshotSchema = z.looseObject({
 });
 
 /**
- * Every subject that is not idle, at every open of a socket of the person:
- * the client REPLACES its attention store with it (ATTN-07). Owner-only.
+ * Every subject that is not idle, and the idle ones that still say something
+ * (unread messages), at every open of a socket of the person and once after a
+ * start with much to say: the client REPLACES its attention store with it
+ * (ATTN-07). Owner-only.
  * Sender `server/attention/store.ts` (`attentionInitFrame`), through the WS
  * open burst in `server.ts`.
  */

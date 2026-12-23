@@ -6,7 +6,7 @@
 //! Card 1aba05b4.
 
 use crate::mac::{class, id, msg_send, nil, NSRect, NSSize};
-use crate::tray_menu::{Look, Priority, Table};
+use crate::tray_menu::{Look, Priority, Table, TAB_MAX};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
 use std::sync::Mutex;
@@ -67,6 +67,11 @@ pub const NAME_PT: f64 = 13.0;
 pub const NUM_PT: f64 = 12.5;
 pub const SMALL_PT: f64 = 10.5;
 pub const HEAD_PT: f64 = 10.0;
+/// `NSTextAlignmentRight`: 1 only on Intel. Apple Silicon has the iOS values, where 1 centres: every cell was
+/// centred on its stop, so the last column ran past it and its longest value set the width of the menu.
+const TEXT_ALIGN_RIGHT: isize = if cfg!(target_arch = "x86_64") { 1 } else { 2 };
+/// The least space between a name and the first number of its row.
+const NAME_GAP: f64 = 8.0;
 /// `NSFontWeightSemibold`.
 const SEMIBOLD: f64 = 0.3;
 /// Symbol size of an icon in front of a row, and the size of a provider's logo and a project's picture.
@@ -195,8 +200,46 @@ unsafe fn plain_title(title: &str, enabled: bool) -> id {
     let _: () = msg_send![d, setObject: font, forKey: ns("NSFont")];
     let _: () = msg_send![d, setObject: color, forKey: ns("NSColor")];
     let s: id = msg_send![class!(NSAttributedString), alloc];
-    let s: id = msg_send![s, initWithString: ns(title), attributes: d];
+    let s: id = msg_send![s, initWithString: ns(&fit(title, font, TAB_MAX)), attributes: d];
     msg_send![s, autorelease]
+}
+
+/// The width of `text` in `font`, in points.
+unsafe fn text_width(text: &str, font: id) -> f64 {
+    let d: id = msg_send![class!(NSMutableDictionary), dictionary];
+    let _: () = msg_send![d, setObject: font, forKey: ns("NSFont")];
+    let size: NSSize = msg_send![ns(text), sizeWithAttributes: d];
+    size.width
+}
+
+/// `text` whole when it is at most `room` points wide, else the longest `clip` of it that is.
+unsafe fn fit(text: &str, font: id, room: f64) -> String {
+    if text_width(text, font) <= room {
+        return text.to_string();
+    }
+    let (mut fits, mut over) = (1, text.chars().count());
+    while over - fits > 1 {
+        let mid = (fits + over) / 2;
+        if text_width(&clip(text, mid), font) <= room { fits = mid } else { over = mid }
+    }
+    clip(text, fits)
+}
+
+/// `text` on as many lines of `room` points as it needs, broken between its « · » parts: a summary is read
+/// whole, so it takes a line more instead of losing its end. A part too long for a line of its own is shortened.
+unsafe fn wrap(text: &str, font: id, room: f64) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for part in text.split(" · ") {
+        if let Some(last) = lines.last_mut() {
+            let joined = format!("{last} · {part}");
+            if text_width(&joined, font) <= room {
+                *last = joined;
+                continue;
+            }
+        }
+        lines.push(fit(part, font, room));
+    }
+    lines.join("\n")
 }
 
 /// An item's icon: an app's own icon from its bundle, or a system symbol (template, so it follows the menu's ink).
@@ -308,6 +351,9 @@ unsafe fn attrs(font: id, color: id, para: id) -> id {
     d
 }
 
+/// The width of an inline symbol, and of the place one leaves empty.
+const ARROW_W: f64 = 13.0;
+
 /// An inline symbol (13×12, as the original tray's `inlineIcon`) as an attributed piece.
 unsafe fn inline_symbol(spec: &str) -> Option<id> {
     let image = icon_image(spec);
@@ -316,7 +362,7 @@ unsafe fn inline_symbol(spec: &str) -> Option<id> {
     }
     let att: id = msg_send![class!(NSTextAttachment), new];
     let _: () = msg_send![att, setImage: image];
-    let _: () = msg_send![att, setBounds: NSRect::new(crate::mac::NSPoint::new(0.0, -2.0), NSSize::new(13.0, 12.0))];
+    let _: () = msg_send![att, setBounds: NSRect::new(crate::mac::NSPoint::new(0.0, -2.0), NSSize::new(ARROW_W, 12.0))];
     let piece: id = msg_send![class!(NSAttributedString), attributedStringWithAttachment: att];
     let _: () = msg_send![att, release];
     Some(piece)
@@ -326,10 +372,10 @@ unsafe fn inline_symbol(spec: &str) -> Option<id> {
 unsafe fn blank_slot() -> Option<id> {
     // an attachment with no image has no width: a transparent image of the arrow's size is what holds the place
     let blank: id = msg_send![class!(NSImage), alloc];
-    let blank: id = msg_send![blank, initWithSize: NSSize::new(13.0, 12.0)];
+    let blank: id = msg_send![blank, initWithSize: NSSize::new(ARROW_W, 12.0)];
     let att: id = msg_send![class!(NSTextAttachment), new];
     let _: () = msg_send![att, setImage: blank];
-    let _: () = msg_send![att, setBounds: NSRect::new(crate::mac::NSPoint::new(0.0, -2.0), NSSize::new(13.0, 12.0))];
+    let _: () = msg_send![att, setBounds: NSRect::new(crate::mac::NSPoint::new(0.0, -2.0), NSSize::new(ARROW_W, 12.0))];
     let piece: id = msg_send![class!(NSAttributedString), attributedStringWithAttachment: att];
     let _: () = msg_send![att, release];
     let _: () = msg_send![blank, release];
@@ -344,8 +390,7 @@ unsafe fn row_title(r: &TableRow) -> id {
     let opts: id = msg_send![class!(NSDictionary), dictionary];
     for &loc in r.tabs {
         let tab: id = msg_send![class!(NSTextTab), alloc];
-        // NSTextAlignmentRight = 1 on macOS.
-        let tab: id = msg_send![tab, initWithTextAlignment: 1isize, location: loc, options: opts];
+        let tab: id = msg_send![tab, initWithTextAlignment: TEXT_ALIGN_RIGHT, location: loc, options: opts];
         let _: () = msg_send![stops, addObject: tab];
         let _: () = msg_send![tab, release];
     }
@@ -370,12 +415,13 @@ unsafe fn row_title(r: &TableRow) -> id {
         // (kind, owner, since), small and grey; the header has one too (the summary under «PROGETTI») allow-italian: quoted menu wording
         if cell.starts_with('\n') || (!r.header && i > r.tabs.len()) {
             let piece: id = msg_send![class!(NSAttributedString), alloc];
-            let piece: id = msg_send![piece, initWithString: ns(&format!("\n{}", cell.trim_start_matches('\n'))), attributes: attrs(small_regular, dim, para)];
+            let under = cell.trim_start_matches('\n');
+            let under = if r.header { wrap(under, small_regular, TAB_MAX) } else { fit(under, small_regular, TAB_MAX) };
+            let piece: id = msg_send![piece, initWithString: ns(&format!("\n{under}")), attributes: attrs(small_regular, dim, para)];
             let _: () = msg_send![out, appendAttributedString: piece];
             let _: () = msg_send![piece, release];
             continue;
         }
-        let text = if i == 0 { cell.clone() } else { format!("\t{cell}") };
         let (font, color) = if r.header {
             (small, dim)
         } else if i == 0 {
@@ -384,6 +430,17 @@ unsafe fn row_title(r: &TableRow) -> id {
             (num_font, dim)
         } else {
             (num_font, label)
+        };
+        // a name ends before the first number of its row, whatever its length: past it, it pushed the columns
+        let text = if i > 0 {
+            format!("\t{cell}")
+        } else {
+            let arrow = if !r.header && (r.look.arrow_slot || r.look.priority != Priority::Normal) { ARROW_W + text_width(" ", font) } else { 0.0 };
+            let room = match (r.tabs.first(), r.cells.get(1)) {
+                (Some(stop), Some(next)) => stop - text_width(next, if r.header { small } else { num_font }) - NAME_GAP,
+                _ => TAB_MAX,
+            };
+            fit(cell, font, room - arrow)
         };
         // A priority other than normal goes before the name, as the Projects page draws it.
         if i == 0 && !r.header {
@@ -423,7 +480,7 @@ unsafe fn row_title(r: &TableRow) -> id {
             }
         }
         let piece: id = msg_send![class!(NSAttributedString), alloc];
-        let piece: id = msg_send![piece, initWithString: ns(&if i == 0 && !r.tabs.is_empty() { clip(&text, 34) } else { text }), attributes: attrs(font, color, para)];
+        let piece: id = msg_send![piece, initWithString: ns(&text), attributes: attrs(font, color, para)];
         let _: () = msg_send![out, appendAttributedString: piece];
         let _: () = msg_send![piece, release];
     }
@@ -496,3 +553,7 @@ pub fn symbol_mask(name: &str) -> Option<crate::tray_menu_pic::Mask> {
 #[cfg(test)]
 #[path = "tray_menu_native_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tray_menu_width_tests.rs"]
+mod width_tests;

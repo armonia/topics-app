@@ -73,6 +73,13 @@ export interface MergeOutcome {
  */
 export interface SystemAction { reason: string; closeProof?: string }
 
+/** One card as the dispatch queue reads it (see `TaskService.queueCards`). */
+export type QueueCard = Pick<Task,
+  "id" | "projectId" | "text" | "priority" | "createdAt" | "model" | "topicsRouting" | "assignedTopicId"
+  | "dispatchState" | "dispatchError" | "dispatchAttempts" | "dispatchDeferredUntil" | "dispatchWeight"
+  | "blockedByTaskId" | "reuseBlockerContext"
+> & { queueable: boolean };
+
 export interface TaskService {
   create(input: CreateTaskInput): Task;
   get(taskId: string, opts?: { projectId?: string }): { task: Task; comments: TaskComment[]; children: Task[] } | null;
@@ -102,6 +109,16 @@ export interface TaskService {
    * the other todos (`[LAG]` 16/12/2026, notifyMemoryQueue -> all).
    */
   memoryWaiterIds(): string[];
+  /**
+   * The fields the dispatch queue reads of these cards, in one statement and
+   * with no hydration (no comments, labels, chats or step counts): the memory
+   * queue is rebuilt after every tick and every run that ends. `queueable` is
+   * the cut of the dispatcher's todo feed (a live root in todo). Order: the
+   * most recently updated first, as `list` with scope `all`.
+   */
+  queueCards(ids: string[]): QueueCard[];
+  /** These cards as `get` hydrates them, in one batch and without threads or children. */
+  cardsByIds(ids: string[]): Task[];
   /**
    * The card a chat topic belongs to, or `null`.
    *
