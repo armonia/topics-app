@@ -28,6 +28,7 @@
  */
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { OpenQuestion } from '../../../shared/open-questions';
+import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
   firingAlerts, quotaLines, servicesDown, waitingItems,
@@ -66,6 +67,18 @@ export type BellEntry =
 
 /** An open question with the chat it was asked in: what the bell lists and answers. */
 export interface BellOpenQuestion { question: OpenQuestion; chatName: string; sessionKey: string }
+
+/**
+ * The open questions whose chat is still here. The chat is read by its id, the
+ * key of the map: searching the map's values copied all of it (16,000 topics,
+ * 135 KB) once per question at every topic change.
+ */
+export function questionsOfLiveChats(questions: readonly OpenQuestion[], topics: Readonly<Record<string, Topic>>): BellOpenQuestion[] {
+  return questions.flatMap((question): BellOpenQuestion[] => {
+    const chat = topics[question.topicId];
+    return chat && !chat.archived ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
+  });
+}
 
 export interface BellGroup {
   key: BellGroupKey;
