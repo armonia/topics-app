@@ -48,6 +48,10 @@ export interface FpsSample {
 
 /** Idle burst: abbastanza frame per una stima solida, il minimo tempo sveglio. */
 const MEASURE_MS_IDLE = 400;
+/** The idle burst also ends at this many frames (400 ms at 60 Hz): a 120 Hz
+ *  display gives the same estimate in half the time, so at rest the probe costs
+ *  the same drawing at any rate. */
+const MEASURE_FRAMES_IDLE = 24;
 /** Active: il loop gira comunque, la finestra decide solo la cadenza di emissione. */
 const MEASURE_MS_ACTIVE = 1000;
 const IDLE_MS = 4000;
@@ -127,7 +131,10 @@ function measure(now: number) {
   }
   frames++;
   const elapsed = now - windowStart;
-  if (elapsed >= (activeRefs > 0 ? MEASURE_MS_ACTIVE : MEASURE_MS_IDLE)) {
+  const done = activeRefs > 0
+    ? elapsed >= MEASURE_MS_ACTIVE
+    : elapsed >= MEASURE_MS_IDLE || frames >= MEASURE_FRAMES_IDLE;
+  if (done) {
     pushSample(Math.round((frames * 1000) / elapsed));
     frames = 0;
     if (activeRefs > 0) {

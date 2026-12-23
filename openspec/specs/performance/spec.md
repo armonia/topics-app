@@ -486,7 +486,9 @@ dal contare i confini invece degli intervalli: se il numero mente, ogni diagnosi
 che ci si appoggia parte storta.
 
 A RIPOSO la sonda SHALL DORMIRE fra una raffica e l'altra — è tutto il punto di non
-contare i fotogrammi a tempo pieno. In modalità attiva le finestre consecutive
+contare i fotogrammi a tempo pieno. Una raffica a riposo SHALL chiudersi dopo 24
+fotogrammi (o 400 ms, il primo che arriva): su uno schermo a 120 Hz la sonda
+SHALL NOT chiedere più fotogrammi che a 60. In modalità attiva le finestre consecutive
 SHALL concatenarsi senza perdere un fotogramma al cambio.
 
 Lo smontaggio SHALL fermare il ciclo.

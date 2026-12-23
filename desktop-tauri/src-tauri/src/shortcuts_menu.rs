@@ -91,9 +91,11 @@ pub(crate) fn install_shortcut_forwarder(app: &tauri::AppHandle) {
     // la NSView della sua webview di UI. Se un giorno questa riga si spostasse
     // dopo l'avvio dell'event loop tornerebbe `None` con una pane aperta — e
     // senza registro il monitor NSEvent esce prima di guardare ⌘R.
+    crate::refresh_rate::load_settings();
     if let Some(win) = app.get_webview_window("main") {
         register_ui_webview(&win, "main");
     }
+    crate::refresh_rate::watch_power(app);
 
     let app = app.clone();
     let mask: u64 = 1 << 10; // NSEventMaskKeyDown
