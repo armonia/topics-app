@@ -62,6 +62,12 @@ test("each question of one panel carries its own, and an option label counts", a
   expect(sent).toEqual([]);
 });
 
+test("a delivery that only offers the board action is not a question", async () => {
+  const { sent, fetchImpl } = server();
+  await callCommentTask(args, { task_id: "x", content: "Schermate pronte.", options: ["Landa su main"] }, fetchImpl);
+  expect(sent).toHaveLength(1);
+});
+
 test("a comment without options is not a question", async () => {
   const { sent, fetchImpl } = server();
   await callCommentTask(args, { task_id: "x", content: "Schermate pronte." }, fetchImpl);

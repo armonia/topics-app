@@ -7,7 +7,8 @@ nome del campo dove allegarle: in chat (`ask_user_question`,
 `ask_user_question` la regola vale per ogni singola domanda. Le parole dentro
 codice e link NON SHALL contare. Una domanda che parla di immagini senza niente
 da guardare SHALL passare dichiarandolo con l'elenco vuoto (`images: []`,
-`media: []`).
+`media: []`). Un commento le cui opzioni sono tutte azioni della board
+(«Landa su main») è una consegna, non una domanda, e NON SHALL essere fermato.
 
 #### Scenario: foto nominate e non allegate
 - **GIVEN** una domanda «Quale schermata preferisci?» senza immagini

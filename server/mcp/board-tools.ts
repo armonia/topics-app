@@ -1,5 +1,6 @@
 /** Board tools: the task tools of a project session and the global coordinator task tools. */
 import { PARKED_WAITED_OUT, acceptanceBarLine } from "../../shared/board";
+import { questionAsksHuman } from "../../shared/board-questions";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { CHECKS_LEG_MS } from "../services/checks-gate";
 import { createOutageClock, httpJson } from "./topics-http";
@@ -403,11 +404,12 @@ export async function callCommentTask(
   const options = Array.isArray(toolArgs.options)
     ? toolArgs.options.filter((o): o is string => typeof o === "string" && !!o.trim())
     : [];
-  if (options.length > 0) {
-    // With options the comment is a question on the card: same rule as the chat.
+  if (options.length > 0) reqBody.options = options;
+  if (options.length > 0 && questionAsksHuman({ options })) {
+    // A question on the card, same rule as the chat. A delivery that only
+    // offers board actions is not one.
     const attached = Array.isArray(reqBody.media) ? reqBody.media.length : 0;
     assertPicturesAttached("comment_task", "media", [toolArgs.content, ...options], attached, toolArgs.media);
-    reqBody.options = options;
   }
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/comments`;
   const res = await httpJson<CommentResp>(args, "POST", path, reqBody, fetchImpl);
