@@ -873,6 +873,9 @@ export default defineConfig({
         // An empty turn the machine stopped: one neutral line, no Riprova,
         // live and after a reload. Filmed on the engine that ships.
         "**/machine-stop-no-retry.spec.ts",
+        // A new chat asks nobody for a signature: the notice belongs to the
+        // desktop app, whose engine is this one.
+        "**/new-chat-person-signature.spec.ts",
         // A chat inside a project pane, or one opened mid-turn, shows the whole
         // turn without a reload: a real server turn from a fake CLI, read in
         // the DOM of the engine that ships.

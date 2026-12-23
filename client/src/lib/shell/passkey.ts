@@ -7,11 +7,12 @@
 // assertion challenge is base64url(sha256(payload)), payload = `v2\nMETHOD\npath\nbodyHash\nts\nnonce`.
 
 import { isTauri } from './index';
+import { mayAskThePerson, type GestureInit } from './personGesture';
 import { newNonce, requestBodyBytes, sha256Hex } from './personKey';
 
 export const PASSKEY_HEADER = 'X-Topics-Passkey';
 
-type Send = (path: string, init?: RequestInit) => Promise<Response>;
+type Send = (path: string, init?: GestureInit) => Promise<Response>;
 
 interface RegisteredPasskey {
   credentialId: string;
@@ -134,22 +135,30 @@ export async function passkeyHeader(
   }
 }
 
-export async function isPersonOnly(res: Response): Promise<boolean> {
-  if (res.status !== 403) return false;
+/**
+ * Would the server take a reserved write from the person on this device, asking at most for a signature this
+ * device can give? Read BEFORE a choice that has no server row yet, so the app never shows a level the chat
+ * will not get. A server that does not say it means no.
+ */
+export async function personCanAct(send: Send): Promise<boolean> {
   try {
-    return ((await res.clone().json()) as { code?: unknown }).code === 'person_only';
+    const res = await send('/api/person-key', { headers: { 'X-Topics-Action-Origin': 'interface' } });
+    const state = (await res.json()) as { enrolled?: boolean; accepted?: boolean };
+    if (state.accepted === true) return true;
+    if (isTauri) return state.enrolled === true;
+    return hasCredentials() && (await listPasskeys(send)).length > 0;
   } catch {
     return false;
   }
 }
 
 /**
- * Sends the request; on a 403 `person_only` and with a registered passkey, signs and retries ONCE.
- * Anything else returns the original response untouched.
+ * Sends the request; on a 403 `person_only` to something the person asked for (`personGesture.ts`), and with a
+ * registered passkey, signs and retries ONCE. Anything else returns the original response untouched.
  */
-export async function withPasskeyRetry(path: string, init: RequestInit | undefined, send: Send): Promise<Response> {
+export async function withPasskeyRetry(path: string, init: GestureInit | undefined, send: Send): Promise<Response> {
   const first = await send(path, init);
-  if (isTauri || !hasCredentials() || !(await isPersonOnly(first))) return first;
+  if (isTauri || !hasCredentials() || !(await mayAskThePerson(first, init))) return first;
   const allow = await listPasskeys(send);
   if (allow.length === 0) return first;
   const body = await requestBodyBytes(init);

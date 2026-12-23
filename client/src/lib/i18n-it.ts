@@ -1456,6 +1456,7 @@ const IT: Dict = {
   'chat.empty.autonomyAsk': 'chiede prima di agire',
   'chat.empty.autonomyAutoApply': 'applica da sé',
   'chat.empty.autonomyYolo': 'agisce senza chiedere',
+  'chat.autonomy.freeRefused': '«Libero» non è disponibile: su questo dispositivo manca la firma della persona. La chat resta com\'è.',
   'chat.empty.contextFiles': '{n} file di contesto',
   'chat.empty.mcpBridge': 'solo gli strumenti di Topics',
   'chat.empty.project': 'nel progetto {name}',
