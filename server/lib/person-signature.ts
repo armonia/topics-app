@@ -164,13 +164,17 @@ export function isPersonByInterface(req: Request, db: Database | null | undefine
   return resolveRequestSigner(req, db, home).kind === "human";
 }
 
-/** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
+/**
+ * The 403 an agent gets on a reserved action. What holds differs: signed actions need the person's key, while
+ * the confirmation of a mail or a Google write only refuses a request carrying an agent credential. A local
+ * process imitating the interface is NOT refused there, by choice (one click, no signature).
+ */
 const PERSON_ONLY_CODE = "person_only";
 export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
   // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
   // address when the installation has one, nothing otherwise (no address is ever written in the code).
   const link = leggiRelayUrl(process.env) ?? undefined;
-  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused`, code: PERSON_ONLY_CODE };
   return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }
 
