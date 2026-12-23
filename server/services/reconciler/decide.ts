@@ -1,0 +1,138 @@
+/**
+ * State of a card -> next step. Pure: no clock, no database, no network
+ * (KANBAN-RECON-01). At most one step, and every open card gets an answer.
+ *
+ * A fact that could not be read stops at the first place it is needed: the
+ * answer is then "wait", never an action.
+ */
+import type { ActionKey, CardFacts, Decision, Fact, Step } from "./types";
+
+export const RETRY_UNREADABLE_MS = 5 * 60_000;
+export const RETRY_BUSY_MS = 5 * 60_000;
+export const RETRY_DEPENDENCY_MS = 30 * 60_000;
+export const PERSON_REMINDER_MS = 24 * 60 * 60_000;
+/** A machine fault is rerun this many times, then a person looks. */
+export const MAX_CI_ATTEMPTS = 3;
+
+export function sameCommit(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const n = Math.min(a.length, b.length);
+  return n >= 7 && a.slice(0, n).toLowerCase() === b.slice(0, n).toLowerCase();
+}
+
+export function decide(f: CardFacts, now: number): Decision {
+  const wait = (reason: string, after = RETRY_BUSY_MS): Decision => ({ kind: "wait", reason, resumeAt: now + after });
+  const until = (reason: string, resumeAt: number): Decision => ({ kind: "wait", reason, resumeAt });
+  const person = (reason: string): Decision => ({ kind: "person", reason, resumeAt: now + PERSON_REMINDER_MS });
+  const unread = (name: string, fact: { why: string }): Decision =>
+    wait(`cannot read ${name}: ${fact.why}`, RETRY_UNREADABLE_MS);
+  const act = (step: Step, reason: string, round = f.round): Decision =>
+    ({ kind: "act", step, commit: f.commit ?? "", round, reason });
+
+  if (f.archived || f.status === "done") return { kind: "none" };
+
+  if (!f.turn.known) return unread("the agent's turn", f.turn);
+  if (f.turn.value === "live") return wait("an agent is at work");
+  if (f.holds.question) return person(`a question for a person: ${f.holds.question}`);
+  if (f.holds.bounceCap) return person("the bounce cap left the card to a person");
+  if (f.holds.deferredUntil !== null && f.holds.deferredUntil > now) return until("declared wait", f.holds.deferredUntil);
+  if (f.holds.blocked) return wait("waiting on another card", RETRY_DEPENDENCY_MS);
+  if (f.status === "backlog") return person("parked in backlog until a person moves it to todo");
+
+  if (f.status === "todo" || f.status === "in_progress") {
+    if (!f.policy.dispatchOn) return wait("dispatch is off or paused for this board", RETRY_DEPENDENCY_MS);
+    if (!f.quota.known) return unread("the quota", f.quota);
+    const spentUntil = f.quota.value.spentUntil;
+    if (spentUntil !== null && spentUntil > now) return until("the model quota is spent", spentUntil);
+    if (!f.machine.known) return unread("the machine", f.machine);
+    if (f.machine.value.block) return wait(`no room to start an agent: ${f.machine.value.block}`);
+    return act("start_agent", f.status === "todo" ? "queued with no agent" : "in progress with no live turn");
+  }
+
+  // Review.
+  if (!f.commit) return person("delivered without a commit: a person closes it");
+  if (!f.land.known) return unread("the land queue", f.land);
+  if (f.land.value === "queued") return wait("a merge is already in progress");
+  if (!f.branch.known) return unread("git", f.branch);
+  if (!f.pr.known) return unread("GitHub", f.pr);
+  if (f.branch.value.onMain || f.pr.value.state === "merged") return act("close", "the delivered commit is already on main");
+  if (!f.branch.value.exists) return person("the delivery branch is gone and its commit is not on main");
+  if (f.holds.openSteps) return person("the card still has open steps");
+  if (f.pr.value.conflicting) return act("bounce", "the branch conflicts with main");
+
+  if (f.policy.checksDeclared) {
+    if (!f.checks.known) return unread("the checks", f.checks);
+    const c = f.checks.value;
+    if (!sameCommit(c.commit, f.commit) || c.state === "unmeasured") return act("measure_checks", "no verdict on the delivered commit");
+    if (c.state === "running") return wait("checks are running");
+    if (c.state === "fail_infra") {
+      if (c.attempt >= MAX_CI_ATTEMPTS) return person(`CI failed for a machine reason ${c.attempt} times on this commit`);
+      return act("rerun_ci", "CI failed for a reason outside the code", c.attempt);
+    }
+    if (c.state === "fail") return act("bounce", "checks are red on the delivered commit");
+  }
+
+  if (f.policy.reviewRequired) {
+    if (!f.review.known) return unread("the review", f.review);
+    const r = f.review.value;
+    if (!sameCommit(r.commit, f.commit) || r.state === "none") return act("review", "no review of the delivered commit");
+    if (r.state === "running") return wait("the review is running");
+    if (r.state === "reject") return act("bounce", "the review rejected the delivery");
+  }
+
+  if (!f.policy.mergeApproved) return person("waiting for a person to approve the merge");
+  if (f.pr.value.behind) return act("rebase_base", "the branch is behind main");
+  return act("merge", "green, approved, not on main yet");
+}
+
+export type EffectState = "present" | "in_flight" | "absent" | "unknown";
+
+/**
+ * Is the effect of `key` already in the state? Asked before redoing anything
+ * after a restart (KANBAN-RECON-02).
+ */
+export function effectState(key: ActionKey, f: CardFacts): EffectState {
+  const closed = f.status === "done" || f.archived;
+  // Sent back, another commit, or closed: a step on a delivery either happened or is moot.
+  const moved = closed || f.status !== "review" || (key.commit !== "" && f.commit !== null && !sameCommit(f.commit, key.commit));
+  const from = <T>(fact: Fact<T>, read: (v: T) => EffectState): EffectState => (fact.known ? read(fact.value) : "unknown");
+
+  switch (key.step) {
+    case "start_agent":
+      if (closed || f.status === "review" || f.round > key.round) return "present";
+      return from(f.turn, (t) => (t === "live" ? "in_flight" : "absent"));
+    case "measure_checks":
+      if (moved) return "present";
+      return from(f.checks, (c) => {
+        if (!sameCommit(c.commit, key.commit) || c.state === "unmeasured") return "absent";
+        return c.state === "running" ? "in_flight" : "present";
+      });
+    case "review":
+      if (moved) return "present";
+      return from(f.review, (r) => {
+        if (!sameCommit(r.commit, key.commit) || r.state === "none") return "absent";
+        return r.state === "running" ? "in_flight" : "present";
+      });
+    case "rerun_ci":
+      if (moved) return "present";
+      return from(f.checks, (c) => {
+        if (c.state === "running") return "in_flight";
+        return c.state === "pass" || c.state === "fail" || c.attempt > key.round ? "present" : "absent";
+      });
+    case "bounce":
+      return moved || f.round > key.round ? "present" : "absent";
+    case "rebase_base":
+      if (moved) return "present";
+      return from(f.pr, (p) => (p.behind ? "absent" : "present"));
+    case "merge": {
+      if (closed || f.status !== "review") return "present";
+      if (!f.branch.known || !f.pr.known || !f.land.known) return "unknown";
+      // The commit that was asked to merge, not whatever the card delivers now.
+      if (!moved && (f.branch.value.onMain || f.pr.value.state === "merged")) return "present";
+      if (f.land.value === "queued") return "in_flight";
+      return moved ? "present" : "absent";
+    }
+    case "close":
+      return closed ? "present" : "absent";
+  }
+}
