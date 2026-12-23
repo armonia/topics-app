@@ -12,7 +12,7 @@ import { markViaTunnel } from "./tunnel";
 const SECRET_HEADER = "x-topics-front";
 const PEER_HEADER = "x-topics-front-peer";
 const VIA_HEADER = "x-topics-front-via";
-const PROTO_HEADER = "x-topics-front-proto";
+const SCHEME_HEADER = "x-topics-front-scheme";
 
 /** Set when a front started this process. Read once and removed: agents inherit our environment. */
 function takeEnv(name: string): string | null {
@@ -58,10 +58,10 @@ export function adoptFrontCaller(req: Request): void {
   if (presented === null) return;
   const address = req.headers.get(PEER_HEADER);
   if (address !== null && holds(presented)) {
-    callers.set(req, { address, secure: req.headers.get(PROTO_HEADER) === "https" });
+    callers.set(req, { address, secure: req.headers.get(SCHEME_HEADER) === "https" });
     if (req.headers.get(VIA_HEADER) === "tunnel") markViaTunnel(req);
   }
-  for (const name of [SECRET_HEADER, PEER_HEADER, VIA_HEADER, PROTO_HEADER]) req.headers.delete(name);
+  for (const name of [SECRET_HEADER, PEER_HEADER, VIA_HEADER, SCHEME_HEADER]) req.headers.delete(name);
 }
 
 /** The front asks whether this is the server it started, before trusting the port. */

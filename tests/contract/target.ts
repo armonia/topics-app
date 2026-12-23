@@ -73,7 +73,7 @@ function writePublic(dir: string): void {
 export interface TargetOptions {
   /** Extra environment for the server. */
   env?: Record<string, string>;
-  /** Serve over TLS with a certificate made for this run. Needs `openssl`. */
+  /** TLS on, with a certificate made for this run. Needs `openssl`. */
   tls?: boolean;
 }
 
