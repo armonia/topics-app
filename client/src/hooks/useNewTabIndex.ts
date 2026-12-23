@@ -1,0 +1,142 @@
+/**
+ * Everything the new-tab field knows, indexed (NEWTAB-ARC-02). What is on this
+ * device (chats, projects, open tabs, history) is there on the first frame; the
+ * project's files and scripts come from the server, are kept per project, and
+ * join when they land. No row waits for them.
+ */
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { filesApi } from '../lib/api';
+import { familyLabelForPath } from '../lib/boardProjectsStore';
+import { buildHistoryRows } from '../lib/historyRows';
+import { indexNewTab, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
+import { isRealUrl } from '../state/pane/browserPaneUrl';
+import { isProjectPaneId, getProjectPathFromPaneId, isTaskWorkspacePath, useClosedTabs } from '../state/pane/adapters';
+import { usePaneStore } from '../state/pane/store';
+import { pagesSnapshot, subscribeSites } from '../state/browserSiteHistory';
+import { SLASH_COMMANDS } from '../components/Chat/slashCommands';
+import { useTopics, useWorkspaceProjects } from '../contexts/TopicsContext';
+import { useDetectedScripts } from './useDetectedScripts';
+import { useT } from './useT';
+
+const FILES_MAX = 20_000;
+const NO_FILES: readonly string[] = [];
+const COMMANDS = SLASH_COMMANDS.map((c) => c.cmd);
+
+// ── The project's files, kept for the next tab ──────────────────────────────
+
+const fileLists = new Map<string, readonly string[]>();
+const fileListeners = new Set<() => void>();
+const loading = new Set<string>();
+
+async function loadFiles(projectPath: string): Promise<void> {
+  if (loading.has(projectPath)) return;
+  loading.add(projectPath);
+  try {
+    const { files } = await filesApi.flatList(projectPath, FILES_MAX);
+    if (!Array.isArray(files)) return;
+    const before = fileLists.get(projectPath);
+    // The same list keeps its identity, and with it the index built on it.
+    if (before && before.length === files.length && before.every((f, i) => f === files[i])) return;
+    fileLists.set(projectPath, files);
+    for (const l of fileListeners) l();
+  } catch { /* no list: the field works without the files */ } finally {
+    loading.delete(projectPath);
+  }
+}
+
+/** A file just made here is known at once. */
+export function noteProjectFile(projectPath: string, path: string): void {
+  const files = fileLists.get(projectPath);
+  if (files && !files.includes(path)) fileLists.set(projectPath, [...files, path]);
+}
+
+const subscribeFiles = (listener: () => void) => {
+  fileListeners.add(listener);
+  return () => { fileListeners.delete(listener); };
+};
+
+function useProjectFiles(projectPath: string | undefined): readonly string[] {
+  const read = () => (projectPath ? fileLists.get(projectPath) ?? NO_FILES : NO_FILES);
+  const files = useSyncExternalStore(subscribeFiles, read, read);
+  useEffect(() => { if (projectPath) void loadFiles(projectPath); }, [projectPath]);
+  return files;
+}
+
+// ── The pages of Topics ─────────────────────────────────────────────────────
+
+/** What opens a page: a form in its home, or a tab of its own. */
+export const NEW_TAB_PLACES = {
+  notifications: { home: 'notifications', label: 'settings.section.notifications' },
+  appearance: { home: 'appearance', label: 'settings.section.appearance' },
+  quota: { home: 'quota', label: 'home.quota' },
+  providers: { home: 'providers', label: 'home.providers' },
+  tools: { home: 'tools', label: 'home.tools' },
+  calendar: { home: 'calendar', label: 'home.calendar' },
+  machines: { home: 'machines', label: 'home.machines' },
+  plan: { home: 'plan', label: 'settings.section.plan' },
+  board: { page: 'board', label: 'newTab.place.board' },
+  automations: { page: 'automations', label: 'newTab.place.automations' },
+  agents: { page: 'agents', label: 'newTab.place.agents' },
+  system: { page: 'system-page', label: 'newTab.place.system' },
+} as const;
+export type NewTabPlaceId = keyof typeof NEW_TAB_PLACES;
+
+/** Every project with a chat, a folder in the workspace or a window open, the
+ *  most recently used first. */
+function useNewTabProjects(own: string | undefined): NewTabProject[] {
+  const topics = useTopics();
+  const workspace = useWorkspaceProjects();
+  return useMemo(() => {
+    const used = new Map<string, string>();
+    if (own) used.set(own, '\uffff');
+    for (const path of workspace) if (!used.has(path)) used.set(path, '');
+    for (const id of Object.keys(usePaneStore.getState().panes)) {
+      const path = isProjectPaneId(id) ? getProjectPathFromPaneId(id) : null;
+      if (path && !used.has(path)) used.set(path, '');
+    }
+    for (const t of Object.values(topics)) {
+      if (t.projectPath && (used.get(t.projectPath) ?? '') < t.updatedAt) used.set(t.projectPath, t.updatedAt);
+    }
+    return [...used]
+      .filter(([path]) => path === own || !isTaskWorkspacePath(path))
+      .sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0]))
+      .map(([path]) => ({ path, name: familyLabelForPath(path) }));
+  }, [topics, workspace, own]);
+}
+
+export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
+  projectPath: string | undefined;
+  /** The tab that asks never proposes itself. */
+  seatPaneId: string | undefined;
+  canConvert: boolean;
+}): { index: NewTabIndex; projects: NewTabProject[] } {
+  const tr = useT();
+  const topics = useTopics();
+  const panes = usePaneStore((s) => s.panes);
+  const visits = useSyncExternalStore(subscribeSites, pagesSnapshot, pagesSnapshot);
+  const { closedTabs } = useClosedTabs();
+  const files = useProjectFiles(projectPath);
+  const { scripts } = useDetectedScripts(projectPath ?? '');
+  const projects = useNewTabProjects(projectPath);
+
+  const chats = useMemo(() => Object.values(topics)
+    .filter((t) => !t.subagentOf)
+    .map((t) => ({ id: t.id, name: t.name, at: Date.parse(t.updatedAt) || 0, projectPath: t.projectPath })), [topics]);
+  const tabs = useMemo(() => Object.values(panes)
+    .filter((p) => p.type === 'browser' && p.id !== seatPaneId && isRealUrl(p.url))
+    .map((p) => ({ paneId: p.id, title: p.title ?? '', url: p.url! })), [panes, seatPaneId]);
+  const history = useMemo(() => buildHistoryRows({ closedTabs, pages: visits }), [closedTabs, visits]);
+  const words = useMemo(() => {
+    const list = (key: string) => tr(key).split(',');
+    return {
+      history: list('newTab.words.history'),
+      places: Object.entries(NEW_TAB_PLACES).map(([id, p]): NewTabPlace => ({ id, words: [tr(p.label), ...list(`newTab.words.${id}`)] })),
+    };
+  }, [tr]);
+
+  const index = useMemo(() => indexNewTab({
+    chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
+    places: words.places, historyWords: words.history, slashCommands: COMMANDS,
+  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words]);
+  return { index, projects };
+}

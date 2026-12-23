@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes, type CSSProperties } from 'react';
+import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -1409,7 +1410,7 @@ export function TopicTree({
       <BrowserSidebarItem
         key={item.id}
         bc={bc}
-        itemName={item.name}
+        itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
         depth={depth}
         isFocused={isFocused}
         isOpen={isOpen}

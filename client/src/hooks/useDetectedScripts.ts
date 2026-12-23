@@ -82,6 +82,8 @@ function patch(store: Store, next: DetectedScriptsSnapshot) {
 }
 
 async function load(path: string): Promise<void> {
+  // The new-tab field asks before a project is chosen.
+  if (!path) return;
   const store = getStore(path);
   if (store.fetching) return;
   store.fetching = true;

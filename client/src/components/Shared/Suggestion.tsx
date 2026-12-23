@@ -1,10 +1,8 @@
 /**
  * One suggestion row, and the quiet heading above a group of them.
  *
- * This row used to live inside `TabSheetBody`, which was fine while the tab
- * sheet was the only surface suggesting addresses. The new-tab page suggests
- * from the same sources (NEWTAB-ARC-02) and draws the same row: one component
- * in one module, instead of two that drift.
+ * Drawn by the tab sheet under its address. The new tab has rows of its own
+ * (`Browser/NewTabRows`): there a row says what will happen, on two lines.
  */
 import type { ReactNode } from 'react';
 import { POPOVER_ITEM } from '../../lib/popoverStyles';

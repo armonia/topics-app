@@ -14,7 +14,7 @@ const BROWSER_TAB_IT: Dict = {
   'browser.spawner.title': 'Torna alla chat che ha aperto questo browser',
   'browser.spawner.aria': 'Torna alla chat spawner',
   'browser.url.placeholder': 'Cerca o inserisci un indirizzo',
-  'topicBrowser.add': 'Nuova scheda',
+  'topicBrowser.add': 'Nuova tab',
   'topicBrowser.newSheet': 'Scheda vuota',
   'topicBrowser.openAsTab': 'Apri come tab',
   'topicBrowser.expand': 'Espandi',
