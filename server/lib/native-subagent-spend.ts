@@ -184,7 +184,10 @@ function tokensOf(db: Database, sessionKeys: string[], sinceMs = 0): number {
 function capDetail(db: Database, unit: CapUnit, scope: string, used: number, cap: number, sessionKeys: string[], sinceMs?: number): string {
   let figures = `: ${fmt(used)} of the week (ceiling ${fmt(cap)})`;
   if (unit === "currency") {
-    const w = spendWords({ spentCents: used * 100, capCents: cap * 100, tokens: tokensOf(db, sessionKeys, sinceMs), pointsPerUsd: lastPointsPerUsd(db) }, "en");
+    const pointsPerUsd = lastPointsPerUsd(db);
+    // The tokens are a second sum over `messages`: read only when they are what gets said.
+    const tokens = pointsPerUsd === null ? tokensOf(db, sessionKeys, sinceMs) : null;
+    const w = spendWords({ spentCents: used * 100, capCents: cap * 100, tokens, pointsPerUsd }, "en");
     figures = w.spent && w.cap ? `: ${w.spent} (ceiling ${w.cap})` : "";
   }
   return `sub-agent ceiling ${scope} reached${figures}. To go on, the parent chat can raise it: send_to_agent with raise_cap:true`;
