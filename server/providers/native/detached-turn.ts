@@ -55,13 +55,13 @@ export function sessionKeyOfBrokerId(id: string): string | null {
 
 /**
  * How the hosts are shared. Turns of one machine run in a few processes, up to
- * `max` at a time each, instead of one process per turn. `TOPICS_NATIVE_HOST_POOL=0`
- * goes back to a process per turn; `TOPICS_NATIVE_HOST_POOL_MAX` sets the share.
+ * `max` at a time each, instead of one process per turn. `TOPICS_TURN_HOST_POOL=0`
+ * goes back to a process per turn; `TOPICS_TURN_HOST_POOL_MAX` sets the share.
  */
 export function hostPool(env: Record<string, string | undefined> = process.env): SpawnOpts["pool"] | undefined {
-  if (env.TOPICS_NATIVE_HOST_POOL === "0") return undefined;
-  const max = Number(env.TOPICS_NATIVE_HOST_POOL_MAX) || 5;
-  return { key: "native-turn-rust", max, lifetime: Number(env.TOPICS_NATIVE_HOST_POOL_LIFETIME) || 40 };
+  if (env.TOPICS_TURN_HOST_POOL === "0") return undefined;
+  const max = Number(env.TOPICS_TURN_HOST_POOL_MAX) || 5;
+  return { key: "native-turn-rust", max, lifetime: Number(env.TOPICS_TURN_HOST_POOL_LIFETIME) || 40 };
 }
 
 export interface DetachedTurnResult {
