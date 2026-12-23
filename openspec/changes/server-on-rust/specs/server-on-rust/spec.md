@@ -27,6 +27,21 @@ the programs installed on the machine or the order of its filesystem.
 - **WHEN** the contract runs
 - **THEN** it SHALL turn red
 
+The masking of what changes from run to run SHALL keep what a client would
+feel: the form of a date, the unit of a clock. The name of a program installed
+on the machine SHALL NOT be compared.
+
+#### Scenario: a difference under the masking
+- **GIVEN** a server that drops an exposed header, writes a date in another form
+  or sends seconds in place of milliseconds
+- **WHEN** the contract runs
+- **THEN** it SHALL turn red
+
+#### Scenario: a machine without a Chromium browser
+- **GIVEN** golden values recorded where a browser is installed
+- **WHEN** the contract runs where none is
+- **THEN** the name of the engine SHALL NOT turn it red
+
 #### Scenario: an answer held back in front
 - **GIVEN** a front that delivers `/api/chat` only when the turn ends
 - **WHEN** the contract runs

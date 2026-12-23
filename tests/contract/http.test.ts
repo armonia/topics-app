@@ -11,8 +11,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startTarget, REPO, type Target } from "./target";
-import { scenarios, writeFixtureRepo, SWEEP_SKIPPED, SWEEP_KEYS_ONLY, type Case } from "./cases";
-import { headersOf, normalize, normalizeString, shapeOf, sortLists } from "./normalize";
+import { scenarios, writeFixtureRepo, SWEEP_SKIPPED, SWEEP_KEYS_ONLY, SWEEP_INSTALLED, type Case } from "./cases";
+import { headersOf, normalize, normalizeString, shapeOf, sortLists, maskInstalled } from "./normalize";
 
 const GOLDEN = join(import.meta.dir, "golden.json");
 const record = process.env.TOPICS_CONTRACT_RECORD === "1";
@@ -96,7 +96,9 @@ describe("scenarios", () => {
 describe("every exact GET route, without parameters", () => {
   for (const path of sweep) {
     test(path, async () => {
-      check(`sweep GET ${path}`, await answer({ name: path, method: "GET", path, match: SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape" }));
+      const got = await answer({ name: path, method: "GET", path, match: SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape" });
+      maskInstalled((got as { body: unknown }).body, SWEEP_INSTALLED[path] ?? []);
+      check(`sweep GET ${path}`, got);
     }, 30_000);
   }
 });
