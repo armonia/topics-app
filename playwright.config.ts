@@ -695,6 +695,8 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
+        "**/unsaved-text.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture

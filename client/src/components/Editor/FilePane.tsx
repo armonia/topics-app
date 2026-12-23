@@ -1,6 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { GitBranch } from 'lucide-react';
 import { filesApi, gitApi } from '../../lib/api';
+import { openFile, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource, type OpenedFile } from '../../lib/fileEdits';
+import { hasUnsavedText } from '../../lib/unsavedText';
 import { HunkActions } from '../Git/HunkActions';
 import { fetchHunks, type HunkSeed } from '../Git/hunkSeed';
 import { basename } from '../../lib/path-utils';
@@ -11,13 +13,12 @@ import { FindBar } from '../Shared/FindBar';
 import { useFindPaneId } from '../../state/findRegistry';
 import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { EditorSkeleton } from '../Layout/PaneSkeletons';
-import { readFileContentCache, writeFileContentCache } from '../../lib/fileContentCache';
+import { readFileContentCache } from '../../lib/fileContentCache';
 import { lazyWarm, warm } from '../../lib/lazyWarm';
 import { loadCodeEditor } from '../../state/pane/panePreload';
 import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
-import { dropEdit, leaveEdit, onLeaving, takeEdit } from '../../lib/carriedEdits';
-import { isWindowSpace } from '../../lib/windowTabs';
-import { spaceWindowId } from '../../lib/windowRole';
+import { useUnsavedText } from '../../hooks/useUnsavedText';
+import { UnsavedNotice } from './UnsavedNotice';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
 // asks for its chunk before React renders) and then stopped HERE, on a second
@@ -75,9 +76,24 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   // removes is the flash between the two (a spinner is centred, text is not, so
   // on a reload the swap was also a layout shift).
   const [content, setContent] = useState(() => readFileContentCache(filePath) ?? '');
-  const [, setOriginalContent] = useState('');
-  // What the file holds on disk, `null` until read: unsaved = different from it.
-  const savedTextRef = useRef<string | null>(null);
+  // What was typed here and not saved (WINDOW-08). `opened` is the file as it was
+  // read: `null` until then, and nothing can be typed.
+  const unsaved = useUnsavedText();
+  const [opened, setOpened] = useState<FileSource | null>(null);
+  const openedRef = useRef<FileSource | null>(null);
+  const [notice, setNotice] = useState<FileNotice | null>(null);
+  const noticeRef = useRef<FileNotice | null>(null);
+  const contentRef = useRef('');
+  const [readTick, setReadTick] = useState(0);
+  const showOpened = useCallback((next: OpenedFile | null) => {
+    openedRef.current = next?.source ?? null;
+    noticeRef.current = next?.notice ?? null;
+    setOpened(openedRef.current);
+    setNotice(noticeRef.current);
+    if (!next) return;
+    contentRef.current = next.text;
+    setContent(next.text);
+  }, []);
   const [diffOriginal, setDiffOriginal] = useState('');
   // Sale quando si mette in stage (o si scarta) un blocco: il diff mostrato
   // non e' piu' quello vero, e va riletto.
@@ -156,7 +172,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   const mediaType = getMediaType(filename);
   const isMedia = mediaType !== 'text';
   const isHtml = isHtmlFile(filename);
-  const [htmlPreview, setHtmlPreview] = useState(true);
+  // Text not saved is in the source: the preview would hide it.
+  const [htmlPreview, setHtmlPreview] = useState(() => !hasUnsavedText(filePath));
 
   const toggleWrap = useCallback(() => {
     setWordWrap(prev => {
@@ -189,6 +206,18 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
     }
 
     let cancelled = false;
+    const land = (next: OpenedFile) => {
+      // Gone meanwhile: what was taken up is for whoever opens the file next.
+      if (cancelled) { unsaved.letGo(filePath); return; }
+      showOpened(next);
+      setLoading(false);
+      setShownPath(filePath);
+    };
+    const fail = (err: unknown) => {
+      if (cancelled) return;
+      setError(errorMessage(err) || 'Failed to load file');
+      setLoading(false);
+    };
     // Only when there is nothing to show: raising the curtain over a cached
     // copy would put the spinner back exactly where the seed removed it. And
     // when the pane switches to ANOTHER file, the seed has to be re-read here:
@@ -201,20 +230,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
 
     // HTML source view: fetch via /preview/ (no 100KB limit, unlike /api/files/content)
     if (isHtml) {
-      fetch(`/preview${filePath}`)
-        .then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`)))
-        .then(text => {
-          if (cancelled) return;
-          setContent(text);
-          setOriginalContent(text);
-          setLoading(false);
-          setShownPath(filePath);
-        })
-        .catch((err: unknown) => {
-          if (cancelled) return;
-          setError(errorMessage(err) || 'Failed to load file');
-          setLoading(false);
-        });
+      openFile(unsaved, filePath, true).then(land).catch(fail);
       return () => { cancelled = true; };
     }
 
@@ -232,7 +248,6 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         if (cancelled) return;
         setDiffOriginal(original);
         setContent(modified);
-        setOriginalContent(modified);
         setHunkSeed(hunks);
         setLoading(false);
         setShownPath(filePath);
@@ -242,69 +257,63 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         setLoading(false);
       });
     } else {
-      filesApi.content(filePath).then(text => {
-        if (cancelled) return;
-        // Typed in another window and not saved: the tab brought it along.
-        setContent(takeEdit(filePath) ?? text);
-        setOriginalContent(text);
-        savedTextRef.current = text;
-        writeFileContentCache(filePath, text);
-        setLoading(false);
-        setShownPath(filePath);
-      }).catch((err: unknown) => {
-        if (cancelled) return;
-        setError(errorMessage(err) || 'Failed to load file');
-        setLoading(false);
-      });
+      openFile(unsaved, filePath).then(land).catch(fail);
     }
     return () => { cancelled = true; };
-  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick]);
+  }, [filePath, diff, diffProjectPath, isMedia, isHtml, htmlPreview, diffTick, readTick, unsaved, showOpened]);
 
-  // The unsaved text goes with the tab when it changes window.
-  const contentRef = useRef(content);
-  const leavingRef = useRef(false);
+  // Another file in this pane: the text of this one is for whoever opens it next.
+  useEffect(() => () => {
+    unsaved.letGo(filePath);
+    showOpened(null);
+  }, [filePath, unsaved, showOpened]);
+
+  // Its text was let go of elsewhere (a tab closed, a window gone): with nothing
+  // typed here, it comes here.
   useEffect(() => {
-    contentRef.current = content;
-    if (!isWindowSpace(spaceWindowId()) || savedTextRef.current === null || content === savedTextRef.current) return;
-    const timer = setTimeout(() => leaveEdit(filePath, content), 200);
-    return () => clearTimeout(timer);
-  }, [content, filePath]);
-  useEffect(() => onLeaving(findPaneId, () => {
-    leavingRef.current = true;
-    if (savedTextRef.current !== null && contentRef.current !== savedTextRef.current) leaveEdit(filePath, contentRef.current);
-  }), [findPaneId, filePath]);
-  useEffect(() => {
-    savedTextRef.current = null;
-    // Closed here for good: nobody is to find this text later.
-    return () => { if (!leavingRef.current && isWindowSpace(spaceWindowId())) dropEdit(filePath); };
-  }, [filePath]);
+    if (!opened) return;
+    const untouched = () => openedRef.current === opened && contentRef.current === opened.base;
+    return unsaved.onFreed(() => {
+      if (!untouched()) return;
+      void openLeft(unsaved, opened).then((left) => {
+        if (!left) return;
+        if (untouched()) showOpened(left);
+        else unsaved.letGo(filePath);
+      });
+    });
+  }, [opened, filePath, unsaved, showOpened]);
 
   const pinnedRef = useRef(false);
   const handleChange = useCallback((newContent: string) => {
+    contentRef.current = newContent;
     setContent(newContent);
+    if (opened) {
+      noticeRef.current = typed(unsaved, opened, newContent, noticeRef.current);
+      setNotice(noticeRef.current);
+    }
     if (!pinnedRef.current && onPin) {
       pinnedRef.current = true;
       onPin();
     }
-  }, [onPin]);
+  }, [onPin, opened, unsaved]);
 
-  const handleSave = useCallback(async (text: string) => {
-    // During a switch the editor still holds the PREVIOUS file: saving it now
-    // would write that text under the new path.
-    if (shownPathRef.current !== filePath) return;
+  const write = useCallback(async (source: FileSource, save: Promise<FileNotice | null>) => {
     try {
-      await filesApi.save(filePath, text);
-      savedTextRef.current = text;
-      dropEdit(filePath);
-      setContent(text);
-      setOriginalContent(text);
+      const next = await save;
+      if (openedRef.current !== source) return;
+      noticeRef.current = next;
+      setNotice(next);
       setSaveStatus('saved');
       setTimeout(() => setSaveStatus('idle'), 2000);
     } catch {
       setSaveStatus('error');
     }
-  }, [filePath]);
-
+  }, []);
+  // Nothing is `opened` while another file is on its way: the editor still holds
+  // the previous one, and a save would write it under the new path.
+  const handleSave = useCallback((text: string) => {
+    if (opened) void write(opened, saveFile(unsaved, opened, text));
+  }, [opened, unsaved, write]);
 
   // Nothing on screen yet: the breadcrumb is already known (it is the path),
   // and the editor area waits as an editor, not as a ring in an empty pane.
@@ -343,7 +352,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-prose">
           <p className="text-red-500">{error}</p>
           <button
-            onClick={() => { setLoading(true); setError(null); filesApi.content(filePath).then(t => { setContent(t); setOriginalContent(t); setLoading(false); }).catch((e: unknown) => { setError(errorMessage(e)); setLoading(false); }); }}
+            onClick={() => { setLoading(true); setError(null); setReadTick((n) => n + 1); }}
             className="text-primary hover:underline"
           >
             Retry
@@ -368,6 +377,17 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       } />
 
       {diff && <DiffModeStrip />}
+
+      {opened && notice && (
+        <UnsavedNotice
+          notice={notice}
+          text={content}
+          filename={shownName}
+          darkMode={darkMode}
+          onSave={() => { void write(opened, saveOver(unsaved, opened, notice, contentRef.current)); }}
+          onThrowAway={() => showOpened({ source: opened, text: throwAway(unsaved, opened, notice), notice: null })}
+        />
+      )}
 
       {/* ⌘F in this file (FILE-FIND-01/02): the editor, the diff or the
           Markdown preview below registers the engine; media and the HTML
@@ -413,7 +433,7 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
             <CodeEditor
               content={content}
               filename={shownName}
-              readOnly={switching}
+              readOnly={!opened || switching}
               darkMode={darkMode}
               onSave={handleSave}
               onChange={handleChange}

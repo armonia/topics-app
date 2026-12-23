@@ -129,7 +129,6 @@ test("text typed in a file and not saved goes along, both ways", async ({ contex
   await editor(torn).click();
   await torn.keyboard.press("ControlOrMeta+End");
   await torn.keyboard.type(" e poi altro");
-  await expect.poll(() => torn.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("carried-edit:")).map(([, v]) => v).join())).toContain("e poi altro");
   await closeAsked(main, torn, spaceId);
   await inProject(main, FILE_TAB).click();
   await expect(editor(main)).toContainText("non salvata e poi altro", { timeout: 15_000 });

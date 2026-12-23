@@ -1,0 +1,244 @@
+/**
+ * Text typed in a file and not saved is never lost, whatever happens to its
+ * window (WINDOW-08). Two pages on one server, the shell faked. Runs on
+ * Chromium and on WebKit, the engine of the desktop app.
+ *
+ * @covers WINDOW-08
+ */
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
+import { closeAsked, openAsked, openWindow, shot, tabOf } from "./helpers/two-windows";
+import { hermetic } from "./fixtures/hermetic";
+
+hermetic(test);
+test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
+test.describe.configure({ timeout: 90_000, retries: 0 });
+
+const ROOT = canonicalTmpDir("e2e-unsaved");
+const SITE = join(ROOT, "sito-armonia");
+const SHOP = join(ROOT, "bottega");
+const NOTES = "appunti.txt";
+const OTHER = "prezzi.txt";
+const FILE = join(SITE, NOTES);
+const FILE_TAB = "file:7f3c1f8e-1111-4222-8333-444455556666";
+/** The same file in a second tab. */
+const TWIN_TAB = "file:7f3c1f8e-1111-4222-8333-444455557777";
+const SHOP_TAB = "file:7f3c1f8e-1111-4222-8333-444455558888";
+const filesTab = (project: string) => `files:${encodeURIComponent(project)}`;
+const ON_DISK = "Prima riga\n";
+let chats: string[] = [];
+
+test.beforeEach(async ({ request }) => {
+  chats = [];
+  for (const project of [SITE, SHOP]) {
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, NOTES), ON_DISK);
+    writeFileSync(join(project, OTHER), "Listino\n");
+    chats.push((await createTopic(request, `Lavoro in ${project === SITE ? "sito" : "bottega"}`, { projectPath: project })).id);
+  }
+  await resetPaneStore(request, []);
+  await seedProjectInnerPanes(request, SITE, [
+    { id: FILE_TAB, type: "file", title: NOTES, filePath: FILE } as never,
+    { id: TWIN_TAB, type: "file", title: NOTES, filePath: FILE } as never,
+    { id: filesTab(SITE), type: "files", title: "File" },
+  ], [chats[0]!]);
+  await seedProjectInnerPanes(request, SHOP, [
+    { id: SHOP_TAB, type: "file", title: NOTES, filePath: join(SHOP, NOTES) } as never,
+  ], [chats[1]!]);
+  await seedProjectPane(request, SITE);
+});
+test.afterEach(async ({ request }) => {
+  for (const id of chats) await deleteTopic(request, id);
+});
+test.afterAll(() => removeTmpDir(ROOT));
+
+/** The editor on show: a file tab, or the one inside the «File» tab. */
+const editorOf = (page: Page) => page.locator('[data-testid="file-pane"] .cm-content, [data-testid="editor-tabs"] .cm-content').filter({ visible: true }).first();
+const inProject = (page: Page, id: string) => page.getByTestId("project-window").filter({ visible: true }).locator(`[data-pane-id="${id}"]`);
+const tearOff = (page: Page, id: string) =>
+  page.evaluate((paneId) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds: [paneId] }, cancelable: true })), id);
+
+async function openMain(context: BrowserContext, project = "sito-armonia"): Promise<Page> {
+  const main = await openWindow(context, "main");
+  await goToApp(main);
+  await main.getByTestId(`project-toggle-${project}`).click();
+  return main;
+}
+
+async function showFile(page: Page, tab = FILE_TAB): Promise<void> {
+  await inProject(page, tab).click();
+  await expect(editorOf(page)).toContainText("Prima riga", { timeout: 15_000 });
+}
+
+/** Typed at the end of the file on show, once it can be written in. */
+async function type(page: Page, text: string): Promise<void> {
+  await expect(editorOf(page)).toHaveAttribute("contenteditable", "true");
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(text);
+  await expect(editorOf(page)).toContainText(text);
+}
+
+/** Opened from the tree of the «File» tab. */
+async function openInTree(page: Page, name: string): Promise<void> {
+  await page.getByTestId("file-tree").filter({ visible: true }).getByText(name, { exact: true }).click();
+  await expect(page.locator(`[data-editor-tab$="/${name}"]`)).toBeVisible();
+}
+
+test("a whole project dragged out takes the text of its files along, and brings it back", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await type(main, "scritta nel progetto");
+  const projectId = (await main.locator('[data-pane-id^="project:"]').first().getAttribute("data-pane-id"))!;
+  await tearOff(main, projectId);
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await inProject(torn, FILE_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(torn)).toContainText("scritta nel progetto", { timeout: 15_000 });
+  await type(torn, " e ancora di là");
+  await closeAsked(main, torn, spaceId);
+  await main.getByTestId("project-toggle-sito-armonia").click();
+  await inProject(main, FILE_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(main)).toContainText("scritta nel progetto e ancora di là", { timeout: 15_000 });
+});
+
+test("the «File» tab keeps the text of every file open in it, not only the one on show", async ({ context }) => {
+  const main = await openMain(context);
+  await inProject(main, filesTab(SITE)).click();
+  await tearOff(main, filesTab(SITE));
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await openInTree(torn, NOTES);
+  await type(torn, "appunto nuovo");
+  await openInTree(torn, OTHER);
+  await type(torn, "pane 3 euro");
+  await closeAsked(main, torn, spaceId);
+  await inProject(main, filesTab(SITE)).click({ timeout: 15_000 });
+  for (const [name, text] of [[NOTES, "appunto nuovo"], [OTHER, "pane 3 euro"]] as const) {
+    await main.locator(`[data-editor-tab$="/${name}"]`).click({ timeout: 15_000 });
+    await expect(editorOf(main)).toContainText(text, { timeout: 15_000 });
+  }
+  expect(readFileSync(FILE, "utf8")).toBe(ON_DISK);
+});
+
+test("a save right after the last key leaves no old copy behind", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await type(torn, "salvata subito");
+  await torn.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => readFileSync(FILE, "utf8")).toContain("salvata subito");
+  // Any write still pending would land in this time.
+  await torn.waitForTimeout(500);
+  writeFileSync(FILE, "Prima riga\nriscritta dall'agente\n");
+  await closeAsked(main, torn, spaceId);
+  await inProject(main, FILE_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(main)).toContainText("riscritta dall'agente", { timeout: 15_000 });
+  await expect(editorOf(main)).not.toContainText("salvata subito");
+});
+
+test("the same file open in two windows: neither takes the other's text", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await type(torn, "scritta di là");
+  await torn.waitForTimeout(300);
+  await inProject(main, TWIN_TAB).click();
+  await expect(editorOf(main)).toContainText("Prima riga", { timeout: 15_000 });
+  await main.waitForTimeout(700);
+  await expect(editorOf(main)).not.toContainText("scritta di là");
+  // That tab closes, and then the window.
+  await inProject(main, TWIN_TAB).click({ button: "middle" });
+  await expect(inProject(main, TWIN_TAB)).toHaveCount(0);
+  await closeAsked(main, torn, spaceId);
+  await inProject(main, FILE_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(main)).toContainText("scritta di là", { timeout: 15_000 });
+});
+
+test("a file changed on disk meanwhile: both versions are shown, and nothing is overwritten without a yes", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await type(main, "la mia riga");
+  writeFileSync(FILE, "Prima riga\nriga dell'agente\n");
+  await main.keyboard.press("ControlOrMeta+s");
+  const notice = main.getByTestId("unsaved-notice");
+  await expect(notice).toHaveAttribute("data-kind", "conflict");
+  expect(readFileSync(FILE, "utf8")).toBe("Prima riga\nriga dell'agente\n");
+  await expect(editorOf(main)).toContainText("la mia riga");
+  await shot(main, "conflict-1440");
+  await notice.getByRole("button", { name: "Confronta" }).click();
+  await expect(main.getByTestId("unsaved-compare")).toContainText("riga dell'agente");
+  await expect(main.getByTestId("unsaved-compare")).toContainText("la mia riga");
+  await shot(main, "compare-1440");
+  // A reload asks again: the choice is still open.
+  await main.reload();
+  await inProject(main, FILE_TAB).click({ timeout: 15_000 });
+  await expect(notice).toHaveAttribute("data-kind", "conflict", { timeout: 15_000 });
+  await notice.getByRole("button", { name: "Salva il mio testo" }).click();
+  await expect.poll(() => readFileSync(FILE, "utf8")).toContain("la mia riga");
+  await expect(notice).toHaveCount(0);
+});
+
+test("the window goes the moment after the last key, and the app quits: the text is there at the next start", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await type(torn, "ultima riga prima di uscire");
+  // Quit: no window is told anything.
+  await torn.close();
+  await main.close();
+  const again = await openWindow(context, "main");
+  await goToApp(again);
+  const back = await openWindow(context, "space-1");
+  await back.goto(`/?space=${encodeURIComponent(spaceId)}`);
+  await expect(editorOf(back)).toContainText("ultima riga prima di uscire", { timeout: 15_000 });
+  await expect(back.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "restored");
+  await shot(back, "restored-1440");
+});
+
+test("a file closed with its text unsaved gives it back when it opens again, until it is thrown away", async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  const { page: torn, spaceId } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await type(torn, "da non perdere");
+  await torn.keyboard.press("Meta+w");
+  await expect(tabOf(torn, FILE_TAB)).toHaveCount(0);
+  await closeAsked(main, torn, spaceId);
+  await inProject(main, TWIN_TAB).click();
+  await expect(editorOf(main)).toContainText("da non perdere", { timeout: 15_000 });
+  await main.getByTestId("unsaved-notice").getByRole("button", { name: "Scarta" }).click();
+  await expect(editorOf(main)).not.toContainText("da non perdere");
+  await main.reload();
+  await inProject(main, TWIN_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(main)).toContainText("Prima riga", { timeout: 15_000 });
+  await expect(editorOf(main)).not.toContainText("da non perdere");
+});
+
+test("two projects with a file of the same name: each keeps its own", async ({ context, request }) => {
+  await seedProjectPane(request, SHOP);
+  const main = await openMain(context);
+  await showFile(main);
+  await type(main, "per il sito");
+  await main.getByTestId("project-toggle-bottega").click();
+  await showFile(main, SHOP_TAB);
+  await main.waitForTimeout(700);
+  await expect(editorOf(main)).not.toContainText("per il sito");
+  await type(main, "per la bottega");
+  await main.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => readFileSync(join(SHOP, NOTES), "utf8")).toContain("per la bottega");
+  expect(readFileSync(FILE, "utf8")).toBe(ON_DISK);
+  await main.reload();
+  await main.getByTestId("project-toggle-sito-armonia").click({ timeout: 15_000 });
+  await inProject(main, FILE_TAB).click({ timeout: 15_000 });
+  await expect(editorOf(main)).toContainText("per il sito", { timeout: 15_000 });
+});

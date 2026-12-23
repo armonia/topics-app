@@ -1,0 +1,230 @@
+/**
+ * The text typed in a file and not saved yet: the ONE place it is kept (WINDOW-08).
+ *
+ * Every editor that can write a file writes here at every change, at once and
+ * with no timer. So whoever moves or closes a tab, a project or a window has
+ * nothing to warn and nothing to know, and a window that dies without a word
+ * loses nothing. A timer was the hole: a save could not call back a write that
+ * was still to come, and a close came before it.
+ *
+ * An entry belongs to the editor that wrote it. Another one that opens the same
+ * file takes it over only when its owner is gone: it closed (it let go of it),
+ * or nobody answers for it any more (its window died). Reading takes nothing
+ * away. An entry ends in two ways only: saved, or thrown away by the person.
+ */
+import { generateUUID } from '../utils/uuid';
+
+const PREFIX = 'unsaved-text:';
+const CHANGED_HERE = 'topics:unsaved-text';
+const CHANNEL = 'unsaved-text';
+/** A living window answers in a few ms. One that is stuck longer still has its
+ *  text in memory and writes it again when it sees its entry gone. */
+const ANSWER_MS = 400;
+
+export interface UnsavedEntry {
+  /** The real path: two links to one file are one file. */
+  file: string;
+  /** The path it was opened by. */
+  openAs: string;
+  /** What the file held when the typing started. */
+  base: string;
+  text: string;
+  /** The surface it was typed in, `null` for a file tab. */
+  place: string | null;
+  owner: string;
+  /** Its editor closed: free for the next one. */
+  free: boolean;
+  at: number;
+}
+
+const keyOf = (owner: string, openAs: string) => `${PREFIX}${owner}:${openAs}`;
+
+function parse(raw: string | null): UnsavedEntry | null {
+  if (!raw) return null;
+  try {
+    const e = JSON.parse(raw) as UnsavedEntry;
+    return typeof e?.file === 'string' && typeof e.text === 'string' && typeof e.base === 'string' && typeof e.owner === 'string' && typeof e.openAs === 'string' ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+function allEntries(): UnsavedEntry[] {
+  const out: UnsavedEntry[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(PREFIX)) continue;
+      const entry = parse(localStorage.getItem(key));
+      if (entry) out.push(entry);
+    }
+  } catch { /* storage denied: nothing was kept */ }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+const told = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGED_HERE)); };
+
+function put(entry: UnsavedEntry): boolean {
+  const key = keyOf(entry.owner, entry.openAs);
+  const value = JSON.stringify(entry);
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Full. The copies of files kept for a faster opening are worth less.
+    try {
+      localStorage.removeItem('file-content-cache');
+      localStorage.setItem(key, value);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function drop(owner: string, openAs: string): void {
+  try { localStorage.removeItem(keyOf(owner, openAs)); } catch { /* nothing was kept */ }
+}
+
+// ── Who is alive ────────────────────────────────────────────────────────────
+
+const livingHere = new Set<string>();
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL);
+const waitingFor = new Map<string, Set<() => void>>();
+channel?.addEventListener('message', (e: MessageEvent<{ ask?: string; alive?: string }>) => {
+  const { ask, alive } = e.data ?? {};
+  if (ask && livingHere.has(ask)) channel.postMessage({ alive: ask });
+  if (alive) waitingFor.get(alive)?.forEach((answer) => answer());
+});
+
+async function isAlive(owner: string): Promise<boolean> {
+  if (livingHere.has(owner)) return true;
+  if (!channel) return false;
+  return new Promise((done) => {
+    const waiters = waitingFor.get(owner) ?? new Set();
+    waitingFor.set(owner, waiters);
+    const end = (alive: boolean) => {
+      clearTimeout(timer);
+      waiters.delete(answer);
+      if (waiters.size === 0) waitingFor.delete(owner);
+      done(alive);
+    };
+    const answer = () => end(true);
+    const timer = setTimeout(() => end(false), ANSWER_MS);
+    waiters.add(answer);
+    channel.postMessage({ ask: owner });
+  });
+}
+
+const canBeTaken = async (e: UnsavedEntry) => e.free || !(await isAlive(e.owner));
+
+// ── What an editor does ─────────────────────────────────────────────────────
+
+export interface UnsavedText {
+  /** The editor is on screen. Returns what to do when it goes. */
+  hold(): () => void;
+  /** This text is in the editor. The same as the file: nothing is unsaved.
+   *  `false`: there is no room to keep it, only a save makes it safe. */
+  typed(file: string, openAs: string, base: string, text: string): boolean;
+  /** The file holds `text` now. What was typed after it stays unsaved. */
+  saved(openAs: string, text: string): void;
+  /** Thrown away by the person. */
+  settle(openAs: string): void;
+  /** The editor shows another file: this one is free for whoever opens it. */
+  letGo(openAs: string): void;
+  /** What was left unsaved of this file and has no owner any more, now ours. */
+  takeOver(file: string, openAs: string): Promise<UnsavedEntry | null>;
+  /** The files left unsaved in this surface, by an editor that is gone. */
+  leftHere(): Promise<UnsavedEntry[]>;
+  /** Something was let go of, here or in another window. */
+  onFreed(tell: () => void): () => void;
+}
+
+/** Is there text not saved for this path, whoever has it? */
+export const hasUnsavedText = (openAs: string) => allEntries().some((e) => e.openAs === openAs);
+
+export function createUnsavedText(place: string | null = null): UnsavedText {
+  const owner = generateUUID();
+  const mine = new Map<string, UnsavedEntry>();
+  const stored = (openAs: string) => parse(localStorage.getItem(keyOf(owner, openAs)));
+
+  const free = (entry: UnsavedEntry) => {
+    put({ ...entry, free: true });
+    mine.delete(entry.openAs);
+  };
+  const settle = (openAs: string) => {
+    mine.delete(openAs);
+    drop(owner, openAs);
+  };
+
+  return {
+    hold() {
+      livingHere.add(owner);
+      // A window stuck for longer than another one waits finds its entry gone:
+      // the text is still here, so it goes back.
+      const onStorage = (e: StorageEvent) => {
+        if (e.newValue !== null || !e.key) return;
+        for (const entry of mine.values()) if (keyOf(owner, entry.openAs) === e.key) put(entry);
+      };
+      window.addEventListener('storage', onStorage);
+      return () => {
+        window.removeEventListener('storage', onStorage);
+        livingHere.delete(owner);
+        for (const entry of [...mine.values()]) free(entry);
+        told();
+      };
+    },
+    typed(file, openAs, base, text) {
+      if (text === base) { settle(openAs); return true; }
+      const entry: UnsavedEntry = { file, openAs, base, text, place, owner, free: false, at: Date.now() };
+      mine.set(openAs, entry);
+      return put(entry);
+    },
+    saved(openAs, text) {
+      // From the store and not from memory: the editor may have let go of it
+      // while the save was on its way.
+      const entry = mine.get(openAs) ?? stored(openAs);
+      if (!entry) return;
+      if (entry.text === text) { settle(openAs); return; }
+      const next = { ...entry, base: text };
+      if (mine.has(openAs)) mine.set(openAs, next);
+      put(next);
+    },
+    settle,
+    letGo(openAs) {
+      const entry = mine.get(openAs);
+      if (entry) { free(entry); told(); }
+    },
+    async takeOver(file, openAs) {
+      const own = mine.get(openAs);
+      if (own) return own;
+      for (const found of allEntries()) {
+        if (found.file !== file || !(await canBeTaken(found))) continue;
+        // Read again: its owner may have written, or saved, while we asked.
+        const entry = parse(localStorage.getItem(keyOf(found.owner, found.openAs)));
+        if (!entry) continue;
+        // Ours first, theirs after: at every moment one of the two is there.
+        const ours: UnsavedEntry = { ...entry, openAs, place, owner, free: false };
+        mine.set(openAs, ours);
+        if (put(ours) && keyOf(entry.owner, entry.openAs) !== keyOf(owner, openAs)) drop(entry.owner, entry.openAs);
+        return ours;
+      }
+      return null;
+    },
+    async leftHere() {
+      const out: UnsavedEntry[] = [];
+      for (const entry of allEntries()) {
+        if (entry.place === place && entry.owner !== owner && await canBeTaken(entry)) out.push(entry);
+      }
+      return out;
+    },
+    onFreed(tell) {
+      const onStorage = (e: StorageEvent) => { if (e.key?.startsWith(PREFIX) && parse(e.newValue)?.free) tell(); };
+      window.addEventListener('storage', onStorage);
+      window.addEventListener(CHANGED_HERE, tell);
+      return () => {
+        window.removeEventListener('storage', onStorage);
+        window.removeEventListener(CHANGED_HERE, tell);
+      };
+    },
+  };
+}

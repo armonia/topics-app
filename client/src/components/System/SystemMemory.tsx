@@ -13,6 +13,9 @@ import { apiFetch } from '../../lib/shell/net';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { useAgentRegistry } from '../../state/agentRegistry';
 import { refreshSystemHealth } from '../../state/systemHealth';
+import { fileChanged, openLeft, saveFile, saveOver, throwAway, typed, type FileNotice, type FileSource } from '../../lib/fileEdits';
+import { useUnsavedText } from '../../hooks/useUnsavedText';
+import { UnsavedNotice } from '../Editor/UnsavedNotice';
 import { BTN, FIELD, SAVE } from '../Agents/AgentConfigPieces';
 import { parseCard, storeLabel } from './memoryCard';
 import { openAgentPlace } from './systemNav';
@@ -44,6 +47,10 @@ export function SystemMemory() {
   const [open, setOpen] = useState<Open | null>(null);
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  // A card is a file: what is typed in it and not saved is kept like any other (WINDOW-08).
+  const unsaved = useUnsavedText('memory');
+  const [source, setSource] = useState<FileSource | null>(null);
+  const [notice, setNotice] = useState<FileNotice | null>(null);
   const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [projects, setProjects] = useState<{ name: string; path: string }[]>([]);
 
@@ -71,23 +78,50 @@ export function SystemMemory() {
     setResults(body?.results ?? []);
   };
   const read = async (storeId: string, file: string) => {
-    const body = await readJson(cardUrl(storeId, file), { cache: 'no-store' }) as { content?: string } | null;
-    const content = body?.content ?? '';
+    const url = cardUrl(storeId, file);
+    const current = async () => (await readJson(url, { cache: 'no-store' }) as { content?: string } | null)?.content;
+    const content = await current();
+    // Not read: an empty text here would be saved over the card.
+    if (content === undefined) { setNote(tr('system.memory.failed')); return; }
+    if (source) unsaved.letGo(source.openAs);
+    const write = async (text: string, expected?: string) => {
+      const now = await current() ?? null;
+      if (expected !== undefined && now !== expected && now !== text) throw fileChanged(now);
+      const r = await apiFetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text }) });
+      if (!r.ok) throw new Error(tr('system.memory.failed'));
+    };
+    const read: FileSource = { file: url, openAs: url, base: content, write, saving: Promise.resolve() };
+    const left = await openLeft(unsaved, read);
     setOpen({ storeId, file, content });
-    setDraft(content);
+    setSource(left?.source ?? read);
+    setNotice(left?.notice ?? null);
+    setDraft(left?.text ?? content);
     setNote(null);
   };
+  const close = () => {
+    if (source) unsaved.letGo(source.openAs);
+    setSource(null);
+    setNotice(null);
+    setOpen(null);
+  };
   const save = async () => {
-    if (!open) return;
-    const r = await apiFetch(cardUrl(open.storeId, open.file), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: draft }) });
-    setNote(r.ok ? tr('system.memory.saved') : tr('system.memory.failed'));
-    if (r.ok) setOpen({ ...open, content: draft });
+    if (!open || !source) return;
+    try {
+      const next = await (notice ? saveOver(unsaved, source, notice, draft) : saveFile(unsaved, source, draft));
+      setNotice(next);
+      setNote(next ? null : tr('system.memory.saved'));
+      if (!next) setOpen({ ...open, content: draft });
+    } catch {
+      setNote(tr('system.memory.failed'));
+    }
   };
   const archive = async () => {
     if (!open) return;
     const r = await apiFetch(`${cardUrl(open.storeId, open.file)}/archive`, { method: 'POST' });
     if (!r.ok) { setNote(tr('system.memory.failed')); return; }
-    setOpen(null);
+    // Archived by the person: there is no card left to write.
+    if (source) unsaved.settle(source.openAs);
+    close();
     setResults(null);
     await load();
     refreshSystemHealth();
@@ -149,11 +183,14 @@ export function SystemMemory() {
                 : <span key={l} className="rounded-full border border-dashed border-app-border px-2 py-0.5 text-app-text-muted">{l}</span>;
             })}
           </div>
-          <textarea data-testid="memory-card-text" value={draft} onChange={(e) => setDraft(e.target.value)} rows={10} className={`${FIELD} font-mono`} />
+          {notice && source && (
+            <UnsavedNotice notice={notice} text={draft} filename={open.file} onSave={() => { void save(); }} onThrowAway={() => { const text = throwAway(unsaved, source, notice); setDraft(text); setOpen({ ...open, content: text }); setNotice(null); }} />
+          )}
+          <textarea data-testid="memory-card-text" value={draft} onChange={(e) => { setDraft(e.target.value); if (source) setNotice(typed(unsaved, source, e.target.value, notice)); }} rows={10} className={`${FIELD} font-mono`} />
           <div className="flex items-center gap-2">
-            <button type="button" data-testid="memory-card-save" disabled={draft === open.content} onClick={() => { void save(); }} className={SAVE}>{tr('system.memory.save')}</button>
+            <button type="button" data-testid="memory-card-save" disabled={draft === open.content && !notice} onClick={() => { void save(); }} className={SAVE}>{tr('system.memory.save')}</button>
             <button type="button" data-testid="memory-card-archive" onClick={() => { void archive(); }} className={BTN}><Archive size={12} aria-hidden="true" className="mr-1 inline" />{tr('system.memory.archive')}</button>
-            <button type="button" onClick={() => setOpen(null)} className={BTN}>{tr('system.memory.close')}</button>
+            <button type="button" onClick={close} className={BTN}>{tr('system.memory.close')}</button>
             {note && <span className="text-mini text-app-text-muted">{note}</span>}
           </div>
         </div>
