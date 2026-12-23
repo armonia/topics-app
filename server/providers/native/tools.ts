@@ -28,6 +28,8 @@ import { killProcessTree } from "../../lib/process-tree";
 import { registerNativeCommand } from "../../lib/native-command-registry";
 import { lowPriorityArgv } from "../../lib/low-priority";
 import { agentBaseEnv } from "../../lib/agent-env";
+import { commandSessionEnv } from "../../lib/command-session-env";
+import { getDatabase, isDatabaseOpen } from "../../db";
 import { guardedCommand } from "./signal-guard";
 import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
@@ -440,7 +442,7 @@ async function runCommand(
     // TOPICS_SESSION_KEY: the chat that runs the command, so a tool it starts
     // (`delegate`, a script) can hand work back to THIS chat on the engine
     // (`/api/sessions/:key/agents/spawn`) instead of reaching for a CLI.
-    const env = owner?.sessionKey ? { ...agentBaseEnv(), TOPICS_SESSION_KEY: owner.sessionKey } : agentBaseEnv();
+    const env = owner?.sessionKey ? { ...agentBaseEnv(), ...commandSessionEnv(owner.sessionKey, isDatabaseOpen() ? getDatabase() : null) } : agentBaseEnv();
     const child = spawn(argv[0]!, argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"], env });
     if (heavyLease) {
       child.once("exit", () => heavyLease.release());

@@ -10,6 +10,7 @@ import { closeRegistryRun } from "../lib/command-runs";
 import { requestProcessExitWake, wakeDelivered, wakeOwedAtExit, WAKE_TAIL_LINES } from "../lib/process-exit-wake";
 import { isWatchedBySession } from "../lib/process-wait";
 import { agentBaseEnv } from "../lib/agent-env";
+import { commandSessionEnv } from "../lib/command-session-env";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { applyJobQuota } from "../services/agent-job-quota";
 import { commandLabel, commandWorkOver, pushBackgroundChanged } from "../lib/command-background";
@@ -365,9 +366,10 @@ export function startCommandProcess(input: {
   // whose output is drawn under the block with its colours.
   // TOPICS_SESSION_KEY: the chat the command belongs to, as in the agent's own
   // Bash (`providers/native/tools.ts`), so what it starts can work through it.
+  const session = commandSessionEnv(o.sessionKey, o.db as never);
   const env = augmentEnv(agentBaseEnv(), o.origin === "person"
-    ? { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", TOPICS_SESSION_KEY: o.sessionKey }
-    : { FORCE_COLOR: "0", NO_COLOR: "1", TOPICS_SESSION_KEY: o.sessionKey });
+    ? { FORCE_COLOR: "1", CLICOLOR_FORCE: "1", ...session }
+    : { FORCE_COLOR: "0", NO_COLOR: "1", ...session });
   if (o.origin === "person") delete env.NO_COLOR;
   // And the core quota that Bash gets when the session is a board card's
   // (`providers/claude-code.ts`): the board sends its builds, tests and

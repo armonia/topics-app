@@ -22,6 +22,12 @@ the compatible command line.
 - **THEN** the command SHALL exit non-zero saying why
 - **AND** the queue, the background jobs, the promises and the closed threads SHALL NOT change
 
+#### Scenario: A sub-agent of the copy is refused too
+<!-- @covers RETRO-01 -->
+- **GIVEN** a sub-agent started from the copy, at any depth
+- **WHEN** it runs a command that writes
+- **THEN** the command SHALL be refused as it is from the copy itself
+
 #### Scenario: Every other session works as before
 <!-- @covers RETRO-01 -->
 - **GIVEN** the session of the original chat

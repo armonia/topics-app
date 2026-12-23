@@ -12,6 +12,7 @@ const TESTS: Record<string, string[]> = {
   "tests/quiet_sessions.rs": [
     "a_quiet_session_is_refused_every_write_and_changes_nothing",
     "a_quiet_session_can_still_read",
+    "a_sub_agent_of_a_quiet_session_is_refused_too",
     "the_original_chat_keeps_every_command",
   ],
   "tests/retro_diary.rs": [

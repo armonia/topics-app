@@ -63,21 +63,36 @@ pub fn read_only(args: &[String]) -> bool {
 
 /// Why this invocation must stop here, if it must. An unreadable table lets it pass with a warning: every ordinary chat
 /// carries a session key too, so refusing would mute them all, and the queue those sends go through is in the same file.
-pub fn refusal(home: &Path, session_key: Option<&str>, args: &[String]) -> Option<String> {
-    let key = session_key.filter(|k| !k.is_empty())?;
+/// `sessions` is the chat that runs the command and every chat above it: a sub-agent of a quiet session is quiet too.
+pub fn refusal(home: &Path, sessions: &[String], args: &[String]) -> Option<String> {
     if read_only(args) {
         return None;
     }
-    match is_quiet(home, key) {
-        Ok(false) => None,
-        Ok(true) => Some(format!(
-            "rifiutato: questa chat ({key}) è una copia di lavoro e non può scrivere sui canali né cambiare lavori, thread o promesse. Non riprovare per altre strade: scrivi il risultato qui, nella risposta."
-        )),
-        Err(e) => {
-            eprintln!("quiet_sessions non leggibile, il comando prosegue: {e}");
-            None
+    for key in sessions {
+        match is_quiet(home, key) {
+            Ok(false) => {}
+            Ok(true) => {
+                return Some(format!(
+                    "rifiutato: questa chat, o quella che l'ha lanciata ({key}), è una copia di lavoro e non può scrivere sui canali né cambiare lavori, thread o promesse. Non riprovare per altre strade: scrivi il risultato qui, nella risposta."
+                ))
+            }
+            Err(e) => {
+                eprintln!("quiet_sessions non leggibile, il comando prosegue: {e}");
+                return None;
+            }
         }
     }
+    None
+}
+
+/// The chat this program was started from and the ones above it, as Topics writes them in the environment of a command.
+pub fn sessions_of_this_command() -> Vec<String> {
+    ["TOPICS_SESSION_KEY", "TOPICS_PARENT_SESSION_KEYS"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .flat_map(|v| v.split(',').map(|s| s.trim().to_string()).collect::<Vec<_>>())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 #[cfg(test)]
@@ -106,7 +121,7 @@ mod tests {
         assert_eq!(is_quiet(&home, "topic:1"), Ok(false));
         std::fs::write(home.join("channels.sqlite"), "not a database, and long enough to be read as a header of one").unwrap();
         assert!(is_quiet(&home, "topic:1").is_err());
-        assert!(refusal(&home, Some("topic:1"), &send).is_none());
+        assert!(refusal(&home, &["topic:1".to_string()], &send).is_none());
         let _ = std::fs::remove_dir_all(&home);
     }
 }
