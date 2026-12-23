@@ -51,6 +51,22 @@ export function normalizeTerminalAgent(subType?: string): TerminalAgentType {
     : 'shell';
 }
 
+const LAST_AGENT_KEY = 'topics:last-terminal-agent:v1';
+
+/** The agent started last from any menu, or undefined. */
+export function lastTerminalAgent(): TerminalAgentType | undefined {
+  try {
+    const kept = normalizeTerminalAgent(localStorage.getItem(LAST_AGENT_KEY) ?? undefined);
+    return kept === 'shell' ? undefined : kept;
+  } catch { return undefined; }
+}
+
+export function noteTerminalAgent(type: string | undefined): void {
+  const agent = normalizeTerminalAgent(type);
+  if (agent === 'shell') return;
+  try { localStorage.setItem(LAST_AGENT_KEY, agent); } catch { /* storage denied: the menu keeps its own order */ }
+}
+
 /**
  * Build the POST /api/terminal/sessions JSON body for an agent type.
  * `skipPermissions` is a Claude-only flag (--dangerously-skip-permissions);

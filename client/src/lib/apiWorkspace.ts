@@ -105,6 +105,11 @@ export const filesApi = {
     return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
+  /** The file of the project changed last, lockfiles aside. */
+  async latest(path: string, maxFiles = 2000): Promise<{ latest: { path: string; at: number } | null }> {
+    return request(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}&latest=1`);
+  },
+
   /** `open` shows what a folder contains; the default selects the item in its parent. */
   async reveal(path: string, action: 'reveal' | 'open' = 'reveal'): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/reveal', {

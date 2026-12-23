@@ -46,6 +46,8 @@ export interface NewTabSources {
   history: readonly HistoryRow[];
   historyWords: readonly string[];
   slashCommands: readonly string[];
+  /** The terminal agents installed here, with what a person may call them. */
+  agents: readonly { id: string; words: readonly string[] }[];
   projectPath?: string;
   /** False where the tab can only be a web page (a topic's browser window). */
   canConvert: boolean;
@@ -65,6 +67,7 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'create-file'; path: string }
   | { kind: 'search-text'; query: string }
   | { kind: 'run'; command: string; script?: string }
+  | { kind: 'agent'; agent: string }
   | { kind: 'place'; id: string }
   | { kind: 'history'; row: HistoryRow }
   | { kind: 'note' }
@@ -258,6 +261,10 @@ export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { im
     return [urlRow(text), ...seenUnder(text, index), askRow(text, 'page')];
   }
   if (newFile) return [{ key: 'create-file', kind: 'create-file', path: text }, askRow(text, 'text')];
+
+  // An agent of the terminal by its name, only when this machine has it.
+  const agent = sources.agents.find((a) => a.words.some((w) => fold(w) === fold(text)));
+  if (agent) return withLead([{ key: `agent:${agent.id}`, kind: 'agent', agent: agent.id }, askRow(text, 'text')], text, index);
 
   const history = historyNamed(text, index);
   if (history.length > 0) return [...history, askRow(text, 'text')];

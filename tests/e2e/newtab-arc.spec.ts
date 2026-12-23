@@ -15,7 +15,8 @@
  */
 import { test, expect } from "./fixtures/browser-v2.fixture";
 import type { Locator, Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { projectIdForPath } from "../../shared/board";
 import { goToApp } from "./helpers";
 import {
   createTopic,
@@ -294,6 +295,134 @@ test.describe("newtab-arc", () => {
     const after = await tabsOf(page);
     expect(after).toHaveLength(before.length);
     expect(after[before.indexOf(EMPTY_INNER_ID)]).toMatch(/^file:/);
+  });
+
+  /**
+   * Counts, at EVERY frame from here on, the tabs of the project window and the
+   * rows of the column. The answer that creates the object is held back while
+   * its announcement goes through: the order that drew both for a moment.
+   */
+  async function watchEveryFrame(page: Page): Promise<() => Promise<{ tabs: number[]; rows: number[]; terminalNames: string[] }>> {
+    for (const url of ["**/api/topics", "**/api/terminal/sessions"]) {
+      await page.route(url, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const response = await route.fetch();
+        await new Promise((r) => setTimeout(r, 600));
+        await route.fulfill({ response });
+      });
+    }
+    await page.evaluate(() => {
+      const seen = { tabs: new Set<number>(), rows: new Set<number>(), names: new Set<string>(), frames: 0 };
+      (window as unknown as { __seen: typeof seen }).__seen = seen;
+      const look = () => {
+        seen.frames += 1;
+        seen.tabs.add(document.querySelectorAll('[data-testid="project-window"] [data-testid^="pane-tab-"][data-pane-id]').length);
+        seen.rows.add(document.querySelectorAll("[data-row-name]").length);
+        const terminal = document.querySelector('[data-testid="project-window"] [data-testid^="pane-tab-terminal:"]');
+        if (terminal) seen.names.add(terminal.textContent?.trim() ?? "");
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    return () => page.evaluate(() => {
+      const { tabs, rows, names } = (window as unknown as { __seen: { tabs: Set<number>; rows: Set<number>; names: Set<string> } }).__seen;
+      return { tabs: [...tabs], rows: [...rows], terminalNames: [...names] };
+    });
+  }
+
+  for (const [what, text, becomes] of [
+    ["a chat", "why does the cloud stutter?", /^chat:/],
+    ["a terminal", "arc:hello", /^terminal:/],
+    ["a file", "GUIDE.md", /^file:/],
+  ] as const) {
+    test(`NEWTAB-ARC-05c: becoming ${what} is one step, in the column and in the bar`, async ({ page, browserProcessPageV2 }) => {
+      test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-05" });
+      test.setTimeout(90_000);
+      await recordChat(page);
+      const { scope } = await openNewTab(page, browserProcessPageV2);
+      const input = scope.getByTestId("browser-new-tab-input");
+      await expect(scope.getByTestId("new-tab-scripts")).toContainText("arc:hello");
+      await input.fill(text);
+      if (what === "a file") await expect(active(scope)).toHaveAttribute("data-kind", "file");
+      const before = await tabsOf(page);
+      const seen = await watchEveryFrame(page);
+      await input.press("Enter");
+      await expect.poll(async () => (await tabsOf(page))[before.indexOf(EMPTY_INNER_ID)] ?? "", { timeout: 30_000 }).toMatch(becomes);
+      // Whatever the server says afterwards must not bring the old one back.
+      const from = await page.evaluate(() => (window as unknown as { __seen: { frames: number } }).__seen.frames);
+      await page.waitForFunction((n) => (window as unknown as { __seen: { frames: number } }).__seen.frames > n + 60, from);
+      const { tabs, rows, terminalNames } = await seen();
+      expect(tabs, "tabs in the bar, every frame").toEqual([before.length]);
+      for (const name of terminalNames) expect(name, "the script's name, never the folder's").toContain("arc:hello");
+      // An editor has no row in the column: there one goes, and none is ever added.
+      if (what === "a file") expect(Math.max(...rows), "rows in the column").toBe(rows[0]);
+      else expect(rows, "rows in the column, every frame").toHaveLength(1);
+    });
+  }
+
+  test("NEWTAB-ARC-01b: an empty tab is a «+», not a page", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    await openNewTab(page, browserProcessPageV2);
+    // The seeded tab has a name; the one the app opens has none until it goes somewhere.
+    const known = await tabsOf(page);
+    await page.getByTestId("project-window").getByTestId("pane-add-menu-trigger").first().click();
+    await page.getByTestId("pane-add-menu-browser").click();
+    await expect.poll(async () => (await tabsOf(page)).length).toBe(known.length + 1);
+    const id = (await tabsOf(page)).find((t) => !known.includes(t))!;
+    const tab = page.getByTestId("project-window").getByTestId(`pane-tab-${id}`);
+    await expect(tab.locator("svg.lucide-plus")).toHaveCount(1);
+    await tab.hover();
+    await expect(tab.getByTestId("browser-tab-reload"), "nothing to reload").toHaveCount(0);
+    await expect(tab.locator(".tab-extras"), "no page, no page commands").toHaveCount(0);
+    const inColumn = page.locator('[data-row-name="browser"]').filter({ hasText: (await tab.innerText()).trim() });
+    await expect(inColumn.locator("xpath=..").locator("svg.lucide-plus")).toHaveCount(1);
+    await expect(inColumn.locator("xpath=..").locator("svg.lucide-globe")).toHaveCount(0);
+  });
+
+  test("NEWTAB-ARC-01c: the agents are one box, only the installed ones, the last used first", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    await page.addInitScript(() => localStorage.setItem("topics:last-terminal-agent:v1", "codex"));
+    await page.route("**/api/system/agents", (route) => route.fulfill({ json: { agents: [
+      { id: "claude-code", installed: true }, { id: "codex", installed: true }, { id: "opencode", installed: false },
+      { id: "kimi-code", installed: false }, { id: "muse", installed: false },
+    ] } }));
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const boxes = scope.getByTestId("new-tab-create").locator('[role="option"]');
+    await expect(boxes).toHaveCount(8);
+    await scope.getByTestId("new-tab-create-agent").click();
+    await expect(page.getByTestId("new-tab-agent-menu").getByRole("menuitem")).toHaveText(["Codex", "Claude Code"]);
+    await page.keyboard.press("Escape");
+    const input = scope.getByTestId("browser-new-tab-input");
+    await input.fill("claude code");
+    await expect(active(scope)).toHaveAttribute("data-kind", "agent");
+    await input.fill("muse");
+    await expect(row(scope, "agent"), "not installed, not offered").toHaveCount(0);
+  });
+
+  test("NEWTAB-ARC-01d: what to resume has the cards that wait and the file changed last", async ({ page, browserProcessPageV2, request }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    const later = Date.now() / 1000 + 60;
+    utimesSync(`${tmpDir}/GUIDE.md`, later, later);
+    const board = projectIdForPath(tmpDir);
+    expect((await request.patch("/api/all-boards/settings", { data: { autoDispatch: false } })).ok()).toBe(true);
+    const created = await request.post(`/api/boards/${board}/tasks`, { data: { text: "Pick the colour of the guide", status: "backlog" } });
+    expect(created.ok(), await created.text()).toBe(true);
+    const card = ((await created.json()) as { id: string }).id;
+    try {
+      const parked = await request.post(`/api/test/tasks/${card}/dispatch-state`, { data: { state: "waited_out", error: "No answer in time" } });
+      expect(parked.ok(), await parked.text()).toBe(true);
+      const { scope } = await openNewTab(page, browserProcessPageV2);
+      const resume = scope.getByTestId("new-tab-resume");
+      await expect(resume.locator('[data-kind="file"]')).toHaveAttribute("data-value", "GUIDE.md");
+      const waiting = resume.locator('[data-kind="board"]');
+      await expect(waiting, "one row for all of them, with the number").toHaveCount(1);
+      await expect(waiting).toHaveAttribute("data-value", "1");
+      const before = await tabsOf(page);
+      await waiting.click();
+      await expect.poll(async () => (await tabsOf(page))[before.indexOf(EMPTY_INNER_ID)] ?? "").toMatch(/kanban/);
+    } finally {
+      await request.delete(`/api/boards/${board}/tasks/${card}`);
+    }
   });
 
   test("NEWTAB-ARC-05: a question becomes a chat where the tab was, with its picture", async ({ page, browserProcessPageV2 }) => {

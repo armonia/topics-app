@@ -86,6 +86,20 @@ describe("package.json", () => {
     expect(pickPackageManager(() => false)).toBe("npm");
   });
 
+  test("with no lockfile the manager the project declares wins, a lockfile still comes first", () => {
+    expect(pickPackageManager(() => false, "pnpm")).toBe("pnpm");
+    expect(pickPackageManager(f => f === "bun.lock", "pnpm")).toBe("bun");
+    const dir = mkdtempSync(join(tmpdir(), "declared-pm-"));
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ packageManager: "yarn@4.1.0" }));
+      expect(packageManagerFor(dir)).toBe("yarn");
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ packageManager: "rm -rf@1" }));
+      expect(packageManagerFor(dir)).toBe("npm");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("bun vince su yarn quando ci sono tutt'e due i lock", () => {
     // Capita nei repo migrati a meta': il lock piu' specifico e' quello vero.
     expect(pickPackageManager(f => f === "bun.lock" || f === "yarn.lock")).toBe("bun");

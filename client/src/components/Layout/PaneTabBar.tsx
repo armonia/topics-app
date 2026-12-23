@@ -1,5 +1,5 @@
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
+import { MessageSquare, FolderTree, Globe, Plus, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { PaneAddMenu } from '../Shared/PaneAddMenu';
@@ -1202,6 +1202,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // the system tooltip: `TooltipDelegate` intercepts `title` and redraws
         // it after 350 ms instead of the well over a second macOS takes.
         const browserKind = pane.type === 'browser' ? browserKindNames.get(pane.id) : undefined;
+        // Never been anywhere: not a page yet, so no page's icon and no page's commands.
+        const isNewTab = pane.type === 'browser'
+          && browserTabLabel({ title: pane.title, titleSource: pane.titleSource, url: pane.url || getBrowserPaneUrl(pane.id) }) === NEW_TAB_LABEL;
         const titleAddress = asTitle && pane.type === 'browser'
           ? browserTabSubtitle({ title: pane.title, titleSource: pane.titleSource, url: pane.url || getBrowserPaneUrl(pane.id) })
           : '';
@@ -1533,6 +1536,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
             <SquareTabMark source={squareLoaderSource} onFill={onFill}>
             {pane.type === 'file' && pane.title ? (
               <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">{(() => { const d = getFileIconDef(pane.title); const I = d.icon; return <I size={14} style={{ color: d.color }} />; })()}</span>
+            ) : isNewTab ? (
+              <span className="flex items-center justify-center w-4 h-4 flex-shrink-0" data-testid="new-tab-icon"><Plus size={14} /></span>
             ) : pane.type === 'browser' ? (
               // The SITE's icon, the same one the address bar shows. Under the
               // pointer it becomes Reload (see BrowserTabIcon); the tab's kind
@@ -1581,14 +1586,14 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
               className={`${isSquareInactive ? 'hidden' : `${asTitle && !titleAddress ? TITLE_WRAP : 'truncate'} ${titleAddress ? 'flex-initial' : 'flex-1'} ${compactInnerLayout ? 'min-w-6' : 'min-w-14'}`} ${pane.preview ? 'italic' : ''} ${
                 pane.type === 'browser' && isFullyActive ? 'cursor-text' : ''
               }`}
-              sheetDoor={pane.type === 'browser'}
+              sheetDoor={pane.type === 'browser' && !isNewTab}
               subjectId={pane.type === 'chat' ? pane.topicId : termSid}
               projectPath={pane.type === 'project' && !isSelected ? pane.projectPath : undefined}
               // CLICK THE LABEL AND THE TAB SHEET DROPS DOWN
               // (`TabSheet`). Only on the tab you are already looking
               // at: the first click on another tab still means "bring me
               // there".
-              onClick={pane.type === 'browser' && isFullyActive
+              onClick={pane.type === 'browser' && !isNewTab && isFullyActive
                 ? (e) => {
                   const edit = getBrowserPaneChrome(pane.id)?.commands.editAddress;
                   if (!edit) return;
@@ -1621,7 +1626,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
                 tail (`.tab-extras`): take back control while an agent drives,
                 and the dots, which open the sheet, downloads and console
                 included. */}
-            {pane.type === 'browser' && (
+            {pane.type === 'browser' && !isNewTab && (
               <span className={`tab-extras ${isSquareInactive ? 'hidden' : browserExtrasClass}`}>
                 {!denseBrowserExtras && <BrowserTabTakeControl paneId={pane.id} />}
                 <BrowserTabMenuButton paneId={pane.id} />

@@ -17,14 +17,14 @@
  */
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AppWindow, Clock, FilePlus, FileText, Folder, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
-  SquareTerminal, TextSearch, X,
+  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
+  SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
 import { KeyHint, NewTabOption, type NewTabRow } from './NewTabRows';
 import { NewTabProject } from './NewTabProject';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
-import { buildAddMenuItems } from '../Shared/addMenuItems';
+import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
 import { toNavigableUrl } from '../../lib/browserNavUrl';
 import {
@@ -38,7 +38,10 @@ import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
 import { openHome } from '../../lib/openHome';
 import { MOD } from '../../lib/shortcutLabel';
-import { normalizeTerminalAgent } from '../../lib/terminalAgents';
+import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
+import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
+import { useBoardAttention } from '../Layout/BoardTabCounts';
+import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
 import { closeTabSheet } from '../../state/tabSheet';
 import { isUtilityPanelType } from '../../state/pane/adapters/utilityPanelId';
@@ -50,6 +53,8 @@ import { useT } from '../../hooks/useT';
 const ICON = 16;
 const RESUME_MAX = 4;
 const SCRIPTS_MAX = 3;
+/** One box for all of them: five side by side weigh more than the field. */
+const TERMINAL_AGENTS: ReadonlySet<string> = new Set(TERMINAL_AGENT_TYPES.filter((a) => a !== 'shell'));
 /** The scripts a person starts by hand, when a project declares fifty. */
 const USUAL_SCRIPTS = ['dev', 'start', 'test', 'build'];
 /** Esc empties a text this short; a longer one is work, and stays. */
@@ -111,7 +116,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const canConvert = !!seat;
-  const { index, projects } = useNewTabIndex({ projectPath, seatPaneId: seat?.paneId, canConvert });
+  const { index, projects, agents, latest } = useNewTabIndex({ projectPath, seatPaneId: seat?.paneId, canConvert });
+  const waitingCards = useBoardAttention(projectPath).count;
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const agentBox = useRef<HTMLDivElement>(null);
   const { snapshot } = useProvidersSnapshot();
   const projectName = projectPath ? familyLabelForPath(projectPath) : undefined;
 
@@ -221,6 +229,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     openHome(place.home);
   };
 
+  const startAgent = (agent: TerminalAgentType) => launch({ kind: 'terminal', projectPath, agent });
+  const openBoard = () => {
+    if (projectPath) launch({ kind: 'view', projectPath, type: 'kanban' });
+    else goTo(() => emit('topics:open-utility', { type: 'board' }));
+  };
+
   // ── Wording the choices ───────────────────────────────────────────────────
 
   const model = useMemo(() => {
@@ -284,6 +298,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           detail: !projectName ? tr('newTab.run.home') : tr(c.script ? 'newTab.run.script' : 'newTab.run.in', { project: projectName }),
           run: () => launch({ kind: 'terminal', projectPath, agent: 'shell', command: c.command, title: c.script }),
         };
+      case 'agent':
+        return { ...base, icon: <SquareTerminal size={ICON} />, verb: tr('newTab.agent.verb'), text: TERMINAL_AGENT_LABELS[normalizeTerminalAgent(c.agent)], detail: projectName ? tr('newTab.run.in', { project: projectName }) : tr('newTab.run.home'), value: c.agent, run: () => startAgent(normalizeTerminalAgent(c.agent)) };
       case 'place':
         return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.place.verb'), text: tr(NEW_TAB_PLACES[c.id as NewTabPlaceId].label), value: c.id, run: () => openPlace(c.id as NewTabPlaceId) };
       case 'history': {
@@ -306,7 +322,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The empty page: resume, create, run ───────────────────────────────────
 
   const empty = !text.trim() && !hasImages && !asked;
-  const resume: NewTabRow[] = !empty ? [] : [
+  /** What the project itself has waiting: one row each, and only when there is one. */
+  const standing: NewTabRow[] = !empty || !canConvert ? [] : [
+    ...(waitingCards > 0 ? [{ key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), run: openBoard }] : []),
+    ...(latest && projectPath ? [{ key: `latest:${latest.path}`, kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: tr('newTab.resume.file', { when: timeAgo(latest.at) }), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) }] : []),
+  ];
+  const resume: NewTabRow[] = !empty ? [] : [...[
     ...(canConvert ? index.sources.chats : [])
       .filter((c) => !projectPath || c.projectPath === projectPath)
       .map((c) => ({ at: c.at, row: { key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow })),
@@ -314,29 +335,35 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       // A page seen belongs to no project: inside one only its own tabs count.
       .filter((h) => (canConvert || !h.record) && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
       .map((h) => ({ at: h.at, row: { ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined } })),
-  ].sort((a, b) => b.at - a.at).slice(0, RESUME_MAX).map((r) => r.row);
+  ].sort((a, b) => b.at - a.at).slice(0, RESUME_MAX - standing.length).map((r) => r.row), ...standing];
 
   const askFor = (what: Asked) => { setAsked(what); focusField(); };
-  const create = !empty || !canConvert ? [] : [
-    ...buildAddMenuItems({
-      scope: projectPath ? 'project' : 'standalone',
-      onNewChat: () => launch({ kind: 'chat', projectPath }),
-      onAddPane: (type, sub) => {
-        if (type === 'browser') askFor('web');
-        else if (type === 'terminal') launch({ kind: 'terminal', projectPath, agent: normalizeTerminalAgent(sub) });
-        else if (projectPath) launch({ kind: 'view', projectPath, type });
-        else if (isUtilityPanelType(type)) goTo(() => emit('topics:open-utility', { type }));
-      },
-      onProjectPicker: () => goTo(() => emit('topics:open-project-picker', {})),
-    }).flatMap((item) => {
-      // In ink, not in the menu's colours: twelve coloured glyphs in a grid
-      // compete with the field.
-      const inked = item.icon.kind === 'lucide' ? { ...item, icon: { ...item.icon, color: undefined } } : item;
-      const entry = { key: `create:${item.id}`, id: item.id as string, label: item.id === 'browser' ? tr('newTab.create.web') : item.label, icon: <AddMenuIcon item={inked} size={15} />, run: item.run };
-      return item.id === 'browser' && projectPath
-        ? [entry, { key: 'create:file', id: 'file', label: tr('newTab.create.file'), icon: <FilePlus size={15} />, run: () => askFor('file') }]
-        : [entry];
-    }),
+  const addable = !empty || !canConvert ? [] : buildAddMenuItems({
+    scope: projectPath ? 'project' : 'standalone',
+    onNewChat: () => launch({ kind: 'chat', projectPath }),
+    onAddPane: (type, sub) => {
+      if (type === 'browser') askFor('web');
+      else if (type === 'terminal') startAgent(normalizeTerminalAgent(sub));
+      else if (projectPath) launch({ kind: 'view', projectPath, type });
+      else if (isUtilityPanelType(type)) goTo(() => emit('topics:open-utility', { type }));
+    },
+    onProjectPicker: () => goTo(() => emit('topics:open-project-picker', {})),
+  });
+  /** Only what this machine can start, the last one used first. */
+  const agentItems = agents.flatMap((id) => addable.filter((item) => item.id === id));
+  const named: Record<string, string> = { browser: tr('newTab.create.web'), files: tr('newTab.create.files') };
+  const boxOf = (item: AddMenuItem) => ({
+    key: `create:${item.id}`, id: item.id as string, label: named[item.id] ?? item.label, run: item.run,
+    // In ink, not in the menu's colours: coloured glyphs in a grid compete with the field.
+    icon: <AddMenuIcon item={item.icon.kind === 'lucide' ? { ...item, icon: { ...item.icon, color: undefined } } : item} size={15} />,
+  });
+  const create = [
+    ...addable.filter((item) => !TERMINAL_AGENTS.has(item.id)).flatMap((item) => (item.id === 'browser' && projectPath
+      ? [boxOf(item), { key: 'create:file', id: 'file', label: tr('newTab.create.file'), icon: <FilePlus size={15} />, run: () => askFor('file') }]
+      : [boxOf(item)])),
+    // One agent needs no menu: the box is that agent.
+    ...(agentItems.length === 1 ? agentItems.map(boxOf)
+      : agentItems.length > 1 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }] : []),
   ];
 
   const scripts: NewTabRow[] = !empty || !canConvert ? [] : [...index.sources.scripts]
@@ -490,8 +517,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                   {create.map((item) => (
                     <div
                       key={item.key}
+                      ref={item.id === 'agent' ? agentBox : undefined}
                       id={optionId(item.key)}
                       role="option"
+                      aria-haspopup={item.id === 'agent' ? 'menu' : undefined}
                       aria-selected={item.key === activeKey}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={item.run}
@@ -499,10 +528,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                       className={`flex h-11 cursor-default items-center gap-2 rounded border px-3 text-compact text-app-text transition-colors hover:bg-app-hover ${item.key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}
                     >
                       <span className="flex w-4 flex-shrink-0 justify-center text-app-text-secondary">{item.icon}</span>
-                      <span className="truncate">{item.label}</span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.id === 'agent' && <ChevronDown size={12} className="flex-shrink-0 text-app-text-muted" aria-hidden="true" />}
                     </div>
                   ))}
                 </div>
+                {agentsOpen && <NewTabAgentMenu anchorRef={agentBox} items={agentItems} label={tr('newTab.create.agent')} onClose={() => { setAgentsOpen(false); focusField(); }} />}
               </div>
             )}
             {scripts.length > 0 && (
