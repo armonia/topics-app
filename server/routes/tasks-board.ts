@@ -29,6 +29,7 @@ import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand, passQueueGate } from "../services/land-gate";
 import { createApprovalCiGate } from "../services/approval-merge-group-gate";
 import { isNodeCard } from "../lib/node-card";
+import { archiveGate, archiveNoteOf } from "../services/owner-request";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -693,12 +694,15 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       const into = typeof body?.intoTaskId === "string" ? body.intoTaskId : "";
       if (!into) return json({ error: "intoTaskId is required", code: "invalid_input" }, 400);
       try {
+        const gate = archiveGate(req, ctx.db, svc, { note: body?.note, signer });
+        gate.check(bMerge.taskId);
         const esito = svc.merge({
           taskId: bMerge.taskId,
           intoTaskId: into,
           projectId: bMerge.projectId,
           by: signer,
         });
+        gate.record(bMerge.taskId);
         requestCardProcessStop(bMerge.taskId);
         // The merged card is archived exactly like a DELETE, so its tabs go the
         // same way: without this they stayed alive until the next boot sweep.
@@ -951,7 +955,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, queueGate, json: reply, by: signer,
+              checksRedGate, queueGate, json: reply, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1387,7 +1391,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
-              checksRedGate, queueGate: approvalCi, json, by: signer,
+              checksRedGate, queueGate: approvalCi, json, by: signer, archiveGate: archiveGate(req, ctx.db, svc, { note: body?.note, signer }),
               teardownTaskBrowserState: opts?.teardownTaskBrowserState,
               stopCardProcesses: opts?.stopCardProcesses,
             },
@@ -1678,6 +1682,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
             }
             throw e;
           }
+          const gate = archiveGate(req, ctx.db, svc, { note: await archiveNoteOf(req), signer, cause });
+          gate.check(taskId, { withChildren: takesChildrenDown });
           // Un task che sparisce dalla board si porta dietro il suo agente:
           // archiviare senza tagliare il turno lascia un agente che lavora per
           // nessuno (vedi `detachLiveAgent`). Prima di archiviare, quindi.
@@ -1706,8 +1712,9 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           const detachedTaskIds = takesChildrenDown
             ? []
             : svc.detachOpenChildren({ taskId, projectId });
-          const archivedTaskIds = cardTreeIds(taskId);
+          const archivedTaskIds = cardTreeIds(svc, taskId);
           const task = svc.archive({ taskId, projectId });
+          gate.record(taskId);
           for (const archivedTaskId of archivedTaskIds) requestCardProcessStop(archivedTaskId);
           void opts?.teardownPreview?.(taskId).catch(() => {}); // reap preview on close
           // A card that leaves the board leaves its draft pull requests and its
