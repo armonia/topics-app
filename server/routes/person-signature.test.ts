@@ -3,7 +3,7 @@
  * interface mark is a header any process can write, so once the app has
  * registered its key a reserved action needs the app's signature (v2: method,
  * path with query, body digest, time, nonce used once), or a channel an agent
- * does not hold: the server's own calls and a paired device of the owner.
+ * does not hold: the server's own calls and the phone's passkey.
  *
  * @covers PERSON-SIG-01
  * @covers PERSON-SIG-02
@@ -144,7 +144,7 @@ describe("PERSON-SIG-02: a key registered, the signature covers the whole reques
   });
 });
 
-describe("PERSON-SIG-03: the channels that count as the person without the app's signature", () => {
+describe("PERSON-SIG-03: the server's own calls count as the person, a paired device's cookie does not", () => {
   test("the server's own request with the mark (the digest's replies) passes under a key; without the mark it does not", async () => {
     await enrollTestKey();
     const url = new URL("http://localhost/x");
@@ -153,14 +153,11 @@ describe("PERSON-SIG-03: the channels that count as the person without the app's
     expect(await verified(internalRequest(url, { method: "POST", headers: { ...INTERFACE_MARK, ...DAEMON_TOKEN } }))).toBe(false);
   });
 
-  test("a paired device of the owner passes under a key; a guest, a screen, a node, a revoked or an unknown one does not", async () => {
+  test("a device cookie is not the person, even the owner's and even from a row written by hand (off macOS)", async () => {
     await enrollTestKey();
     const at = (cookie: string) => personRequest("PUT", "/x", { headers: { ...INTERFACE_MARK, cookie } }).then(verified);
-    expect(await at(pair("owner-phone", "owner-person").cookie)).toBe(true);
+    expect(await at(pair("owner-phone", "owner-person").cookie)).toBe(false);
     expect(await at(pair("guest-phone", "guest-person").cookie)).toBe(false);
-    expect(await at(pair("screen", "owner-person", { screen: true }).cookie)).toBe(false);
-    expect(await at(pair("node", "owner-person", { node: true }).cookie)).toBe(false);
-    expect(await at(pair("revoked", "owner-person", { revoked: true }).cookie)).toBe(false);
     expect(await at("topics_device=never-paired")).toBe(false);
   });
 
@@ -325,6 +322,26 @@ describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user 
   });
 });
 
+// The phone's passkey, as the PWA uses it.
+const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
+const sha = (d: string | Uint8Array) => createHash("sha256").update(d).digest();
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const passkeyPublicKey = b64u(publicKey.export({ type: "spki", format: "der" }));
+const credentialId = b64u(Buffer.from("credential-one"));
+const rpId = "phone.example.test";
+const entry = `${credentialId}:${passkeyPublicKey}:${rpId}`;
+/** What the PWA sends: the assertion over exactly this request. */
+function assertion(target: string, opts: { flags?: number; challengeFor?: string; ts?: number; nonce?: string; origin?: string; method?: string; body?: unknown } = {}): Record<string, string> {
+  const ts = String(opts.ts ?? Date.now());
+  const nonce = opts.nonce ?? randomBytes(16).toString("hex");
+  const bodyText = opts.body === undefined ? "" : JSON.stringify(opts.body);
+  const payload = `v2\n${opts.method ?? "PUT"}\n${opts.challengeFor ?? target}\n${sha(bodyText).toString("hex")}\n${ts}\n${nonce}`;
+  const authData = Buffer.concat([sha(rpId), Buffer.from([opts.flags ?? 0x05]), Buffer.alloc(4)]);
+  const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: b64u(sha(payload)), origin: opts.origin ?? `https://${rpId}` }));
+  const signature = sign("sha256", Buffer.concat([authData, sha(clientData)]), privateKey);
+  return { "X-Topics-Passkey": [ts, nonce, credentialId, b64u(authData), b64u(clientData), b64u(signature)].join(".") };
+}
+
 describe("PERSON-SIG-11: the public key is anchored in a file only root can write, and the phone approves it", () => {
   let dir = "";
   let anchor = "";
@@ -385,12 +402,63 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
     delete process.env.TOPICS_PERSON_KEY_ROOT_FILE;
   });
 
+  /** A passkey already registered, as the administrator prompt left it. */
+  const phonePasskey = () => {
+    trustFileOwnerForTests(process.getuid?.() ?? 0);
+    chmodSync(dir, 0o755);
+    writeFileSync(join(dir, "person-passkeys"), `${entry}\n`, { mode: 0o644 });
+  };
+  const approve = (fingerprint: string) => call("/api/person-key/approve", { ...INTERFACE_MARK, ...assertion("/api/person-key/approve", { method: "POST", body: { fingerprint } }) }, { fingerprint });
+  const passkeyBody = () => ({ credentialId, publicKey: passkeyPublicKey, clientDataJSON: b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: "x", origin: `https://${rpId}` }))) });
+
+  test("a device row written by hand approves no key and registers no passkey: 403, and the administrator prompt never opens", async () => {
+    let prompts = 0;
+    setRootInstallerForTests(async () => { prompts++; });
+    const forged = { ...INTERFACE_MARK, cookie: pair("forged-row", "owner-person").cookie };
+    const fingerprint = keyFingerprint(newSecureEnclaveKey().raw);
+    expect((await call("/api/person-key/approve", forged, { fingerprint })).status).toBe(403);
+    expect((await call("/api/person-passkey", forged, passkeyBody())).status).toBe(403);
+    expect((await call("/api/person-passkey/approve", forged, { fingerprint })).status).toBe(403);
+    expect(prompts).toBe(0);
+  });
+
+  test("with no passkey nobody could approve: the first key goes to the administrator prompt, refused is 409", async () => {
+    const mine = newSecureEnclaveKey();
+    expect((await call("/api/person-key", INTERFACE_MARK, { publicKey: mine.raw })).status).toBe(409);
+    expect(existsSync(anchor)).toBe(false);
+    personConfirmsPrompt();
+    expect((await call("/api/person-key", INTERFACE_MARK, { publicKey: mine.raw })).status).toBe(200);
+    expect(installed).toEqual([mine.raw]);
+    expect(sent.filter((m) => m.type === "person-key:enroll-requested")).toEqual([]);
+  });
+
+  test("a paired phone asks, the Mac approves that fingerprint with its key, then the administrator prompt installs the passkey", async () => {
+    const mac = newSecureEnclaveKey();
+    personConfirmsPrompt();
+    expect((await enrollPersonKey(topicsHome(), mac.raw, undefined)).ok).toBe(true);
+    const phone = { ...INTERFACE_MARK, cookie: pair("real-phone", "owner-person").cookie };
+    const asked = await call("/api/person-passkey", phone, passkeyBody());
+    expect(asked.status).toBe(403);
+    const { code, fingerprint } = (await asked.json()) as { code: string; fingerprint: string };
+    expect(code).toBe("awaiting_approval");
+    expect(sent.at(-1)).toEqual({ type: "person-key:enroll-requested", fingerprint, kind: "passkey" });
+    // The same fingerprint approved as a key of the Mac opens nothing for a passkey.
+    approvePersonKey(fingerprint);
+    expect((await call("/api/person-passkey", phone, passkeyBody())).status).toBe(403);
+    const signed = signatureHeader(mac.privateKey, "POST", "/api/person-passkey/approve", JSON.stringify({ fingerprint }));
+    expect((await call("/api/person-passkey/approve", { ...INTERFACE_MARK, ...signed }, { fingerprint })).status).toBe(200);
+    expect(existsSync(join(dir, "person-passkeys"))).toBe(false);
+    expect((await call("/api/person-passkey", phone, passkeyBody())).status).toBe(200);
+    expect(await verified(await personRequest("PUT", "/x", { headers: { ...INTERFACE_MARK, ...assertion("/x") } }))).toBe(true);
+  });
+
   test("an agent posts its own key: nothing is installed, the phone is asked for THAT fingerprint, and another approval does not cover it", async () => {
+    phonePasskey();
     const mine = newSecureEnclaveKey();
     const refused = await call("/api/person-key", INTERFACE_MARK, { publicKey: mine.raw });
     expect(refused.status).toBe(403);
     expect(existsSync(anchor)).toBe(false);
-    expect(sent).toEqual([{ type: "person-key:enroll-requested", fingerprint: keyFingerprint(mine.raw) }]);
+    expect(sent.filter((m) => m.type === "person-key:enroll-requested")).toEqual([{ type: "person-key:enroll-requested", fingerprint: keyFingerprint(mine.raw) }]);
     // A code from a channel the agent configured is no way in on this system.
     process.env.TOPICS_PERSON_KEY_CODE_COMMAND = "cat";
     expect((await call("/api/person-key/code", INTERFACE_MARK, {})).status).toBe(501);
@@ -401,18 +469,20 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
     expect(installed).toEqual([]);
   });
 
-  test("only a paired phone approves: the mark alone and a guest's cookie do not", async () => {
+  test("only a passkey approves a key: the mark alone and a phone's cookie do not", async () => {
+    phonePasskey();
     const fingerprint = keyFingerprint(newSecureEnclaveKey().raw);
     expect((await call("/api/person-key/approve", INTERFACE_MARK, { fingerprint })).status).toBe(403);
-    expect((await call("/api/person-key/approve", { ...INTERFACE_MARK, cookie: pair("guest-phone", "guest-person").cookie }, { fingerprint })).status).toBe(403);
-    expect((await call("/api/person-key/approve", { ...INTERFACE_MARK, cookie: pair("owner-phone", "owner-person").cookie }, { fingerprint })).status).toBe(200);
+    expect((await call("/api/person-key/approve", { ...INTERFACE_MARK, cookie: pair("owner-phone", "owner-person").cookie }, { fingerprint })).status).toBe(403);
+    expect((await approve(fingerprint)).status).toBe(200);
   });
 
   test("the phone approves, the person confirms the prompt: the key is installed once and its signatures pass", async () => {
     const mine = newSecureEnclaveKey();
     personConfirmsPrompt();
-    const fingerprint = keyFingerprint(mine.raw);
-    await call("/api/person-key/approve", { ...INTERFACE_MARK, cookie: pair("owner-phone", "owner-person").cookie }, { fingerprint });
+    phonePasskey();
+    personConfirmsPrompt();
+    await approve(keyFingerprint(mine.raw));
     expect(await enrollPersonKey(topicsHome(), mine.raw, undefined)).toEqual({ ok: true, replaced: false });
     expect(installed).toEqual([mine.raw]);
     expect(await mark(mine.privateKey)).toBe(true);
@@ -424,6 +494,8 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
 
   test("without the person at the administrator prompt an approved key is still not installed", async () => {
     const mine = newSecureEnclaveKey();
+    phonePasskey();
+    setRootInstallerForTests(async () => { throw new Error("the person did not confirm"); });
     approvePersonKey(keyFingerprint(mine.raw));
     expect((await enrollPersonKey(topicsHome(), mine.raw, undefined)).ok).toBe(false);
     expect(existsSync(anchor)).toBe(false);
@@ -432,6 +504,7 @@ describe("PERSON-SIG-11: the public key is anchored in a file only root can writ
 
   test("the old key's replace signature carries a time and a nonce: a replay or a stale one is refused", async () => {
     const old = newSecureEnclaveKey();
+    phonePasskey(); // with a passkey registered, only a proof or its approval replaces the key
     personConfirmsPrompt();
     writeFileSync(anchor, `${old.raw}\n`, { mode: 0o644 });
     const next = newSecureEnclaveKey();
@@ -469,13 +542,6 @@ describe("administrator prompt text", () => {
 // @covers PERSON-SIG-12
 describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned file", () => {
   let dir = "";
-  const b64u = (b: Uint8Array | Buffer) => Buffer.from(b).toString("base64url");
-  const sha = (d: string | Uint8Array) => createHash("sha256").update(d).digest();
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const passkeyPublicKey = b64u(publicKey.export({ type: "spki", format: "der" }));
-  const credentialId = b64u(Buffer.from("credential-one"));
-  const rpId = "phone.example.test";
-  const entry = `${credentialId}:${passkeyPublicKey}:${rpId}`;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "passkey-"));
@@ -495,16 +561,6 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
     chmodSync(dir, 0o755);
     writeFileSync(join(dir, "person-passkeys"), `${content}\n`, { mode: 0o644 });
   };
-  /** What the PWA sends: the assertion over exactly this request. */
-  function assertion(target: string, opts: { flags?: number; challengeFor?: string; ts?: number; nonce?: string; origin?: string } = {}): Record<string, string> {
-    const ts = String(opts.ts ?? Date.now());
-    const nonce = opts.nonce ?? randomBytes(16).toString("hex");
-    const payload = `v2\nPUT\n${opts.challengeFor ?? target}\n${sha("").toString("hex")}\n${ts}\n${nonce}`;
-    const authData = Buffer.concat([sha(rpId), Buffer.from([opts.flags ?? 0x05]), Buffer.alloc(4)]);
-    const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: b64u(sha(payload)), origin: opts.origin ?? `https://${rpId}` }));
-    const signature = sign("sha256", Buffer.concat([authData, sha(clientData)]), privateKey);
-    return { "X-Topics-Passkey": [ts, nonce, credentialId, b64u(authData), b64u(clientData), b64u(signature)].join(".") };
-  }
   const at = async (headers: Record<string, string>, target = "/x") => verified(await personRequest("PUT", target, { headers: { ...INTERFACE_MARK, ...headers } }));
 
   test("a paired phone's cookie alone no longer opens a reserved action behind the root anchor", async () => {
@@ -542,15 +598,22 @@ describe("PERSON-SIG-12: the phone signs with a passkey kept in a root-owned fil
       expect((await register({})).status).toBe(403);
       expect(existsSync(join(dir, "person-passkeys"))).toBe(false);
     });
+    /** The phone asks, and the Mac's approval of what it asked for is in. */
+    const approved = async (token: string) => {
+      const headers = { cookie: pair(token, "owner-person").cookie };
+      const { fingerprint } = (await (await register(headers)).json()) as { fingerprint: string };
+      approvePersonKey(`passkey:${fingerprint}`);
+      return headers;
+    };
     test("without the person's confirmation on the Mac the passkey is not registered", async () => {
-      expect((await register({ cookie: pair("phone-reg", "owner-person").cookie })).status).toBe(403);
+      expect((await register(await approved("phone-reg"))).status).toBe(403);
       expect(existsSync(join(dir, "person-passkeys"))).toBe(false);
     });
     test("with the confirmation the file lands and the passkey signs", async () => {
       trustFileOwnerForTests(process.getuid?.() ?? 0);
       chmodSync(dir, 0o755);
       setRootInstallerForTests(async (path, content) => { writeFileSync(path, `${content}\n`, { mode: 0o644 }); });
-      expect((await register({ cookie: pair("phone-ok", "owner-person").cookie })).status).toBe(200);
+      expect((await register(await approved("phone-ok"))).status).toBe(200);
       expect(await at(assertion("/x"))).toBe(true);
     });
   });
