@@ -4697,7 +4697,9 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 ### Requirement: LAYOUT-43 — Un progetto aperto è una card, e le tre voci di navigazione stanno su una riga
 
 Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
-card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto). Le
+card sola (il fondo e il rientro dei pannelli della sidebar di progetto). Il raggio
+degli angoli di un progetto SHALL essere lo stesso chiuso e aperto, quello di una
+riga (8 px). Le
 figlie SHALL avere il nome sulla colonna del nome del progetto, «ora» su una sola
 colonna destra. Lungo tutta la lista SHALL esserci UNA sola distanza fra ciò che è
 disegnato, il passo della colonna (`COLUMN_GAP`, 6 px), a ogni larghezza: fra le
@@ -4753,6 +4755,11 @@ non ci stanno resta solo ciò che aspetta te, l'altro è nel tooltip. Il
 cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo: col mouse
 al posto dei numeri, al tocco (sempre disegnato) dopo il numero. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
 numero.
+
+#### Scenario: aprire un progetto non cambia il raggio
+- **GIVEN** un progetto aperto e uno chiuso nella barra laterale
+- **WHEN** si misura il raggio della riga chiusa e della card aperta
+- **THEN** i due raggi SHALL essere uguali, 8 px
 
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 

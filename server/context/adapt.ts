@@ -16,7 +16,7 @@
 
 import type { ChatMessage } from "../providers/types";
 import type { ContextEnvelope, ProviderPayload, SystemBlock } from "./envelope";
-import { hashSlot } from "./inline-sent-state";
+import { hashSlot, SHARED_SLOTS } from "./inline-sent-state";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Slot taxonomy
@@ -36,6 +36,7 @@ export type SystemSlotId =
   | "user-rules"
   | "skills"
   | "user-memory"
+  | "project-files"
   | "files"
   | "template"
   | "browser"
@@ -59,6 +60,7 @@ const SLOT_LABELS: Record<SystemSlotId, string> = {
   "user-rules": "user rules",
   skills: "skills",
   "user-memory": "memory index",
+  "project-files": "project documents",
   files: "context files",
   template: "project files",
   browser: "browser instructions",
@@ -197,6 +199,11 @@ export interface AdaptOptions {
    * is treated as a skill invocation.
    */
   isSlashCommand?: (name: string) => boolean;
+  /**
+   * Native only: the shared context already in this conversation's system
+   * prompt. Absent ⇒ a new conversation, and the current documents go there.
+   */
+  pinnedContext?: string;
 }
 
 /**
@@ -226,18 +233,68 @@ function withoutProjectListing(block: SystemBlock): SystemBlock {
   return block.adapterHints?.projectListing ? { ...block, adapterHints: undefined } : block;
 }
 
+/**
+ * The native runtime's split: documents that two chats on the same project
+ * share go to the system prompt, where the API caches them as a prefix. In the
+ * first user message each new chat paid to write them again.
+ *
+ * The project-awareness sentence stays inline with everything per chat: it
+ * names the chat's own worktree, and one differing byte in the system prompt
+ * would lose the whole shared prefix.
+ */
+function splitStableContext(blocks: SystemBlock[]): { shared: SystemSlot[]; rest: SystemBlock[] } {
+  const isProjectFile = (b: SystemBlock) =>
+    b.category === "template" && b.id !== "template:project-awareness" && b.id !== "user:CLAUDE.md";
+  const files = blocks.filter((b) => b.enabled && b.injectedByTopicsApp && isProjectFile(b));
+  const shared = composeSystemSlots(blocks.filter((b) => NATIVE_ONLY_BLOCKS.has(b.id)));
+  if (files.length > 0) {
+    shared.push({
+      slot: "project-files",
+      content: `Project context files:\n\n${files.map((f) => `--- Project file: ${f.label} ---\n${f.content}`).join("\n\n")}`,
+    });
+  }
+  const rest = blocks.filter((b) => !NATIVE_ONLY_BLOCKS.has(b.id) && !isProjectFile(b));
+  return { shared, rest };
+}
+
 export function adaptEnvelope(envelope: ContextEnvelope, opts?: AdaptOptions): ProviderPayload {
-  const blocks = envelope.providerName === "topics"
+  const visible = envelope.providerName === "topics"
     ? envelope.systemBlocks.map(withoutProjectListing)
     : envelope.systemBlocks.filter((b) => !NATIVE_ONLY_BLOCKS.has(b.id));
-  const slots = composeSystemSlots(blocks);
+  const split = envelope.providerName === "topics" && envelope.providerStrategy === "inline-system"
+    ? splitStableContext(visible)
+    : null;
+  const blocks = split ? split.rest : visible;
+  const slots = [...(split?.shared ?? []), ...composeSystemSlots(blocks)];
   const composedSystem = slots.map((s) => sys(s.content));
 
   switch (envelope.providerStrategy) {
     case "history-aware":
       return adaptHistoryAware(envelope, composedSystem);
-    case "inline-system":
-      return adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand);
+    case "inline-system": {
+      if (!split) return adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand);
+      // The system prompt keeps the copy this conversation started with: a
+      // changed document there would drop the whole cached history. A change
+      // travels inline instead, like any other slot.
+      const pinned = opts?.pinnedContext;
+      // A lean turn brings none of those documents: absent is not withdrawn,
+      // and nothing gets pinned from it.
+      const lean = envelope.lean === true;
+      const payload = adaptInlineSystem(envelope, slots, opts?.alreadySent, opts?.isSlashCommand, {
+        inSystem: pinned === undefined,
+        absent: lean,
+      });
+      if (lean && pinned === undefined) return payload;
+      const stableContext = pinned ?? split.shared.map((s) => s.content).join("\n\n---\n\n");
+      return {
+        ...payload,
+        stableContext,
+        adaptationNotes: [
+          ...payload.adaptationNotes,
+          `Stable context (~${estimateTokens(stableContext)} tokens) sent in the cached system prompt`,
+        ],
+      };
+    }
     default: {
       // Exhaustiveness guard. If a new strategy is added without updating
       // this switch, TypeScript will surface the unhandled case here.
@@ -281,6 +338,8 @@ function adaptInlineSystem(
   slots: SystemSlot[],
   alreadySent: ReadonlyMap<string, string> | undefined,
   isSlashCommand: ((name: string) => boolean) | undefined,
+  /** Native only: whether this turn puts the shared documents in the system prompt, or carries none of them. */
+  shared?: { inSystem: boolean; absent: boolean },
 ): ProviderPayload {
   // Un comando built-in della CLI va consegnato NUDO. `/compact` & co. li parsa
   // la CLI guardando l'inizio del messaggio: qualunque cosa messa davanti — anche
@@ -311,6 +370,9 @@ function adaptInlineSystem(
     // saltato resta in sessione eccome, ed è proprio il motivo per cui va
     // riportato — altrimenti il turno dopo lo rimanderemmo.
     inlineSlots.push({ slot: s.slot, hash });
+    // Known to the conversation although nothing is pinned: it was corrected
+    // before its state was dropped, so the new system copy alone is not enough.
+    if (shared?.inSystem && SHARED_SLOTS.has(s.slot) && !alreadySent?.has(s.slot)) continue;
     if (!VOLATILE_SLOTS.has(s.slot) && alreadySent?.get(s.slot) === hash) {
       skipped.push(s.slot);
       savedTokens += estimateTokens(s.content);
@@ -323,6 +385,13 @@ function adaptInlineSystem(
   // essere in plan mode dopo che l'utente l'ha spento. Il ritiro esce una volta
   // sola — lo slot lascia `inlineSlots`, quindi al turno dopo non è più "sparito".
   const present = new Set<string>(slots.map((s) => s.slot));
+  if (shared?.absent) {
+    for (const [slot, hash] of alreadySent ?? []) {
+      if (!SHARED_SLOTS.has(slot) || present.has(slot)) continue;
+      inlineSlots.push({ slot, hash });
+      present.add(slot);
+    }
+  }
   const withdrawn = [...(alreadySent?.keys() ?? [])].filter((k) => !present.has(k));
 
   const parts: string[] = [];
@@ -330,7 +399,9 @@ function adaptInlineSystem(
     const labels = withdrawn.map((k) => SLOT_LABELS[k as SystemSlotId] ?? k);
     parts.push(`Context no longer in effect: ${labels.join(", ")}.`);
   }
-  parts.push(...emitted.map((s) => s.content));
+  parts.push(...emitted.map((s) => (shared && SHARED_SLOTS.has(s.slot)
+    ? `Updated: this ${SLOT_LABELS[s.slot]} replaces every earlier copy, the one in the system prompt included.\n\n${s.content}`
+    : s.content)));
 
   let userContent = envelope.userMessage.content;
   const notes = buildInlineSystemNotes(envelope, emitted.length, skipped, savedTokens, withdrawn);

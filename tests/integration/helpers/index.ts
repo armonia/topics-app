@@ -219,10 +219,20 @@ export async function createTestAppContext(): Promise<AppContext> {
 
 /** A port nobody holds: bind on 0, read what the kernel gave, release it. */
 export function freePort(): number {
-  const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
-  const p = probe.port;
-  probe.stop(true);
-  return p;
+  return freePorts(1)[0]!;
+}
+
+/**
+ * `count` different free ports. Every probe stays open until the last one is
+ * drawn: a released number can be handed out again by the very next draw, and a
+ * server given the same port for two listeners dies on EADDRINUSE at boot (CI
+ * run 51274632963: tunnel and model proxy both got 42865).
+ */
+export function freePorts(count: number): number[] {
+  const probes = Array.from({ length: count }, () => Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }));
+  const ports = probes.map((probe) => probe.port);
+  for (const probe of probes) probe.stop(true);
+  return ports;
 }
 
 /**
@@ -287,7 +297,10 @@ export interface RealServer {
 }
 
 /**
- * The bind host for a server a test spawns. The server defaults to "::"
+ * What every server a test spawns takes from this process, on top of the env
+ * built from scratch.
+ *
+ * The bind host: the server defaults to "::"
  * (dual stack, every interface): a test child left on the default is
  * reachable from the LAN for as long as it runs, and these tests only ever
  * probe 127.0.0.1 anyway, so the child is always told to bind loopback only.
