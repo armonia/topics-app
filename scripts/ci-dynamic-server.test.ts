@@ -37,6 +37,7 @@ const cfg: Config = {
   image: "ubuntu-24.04",
   budget: 31.51,
   thresholdMin: 45,
+  queueDepth: 4,
   tickMin: 5,
   repo: "o/r",
   runnerPrefix: "ci-dynamic",
@@ -59,10 +60,25 @@ describe("when to create and to delete", () => {
     expect(decide({ queue: queueWaiting(NOW, 45), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("none");
     expect(decide({ queue: queueWaiting(NOW, 46), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("create");
   });
-  test("an empty queue deletes the server, and does nothing without one", () => {
-    const s = mkServer(7, NOW - 2 * H);
-    expect(decide({ queue: [], servers: [s], ledger: empty, now: NOW, cfg })).toMatchObject({ kind: "delete", id: 7 });
+  test("an empty queue early in the paid hour keeps the server", () => {
+    const s = mkServer(7, NOW - H - 10 * M);
+    expect(decide({ queue: [], servers: [s], ledger: empty, now: NOW, cfg })).toEqual({ kind: "none", reason: "queue empty, hour already paid" });
+  });
+  test("an empty queue deletes the server when the paid hour is about to end, and does nothing without one", () => {
+    const s = mkServer(7, NOW - H - 55 * M);
+    expect(decide({ queue: [], servers: [s], ledger: empty, now: NOW, cfg })).toEqual({ kind: "delete", id: 7, reason: "queue empty" });
     expect(decide({ queue: [], servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("none");
+  });
+  const justQueued = (n: number) => Array.from({ length: n }, () => ({ enqueuedAt: new Date(NOW).toISOString() }));
+  test("a queue of 4 entries creates the server without waiting for the threshold", () => {
+    expect(decide({ queue: justQueued(4), servers: [], ledger: empty, now: NOW, cfg }).kind).toBe("create");
+  });
+  test("3 entries just queued do not create the server", () => {
+    expect(decide({ queue: justQueued(3), servers: [], ledger: empty, now: NOW, cfg })).toEqual({ kind: "none", reason: "wait under threshold" });
+  });
+  test("a deep queue does not get past a spent budget", () => {
+    const spent: Ledger = { month: "2026-12", spent: 31510, day: "", daySpent: 0, closed: 0 };
+    expect(decide({ queue: justQueued(4), servers: [], ledger: spent, now: NOW, cfg })).toEqual({ kind: "none", reason: "monthly budget reached" });
   });
   test("never a second server", () => {
     const s = mkServer(7, NOW - 10 * M);
@@ -266,7 +282,7 @@ describe("tick against the API", () => {
     expect(writes).toEqual([]);
   });
   test("price list down, queue empty, server up: the server is still deleted", async () => {
-    const s = mkServer(5, NOW - 2 * H - M);
+    const s = mkServer(5, NOW - 2 * H - 55 * M);
     const api = fakeApi({ servers: [s], pricingFails: true, box: { id: 55, labels: { "topics-ci-ledger": "1" } } });
     const a = await tick({ ...cfg, types: [] }, "gh", NOW, false, api.f);
     expect(a).toMatchObject({ kind: "delete", id: 5 });
@@ -279,7 +295,7 @@ describe("tick against the API", () => {
     expect(api.created).toEqual([]);
   });
   test("closing writes the ledger BEFORE the delete, then deregisters only our runners", async () => {
-    const s = mkServer(5, NOW - 2 * H - M);
+    const s = mkServer(5, NOW - 2 * H - 55 * M);
     const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, runners: [{ id: 1, name: "ci-dynamic-1" }, { id: 2, name: "topics-permanent-node-1" }, { id: 3, name: "ci-dynamic-light-1" }, { id: 4, name: "ci-dynamic-2", status: "online" }] });
     const a = await tick(cfg, "gh", NOW, false, api.f);
     expect(a).toMatchObject({ kind: "delete", id: 5 });
@@ -296,7 +312,7 @@ describe("tick against the API", () => {
   });
   test("a delete that fails raises an alert and throws", async () => {
     const hook: string[] = [];
-    const s = mkServer(5, NOW - H);
+    const s = mkServer(5, NOW - 55 * M);
     const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, deleteFails: true });
     const inner = api.f;
     const f = (async (u: string | URL | Request, i?: RequestInit) => {
@@ -337,6 +353,8 @@ describe("recipe and configuration", () => {
     const c = configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a, b" });
     expect(c.typeNames).toEqual(["a", "b"]);
     expect(c.budget).toBe(31.51);
+    expect(c.queueDepth).toBe(4);
+    expect(configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: "a", CI_DYNAMIC_QUEUE_DEPTH: "7" }).queueDepth).toBe(7);
     expect(c.runnerPrefix).toBe("ci-dynamic");
     expect(() => configFromEnv({ CI_REPO: "o/r", HCLOUD_TOKEN: "t", HCLOUD_LOCATION: "l", HCLOUD_SERVER_TYPES: " , " })).toThrow();
   });
@@ -367,7 +385,7 @@ describe("the shut-down window follows the real rhythm of the scheduler", () => 
 
 describe("a delete that failed keeps the server in the count", () => {
   test("only the intent is written before the delete, the cost is folded after it succeeds", async () => {
-    const s = mkServer(5, NOW - 3 * H);
+    const s = mkServer(5, NOW - 2 * H - 55 * M);
     const api = fakeApi({ servers: [s], box: { id: 55, labels: { "topics-ci-ledger": "1" } }, deleteFails: true });
     await expect(tick(cfg, "gh", NOW, false, api.f)).rejects.toThrow("locked");
     const puts = api.calls.filter((x) => x.method === "PUT").map((x) => (x.body as { labels: Record<string, string> }).labels);
