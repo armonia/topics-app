@@ -27,3 +27,20 @@ export function sliceCodePoints(s: string, max: number): string {
   }
   return s.slice(0, end);
 }
+
+/** First `n` UTF-16 units of `s`, backing off one unit so a surrogate pair is never split. */
+export function headUnits(s: string, n: number): string {
+  if (!(n > 0)) return "";
+  if (s.length <= n) return s;
+  const last = s.charCodeAt(n - 1);
+  return s.slice(0, last >= 0xd800 && last <= 0xdbff ? n - 1 : n);
+}
+
+/** Last `n` UTF-16 units of `s`, moving forward one unit so a surrogate pair is never split. */
+export function tailUnits(s: string, n: number): string {
+  if (!(n > 0)) return "";
+  if (s.length <= n) return s;
+  const start = s.length - n;
+  const first = s.charCodeAt(start);
+  return s.slice(first >= 0xdc00 && first <= 0xdfff ? start + 1 : start);
+}

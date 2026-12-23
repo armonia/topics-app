@@ -12,8 +12,10 @@
  *
  * @covers CHAT-INT-02
  */
-import { describe, test, expect } from "bun:test";
-import { resumeStateAfter } from "./useServerResume";
+import { afterEach, describe, test, expect } from "bun:test";
+import { createElement } from "react";
+import { mount, type Harness } from "../test/reactHarness";
+import { resumeStateAfter, useServerResume } from "./useServerResume";
 import type { WSMessage } from "../types";
 
 const KEY = "session-under-test";
@@ -66,5 +68,71 @@ describe("resumeStateAfter", () => {
   test("frames of another family leave the answer where it was", () => {
     expect(resumeStateAfter(true, frame({ type: "topic:updated", topicId: "t1" }), KEY)).toBe(true);
     expect(resumeStateAfter(false, frame({ type: "topic:updated", topicId: "t1" }), KEY)).toBe(false);
+  });
+});
+
+/**
+ * The hook on a live socket. Every composer subscribes to EVERY frame of the
+ * window, and React 19 keeps an update whose updater returned `prev` in the
+ * hook's queue, frame included, until that composer renders again: a pane in
+ * the background held one per frame for hours (51,552 queued updates after 180
+ * turns in the headless bench). A frame that changes nothing must not call the
+ * setter at all.
+ */
+describe("useServerResume on the socket", () => {
+  let harness: Harness | null = null;
+  afterEach(() => { harness?.unmount(); harness = null; });
+
+  function mountOn(sessionKey: string) {
+    const handlers = new Set<(msg: WSMessage) => void>();
+    const onMessage = (h: (msg: WSMessage) => void) => { handlers.add(h); return () => { handlers.delete(h); }; };
+    // The pane is not keyed on the session: `show` swaps the topic in place.
+    let current = sessionKey;
+    const Probe = () => (useServerResume(current, onMessage) ? "resuming" : "idle");
+    harness = mount(createElement(Probe));
+    const h = harness;
+    return {
+      show: (key: string) => { current = key; h.rerender(); },
+      send: (f: Record<string, unknown>) => { for (const fn of handlers) fn(frame(f)); },
+      text: () => h.last().text,
+      writes: () => h.stateWrites(),
+    };
+  }
+
+  test("a stream of frames that change nothing never reaches React state", () => {
+    const wire = mountOn(KEY);
+    const before = wire.writes();
+    for (let i = 0; i < 1000; i++) {
+      wire.send({ type: "stream:thinking_chunk", sessionKey: "elsewhere", content: `t${i}` });
+      wire.send({ type: "stream:content_chunk", sessionKey: KEY, content: `c${i}` });
+      wire.send({ type: "task:usage-live", taskId: "x", liveTokens: i });
+    }
+    expect(wire.writes() - before).toBe(0);
+    expect(wire.text()).toBe("idle");
+  });
+
+  test("a resume still lights and the first token still clears it, one write each", () => {
+    const wire = mountOn(KEY);
+    const before = wire.writes();
+    wire.send({ type: "stream:start", sessionKey: KEY, messageId: "m1", resumedBy: "server" });
+    expect(wire.text()).toBe("resuming");
+    for (let i = 0; i < 50; i++) wire.send({ type: "stream:thinking_chunk", sessionKey: "elsewhere", content: "x" });
+    expect(wire.text()).toBe("resuming");
+    wire.send({ type: "stream:content_chunk", sessionKey: KEY, content: "Il" });
+    expect(wire.text()).toBe("idle");
+    expect(wire.writes() - before).toBe(2);
+  });
+
+  test("a resume left on a chat the pane swapped away from does not come back when it returns", () => {
+    const wire = mountOn("A");
+    wire.send({ type: "stream:start", sessionKey: "A", messageId: "m1", resumedBy: "server" });
+    expect(wire.text()).toBe("resuming");
+    wire.show("B");
+    expect(wire.text()).toBe("idle");
+    wire.send({ type: "stream:thinking_chunk", sessionKey: "B", content: "x" });
+    // A ends while the pane listens for B: B's handler ignores it.
+    wire.send({ type: "stream:end", sessionKey: "A" });
+    wire.show("A");
+    expect(wire.text()).toBe("idle");
   });
 });

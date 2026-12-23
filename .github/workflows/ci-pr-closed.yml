@@ -1,0 +1,37 @@
+name: CI of a closed pull request
+
+# A CLOSED PULL REQUEST STOPS ITS CI BY CONCURRENCY, NATIVELY (17/12/2026, card ba91c2b0).
+#
+# #3857 and #3862 (old branches of a card delivered three times in three minutes) were closed
+# and still ran the whole CI. ci.yml cancels in progress per pull request: its group is
+# `ci-<ref>-tip`, and a pull request's ref is refs/pull/<N>/merge. A concurrency group belongs
+# to the repository, not to one workflow, so a run of THIS workflow entering the same group
+# cancels the CI run in progress of that pull request and evicts the one pending, at the moment
+# the PR closes: GitHub does it, no token, no API call, also for a fork's pull request.
+#
+# The key is built from the PR NUMBER, never from github.ref or github.sha: on a MERGED pull
+# request the closed event carries ref refs/heads/main and the merge commit, so a ref-based key
+# would equal the key of the push run on main for that commit and cancel it (21/12/2026, card
+# 9a38da8e: 133 of 140 main runs cancelled, no release). The string equals what ci.yml computes
+# for that pull request (refs/pull/<N>/merge, 'tip'); scripts/ci-lane-superseded.test.ts
+# evaluates both expressions in the two scenarios. The job never runs (no runner, no minutes): the run
+# exists only to enter the group. ci-cancel-superseded.yml stays the net for the rest (merge
+# groups of the PR, runs of other workflows, PRs whose branch predates this file: a
+# pull_request run reads the workflows of the PR's own merge commit).
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: ci-refs/pull/${{ github.event.pull_request.number }}/merge-tip
+  cancel-in-progress: true
+
+jobs:
+  stop:
+    name: stop the CI of a closed pull request
+    if: ${{ github.event.action == 'never' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

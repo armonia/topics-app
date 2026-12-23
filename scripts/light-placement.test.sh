@@ -107,7 +107,7 @@ cp "$tmp/pr1.json" "$tmp/prq.json"; queue "$tmp/prq.json" 0 2 0 10
 ok "pull request, 1 light idle, 2 hosted queued -> pool (no org reads)" "$(EVENT=pull_request place "$tmp/prq.json")" "permanent-light"
 jq '.org.broken = true' "$tmp/prq.json" > "$tmp/prqb.json"
 ok "pull request, hosted queued, org unreadable -> pool (the org is never read)" "$(EVENT=pull_request place "$tmp/prqb.json")" "permanent-light"
-seed "$(for i in $(seq 1 12); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
+seed "$(for i in $(seq 1 18); do printf 'online:false:permanent-light '; done)" "$tmp/pr11.json"
 ok "pull request, an idle light runner per job -> pool" "$(EVENT=pull_request place "$tmp/pr11.json")" "permanent-light"
 jq '.run2fails = true' "$tmp/prq.json" > "$tmp/prdown.json"
 ok "pull request, a jobs read fails -> GitHub (fail open to ubuntu-24.04)" "$(EVENT=pull_request place "$tmp/prdown.json")" ""
@@ -137,8 +137,8 @@ ok "the placement no longer reads ci.yml" "$(grep -c 'ci\.yml' <(sed -n '/^  lig
 seed "online:true:permanent-light online:true:permanent-light" "$tmp/c39.json"; queue "$tmp/c39.json" 0 0 0 39
 ok "push, light busy, hosted 39/40 -> not GitHub" "$(EVENT=push place "$tmp/c39.json")" "permanent-light"
 ok "push, light busy, 39/40, JOBS_PER_RUN=0 -> not GitHub" "$(JOBS_PER_RUN=0 EVENT=push place "$tmp/c39.json")" "permanent-light"
-cp "$tmp/c39.json" "$tmp/c25.json"; queue "$tmp/c25.json" 0 0 0 25
-ok "push, light busy, hosted 25/40 -> GitHub" "$(EVENT=push place "$tmp/c25.json")" ""
+cp "$tmp/c39.json" "$tmp/c24.json"; queue "$tmp/c24.json" 0 0 0 22
+ok "push, light busy, hosted 22/40 -> GitHub" "$(EVENT=push place "$tmp/c24.json")" ""
 cp "$tmp/c39.json" "$tmp/c30.json"; queue "$tmp/c30.json" 0 0 0 30
 ok "push, light busy, hosted 30/40 (+12 = 42) -> not GitHub" "$(EVENT=push place "$tmp/c30.json")" "permanent-light"
 # The boundary: running + this decision's jobs == HOSTED_CAP fits, one more does not.
@@ -225,8 +225,8 @@ ok "ci.yml passes EVENT_NAME to the placement" "$(grep -c 'EVENT_NAME: \${{ gith
 # behind the governor's 5 server-wide jobs while GitHub had 15 of 40 places free). Paused/busy governed runners and
 # 25 hosted jobs (15 queued, 10 running): GitHub. A paused runner is what the governor does above its cap.
 seed "online:true:permanent-light online:true:permanent-light offline:false:permanent,permanent-overflow online:true:permanent,permanent-overflow $P0" "$tmp/cap.json"
-queue "$tmp/cap.json" 6 15 0 10
-ok "node at governor cap, 15 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
+queue "$tmp/cap.json" 6 12 0 10
+ok "node at governor cap, 17 hosted places -> GitHub" "$(EVENT=push place "$tmp/cap.json")" ""
 # The node has a place (an online idle governed runner): the node, as #3186 wants for push and merge group.
 seed "online:true:permanent-light online:true:permanent-light $G" "$tmp/capok.json"; queue "$tmp/capok.json" 6 25 0 25
 ok "node with a free place -> overflow" "$(EVENT=push place "$tmp/capok.json")" "permanent-overflow"
@@ -246,7 +246,7 @@ ok "running count unreadable -> GitHub" "$(STATE="$tmp/cap.json" EVENT_NAME=push
 
 # REAL SNAPSHOT of push run 48827887210 (11/12 16:43): light=6/2, hosted=25 queued, governor 5/5 (governed runners paused
 # or busy), other org repos with 3 hosted jobs: GitHub (28 of 40).
-jq '.org = {repos: {zenocms: ["in_progress", "in_progress", "queued"]}}' "$tmp/cap.json" > "$tmp/snap.json"; queue "$tmp/snap.json" 6 25
+jq '.org = {repos: {zenocms: ["in_progress", "in_progress", "queued"]}}' "$tmp/cap.json" > "$tmp/snap.json"; queue "$tmp/snap.json" 6 19
 ok "snapshot 16:43 -> GitHub" "$(EVENT=push place "$tmp/snap.json")" ""
 # Hosted near the cap ORG-wide: 38 running + 3 queued, split across repos: the node, main never queues on GitHub.
 jq '.org = {repos: {zenocms: ([range(30)] | map("in_progress")), quadra: []}}' "$tmp/cap.json" > "$tmp/near.json"; queue "$tmp/near.json" 6 3 0 8
@@ -329,5 +329,27 @@ reads() { rm -f "$1.reads"; place "$1" >/dev/null 2>&1; wc -l < "$1.reads" | tr 
 dreads() { rm -f "$1.reads"; local d; d=$(place "$1" 2>/dev/null); echo "$d/$(wc -l < "$1.reads" | tr -d ' ')"; }
 ok "one runner read: overflow path" "$(dreads "$tmp/ovf.json")" "permanent-overflow/1"
 ok "one runner read: release PR" "$(PR=2768 reads "$tmp/rel2.json")" "1"
+
+# The merge lane (18/12/2026, 17:16: five merge groups queued on 4 busy permanent-light runners behind 33 PR runs).
+# Taken only with MERGE_MIN_IDLE (2) merge runners online AND idle: a group runs ~4 light jobs at a time, one free runner
+# would serialize them (run 50552844487: 1465 s back to back against ~5.7 min in parallel).
+seed "online:false:permanent-light online:false:permanent-light online:false:permanent-merge online:false:permanent-merge" "$tmp/merge.json"
+queue "$tmp/merge.json" 30 5
+ok "merge group, two idle merge runners -> merge lane" "$(EVENT=merge_group place "$tmp/merge.json")" "permanent-merge"
+ok "pull request, same runners -> never the merge lane" "$(EVENT=pull_request place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+ok "push, same runners -> never the merge lane" "$(EVENT=push place "$tmp/merge.json" 2>/dev/null | grep -c permanent-merge)" "0"
+ok "MERGE_POOL renames the lane" "$(MERGE_POOL=permanent-light EVENT=merge_group place "$tmp/merge.json")" "permanent-light"
+ok "MERGE_MIN_IDLE=3 is configuration" "$(MERGE_MIN_IDLE=3 EVENT=merge_group place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light online:true:permanent-merge online:false:permanent-merge" "$tmp/merge-one.json"
+queue "$tmp/merge-one.json" 30 5
+ok "one merge runner idle, one busy -> not the merge lane (GitHub rule)" "$(EVENT=merge_group place "$tmp/merge-one.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light online:true:permanent-merge online:true:permanent-merge" "$tmp/merge-busy.json"
+queue "$tmp/merge-busy.json" 30 5
+ok "merge runners all busy -> not the merge lane" "$(EVENT=merge_group place "$tmp/merge-busy.json" | grep -c permanent-merge)" "0"
+seed "online:false:permanent-light online:false:permanent-light offline:false:permanent-merge offline:false:permanent-merge" "$tmp/merge-off.json"
+queue "$tmp/merge-off.json" 30 5
+ok "merge runners paused/offline -> not the merge lane" "$(EVENT=merge_group place "$tmp/merge-off.json" | grep -c permanent-merge)" "0"
+ok "empty MERGE_POOL turns the lane off" "$(MERGE_POOL= EVENT=merge_group place "$tmp/merge.json" | grep -c permanent-merge)" "0"
+ok "one runner read: merge lane" "$(EVENT=merge_group dreads "$tmp/merge.json")" "permanent-merge/1"
 
 exit "$fail"

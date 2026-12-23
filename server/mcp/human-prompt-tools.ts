@@ -55,6 +55,18 @@ interface AskLegResponse {
 }
 
 /**
+ * A picture that is not on disk is refused HERE, by name: the question would
+ * otherwise show a broken square and the person could not choose by looking.
+ */
+export function assertImagesExist(tool: string, questions: Parameters<typeof questionImageRefs>[0]): void {
+  for (const ref of questionImageRefs(questions)) {
+    if (!existsSync(askImagePath(ref))) {
+      throw new Error(`${tool}: image not found: ${ref}. Write the file first (an absolute path to an existing image) and ask again`);
+    }
+  }
+}
+
+/**
  * Ask the human a multiple-choice question in the chat and BLOCK until they
  * answer. Unlike every other bridge tool, this one POLLS: the CLI is blocked on
  * our JSON-RPC response, and the answer may take minutes (it's a human), but a
@@ -101,13 +113,7 @@ export async function callAskUserQuestion(
   if (!Array.isArray(toolArgs?.questions) || toolArgs.questions.length === 0) {
     throw new Error("ask_user_question: 'questions' (non-empty array) is required");
   }
-  // A picture that is not on disk is refused HERE, by name: the panel would
-  // otherwise show a broken square and the person could not choose by looking.
-  for (const ref of questionImageRefs(toolArgs.questions as Parameters<typeof questionImageRefs>[0])) {
-    if (!existsSync(askImagePath(ref))) {
-      throw new Error(`ask_user_question: image not found: ${ref}. Write the file first (an absolute path to an existing image) and ask again`);
-    }
-  }
+  assertImagesExist("ask_user_question", toolArgs.questions as Parameters<typeof questionImageRefs>[0]);
   // Shape validation is intentionally light here — the server-side detector
   // (ask-user-detector.ts) is the single source of truth for clamping options,
   // dropping malformed questions, and the raw fallback. We just forward.

@@ -3,6 +3,7 @@ import { E2E_BASE } from "./tests/e2e/helpers/test-server";
 import { CHROMIUM_LAUNCH } from "./tests/e2e/helpers/remote-gpu";
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
+import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 
 // Two-tier E2E: the PR gate runs a fast, deterministic subset; the full suite —
 // including slow/perf/network/two-window/reload-persistence specs — runs nightly
@@ -94,6 +95,11 @@ const NIGHTLY_ONLY_SPECS = [
   // beforeAll: the tag alone would still pay that seeding on the PR gate.
   "dom-node-budget",
 ].map((name) => `**/${name}.spec.ts`);
+
+// The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
+// merge queue and run only in the nightly. A PROJECT `testIgnore` replaces the global one, so the
+// `chromium` project repeats this list.
+const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
 
 // ── Velocità vs. evidenza ────────────────────────────────────────────────────
 // Il default è VELOCE. `E2E_EVIDENCE=1` accende trace e video su OGNI test, per
@@ -260,7 +266,7 @@ export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
   testMatch: "*.spec.ts",
-  testIgnore: IS_PR ? NIGHTLY_ONLY_SPECS : [],
+  testIgnore: IS_PR ? [...NIGHTLY_ONLY_SPECS, ...QUARANTINED_SPECS] : [],
   grepInvert: IS_PR ? /@nightly/ : undefined,
   globalTeardown: "./tests/e2e/global-teardown.ts",
   timeout: 30_000,
@@ -456,7 +462,7 @@ export default defineConfig({
   // e ha fatto cadere TAB-SYNC-03 due volte di fila il 25/08.
   //
   // `E2E_PORT` c'e' solo quando a lanciare e' lo sharder, quindi una corsa singola non cambia.
-  outputDir: process.env.E2E_PORT ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
+  outputDir: process.env.E2E_PORT && process.env.E2E_PORT !== "13334" ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
   projects: [
     // Screenshot baselines (tests/visual): defined only inside the pinned
     // Playwright image of visual.yml, so no e2e shard on another machine ever
@@ -518,6 +524,7 @@ export default defineConfig({
         // Event Timing on the engine of the desktop shell: runs only in `webkit`.
         "**/inp-shell.spec.ts",
         ...(IS_PR ? NIGHTLY_ONLY_SPECS : []),
+        ...QUARANTINED_SPECS,
       ],
     },
     /**
@@ -683,6 +690,8 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        "**/chat-running-action-no-jump.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",

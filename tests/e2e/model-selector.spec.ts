@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
 
 hermetic(test);
@@ -87,7 +88,7 @@ async function openChat(page: Page, request: Parameters<typeof resetPaneStore>[0
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topicName));
-  const picker = page.getByTestId("provider-model-picker");
+  const picker = page.getByTestId("session-profile-pill");
   await picker.waitFor({ state: "visible", timeout: 10_000 });
   return picker;
 }
@@ -152,6 +153,8 @@ test.describe("desktop, 1280 × 900", () => {
     // MSEL-07: GPT goes direct, said in the band; the chip has no route mark.
     await expect(picker.getByTestId("model-route-mark")).toHaveCount(0);
     await picker.click();
+    // The band is at the foot of the panel, with the profile sections.
+    await unfoldProfile(page);
     const band = page.getByTestId("model-selector-routing");
     await expect(band).toHaveAttribute("data-route", "direct");
     await expect(band).toHaveAttribute("aria-checked", "true");
@@ -162,6 +165,7 @@ test.describe("desktop, 1280 × 900", () => {
     await modelRow(page, "claude-opus-5-5").click({ position: { x: 12, y: 10 } });
     await expect(picker.getByTestId("model-route-mark")).toBeVisible();
     await picker.click();
+    await unfoldProfile(page);
     await expect(band).toHaveAttribute("data-route", "topics");
     await page.keyboard.press("Escape");
   });
@@ -244,11 +248,12 @@ test.describe("phone, 390 × 844", () => {
     const picker = await openChat(page, request);
     await picker.click();
     await expect(panel(page)).toHaveAttribute("data-layout", "list");
-    const sheet = page.getByTestId("provider-model-popover");
+    const sheet = page.getByTestId("session-profile-panel");
     const box = await sheet.boundingBox();
     expect(Math.round(box!.width)).toBe(390);
     expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(840);
     await expect(page.getByTestId("model-selector-search")).not.toBeFocused();
+    await unfoldProfile(page);
     await expect(page.getByTestId("model-selector-routing-line")).toBeInViewport();
     const height = await modelRow(page, "claude-opus-5-5").evaluate((el) => el.getBoundingClientRect().height);
     expect(height).toBeGreaterThanOrEqual(44);

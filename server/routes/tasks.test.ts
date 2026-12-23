@@ -715,7 +715,7 @@ describe("board router (human, project-scoped)", () => {
     // The person clicks the confirm button on the OLD row.
     const ack = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: superseded.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ack.delivery).toBe("note");
     // The open question is still the current one: an answer that was not its
     // own did not close it.
@@ -726,7 +726,7 @@ describe("board router (human, project-scoped)", () => {
     // On the right row, instead, it is delivered.
     const ok = await (await call(r, "POST", `/api/boards/pX/tasks/${root.id}/comments`, {
       content: "Conferma", answerTo: current.askId,
-    }))!.json();
+    }, { "X-Topics-Action-Origin": "interface" }))!.json();
     expect(ok.delivery).toBe("answered");
     expect(pendingRoutedAsk(root.id)).toBeNull();
     _resetRoutedAsks();
@@ -2681,6 +2681,20 @@ describe("doppioni: il cancello alla creazione e la fusione", () => {
     await call(router, "POST", "/api/sessions/s1/tasks", { text: CARD });
     const resp = (await call(router, "POST", "/api/sessions/s1/tasks", { text: "Sonda della CPU vera sotto carico" }))!;
     expect(resp.status).toBe(201);
+  });
+
+  test("una card aperta con blocks ferma la bloccata, senza toglierle un bloccante che ha già", async () => {
+    const mk = async (text: string, extra: object = {}) =>
+      (await (await rawCall(router, "POST", "/api/boards/pX/tasks", { kind: "product", text, createdBy: "agent:jarvis", ...extra }))!.json());
+    const blocked = await mk("Sonda della CPU vera sotto carico");
+    const blocker = await mk("Cache dei token da rifare", { blocks: blocked.id });
+    const got = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
+    expect(got.task.blockedByTaskId).toBe(blocker.id);
+
+    // Already blocked: a second blocker leaves the first one in place.
+    await mk("Migrazione degli indici da rivedere", { blocks: blocked.id });
+    const again = await (await call(router, "GET", `/api/boards/pX/tasks/${blocked.id}`))!.json();
+    expect(again.task.blockedByTaskId).toBe(blocker.id);
   });
 
   test("il cancello guarda la PROPRIA board: due progetti non si intralciano", async () => {

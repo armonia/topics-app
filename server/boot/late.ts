@@ -12,6 +12,7 @@
  *    which start empty exactly as their `let` did;
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
+import type { PrWaits } from "../pr-waits/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { AnswerRelay } from "../lib/answer-relay";
 import type { PreviewManager } from "../services/preview-manager";
@@ -22,6 +23,7 @@ import type { createTaskDispatcher } from "../services/task-dispatcher";
 import type { MailWaits } from "../mail/waits/service";
 import type { MailRules } from "../mail/rules/engine";
 import type { ChatWakeTarget } from "../mail/waits/chat-wake";
+import type { MeasureBeforeReviewOpts } from "../services/node-delivery-meter";
 
 export const late = {
   scheduledCardTestNow: null as Date | null,
@@ -48,7 +50,7 @@ export const late = {
   /** Pushes a planted node branch to origin before review: a refusal string, or null when it is published. */
   publishNodeDelivery: null as ((taskId: string) => Promise<string | null>) | null,
   /** The same measure taken before the card enters review: the red for the agent, or null. */
-  misuraConsegnaNodoPrima: null as ((taskId: string) => Promise<string | null | undefined>) | null,
+  misuraConsegnaNodoPrima: null as ((taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>) | null,
   /**
    * I file lasciati nel worktree e mai committati, per la consegna forzata.
    *
@@ -58,6 +60,8 @@ export const late = {
    * mentre il lavoro sta sul disco.
    */
   sondaLavoroNonCommittato: null as ((taskId: string) => Promise<string[] | null>) | null,
+  /** The live worktree of a card: uncommitted work and checked-out branch (assigned with `sondaLavoroNonCommittato`). */
+  probeLiveWorktree: null as ((taskId: string) => Promise<{ dirty: boolean | null; branch: string | null } | null>) | null,
   /**
    * Quante corse di check pre-review stanno girando adesso.
    *
@@ -107,5 +111,7 @@ export const late = {
   /** The waits for a mail, for the routes and tools that create and cancel them. */
   mailWaits: null as MailWaits | null,
   mailRules: null as MailRules | null,
+  /** The waits for a pull request event (card 162b9a37). */
+  prWaits: null as PrWaits | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };

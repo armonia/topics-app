@@ -68,6 +68,8 @@ describe("scheduled review: the decision", () => {
     const { deps, calls } = harness({ kind: "conflict", files: ["server/a.ts"] });
     expect(await reviewScheduled(card(), deps)).toBe("bounced");
     expect(calls.bounced[0]).toContain("server/a.ts");
+    expect(calls.bounced[0]).toContain("git rebase origin/main");
+    expect(calls.bounced[0]).not.toContain("Porta main");
   });
 
   test("a delivery touching what a person must see is left to that person", async () => {
@@ -641,6 +643,13 @@ describe("the reviewer's answer names the class, and the thread keeps its speake
     expect(prompt).toContain("pezzo 2 di 3");
     expect(prompt).toContain('"decision" la decidi TU');
     expect(prompt).toContain("SOLO la risposta");
+  });
+
+  test("the prompt asks the whole list of e2e tests touched by replaced texts", () => {
+    const prompt = buildSensePrompt({ title: "t", description: "", thread: "", humanAsk: "", diff: "d", nonce: "n" });
+    expect(prompt).toContain("git grep -n");
+    expect(prompt).toContain("tests/e2e");
+    expect(prompt).toContain("OGNI stringa vecchia");
   });
 
   test("threadLinesOf tells a person from the card's writer and from the system", () => {

@@ -644,7 +644,7 @@ function groups(vp: Viewport) {
       await recorder.measure("chat (tools open)", '[data-testid="chat-panel"]');
     });
     await recorder.step("model selector", async () => {
-      await page.getByTestId("provider-model-picker").first().click();
+      await page.getByTestId("session-profile-pill").first().click();
       await recorder.measure("model selector", '[data-testid="model-selector-panel"]');
       await page.keyboard.press("Escape");
     });

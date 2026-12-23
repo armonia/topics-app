@@ -216,7 +216,8 @@ export function recoverFromImageFailure(err: unknown, ctx: {
   if (!isOversized && !namesAnImage) throw err;
 
   ctx.state.imagesStripped = true;
-  const stripped = stripAllImages(ctx.history);
+  // A copy: with nothing to strip the same array comes back, and clearing it would empty the conversation.
+  const stripped = [...stripAllImages(ctx.history)];
   ctx.history.length = 0;
   ctx.history.push(...stripped);
   console.log(`[native] immagine rifiutata dall'API (${(err as ApiHttpError).status}): tolte tutte le immagini dalla storia, rifaccio il giro`); // allow-italian: server log, not UI

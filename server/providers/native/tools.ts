@@ -42,24 +42,30 @@ import { insideAnyRoot, loadWriteRoots } from "./write-roots";
 import { expandHome } from "../../lib/expand-home";
 import { isHeavyCommand, heavyLabel } from "../../lib/heavy-command";
 import { acquireHeavySlotForCommand } from "../../services/heavy-slot-default";
+import { headUnits, tailUnits } from "../../lib/code-points";
 /**
  * Who hears a command start and end, besides this process's registry. A turn
  * in its own process (`turn-host.ts`) journals them, so the server's swap
  * freezer and budget governor see commands they would otherwise never find.
  */
-let commandWatcher: { started: (c: NativeCommandEntry) => void; ended: (pid: number) => void } | null = null;
+type CommandWatcher = { started: (c: NativeCommandEntry) => void; ended: (pid: number) => void };
+/**
+ * A SET, not a slot: a host serving several turns at once has one watcher per
+ * turn, and each one filters on its own `sessionKey`.
+ */
+const commandWatchers = new Set<CommandWatcher>();
 
-export function watchNativeCommands(w: NonNullable<typeof commandWatcher>): () => void {
-  commandWatcher = w;
-  return () => { if (commandWatcher === w) commandWatcher = null; };
+export function watchNativeCommands(w: CommandWatcher): () => void {
+  commandWatchers.add(w);
+  return () => { commandWatchers.delete(w); };
 }
 
 function trackNativeCommand(entry: NativeCommandEntry): () => void {
   const forget = registerNativeCommand(entry);
-  try { commandWatcher?.started(entry); } catch { /* the command runs anyway */ }
+  for (const w of commandWatchers) { try { w.started(entry); } catch { /* the command runs anyway */ } }
   return () => {
     forget();
-    try { commandWatcher?.ended(entry.pid); } catch { /* idem */ }
+    for (const w of commandWatchers) { try { w.ended(entry.pid); } catch { /* idem */ } }
   };
 }
 
@@ -159,19 +165,20 @@ export function createHeadTail(headChars = COMMAND_HEAD_CHARS, tailChars = COMMA
     append(s: string): void {
       if (head.length < headChars) {
         const room = headChars - head.length;
-        head += s.slice(0, room);
-        s = s.slice(room);
+        const part = headUnits(s, room);
+        head += part;
+        s = s.slice(part.length);
       }
       tail += s;
       if (tail.length > tailChars * 2) {
         dropped += tail.length - tailChars;
-        tail = tail.slice(-tailChars);
+        tail = tailUnits(tail, tailChars);
       }
     },
     text(): string {
       let t = tail;
       let gone = dropped;
-      if (t.length > tailChars) { gone += t.length - tailChars; t = t.slice(-tailChars); }
+      if (t.length > tailChars) { gone += t.length - tailChars; t = tailUnits(t, tailChars); }
       return gone > 0 ? `${head}\n\n[...troncato: ${gone} caratteri nel mezzo, restano l'inizio e la fine]\n\n${t}` : head + t; // allow-italian: text the model reads
     },
   };
@@ -264,7 +271,7 @@ function resolveReadPath(ctx: ToolContext, raw: string): { path: string; outside
 function truncate(s: string, max = MAX_OUTPUT_CHARS): string {
   if (s.length <= max) return s;
   const cut = s.length - max;
-  return `${s.slice(0, max)}\n\n[...troncato: altri ${cut} caratteri]`;
+  return `${headUnits(s, max)}\n\n[...troncato: altri ${cut} caratteri]`;
 }
 
 export const CODING_TOOLS: ToolSpec[] = [
@@ -414,6 +421,16 @@ export const CODING_TOOLS: ToolSpec[] = [
 const WORKSPACE_FREE = new Set(["todo_write", "web_fetch"]);
 export const WORKSPACE_FREE_TOOLS: ToolSpec[] = CODING_TOOLS.filter((t) => WORKSPACE_FREE.has(t.name));
 
+/** Why `cwd` cannot be a working directory, or null when it can. */
+export function missingCwd(cwd: string): string | null {
+  try {
+    if (statSync(cwd).isDirectory()) return null;
+    return `working directory is not a directory: ${cwd}`;
+  } catch {
+    return `working directory does not exist: ${cwd} (the session's folder was removed or moved; nothing was run)`;
+  }
+}
+
 async function runCommand(
   cmd: string,
   args: string[],
@@ -427,6 +444,13 @@ async function runCommand(
   // un risultato che nessuno leggerà, sul cammino di uno spegnimento che ha
   // fretta. Si risponde subito, e con la ragione.
   if (signal?.aborted) return { out: MOTIVO_ANNULLATO, code: null, annullato: true };
+  // A MISSING CWD IS NAMED, NOT LEFT TO THE SPAWN. Bun reports it as
+  // "ENOENT: no such file or directory, posix_spawn '<argv[0]>'": the binary
+  // (`/usr/sbin/taskpolicy`, `/usr/bin/nice`), which exists, and not the
+  // folder, which does not. On 18/12 that sent a coordinator chat looking at
+  // the wrong end of the chain for hours.
+  const missing = missingCwd(cwd);
+  if (missing) return { out: missing, code: null };
   // A heavy command stands in the machine-wide line first (fail-open: any
   // trouble with the broker and it just starts), and frees its place when it ends.
   const heavyLease = owner?.command && isHeavyCommand(owner.command)
@@ -636,7 +660,7 @@ async function fetchAsText(u: URL, cap: number, signal?: AbortSignal): Promise<T
     if (!res.ok) {
       // The status alone sends the model guessing. The first lines of the body
       // are usually the API's own explanation of what it disliked.
-      const head = plainish(type, body, u).slice(0, 2_000);
+      const head = headUnits(plainish(type, body, u), 2_000);
       return { content: `[HTTP ${res.status} ${res.statusText}] ${u.toString()}\n${head}`, isError: true };
     }
     if (!isTextual(type)) {
@@ -712,6 +736,21 @@ async function readCapped(stream: ReadableStream<Uint8Array>, maxBytes: number):
     reader.cancel().catch(() => { /* the other end is already gone */ });
   }
   return out + decoder.decode();
+}
+
+/**
+ * The `skill` tool's answer, shared by this loop and the server route the Rust
+ * host calls (`POST /api/skills/load`, `routes/mcp.ts`), so the two read the
+ * same folders through the same name gate and answer the same bytes. `cwd` is
+ * where project commands live: a command with the skill's name wins and the
+ * skill reads as unknown, as in the listing.
+ */
+export function loadSkill(name: unknown, opts: { home?: string; cwd?: string } = {}): ToolResult {
+  const src = readSlashCommandSource(String(name ?? ""), opts);
+  if (!src || src.kind !== "skill") {
+    return { content: `skill sconosciuta: ${name}. Usa solo i nomi elencati nel prompt di sistema.`, isError: true };
+  }
+  return { content: truncate(src.body, 60_000) };
 }
 
 /**
@@ -875,13 +914,8 @@ export async function executeTool(
       // Il corpo di una skill NON passa da `read_file`: quella è murata dentro
       // la workspace, e le skill stanno in casa dell'utente (`~/.agents/skills`).
       // Il cancello sui nomi è in `slash-command-source.ts` e non si riscrive qui.
-      case "skill": {
-        const src = readSlashCommandSource(String(input.name ?? ""));
-        if (!src || src.kind !== "skill") {
-          return { content: `skill sconosciuta: ${input.name}. Usa solo i nomi elencati nel prompt di sistema.`, isError: true };
-        }
-        return { content: truncate(src.body, 60_000) };
-      }
+      case "skill":
+        return loadSkill(input.name);
 
       default:
         return { content: `tool sconosciuto: ${name}`, isError: true };

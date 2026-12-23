@@ -53,6 +53,7 @@ function makeDeps() {
   const deps: ControlDispatchDeps = {
     getTopicById: (id) => topics.get(id) ?? null,
     loadTopics: () => ({ topics: Object.fromEntries(topics) }),
+    countTopics: () => topics.size,
     saveSingleTopic: (t) => { topics.set(t.id, t); },
     slugify: (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
     broadcastToAll: (msg) => { broadcasts.push(msg as { type: string } & Record<string, unknown>); },

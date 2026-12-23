@@ -18,6 +18,8 @@ import type { Database } from "bun:sqlite";
 import type { Worktree, WorktreeSource } from "../types";
 import { randomUUID } from "node:crypto";
 
+type StoredWorktree = Worktree & { archivedCheckoutRef?: string };
+
 export class WorktreeNameConflictError extends Error {
   constructor(public readonly projectId: string, public readonly name: string) {
     super(`Worktree name '${name}' already in use for project ${projectId}`);
@@ -45,7 +47,7 @@ export interface WorktreeStore {
     /** The creator's session: its id or its transcript path. */
     sessionRef?: string | null;
   }): Worktree;
-  get(id: string): Worktree | null;
+  get(id: string): StoredWorktree | null;
   getByName(projectId: string, name: string): Worktree | null;
   /** The worktree checked out AT this absolute path, if any (`abs_path` is
    *  UNIQUE, so this is a lookup and never a choice). It is how a directory
@@ -56,7 +58,7 @@ export interface WorktreeStore {
   list(opts?: {
     projectId?: string;
     status?: "pending" | "ready" | "error";
-  }): Worktree[];
+  }): StoredWorktree[];
   /** Returns the set of names already used for a project (for the naming generator). */
   listNamesForProject(projectId: string): Set<string>;
   update(
@@ -110,7 +112,7 @@ export function createWorktreeStore(db: Database): WorktreeStore {
   // and only a row made by another creator ever writes them.
   let setOrigin: ReturnType<typeof db.prepare> | null = null;
 
-  function rowToWorktree(row: any): Worktree {
+  function rowToWorktree(row: any): StoredWorktree {
     return {
       id: row.id,
       projectId: row.project_id,
@@ -119,6 +121,7 @@ export function createWorktreeStore(db: Database): WorktreeStore {
       baseRef: row.base_ref ?? null,
       mode: row.mode,
       absPath: row.abs_path,
+      ...(row.archived_checkout_ref ? { archivedCheckoutRef: row.archived_checkout_ref } : {}),
       isPushed: row.is_pushed === 1,
       branchRenamed: row.branch_renamed === 1,
       status: row.status,

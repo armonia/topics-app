@@ -17,6 +17,56 @@ function stepLabel(unit: QuotaLimitUnit, v: number): string {
  * set its own from the project menu. Empty settings work: 10 percent of one
  * account's week.
  */
+const CAP_BUILT_IN = { pct: { child: 4, chain: 10, parent: 12 }, currency: { child: 15, chain: 40, parent: 50 } } as const;
+const CAP_STEPS = { pct: [0, 2, 4, 6, 10, 12, 15, 20, 30, 50], currency: [0, 5, 15, 25, 40, 50, 100, 200] } as const;
+
+/** The sub-agent ceilings: one unit and three numbers, same shape as the project default above. */
+function SubagentCapBlock() {
+  const t = useT();
+  const { settings, patch } = useAppSettingsPatch();
+  const unit: 'pct' | 'currency' = settings?.subagentCapUnit === 'currency' ? 'currency' : 'pct';
+  const rows = [
+    { key: 'child', field: 'subagentChildCap' },
+    { key: 'chain', field: 'subagentChainCap' },
+    { key: 'parent', field: 'subagentParentCap' },
+  ] as const;
+  const label = (v: number) => (v === 0 ? t('subagentCap.off') : unit === 'pct' ? `${v}%` : `$${v}`);
+  return (
+    <div className="space-y-4 border-t border-app-border pt-4" data-testid="subagent-cap-section">
+      <div className="text-compact font-medium text-app-text">{t('subagentCap.title')}</div>
+      <p className="text-compact leading-relaxed text-app-text-muted">{t('subagentCap.blurb')}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-compact text-app-text">{t('projectQuota.unit')}</span>
+        <Select
+          ariaLabel={`${t('subagentCap.title')}: ${t('projectQuota.unit')}`}
+          align="right"
+          value={unit}
+          onChange={(u) => { void patch({ subagentCapUnit: u, subagentChildCap: null, subagentChainCap: null, subagentParentCap: null }); }}
+          className="max-w-full min-w-35 flex-shrink-0"
+          options={(['pct', 'currency'] as const).map((u) => ({ value: u, label: t(`projectQuota.unit.${u}`) }))}
+        />
+      </div>
+      {rows.map(({ key, field }) => {
+        const value = settings?.[field] ?? CAP_BUILT_IN[unit][key];
+        const steps: number[] = CAP_STEPS[unit].includes(value as never) ? [...CAP_STEPS[unit]] : [...CAP_STEPS[unit], value].sort((a, b) => a - b);
+        return (
+          <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="text-compact text-app-text">{t(`subagentCap.${key}`)}</span>
+            <Select
+              ariaLabel={t(`subagentCap.${key}`)}
+              align="right"
+              value={String(value)}
+              onChange={(v) => { void patch({ [field]: Number(v) }); }}
+              className="max-w-full min-w-35 flex-shrink-0"
+              options={steps.map((v) => ({ value: String(v), label: label(v) }))}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function QuotaDefaultSection() {
   const t = useT();
   const { settings, error, patch } = useAppSettingsPatch();
@@ -55,6 +105,7 @@ export function QuotaDefaultSection() {
           options={options}
         />
       </div>
+      <SubagentCapBlock />
       {error && <div data-testid="quota-default-error" className="text-compact text-red-600 dark:text-red-400">{t('quotaDefault.saveFailed')}</div>}
     </div>
   );

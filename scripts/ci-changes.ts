@@ -71,6 +71,15 @@ export const OUTPUT_NAME: Record<Surface, string> = { e2e: "e2e", tauri: "tauri"
 export const ALL_TAURI_SYSTEMS: readonly string[] = ["macos-latest", "windows-latest", "ubuntu-latest"];
 const SERVER_ONLY_TAURI_SYSTEMS: readonly string[] = ["ubuntu-latest"];
 
+/**
+ * THE E2E SCREENS OF A PULL REQUEST (18/12/2026). A pull request runs no e2e shard; the
+ * review of a UI card still looks at the shots of the specs its diff touches, before the
+ * approval (the merge group starts only after it). These paths start the light
+ * `pr-screens` job of ci.yml: the touched specs, their png and webm as `e2e-screens`.
+ * A server-only diff gets no such job. scripts/ci-pr-jobs.test.ts.
+ */
+export const SCREENS_TRIGGERS: readonly RegExp[] = [/^client\/src\//, /^tests\/e2e\//];
+
 /** A change to the workflow or to this file re-judges everything: no surface is inert for it. */
 const REBUILDS_ALL: readonly RegExp[] = [/^\.github\/workflows\/ci\.yml$/, /^scripts\/ci-changes\.ts$/];
 
@@ -113,7 +122,7 @@ const TEST_RUNTIME: readonly RegExp[] = [
 /** The four test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit)\.ts$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
 ];
 
@@ -125,7 +134,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core)\.(ts|sh)$/,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -190,6 +199,10 @@ export type Verdict = {
   tauriSystems: string[];
   /** A file whose behaviour differs on macOS changed: the macOS legs of a pull request run (5 macOS slots in all). */
   macos: boolean;
+  /** A file the review of a UI card looks at changed (`SCREENS_TRIGGERS`): a pull request takes its e2e screens. */
+  screens: boolean;
+  /** A pull request whose bun.lock moves a Playwright package: it runs the whole e2e tier (`playwrightBumped`). */
+  e2eFull: boolean;
   why: Record<Surface, string>;
 };
 
@@ -202,6 +215,8 @@ export function runEverything(why: string): Verdict {
     run: { e2e: true, tauri: true, processGroups: true },
     tauriSystems: [...ALL_TAURI_SYSTEMS],
     macos: true,
+    screens: true,
+    e2eFull: true,
     why: { e2e: why, tauri: why, processGroups: why },
   };
 }
@@ -214,8 +229,10 @@ export function runEverything(why: string): Verdict {
 export function classify(changed: readonly string[], osSensitive?: ReadonlySet<string>): Verdict {
   const files = changed.map(clean).filter(Boolean);
   if (files.length === 0) return runEverything("no changed file is known: everything runs");
+  // The screens follow the files even when the workflow re-judges every job: ci.yml alone shows no UI.
+  const screens = files.some((f) => matchesAny(SCREENS_TRIGGERS, f));
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
-  if (rebuilder) return runEverything(`${rebuilder} re-judges every job`);
+  if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens, e2eFull: false };
 
   const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
@@ -227,6 +244,8 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
     macos: everySystem,
+    screens,
+    e2eFull: false,
     why: {
       e2e: outsideInert ? `${outsideInert} is read by the shards` : `all ${files.length} files are inert for the shards`,
       tauri: tauriHit ? `${tauriHit} is an input of the job${everySystem ? "" : ", on Ubuntu only"}` : none,
@@ -235,7 +254,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   };
 }
 
-type Reply = { ok: boolean; json(): Promise<unknown> };
+type Reply = { ok: boolean; json(): Promise<unknown>; text?(): Promise<string> };
 export type Fetcher = (url: string, init: { headers: Record<string, string> }) => Promise<Reply>;
 
 const headers = (token: string) => ({ authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "topics-ci-changes" });
@@ -277,6 +296,37 @@ export async function pushFiles(repo: string, before: string, after: string, tok
   return pathsOf(body.files);
 }
 
+/**
+ * THE PLAYWRIGHT PACKAGES OF A LOCKFILE (card 0c27b44f). Eight dependency bumps of Playwright reached main
+ * with no e2e run on their pull request (it runs none), and the reds surfaced only in the merge group,
+ * twice blocking other pull requests. A bump changes what every spec runs on, so the diff-based reduction
+ * of the tier cannot judge it: the pull request takes the whole tier.
+ */
+export function playwrightPins(lock: string): string[] {
+  const pins = new Set<string>();
+  for (const m of lock.matchAll(/"((?:@playwright\/test|playwright-core|playwright))@(\d[^"]*)"/g)) pins.add(`${m[1]}@${m[2]}`);
+  return [...pins].sort();
+}
+
+/** True when the two lockfiles pin different Playwright packages or versions. */
+export function playwrightBumped(baseLock: string, headLock: string): boolean {
+  return playwrightPins(baseLock).join("\n") !== playwrightPins(headLock).join("\n");
+}
+
+/** A file of the repository at a commit, or null when it cannot be read. */
+async function fileAt(repo: string, path: string, sha: string, token: string, fetcher: Fetcher): Promise<string | null> {
+  const res = await fetcher(`https://api.github.com/repos/${repo}/contents/${path}?ref=${sha}`, { headers: { ...headers(token), accept: "application/vnd.github.raw+json" } });
+  return res.ok && res.text ? res.text() : null;
+}
+
+/** Whether a pull request changes a Playwright pin in bun.lock. Any doubt (a lockfile unreadable) is yes. */
+export async function pullRequestBumpsPlaywright(repo: string, base: string | undefined, head: string | undefined, token: string, fetcher: Fetcher): Promise<boolean> {
+  if (!base || !head) return true;
+  const [before, after] = await Promise.all([fileAt(repo, "bun.lock", base, token, fetcher), fileAt(repo, "bun.lock", head, token, fetcher)]);
+  if (before === null || after === null) return true;
+  return playwrightBumped(before, after);
+}
+
 type RunEntry = { event?: string; head_branch?: string; conclusion?: string | null };
 
 /** True when `sha` has a push run of ci.yml on main that concluded success. Any doubt is false. */
@@ -296,10 +346,10 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
 
 /** `name=value` lines for the outputs of the job. */
 export function renderOutputs(verdict: Verdict): string[] {
-  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`];
+  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`, `screens=${verdict.screens}`, `e2e_full=${verdict.e2eFull}`];
 }
 
-type EventPayload = { pull_request?: { number?: number }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
+type EventPayload = { pull_request?: { number?: number; base?: { sha?: string }; head?: { sha?: string } }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
 
 const NO_COMMIT = /^0+$/;
 
@@ -313,7 +363,13 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
 
     if (event === "pull_request" && payload.pull_request?.number) {
       const files = await pullRequestFiles(repo, payload.pull_request.number, token, fetcher);
-      return files ? classify(files, osSensitive) : runEverything("the file list of the pull request is unreadable or too long: everything runs");
+      if (!files) return runEverything("the file list of the pull request is unreadable or too long: everything runs");
+      const verdict = classify(files, osSensitive);
+      const { base, head } = payload.pull_request;
+      if (files.includes("bun.lock") && (await pullRequestBumpsPlaywright(repo, base?.sha, head?.sha, token, fetcher))) {
+        return { ...verdict, e2eFull: true, run: { ...verdict.run, e2e: true }, why: { ...verdict.why, e2e: "bun.lock changes a Playwright package: the whole e2e tier runs on the pull request" } };
+      }
+      return verdict;
     }
     if (event === "push") {
       const { before, after } = payload;

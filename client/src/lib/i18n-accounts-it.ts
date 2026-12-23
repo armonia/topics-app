@@ -224,6 +224,7 @@ const ACCOUNTS_IT: Dict = {
   'accounts.expiring.one': '{name}: {left} non usati, scade il {date} (tra {n} g)',
   'accounts.access.toggle': 'Accesso e consumi',
   'accounts.access.link': "Apri la pagina dell'abbonamento",
+  'accounts.access.payLink': 'Paga la fattura in sospeso',
   'accounts.top.title': 'Chi ha consumato nelle ultime 24 ore',
   'accounts.top.none': 'Nessun consumo nelle ultime 24 ore',
   'accounts.login.chip': 'accesso da rifare',

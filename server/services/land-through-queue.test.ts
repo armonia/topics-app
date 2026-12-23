@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { landViaPullRequest } from "./land-via-pull-request";
 import { githubPort, type GithubPort, type QueuedPullRequest } from "./ci-evidence";
+import type { RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
 import { mergeQueueOn, resetMergeQueueCache, setMergeQueueStore, type QueueStore } from "./merge-queue";
 import { pushMainToOrigin, sweepUnpushedMains } from "./main-on-origin";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -104,6 +106,105 @@ describe("land con la merge queue", () => {
     const got = await landViaPullRequest(input, port, { mainIsBehindOrigin: async () => ({ ok: true, behind: false, originMain: "x" }) });
     expect(got).toEqual({ status: "main-ahead" });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("PR uscita dalla merge queue senza essere unita: rimessa in coda", () => {
+  const GREEN: RequeueState = { id: "PR_node7", headRefOid: H, mergeable: "MERGEABLE", requiredRed: [] };
+  const ok = (name: string) => ({ id: 1, name, status: "completed", conclusion: "success" });
+  /** #4327 / #4218: the group went red on a Setup Node that hung, the verdict job red behind it. */
+  const RUNNERS: MergeGroupRun = { url: "https://gh/runs/50", sha: "g".repeat(40), jobs: [
+    ok("gates"),
+    { id: 61, name: "e2e (6)", status: "completed", conclusion: "failure", steps: [{ name: "Set up job", status: "completed", conclusion: "success" }, { name: "Setup Node (node-pty native bridge used by server tests)", status: "completed", conclusion: "failure" }] },
+    { id: 62, name: "verdict", status: "completed", conclusion: "failure", steps: [{ name: "Red when a blocking job failed or was cancelled", status: "completed", conclusion: "failure" }] },
+  ] };
+  /** #4143: the group went red on the card's own gate, with a green head. */
+  const OWN: MergeGroupRun = { url: "https://gh/runs/51", sha: "g".repeat(40), jobs: [
+    { id: 71, name: "gates", status: "completed", conclusion: "failure", html_url: "https://gh/job/71", steps: [{ name: "Setup Node (plan of the PR)", status: "completed", conclusion: "success" }, { name: "check:demo", status: "completed", conclusion: "failure" }] },
+    { id: 72, name: "e2e (3)", status: "completed", conclusion: "cancelled" },
+    { id: 62, name: "verdict", status: "completed", conclusion: "failure", steps: [{ name: "Red when a blocking job failed or was cancelled", status: "completed", conclusion: "failure" }] },
+  ] };
+  /** A fake GitHub where the queue threw the card's pull request out `dequeues` times for this head, its group red as `group` says. */
+  function dequeuedPort(calls: Calls, dequeues: number, state: RequeueState = GREEN, group: MergeGroupRun | null = RUNNERS): GithubPort {
+    return queuePort(calls, {
+      requeueState: async (_c, repo, pr) => { calls.push(["requeueState", repo, pr]); return { ok: true, value: state }; },
+      mergeGroupRun: async (_c, repo, pr) => { calls.push(["mergeGroupRun", repo, pr]); return { ok: true, value: group }; },
+      jobLogTail: async (_c, _r, id) => { calls.push(["log", id]); return { ok: true, value: "error: check:demo: 2 scenes out of date" }; },
+      enqueuePullRequest: async (_c, id, head) => { calls.push(["enqueue", id, head]); return { ok: true, value: "enqueued" }; },
+    }, () => ({ ...OPEN, dequeued: true, dequeues }));
+  }
+
+  test("(a) uscita, MERGEABLE, testa verde e gruppo rosso solo per i runner: rimessa in coda una volta, land non fallito", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1), { fastForwardMain: ffNever });
+    // Mutation (re-enqueue removed): the land fails as "left the merge queue" and nothing is enqueued.
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.stringContaining("Setup Node") } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
+    // Never `gh pr merge` (enableAutoMerge), never a push.
+    expect(calls.map((c) => c[0])).toEqual(["requeueState", "mergeGroupRun", "enqueue"]);
+  });
+
+  test("(a2) seconda uscita per la stessa testa: land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 2), { fastForwardMain: ffNever });
+    // Mutation (limit back to 2): the second exit would be put back in the queue.
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
+    expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
+  });
+
+  test("(own) testa verde ma gruppo rosso su un job della card: land fallito verso l'agente con job e log, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, GREEN, OWN), { fastForwardMain: ffNever });
+    // Mutation (group not read, head green = requeue): #4143 would go back in the queue twice on its own red.
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("check:demo"), noLocalMerge: true, ownRed: true });
+    const reason = (got as { reason: string }).reason;
+    expect(reason).toContain("https://gh/job/71");
+    expect(reason).toContain("2 scenes out of date");
+    expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
+    expect(calls.filter((c) => c[0] === "log")).toEqual([["log", 71]]);
+  });
+
+  test("nessun gruppo leggibile (fuori dagli ultimi 100 run), PR MERGEABLE e verde: rimessa in coda invece di fallire", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, GREEN, null), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "queued", pr: 7, requeued: { attempt: 1, max: 1, why: expect.stringContaining("nessun gruppo") } });
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([["enqueue", "PR_node7", H]]);
+  });
+
+  test("job del gruppo illeggibili: attesa, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const port = dequeuedPort(calls, 1);
+    port.mergeGroupRun = async () => ({ ok: false, error: "HTTP 502" });
+    expect((await landViaPullRequest(input, port, { fastForwardMain: ffNever })).status).toBe("queue-unknown");
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
+  });
+
+  test("(b) un controllo obbligatorio rosso sulla testa: land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, requiredRed: ["e2e (6)"] }), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("e2e (6)"), noLocalMerge: true });
+    expect(calls.filter((c) => c[0] === "enqueue" || c[0] === "auto")).toEqual([]);
+  });
+
+  test("(c) terza uscita per la stessa testa: land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 3), { fastForwardMain: ffNever });
+    expect(got).toEqual({ status: "failed", reason: expect.stringContaining("uscita dalla merge queue"), noLocalMerge: true });
+    expect(calls).toEqual([]);
+  });
+
+  test("non unibile (CONFLICTING): land fallito, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, mergeable: "CONFLICTING" }), { fastForwardMain: ffNever });
+    expect(got.status).toBe("failed");
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
+  });
+
+  test("unibilità ancora da calcolare (UNKNOWN): attesa, nessun enqueue", async () => {
+    const calls: Calls = [];
+    const got = await landViaPullRequest(input, dequeuedPort(calls, 1, { ...GREEN, mergeable: "UNKNOWN" }), { fastForwardMain: ffNever });
+    expect(got.status).toBe("queue-unknown");
+    expect(calls.filter((c) => c[0] === "enqueue")).toEqual([]);
   });
 });
 

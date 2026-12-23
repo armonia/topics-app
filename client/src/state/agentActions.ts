@@ -130,9 +130,11 @@ export function subjectActionFrom({ inProgress, turnOpen, waiting, live, fromPha
 
 interface AgentActionState {
   actions: ReadonlyMap<string, ActionEntry>;
+  /** The running tool's name per subject, with no dwell: it only tells a wait on work (`isToolWaitName`). */
+  tools: ReadonlyMap<string, string>;
 }
 
-export const useAgentActionStore = create<AgentActionState>(() => ({ actions: new Map() }));
+export const useAgentActionStore = create<AgentActionState>(() => ({ actions: new Map(), tools: new Map() }));
 
 /** Not reactive: the dwell bookkeeping. Only `shown` reaches the store. */
 const dwell = new Map<string, DwellState>();
@@ -169,10 +171,21 @@ export const agentActionActions = {
     if (step.changed) publish(key, step.state);
     if (step.wakeAt !== null) arm(key, step.wakeAt);
   },
+  /** The tool a subject runs now (undefined: none, or its action is not a tool's). Cheap when unchanged. */
+  noteTool(key: string, tool: string | undefined): void {
+    if (useAgentActionStore.getState().tools.get(key) === tool) return;
+    useAgentActionStore.setState((s) => {
+      const next = new Map(s.tools);
+      if (tool) next.set(key, tool);
+      else next.delete(key);
+      return { tools: next };
+    });
+  },
   /** The subject stopped working: it has no action, at once (no dwell on the way out). */
   clear(key: string): void {
     const t = timers.get(key);
     if (t) { clearTimeout(t); timers.delete(key); }
+    agentActionActions.noteTool(key, undefined);
     if (!dwell.delete(key)) return;
     publish(key, undefined);
   },
@@ -184,6 +197,7 @@ export interface ActionFrameLite {
   topicId?: string;
   sessionKey?: string;
   action?: unknown;
+  tool?: unknown;
   late?: boolean;
 }
 
@@ -201,7 +215,9 @@ export function applyActionFrame(frame: ActionFrameLite, topicOf: (sessionKey: s
     if (!frame.late) agentActionActions.clear(topicId);
     return;
   }
-  if (isAgentAction(frame.action)) agentActionActions.note(topicId, frame.action);
+  if (!isAgentAction(frame.action)) return;
+  agentActionActions.note(topicId, frame.action);
+  agentActionActions.noteTool(topicId, typeof frame.tool === 'string' && frame.tool ? frame.tool : undefined);
 }
 
 /** @internal Tests only: back to the boot state. */
@@ -209,5 +225,5 @@ export function __resetAgentActions(): void {
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
   dwell.clear();
-  useAgentActionStore.setState({ actions: new Map() });
+  useAgentActionStore.setState({ actions: new Map(), tools: new Map() });
 }

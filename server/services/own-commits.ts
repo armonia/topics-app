@@ -82,6 +82,14 @@ export interface OwnCommitsOptions {
    * merged clean). Names as `refs/heads/...` or short: both are accepted.
    */
   ownRefs?: readonly string[];
+  /**
+   * Branch-name prefixes that are THIS card's own by construction. The node names every
+   * round's branch `claude/card-<id8>-<suffix>`, and a round whose delivery never entered
+   * review (red checks) leaves its branch behind without registering it on the card, so
+   * `ownRefs` cannot name it. Another card has another id, so the prefix never swallows
+   * a foreign branch.
+   */
+  ownRefPrefixes?: readonly string[];
 }
 
 /**
@@ -202,7 +210,8 @@ export async function otherLocalBranches(
   if (res.code !== 0) return null;
   const excluded = new Set([refName(branch), refName(opts.mainRef ?? "main"), ...(opts.ownRefs ?? []).map(refName)]);
   const integration = refName(INTEGRATION_BRANCH_PREFIX);
-  return lines(res.stdout).filter((r) => !excluded.has(r) && !r.startsWith(integration));
+  const ownPrefixes = (opts.ownRefPrefixes ?? []).filter((p) => p !== "").map(refName);
+  return lines(res.stdout).filter((r) => !excluded.has(r) && !r.startsWith(integration) && !ownPrefixes.some((p) => r.startsWith(p)));
 }
 
 /**

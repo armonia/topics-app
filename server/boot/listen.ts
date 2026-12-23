@@ -13,6 +13,8 @@ import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
+import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
+import { PASSKEY_HEADER } from "../lib/person-passkey";
 import type { createFrontDoor } from "../routes/front-door";
 import type { AfterFront } from "./scope";
 import { late } from "./late";
@@ -93,12 +95,24 @@ function withNodeState(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
 }
 
 /**
+ * A request that carries the person's signature has its body hashed BEFORE any route reads it: the
+ * signature covers the body, and a route that reads first could no longer be checked. Unsigned
+ * requests (almost all of them) pay nothing.
+ */
+function withPersonBody(handler: ApiFetch): ApiFetch {
+  return async function (this: unknown, req, srv) {
+    if (req.headers.has(PERSON_SIGNATURE_HEADER) || req.headers.has(PASSKEY_HEADER)) await rememberRequestBody(req);
+    return handler.call(this as never, req, srv);
+  } as ApiFetch;
+}
+
+/**
  * The handler every listener calls: the front door wrapped, once, by what has to
  * happen to EVERY response. Exported so a test can go through the real
  * composition instead of a copy of it.
  */
 export function composeApiFetch(handler: ApiFetch, deps: ApiFetchDeps): ApiFetch {
-  return withNodeState(withHttpLog(withJsonCompression(handler, deps), deps), deps);
+  return withPersonBody(withNodeState(withHttpLog(withJsonCompression(handler, deps), deps), deps));
 }
 
 export async function bootListen(scope: AfterFront) {

@@ -23,6 +23,7 @@
  * fed an injected two-minute reading.
  *
  * @covers KANBAN-75
+ * @covers MACHINE-41
  */
 import { afterEach, describe, it, expect, setSystemTime } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -91,6 +92,10 @@ interface HarnessOptions {
   repoChecks?: ReviewCheck[];
   /** The probe of a delivery commit: a card that carries one parks on it. */
   deliveryLanded?: DispatcherDeps["deliveryLanded"];
+  /** The live weight of the cards in flight (`card-live-weight.ts`); unread by default. */
+  cardLiveGB?: DispatcherDeps["cardLiveGB"];
+  /** The measured local burst of a card's checks; unknown by default. */
+  cardCheckBurstGB?: DispatcherDeps["cardCheckBurstGB"];
   /** Measured peaks (GB) of past cards, machine wide; absent = none measured. */
   measuredCardPeaksGB?: () => number[];
 }
@@ -127,6 +132,8 @@ function harness(o: HarnessOptions) {
       );
     },
     ...(o.deliveryLanded ? { deliveryLanded: o.deliveryLanded } : {}),
+    ...(o.cardLiveGB ? { cardLiveGB: o.cardLiveGB } : {}),
+    ...(o.cardCheckBurstGB ? { cardCheckBurstGB: o.cardCheckBurstGB } : {}),
     ...(o.measuredCardPeaksGB ? { measuredCardPeaksGB: o.measuredCardPeaksGB } : {}),
     ...(o.budget ? { budgetSample: () => o.budget!, agentCostSamples: () => [1, 1, 1] } : {}),
     graceMs: 0,
@@ -659,6 +666,54 @@ describe("il peso misurato delle card sposta la riga della board", () => {
     await h.dispatch(REPO);
 
     expect(h.task("second").status).toBe("todo");
+  });
+});
+
+describe("MACHINE-41: a card in flight reserves its measured headroom, not a price", () => {
+  // A repo card is priced 4 GB (an empty price list). One is in flight and its
+  // session was read at 0.5 GB with a peak of 0.6 GB, its checks measured to
+  // add 0.05 GB here. The line for the second
+  // card is 6 + 4 + 0.1 = 10.1 GB; with the fixed price it was 6 + 4 + 4 = 14.
+  const measured = { nowGB: 0.5, peakGB: 0.6, samples: 5 };
+
+  it("starts the second card at 10.5 GB when the first one is measured", async () => {
+    const h = harness({ held: 10.5, cardLiveGB: (id) => (id === "first" ? measured : null), cardCheckBurstGB: () => 0.05 });
+    h.seed("first", REPO);
+    await h.dispatch(REPO);
+    expect(h.turns).toHaveLength(1);
+    h.seed("second", REPO);
+
+    await h.dispatch(REPO);
+
+    expect(h.task("second").status).toBe("in_progress");
+    expect(h.turns).toHaveLength(2);
+  });
+
+  it("the control: the same reading with the card unread keeps the 14 GB line", async () => {
+    const h = harness({ held: 10.5 });
+    h.seed("first", REPO);
+    await h.dispatch(REPO);
+    h.seed("second", REPO);
+
+    await h.dispatch(REPO);
+
+    expect(h.task("second").status).toBe("todo");
+    expect(h.turns).toHaveLength(1);
+  });
+
+  it("a measured local burst is reserved on top: 6 + 4 + 1.5 holds the card at 10.5 GB", async () => {
+    const h = harness({ held: 10.5, cardLiveGB: (id) => (id === "first" ? measured : null), cardCheckBurstGB: () => 1.5 });
+    h.seed("first", REPO);
+    await h.dispatch(REPO);
+    h.seed("second", REPO);
+
+    await h.dispatch(REPO);
+
+    expect(h.task("second").status).toBe("todo");
+    // At 11.5 GB the measured line (11.5) lets it start.
+    h.setHeld(11.5);
+    await h.dispatch(REPO);
+    expect(h.task("second").status).toBe("in_progress");
   });
 });
 

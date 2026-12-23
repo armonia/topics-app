@@ -144,6 +144,44 @@ async function archiveTip(repoPath: string, branch: string, sha: string, run: Gi
 }
 
 /**
+ * Tips a pass judged to be someone else's work under a finished card's name.
+ * The verdict depends only on the tip, so every later pass would repeat the same
+ * has/log/fetch calls for it: remembered per repo, branch and sha (a moved
+ * branch has a new sha and is judged again).
+ */
+const notOurs = new Set<string>();
+
+/** @internal Test hook: forget what the sweep remembered. */
+export function resetFinishedBranchMemory(): void { notOurs.clear(); }
+
+/** True when the repo has no `topics/*` branch, local or remembered from origin: nothing a card could have left. */
+export async function hasNoTopicsBranch(repoPath: string, run: GitRunner = sweepGit): Promise<boolean> {
+  const r = await run(repoPath, ["for-each-ref", "--count=1", "--format=%(refname)", "refs/heads/topics", "refs/remotes/origin/topics"]).catch(() => null);
+  return !!r && r.code === 0 && !r.stdout.trim();
+}
+
+/**
+ * The sweep over every repository, one at a time, with a pause between the ones
+ * really visited (each visit is an `ls-remote` and more: twenty back to back
+ * kept the OS busy re-checking signatures). A repo with no `topics/*` branch is
+ * skipped before any network call.
+ */
+export async function sweepFinishedBranchesAcross(
+  repoPaths: Iterable<string>,
+  readLives: () => BranchLifeReader,
+  opts: { run?: GitRunner; pauseMs?: number; onRepo?: (repo: string, done: FinishedBranchSweep | null, error?: unknown) => void } = {},
+): Promise<void> {
+  const run = opts.run ?? sweepGit;
+  let visited = 0;
+  for (const path of repoPaths) {
+    if (await hasNoTopicsBranch(path, run)) continue;
+    if (visited++ > 0 && opts.pauseMs) await new Promise((r) => setTimeout(r, opts.pauseMs));
+    try { const done = await sweepFinishedBranchesOnOrigin(path, readLives, run); opts.onRepo?.(path, done); }
+    catch (err) { opts.onRepo?.(path, null, err); }
+  }
+}
+
+/**
  * One pass over one repository. `readLives` answers for the cards of the
  * boards that use this repository; it is the only source of «finished», and it
  * is asked AGAIN right before each delete: a card reopened while the pass was
@@ -171,6 +209,8 @@ export async function sweepFinishedBranchesOnOrigin(
   const leases: Array<[string, string]> = [];
   for (const [branch, sha] of origin.heads) {
     if (branch === origin.defaultBranch || lifeOf(branch) !== "finished") continue;
+    const memo = `${repoPath}\0${branch}\0${sha}`;
+    if (notOurs.has(memo)) continue;
     // The checks below read the tip itself, and one pushed from a node or a
     // cloud session exists only on origin: fetch it first (no ref is written).
     if (!(await has(repoPath, sha, run))) await run(repoPath, ["fetch", "--no-tags", "-q", "origin", `refs/heads/${branch}`]);
@@ -180,7 +220,7 @@ export async function sweepFinishedBranchesOnOrigin(
     // A tip neither in main nor made by the finished card is someone else's work
     // under a reused name (PR #3678): treat it like a branch no card knows.
     if (!inDefault && lifeOf.ownsTip
-      && !lifeOf.ownsTip(branch, sha, local ? await committedAt(repoPath, sha, run) : null)) continue;
+      && !lifeOf.ownsTip(branch, sha, local ? await committedAt(repoPath, sha, run) : null)) { notOurs.add(memo); continue; }
     if (!inDefault) {
       const tag = await archiveTip(repoPath, branch, sha, run);
       if (!tag) { out.problems.push(`${branch}: tip ${sha.slice(0, 8)} could not be archived, branch kept`); continue; }

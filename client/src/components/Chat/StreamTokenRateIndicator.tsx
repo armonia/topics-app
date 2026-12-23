@@ -1,5 +1,5 @@
 import { memo, useCallback, useSyncExternalStore } from 'react';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { getStreamTokenRate, subscribeStreamTokenRate } from '../../state/streamTokenRate';
 
 /**
@@ -12,12 +12,13 @@ interface StreamTokenRateIndicatorProps {
   sessionKey: string;
 }
 
-function formatRate(rate: number): string {
-  return rate.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function formatRate(rate: number, locale: string): string {
+  return rate.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndicatorProps) {
   const tr = useT();
+  const locale = useLocale();
   const subscribe = useCallback(
     (listener: () => void) => subscribeStreamTokenRate(sessionKey, listener),
     [sessionKey],
@@ -29,8 +30,8 @@ function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndica
   // "0.0 tok/s" while the model thinks or a tool works reads as a fault, so it is not drawn.
   if (snapshot.tokensPerSecond < 0.05) return null;
 
-  const rate = formatRate(snapshot.tokensPerSecond);
-  const seconds = (snapshot.elapsedMs / 1_000).toLocaleString(undefined, {
+  const rate = formatRate(snapshot.tokensPerSecond, locale);
+  const seconds = (snapshot.elapsedMs / 1_000).toLocaleString(locale, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
@@ -49,13 +50,14 @@ function StreamTokenRateIndicatorComponent({ sessionKey }: StreamTokenRateIndica
       data-testid="stream-token-rate"
       data-rate-source={actual ? 'usage' : 'text-estimate'}
       data-streaming={snapshot.streaming ? 'true' : 'false'}
-      className={`flex-shrink-0 text-mini tabular-nums ${
+      className={`relative flex-shrink-0 whitespace-nowrap text-mini tabular-nums ${
         actual ? 'text-emerald-600 dark:text-emerald-400' : 'text-app-text-muted'
       }`}
       title={title}
       aria-label={tr(actual ? 'chat.tokenRate.actualAria' : 'chat.tokenRate.estimatedAria', { rate })}
     >
-      {actual ? `· ${rate} tok/s` : `· ≈ ${rate} tok/s`}
+      <span data-testid="meta-separator" aria-hidden="true" className="absolute right-full w-3 text-center">·</span>
+      {actual ? `${rate} tok/s` : `≈ ${rate} tok/s`}
     </span>
   );
 }

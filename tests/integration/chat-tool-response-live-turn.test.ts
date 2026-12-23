@@ -124,7 +124,7 @@ async function harness(sessionKey: string) {
     const url = new URL("http://topics.test/api/chat/tool-response");
     return await topicsRouter(new Request(url.toString(), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "X-Topics-Action-Origin": "interface" }, // the click is the person's: confirming a send needs the mark
       body: JSON.stringify({ sessionKey, toolCallId, response: { kind: "questions", answers: ANSWERS } }),
     }), url, url.pathname, "POST") as Response;
   };

@@ -7,6 +7,7 @@ import { expect, test, type WebSocketRoute } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
 
 hermetic(test);
 
@@ -24,7 +25,7 @@ test.describe("composer controls bar", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("controls sit OUTSIDE the card in a low band, effort always visible", async ({ page }) => {
+  test("controls sit OUTSIDE the card in a low band, the profile pill in it", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
@@ -42,11 +43,13 @@ test.describe("composer controls bar", () => {
     // The band under the field was 50px (12 margin + 6 padding + 32 bar); now lower.
     const band = area!.y + area!.height - (cardBox!.y + cardBox!.height);
     expect(band).toBeLessThanOrEqual(44);
-    // The current effort shows in the bar without opening any menu.
-    await expect(bar.getByTestId("session-effort-badge")).toBeVisible();
+    // The session profile pill (card 2e4d42e3) replaced the effort pill: a chat
+    // that follows its default profile names only the model, no effort badge.
+    await expect(bar.getByTestId("session-profile-pill")).toBeVisible();
+    await expect(bar.getByTestId("session-profile-pill-effort")).toHaveCount(0);
   });
 
-  test("effort chip reads AUTO when the provider snapshot has no tier", async ({ page }) => {
+  test("no tier in the snapshot: no effort on the pill, none pressed in the panel", async ({ page }) => {
     // Strip every effortTier so the chat cannot resolve one from the provider.
     type Snap = { providers?: Array<Record<string, unknown>> };
     const withoutTier = (snapshot: Snap): Snap => ({
@@ -71,8 +74,15 @@ test.describe("composer controls bar", () => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
-    const badge = page.getByTestId("composer-controls").getByTestId("session-effort-badge");
-    await expect(badge).toBeVisible();
-    await expect(badge).toHaveText(/auto/i);
+    // The AUTO chip is gone with the effort pill: with no tier and no override
+    // there is no effort to state, so the pill says nothing and no tier is pressed.
+    const pill = page.getByTestId("composer-controls").getByTestId("session-profile-pill");
+    await expect(pill).toBeVisible();
+    await expect(pill.getByTestId("session-profile-pill-effort")).toHaveCount(0);
+    await pill.click();
+    await unfoldProfile(page);
+    const effort = page.getByTestId("session-profile-panel").getByTestId("session-profile-section-effort");
+    await expect(effort).toBeVisible();
+    await expect(effort.locator('[aria-pressed="true"]')).toHaveCount(0);
   });
 });

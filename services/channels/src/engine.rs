@@ -152,7 +152,7 @@ fn persona_from_topics(agent: &str, walled: bool) -> Option<Vec<String>> {
     if cfg!(test) {
         return None;
     }
-    let url = format!("{}/api/agent-config/persona?agent={agent}{}", topics_base(&crate::home_dir()), if walled { "&walled=1" } else { "" });
+    let url = format!("{}/api/agent-config/persona?agent={agent}{}", topics_base_checked(&crate::home_dir()).ok()?, if walled { "&walled=1" } else { "" });
     let (code, v) = call(&http(3), "GET", &url, None).ok()?;
     let layers = v["layers"].as_array().filter(|_| code == 200)?;
     let out: Vec<String> = layers
@@ -177,7 +177,7 @@ fn memory_from_topics(agent: &str) -> Option<Vec<String>> {
     if cfg!(test) {
         return None;
     }
-    let url = format!("{}/api/memory-stores/turn?agent={agent}", topics_base(&crate::home_dir()));
+    let url = format!("{}/api/memory-stores/turn?agent={agent}", topics_base_checked(&crate::home_dir()).ok()?);
     let (code, v) = call(&http(3), "GET", &url, None).ok()?;
     let blocks = v.as_array().filter(|_| code == 200)?;
     let out: Vec<String> = blocks
@@ -746,6 +746,7 @@ pub(crate) fn http(secs: u64) -> ureq::Agent {
 }
 
 pub(crate) fn call(agent: &ureq::Agent, method: &str, url: &str, body: Option<&Value>) -> Result<(u16, Value), String> {
+    crate::prod_guard::check_url(url)?;
     let r = match (method, body) {
         ("GET", _) => agent.get(url).call(),
         ("POST", Some(b)) => agent.post(url).send_json(b),
@@ -862,11 +863,20 @@ pub fn origin_topic_id(home: &Path, key: &str, owner: bool, chat_type: &str) -> 
 
 /// L'indirizzo di Topics scritto in engine.json (o quello di base): chi legge i lavori non ha bisogno del resto della config.
 pub fn topics_base(home: &Path) -> String {
-    std::fs::read_to_string(home.join("engine.json"))
+    topics_base_checked(home).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// Like `topics_base`, but a test without engine.json gets the guard message instead of the production address.
+pub fn topics_base_checked(home: &Path) -> Result<String, String> {
+    let configured = std::fs::read_to_string(home.join("engine.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| v["topics"].as_str().map(str::to_string))
-        .unwrap_or_else(default_topics)
+        .and_then(|v| v["topics"].as_str().map(str::to_string));
+    match configured {
+        Some(u) => Ok(u),
+        None if crate::prod_guard::under_test() => Err(format!("GUARD: no engine.json with a \"topics\" address in {}: tests never fall back to the production server", home.display())),
+        None => Ok(default_topics()),
+    }
 }
 
 /// La prima volta la conversazione unica eredita la chat di Topics del canale da cui arriva (di solito WhatsApp):
@@ -922,7 +932,7 @@ fn aborted_since(topic: &str, since: Instant) -> bool {
 
 /// Le chat di Topics con una risposta in volo adesso (`/api/topics/streaming`), per id. None se Topics non risponde.
 pub fn streaming_topics(home: &Path) -> Option<std::collections::HashSet<String>> {
-    let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base(home)), None).ok()?;
+    let (code, v) = call(&http(5), "GET", &format!("{}/api/topics/streaming", topics_base_checked(home).ok()?), None).ok()?;
     (code == 200).then(|| v["sessions"].as_array().into_iter().flatten().filter_map(|s| s["topicId"].as_str().map(str::to_string)).collect())
 }
 
@@ -1303,7 +1313,8 @@ async fn topics(home: &Path, cfg: &EngineCfg, t: &Turn<'_>, carry: Option<String
         t.text.to_string()
     };
     let (icon, color) = if conv == OWNER_CONV { ("MessageSquare", "#5865f2") } else { chat_look(t.key, t.channel) };
-    let sender = sender_json(t);
+    // un giro in più (`follow`) è del sistema anche sul turno di una persona
+    let sender = sender_with_kind(t, t.meta.person && follow.is_none());
     let follow_since = t.meta.follow_topics;
     let own_turn = t.meta.own_turn;
     tokio::task::spawn_blocking(move || {
@@ -1475,8 +1486,21 @@ fn steer_into(cfg: &EngineCfg, c: &Chat, t: &Turn) -> Steered {
 
 /// Chi ha scritto, per Topics: `sender` della POST /api/chat e dei record d'uso. Niente per cron e sistema (mittente vuoto).
 fn sender_json(t: &Turn) -> Option<Value> {
+    sender_with_kind(t, t.meta.person)
+}
+
+/// Il mittente del corpo di POST /api/chat. `kind: "person"` solo se il turno è nato da un messaggio in arrivo (`person`):
+/// battiti, lavori, richiami e `jc agent` ereditano il mittente per l'etichetta ma sono turni macchina, e Topics non li
+/// deve trattare da persona (push a fine turno, domande aperte chiuse, goal sbloccati).
+fn sender_with_kind(t: &Turn, person: bool) -> Option<Value> {
     let m = t.meta;
-    (!m.sender_id.is_empty()).then(|| json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner}))
+    (!m.sender_id.is_empty()).then(|| {
+        let mut s = json!({"channel": t.channel, "id": m.sender_id, "name": m.sender_name, "owner": m.owner});
+        if person {
+            s["kind"] = json!("person");
+        }
+        s
+    })
 }
 
 /// Il posto da cui è arrivato il messaggio, perché Topics ci riporti la risposta (`recall` di POST /api/chat). Solo per gli
@@ -1782,6 +1806,9 @@ pub struct Live {
     // una riga per strumento chiamato, nell'ordine
     pub tools: Vec<String>,
     pub waiting: Option<Waiting>,
+    // calls that got an answer (succeeded, or refused by the person asked) and calls that ended without one
+    pub answered: Vec<String>,
+    pub unanswered: Vec<String>,
     // il testo che la risposta ha scritto finora, per farlo crescere nella chat
     pub text: String,
 }
@@ -1798,6 +1825,15 @@ pub fn live_from(session_key: &str, m: &Value) -> Live {
         let detail = args["command"].as_str().or_else(|| args["description"].as_str()).or_else(|| args.as_object().and_then(|o| o.values().find_map(Value::as_str))).unwrap_or("");
         let line: String = format!("{name}: {}", detail.split_whitespace().collect::<Vec<_>>().join(" ")).chars().take(120).collect();
         out.tools.push(line);
+        if let Some(id) = tc["id"].as_str() {
+            match tc["status"].as_str() {
+                Some("success") => out.answered.push(id.into()),
+                // `outbound-gate.ts`: «the person answered "Annulla"»
+                Some("error") if tc.to_string().contains("the person answered") => out.answered.push(id.into()),
+                Some("error") => out.unanswered.push(id.into()),
+                _ => {}
+            }
+        }
         if tc["status"] == "waiting_for_input" {
             let q = &tc["userInputSchema"]["questions"][0];
             if let (Some(id), Some(question)) = (tc["id"].as_str(), q["question"].as_str()) {
@@ -3901,14 +3937,14 @@ mod sender_usage_tests {
 
     #[test]
     fn chat_body_with_and_without_sender() {
-        let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
+        let m = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), person: true, ..Default::default() };
         // un turno normale non chiede il richiamo: la risposta la consegna già il motore (niente doppio invio)
         let b = chat_body("topic:S", "ciao", "k", false, sender_json(&turn(&m)), None);
         assert!(b.get("recall").is_none());
         assert!(b.get("deliverWhenIdle").is_none());
         let s = chat_body("topic:S", "ciao", "k", true, None, recall_json(&turn(&m)));
         assert_eq!(s["recall"], json!({"platform": "whatsapp", "channel": "g"}));
-        assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false}));
+        assert_eq!(b["sender"], json!({"channel": "whatsapp", "id": "39@s.whatsapp.net", "name": "Chiara", "owner": false, "kind": "person"}));
         assert!(b.get("steer").is_none());
         // cron e sistema: niente mittente, niente `sender`
         let cron = Meta::default();
@@ -3917,6 +3953,19 @@ mod sender_usage_tests {
         assert!(b.get("recall").is_none());
         assert_eq!(b["steer"], true);
         assert_eq!(b["deliverWhenIdle"], true);
+    }
+
+    #[test]
+    fn only_an_incoming_message_is_a_person() {
+        // un battito, un lavoro o `jc agent` ereditano il mittente ma non `person`: il mittente c'è, il `kind` no
+        let inherited = Meta { sender_id: "39@s.whatsapp.net".into(), sender_name: "Chiara".into(), ..Default::default() };
+        let s = sender_json(&turn(&inherited)).unwrap();
+        assert_eq!(s["id"], "39@s.whatsapp.net");
+        assert!(s.get("kind").is_none());
+        // lo stesso turno di una persona, ma come giro in più: niente kind
+        let incoming = Meta { person: true, ..inherited };
+        assert_eq!(sender_with_kind(&turn(&incoming), true).unwrap()["kind"], "person");
+        assert!(sender_with_kind(&turn(&incoming), false).unwrap().get("kind").is_none());
     }
 
     #[test]

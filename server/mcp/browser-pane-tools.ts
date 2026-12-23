@@ -131,6 +131,25 @@ async function tryImportSession(
 }
 
 /**
+ * The wait on a login ended: tell the server, which brings a popped-out topic
+ * back to the main window. Best effort: a failed notice must not turn a
+ * finished login into an error for the agent.
+ */
+async function announceLoginDone(
+  args: ParsedArgs,
+  contextId: string,
+  reason: "logged_in" | "timeout",
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  try {
+    await httpJson(
+      args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/browser/login-done`,
+      { contextId, reason }, fetchImpl,
+    );
+  } catch { /* the window simply stays where it is */ }
+}
+
+/**
  * request_login: open the login page in its own tab, raise it (detached window
  * when asked) and wait for the person to get past the wall. Credentials are
  * never touched: the person types them. Returns one of
@@ -183,8 +202,12 @@ export async function callRequestLogin(
       return typeof url === "string" ? url : null;
     },
   });
-  if (result.status === "logged_in") return `logged_in: the page left the login and is now at ${result.url} [contextId: ${contextId}]`;
+  if (result.status === "logged_in") {
+    await announceLoginDone(args, contextId, "logged_in", fetchImpl);
+    return `logged_in: the page left the login and is now at ${result.url} [contextId: ${contextId}]`;
+  }
   if (Date.now() >= deadline) {
+    await announceLoginDone(args, contextId, "timeout", fetchImpl);
     return `needs_input: nobody finished the login within 30 minutes; the tab is still open at ${result.url} [contextId: ${contextId}]. Move the card to needs_input and stop.`;
   }
   return `waiting: still on the login page. Call request_login again with resume=${JSON.stringify({ contextId, startUrl, deadline })} to keep waiting.`;

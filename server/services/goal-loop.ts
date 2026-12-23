@@ -249,6 +249,30 @@ function clipTail(text: string, max: number): string {
 }
 
 /**
+ * The judge's model on each provider that has a cheap tier. The judge reads
+ * about a thousand tokens and answers one of three words, after every turn of
+ * every chat with a goal, so it runs on the cheapest tier, not on the chat's.
+ *
+ * The native engine (`topics`) used to get no model and fell to its default,
+ * Opus 5.5 with the long window: 3192 calls in 30 days, $29.77, against $0.47
+ * for the same judge on Haiku through Claude Code. Haiku 5.5 is served by the
+ * native engine (probed, see MODELS in providers/native/provider.ts) and already
+ * runs its task-plan classifier.
+ *
+ * A provider missing here gets no model, so it answers with its own default:
+ * a Claude id handed to Codex or OpenAI would just fail.
+ */
+const GOAL_JUDGE_MODELS: Record<string, string> = {
+  "claude-code": "claude-haiku-4-5",
+  topics: "claude-haiku-5-5",
+};
+
+/** The model to ask for the goal judge on `provider`, or undefined for the provider's default. */
+export function goalJudgeModel(provider: string): string | undefined {
+  return GOAL_JUDGE_MODELS[provider];
+}
+
+/**
  * The judge's prompt: three words of context and one word of answer.
  *
  * It reads the END of the assistant's message, not the beginning: a turn that

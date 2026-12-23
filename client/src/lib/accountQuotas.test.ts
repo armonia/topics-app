@@ -311,11 +311,15 @@ describe('highestQuota', () => {
   ];
 
   test('the highest window of a plan in use, the five hours when they lead', () => {
-    expect(highestQuota(pace, it)).toEqual({ pct: 91, text: '5h 91%', title: 'Quota più calda: Codex codex@example.com, 5 ore 91%' });
+    expect(highestQuota(pace, it)).toEqual({
+      pct: 91,
+      text: 'Codex 91%',
+      title: 'Quota più calda: Codex codex@example.com, 5 ore 91%. Altri piani in uso: Claude lavoro@example.com 86%',
+    });
   });
 
   test('a spent account that is not in use is no signal', () => {
-    expect(highestQuota(pace.slice(0, 2), it)?.text).toBe('sett. 86%');
+    expect(highestQuota(pace.slice(0, 2), it)?.text).toBe('Claude 86%');
   });
 
   test('below 80% and without the hub the card says nothing', () => {

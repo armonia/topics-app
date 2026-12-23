@@ -143,7 +143,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     // Reasoning row is present (collapsed by default).
     const reasoning = assistant.locator('[data-testid="reasoning-row"]');
     await expect(reasoning).toBeVisible();
-    await expect(reasoning).toContainText("Thinking");
+    await expect(reasoning).toContainText("Ragionamento");
 
     // Both tool-call rows are present, each labelled with the tool name.
     const bashRow = assistant.locator('[data-testid="tool-call-row-tc-bash-1"]');
@@ -153,8 +153,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     // A Bash tool call renders under its canonical display label "Shell"
     // (buildToolDisplayLabel → { name: 'Shell' } for a shell detail, toolDetail.ts:195),
     // not the raw tool name "Bash".
-    await expect(bashRow).toContainText("Shell");
-    await expect(readRow).toContainText("Read");
+    await expect(bashRow).toContainText("Comando");
+    await expect(readRow).toContainText("Lettura");
 
     // Lo stato è una proprietà della RIGA: da quando l'esito buono non ha più
     // un simbolo (la spunta verde confermava la norma su ogni riga riuscita),
@@ -169,9 +169,10 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
     const bubble = page.locator('[data-testid="chat-message"][data-role="assistant"]').last();
     const footer = bubble.locator('[data-testid="message-meta-footer"]');
     await expect(footer).toBeVisible();
-    await expect(footer).toContainText("3.9s");
-    await expect(footer).toContainText("786 tokens");
-    await expect(footer).toContainText("$0.02");
+    await expect(footer).toContainText("3,9s");
+    await expect(footer).toContainText("432 token letti");
+    await expect(footer).toContainText("354 token prodotti");
+    await expect(footer).toContainText("0,02 $");
 
     // Old ToolCallBadge cards are NOT rendered for legacy tool calls (the
     // new ToolCallRow replaced them). The badge testid is `tool-call-${id}`.
@@ -217,8 +218,8 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       // Le scritture stanno coi nuovi: erano token freschi, pagati DI PIÙ per
       // essere memorizzati — contarle come cache spaccerebbe per risparmio un
       // anticipo. Le due voci sommano al prompt: 900k + 100k = 1M.
-      await expect(split).toContainText("900k da cache");
-      await expect(split).toContainText("100k nuovi");
+      await expect(split).toContainText(/1[.,]?000\s?k token letti|1\s?M token letti/);
+      await expect(split).toContainText(/di cui 900\s?k da cache/);
       // La striscia ora si RIVELA passandoci sopra, e sta su UNA riga sola
       // insieme all'ora. Va provato che sia davvero così, o il verde non
       // vorrebbe dire niente: Playwright considera visibile anche un elemento a
@@ -227,9 +228,7 @@ test.describe.serial("Tool-call UI rewrite (Slice 7)", () => {
       const bubble = pane.locator('[data-testid="chat-message"][data-role="assistant"]');
       const row = bubble.locator('[data-testid="message-meta-row"]');
       const opacity = () => row.evaluate((el) => getComputedStyle(el).opacity);
-      expect(Number(await opacity())).toBeLessThan(0.5);
-      await bubble.hover();
-      await expect.poll(async () => Number(await opacity()), { timeout: slackMs(4_000) }).toBeGreaterThan(0.9);
+      expect(Number(await opacity())).toBe(1);
 
       // Una riga sola: l'altezza della riga di servizio non supera quella di una
       // singola riga di testo a 11px (line-height 1.5 ≈ 16,5px, con margine).
@@ -483,7 +482,7 @@ test.describe.serial("Tool grouping + highlighting (chat-tool-experience)", () =
       const group = page.locator('[data-testid="tool-group-row"]');
       await expect(group).toBeVisible({ timeout: RENDER });
       await expect(group).toContainText("5 azioni");
-      await expect(group).toContainText("Read ×3");
+      await expect(group).toContainText("Lettura ×3");
       // Wall-clock span: first startedAt → last endedAt = 41s.
       await expect(group).toContainText("41s");
       // The errored call stays IN the aggregate but its count is surfaced

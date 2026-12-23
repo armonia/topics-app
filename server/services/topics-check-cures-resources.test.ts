@@ -7,33 +7,69 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import { createCures, resourceFloorActiveNow } from "./topics-check-cures";
-import { DEFAULT_THRESHOLDS, type Sample } from "./topics-check";
+import { createCures, cureDepsOf, resourceFloorActiveNow } from "./topics-check-cures";
+import { DEFAULT_THRESHOLDS, sampleTopics } from "./topics-check";
+import { setDispatchBlock } from "./dispatch-block-signal";
+import { capabilityWaitReason } from "./machine-capabilities";
 
 const NOW = Date.parse("2026-11-22T12:00:00.000Z");
 
-function run(floorActive: boolean | undefined) {
+function setup(floorActive: boolean) {
   const db = new Database(":memory:");
   for (const m of EMBEDDED_MIGRATIONS) db.run(m.sql);
   db.run("PRAGMA foreign_keys = OFF");
   const svc = createTaskService(db, { now: () => new Date(NOW).toISOString() });
-  db.query("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('a', 'work', 'c', 'todo', 'x', 'x')").run();
+  db.run("UPDATE app_settings SET auto_dispatch = 1");
+  const created = new Date(NOW - 6 * 3_600_000).toISOString();
+  db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, created_at, updated_at) VALUES ('a', 'work', 'c', 'todo', 'queued', ?, ?)").run(created, created);
   const cures = createCures({
     db, svc, now: () => NOW, emit: () => {}, reassign: () => false,
-    ...(floorActive === undefined ? {} : { resourceFloorActive: () => floorActive }),
+    resourceFloorActive: () => floorActive,
   });
-  const sample: Sample = { at: NOW, todo: 1, machines: [], stuck: [{ id: "a", status: "todo", hours: 3, cause: "resources" }], moves: [] };
-  const out = cures.run(sample, DEFAULT_THRESHOLDS, { boardId: "inv", perDay: 3 });
-  const opened = (db.query("SELECT id FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").all() as unknown[]).length;
-  return { out, opened };
+  const sample = () => sampleTopics(db, NOW);
+  return {
+    sample,
+    setWait: (reason: string) => db.query("UPDATE tasks SET dispatch_error = ? WHERE id = 'a'").run(reason),
+    run: (snapshot = sample()) => {
+      const out = cures.run(snapshot, DEFAULT_THRESHOLDS, { boardId: "inv", perDay: 3 });
+      const opened = db.query("SELECT id FROM tasks WHERE claude_task_id LIKE 'topics-check:%'").all().length;
+      return { out, opened };
+    },
+  };
 }
 
 describe("the resources cause", () => {
-  test("a card that once waited on a floor but today waits for a package opens no investigation", () => {
-    expect(run(false)).toEqual({ out: [], opened: 0 });
+  test.each([
+    ["a capable machine", capabilityWaitReason(["tool:ffmpeg"], null)],
+    ["a package release", "Waiting for a package release"],
+  ])("a card now waiting for %s does not inherit the active floor", (_label, reason) => {
+    const h = setup(true);
+    setDispatchBlock({ kind: "resources", reason: "disk under the floor" });
+    try {
+      expect(h.sample().stuck.map((card) => card.cause)).toEqual(["resources"]);
+      h.setWait(reason);
+      expect(h.sample().stuck).toEqual([]);
+      expect(h.run()).toEqual({ out: [], opened: 0 });
+    } finally { setDispatchBlock(null); }
   });
-  test("a floor that still holds, measured now, is investigated", () => {
-    expect(run(true)).toEqual({ out: [{ key: "resources:local", outcome: "investigated" }], opened: 1 });
+  test.each([false, true])("investigation follows the current measurement (%s)", (active) => {
+    const h = setup(active);
+    setDispatchBlock({ kind: "resources", reason: "disk under the floor" });
+    try {
+      expect(h.run()).toEqual(active
+        ? { out: [{ key: "resources:local", outcome: "investigated" }], opened: 1 }
+        : { out: [], opened: 0 });
+    } finally { setDispatchBlock(null); }
+  });
+  test("a wait recorded after sampling prevents a stale floor investigation", () => {
+    const h = setup(true);
+    setDispatchBlock({ kind: "resources", reason: "disk under the floor" });
+    try {
+      const snapshot = h.sample();
+      expect(snapshot.stuck.map((card) => card.cause)).toEqual(["resources"]);
+      h.setWait(capabilityWaitReason(["tool:ffmpeg"], null));
+      expect(h.run(snapshot)).toEqual({ out: [], opened: 0 });
+    } finally { setDispatchBlock(null); }
   });
 });
 
@@ -47,5 +83,12 @@ describe("the memory floor the cures read is the runtime's", () => {
 
   test("CLI: the same 8 GB is under its 12 GB floor", () => {
     expect(at(8, "cli")).toBe(true);
+  });
+});
+
+describe("the disk the cures read is the dispatcher's", () => {
+  test("a worktree volume that cannot be read is no floor, whatever the home volume says", () => {
+    const mk = (disk: () => number | null) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {} }, disk, () => 64);
+    expect(mk(() => null).resourceFloorActive!()).toBe(false);
   });
 });

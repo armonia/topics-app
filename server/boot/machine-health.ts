@@ -8,6 +8,10 @@
  * already does: the row's address and the device token. The probe runs ON the
  * node (same Topics code); if the node does not answer, or is a version that
  * does not know the probe, its last result stays, with its own time.
+ *
+ * With `machineHealth.historyDays` set, a second loop appends this machine's
+ * memory reading to `<APP_DATA_DIR>/machine-health/memory-history.jsonl` every
+ * 5 minutes (`lib/memory-history.ts`); the `pressure` check reads it.
  */
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -18,6 +22,7 @@ import type { MachineSecurityReport } from "../../shared/machine-health";
 import { cardRunsToday, createMachineHealth, samplesFromMinuteLog, STEP_S, type HealthTarget } from "../lib/machine-health";
 import { applyExposure, poolIpOf } from "../lib/machine-exposure";
 import { memPctFromReadout, readLocalMetrics } from "../lib/machine-metrics";
+import { nodeWorktreeDiskRoots } from "../services/worktree-root";
 import { probeSshServer, readSshServers, resolveSshControlDir, sshServerId, type SshServer } from "../lib/machine-security-ssh";
 import { probeUnavailableReport } from "../lib/machine-security";
 import { runBounded } from "../lib/machine-security-env";
@@ -26,8 +31,11 @@ import { NODE_SESSION_COOKIE, readNodeToken } from "../services/node-client";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
 import { createTaskService } from "../services/tasks";
 import { getAppSettings } from "../services/app-settings";
+import { parseMachineHealthSettings } from "../lib/machine-health-settings";
+import { createMemoryHistory, MEMORY_HISTORY_STEP_MS, memoryHistoryPath } from "../lib/memory-history";
+import { localMemoryReadDeps, readMemory } from "../lib/memory-history-read";
 import { createSecurityAlertsRound } from "./machine-security-alerts";
-import { AUDIT_POLL_MS, createDependencyAuditRound, fetchLatestAuditRun, resolveAuditSource } from "./dependency-audit-alert";
+import { AUDIT_POLL_MS, CHANNELS_CI_FILE, CHANNELS_CI_TOPIC, createDependencyAuditRound, createLatestRun } from "./dependency-audit-alert";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** How long to wait for a node's probe: its commands have 5 s each, in parallel, and the macOS log needs longer. */
@@ -132,7 +140,7 @@ export function startMachineHealth(ctx: AppContext): void {
     readMetrics: async (t) => {
       if (sshServers.has(t.id)) return null;
       if (t.kind === "local") {
-        const local = readLocalMetrics();
+        const local = readLocalMetrics(Date.now(), nodeWorktreeDiskRoots(ctx));
         return { cpu: local.cpuPct, mem: local.memPct };
       }
       const baseUrl = baseUrlOf.get(t.id) ?? "";
@@ -184,14 +192,34 @@ export function startMachineHealth(ctx: AppContext): void {
     svc: createTaskService(ctx.db, {}),
     broadcast: (event) => ctx.broadcastToAll(event as Parameters<typeof ctx.broadcastToAll>[0]),
     projectId: () => getAppSettings().securityAlertsProjectId,
-    latestRun: async (projectId) => {
-      const row = ctx.db.query("SELECT path FROM projects WHERE id = ?").get(projectId) as { path: string } | null;
-      const source = await resolveAuditSource(row?.path ?? null);
-      return source ? fetchLatestAuditRun(source) : null;
-    },
+    latestRun: createLatestRun(ctx.db, () => getAppSettings().securityAlertsProjectId),
+  });
+
+  // Same round for the channels CI: only runs on main (push or nightly) count.
+  const channelsRound = createDependencyAuditRound({
+    db: ctx.db,
+    svc: createTaskService(ctx.db, {}),
+    broadcast: (event) => ctx.broadcastToAll(event as Parameters<typeof ctx.broadcastToAll>[0]),
+    projectId: () => getAppSettings().securityAlertsProjectId,
+    topic: CHANNELS_CI_TOPIC,
+    latestRun: createLatestRun(ctx.db, () => getAppSettings().securityAlertsProjectId, CHANNELS_CI_FILE, { branch: "main" }),
+  });
+
+  // Opt-in (`machineHealth.historyDays`): off, a round reads the setting and returns.
+  const memoryReadDeps = localMemoryReadDeps(runBounded, async (path) => { try { return await readFile(path, "utf8"); } catch { return null; } });
+  const memoryHistory = createMemoryHistory({
+    path: memoryHistoryPath(ctx.APP_DATA_DIR),
+    historyDays: () => parseMachineHealthSettings(getAppSettings().machineHealth).historyDays,
+    read: () => readMemory(memoryReadDeps),
+    now: Date.now,
+    log: (msg) => console.warn(msg),
   });
 
   setTimeout(() => {
+    void memoryHistory.tick();
+    setInterval(() => void memoryHistory.tick(), MEMORY_HISTORY_STEP_MS).unref?.();
+    void channelsRound().catch((err) => console.warn("[channels-ci]", err));
+    setInterval(() => void channelsRound().catch((err) => console.warn("[channels-ci]", err)), AUDIT_POLL_MS).unref?.();
     void auditRound().catch((err) => console.warn("[dependency-audit]", err));
     setInterval(() => void auditRound().catch((err) => console.warn("[dependency-audit]", err)), AUDIT_POLL_MS).unref?.();
     void health.tick();

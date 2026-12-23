@@ -26,6 +26,7 @@ import { logActivity } from "../db/activity-log";
 import { decodeCol } from "../../shared/message-blob";
 import { recentActiveRows, rowCarryingTool, type AskHaystackRow } from "../lib/ask-answer-routing";
 import { flushTurnBody } from "../lib/turn-body-flush";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 
 /**
  * How long a permission request may wait for a row to announce its tool before
@@ -553,6 +554,13 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         }
         const decision: PermissionDecision = body.decision;
 
+        // A standing grant or a switch to free mode widens what the agents may do: only the person
+        // concedes it (card 3d385474). A plain allow/deny of this one request stays open. The check
+        // comes first so a refusal leaves the request pending.
+        if ((decision === "allow_always" || decisionFreesSession(decision)) && !(await isVerifiedPerson(req, ctx.db))) {
+          return json({ ...personOnlyBody("a standing permission or free mode"), code: "person_only" }, 403);
+        }
+
         const openId = resolvePendingPermission(sk, toolCallId);
         if (!openId) {
           // Il pannello è a schermo ma sotto non c'è più nessuno: turno morto,
@@ -680,6 +688,8 @@ export function createPermissionRouter(ctx: AppContext, options: PermissionRoute
         return json({ grants: listToolGrants() });
       }
       if (pathname === "/api/tool-grants" && method === "POST") {
+        // A standing exception is the person's to write (card 3d385474); revoking one stays open.
+        if (!(await isVerifiedPerson(req, ctx.db))) return json({ ...personOnlyBody("adding a tool grant"), code: "person_only" }, 403);
         const body = (await readJSON(req)) as { pattern?: unknown } | null;
         const pattern = typeof body?.pattern === "string" ? body.pattern.trim() : "";
         if (!pattern) return json({ error: "pattern is required" }, 400);

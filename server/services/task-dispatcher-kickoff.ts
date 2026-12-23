@@ -5,12 +5,22 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
-import { CODE_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, PREVIEW_RULE, RECOMMENDED_OPTION_RULE, REVIEW_CARD_RULE, VERSION_BUMP_RULE } from "../../shared/board";
+import { REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
 import { type OutputLanguage } from "../../shared/types";
-import { GENERIC_PRODUCT_RULE, longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
+import { longCommandsRule, boardLanguage, userClockLine } from "./task-dispatcher-support";
 import type { DispatcherCtx } from "./task-dispatcher-context";
+import { lessonsBlock } from "./kickoff-lessons";
+
+// The long rules (PREVIEW_RULE, REVIEW_CARD_RULE, RECOMMENDED_OPTION_RULE) live in the MCP tool
+// descriptions the agent reads when it fills the field; the kickoff only carries the gist.
+const PREVIEW_KICKOFF_LINE =
+  "- REVIEW EVIDENCE = a DURABLE PREVIEW: update_task(preview_image=<absolute path under ~/.topics/media/ or the task workspace>): a .png screenshot (≤1440×900) for a rendered surface; a ≤20s video when it takes TWO OR MORE STATES; a diagram when nothing is rendered (plan, architecture, migration), never a photo of a document. Take it from the project's e2e spec. A UI card delivered from a node with no screenshot goes back: pin it to the machine that can take the photo before review. Criteria: `preview_image` tool description."; // allow-italian: reserved labels quoted verbatim
+const REVIEW_CARD_KICKOFF_LINE =
+  `- THE DELIVERY SUMMARY IS THE REVIEW CARD: the \`summary\` of status="review" is five lines, each starting with its bold heading verbatim, in order: ${REVIEW_CARD_FIELDS.join(" · ")} ("${REVIEW_CARD_NO_DECISION}" on a technical card). The server refuses a review without it.`; // allow-italian: headings quoted verbatim
+const RECOMMENDED_OPTION_KICKOFF_LINE =
+  "  YOUR PICK GOES FIRST in `options`, its label ending \" (consigliata)\" (\" (recommended)\" in English), plus why. NEVER mark a label the board executes by value (`Landa su main`, `Landa e pubblica`, `Approva il piano`, `Da rivedere`, `Rimetti in coda i sottotask`, `Archivia i sottotask`, `Promuovi i sottotask a task`, `La prendo in mano io`): offer them verbatim."; // allow-italian: reserved labels quoted verbatim
 
 const PORTS_RULE = "- PORTS ARE SHARED: before starting a dev server, call list_processes: it lists the ports in use and the project holding each. Pick a free one (--port or PORT) and say which in your delivery.";
 
@@ -135,7 +145,7 @@ export function createKickoff(ctx: DispatcherCtx) {
   const E2E_CI_KICKOFF_LINE =
     "- E2E RUNS ON GITHUB CI, NEVER HERE: once the gates above are green the board (not you) pushes the commit it measured to your branch, " +
     "opens or reuses a draft pull request and waits for the e2e jobs of that exact commit (15-45 min; `update_task` stays open, do not call it again). " +
-    "The repo is public: your commits become public at that moment. The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
+    "The proof of your e2e spec comes from the CI of your branch, which the board reads when you deliver. A red job comes back with its name and `gh run view --job <id> --log-failed`; " +
     "no verdict for that commit (cancelled, superseded, timed out, GitHub unreachable) is NOT MEASURED: not your red, and the card still stays out of review.";
 
   // The unit rule of a board that declares UNIT_CI_CHECK: the full suite is read
@@ -143,21 +153,21 @@ export function createKickoff(ctx: DispatcherCtx) {
   const UNIT_CI_KICKOFF_LINE =
     "- UNIT TESTS RUN ON GITHUB CI, NEVER HERE: the full unit suite of your delivery is read from the step `Unit + integration tests` of the `check` job, " +
     "in the pull request CI run of the exact commit the board measured, after the same push and draft pull request (one push and one wait serve the e2e row too). " +
-    "Do not run `bun run test:unit` on this machine; `bun run test:touched` picks the tests of your diff by itself (the changed tests plus every test that imports what you changed, the whole suite on config) and is how you check your change before delivering; do not choose the files by hand. " +
+    "Do not run the full unit suite on this machine: run only the tests of your diff. " +
     "A red step comes back with `gh run view --job <id> --log-failed`; a step skipped, cancelled or never reached is NOT MEASURED, never green.";
 
   // The same question on a board WITHOUT that row: nobody pushes, nobody reads a
   // CI, and the agent must not believe otherwise (the boards of other projects).
   const E2E_NOT_MEASURED_KICKOFF_LINE =
-    "- E2E IS NOT MEASURED BY THIS BOARD: it declares no CI e2e check, so when you deliver nobody pushes your branch and no CI is read, and you do not push either. " +
-    "If you wrote or changed an e2e spec, say so in the delivery comment with its path: it is measured by the project CI once the branch is published, or on the Windows PC, not before.";
+    "- E2E IS NOT MEASURED BY THIS BOARD: nobody pushes your branch and no CI is read, and you do not push either. If you wrote or changed an e2e spec, name its path in the delivery comment.";
 
   function buildKickoff(task: Task): string {
     // I comandi che il server farà girare da solo alla consegna. Dirglielo PRIMA
     // costa tre righe e gli risparmia un giro completo: senza, scopre il gate solo
     // quando lo sbatte, e il rosso arriva a lavoro già "finito".
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -179,14 +189,13 @@ export function createKickoff(ctx: DispatcherCtx) {
       [
         "Working rules:",
         "- Work ONLY this task, in this working directory.",
-        "- If the task title is raw or half-descriptive, rewrite it yourself, clear and concise, as soon as you have framed the work: update_task(task_id=\"" + task.id + "\", text=<title>, description=<useful detail>) — the board reads better for the human.",
+        "- If the title is raw, rewrite it yourself once you have framed the work: update_task(task_id=\"" + task.id + "\", text=<title>, description=<useful detail>).",
         ...(task.priorityAuto
           ? [
-              `- AUTOMATIC PRIORITY: nobody picked one. As soon as you have framed the work, judge it yourself and set it: update_task(task_id="${task.id}", priority=<0-4>) — 0=lowest, 1=low, 2=medium, 3=high, 4=urgent. The dispatch queue serves high priorities first.`,
+              `- AUTOMATIC PRIORITY: nobody picked one. Once you have framed the work, set it: update_task(task_id="${task.id}", priority=<0-4>) — 0=lowest … 4=urgent; the queue serves high priorities first.`,
             ]
           : []),
         "- Comments SHORT and useful: 1-2 sentences at the milestones (what is done / what is blocking). Never logs, diffs or code dumps in the thread (the server rejects long comments).",
-        GENERIC_PRODUCT_RULE,
         "- On macOS use `sed -i ''`, never `sed -i -e`: BSD sed reads `-e` as the backup suffix and leaves a `<file>-e` copy that lands in the delivery.",
         "- Lean context (keep the turns light): Grep to find, then Read in slices (offset/limit) on files over ~400 lines — never read whole files 'to be safe'.",
         `- ${longCommandsRule()}`,
@@ -204,7 +213,7 @@ export function createKickoff(ctx: DispatcherCtx) {
         // consiglio in mezzo agli altri, e gli agenti aprivano gli screenshot lo
         // stesso — il 25% del loro contesto erano immagini. Resta scritto perché
         // un rifiuto spiegato PRIMA costa una riga, scoperto dopo costa un giro.
-        "- NEVER open images or video with Read (your Read refuses them): they weigh ~half a megabyte and they stay in the PREFIX, which every later turn re-reads. To deliver the evidence the path is enough — update_task(preview_image=<path>) or comment_task(media=[<path>]) — you do not need to have opened it. To inspect the browser screen use browser_read_screen, which answers in text.",
+        "- NEVER open images or video with Read (it refuses them): the path is enough for preview_image or media[]. To inspect the browser screen use browser_read_screen (text).",
         // IL REPO E' PUBBLICO, e questa riga sta qui perche' il sintomo e' gia'
         // ricomparso due volte in una notte. Gli agenti scrivono «<il nome della
         // persona> ha chiesto…» nei commenti perche' e' VERO e perche' e' tracciabilita'
@@ -213,7 +222,6 @@ export function createKickoff(ctx: DispatcherCtx) {
         // ogni volta e' curare il sintomo: l'origine e' che nessuno gliel'ha
         // detto PRIMA, e l'unica cosa che un agente legge davvero e' questo
         // envelope (CLAUDE.md non esiste nelle worktree).
-        "- THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file.",
         // Regola 2 e 5 di docs/board-protocol.md. Il documento si presenta come
         // copia canonica e afferma che l'envelope "porta gia' queste regole":
         // non le portava, e sono le due che riguardano l'agente (le altre sei
@@ -221,46 +229,42 @@ export function createKickoff(ctx: DispatcherCtx) {
         // foto — un documento che dice il falso su se stesso costa piu' di un
         // documento assente, perche' lo si crede.
         "- DELIVERY INCLUDES THE LAST MILE. Installer, hooks, migrations, test deploy: they are part of the delivery, not of a 'somebody will do X later'. The reviewer must be able to SEE the finished result, not a half piece to complete by hand.",
-        "- NEVER act on the HUMAN'S ENVIRONMENT without an explicit ok: relaunching the app, deploying to prod, using credentials — you ask first, in the thread, and you stop. Credentials are NEVER written in the clear (thread, files, commits): if you need one, you stop and you ask.",
+        "- NEVER act on the HUMAN'S ENVIRONMENT without an explicit ok (relaunching the app, deploying to prod, using credentials): ask in the thread and stop. Credentials are NEVER written in the clear.",
         "- VISIBLE PLAN: if the work has more than one step, create your steps as subtasks right away — " +
           `create_task(text=<step>, parent_task_id="${task.id}") for each — and mark EVERY step done as soon as you complete it: update_task(task_id=<step id>, status="done") (allowed on YOUR steps). They are your checklist on the board: the human watches the progress live.`,
         "- Before you hand off to review ALL your steps must be done (a task with open subtasks cannot be approved). Future work outside this scope → a top-level task with NO parent (it stays in backlog for the human).",
-        "- A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing or archiving a card, and the 17-24/11 incident is exactly that — a mother card closed `done` and a sibling archived while the cards promised \"later, see this comment\" were never structurally linked and sat waiting forever.",
+        "- A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing a card.",
           "- NEVER leave one of your subtasks in `backlog`: it is a dead end. Nobody dispatches subtasks (YOU work them, they are your checklist), and a parent with an open child cannot be closed: the card sits still forever and looks like a decision waiting on the human. On the night of 12/08 it happened to eight cards. If you cannot do a step: either you do it, or you PROMOTE it to an independent task by removing its parent (update_task with an empty parent_task_id), so somebody picks it up. Parking it as a child is not postponing it, it is losing it.",
         "- Every step has its OWN thread: notes that belong to it → comment_task(task_id=<step id>, ...). If the human answers on a step's thread while you are in review, you restart with that context.",
         "- THE RESULT OF THE TASK is its TABS and its FILES. There is no separate 'Output' field:",
         "  · TAB — a live page the reviewer has to see or navigate (dev server, HTML report, dashboard, page) is one YOU open with open_browser_pane({url, name}): inside a task that becomes a tab OF THE TASK, it stays on the task after your turn ends, and that is where the reviewer finds it. The `name` is the tab's label AND its identity: reusing the same name re-navigates that tab, a new name opens another one — so you deliver ONE tab per surface that is actually needed (e.g. name:\"App\", name:\"Report\"), no more, and without always overwriting the first.",
-        "  · TAB BEHIND A LOGIN — if the page you deliver is protected, log in once yourself in that tab and call browser_save_state({handle}) while you are inside: the handle stays bound to THAT tab, and whoever opens it later lands already logged in, without redoing the login by hand.",
-        "  · LOGIN WALL — a password, passkey or 2FA you never type: call request_login({url}) INSTEAD of writing 'log in to X in the Topics browser' in a comment. It opens the page in a new tab, brings it to the front (detached: true also pops a window out to catch the eye) and waits for the person to get through; on `logged_in` carry on, on `waiting` call it again with the returned resume, on `needs_input` (30 min) move the card to needs_input with the tab still open.",
-        "  · DELIVERED FILES — PDFs, reports, screenshots, clips: you attach them with comment_task media[] and they become the task's download list (click the name = it opens as a tab, the icon = download). The server accepts ONLY files under ~/.topics/media/ or the workspace: copy the file there BEFORE attaching it, or the comment is rejected.",
+        "  · TAB BEHIND A LOGIN — log in once yourself in that tab and call browser_save_state({handle}): whoever opens it later lands logged in.",
+        "  · LOGIN WALL — a password, passkey or 2FA you never type: call request_login({url}) instead of asking in a comment; on `waiting` call it again with the returned resume, on `needs_input` move the card to needs_input with the tab open.",
+        "  · DELIVERED FILES — PDFs, reports, screenshots, clips: attach with comment_task media[] (they become the task's download list). Only files under ~/.topics/media/ or the workspace are accepted: copy first.",
         "  · PREVIEW — the only DURABLE evidence (see below): a live tab dies with the server that serves it, a screenshot or a video does not.",
-        "- SELF-CONTAINED DELIVERY: the reviewer decides by looking ONLY at the task — everything the decision needs goes in the thread: full texts (a draft email is PASTED into the comment, not described), artefacts as delivered files, pages and reports as tabs of the task. If you ask 'do you confirm X?' the human has to be able to see X. The delivery summary is laid out as the five fields of the review card below.",
-        // La regola dell'anteprima NON si riscrive qui: è `PREVIEW_RULE`
-        // (shared/board.ts), la stessa stringa che leggono il resume, lo schema
-        // del tool MCP e §4 del protocollo. Riscriverla a mano è esattamente il
-        // modo in cui le cinque copie erano arrivate a dire cose diverse — ed è
-        // ciò che era appena successo qui: il blocco a due rami che stava in
-        // questo punto non conosceva il ramo del diagramma, e chiamava il campo
-        // `previewImage` mentre il tool MCP lo espone come `preview_image`.
-        PREVIEW_RULE,
+        "- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.",
+        // One line, not the full rule: PREVIEW_RULE lives in the `preview_image` tool description (and the resume).
+        PREVIEW_KICKOFF_LINE,
         `- On delivery, BEFORE moving to review: ONE summary comment with comment_task for THIS turn. The server refuses the review if you have not commented in this turn.`,
         ...(task.bar ? [`- ${ACCEPTANCE_BAR_RULE}`] : []),
-        `- ${REVIEW_CARD_RULE}`,
+        REVIEW_CARD_KICKOFF_LINE,
         `- ${MAIN_CLAIM_RULE}`,
         `- ${MAIN_SYNC_RULE}`,
-        `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: on most boards the land comes first and the CI measures main afterwards, so your work can be on main before the CI answers. You deliver, say it in the comment, and END YOUR TURN: nobody (not you, not whoever merged) sits on the CI. A red comes back by itself: your card leaves \`done\`, a note says your work is ALREADY ON MAIN and carries the log, a fresh session starts from the updated \`origin/main\`, you fix FORWARD with a new commit (never a revert) and move to review again; the decision to land is kept, so the fix lands by itself. A red on a commit no card owns becomes a card of its own.`,
-        `- IF you committed code on your branch (landable work), in that delivery comment offer ONLY the option: comment_task(..., options=["${LAND_ACTION_LABEL}"]). If the human picks it, the SYSTEM does the LOCAL merge onto main (no push). You NEVER do a git merge/push by hand. Publishing online (push + deploy) is a SEPARATE step, decided and run by the human from the board's "Pubblica" control with a diff preview — do NOT propose it, it is not an option of the task. Do NOT offer the option without committed code (a question, a plan, headless-only work).`,
-        `- If you have to WAIT for an external condition (a service coming back up, machine load dropping, a time window): do NOT sleep on a poller holding the slot. Declare the wait with wait_for_condition(task_id="${task.id}", reason=<what you are waiting for>, minutes=<when to retry, default 15>): the task goes back to the queue with that note, the slot frees up for others, and the system re-dispatches it by itself when the window elapses. A repeat for the same condition keeps the card in Todo with a longer window (15 min, 1 h, 6 h, 24 h). Ask the human only if the condition needs them (a login, a spend, a real person). It is NOT a delivery: do not send it to review "empty".`,
+        `- ${REAL_DATA_RULE}`,
+        "- EACH POINT OF THE CARD IS DELIVERED WITH ITS PROOF ON THE REAL THING (command + exit code, or what you observed).",
+        `- DO NOT WAIT FOR THE CI AFTER YOUR WORK LANDS: deliver, say so and END YOUR TURN. A red comes back by itself (the card leaves \`done\`): fix FORWARD, never revert.`,
+        `- IF you committed code offer in the delivery comment ONLY: comment_task(..., options=["${LAND_ACTION_LABEL}"]); the SYSTEM merges locally when the human picks it. You NEVER merge or push by hand. Publishing is the human's separate step: never propose it. No option without committed code.`,
+        `- If you have to WAIT for an external condition: do NOT sleep on a poller holding the slot. wait_for_condition(task_id="${task.id}", reason=<what>, minutes=<retry, default 15>) re-queues the task and the system re-dispatches it. Ask the person only if the condition needs them (a login, a spend, a real person). It is NOT a delivery: never send it to review "empty".`,
         // I cancelli del codice si nominano SEMPRE, board o no. Prima stavano
         // solo dentro il ramo `checks.length` qui sotto, cioè: nessuna board
         // dichiarava comandi → nessun kickoff nominava un cancello → tre card
         // in un pomeriggio hanno lasciato main con `check:deadcode` rosso.
-        // Il testo è `CODE_GATES_RULE` (shared/board.ts), non una copia.
-        `- ${CODE_GATES_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
         // Stessa forma, stessa cura: il bump di versione è un gesto solo. Due
         // card in una notte l'hanno fatto a mano dimenticando il lockfile, e
         // il cancello che le ha prese non nominava il rimedio.
-        `- ${VERSION_BUMP_RULE}`,
+        `- ${WORK_REF_RULE}`,
+        ...formatKickoffRules(kickoffRules),
         // Mail and Google: same shape as the other two shared rules. An agent
         // that does not see them named here does not know it may use them, and
         // hands back a mail it could have sent itself.
@@ -276,18 +280,19 @@ export function createKickoff(ctx: DispatcherCtx) {
         // delivered commit and nobody asked anything (`services/auto-land.ts`). The label comes from
         // the paths (`client/src` = visible), so a text a person reads outside it, or an effect no
         // path shows, is only caught if the agent says so: `human_ask` is that statement.
-        `- ATTACH \`human_ask\` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, but also push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id="${task.id}", status="review", human_ask=<what to look at or decide>). A delivery whose board checks are green, that changes none of the above and asks nothing is landed by the board itself, with no one reading it first.`,
+        `- ATTACH \`human_ask\` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id="${task.id}", status="review", human_ask=<what to look at or decide>). Without it a green delivery lands unread.`,
         // Agents closed nearly every delivery with an "ok?" (684 fences offering the land in two weeks), and a
         // question is what keeps a green technical card in review: say the work is done, do not ask for approval.
-        "- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"Landa su main (consigliata)\" as a closing courtesy. Say what changed and the proof, then move to review; the board lands it. Ask only through `human_ask`, and only in the cases listed just above, or when you hold a real doubt a person must settle (name the doubt, never just \"ok?\").", // allow-italian: the courtesy phrases agents write are quoted verbatim so they recognise them
+        "- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"(consigliata)\" suffix, no extra option beside the land action (that one is the delivery). Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it).", // allow-italian: the courtesy phrases agents write are quoted verbatim so they recognise them
         `- When the work is complete move the task to \`review\` with: update_task(task_id="${task.id}", status="review"). You can NOT take it to \`done\` (that needs the human's ok).`,
         "- If you need a human decision to go on:",
         `  1. comment_task(task_id="${task.id}", content=<the question, on one line>, options=[<option 1>, <option 2>, ...])`,
         `  2. update_task(task_id="${task.id}", status="review")`,
         "  The board renders the options as buttons: the human answers with one click and you restart with their choice.",
-        `  ${RECOMMENDED_OPTION_RULE}`,
+        RECOMMENDED_OPTION_KICKOFF_LINE,
         `- ${userClockLine()}`,
         ...languageLine(langFor(task.projectId)),
+        ...lessonsBlock(),
         "Start now.",
       ].join("\n"),
     );
@@ -320,7 +325,8 @@ export function createKickoff(ctx: DispatcherCtx) {
   // allow-emdash-block: prompt di fan-out, stessa ragione del kickoff qui sopra.
   function buildFanoutKickoff(task: Task, idx: number, total: number): string {
     let checks: { name: string; cmd: string }[] = [];
-    try { checks = deps.svc.getBoardSettings(task.projectId).reviewChecks; } catch { /* board senza gate */ }
+    let kickoffRules = "";
+    try { const bs = deps.svc.getBoardSettings(task.projectId); checks = bs.reviewChecks; kickoffRules = bs.kickoffRules ?? ""; } catch { /* board senza gate */ }
     const ciE2e = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd);
     const ciUnit = checks.some((c) => c.cmd.trim() === UNIT_CI_CHECK.cmd);
     checks = checks.filter((c) => !isCiEvidenceCheck(c));
@@ -342,8 +348,9 @@ export function createKickoff(ctx: DispatcherCtx) {
         // Stessa costante del kickoff normale: un tentativo che lascia il ramo
         // con un cancello rosso parte svantaggiato al confronto, e il tentativo
         // SCELTO è quello che poi finisce su main.
-        `- ${CODE_GATES_RULE}`,
-        `- ${VERSION_BUMP_RULE}`,
+        ...(kickoffRules.trim() ? [] : [`- ${GENERIC_GATES_RULE}`]),
+        `- ${WORK_REF_RULE}`,
+        ...formatKickoffRules(kickoffRules),
         ...(checks.length
           ? [
               `- Before you finish, run ${checks.length === 1 ? "this command" : "these commands"} — ${checks.map((c) => `\`${c.cmd}\``).join(", ")}: the server re-runs them on the chosen attempt, and a red attempt starts at a disadvantage.`,

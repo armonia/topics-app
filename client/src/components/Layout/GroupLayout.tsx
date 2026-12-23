@@ -179,8 +179,10 @@ interface GroupLayoutProps {
    * The tabs are at the side of the window (TABPOS-01): the project's tabs are
    * rows of the column and the window's title names the project, so a project
    * with ONE group draws no bar of its own (asked on 25/11: only the title).
-   * With a split inside the project each group keeps its bar, the only handle
-   * its cell has.
+   * With a split inside the project each cell keeps a bar, the only handle it
+   * has, holding its tab in front alone (SPLIT-03): the group's other tabs are
+   * already rows of the column, and listing them again was a second copy
+   * (18/12). With the tabs on top the bar lists the whole group, as before.
    */
   chromeless?: boolean;
   /**
@@ -1066,6 +1068,13 @@ export function GroupLayout({
     if (zoomSurfaceId) paneZoomActions.exit(zoomSurfaceId);
   }, [zoomSurfaceId]);
 
+  // Read at the gesture, never at render: `zoomDeps` carries the whole topics
+  // map. As a dependency it rebuilt the handler on every `topic:updated`, and
+  // each rebuilt handler kept its render's closure scope alive, which kept the
+  // previous memoized handlers and their scopes in turn: one dead copy of the
+  // map per update (16,000 topics = ~1 MB each, hundreds after a day).
+  const zoomDepsRef = useRefMirror(zoomDeps);
+
   // Returns whether it DID anything, and that is not decoration: the chord
   // listener needs to know whether to claim the event, because a surface that
   // declines has to leave it to the one it is nested in.
@@ -1079,11 +1088,11 @@ export function GroupLayout({
     // outcome, not the key that was pressed. `null` = the gesture is not on
     // offer, i.e. a single live cell exists: the same layout on which `canZoom`
     // is false.
-    const scope = resolveEntryScope(paneId, requested, zoomDeps);
+    const scope = resolveEntryScope(paneId, requested, zoomDepsRef.current);
     if (!scope) return false;
     paneZoomActions.toggle(zoomSurfaceId, paneId, scope);
     return true;
-  }, [zoomSurfaceId, zoomDeps, exitZoom]);
+  }, [zoomSurfaceId, zoomDepsRef, exitZoom]);
 
   // THIS surface's focus is the active tab of the focused group. With no focused
   // group nothing is decided — the first one is not stood in for, the way the
@@ -1498,8 +1507,10 @@ export function GroupLayout({
             and the StandaloneChatGroup header (consistent chrome row). */}
         {!bareLead && <div className={barraSub(rowIdx === 0)} onDragOverCapture={handleTabBarDragOver(gid)}>
           {leadingSlot && gid === leadingGid && <LeadingSlot node={leadingSlot} />}
-          <div className="flex-1 flex items-center min-w-0 overflow-hidden">
-          {tabBar(false)}
+          {/* As a title the tab drops its own inset (PaneTabBar, `asTitle`):
+              the row gives the 6 instead, as `cell-title-row` does. */}
+          <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
+          {tabBar(tabsBeside)}
           </div>
         </div>}
         {bareLead && titleTaken && frontPane?.id === titleTabPaneId && titleTabSlot && createPortal(tabBar(true), titleTabSlot)}

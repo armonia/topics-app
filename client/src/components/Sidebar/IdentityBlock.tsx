@@ -23,8 +23,9 @@
  * single door of this chrome (`ProfileMenu`).
  *
  * ── THE CARD SHOWS WHAT THE MACHINE IS SPENDING ─────────────────────────────
- * The card carries your face, your FIRST NAME and the load: megabytes, CPU, and
- * the dot whose colour is the verdict. The surname is dropped on purpose - it
+ * The card carries your face, your FIRST NAME and the load: Topics' megabytes,
+ * CPU and frame rate, each an icon with its sentence, and the whole Mac's load
+ * as a laptop mark whose colour is the verdict (18/12). The surname is dropped on purpose - it
  * is the half that truncates anyway in a 240px column, and it is on the account
  * block one click away. The numbers are the ones that used to sit next to the
  * word «Topics» at the top of the column and, before that, in a strip of
@@ -58,21 +59,25 @@ import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } f
 import { TopicsLoadDot } from './TopicsLoadDot';
 import { friendChips, firstName } from './friendChips';
 import { workSignals } from './workSignals';
-import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
+import { activeAgentCount, pendingAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLoad } from '@/state/systemLoad';
 import { useLocale, useT } from '@/hooks/useT';
-import { formatMemoryMB } from '@/lib/formatMemory';
+import { highestSeverity, useSystemHealth } from '@/state/systemHealth';
+import { MOD } from '@/lib/shortcutLabel';
+import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 import { useHubLive } from '@/state/hubLive';
 import { highestQuota } from './hotQuota';
 
-export function IdentityBlock({ commands, alarm = false }: {
+export function IdentityBlock({ commands, alarm = false, alarmText = null }: {
   commands: SidebarCommands;
   /** Something that cannot wait behind a gesture: the websocket is down, or
-   *  there is a notice on the data. It rides on the card's dot. */
+   *  there is a notice on the data. It rides on the card's Mac mark. */
   alarm?: boolean;
+  /** The same alarm in words, for the mark's hover. */
+  alarmText?: string | null;
 }) {
   const identity = useIdentityMenuData();
   const chips = friendChips(identity.friends.rows);
@@ -89,7 +94,7 @@ export function IdentityBlock({ commands, alarm = false }: {
       style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}
     >
       <FriendChipsRow chips={chips} />
-      <UserCard identity={identity} commands={commands} alarm={alarm} />
+      <UserCard identity={identity} commands={commands} alarm={alarm} alarmText={alarmText} />
     </div>
   );
 }
@@ -165,10 +170,11 @@ function FriendChipsRow({ chips }: { chips: ReturnType<typeof friendChips> }) {
  * that have to be true without opening anything - you are signed in, as whom,
  * and the machine is fine - and it opens the one menu that holds the rest.
  */
-function UserCard({ identity, commands, alarm }: {
+function UserCard({ identity, commands, alarm, alarmText }: {
   identity: IdentityMenuData;
   commands: SidebarCommands;
   alarm: boolean;
+  alarmText: string | null;
 }) {
   const tr = useT();
   const locale = useLocale();
@@ -193,10 +199,19 @@ function UserCard({ identity, commands, alarm }: {
   // WHO IS AT WORK, one number (`state/atWork`): the bell's foot and System's
   // «Agenti e lavori» say the same, the hub's agents outside Topics included.
   const activeAgents = activeAgentCount(agentRows) + useOutsideAgents();
-  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents });
+  const pendingAgents = pendingAgentCount(agentRows);
+  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents - pendingAgents });
   const load = useLoad();
   // THE HOTTEST QUOTA, only from 80%: a signal when it matters, no fixed row (hub-smistamento).
   const hot = highestQuota(useHubLive().pace?.data, tr);
+  // THE SYSTEM'S PROBLEMS STAY IN SIGHT (22/11 «nothing hidden»). «Sistema»
+  // left the foot of the column for the user menu (18/12); its count did not
+  // go behind the gesture with it: a badge on this card, the same list the
+  // menu entry and the System page count.
+  const { problems } = useSystemHealth();
+  const problemCount = problems?.length ?? 0;
+  const problemSeverity = problems ? highestSeverity(problems) : null;
+  const problemsTitle = problemCount === 1 ? tr('system.problemsOne') : tr('system.problemsMany', { n: problemCount });
 
   useEffect(() => {
     const onRequest = (e: Event) => {
@@ -232,9 +247,11 @@ function UserCard({ identity, commands, alarm }: {
   // (archived chats, sessions with no chat), and could say 1 beside a list
   // that reads "no agent is working". The open digit stays the installation's
   // count, which no list here names row by row.
+  // The chats that wait on their own work get their own indigo digit, as on the folder.
   const signals = workSignals({
     openSessions: counts?.openSessions ?? 0,
-    workingSessions: activeAgents,
+    workingSessions: activeAgents - pendingAgents,
+    pendingSessions: pendingAgents,
   }).map((s) => (s.kind === 'working' ? { ...s, title: agentsTitle } : s));
   // THE TOOLTIP'S PHRASE SAYS THE SAME NUMBER. The route's `workingSessions`
   // counts open streams and busy terminals, so it leaves a chat waiting on
@@ -270,38 +287,71 @@ function UserCard({ identity, commands, alarm }: {
         aria-expanded={open}
         aria-label={who.nome}
         // A row, not a chip: see `meRowClass`.
-        className={`${meRowClass(open)} w-full min-w-0 text-left`}
-        title={[`${who.nome}${who.dettaglio ? ` \u00b7 ${who.dettaglio}` : ''}`, summary ?? '', hot?.title ?? '', ...waiting].filter(Boolean).join('\n')}
+        // `@container`: the frame-rate curve reads the card's own width and
+        // steps aside at the narrowest column, before the name or a unit does.
+        className={`${meRowClass(open)} @container w-full min-w-0 text-left`}
+        title={[
+          `${who.nome}${who.dettaglio ? ` \u00b7 ${who.dettaglio}` : ''}`,
+          summary ?? '', hot?.title ?? '', ...waiting,
+          problemCount > 0 ? problemsTitle : '',
+          tr('userBar.menuShortcut', { keys: `${MOD},` }),
+        ].filter(Boolean).join('\n')}
       >
         {/* THE FACE, and only when there is a person: a disc holding the
             initial of "This computer" would be a fake avatar. */}
-        <span data-testid="identity-glyph" className={`flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center`}>
+        <span data-testid="identity-glyph" className={`relative flex ${IDENTITY_GLYPH_BOX} flex-shrink-0 items-center justify-center ${problemCount > 0 ? 'mr-1' : ''}`}>
           {who.personale
             ? (who.avatarUrl
                 ? <img src={who.avatarUrl} alt="" className="h-full w-full rounded-full object-cover" />
                 : <span className="flex h-full w-full items-center justify-center rounded-full bg-primary text-nano font-semibold leading-none text-white">{who.iniziali}</span>)
             : <DeviceIcon size={IDENTITY_GLYPH_INK} className="text-app-text-secondary" />}
+          {/* THE SYSTEM'S PROBLEMS, off the top right corner of the face: the
+              badge of a menu that holds something to fix, as on the phone's
+              profile door. Not in the row, which is full at 248 (a pill there
+              cut the first name to one letter), and OUTSIDE the face, above
+              its corner: it covers only the empty corner of the disc, so the
+              initials stay whole (the 14 px face is no bigger than the badge).
+              The ring is the card's ground; the glyph takes 4 px more on its
+              right while the badge is there, so the name does not run under
+              it (measured against the ink of the initials: USERBAR-06). Amber for warnings, red once one is an error,
+              the tones of the «Sistema» entry it points to. */}
+          {problemCount > 0 && (
+            <span
+              data-testid="identity-system-problems"
+              data-severity={problemSeverity}
+              role="img"
+              aria-label={problemsTitle}
+              title={problemsTitle}
+              className={`absolute -top-3 left-[calc(100%-3px)] flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.75 text-nano font-semibold leading-none tabular-nums ring-1 ring-app-chrome ${problemSeverity === 'error' ? 'bg-rose-600 text-white' : 'bg-amber-500 text-black'}`}
+            >
+              <span aria-hidden="true">{problemCount}</span>
+            </span>
+          )}
         </span>
         {/* THE FIRST NAME. The whole name is on the tooltip, on the accessible
             name and in the account block: what the card gives up is the half a
-            240px column truncates anyway. */}
+            240 px column truncates anyway. */}
         <span data-testid="identity-name" className="truncate text-app-text">
           {who.personale ? firstName(who.nome) : who.nome}
         </span>
-        {/* WHAT THE MACHINE IS SPENDING, and the dot that judges it. The dot
-            owns the sampling (it is the single publisher of the load) and
-            carries the alarm when the transport is down. */}
+        {/* WHAT TOPICS IS SPENDING, each figure an icon, a value and a
+            sentence (`UserBarFigures`), then the Mac's own load as a mark of
+            its own. The mark owns the sampling (it is the single publisher of
+            the load) and carries the alarm when the transport is down. */}
         <span
           data-testid="metrics-total"
-          className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
+          className={`ml-auto flex items-center gap-1 text-app-text-secondary tabular-nums ${hot ? 'min-w-0' : 'flex-shrink-0'}`}
         >
           {hot && (
-            <span data-testid="identity-hot-quota" className={`flex h-5 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
-              <Gauge size={11} aria-hidden="true" />{hot.text}
+            <span data-testid="identity-hot-quota" className={`flex h-5 min-w-0 items-center gap-0.75 rounded-xs bg-amber-500/15 px-1.5 font-semibold ${SEGNALE_ATTESA}`}>
+              <Gauge size={11} aria-hidden="true" className="flex-shrink-0" /><span className="truncate">{hot.text}</span>
             </span>
           )}
-          {load?.totalMB != null && <span>{formatMemoryMB(load.totalMB, { partial: load.partial })}</span>}
-          {load?.totalCpu != null && <span>{Math.round(load.totalCpu)}%</span>}
+          {/* With the quota badge up, memory, CPU and frame rate step aside on the
+              248 column: the badge's words are the signal, the figures are
+              still in the menu's performance tail. */}
+          <LoadFigureChips load={load} yieldsToBadge={!!hot} />
+          <FpsFigureChip yieldsToBadge={!!hot} />
         </span>
         {/* AGENTS AT WORK, as a pill. After the load numbers and before the
             dot, so a badge appearing does not shove the name or the digits:
@@ -316,7 +366,7 @@ function UserCard({ identity, commands, alarm }: {
             />
           </span>
         )}
-        <TopicsLoadDot alarm={alarm} />
+        <TopicsLoadDot variant="mark" alarm={alarm} alarmText={alarmText} />
       </button>
 
       {/* The boundary only ever shows on a COLD open (no hover, no focus

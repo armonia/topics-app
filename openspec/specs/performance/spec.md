@@ -91,6 +91,11 @@ The system SHALL load within acceptable time thresholds and SHALL NOT block the 
 - **WHEN** user interacts
 - **THEN** no long tasks (>50ms) block the main thread during normal interaction
 
+#### Scenario: The command palette veil dims without blurring
+- **GIVEN** a desktop window
+- **WHEN** the command palette is open
+- **THEN** its veil applies no backdrop filter, so a keystroke repaints the card without filtering the app behind it again
+
 Il codice di una pane APERTA non è un chunk pigro. Ogni corpo di pane è un
 `React.lazy`, giusto per una pane mai aperta; per quella che si sta guardando al
 ricarico il chunk SHALL essere chiesto al boot, dallo snapshot locale, prima che
@@ -764,6 +769,13 @@ rosso quando il costo scala con la trascrizione — sia a orologio da parete sia
 thread principale, che sono due misure diverse e vanno guardate entrambe. Un
 rapporto appena DENTRO il limite SHALL restare verde.
 
+Il rapporto sul thread principale SHALL essere rosso solo se supera il suo limite E
+il divario fra lungo e corto supera 100 µs per pezzo: su una macchina veloce si
+dividono pochi microsecondi (25 contro 4, sullo stesso codice sano), mentre il
+difetto più piccolo che il banco deve vedere ne aggiunge circa 500. Il rapporto
+SHALL restare stampato anche quando il pavimento lo scusa. Il rapporto a orologio
+da parete NON SHALL avere un pavimento.
+
 Lo spostamento di disegno fuori dalla lista SHALL essere addebitato al flusso solo
 SOPRA la linea di partenza tranquilla, e SHALL essere NOMINATO chi si è mosso.
 
@@ -790,6 +802,14 @@ rifiutare un documento valido che non è una misura.
 
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
+- **THEN** il giudice SHALL essere rosso
+
+#### Scenario: il thread principale lavora pochi microsecondi
+- **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
+- **THEN** il giudice SHALL essere verde, con il rapporto stampato
+
+#### Scenario: il thread principale paga il difetto iniettato
+- **GIVEN** 715 µs per pezzo nel lungo e 117 nel corto
 - **THEN** il giudice SHALL essere rosso
 
 #### Scenario: una misura senza testimone della lunghezza
@@ -852,9 +872,25 @@ in cui atterra.
 SHALL essere misurato l'assorbimento della STESSA raffica in un trascritto LUNGO
 e in uno CORTO, e il rapporto SHALL essere pubblicato in un rapporto.
 
+La raffica SHALL essere consegnata dalla pagina stessa sulla socket dell'app, un
+frame per compito, e SHALL attraversare la stessa ricezione di un frame del server
+(lettura, controllo dello schema, gestori). Il pilota del banco NON SHALL spedire i
+frame uno a uno: ogni sua spedizione costava in proporzione ai passi già registrati
+dal test, e il rapporto misurava lui (2,4 con il lungo per primo, 0,45 a ordine
+invertito, su un client piatto).
+
+Il risultato NON SHALL dipendere da quale trascritto si misura per primo: il
+riempimento delle due chat SHALL ricadere su un test che non misura niente.
+
 #### Scenario: la stessa raffica nelle due lunghezze
 - **GIVEN** un trascritto lungo e uno corto
 - **THEN** SHALL essere misurato l'assorbimento di entrambi
+
+#### Scenario: la consegna non dipende dall'ordine dei test
+- **GIVEN** due trascritti riempiti prima delle misure
+- **WHEN** parte una raffica
+- **THEN** ogni frame SHALL arrivare ai gestori del client dalla sua socket, uno per compito, in ordine, senza una spedizione del pilota
+- **AND** il primo test del banco NON SHALL misurare nessuno dei due trascritti
 
 ### Requirement: DRAGFR-01 — Il tempo di fotogramma DURANTE un trascinamento si misura, e non è il cancello
 
@@ -1811,3 +1847,34 @@ README.md e bench/README.md riportano lo stesso intervallo di memoria per l'app 
 #### Scenario: i due file divergono
 - **WHEN** uno dei due file cambia intervallo e l'altro no
 - **THEN** il test di concordanza fallisce
+
+### Requirement: RECOMPOSE-01 — Un cambio di schermo o un risveglio ricompone la finestra UNA volta, dopo il debounce
+Il guscio desktop (`desktop-tauri/src-tauri/src/window_recompose.rs`) SHALL far
+passare ogni notifica di cambio schermo (`NSApplicationDidChangeScreenParameters`)
+e di risveglio (`NSWorkspaceDidWake`) da un cancello di debounce: una raffica si
+assesta (600 ms di quiete, al massimo 5 s) e produce UNA ricomposizione, e fra
+due ricomposizioni passano almeno 60 s. Entro quei 60 s una notifica di schermo
+che trova la stessa disposizione degli schermi appena ridipinta è l'eco del
+rimbalzo di 1px e SHALL essere scartata senza timer e senza riga di log. Un
+risveglio non è mai un'eco: SHALL ottenere la sua ricomposizione, al più tardi
+alla fine dei 60 s. Un orologio che torna indietro SHALL NOT scartare né
+bloccare una ricomposizione. Visto il 18/12/2026: 52.348 notifiche
+`display/wake` in quattro ore, a raffiche di circa 300 al minuto, e dopo un
+riavvio l'app risaliva da 0,6 a 2,4 GB in 80 minuti, perché il rimbalzo
+alimentava le notifiche che chiedevano il rimbalzo successivo.
+
+#### Scenario: una raffica dopo un cambio di schermo ricompone una volta sola
+- **GIVEN** 300 notifiche di cambio schermo in un minuto
+- **WHEN** il cancello le riceve
+- **THEN** la finestra viene ricomposta una volta per ogni finestra di 60 s, non una volta per notifica
+- **AND** la ricomposizione parte dopo il debounce, non alla prima notifica
+
+#### Scenario: l'eco del rimbalzo non riavvia il ciclo
+- **GIVEN** una ricomposizione appena eseguita
+- **WHEN** arriva una notifica di schermo con la stessa disposizione degli schermi
+- **THEN** la notifica è scartata e non parte nessuna nuova ricomposizione
+
+#### Scenario: un risveglio dentro i 60 s viene ridipinto
+- **GIVEN** una ricomposizione eseguita da meno di 60 s
+- **WHEN** la macchina si risveglia
+- **THEN** la ricomposizione del risveglio è programmata alla fine dei 60 s, non scartata

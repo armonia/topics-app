@@ -4,8 +4,9 @@
  * taught: a recurring job never changes kind and is never archived by itself.
  *
  * @covers SCHED-04
+ * @covers SCHED-12
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createJobsService } from "../schedule/jobs-service";
@@ -13,6 +14,10 @@ import { buildEngine, fakeRunner, migratedDb, runsOf } from "../schedule/command
 import { isGuestAllowedPath } from "../lib/grants";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
+import { PID } from "../services/tasks-test-db";
+import { projectIdForPath } from "../../shared/board-base";
+import type { KeyObject } from "node:crypto";
 
 let db: Database;
 let clock = { now: new Date("2026-01-01T08:50:00.000Z") };
@@ -38,7 +43,8 @@ beforeEach(() => {
 
 async function call(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
   const url = new URL(`http://x${path}`);
-  const req = new Request(url, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  // The person's own interface: creating a job switched on is reserved to them (lib/person-signature.ts).
+  const req = new Request(url, { method, headers: { "content-type": "application/json", ...INTERFACE_MARK }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const res = await router(req, url, url.pathname, method);
   if (!res) return { status: 404, data: null };
   return { status: res.status, data: await res.json() };
@@ -247,5 +253,64 @@ describe("an agent job's agent and model", () => {
     const fresh = (await agentJob({ agentId: "known-agent" })).data;
     const moved = await call("PATCH", `/api/scheduled-jobs/${fresh.id}`, { action: { kind: "agent", prompt: "Do it." } });
     expect(moved.status).toBe(200);
+  });
+});
+
+describe("SCHED-12: converting an agent job into a card is the person's, on a board they name", () => {
+  const AGENT = { kind: "agent", prompt: "Summarise the week", chatMode: "fresh", model: "model-x" };
+  let key: KeyObject;
+  let personRouter: ReturnType<typeof createScheduledJobsRouter>;
+
+  beforeEach(async () => {
+    key = (await enrollTestKey()).privateKey;
+    db.query("INSERT INTO projects (id, path) VALUES (?, '/work/board')").run(PID);
+    db.query(`INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, deliver_json, policy_json, enabled, created_at, updated_at)
+      VALUES ('j1', 'Weekly report', ?, ?, '{"to":"owner"}', '{}', 1, 'x', 'x')`).run(JSON.stringify(DAILY), JSON.stringify(AGENT));
+    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] } });
+    personRouter = createScheduledJobsRouter({ db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
+      pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
+    });
+  });
+  afterEach(() => clearTestKey());
+
+  const convert = async (body: unknown, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+    const req = await personRequest("POST", "/api/scheduled-jobs/j1/convert-to-card", { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
+    const url = new URL(req.url);
+    const res = (await personRouter(req, url, url.pathname, "POST"))!;
+    return { status: res.status, data: await res.json() as any };
+  };
+  const stored = () => db.query("SELECT action_json, project_id FROM scheduled_jobs WHERE id = 'j1'").get() as { action_json: string; project_id: string | null };
+
+  test("an agent, or the interface mark without the app's signature, gets a 403 and the job stays as it was", async () => {
+    const before = stored();
+    const agent = await convert({ projectId: PID }, { signed: true, headers: { ...INTERFACE_MARK, "x-daemon-token": "d".repeat(64) } });
+    expect(agent.status).toBe(403);
+    expect(agent.data.code).toBe("person_only");
+    expect((await convert({ projectId: PID })).status).toBe(403);
+    expect(stored()).toEqual(before);
+  });
+
+  test("the verified person naming an existing board gets 200 and the job is a card job on it", async () => {
+    const { status, data } = await convert({ projectId: PID }, { signed: true });
+    expect(status).toBe(200);
+    expect(data.action).toMatchObject({ kind: "card", prompt: "Summarise the week", model: "model-x", text: "Weekly report" });
+    expect(data.projectId).toBe(PID);
+    expect(JSON.parse(stored().action_json).kind).toBe("card");
+  });
+
+  test("the board id the picker sends (the hash of the project path) names a registered project", async () => {
+    db.query("INSERT INTO projects (id, path) VALUES ('uuid-row', '/work/hashed')").run();
+    const boardId = projectIdForPath("/work/hashed");
+    const { status, data } = await convert({ projectId: boardId }, { signed: true });
+    expect(status).toBe(200);
+    expect(data.projectId).toBe(boardId);
+  });
+
+  test("the verified person naming no board, or not a string, gets 400 and the job stays an agent job", async () => {
+    const missing = await convert({}, { signed: true });
+    expect(missing.status).toBe(400);
+    expect(missing.data.error).toContain("destination board");
+    expect((await convert({ projectId: 42 }, { signed: true })).status).toBe(400);
+    expect(stored()).toEqual({ action_json: JSON.stringify(AGENT), project_id: null });
   });
 });

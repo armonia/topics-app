@@ -347,7 +347,7 @@ test.describe.serial("Pannello di permesso", () => {
     // differenza fra togliere una barriera dove serve e toglierla ovunque.
     const vicina = await createTopic(request, `permission-vicina-${Date.now()}`);
     try {
-      await request.patch(`${BASE}/api/topics/${topicId}`, { data: { autonomyLevel: "yolo" }, ignoreHTTPSErrors: true });
+      await request.patch(`${BASE}/api/topics/${topicId}`, { data: { autonomyLevel: "yolo" }, headers: { "X-Topics-Action-Origin": "interface" }, ignoreHTTPSErrors: true });
       const res = await request.get(`${BASE}/api/topics`, { ignoreHTTPSErrors: true });
       const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
       const nearSk = Object.values(topics).find((t) => t.id === vicina.id)!.sessionKey;
@@ -387,7 +387,7 @@ test.describe.serial("Pannello di permesso", () => {
   test("un «sempre» si ritrova e si ritira dalle Impostazioni", async ({ page, chatPage, request }) => {
     // Senza questa scheda, «Consenti sempre» sarebbe una decisione permanente
     // presa di corsa dentro una chat e visibile in nessun posto.
-    await request.post(`${BASE}/api/tool-grants`, { data: { pattern: TOOL }, ignoreHTTPSErrors: true });
+    await request.post(`${BASE}/api/tool-grants`, { data: { pattern: TOOL }, headers: { "X-Topics-Action-Origin": "interface" }, ignoreHTTPSErrors: true });
     await openChat(page, chatPage);
 
     // I consensi non hanno una voce propria: stanno nel pannello «Strumenti

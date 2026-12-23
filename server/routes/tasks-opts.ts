@@ -15,7 +15,7 @@ import { type MemoryFloor } from "../services/review-checks-brakes";
 import { type CloseCiDraftInput, type DraftCleanup } from "../services/ci-evidence";
 import type { ScheduledCardsService } from "../schedule/cards-service";
 import type { IntegrationMeasure } from "../services/integration-queue";
-import { type NodeDeliveryCheckout } from "../services/node-delivery-meter";
+import { type MeasureBeforeReviewOpts, type NodeDeliveryCheckout } from "../services/node-delivery-meter";
 import { type TaskFile } from "../../shared/task-labels";
 import type { ScheduledReviewDeps } from "../services/scheduled-review";
 import type { StopCause } from "../lib/abort-cause";
@@ -84,6 +84,8 @@ export interface TasksRouterOpts {
   taskWorktreeDirtProbe?: (taskId: string) => Promise<{ ok: boolean; paths: string[] } | null>;
   /** The refusal text when the card's worktree visited another local branch holding commits outside the delivered one; null = nothing to say. */
   taskStrayBranches?: (taskId: string) => Promise<string | null>;
+  /** The refusal text when no commit of the card's branch declares a resolvable `Req:`/`Change:` (spec-flow D24); null = nothing to say. */
+  taskWorkRef?: (taskId: string) => Promise<string | null>;
   /** Publishes the card's branch to origin under its own name; a string = the refusal text. */
   taskPublishBranch?: (taskId: string) => Promise<string | null>;
   /** Ceiling (ms) for the delivery steps with no poll leg: the user hook and the worktree probe. */
@@ -170,6 +172,10 @@ export interface TasksRouterOpts {
   landWaitCapMs?: number;
   /** Tests: the files between two commits of a card (git diff --name-only). */
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
+  /** Tests: replaces the git probe the approve asks whether a card's delivery exists (`approve-delivery-guard.ts`). */
+  deliveryProbe?: import("../services/approve-delivery-guard").DeliveryProbe;
+  /** Tests: replaces the probe that looks for a card's earlier code not on main (earlier branch, `prior_commit`, PR). */
+  priorWorkProbe?: import("../services/approve-delivery-guard").PriorWorkProbe;
   taskDeliveryRef?: (taskId: string) => Promise<{
     branch: string; commit: string | null;
     /** L'entità del lavoro consegnato, quando git ha saputo dirla. */
@@ -216,6 +222,8 @@ export interface TasksRouterOpts {
   ownBranchFiles?: (repoPath: string, branch: string) => Promise<TaskFile[] | null>;
   /** Replaces the git-backed reader of own-commit files (tests). */
   ownCommitFiles?: (cwd: string) => Promise<TaskFile[] | null>;
+  /** The non-merge commits (with their files) made after `since`, or null when git cannot say. Real git by default. */
+  commitsSince?: (cwd: string, since: string) => Promise<{ sha: string; files: string[] }[] | null>;
   /**
    * Called once when the router exists, with the two doors the node lane and the
    * boot sweep need and cannot reach any other way.
@@ -224,7 +232,7 @@ export interface TasksRouterOpts {
     /** Measure a node delivery's bar, then land it by itself if the verdict allows. */
     measureNodeDelivery: (taskId: string) => Promise<void>;
     /** The bar measured while the card is still with its agent: the red to hand back, or null. */
-    measureNodeDeliveryBeforeReview: (taskId: string) => Promise<string | null | undefined>;
+    measureNodeDeliveryBeforeReview: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
@@ -306,6 +314,12 @@ export interface TasksRouterOpts {
    */
   /** Starts the release to production after a confirmed land (`late.releaseToProduction`); fire and forget, it reports in the log. Absent = none. */
   releaseAfterLand?: (repoPath: string, commit: string) => void;
+  /**
+   * Asks for the release of the live checkout's main (`requestMainRelease`, release mode).
+   * `commit` = the landed main commit, `null` = the newest main on origin (a land the merge
+   * queue merged). Absent = the real one. Test seam.
+   */
+  releaseMain?: (repoPath: string, commit: string | null) => Promise<"started" | "already" | "off">;
   pushMainAfterLand?: (repoPath: string) => Promise<{ ok: true; pushed: number } | { ok: false; reason: string }>;
   /**
    * Close the delivery's draft pull request and delete its branch on origin.
@@ -406,6 +420,7 @@ export interface TasksRouterOpts {
    */
   reviewPrMergeable?: (taskId: string, branch: string) => Promise<string | null>;
   /** The waits for a mail (`mail/waits`), read when a tool declares or withdraws one; absent until the boot has built them. */
+  prWaits?: () => import("../pr-waits/service").PrWaits | null;
   mailWaits?: () => import("../mail/waits/service").MailWaits | null;
 }
 

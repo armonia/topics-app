@@ -70,15 +70,13 @@ const LARGE_SOURCE_TOKENS = 10_000;
 const PROJECT_TEMPLATE_FILES = ["CLAUDE.md", "README.md", ".cursorrules", "AGENTS.md"];
 
 /**
- * How much of a project's README.md the context block carries.
- *
- * The README is an overview, not instructions: its head orients the agent and
- * the file stays one Read away. On 24/10 the finance project's README was
- * 136k characters (about 55-60k tokens) resent whole with every context
- * block. CLAUDE.md and AGENTS.md are the project's instructions and are never
- * cut, as Claude Code loads them whole.
+ * The project README is NOT part of the context. It is written for whoever
+ * downloads the app, not for the agent: on topics-app it cost ~3.3k tokens in
+ * the first request of every chat, and it stays one Read away (the root
+ * listing names it). CLAUDE.md and AGENTS.md are the project's instructions
+ * and arrive whole.
  */
-export const README_MAX_CHARS = 20_000;
+const CONTEXT_SKIPPED_TEMPLATES = new Set(["README.md"]);
 
 const CHAT_CONTEXT_PREFIX = "[Chat messages since your last reply";
 // Marker detection/stripping uses the canonical grammar in `../lib/markers`
@@ -263,10 +261,10 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
       pushBrowserInstructionBlock(systemBlocks);
       pushProjectMarkersBlock(systemBlocks);
       pushTopicSwitchDirectoryBlock(systemBlocks, topic, isEnabled);
-      // La lingua viaggia come blocco di contesto: codex, openai e gli agenti
-      // ACP non hanno un `--append-system-prompt` in cui infilare la
-      // direttiva. Questa è l'unica via che li raggiunge, ed è anche l'unica
-      // verificabile a occhio nell'ispettore del contesto invece che per fede.
+      // The language travels as a context block: codex, openai and the ACP
+      // agents have no `--append-system-prompt` to carry the directive. This
+      // is the only way to reach them, and the only one you can check by eye
+      // in the context inspector instead of on faith.
       // Unconditional, and it used to read `canUseOrdinaryTopicContext ||
       // isGlobalOrchestrator`: inside an arm that already required the first
       // flag, the second could never be the reason a block got emitted. It read
@@ -279,10 +277,10 @@ export function assembleTopicContext(ctx: AppContext, args: AssembleArgs): Conte
   }
 
   // ── History ───────────────────────────────────────────────────────────
-  // `historyOverride` serve a edit/regenerate: quel percorso lavora su un ramo
-  // TRONCATO (il modello non deve vedere la risposta che sta rimpiazzando), e
-  // il troncamento non è esprimibile leggendo la tabella. Assente ⇒ si legge il
-  // thread attivo, che è il caso di tutti gli altri chiamanti.
+  // `historyOverride` is for edit/regenerate: that path works on a TRUNCATED
+  // branch (the model must not see the answer it is replacing), and the
+  // truncation cannot be expressed by reading the table. Absent: the active
+  // thread is read, which is every other caller's case.
   // The thread's consumers (buildHistoryWithDiagnostics, resolveUserMessage,
   // pushPinnedMessagesBlock) read only role/content/partial/id: never `blocks`
   // and never `toolCalls`. Saying so for BOTH means the two fat columns are not
@@ -508,17 +506,16 @@ function pushProjectTemplateBlocks(
     // graph is auto-rebuilt by a git post-commit hook (scripts/graphify-regen.sh),
     // so under normal use it tracks HEAD; if it's stale the agent must be told,
     // otherwise it silently reasons over an out-of-date map of the code.
+    // The age is in WHOLE DAYS and said only once the graph is stale: a label
+    // like "59m" changes minute by minute and would make this block differ
+    // between turns of one session. "Stale" is the part that changes what the
+    // agent should do; a fresh graph needs no note.
     let ageNote = "";
     try {
-      const ageMs = Date.now() - statSync(graphPath).mtimeMs;
-      const ageDays = ageMs / 86_400_000;
-      const label =
-        ageDays >= 1 ? `${Math.floor(ageDays)}d`
-        : ageMs >= 3_600_000 ? `${Math.floor(ageMs / 3_600_000)}h`
-        : `${Math.max(1, Math.floor(ageMs / 60_000))}m`;
-      ageNote = ageDays > 2
-        ? ` The graph was last rebuilt ${label} ago — STALE (>2 days): it may miss recent changes, so verify any hit against the live source before trusting it.`
-        : ` The graph was last rebuilt ${label} ago.`;
+      const ageDays = Math.floor((Date.now() - statSync(graphPath).mtimeMs) / 86_400_000);
+      if (ageDays > 2) {
+        ageNote = ` The graph was last rebuilt ${ageDays}d ago: STALE (>2 days), it may miss recent changes, so verify any hit against the live source before trusting it.`;
+      }
     } catch { /* stat can race a rebuild; skip the age note if so */ }
     awarenessBase +=
       `\n\nCode graph available for this project: prefer \`graphify query/explain/path\` ` +
@@ -555,8 +552,9 @@ function pushProjectTemplateBlocks(
   if (!snap) return; // lean: awareness sentence only, no template file blocks
 
   for (const file of snap.files) {
+    if (CONTEXT_SKIPPED_TEMPLATES.has(file.name)) continue;
     const id = `template:${file.name}`;
-    const content = file.name === "README.md" ? capReadme(file.content, file.path) : file.content;
+    const content = file.content;
     blocks.push({
       id,
       label: file.displayName,
@@ -570,47 +568,6 @@ function pushProjectTemplateBlocks(
       injectedByTopicsApp: true,
     });
   }
-}
-
-/**
- * The README's head up to {@link README_MAX_CHARS}, cut at a line end, with a note that names the file.
- *
- * A cut inside a code fence closes it: the files after the README in the
- * block (AGENTS.md among them, the project's instructions) would otherwise be
- * read as the rest of a code sample.
- */
-function capReadme(content: string, path: string): string {
-  if (content.length <= README_MAX_CHARS) return content;
-  let head = content.slice(0, README_MAX_CHARS);
-  // A cut between the two halves of a surrogate pair leaves half an emoji,
-  // which no longer encodes as valid UTF-8.
-  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
-  const lineEnd = head.lastIndexOf("\n");
-  const kept = lineEnd > README_MAX_CHARS / 2 ? head.slice(0, lineEnd) : head;
-  const fence = openFence(kept);
-  const closed = fence ? `${kept}\n${fence}` : kept;
-  return `${closed}\n\n[README.md cut here: the first ${kept.length} of ${content.length} characters. ` +
-    `The whole file is ${path}; read it when the task needs the rest.]`;
-}
-
-/**
- * The code fence still open at the end of `text`, or null. CommonMark rules:
- * a fence is three or more backticks or tildes, indented at most three spaces,
- * and only a run of the same character, at least as long and with nothing
- * after it, closes it.
- */
-function openFence(text: string): string | null {
-  let open: string | null = null;
-  // A cut can leave the final CR behind after removing LF; normalize it before matching.
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/\r$/, "");
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (!m) continue;
-    const run = m[1]!;
-    if (open === null) open = run;
-    else if (run[0] === open[0] && run.length >= open.length && m[2]!.trim() === "") open = null;
-  }
-  return open;
 }
 
 function pushBrowserInstructionBlock(blocks: SystemBlock[]): void {
@@ -629,16 +586,16 @@ function pushBrowserInstructionBlock(blocks: SystemBlock[]): void {
 }
 
 /**
- * La lingua in cui rispondere, come blocco del contesto.
+ * The language to answer in, as a context block.
  *
- * C'è anche con «auto»: lì la riga dice di seguire la lingua della persona e
- * non quella degli avvisi di Topics (vedi `languageDirective`).
+ * It is there with "auto" too: the line then says to follow the person's
+ * language and not that of Topics' notices (see `languageDirective`).
  *
- * Su claude-code questa riga è la SECONDA copia (la prima viaggia in
- * `--append-system-prompt` allo spawn, vedi `topicsAgentSystemPrompt`), e va
- * bene: i due canali hanno vite diverse — quello dello spawn dura quanto la
- * sessione e non si vede da nessuna parte, questo è per-turno e si legge
- * nell'ispettore. Una riga ripetuta costa una riga.
+ * On claude-code this line is the SECOND copy (the first travels in
+ * `--append-system-prompt` at spawn, see `topicsAgentSystemPrompt`), and that
+ * is fine: the two channels live differently. The spawn one lasts as long as
+ * the session and is visible nowhere, this one is per turn and shows in the
+ * inspector. A repeated line costs one line.
  */
 function pushLanguageBlock(blocks: SystemBlock[]): void {
   const content = languageDirective();
@@ -735,11 +692,11 @@ function pushPinnedMessagesBlock(
   ctx: AppContext,
   isEnabled: (id: string) => boolean,
   /**
-   * Gli stessi messaggi su cui è costruita la history. Passarlo NON è un
-   * dettaglio: su un Rigenera la history è troncata all'ancora perché il modello
-   * non veda la risposta che sta rimpiazzando, ma questo blocco rileggeva il
-   * thread dal DB — e se quella risposta era PINNATA rientrava per intero nel
-   * preambolo di sistema, annullando il troncamento senza che nulla lo dicesse.
+   * The same messages the history is built on. Passing it is NOT a detail: on
+   * a Regenerate the history is truncated at the anchor so the model does not
+   * see the answer it is replacing, but this block used to re-read the thread
+   * from the DB, and if that answer was PINNED it came back whole in the system
+   * preamble, undoing the truncation without anything saying so.
    */
   messages?: StoredMessage[],
 ): void {
@@ -763,14 +720,14 @@ function pushPinnedMessagesBlock(
 }
 
 /**
- * Il goal attivo del topic (3.4). Va SEMPRE, anche in `leanContext`: è l'unico
- * blocco che esiste proprio per sopravvivere alla compattazione — toglierlo dal
- * turno di ripresa del dispatcher significherebbe togliere l'obiettivo esattamente
- * al turno in cui il modello ha già perso tutto il resto.
+ * The topic's active goal (3.4). It is ALWAYS there, `leanContext` included: it
+ * is the one block that exists to survive compaction, and dropping it from the
+ * dispatcher's resume turn would drop the objective exactly on the turn where
+ * the model has already lost everything else.
  *
- * Non è disattivabile dall'ispettore: un obiettivo che l'umano ha dichiarato e
- * che il modello non vede è la premessa del guasto che questo blocco previene.
- * Per toglierlo si chiude il goal, che è una decisione, non un interruttore.
+ * The inspector cannot switch it off: a goal the person declared and the model
+ * does not see is the premise of the failure this block prevents. To remove it
+ * you close the goal, which is a decision, not a toggle.
  */
 function pushGoalBlock(
   blocks: SystemBlock[],
@@ -880,8 +837,9 @@ function pushUserRulesBlock(blocks: SystemBlock[], isEnabled: (id: string) => bo
  * travels with the user's message (`routes/chat.ts`), as the CLI's hook does.
  */
 function pushClaudeMemoryIndexBlock(blocks: SystemBlock[], cwd: string, isEnabled: (id: string) => boolean): void {
-  const index = readClaudeMemoryIndex(cwd);
-  if (!index) return;
+  const found = readClaudeMemoryIndex(cwd);
+  if (!found) return;
+  const index = { ...found, content: capMemoryIndex(found.content, found.path) };
   const id = "user:MEMORY.md";
   blocks.push({
     id,
@@ -895,6 +853,31 @@ function pushClaudeMemoryIndexBlock(blocks: SystemBlock[], cwd: string, isEnable
     editable: false,
     injectedByTopicsApp: true,
   });
+}
+
+/**
+ * How much of the memory index the first message carries: the first 200 lines
+ * or 25 KB, whichever comes first. That is Claude Code's own limit for the same
+ * file, the parity reference for the native runtime. The rest is one Read or
+ * grep away, as the note says.
+ */
+export const MEMORY_INDEX_MAX_LINES = 200;
+export const MEMORY_INDEX_MAX_BYTES = 25_000;
+
+/** The index up to the limit, cut at a line end, with a note that names the file. */
+export function capMemoryIndex(content: string, path: string): string {
+  const lines = content.split("\n");
+  const kept: string[] = [];
+  let bytes = 0;
+  for (const line of lines) {
+    const next = bytes + Buffer.byteLength(line) + 1;
+    if (kept.length >= MEMORY_INDEX_MAX_LINES || next > MEMORY_INDEX_MAX_BYTES) break;
+    kept.push(line);
+    bytes = next;
+  }
+  if (kept.length === lines.length) return content;
+  return `${kept.join("\n")}\n\n[Memory index cut here: the first ${kept.length} of ${lines.length} lines. ` +
+    `The whole file is ${path}; read or grep it when the task touches something earlier sessions may have learned.]`;
 }
 
 /** L'ELENCO delle skill, non il loro corpo: quello lo carica il tool `skill`. */
@@ -1097,7 +1080,9 @@ export function browserInstructionContent(): string {
 - A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied under ~/.topics/media.
 - After starting a dev server: open_browser_pane({ url: "http://localhost:3000" })
 - To show a webpage: open_browser_pane({ url: "https://example.com" })
-The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.`;
+The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.
+
+When you hand the person a shell command to run, put it alone in a code block labelled \`bash\`: Topics draws a Run button only on a labelled shell block (\`bash\`, \`sh\`, \`zsh\`, \`shell\`), so they click instead of copying it into a terminal. Never leave such a block without a label.`;
 }
 
 export function projectMarkersContent(): string {

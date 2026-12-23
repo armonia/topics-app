@@ -182,6 +182,8 @@ describe("the scheduled review: places, triggers and repeats", () => {
     writeWorkflowRules(db, "*", { scheduledReviewMinutes: 10 }, new Date().toISOString());
     return cards;
   }
+  // Polls a condition every 10 ms up to a deadline: a fixed sleep is a race on a loaded runner.
+  const until = async (cond: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await Bun.sleep(10); };
   const bar = JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }]);
   const toGreenReview = (id: string, extraBar = bar) => db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'pass', checks_commit = 'abc1234', checks_json = ? WHERE id = ?").run(new Date(Date.now() - 3_600_000).toISOString(), extraBar, id);
 
@@ -189,7 +191,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
     const ids = await setup(4);
     for (const id of ids) toGreenReview(id);
     await sweep!();
-    await Bun.sleep(100);
+    await until(() => running === 3);
     expect(running).toBe(3);
     expect(peak).toBe(3);
     await Bun.sleep(400);
@@ -200,7 +202,8 @@ describe("the scheduled review: places, triggers and repeats", () => {
     toGreenReview(same!, JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }, { name: "Revisione a orario", cmd: "scheduled-review:abc1234", ok: true, code: 0, ms: 0, timedOut: false }]));
     toGreenReview(other!, JSON.stringify([{ name: "ok", cmd: "true", ok: true, code: 0, ms: 1, timedOut: false }, { name: "Revisione a orario", cmd: "scheduled-review:0badc0de", ok: true, code: 0, ms: 0, timedOut: false }]));
     await sweep!();
-    await Bun.sleep(500);
+    await until(() => inspected.length >= 1);
+    await Bun.sleep(100); // a wrong second start would land in this window
     expect(inspected).toEqual([other!]);
   }, 30_000);
 
@@ -208,7 +211,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
     const [id] = await setup(1);
     db.prepare("UPDATE tasks SET status = 'review', review_at = ?, delivery_branch = 'topics/auto', delivery_commit = 'abc1234', checks_state = 'running', checks_commit = 'abc1234' WHERE id = ?").run(new Date().toISOString(), id);
     svc.recordChecks({ taskId: id!, state: "pass", commit: "abc1234", runs: JSON.parse(bar) });
-    await Bun.sleep(800);
+    await until(() => inspected.length >= 1);
     expect(inspected).toEqual([id!]);
     await Bun.sleep(200); // let the inspection settle before the next test resets the counters
   }, 30_000);
@@ -222,7 +225,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
       await Bun.sleep(30);
       return null;
     } });
-    await Bun.sleep(900);
+    await until(() => inspected.length >= 1);
     expect(inspected).toEqual([id!]);
     await Bun.sleep(200);
   }, 30_000);
@@ -231,7 +234,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
     const ids = await setup(3, 2);
     for (const id of ids) toGreenReview(id);
     await sweep!();
-    await Bun.sleep(100);
+    await until(() => running === 2);
     expect(running).toBe(2);
     expect(peak).toBe(2);
     await Bun.sleep(400);
@@ -245,7 +248,8 @@ describe("the scheduled review: places, triggers and repeats", () => {
     await Bun.sleep(20);
     expect(gate!.runningCount()).toBe(1);
     await sweep!();
-    await Bun.sleep(100);
+    await until(() => inspected.length >= expected);
+    await Bun.sleep(100); // an extra start beyond the expected ones would land in this window
     expect(inspected.length).toBe(expected);
     release();
     await Bun.sleep(400);
@@ -263,7 +267,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
     // The window slides: the oldest falls out and a pass runs.
     db.run("UPDATE scheduled_review_judgments SET at = ? WHERE at = (SELECT MIN(at) FROM scheduled_review_judgments)", [Date.now() - 25 * hour]);
     await sweep!();
-    await Bun.sleep(150);
+    await until(() => inspected.length >= 1);
     expect(inspected).toEqual([id!]);
     await Bun.sleep(200);
   }, 30_000);
@@ -282,7 +286,7 @@ describe("the scheduled review: places, triggers and repeats", () => {
     // The brake lifts: the next sweep takes the cards.
     floor = { held: { measurable: true, latestGB: 9, heldGB: 9, coveredMs: 60_000 }, swap: false, load: 0.2 };
     await sweep!();
-    await Bun.sleep(150);
+    await until(() => inspected.length >= 3);
     expect(inspected.length).toBe(3);
     await Bun.sleep(300);
   }, 30_000);

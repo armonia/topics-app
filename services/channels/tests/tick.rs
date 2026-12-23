@@ -267,12 +267,13 @@ async fn a_running_job_in_the_owner_chat_reports_at_start_15_45_90_and_then_ever
         h.texts(),
         [
             "⏳ build sito: partito, ti scrivo a 15 minuti e alla fine",
-            "⏳ build sito: è ancora in corso, 15 min, manca circa 25 min",
-            "⏳ build sito: è ancora in corso, 45 min, oltre la stima di 40 min",
-            "⏳ build sito: è ancora in corso, 90 min, oltre la stima di 40 min",
-            "⏳ build sito: è ancora in corso, 2 h 30 min, oltre la stima di 40 min. Ultimo passo: fase A",
-            "⏳ build sito: è ancora in corso, 3 h 30 min, oltre la stima di 40 min. Ultimo passo: fase B",
-            "⏳ build sito: è ancora in corso, 4 h 30 min, oltre la stima di 40 min. Ultimo passo: fase D",
+            "⏳ build sito: in corso da 15 min, manca circa 25 min",
+            "⏳ build sito: in corso da 45 min, oltre la stima di 40 min",
+            // past the estimate the line says it once, then what the job is still doing (18/12)
+            "⏳ build sito: in corso da 90 min, oltre la stima",
+            "⏳ build sito: in corso da 2 h 30 min, oltre la stima, sta ancora facendo: fase A",
+            "⏳ build sito: in corso da 3 h 30 min, oltre la stima, sta ancora facendo: fase B",
+            "⏳ build sito: in corso da 4 h 30 min, oltre la stima, sta ancora facendo: fase D",
         ],
         "dopo il 90 una riga ogni ora col passo nuovo, niente in mezzo"
     );
@@ -299,7 +300,7 @@ async fn a_long_job_reports_its_last_real_step_every_hour_and_says_when_nothing_
         "⏳ Consistenza: parto\n⏳ \u{1b}[32m20:41 Fase A: cancelli statici verdi\u{1b}[0m, commit\nUn paragrafo di **riepilogo** in mezzo.\n\n",
     );
     h.tick(utc(20, 25)).await; // 21:25, 150 minuti
-    assert_eq!(h.texts(), ["⏳ consistenza: è ancora in corso, 2 h 30 min, stima non data. Ultimo passo delle 20:41: Fase A: cancelli statici verdi, commit"]);
+    assert_eq!(h.texts(), ["⏳ consistenza: in corso da 2 h 30 min, stima non data. Fase A: cancelli statici verdi, commit (alle 20:41)"]);
     // alle 22:25 è notte: niente. La mattina dopo il passo è lo stesso, e lo dice invece di ripeterlo
     h.tick(utc(21, 25)).await;
     assert_eq!(h.texts().len(), 1, "di notte muto: {:?}", h.texts());
@@ -312,7 +313,7 @@ async fn a_long_job_reports_its_last_real_step_every_hour_and_says_when_nothing_
     h.probe.set_output("p1", &format!("⏳ 21:21 Fase B consegnata\nfatto token=abc123def456 con Bearer sk-{}\n", "ant-api03-aaaaaaaaaaaaaaaa"));
     h.tick(utc(8, 5) + DAY).await;
     h.tick(utc(8, 6) + DAY).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ consistenza: è ancora in corso, 14 h 10 min, stima non data. Ultimo passo delle 21:21: Fase B consegnata");
+    assert_eq!(h.texts().last().unwrap(), "⏳ consistenza: in corso da 14 h 10 min, stima non data. Fase B consegnata (alle 21:21)");
     assert_eq!(h.texts().len(), 3, "{:?}", h.texts());
     assert_eq!(h.state(id).0, "running", "visto vivo da Topics dopo 14 ore: non è perso");
     h.done();
@@ -383,7 +384,7 @@ fn an_agent_step_is_its_last_whole_sentence_never_a_tool() {
     assert_eq!(agent_step("", "topics"), None);
 }
 
-/// 22/11: «⏳ Zeno fase 1: è ancora in corso, 10 h 41 min. Ultimo passo: Non chiuderla: aspetta…» ogni ora, e il proprietario chiedeva
+/// 22/11: «⏳ Zeno fase 1: in corso da 10 h 41 min. Non chiuderla: aspetta…» ogni ora, e il proprietario chiedeva
 /// «quanto manca». La riga dice quanto manca (la stima detta dall'agente vale come quella data al via), «stima non data» se
 /// non c'è, e come passo l'ultima frase che dice qualcosa, non le righe di chiusura del resoconto.
 #[tokio::test]
@@ -397,8 +398,8 @@ async fn the_progress_line_says_how_much_is_left() {
     h.tick(day() + 46 * MIN).await;
     h.tick(day() + 91 * MIN).await;
     let t = h.texts();
-    assert_eq!(t[..2], ["⏳ ricerca: è ancora in corso, 16 min, stima non data. Ultimo passo: L'ultimo commit è di 14 minuti fa.", "⏳ ricerca: è ancora in corso, 46 min, manca circa 40 min. Ultimo passo: Test verdi, restano le catture: circa 40 min."], "{t:?}");
-    assert!(t[2].starts_with("⏳ ricerca: è ancora in corso, 91 min, oltre la stima di 86 min; nessun passo nuovo"), "{t:?}");
+    assert_eq!(t[..2], ["⏳ ricerca: in corso da 16 min, stima non data. L'ultimo commit è di 14 minuti fa.", "⏳ ricerca: in corso da 46 min, manca circa 40 min. Test verdi, restano le catture: circa 40 min."], "{t:?}");
+    assert!(t[2].starts_with("⏳ ricerca: in corso da 91 min, oltre la stima di 86 min; nessun passo nuovo"), "{t:?}");
     h.done();
 }
 
@@ -409,10 +410,10 @@ async fn an_agent_reports_what_live_work_says_it_is_doing() {
     h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca", day());
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "working", "preview": "Leggo il piano e i test.", "startedAt": iso(day())})]);
     h.tick(day() + 16 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ ricerca: è ancora in corso, 16 min, stima non data. Ultimo passo: Leggo il piano e i test."]);
+    assert_eq!(h.texts(), ["⏳ ricerca: in corso da 16 min, stima non data. Leggo il piano e i test."]);
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "working", "preview": "Bash: npm test", "startedAt": iso(day())})]);
     h.tick(day() + 46 * MIN).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: è ancora in corso, 46 min, stima non data");
+    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: in corso da 46 min, stima non data");
     h.done();
 }
 
@@ -432,13 +433,13 @@ async fn at_150_and_210_minutes_the_line_carries_the_last_step_of_that_moment() 
     h.probe.set_output("p1", "⏳ 08:10 scarico le pagine\n⏳ 10:20 controllo i collegamenti\n⏳ 11:15 carico le immagini\n");
     h.tick(utc(7, 0) + 180 * MIN).await;
     h.tick(utc(7, 0) + 210 * MIN).await;
-    assert_eq!(h.texts()[0], "⏳ build sito: è ancora in corso, 15 min, stima non data. Ultimo passo delle 08:10: scarico le pagine");
-    assert_eq!(h.texts()[2], "⏳ build sito: è ancora in corso, 90 min, stima non data; nessun passo nuovo dalle 08:10");
+    assert_eq!(h.texts()[0], "⏳ build sito: in corso da 15 min, stima non data. Scarico le pagine (alle 08:10)");
+    assert_eq!(h.texts()[2], "⏳ build sito: in corso da 90 min, stima non data; nessun passo nuovo dalle 08:10");
     assert_eq!(
         h.texts()[3..],
         [
-            "⏳ build sito: è ancora in corso, 2 h 30 min, stima non data. Ultimo passo delle 10:20: controllo i collegamenti",
-            "⏳ build sito: è ancora in corso, 3 h 30 min, stima non data. Ultimo passo delle 11:15: carico le immagini",
+            "⏳ build sito: in corso da 2 h 30 min, stima non data. Controllo i collegamenti (alle 10:20)",
+            "⏳ build sito: in corso da 3 h 30 min, stima non data. Carico le immagini (alle 11:15)",
         ]
     );
     assert_eq!(h.lines().iter().map(|l| l.0.clone()).collect::<Vec<_>>()[3..], [format!("bg:{id}:150"), format!("bg:{id}:210")]);
@@ -454,12 +455,12 @@ async fn an_english_step_does_not_cancel_the_line() {
     h.probe.set_scripts(vec![script("p1", "running", None, false)]);
     h.probe.set_output("p1", "Fetching the latest changes for this repo\n");
     h.tick(day() + 16 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ build: è ancora in corso, 16 min, stima non data. Ultimo passo: Fetching the latest changes for this repo"]);
+    assert_eq!(h.texts(), ["⏳ build: in corso da 16 min, stima non data. Fetching the latest changes for this repo"]);
     assert_eq!(h.logged("annullato:narrazione_inglese"), 0);
     h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca", day());
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "working", "preview": "Now let me check the tests", "startedAt": iso(day())})]);
     h.tick(day() + 17 * MIN).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: è ancora in corso, 17 min, stima non data. Ultimo passo: Now let me check the tests");
+    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: in corso da 17 min, stima non data. Now let me check the tests");
     h.done();
 }
 
@@ -471,7 +472,7 @@ async fn a_label_with_a_trailing_space_reads_clean() {
     h.db.lock().unwrap().execute("UPDATE bg_jobs SET label = 'Delta: filtri ' WHERE id = ?1", [id]).unwrap();
     h.probe.set_scripts(vec![script("p1", "running", None, false)]);
     h.tick(day() + 16 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ Delta: filtri: è ancora in corso, 16 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ Delta: filtri: in corso da 16 min, stima non data"]);
     h.done();
 }
 
@@ -506,15 +507,19 @@ async fn a_server_and_a_waiting_agent_are_ordinary_live_work_and_a_detached_proc
     // l'agente vivo ma fermo sullo stesso passo da due ore si chiude (cura del 19/11, soglia a due ore dal 23/11), mai
     // «perso»: chi l'ha lanciato riceve il giro per riprenderlo (la prova sta in tests/wake.rs). Righe: solo gli avvisi
     // fino al 90, mai una ✅
-    assert_eq!(of(agent), ["15", "45", "90"], "{:?}", h.texts());
+    // one message per chat (18/12): the agent's lines ride in the server's message of the same round
+    assert!(of(agent).is_empty(), "{:?}", h.lines());
+    assert_eq!(h.texts().iter().filter(|t| t.contains("\n⏳ ricerca: in corso da ")).count(), 4, "{:?}", h.texts());
     assert!(!h.texts().iter().any(|t| t.starts_with("✅ ricerca")), "{:?}", h.texts());
     assert_eq!(h.state(server).0, "running", "visto vivo = mai chiuso né perso");
     assert_eq!(h.state(agent).0, "ended", "un agente fermo da due ore si chiude; il giro al padre lo consegna il tick degli esiti (tests/wake.rs)");
     assert!(h.db.lock().unwrap().query_row("SELECT 1 FROM bg_notes WHERE job_id = ?1 AND mark = 'fermo'", [agent], |_| Ok(())).is_ok());
-    assert!(!h.texts().iter().any(|t| t.contains("server musica: non ne ho più notizie") || t.contains("ricerca: non ne ho più notizie")), "{:?}", h.texts());
+    assert!(!h.texts().iter().any(|t| t.contains("«server musica» si era perso") || t.contains("«ricerca» si era perso")), "{:?}", h.texts());
     assert_eq!(h.db.lock().unwrap().query_row("SELECT COUNT(*) FROM bg_notes WHERE mark = 'server'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     // il processo staccato non lo vede Topics: niente righe dopo il 90, al tetto perso
-    assert_eq!(of(pid), ["15", "45", "90", "lost"], "{:?}", h.texts());
+    // its 15, 45 and 90 ride in the server's message of the same round, as the agent's
+    assert_eq!(of(pid), ["perso_detto"], "{:?}", h.texts());
+    assert_eq!(h.texts().iter().filter(|t| t.contains("\n⏳ app aperta: in corso da ")).count(), 3, "{:?}", h.texts());
     h.done();
 }
 
@@ -564,7 +569,7 @@ async fn after_a_restart_or_a_gap_only_the_highest_due_mark_goes_out() {
     let id = h.owner_job("p1", "build sito", day());
     h.probe.set_scripts(vec![script("p1", "running", None, false)]);
     h.tick(day() + 100 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ build sito: è ancora in corso, 100 min, stima non data"], "né il 15 né il 45 arretrati");
+    assert_eq!(h.texts(), ["⏳ build sito: in corso da 100 min, stima non data"], "né il 15 né il 45 arretrati");
     h.tick(day() + 101 * MIN).await;
     assert_eq!(h.lines().len(), 1, "i mark saltati non tornano");
     let marks: i64 = h.db.lock().unwrap().query_row("SELECT COUNT(*) FROM bg_notes WHERE job_id = ?1", [id], |r| r.get(0)).unwrap();
@@ -649,7 +654,7 @@ async fn at_night_progress_waits_and_at_eight_only_the_highest_mark_goes() {
     h.tick(utc(5, 0)).await; // 06:00
     assert!(h.lines().is_empty(), "di notte niente avanzamento né partenza: {:?}", h.lines());
     h.tick(utc(7, 1)).await; // 08:01
-    assert_eq!(h.texts(), ["⏳ build sito: è ancora in corso, 5 h 1 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ build sito: in corso da 5 h 1 min, stima non data"]);
     h.tick(utc(7, 2)).await;
     assert_eq!(h.lines().len(), 1);
     h.done();
@@ -699,7 +704,7 @@ async fn a_job_topics_sees_running_past_six_hours_is_not_lost() {
     h.tick(day() + 420 * MIN).await;
     assert_eq!(h.state(id), ("running".into(), 0));
     assert!(!h.texts().iter().any(|t| t.contains("non ne ho più notizie")), "{:?}", h.texts());
-    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: è ancora in corso, 7 h, stima non data. Ultimo passo: fase due", "oltre le sei ore gli avvisi continuano, un'ora dopo l'ultimo");
+    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: in corso da 7 h, stima non data. Fase due", "oltre le sei ore gli avvisi continuano, un'ora dopo l'ultimo");
     h.done();
 }
 
@@ -718,7 +723,7 @@ async fn after_six_hours_a_job_nobody_sees_is_given_up_with_one_line_and_then_ig
     assert!(h.lines().is_empty(), "{:?}", h.texts());
     assert_eq!(h.state(id).0, "running", "il pid risponde: non ancora perso");
     h.tick(day() + 360 * MIN).await;
-    assert_eq!(h.texts(), ["⚠️ build sito: non ne ho più notizie"]);
+    assert_eq!(h.texts(), ["⚠️ «build sito» si era perso dalle 17:00: non sono riuscito a rilanciarlo."]);
     assert_eq!(h.state(id), ("lost".into(), 2));
     h.tick(day() + 361 * MIN).await;
     assert_eq!(h.lines().len(), 1);
@@ -747,7 +752,7 @@ async fn a_command_that_vanished_from_topics_for_minutes_is_lost() {
     assert!(!h.texts().iter().any(|t| t.contains("non ne ho più notizie")), "{:?}", h.texts());
     h.tick(day() + 23 * MIN).await;
     assert_eq!(h.state(id).0, "lost");
-    assert!(h.texts().contains(&"⚠️ build sito: non ne ho più notizie".to_string()), "{:?}", h.texts());
+    assert!(h.texts().contains(&"⚠️ «build sito» si era perso dalle 11:23: non sono riuscito a rilanciarlo.".to_string()), "{:?}", h.texts());
     h.done();
 }
 
@@ -798,8 +803,8 @@ async fn a_command_missing_from_topics_whose_pid_is_alive_is_not_lost_and_a_dead
     }
     assert_eq!(h.state(alive).0, "running", "il processo è vivo: {:?}", h.texts());
     assert_eq!(h.state(dead).0, "lost");
-    assert_eq!(h.texts().iter().filter(|t| t.contains("non ne ho più notizie")).count(), 1, "{:?}", h.texts());
-    assert!(h.texts().iter().any(|t| t.contains("migrazione: non ne ho più notizie")));
+    assert_eq!(h.texts().iter().filter(|t| t.contains("si era perso")).count(), 1, "{:?}", h.texts());
+    assert!(h.texts().iter().any(|t| t.contains("«migrazione» si era perso")));
     h.done();
 }
 
@@ -856,7 +861,7 @@ async fn a_lost_command_that_shows_up_running_again_returns_to_running_quietly()
     assert_eq!(h.state(id), ("failed".into(), 2));
     assert_eq!(h.texts().last().unwrap(), "❌ build sito: fallito (codice 255)");
     h.done();
-    // perso e poi di nuovo perso: la riga «non ne ho più notizie» è una sola
+    // perso e poi di nuovo perso: la riga del perso è una sola
     let h = Harness::new("revive-twice", "printf mai");
     let id = h.owner_job("p1", "build sito", day());
     h.probe.set_scripts(vec![]);
@@ -870,7 +875,7 @@ async fn a_lost_command_that_shows_up_running_again_returns_to_running_quietly()
         h.tick(day() + m * MIN).await;
     }
     assert_eq!(h.state(id).0, "lost");
-    assert_eq!(h.texts().iter().filter(|t| t.contains("non ne ho più notizie")).count(), 1, "{:?}", h.texts());
+    assert_eq!(h.texts().iter().filter(|t| t.contains("si era perso")).count(), 1, "{:?}", h.texts());
     h.done();
 }
 
@@ -888,7 +893,7 @@ async fn a_job_lost_long_ago_that_topics_still_sees_running_returns_at_the_first
     let old_lost = started + 6 * 3_600_000;
     for id in [alive, finished, missing] {
         h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'lost', ended = ?2, notified = 2 WHERE id = ?1", (id, old_lost)).unwrap();
-        h.db.lock().unwrap().execute("INSERT INTO bg_notes (job_id, mark) VALUES (?1, 'start'), (?1, '15'), (?1, '45'), (?1, '90'), (?1, 'lost')", [id]).unwrap();
+        h.db.lock().unwrap().execute("INSERT INTO bg_notes (job_id, mark) VALUES (?1, 'start'), (?1, '15'), (?1, '45'), (?1, '90'), (?1, 'lost'), (?1, 'lost_told')", [id]).unwrap();
     }
     h.probe.set_scripts(vec![script("p-alive", "running", None, false), script("p-done", "done", Some(0), false)]);
     h.probe.set_output("p-alive", "⏳ Fase C: controllo dei difetti\n");
@@ -897,7 +902,7 @@ async fn a_job_lost_long_ago_that_topics_still_sees_running_returns_at_the_first
     assert_eq!(h.state(alive), ("running".into(), 0), "visto vivo: torna al primo tick");
     assert_eq!(h.state(finished).0, "lost", "finito: non si resuscita");
     assert_eq!(h.state(missing).0, "lost", "non elencato: resta perso");
-    assert_eq!(h.texts(), ["⏳ consistenza: è ancora in corso, 8 h, stima non data. Ultimo passo: Fase C: controllo dei difetti"]);
+    assert_eq!(h.texts(), ["⏳ consistenza: in corso da 8 h, stima non data. Fase C: controllo dei difetti"]);
     // i persi da tempo si rileggono una volta sola: il secondo giro non li guarda più
     h.probe.set_scripts(vec![script("p-alive", "running", None, false), script("p-none", "running", None, false)]);
     h.tick(started + 8 * 3_600_000 + MIN).await;
@@ -929,7 +934,7 @@ async fn when_topics_is_down_nothing_changes_and_nothing_is_said() {
     // Topics torna: si riparte da dove si era
     h.probe.set_scripts(vec![script("p1", "running", None, false)]);
     h.tick(day() + 21 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ build sito: è ancora in corso, 21 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ build sito: in corso da 21 min, stima non data"]);
     h.done();
 }
 
@@ -957,7 +962,7 @@ async fn an_agent_is_followed_through_live_work_and_its_end_is_left_to_the_wake(
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "waiting", "startedAt": iso(day())})]);
     h.tick(day() + 16 * MIN).await;
     assert_eq!(h.state(id).0, "running");
-    assert_eq!(h.texts(), ["⏳ ricerca: è ancora in corso, 16 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ ricerca: in corso da 16 min, stima non data"]);
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "ended", "startedAt": iso(day()), "endedAt": iso(day() + 17 * MIN)})]);
     h.tick(day() + 17 * MIN).await;
     assert_eq!(h.state(id).0, "ended");
@@ -1031,9 +1036,10 @@ async fn a_job_for_a_group_that_is_not_the_owner_gets_no_template_line_either() 
     for m in 17..=21 {
         h.tick(day() + m * MIN).await;
     }
-    assert!(h.lines().is_empty(), "perso: anche qui solo il giro in più");
+    // perso: il giro in più, poi soltanto la riga del codice sul perso, mai il testo del giro
+    assert!(h.lines().len() == 1 && h.lines()[0].0.ends_with(":perso_detto"), "{:?}", h.lines());
     assert_eq!(h.calls().len(), 1);
-    assert!(!h.all_outbox_text().contains("Segreto interno"));
+    assert!(!h.all_outbox_text().contains("non ho più notizie"), "{}", h.all_outbox_text());
     h.done();
 }
 
@@ -1213,7 +1219,7 @@ async fn a_step_that_does_not_move_is_said_at_doubling_intervals() {
     h.tick(day() + 615 * MIN).await;
     assert_eq!(h.lines().len(), 6);
     h.tick(day() + 630 * MIN).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: è ancora in corso, 10 h 30 min, stima non data. Ultimo passo: controllo i collegamenti");
+    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: in corso da 10 h 30 min, stima non data. Controllo i collegamenti");
     assert_eq!(h.state(id).0, "running");
     h.done();
 }
@@ -1242,9 +1248,10 @@ async fn after_the_night_the_step_carries_the_time_the_log_stopped_and_fits_the_
     h.tick(utc(8, 0) + DAY).await; // 09:00
     let t = h.texts();
     assert_eq!(t.len(), 3, "{t:?}");
-    assert!(t[0].starts_with("⏳ Delta: struttura come Topics, filtri: è ancora in corso, 2 h 30 min, manca circa 2 h. Ultimo passo: Catture nuove in corso sul PC"), "{}", t[0]);
+    assert!(t[0].starts_with("⏳ Delta: struttura come Topics, filtri: in corso da 2 h 30 min, manca circa 2 h. Catture nuove in corso sul PC"), "{}", t[0]);
     assert!(!t[0].contains("il log è fermo"), "{}", t[0]);
-    assert!(t[1].starts_with("⏳ Delta: struttura come Topics, filtri: è ancora in corso, 13 h 5 min, manca circa 40 min. Ultimo passo: Ricontrollo: 6 difetti risolti su 33"), "{}", t[1]);
+    // the end moved from 4 h 30 min to 13 h 45 min: the line says the estimate was revised
+    assert!(t[1].starts_with("⏳ Delta: struttura come Topics, filtri: in corso da 13 h 5 min, stima rivista: manca circa 40 min, era 2 h. Ricontrollo: 6 difetti risolti su 33"), "{}", t[1]);
     assert!(t[1].ends_with("… (il log è fermo dalle 00:23)"), "{}", t[1]);
     assert_eq!(t[2], "⏳ Delta: struttura come Topics, filtri: fermo sullo stesso passo da 8 h 37 min, in corso da 14 h 5 min, oltre la stima di 13 h 45 min (il log è fermo dalle 00:23)");
     for l in &t {
@@ -1264,10 +1271,10 @@ async fn in_a_group_an_english_step_is_left_out() {
     h.job("g1", "group", &Meta { agent: "main".into(), owner: true, ..Default::default() }, "agent", "a1", "ricerca", day());
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "working", "runtime": "topics", "preview": "Now let me check the tests", "startedAt": iso(day())})]);
     h.tick(day() + 16 * MIN).await;
-    assert_eq!(h.texts(), ["⏳ ricerca: è ancora in corso, 16 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ ricerca: in corso da 16 min, stima non data"]);
     h.probe.set_live(vec![json!({"kind": "agent", "id": "a1", "name": "ricerca", "state": "working", "runtime": "topics", "preview": "Leggo il piano e i test.", "startedAt": iso(day())})]);
     h.tick(day() + 46 * MIN).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: è ancora in corso, 46 min, stima non data. Ultimo passo: Leggo il piano e i test.");
+    assert_eq!(h.texts().last().unwrap(), "⏳ ricerca: in corso da 46 min, stima non data. Leggo il piano e i test.");
     h.done();
 }
 
@@ -1327,7 +1334,7 @@ async fn at_night_the_lines_go_only_where_the_owner_wrote_in_the_last_hour() {
     h.tick(now).await; // 01:30, sono passati 30 minuti: il 15 è dovuto
     let of = |id: i64| h.lines().iter().filter(|l| l.0.starts_with(&format!("bg:{id}:"))).count();
     assert_eq!(of(awake), 1, "il proprietario ha scritto venti minuti fa: {:?}", h.texts());
-    assert_eq!(h.texts(), ["⏳ lavoro sveglio: è ancora in corso, 30 min, stima non data"]);
+    assert_eq!(h.texts(), ["⏳ lavoro sveglio: in corso da 30 min, stima non data"]);
     assert_eq!((of(asleep), of(guest), of(system)), (0, 0, 0), "{:?}", h.texts());
     // un'ora e un minuto dopo la sua ultima riga, senza nuovi messaggi: muto
     h.tick(start + 91 * MIN).await; // 02:31, il 90: l'ultimo messaggio è di 71 minuti prima
@@ -1421,6 +1428,8 @@ async fn health_does_not_count_open_jobs_topics_sees_alive_with_a_recent_step() 
     let chatting = h.owner_job("chatting", "stessa frase, chat viva", started);
     set(chatting, Some(now - MIN), Some(now - 20 * 3_600_000));
     h.db.lock().unwrap().execute("UPDATE bg_jobs SET activity_at = ?2 WHERE id = ?1", (chatting, now - 3_600_000)).unwrap();
+    // the fixture turns end quietly on purpose: this test is about jobs, not about lost replies
+    h.db.lock().unwrap().execute("UPDATE turns SET silence = 'voluto'", []).unwrap();
     let found = jarvis_channels::health::problems(&h.dir, now).unwrap();
     assert_eq!(found, ["3 lavori aperti da oltre 3 ore"], "{found:?}");
     // il vivo col passo recente era l'unico escluso: con un solo lavoro vivo e col passo la riga non c'è
@@ -1519,7 +1528,7 @@ async fn the_estimate_in_the_announcement_becomes_the_jobs() {
     assert_eq!(jarvis_channels::launch::eta_from_announcement(&h.db, turn, "mancano 3 ore", day() + 3 * MIN), 0, "una stima già data resta");
     h.probe.set_scripts(vec![script("p1", "running", None, false)]);
     h.tick(day() + 16 * MIN).await;
-    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: è ancora in corso, 16 min, manca circa 26 min");
+    assert_eq!(h.texts().last().unwrap(), "⏳ build sito: in corso da 16 min, manca circa 26 min");
     h.done();
 }
 
@@ -1614,8 +1623,9 @@ async fn a_stuck_round_that_hits_the_reserve_stop_opens_the_block_and_is_redone_
     h.done();
 }
 
-/// Revisione del 12/11: un lavoro perso del proprietario in un gruppo a invio esplicito ha il giro del guasto, e lì
-/// NO_REPLY è un buco come per il fallito. Il testo non dice «interrotto»: perso vuol dire senza notizie.
+/// Revisione del 12/11: un lavoro perso del proprietario in un gruppo a invio esplicito ha il suo giro, che non dice
+/// «interrotto»: perso vuol dire senza notizie. Dal 21/12 il giro chiede di verificare e rilanciare una volta, e se
+/// l'agente tace la riga la scrive il codice: non è un buco.
 #[tokio::test]
 async fn the_round_for_a_lost_owner_job_forbids_silence_and_does_not_claim_it_stopped() {
     let h = Harness::new("owner-lost-round", "printf NO_REPLY");
@@ -1628,12 +1638,13 @@ async fn the_round_for_a_lost_owner_job_forbids_silence_and_does_not_claim_it_st
     assert_eq!(h.state(id).0, "lost");
     let calls = h.calls();
     assert_eq!(calls.len(), 1, "un giro: {calls:?}");
-    assert!(calls[0].contains("NO_REPLY qui non è ammesso") && calls[0].contains("senza notizie") && !calls[0].contains("è interrotto"), "{}", calls[0]);
-    assert_eq!(h.logged("ospite_senza_risposta"), 1, "NO_REPLY su un lavoro perso del proprietario non è una scelta");
+    assert!(calls[0].contains("senza notizie") && calls[0].contains("retry_of=p1") && calls[0].contains("RILANCIATO") && !calls[0].contains("è interrotto"), "{}", calls[0]);
+    assert_eq!(h.logged("ospite_senza_risposta"), 0, "the code wrote the line");
+    assert_eq!(h.texts(), ["⚠️ «copia dei siti» si era perso dalle 11:23: non sono riuscito a rilanciarlo."]);
     h.done();
 }
 
-/// 19/11: i lavori 909, 866 e 853 dicevano «è ancora in corso, 12 h; nessun passo nuovo» da ore. Dal terzo ora di passo uguale
+/// 19/11: i lavori 909, 866 e 853 dicevano «in corso da 12 h; nessun passo nuovo» da ore. Dal terzo ora di passo uguale
 /// la riga dice «fermo sullo stesso passo da X», con l'ora in cui si è mosso l'ultima volta.
 #[tokio::test]
 async fn a_job_on_the_same_step_for_3_hours_says_frozen_not_still_running() {
@@ -1645,7 +1656,7 @@ async fn a_job_on_the_same_step_for_3_hours_says_frozen_not_still_running() {
         h.tick(day() + m * MIN).await;
     }
     let t = h.texts();
-    assert!(t.iter().all(|l| !l.contains("è ancora in corso, 4 h, stima non data") && !l.contains("è ancora in corso, 3 h 3")), "{t:?}");
+    assert!(t.iter().all(|l| !l.contains("in corso da 4 h, stima non data") && !l.contains("in corso da 3 h 3")), "{t:?}");
     let last = t.last().unwrap();
     assert!(last.starts_with("⏳ verifica: fermo sullo stesso passo da "), "{last}");
     assert!(!last.contains("è ancora in corso"), "{last}");
@@ -1667,7 +1678,7 @@ async fn an_agent_without_a_step_that_keeps_delivering_results_keeps_the_hourly_
     }
     let marks: Vec<String> = h.lines().iter().map(|l| l.0.rsplit(':').next().unwrap().to_string()).collect();
     assert_eq!(marks, ["15", "45", "90", "150", "210", "270", "330"], "{:?}", h.texts());
-    assert!(h.texts()[3].ends_with("Ultimo passo: Avanzamento 150: passo al blocco successivo."), "{:?}", h.texts());
+    assert!(h.texts()[3].ends_with(". Avanzamento 150: passo al blocco successivo."), "{:?}", h.texts());
     h.done();
 }
 
@@ -1715,4 +1726,362 @@ async fn fine_exit_zero_ends_the_job_without_a_failure_line() {
     assert_eq!(h.state(id).0, "ended");
     assert!(!h.texts().iter().any(|t| t.contains("fallito") || t.contains("ancora in corso")), "{:?}", h.texts());
     h.done();
+}
+
+// 18/12, Consorzio thread: the ⏳ lines told nothing. «15 min, stima non data» after the estimate had been given, a raw
+// API error as «Ultimo passo», the CPU of other apps, a `MEDIA:` path instead of the picture, «oltre la stima di 40 min»
+// every hour, three lines for three sub-jobs. The tests below take the real texts of those lines as their cases.
+
+/// A job registered by turn `turn` in the owner's group thread (a project channel), not a new turn of its own.
+#[allow(clippy::too_many_arguments)]
+fn group_job(h: &Harness, turn: i64, kind: &str, reference: &str, label: &str, started: i64) -> i64 {
+    let meta = serde_json::to_string(&owner_dm()).unwrap();
+    bg::register(
+        &h.db,
+        &NewJob { turn_id: turn, key: "discord:g", channel: "whatsapp", chat: "g", thread: Some("th1"), chat_type: "group", topic_id: "T1", kind, reference, label, eta_min: None, meta: &meta, wakes: true, started },
+    )
+    .unwrap()
+}
+
+fn working_agent(id: &str, preview: &str) -> Value {
+    json!({"kind": "agent", "id": id, "name": id, "state": "working", "preview": preview, "startedAt": iso(day())})
+}
+
+/// Before: «⏳ Revisione offerta Consorzio: come migliorarla: è ancora in corso, 15 min, manca circa 25 min» and then
+/// «⏳ Revisore offerta Consorzio prima della pubblicazione: è ancora in corso, 15 min, stima non data». The second agent
+/// continues the same work in the same thread: it keeps the work's name, clock and estimate.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_new_job_in_the_same_thread_keeps_the_name_the_clock_and_the_estimate_of_the_work() {
+    let h = Harness::new("work-joined", "printf mai");
+    let t1 = h.turn("g", "group", &owner_dm());
+    let a = group_job(&h, t1, "agent", "a1", "Revisione offerta Consorzio: come migliorarla", day());
+    assert_eq!(jarvis_channels::launch::eta_from_announcement(&h.db, t1, "Lancio la revisione, ci vogliono circa 40 minuti.", day()), 1);
+    h.probe.set_live(vec![working_agent("a1", "Bash: npm test")]);
+    h.tick(day() + 15 * MIN).await;
+    assert_eq!(h.texts(), ["⏳ Revisione offerta Consorzio: come migliorarla: in corso da 15 min, manca circa 25 min"]);
+    bg::settle(&h.db, a, "closed", None, day() + 20 * MIN);
+    let t2 = h.turn("g", "group", &owner_dm());
+    group_job(&h, t2, "agent", "a2", "Revisore offerta Consorzio prima della pubblicazione", day() + 22 * MIN);
+    h.probe.set_live(vec![working_agent("a2", "Bash: npm test")]);
+    h.tick(day() + 23 * MIN).await;
+    assert_eq!(h.texts().len(), 1, "no «partito» for a step of a work already under way: {:?}", h.texts());
+    h.tick(day() + 37 * MIN).await;
+    assert_eq!(h.texts().last().unwrap(), "⏳ Revisione offerta Consorzio: come migliorarla: in corso da 37 min, manca circa 3 min");
+    h.done();
+}
+
+/// Before: «…: è ancora in corso, 15 min, manca circa 25 min» and, for the next task given to the same agent, «…: è ancora
+/// in corso, 15 min, manca circa 45 min», with no word that the estimate went up.
+#[tokio::test]
+async fn an_estimate_that_goes_up_is_told_as_revised() {
+    let h = Harness::new("eta-rivista", "printf mai");
+    let t1 = h.turn("g", "group", &owner_dm());
+    let a = group_job(&h, t1, "agent", "a1", "Revisione offerta Consorzio: come migliorarla", day());
+    h.probe.set_live(vec![working_agent("a1", "Rileggo i testi dell'offerta, circa 25 min.")]);
+    h.tick(day() + 15 * MIN).await;
+    assert_eq!(h.texts(), ["⏳ Revisione offerta Consorzio: come migliorarla: in corso da 15 min, manca circa 25 min. Rileggo i testi dell'offerta, circa 25 min."]);
+    // the same agent gets a new task: a new row of the register, the same work
+    bg::settle(&h.db, a, "closed", None, day() + 20 * MIN);
+    let t2 = h.turn("g", "group", &owner_dm());
+    group_job(&h, t2, "agent", "a1", "Revisione offerta Consorzio: come migliorarla", day() + 25 * MIN);
+    h.probe.set_live(vec![working_agent("a1", "Sistemo le immagini della pagina, ancora circa 45 min.")]);
+    h.tick(day() + 40 * MIN).await;
+    assert_eq!(
+        h.texts().last().unwrap(),
+        "⏳ Revisione offerta Consorzio: come migliorarla: in corso da 40 min, stima rivista: manca circa 45 min, era 25 min. Sistemo le immagini della pagina, ancora circa 45 min."
+    );
+    h.done();
+}
+
+/// Before: «…: è ancora in corso, 2 h 30 min, oltre la stima di 40 min. Ultimo passo: ⚠️ API 429: usage window exhausted,
+/// resets at 2026-12-23T04:00:00.000Z», then «…3 h 30 min, oltre la stima di 40 min. Ultimo passo: In testa ci sono Calendr
+/// al 99% di CPU…». What the person needs is that the work is stopped and until when, in local time.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_quota_error_is_told_as_what_stops_the_work_and_until_when() {
+    let h = Harness::new("quota-fermo", "printf mai");
+    let id = h.owner_job("p1", "Offerta Consorzio su armonia.io", day());
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET eta_min = 40 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    for m in [15, 45, 90] {
+        h.tick(day() + m * MIN).await;
+    }
+    h.probe.set_output("p1", "⚠️ API 429: usage window exhausted, resets at 2026-11-06T04:00:00.000Z\n");
+    h.tick(day() + 150 * MIN).await;
+    assert_eq!(h.texts().last().unwrap(), "⏳ Offerta Consorzio su armonia.io: in corso da 2 h 30 min, fermo: quota Claude finita, riparte il 06/11 alle 05:00");
+    h.probe.set_output("p1", "In testa ci sono Calendr al 99% di CPU e l'estensione di Tailscale al 90%: build e controlli sulla pagina andranno lenti.\n");
+    h.tick(day() + 210 * MIN).await;
+    h.tick(day() + 270 * MIN).await;
+    let t = h.texts();
+    assert!(t.iter().all(|l| !l.contains("CPU") && !l.contains("2026-") && !l.contains("API 429")), "{t:?}");
+    assert!(t.iter().skip(3).all(|l| l.ends_with("fermo: quota Claude finita, riparte il 06/11 alle 05:00")), "{t:?}");
+    h.done();
+}
+
+/// Before: «…3 h 30 min, oltre la stima di 40 min. Ultimo passo: …» and «…4 h 30 min, oltre la stima di 40 min; nessun
+/// passo nuovo dalle 17:50». Past the estimate the line says it once, then what the work is still doing.
+#[tokio::test]
+async fn past_the_estimate_the_line_says_what_it_is_still_doing() {
+    let h = Harness::new("oltre-stima", "printf mai");
+    let id = h.owner_job("p1", "Offerta Consorzio su armonia.io", day());
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET eta_min = 40 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    h.probe.set_output("p1", "⏳ Correggo lo spazio sotto il prezzo\n");
+    h.tick(day() + 45 * MIN).await;
+    h.probe.set_output("p1", "⏳ Rifaccio le catture a 1440 e 375\n");
+    h.tick(day() + 90 * MIN).await;
+    h.tick(day() + 150 * MIN).await;
+    assert_eq!(
+        h.texts(),
+        [
+            "⏳ Offerta Consorzio su armonia.io: in corso da 45 min, oltre la stima di 40 min. Correggo lo spazio sotto il prezzo",
+            "⏳ Offerta Consorzio su armonia.io: in corso da 90 min, oltre la stima, sta ancora facendo: Rifaccio le catture a 1440 e 375",
+            "⏳ Offerta Consorzio su armonia.io: in corso da 2 h 30 min, oltre la stima; nessun passo nuovo dalle 12:30",
+        ]
+    );
+    h.done();
+}
+
+/// Before: «…45 min, manca circa 15 min. Ultimo passo: MEDIA:/Users/x/.topics/media/consorzio-dove-sta-anteprima-1440.png».
+/// The picture goes as the attachment of the line, once, and the path never reaches the chat.
+#[tokio::test]
+async fn a_picture_the_agent_produced_goes_with_the_line_instead_of_its_path() {
+    let h = Harness::new("media", "printf mai");
+    let png = h.dir.join("consorzio-dove-sta-anteprima-1440.png");
+    std::fs::write(&png, b"png").unwrap();
+    let png = std::fs::canonicalize(&png).unwrap().to_string_lossy().into_owned();
+    h.job("1", "dm", &owner_dm(), "agent", "a1", "Offerta Consorzio su armonia.io", day());
+    h.probe.set_live(vec![working_agent("a1", &format!("MEDIA:{png}"))]);
+    h.tick(day() + 15 * MIN).await;
+    h.tick(day() + 45 * MIN).await;
+    let rows: Vec<(String, Option<String>)> = {
+        let c = h.db.lock().unwrap();
+        let mut q = c.prepare("SELECT text, media FROM outbox WHERE origin LIKE 'bg:%' ORDER BY id").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(rows[0], ("⏳ Offerta Consorzio su armonia.io: in corso da 15 min, stima non data".to_string(), Some(png.clone())));
+    assert_eq!(rows[1].1, None, "the same picture is not sent twice: {rows:?}");
+    assert!(rows.iter().all(|r| !r.0.contains("MEDIA") && !r.0.contains(".png")), "{rows:?}");
+    h.done();
+}
+
+/// Before: one line per sub-job, minutes apart, in the same thread. Jobs of the same work due in the same round are one
+/// line under the work's name that names them; a sibling right after the work's line stays quiet.
+#[tokio::test]
+async fn sub_jobs_of_the_same_chat_make_one_line() {
+    let h = Harness::new("una-riga", "printf mai");
+    let t1 = h.turn("g", "group", &owner_dm());
+    group_job(&h, t1, "agent", "a1", "Revisione offerta Consorzio: come migliorarla", day());
+    group_job(&h, t1, "agent", "a2", "Ferma i due server di prova dell'offerta rimasti accesi", day());
+    group_job(&h, t1, "agent", "a3", "Revisore offerta Consorzio prima della pubblicazione", day() + 5 * MIN);
+    h.probe.set_live(vec![working_agent("a1", "Rileggo i prezzi della pagina."), working_agent("a2", "Bash: kill"), working_agent("a3", "Bash: npm test")]);
+    h.tick(day() + 15 * MIN).await;
+    assert_eq!(
+        h.texts(),
+        ["⏳ Revisione offerta Consorzio: come migliorarla: in corso da 15 min, stima non data. Rileggo i prezzi della pagina. Al lavoro anche: Ferma i due server di prova dell'offerta rimasti accesi"]
+    );
+    h.tick(day() + 20 * MIN).await;
+    assert_eq!(h.texts().len(), 1, "a3 reaches its 15 minutes 5 minutes after the work's line: {:?}", h.texts());
+    h.done();
+}
+
+/// The real steps of 17-18/12, as the line now reads them.
+/// @covers CHANNELS-PROGRESS-01
+#[test]
+fn a_step_is_what_a_person_reads() {
+    use jarvis_channels::tick::{blocker, human_step, step_media};
+    device_in_rome();
+    let now = utc(10, 0);
+    assert_eq!(human_step("_(fermato prima di finire il turno: fermato con stop_agent)_", now), None);
+    assert_eq!(human_step("In testa ci sono Calendr al 99% di CPU e l'estensione di Tailscale al 90%: build e controlli sulla pagina andranno lenti.", now), None);
+    assert_eq!(human_step("MEDIA:/Users/x/.topics/media/consorzio-dove-sta-anteprima-1440.png", now), None);
+    assert_eq!(human_step(r#"Earliest reset: 17:00"}} (retried 27 times over 683s without success)"#, now).as_deref(), Some(r#"Earliest reset: 17:00"}} (retried 27 times over 683s without success)"#));
+    assert_eq!(blocker(r#"Earliest reset: 17:00"}} (retried 27 times over 683s without success)"#, now).as_deref(), Some("quota Claude finita, riparte alle 17:00"));
+    assert_eq!(
+        human_step("Screenshot intermedi, prima della correzione dello spazio: ~/.topics/media/consorzio-investimento-un-prezzo-fix-1440.png e -375.png.", now).as_deref(),
+        Some("Screenshot intermedi, prima della correzione dello spazio.")
+    );
+    assert_eq!(human_step("Ho fermato il revisore con stop_agent e rilanciato la build.", now).as_deref(), Some("Ho fermato il revisore e rilanciato la build."));
+    assert_eq!(blocker("⚠️ API 429: usage window exhausted, resets at 2026-11-23T04:00:00.000Z", now).as_deref(), Some("quota Claude finita, riparte il 23/11 alle 05:00"));
+    assert_eq!(blocker("⚠️ API 429: usage window exhausted, resets at 2026-11-04T09:00:00.000Z", now), None, "a reset already past stops nothing");
+    assert_eq!(human_step("⚠️ API 429: usage window exhausted, resets at 2026-11-04T09:00:00.000Z", now), None);
+    assert_eq!(human_step("Fase A: cancelli statici verdi, commit", now).as_deref(), Some("Fase A: cancelli statici verdi, commit"));
+    assert_eq!(human_step("controllo src/**/*.rs", now).as_deref(), Some("controllo src/**/*.rs"));
+    assert_eq!(step_media("MEDIA:/nessun/file/così.png"), None, "only a file that exists");
+}
+
+/// Card 15b4404f: a lost job in a group whose agent answers NO_REPLY to the extra round used to end in silence.
+/// Since 21/12 the round itself ends with the code's line in the origin chat, once: nothing relaunched, so it says so.
+#[tokio::test]
+async fn a_lost_job_whose_agent_stays_silent_is_announced_in_its_chat_once() {
+    let h = Harness::new("lost-silent", "printf NO_REPLY");
+    let id = h.job("g1", "group", &guest_group(), "command", "p9", "pubblica offerta", day());
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.state(id).0, "lost");
+    let said: Vec<_> = h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).collect();
+    assert_eq!(said.len(), 1, "{:?}", h.lines());
+    assert_eq!(said[0].1, "g1", "to the chat the job came from");
+    assert_eq!(said[0].3, "⚠️ «pubblica offerta» si era perso dalle 11:23: non sono riuscito a rilanciarlo.");
+    h.tick(day() + 60 * MIN).await;
+    h.tick(day() + 90 * MIN).await;
+    assert_eq!(h.lines().iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).count(), 1, "once only");
+    assert_eq!(h.calls().len(), 1, "one round, never a second");
+    h.done();
+}
+
+/// One relaunch in the messages of the topic, as the agent makes it in the round: `run_command` with `retry_of`, in the
+/// shape `GET /messages` really serves (outcome in `detail.output`, no `toolCall.result`).
+fn relaunch_msgs(new: &str, of: &str) -> Value {
+    json!({"messages": [{"id": "m1", "role": "assistant", "blocks": [{"kind": "tool", "toolCall": {"id": "tc1", "name": "run_command", "status": "success",
+        "args": {"command": "x", "description": "relaunch", "retry_of": of},
+        "detail": {"type": "shell", "command": "x", "description": "relaunch", "output": format!("started · processId={new} · pid=7 · this topic gets a message with the outcome when it ends")}}}]}]})
+}
+
+/// The lines the code wrote about a lost job (`bg:<id>:perso_detto`).
+fn lost_lines(h: &Harness, id: i64) -> Vec<String> {
+    h.lines().into_iter().filter(|l| l.0 == format!("bg:{id}:perso_detto")).map(|l| l.3).collect()
+}
+
+/// Decision of 21/12: a lost job is relaunched by itself. The round asks the agent to check and relaunch once with
+/// `retry_of`; the chat reads one line written by the code, «l'ho rilanciato», and no word to type.
+#[tokio::test]
+async fn a_lost_job_is_relaunched_once_and_the_chat_reads_one_line() {
+    let h = Harness::new("lost-relaunch", "printf RILANCIATO");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    let mut retry = script("p-retry", "running", None, false);
+    // starts during the round, which runs on the real clock
+    retry["startedAt"] = json!(iso(store::now_ms() + 5_000));
+    h.probe.set_scripts(vec![script("altro", "running", None, false), retry]);
+    *h.probe.msgs.lock().unwrap() = Some(relaunch_msgs("p-retry", "p9"));
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.state(id).0, "lost");
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "one round: {calls:?}");
+    assert!(calls[0].contains("retry_of=p9") && calls[0].contains("FATTO") && calls[0].contains("una volta sola"), "{}", calls[0]);
+    let chain: Vec<(String, i64, i64)> = {
+        let c = h.db.lock().unwrap();
+        let mut q = c.prepare("SELECT ref, attempt, COALESCE(root_job_id, id) FROM bg_jobs ORDER BY id").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(chain, [("p9".to_string(), 1, id), ("p-retry".to_string(), 2, id)]);
+    assert_eq!(lost_lines(&h, id), ["⚠️ «pubblica offerta» si era perso dalle 11:23: l'ho rilanciato."]);
+    h.tick(day() + 60 * MIN).await;
+    h.tick(day() + 90 * MIN).await;
+    assert_eq!(lost_lines(&h, id).len(), 1, "once only: {:?}", h.lines());
+    assert_eq!(h.calls().len(), 1, "no second round");
+    h.done();
+}
+
+/// The agent finds the lost job already did its work: no relaunch, one line «era già fatto».
+#[tokio::test]
+async fn a_lost_job_that_already_did_its_work_is_closed_as_done_with_one_line() {
+    let h = Harness::new("lost-done", "printf 'FATTO: la pagina risulta già pubblicata'");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(lost_lines(&h, id), ["⚠️ «pubblica offerta» si era perso dalle 11:23: era già fatto."]);
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 1, "no relaunch");
+    assert!(!h.all_outbox_text().contains("FATTO"), "the answer of the round is not a message");
+    h.done();
+}
+
+/// The relaunch is lost too: the final notice, no round to the agent and no third launch.
+#[tokio::test]
+async fn a_lost_relaunch_gets_the_final_notice_and_no_other_relaunch() {
+    let h = Harness::new("lost-twice", "printf RILANCIATO");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    let retry_at = store::now_ms() + 5_000;
+    let mut retry = script("p-retry", "running", None, false);
+    retry["startedAt"] = json!(iso(retry_at));
+    h.probe.set_scripts(vec![script("altro", "running", None, false), retry]);
+    *h.probe.msgs.lock().unwrap() = Some(relaunch_msgs("p-retry", "p9"));
+    for m in [20, 21, 22, 23] {
+        h.tick(day() + m * MIN).await;
+    }
+    let relaunch: i64 = h.db.lock().unwrap().query_row("SELECT id FROM bg_jobs WHERE ref = 'p-retry'", [], |r| r.get(0)).unwrap();
+    // from here Topics no longer lists the relaunch
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    for m in [20, 21, 22, 23, 60, 90] {
+        h.tick(retry_at + m * MIN).await;
+    }
+    assert_eq!(h.state(relaunch).0, "lost");
+    let said = lost_lines(&h, relaunch);
+    assert_eq!(said.len(), 1, "{:?}", h.lines());
+    assert!(said[0].starts_with("⚠️ «pubblica offerta» si è perso di nuovo dalle ") && said[0].ends_with(": non sono riuscito a rilanciarlo."), "{}", said[0]);
+    assert_eq!(h.calls().len(), 1, "no round for the lost relaunch");
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 2, "no third launch");
+    assert_eq!(lost_lines(&h, id).len(), 1);
+    h.done();
+}
+
+/// Marks a job lost at `ended`, as the tick leaves it (`notified` 1 = round still owed, 2 = handled).
+fn make_lost(h: &Harness, id: i64, ended: i64, notified: i64) {
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET state = 'lost', ended = ?2, notified = ?3 WHERE id = ?1", rusqlite::params![id, ended, notified]).unwrap();
+}
+
+/// A lost agent: `spawn_agent` takes no `retry_of`, so the round does not ask for it, and the one agent born in the answer
+/// is the relaunch (same chain, attempt 2), told as «l'ho rilanciato».
+#[tokio::test]
+async fn a_lost_agent_is_relaunched_with_spawn_agent_and_linked_without_retry_of() {
+    let h = Harness::new("lost-agent", "printf RILANCIATO");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca fornitori", day());
+    make_lost(&h, id, day() + 360 * MIN, 1);
+    h.probe.set_live(vec![json!({"kind": "agent", "id": "a2", "name": "ricerca fornitori", "state": "running", "startedAt": iso(store::now_ms() + 5_000)})]);
+    *h.probe.msgs.lock().unwrap() = Some(json!({"messages": []}));
+    h.tick(day() + 361 * MIN).await;
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "one round: {calls:?}");
+    assert!(calls[0].contains("spawn_agent") && !calls[0].contains("retry_of") && calls[0].contains("list_agents"), "{}", calls[0]);
+    let chain: Vec<(String, i64, i64)> = {
+        let c = h.db.lock().unwrap();
+        let mut q = c.prepare("SELECT ref, attempt, COALESCE(root_job_id, id) FROM bg_jobs ORDER BY id").unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(chain, [("a1".to_string(), 1, id), ("a2".to_string(), 2, id)]);
+    assert_eq!(lost_lines(&h, id), ["⚠️ «ricerca fornitori» si era perso dalle 17:00: l'ho rilanciato."]);
+    h.done();
+}
+
+/// Lost jobs the code before the self-relaunch already handled (`notified` 2) get no line and no round on the first
+/// start of the new code; a job lost after it gets its line as usual.
+#[tokio::test]
+async fn lost_jobs_handled_before_the_install_are_not_announced_again() {
+    let h = Harness::new("lost-before-install", "printf mai");
+    let old = h.owner_job("p-old", "copia vecchia", day());
+    let pending = h.owner_job("p-pend", "copia in attesa", day());
+    make_lost(&h, old, day() + 5 * MIN, 2);
+    make_lost(&h, pending, day() + 5 * MIN, 1);
+    // the database as it was before this version: no marker, so the next open runs the backfill
+    h.db.lock().unwrap().execute("DELETE FROM once_done", []).unwrap();
+    h.db.lock().unwrap().execute("DELETE FROM bg_notes WHERE mark = 'lost_told'", []).unwrap();
+    drop(store::open(h.dir.join("channels.sqlite").to_str().unwrap()).unwrap());
+    let fresh = h.owner_job("p-new", "copia nuova", day());
+    make_lost(&h, fresh, day() + 5 * MIN, 2);
+    h.probe.set_scripts(vec![script("altro", "running", None, false)]);
+    h.tick(day() + 40 * MIN).await;
+    h.tick(day() + 41 * MIN).await;
+    assert!(lost_lines(&h, old).is_empty(), "{:?}", h.lines());
+    assert_eq!(lost_lines(&h, fresh), ["⚠️ «copia nuova» si era perso dalle 11:05: non sono riuscito a rilanciarlo."]);
+    // the one still owed a round keeps the new flow: its round and its line
+    assert_eq!(lost_lines(&h, pending).len(), 1, "{:?}", h.lines());
+    assert!(h.calls().iter().all(|c| !c.contains("copia vecchia")), "no round for the old one");
+    h.done();
+}
+
+/// Decision of 21/12: nobody has to type a word to restart a lost job, and no turn carries a list of lost jobs.
+#[test]
+fn no_word_to_type_and_no_lost_jobs_block_are_left_in_the_sources() {
+    for (name, src) in [("tick.rs", include_str!("../src/tick.rs")), ("engine.rs", include_str!("../src/engine.rs"))] {
+        for gone in ["rifallo", "<lavori-persi>", "lost_jobs_note", "lost_note"] {
+            assert!(!src.contains(gone), "{name} still has {gone}");
+        }
+    }
 }

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="200" viewBox="0 0 720 200" font-family="sans-serif" font-size="14">
+<rect width="720" height="200" fill="#fff"/>
+<text x="20" y="28" font-weight="bold">Dashboard pane mount: same layout, no visible change</text>
+<text x="20" y="64">Before: pane chunk warm, two boxes load lazily (fallback, then second render)</text>
+<text x="20" y="100">After: the two boxes are warmed with the pane and mount in its first commit</text>
+<rect x="20" y="124" width="320" height="40" fill="#eee" stroke="#888"/><text x="30" y="149">DashboardPane + usage boxes (one commit)</text>
+</svg>

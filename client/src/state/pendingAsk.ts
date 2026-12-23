@@ -24,6 +24,7 @@
 import type { ChatMessage, ToolCall, ToolUserResponse, UserInputSchema } from '../types';
 import { isActionsPanel, isPlanApprovalSchema } from '../../../shared/plan-decision';
 import { lastConversationMessage } from '../components/Chat/machineRow';
+import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
 
 export interface PendingAsk {
   toolCallId: string;
@@ -73,6 +74,8 @@ export function findPendingAsk(messages: readonly ChatMessage[] | undefined): Pe
 export function answerFromText(ask: PendingAsk, text: string): ToolUserResponse | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
+  // The answer to a pinned question names it: it is not the answer to this ask.
+  if (parseOpenQuestionAnswer(trimmed)) return null;
   const submittedAt = new Date().toISOString();
   if (ask.schema.kind === 'raw') return { kind: 'raw', text: trimmed, submittedAt };
   if (ask.schema.kind === 'questions') {
@@ -102,4 +105,26 @@ export function answerFromText(ask: PendingAsk, text: string): ToolUserResponse 
  */
 export function canAnswerWithText(ask: PendingAsk | null | undefined): boolean {
   return !!ask && answerFromText(ask, 'x') !== null;
+}
+
+/**
+ * Does this ask live in the questions deck above the composer? Plain question
+ * forms do; plan approval, the actions panel and schema elicitations keep
+ * their own place in the transcript.
+ */
+export function isDeckSchema(schema: UserInputSchema | undefined): boolean {
+  return schema?.kind === 'questions' && !isPlanApprovalSchema(schema) && !isActionsPanel(schema);
+}
+
+/**
+ * The blocking ask the deck can draw, only once it is complete: every question
+ * has its text, so the card appears whole in one go and never redraws while
+ * the tool input is still arriving.
+ */
+export function findDeckAsk(messages: readonly ChatMessage[] | undefined): PendingAsk | null {
+  const ask = findPendingAsk(messages);
+  if (!ask || !isDeckSchema(ask.schema) || ask.schema.kind !== 'questions') return null;
+  const questions = ask.schema.questions ?? [];
+  if (!questions.length || questions.some((q) => !q.question?.trim())) return null;
+  return ask;
 }

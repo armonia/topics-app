@@ -16,11 +16,13 @@ export interface WaitsWiring {
   /** The chat side; unset until the boot has a route to send through. */
   wakeChat: () => ((wait: MailWait) => Promise<"done" | "retry" | "gone">) | null;
   chatOpen: (sessionKey: string) => boolean;
+  /** A wait changed under the service (made, matched, expired, withdrawn by the round): `mail-wait:changed`. */
+  onChanged?: (waitId: string) => void;
 }
 
 export function startMailWaits(w: WaitsWiring) {
   const waits = createMailWaits({
-    db: w.db, now: w.now, mailboxes: currentMailboxes,
+    db: w.db, now: w.now, mailboxes: currentMailboxes, onChanged: w.onChanged,
     owners: {
       isOpen: (kind, id) => {
         if (kind === "chat") return w.chatOpen(id);

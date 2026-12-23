@@ -47,7 +47,8 @@ const SLOT_SELECTOR = '[data-update-slot]';
 /** The in-flow slot under the panes, used while the sidebar is collapsed. */
 const MAIN_SLOT_SELECTOR = '[data-update-slot-main]';
 
-export type UpdateBannerKind = 'build' | 'release';
+/** `key` is not a version: it is the person's signing key (`PersonKeyNotice`), a notice with the same shape. */
+export type UpdateBannerKind = 'build' | 'release' | 'key';
 
 /**
  * The eyebrow: the word that says which of the two worlds is talking.
@@ -63,6 +64,7 @@ export type UpdateBannerKind = 'build' | 'release';
 const EYEBROW_KEY: Record<UpdateBannerKind, string> = {
   build: 'banner.eyebrow.build',
   release: 'banner.eyebrow.release',
+  key: 'banner.eyebrow.key',
 };
 
 export function SidebarUpdateBanner({

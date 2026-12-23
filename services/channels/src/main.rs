@@ -96,7 +96,7 @@ struct VoceConfig {
 
 fn usage() -> ! {
     eprintln!(
-        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo | chiama [--prova] [chat|nome] [motivo]"
+        "uso: jarvis-channels run | thread chiudi|pausa|riprendi <id thread> [motivo] | send [testo] | send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo] | revoke <canale> <chat> <id> | revoke <id in coda> | bg start|done|fail|ls | chats [nome] | health | probes [n] | resume < righe.jsonl | cron-list | cron-runs <id> [n] | cron-run <id> | job-fire < definizione.json | cron-pause-spent | migrate <openclaw-cron.json> <jobs.json> | import-whatsapp <cartella-baileys> <store.db> | echo <testo> | speak <testo> | fake-engine [prefisso] [secondi] [codice] | test-turn <chiave> dm|group [--walled] [--id N] [--config <file>] [--group-chat <canale>:<chat>] testo | chiama [--prova] [chat|nome] [motivo]"
     );
     std::process::exit(2)
 }
@@ -194,6 +194,14 @@ async fn main() {
             let ok = std::fs::OpenOptions::new().create(true).append(true).open(f).and_then(|mut f| std::io::Write::write_all(&mut f, b"jarvis-channels-health ok\n"));
             println!("NO_REPLY");
             std::process::exit(if ok.is_ok() { 0 } else { 1 });
+        }
+        // the probe history, newest first: `probes [n]`
+        Some("probes" | "prove") => {
+            let n = args.get(1).and_then(|a| a.parse().ok()).unwrap_or(20);
+            for line in jarvis_channels::probe::history(&db(&home()), n) {
+                println!("{line}");
+            }
+            return;
         }
         Some("health" | "salute") => std::process::exit(jarvis_channels::health::cli(&home())),
         Some("run") => run(&home()).await,
@@ -1123,6 +1131,19 @@ async fn run(home: &Path) {
     for ch in channels.values() {
         if let Err(e) = ch.start(tx.clone()).await {
             note(&db, "canale_non_partito", &format!("{} {e}", ch.name()));
+        }
+    }
+    // synthetic probes (probe.rs): off unless probe.json names a probe sender and test chats
+    let probe_cfg = jarvis_channels::probe::Config::load(home);
+    if probe_cfg.enabled() && opens && !cfg.shadow {
+        jarvis_channels::probe::set_active(Some(probe_cfg.clone()));
+        tokio::spawn(jarvis_channels::probe::run_loop(jarvis_channels::probe::Prober { home: home.to_path_buf(), db: db.clone(), inbox: tx.clone() }, probe_cfg));
+    }
+    // the owner's Discord mentions for local apps (mentions.rs): only where the gateway is open, on loopback
+    let mentions_port = jarvis_channels::mentions::port_from_env();
+    if opens && !cfg.channels.discord.is_empty() && mentions_port != 0 {
+        if let Err(e) = jarvis_channels::mentions::serve(db.clone(), mentions_port) {
+            note(&db, "menzioni_non_servite", &format!("127.0.0.1:{mentions_port} {e}"));
         }
     }
     // i giri a comando ancora vivi dal processo di prima: prima di `start`, che altrimenti li rilancerebbe

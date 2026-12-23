@@ -82,13 +82,15 @@ const REGOLE_CHE_PARLANO_ALL_AGENTE: Array<{ n: string; nel_doc: string; nell_en
   { n: "1", nel_doc: "Consegna = lavoro COMMITTATO sul branch", nell_envelope: /status="review"/ },
   { n: "2", nel_doc: "La consegna include l'ULTIMO MIGLIO", nell_envelope: /LAST MILE/i },
   { n: "3", nel_doc: "Ogni claim con EVIDENZA verificabile", nell_envelope: /evidence/i },
-  // 3-bis: the review card. The kickoff interpolates the constant like 5-bis,
+  // Since D23 level 3 the kickoff carries a one-line pointer (`*_KICKOFF_LINE`) for 3-bis and 5-bis;
+  // the full constant still has to exist (`in_constant`) and sit in the tool descriptions (`in_mcp`).
+  // 3-bis: the review card. The kickoff points to the constant like 5-bis,
   // and the `summary` description of `update_task` carries it too, because
   // that is the field the agent is filling when it writes the card.
-  { n: "3-bis", nel_doc: "La consegna E' la card di review: cinque campi fissi", nell_envelope: /`- \$\{REVIEW_CARD_RULE\}`/, in_constant: "THE DELIVERY SUMMARY IS THE REVIEW CARD" },
+  { n: "3-bis", nel_doc: "La consegna E' la card di review: cinque campi fissi", nell_envelope: /REVIEW_CARD_KICKOFF_LINE,/, in_constant: "THE DELIVERY SUMMARY IS THE REVIEW CARD" },
   { n: "4", nel_doc: "Anteprima = evidenza DUREVOLE", nell_envelope: /PREVIEW/ },
   { n: "5", nel_doc: "Azioni sull'ambiente dell'umano: mai senza ok esplicito", nell_envelope: /HUMAN'S ENVIRONMENT/i },
-  { n: "5-bis", nel_doc: "Quando chiedi una decisione, la TUA scelta va per prima", nell_envelope: /` {2}\$\{RECOMMENDED_OPTION_RULE\}`/, in_constant: "first element of `options`", in_mcp: { tools: ["comment_task", "comment_global_task"], nella_descrizione: /\$\{RECOMMENDED_OPTION_RULE\}/ } },
+  { n: "5-bis", nel_doc: "Quando chiedi una decisione, la TUA scelta va per prima", nell_envelope: /RECOMMENDED_OPTION_KICKOFF_LINE,/, in_constant: "first element of `options`", in_mcp: { tools: ["comment_task", "comment_global_task"], nella_descrizione: /\$\{RECOMMENDED_OPTION_RULE\}/ } },
   // 5-ter speaks to the agent like the preview rule does, and like it the
   // envelope IMPORTS the string instead of rewriting it: two copies of a rule
   // become two rules the moment somebody edits one.
@@ -159,8 +161,8 @@ describe("docs/board-protocol.md e l'envelope dicono le stesse regole", () => {
 
   test("both say no agent runs e2e on this machine, whatever the board declares", () => {
     expect(doc).toContain("E2E NEVER RUNS ON THIS MACHINE");
-    expect(board).toContain("E2E NEVER RUNS ON THIS MACHINE (decided 2026-09-15)");
-    expect(dispatcher).toContain("`- ${CODE_GATES_RULE}`");
+    expect(board).toContain("E2E NEVER RUNS ON THIS MACHINE");
+    expect(dispatcher).toContain("kickoffRules");
   });
 
   test("both say a board without the CI row measures no e2e, and the agent says so", () => {

@@ -13,12 +13,6 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
 } from '../../../../shared/worktree-settings';
-import { SUBAGENT_MODELS } from '../../../../shared/subagent-models';
-
-/** `inherit` means "no floor configured" here, drawn as `null`; the rest are the closed set the server accepts. */
-const TASK_MODEL_CHOICES = SUBAGENT_MODELS.filter((m) => m !== 'inherit');
-/** Stands for `taskSubagentModel: null`, same convention as `TimeZoneRow`'s `DEVICE`. */
-const PROFILE_DECIDES = 'profile';
 
 /** Closed sets for the three dials: short lists read better than a free number. */
 const MAX_CHOICES = [5, 10, 20, 40, 80];
@@ -49,7 +43,10 @@ export function WorktreesSection() {
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
   const [phrases, setPhrases] = useState('');
+  const [deletable, setDeletable] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // The refusal of the deletable-folders field sits under that field, not at the top of the form.
+  const [deletableError, setDeletableError] = useState<string | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -59,18 +56,24 @@ export function WorktreesSection() {
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
       setPhrases(s.finishedSessionPhrases ?? '');
+      setDeletable(s.agentDeletableFolders ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
 
   const patch = useCallback(async (body: Partial<AppBehaviorSettings>, failure?: string) => {
     setError(null);
+    setDeletableError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); setDeletable(next.agentDeletableFolders ?? ''); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
+      if ('agentDeletableFolders' in body) {
+        if (alive.current) setDeletableError(t('worktrees.deletable.refused'));
+        return false;
+      }
       if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
       return false;
     }
@@ -170,16 +173,6 @@ export function WorktreesSection() {
           ]}
           onChange={(v) => { void patch({ gcForeign: v as 'off' | 'merged' }); }}
         />
-        <Dial
-          label={t('worktrees.taskModel')}
-          hint={t('worktrees.taskModel.hint')}
-          value={settings?.taskSubagentModel ?? PROFILE_DECIDES}
-          options={[
-            { value: PROFILE_DECIDES, label: t('worktrees.taskModel.profile') },
-            ...TASK_MODEL_CHOICES.map((m) => ({ value: m, label: m[0].toUpperCase() + m.slice(1) })),
-          ]}
-          onChange={(v) => { void patch({ taskSubagentModel: v === PROFILE_DECIDES ? null : v }); }}
-        />
       </div>
 
       <div
@@ -188,6 +181,15 @@ export function WorktreesSection() {
         onBlur={() => { if (phrases.trim() !== (settings?.finishedSessionPhrases ?? '').trim()) void patch({ finishedSessionPhrases: phrases.trim() || null }); }}
       >
         <TextArea label={t('worktrees.finished')} hint={t('worktrees.finished.hint')} value={phrases} onChange={setPhrases} rows={3} />
+      </div>
+
+      <div
+        className="border-t border-app-border pt-3"
+        data-testid="agent-deletable-folders"
+        onBlur={() => { if (deletable.trim() !== (settings?.agentDeletableFolders ?? '').trim()) void patch({ agentDeletableFolders: deletable.trim() || null }); }}
+      >
+        <TextArea label={t('worktrees.deletable')} hint={t('worktrees.deletable.hint')} value={deletable} onChange={setDeletable} rows={3} />
+        {deletableError && <div data-testid="worktrees-deletable-error" className="mt-2 text-compact text-red-600 dark:text-red-400">{deletableError}</div>}
       </div>
 
       <WorktreesMachines />

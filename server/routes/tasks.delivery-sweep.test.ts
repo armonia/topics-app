@@ -1,5 +1,6 @@
 /**
  * THE DRAFT AND THE ORIGIN BRANCH CLOSE AT THE DOORS THAT CLOSE THE BRANCH.  @covers LAND-05
+ * @covers KANBAN-NODE-PUSH-01
  *
  * Split out of `tasks.landing.test.ts` on 17/09, when that file had blown
  * through `check:bloat` at 1,076 lines. The remote half of the reap shares
@@ -68,6 +69,61 @@ describe("the draft and the origin branch are closed at the doors that end the b
     expect([...swept.map((s) => s.branch)].sort()).toEqual(["topics/flowing-dragon", "topics/scartato"]);
     expect(swept.every((s) => s.cwd === REPO && s.closePr)).toBe(true);
     expect(swept[0]!.reason).toContain("archived");
+  });
+
+  // THE ROOT OF THE "base branch is not on origin" PARKINGS: the archive sweep
+  // deleted a branch (and closed its PR) that another open card starts from.
+  test("archiviare una card NON cancella il ramo da cui parte un'altra card aperta", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    attempt(id, 1, "topics/flowing-dragon");
+    const other = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "riparte" }))!.json();
+    db.prepare("UPDATE tasks SET status = 'todo', prior_branch = 'topics/scartato' WHERE id = ?").run(other.id);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    // Only the branch nobody else needs is swept.
+    expect(swept.map((s) => s.branch)).toEqual(["topics/flowing-dragon"]);
+  });
+
+  // The reject path: the branch leaves `delivery_branch` and lands ONLY in `past_delivery_branches`.
+  test("archiviare una card NON cancella un ramo presente SOLO nei `past_delivery_branches` di una card aperta", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    attempt(id, 1, "topics/flowing-dragon");
+    const other = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "dopo il rifiuto" }))!.json();
+    db.prepare(
+      "UPDATE tasks SET status = 'todo', delivery_branch = NULL, prior_branch = NULL, base_branch = NULL, " +
+      "past_delivery_branches = 'topics/vecchio topics/scartato' WHERE id = ?",
+    ).run(other.id);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept.map((s) => s.branch)).toEqual(["topics/flowing-dragon"]);
+  });
+
+  test("una card aperta con quel ramo come base lo tiene vivo; chiusa, non piu'", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    const other = await (await call(router, "POST", `/api/boards/${PID}/tasks`, { text: "figlia" }))!.json();
+    db.prepare("UPDATE tasks SET status = 'in_progress', base_branch = 'topics/scartato' WHERE id = ?").run(other.id);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept).toEqual([]);
+
+    const id2 = await delivered(router);
+    db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(other.id);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id2}`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept.map((s) => s.branch)).toEqual(["topics/scartato"]);
+  });
+
+  // A node archives its OWN old run when the origin card restarts (`?keepRemote=1`): the branch and
+  // the draft belong to the origin card, which starts again from them (84514a12, 18/12).
+  test("l'archiviazione della corsa vecchia di una card che riparte (`keepRemote`) non tocca PR e ramo", async () => {
+    const router = routerWith();
+    const id = await delivered(router);
+    await call(router, "DELETE", `/api/boards/${PID}/tasks/${id}?keepRemote=1`, undefined);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swept).toEqual([]);
   });
 
   test("un'approvazione `superseded` pure: e' il gesto che dice «questo ramo non atterrera'»", async () => {

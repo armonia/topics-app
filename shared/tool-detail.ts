@@ -40,12 +40,12 @@ import { normalizeViewSpec, viewIdFromResult } from "./views";
 export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome",
   "run_script", "run_command", "list_processes", "read_process_output", "stop_process",
-  "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps",
-  "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "read_mail", "search_mail", "label_task", "comment_task",
+  "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps", "ask_open_question", "withdraw_open_question",
+  "update_task", "wait_for_condition", "wait_for_mail", "wait_for_pr", "cancel_mail_wait", "read_mail", "search_mail", "label_task", "comment_task",
   "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
   "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
   "switch_topic", "new_topic", "create_project", "open_project", "send_chat_message", "read_chat_messages",
-  "resolve_tab", "send_mail", "google_call",
+  "resolve_tab", "send_mail", "google_call", "phone_test",
   "create_scheduled_job", "list_scheduled_jobs", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
 ]);
 
@@ -136,6 +136,8 @@ export function goalStepsAsTodo(args: unknown): ToolCallDetail | null {
 
 /** The tools that open a page in the in-app browser, under the names they travel with. */
 const OPEN_PANE_NAMES = new Set(["open_browser_pane", "mcp__topics__open_browser_pane"]);
+/** `phone_test` answers a picture or a video as `[media: path]`: shown as a marker, like a page opening. */
+const PHONE_TEST_NAMES = new Set(["phone_test", "mcp__topics__phone_test"]);
 const BROWSER_OPEN_NAMES = new Set(["browser_open", "mcp__topics__browser_open"]);
 
 /** The outcome line of `open_browser_pane` (`server/mcp/topics-mcp-server.ts`),
@@ -204,6 +206,15 @@ function browserOpenDetail(c: string, a: Record<string, unknown>, result: string
   };
 }
 
+/** A `phone_test` that left a picture or video: the page it shows and the file. Null otherwise. */
+function phoneTestDetail(a: Record<string, unknown>, result: string | undefined): ToolCallDetail | null {
+  if (!result) return null;
+  const media = OPENED_MEDIA.exec(result)?.[1];
+  const url = s(a.url) ?? /^Page: (\S+)$/m.exec(result)?.[1];
+  if (!media || !url) return null;
+  return { type: "browser", url, name: "phone", media, result };
+}
+
 /**
  * Build a `ToolCallDetail` from a tool name + args. Result string optional:
  * the caller passes it on tool_result events to enrich `output`/`content`/
@@ -223,6 +234,11 @@ export function deriveToolDetail(
   if (!opts?.failed && (OPEN_PANE_NAMES.has(c) || BROWSER_OPEN_NAMES.has(c))) {
     const opened = browserOpenDetail(c, a, result);
     if (opened) return opened;
+  }
+
+  if (!opts?.failed && PHONE_TEST_NAMES.has(c)) {
+    const shot = phoneTestDetail(a, result);
+    if (shot) return shot;
   }
 
   if (isGoalStepsTool(name)) {

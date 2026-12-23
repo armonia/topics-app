@@ -148,7 +148,7 @@ export interface UseProjectLayoutArgs {
   onFocusPanel: (paneId: string) => void;
   /** Create a REAL chat of this project, landing in `targetGroupId` when given
    *  (the same door the "+ new chat" of a tab bar uses). */
-  onNewChat?: (targetGroupId?: string) => void;
+  onNewChat?: (targetGroupId?: string, opts?: { companion?: boolean }) => void;
   // Closed-tab undo:
   pushClosedTab: (record: ClosedTabRecord) => void;
   removeClosedTab: (paneId: string) => void;
@@ -558,9 +558,12 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // utility tab — those pseudo-ids are NOT colons-prefixed (the only test
   // the caller used to do) so they slipped through and rendered as
   // "Topic not found" inside every open project window.
+  // Reads `topicsRef`, not `topics`: a handler rebuilt on every topic update
+  // and `focusOpenSingleton` (rebuilt on pane changes) kept each other's old
+  // render scopes alive, one dead copy of the whole topics map per update.
   const reopenTopicLocal = useCallback(
     (topicId: string) => {
-      const topic = topics[topicId];
+      const topic = topicsRef.current[topicId];
       if (!topic) return;
       // Cross-project leak guard: a topic that doesn't belong to THIS project
       // (standalone topic, or topic of a different project) must NEVER be
@@ -584,7 +587,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         ];
       });
     },
-    [topics, projectPath],
+    [topicsRef, projectPath],
   );
 
   // --- External focus: when focusedPanelId changes, route to chat pane ---
@@ -1146,17 +1149,18 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // A project singleton view has one id per project (PANE-AUTH-04): opening it
   // again focuses the open one instead of minting a second pane with that id.
   // One that sits in no group yet is placed by orphan-sync.
+  // Reads the mirrors at the call, so it stays stable: see `reopenTopicLocal`.
   const focusOpenSingleton = useCallback((type: PaneType): string | null => {
     if (!isProjectSingletonPaneType(type)) return null;
-    const open = panes.find(p => p.type === type);
+    const open = panesRef.current.find(p => p.type === type);
     if (!open) return null;
-    const holder = groups.find(g => g.paneIds.includes(open.id));
+    const holder = groupsRef.current.find(g => g.paneIds.includes(open.id));
     if (holder) {
       setFocusedGroupId(holder.id);
       setGroups(prev => prev.map(g => (g.id === holder.id ? { ...g, activePaneId: open.id } : g)));
     }
     return open.id;
-  }, [panes, groups]);
+  }, [panesRef, groupsRef]);
 
   const handleAddPaneToGroup = useCallback(
     async (groupId: string, type: PaneType, subType?: string, paneKey?: string) => {
@@ -1550,7 +1554,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         if (sourceGroup && sourceGroup.paneIds.length <= 1) {
           if (!onNewChat) return;
           pendingCompanionSplitRef.current = { sourceGroupId, paneId, edge, opts, askedAt: Date.now() };
-          onNewChat(sourceGroupId);
+          onNewChat(sourceGroupId, { companion: true });
           return;
         }
       }

@@ -16,6 +16,7 @@
  */
 import { SPAWN_TIMEOUT } from "../lib/bounded-spawn";
 import { runGit } from "../lib/run-git";
+import { integrationBranch } from "./integration-branch";
 import { publishMainDisabled } from "./branch-status";
 import type { GitRunner } from "./own-commits";
 import type { QueueMode } from "./merge-queue";
@@ -49,9 +50,10 @@ const tail = (s: string) => s.trim().split("\n").slice(-3).join(" ").slice(0, 30
 export async function pushMainToOrigin(
   repoPath: string,
   run: GitRunner = mainPushGit,
-  branch = "main",
+  requestedBranch?: string,
   queueOn: (repoPath: string) => Promise<QueueMode> = realQueueOn,
 ): Promise<MainPush> {
+  const branch = requestedBranch ?? (await integrationBranch(repoPath, run));
   const remote = await run(repoPath, ["remote", "get-url", "origin"]);
   if (remote.code !== 0) return { ok: true, pushed: 0 };
   if (await publishMainDisabled(repoPath, run)) return { ok: true, pushed: 0 };
@@ -125,6 +127,7 @@ export async function sweepUnpushedMains(
   onPushed: (repoPath: string, n: number) => void,
   run: GitRunner = mainPushGit,
   queueOn: (repoPath: string) => Promise<QueueMode> = realQueueOn,
+  pauseMs = 0,
 ): Promise<Array<{ repo: string; result: MainPush }>> {
   const groups = new Map<string, string[]>();
   for (const repo of repos) {
@@ -133,9 +136,13 @@ export async function sweepUnpushedMains(
     groups.set(key, [...(groups.get(key) ?? []), repo]);
   }
   const out: Array<{ repo: string; result: MainPush }> = [];
+  let firstGroup = true;
   for (const [first, ...rest] of groups.values()) {
+    // A breath between repositories: one git at a time, never a burst on every repo at once.
+    if (!firstGroup && pauseMs > 0) await new Promise((r) => setTimeout(r, pauseMs));
+    firstGroup = false;
     let result: MainPush;
-    try { result = await pushMainToOrigin(first, run, "main", queueOn); }
+    try { result = await pushMainToOrigin(first, run, undefined, queueOn); }
     catch (e) { result = { ok: false, reason: e instanceof Error ? e.message : String(e) }; }
     // Only the worktree that pushed counts the commits; the others just learn that main is on origin.
     if (result.ok) { onPushed(first, result.pushed); for (const r of rest) onPushed(r, 0); }

@@ -4,7 +4,7 @@
  * keeps the leader's drain waiting until the time limit, and the exit code of
  * a command that ended in milliseconds is never written. Needs a POSIX shell.
  *
- * @covers SCHED-04
+ * @covers CMDRUN-07
  */
 import { describe, expect, test } from "bun:test";
 import { execSync, spawn, spawnSync } from "node:child_process";
@@ -36,6 +36,27 @@ describe("watchdog TERM handler", () => {
       for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
     }
   });
+
+  real("a hung ps and a sleep that ignores TERM cannot hold the handler past its cap", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wd-hung-"));
+    const seconds = 3000 + Math.floor(Math.random() * 500);
+    try {
+      // A `ps` that never returns first in the PATH: the handler must not depend on it.
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 1000\n", { mode: 0o755 });
+      // The background job ignores TERM, so only the cap can end the handler.
+      const script = `( trap '${WATCHDOG_TERM_HANDLER}' TERM; sh -c 'trap "" TERM; exec sleep ${seconds}' & _topics_sleep=$!; kill -TERM "$(exec sh -c 'echo $PPID')"; wait "$_topics_sleep" )`;
+      const started = Date.now();
+      const run = spawnSync("/bin/sh", ["-c", script], { stdio: "ignore", timeout: 15_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      expect(run.error).toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      for (const pid of pidsRunning(`sleep ${seconds}`)) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      for (const pid of pidsRunning("sleep 1000")) { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe("watchdog deadline on the wall clock", () => {

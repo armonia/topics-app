@@ -22,6 +22,7 @@ import { NODE_UNREACHABLE_ERROR, statusEventEnters, WAITING_MEMORY_REASON, type 
 import { pausedBoardNotes } from "./topics-check-silent-nodes";
 import { createTasksShared } from "./tasks/shared";
 import { PLAN_SPENT_NOTE } from "./task-dispatcher-support";
+import { EMPTY_RUN_PIN_MS } from "./task-dispatcher-remote-node-empty";
 
 export const SAMPLE_INTERVAL_MS = 5 * 60_000;
 export const KEEP_SAMPLES_MS = 7 * 24 * 3_600_000;
@@ -38,6 +39,10 @@ export const THREADS_SQL =
   "SELECT task_id, kind, content, created_at FROM task_comments WHERE task_id IN (SELECT value FROM json_each(?)) AND (kind = 'status' OR (kind = 'comment' AND author != 'system'))";
 export const PARKED_EVENTS_SQL = "SELECT content, created_at FROM task_comments WHERE task_id = ? AND kind = 'status' ORDER BY created_at DESC";
 export const MOVES_SQL = "SELECT task_id, content, created_at FROM task_comments WHERE content LIKE 'Spostata %' AND created_at >= ? ORDER BY created_at DESC LIMIT 200";
+/** The machine name a system move note (`Spostata su X:` / `Spostata da A a X:`) sent the card to; "" when none. allow-italian: literal note text */
+export function moveTarget(content: string): string {
+  return /^Spostata su ([^:]+):/.exec(content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(content)?.[1] ?? "";
+}
 export const READ_SAMPLES_SQL = "SELECT sample_json FROM topics_check_samples WHERE at >= ? ORDER BY at";
 
 export interface CheckSpec { name: string; command: string; tier: "5min" | "daily" }
@@ -108,13 +113,34 @@ const PING_TIMEOUT_MS = 10_000;
 /** The default ping: one bounded GET; the caller swallows a failure, a dead switch must never stop the round. */
 const pingUrl = async (url: string): Promise<void> => { await fetch(url, { signal: AbortSignal.timeout(PING_TIMEOUT_MS) }); };
 
+/** The line the bounce cure writes on the card it holds here: its time says when the card was cured. */
+export const BOUNCE_CURE_NOTE = "La card rimbalzava fra i nodi: la tengo qui, «solo Mac», per 6 ore."; // allow-italian: board comment
+
+/**
+ * When a card was last held here after bouncing, in ms; 0 when never. Two traces, the later wins: the bounce
+ * cure's own note (it stays on the thread whatever happens to the card later) and a 6-hour «solo Mac» pin still
+ * on the row (the cure's, or the one an empty node run leaves). Read from the database, so a restart keeps it.
+ */
+export function bounceCuredAt(db: Database, taskId: string): number {
+  const note = db.query("SELECT MAX(created_at) AS at FROM task_comments WHERE task_id = ? AND author = 'system' AND content = ?")
+    .get(taskId, BOUNCE_CURE_NOTE) as { at: string | null } | null;
+  const pin = db.query("SELECT stay_local_until AS until FROM tasks WHERE id = ? AND stay_local = 1 AND stay_local_until IS NOT NULL")
+    .get(taskId) as { until: string | null } | null;
+  const pinnedAt = pin?.until ? Date.parse(pin.until) - EMPTY_RUN_PIN_MS : Number.NaN;
+  return Math.max(Date.parse(note?.at ?? "") || 0, Number.isNaN(pinnedAt) ? 0 : pinnedAt);
+}
+
 export type StuckCause =
   | "person" | "chain-parked" | "hung-node" | "offline" | "seats" | "memory" | "stay-local" | "plan" | "spend" | "resources"
   | "attempts" | "parent-idle" | "no-project" | "missed-run" | "working-idle" | "unknown";
 export interface StuckCard { id: string; status: "todo" | "in_progress"; hours: number; cause: StuckCause }
 export interface MachineSample { id: string; name: string; online: boolean; slots: number | null; cards: number; heartbeatAt: number }
-/** `silent`: the target machine was off and had not beaten since before the move. */
-export interface Move { id: string; at: number; to: string; silent: boolean }
+/**
+ * `silent`: the target machine was off and had not beaten since before the move.
+ * `cured`: the card was held here after this move (the bounce cure, or the pin after an empty node run): the move
+ * no longer counts as a bounce. Absent on samples written before the flag existed.
+ */
+export interface Move { id: string; at: number; to: string; silent: boolean; cured?: boolean }
 export interface ProofResult { name: string; ok: boolean; reason: string | null }
 
 export type CureOutcome = "cured" | "investigated" | "capped" | "off" | "skipped";
@@ -149,6 +175,11 @@ const CAUSE_OF_KIND: Partial<Record<QueueReasonKind, StuckCause>> = {
 
 /** An assignee that names the agent, not a person: the board writes it on cards it hands to an agent. */
 export const AGENT_ASSIGNEE = /^(agents?|agente|agenti|ai|bot)$/i; // allow-italian: the generic word boards use for the agent
+
+/** A queued Todo can carry its own wait instead of inheriting the machine-wide floor. */
+export function hasRecordedTodoWait(status: string, dispatchState: string | null, dispatchError: string | null): boolean {
+  return status === "todo" && dispatchState === "queued" && !!dispatchError;
+}
 
 /** Counts what a round computed, so a test can prove the work stays on the few old cards. */
 export interface SampleProbe { reasons: number }
@@ -230,7 +261,10 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
     const events = db.query(PARKED_EVENTS_SQL).all(id) as { content: string; created_at: string }[];
     return ms(events.find((e) => statusEventEnters(e.content, "backlog"))?.created_at ?? createdAt);
   };
-  /** The card that holds a chain: the first one parked in backlog, or closed, along the blockers; `since` is when it was parked. */
+  /**
+   * The card that holds a chain: the first one parked in backlog, or closed, along the blockers, walking only
+   * through cards still queued in todo; `since` is when it was parked.
+   */
   const roots = new Map<string, { status: string; since: number } | null>();
   const chainRoot = (id: string | null): { status: string; since: number } | null => {
     if (!id) return null;
@@ -244,6 +278,9 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
         root = { status: k.status, since: k.status === "backlog" ? parkedAt(cur, k.created_at) : 0 };
         break;
       }
+      // Only a card that is itself still queued waits on its own blocker: one at work or in review moves the
+      // chain by itself, so a parked card further down does not hold whoever waits on it.
+      if (k.status !== "todo") break;
       cur = k.blocked_by_task_id;
     }
     roots.set(id, root);
@@ -298,6 +335,7 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
       case "heavy_hold":
       case "resource_floor":
         if (r.dispatch_error === WAITING_MEMORY_REASON) return r.dispatch_state === "queued" ? "memory" : null;
+        if (reason.kind === "resource_floor" && hasRecordedTodoWait(r.status, r.dispatch_state, r.dispatch_error)) return queueWait(r, pinnedOff);
         return reason.kind === "resource_floor" ? "resources" : null;
       case "slot": return queueWait(r, pinnedOff);
       case "no_agent":
@@ -336,12 +374,13 @@ export function sampleTopics(db: Database, now: number, t: Thresholds = DEFAULT_
   }
 
   const sinceDay = iso(now - 24 * HOUR_MS);
-  const moves = (db.query(MOVES_SQL).all(sinceDay) as
-    { task_id: string; content: string; created_at: string }[]).map((c): Move => {
+  const moveRows = db.query(MOVES_SQL).all(sinceDay) as { task_id: string; content: string; created_at: string }[];
+  const curedAt = new Map([...new Set(moveRows.map((c) => c.task_id))].map((id) => [id, bounceCuredAt(db, id)]));
+  const moves = moveRows.map((c): Move => {
     const at = Date.parse(c.created_at);
-    const to = /^Spostata su ([^:]+):/.exec(c.content)?.[1] ?? /^Spostata da .+? a ([^:]+):/.exec(c.content)?.[1] ?? "";
+    const to = moveTarget(c.content);
     const target = machines.find((m) => m.name === to);
-    return { id: c.task_id, at, to, silent: !!target && !target.online && target.heartbeatAt < at };
+    return { id: c.task_id, at, to, silent: !!target && !target.online && target.heartbeatAt < at, cured: at <= (curedAt.get(c.task_id) ?? 0) };
   });
   return { at: now, todo: rows.filter((r) => r.status === "todo").length, machines, stuck, moves };
 }
@@ -399,7 +438,9 @@ export function voices(samples: readonly Sample[], settings: TopicsCheckSettings
   // move is only a bounce when one card ping-pongs, or when it went to a machine that was not answering.
   const stuck = last?.stuck ?? [];
   const moves = last?.moves ?? [];
-  const pingPong = pingPongCards(moves, t);
+  // A card the cure already held here stops ping-ponging: its old moves must not keep the voice red for the rest
+  // of the day (card 4d798b0b stayed red after its cure had worked).
+  const pingPong = pingPongCards(moves.filter((m) => !m.cured), t);
   const silentMoves = moves.filter((m) => m.silent);
   const toSilent = silentMoves.length >= t.totalMoves;
   const bounces = moves.filter((m) => pingPong.has(m.id) || (toSilent && m.silent));

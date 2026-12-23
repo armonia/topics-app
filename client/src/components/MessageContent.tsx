@@ -1,7 +1,9 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
-import React, { createContext, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
+import React, { lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
+import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
+import { RecapLine } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
@@ -24,6 +26,7 @@ import { coalesceBrowserOpens, markerMedia, type BrowserMarker } from './Chat/br
 import { viewOf, type ViewOpen } from './Chat/viewOpens';
 import { ViewBlock } from './Views/ViewBlock';
 import { BrowserOpenMarker } from './Chat/BrowserOpenMarker';
+import { MarkdownImage } from './MarkdownImage';
 import { useTaskWorkFold } from './Chat/taskWorkFoldContext';
 import type { ToolCall } from '../types';
 import { isRedoneAnswer, LEGACY_ERROR_PREFIX, turnErrorOf } from './Chat/turnError';
@@ -38,34 +41,13 @@ import { MarkdownBlockContext } from './Chat/markdownBlockContext';
 import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
-import { MediaImage, MediaRenderer } from './MediaBlocks';
+import { MediaRenderer } from './MediaBlocks';
 
 // Only a block that has been run draws one: its output reader stays out of the first load.
 const CommandRunBlock = lazy(async () => {
   const { CommandRunBlock: block } = await import('./Chat/CommandRunBlock');
   return { default: block };
 });
-
-/**
- * Directory of the markdown file currently being previewed. Used by
- * `markdownComponents.img` to resolve relative image srcs (e.g. `./foo.png`,
- * `images/bar.png`, `../sibling/baz.png`) into absolute filesystem paths that
- * the /api/media endpoint can serve. Null in chat-message contexts where
- * markdown has no on-disk "home" — in that case relative srcs fall through
- * to the existing plain-<img> fallback (preserving current behavior).
- */
-// eslint-disable-next-line react-refresh/only-export-components -- context is consumed by markdownComponents.img in THIS file (idiomatic Provider+consumer colocation); splitting it out would orphan that coupling for dev-only HMR
-export const MarkdownBaseDirContext = createContext<string | null>(null);
-
-/**
- * A resolver that decides where EVERY relative image of the markdown is read,
- * ahead of `MarkdownBaseDirContext`: the diff panel renders a `.md` at a
- * revision, and there the disk holds the wrong copy of the picture. It returns
- * a URL, or `null` for a path that must stay its alternative text. Null (the
- * default) leaves the editor pane and the chat exactly as they were.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- consumed by markdownComponents.img in THIS file, next to MarkdownBaseDirContext and for the same reason
-export const MarkdownImageResolverContext = createContext<((src: string) => string | null) | null>(null);
 
 // Helper to extract text content from React nodes
 function getTextContent(node: React.ReactNode): string {
@@ -340,7 +322,7 @@ function PreBlock({ children, node }: React.ComponentProps<'pre'> & ExtraProps) 
   return <CodeBlock blockOffset={blockOffset} live={live}>{children}</CodeBlock>;
 }
 
-// eslint-disable-next-line react-refresh/only-export-components -- a react-markdown Components map of inline renderers tightly coupled to this file's helpers (highlightMentionsInChildren, MarkdownBaseDirContext, getMediaUrl); not a standalone constant — extracting it is a large, risky refactor for dev-only HMR
+// eslint-disable-next-line react-refresh/only-export-components -- a react-markdown Components map of inline renderers tightly coupled to this file's helpers (highlightMentionsInChildren); not a standalone constant — extracting it is a large, risky refactor for dev-only HMR
 export const markdownComponents: Components = {
   p: ({ children }) => (
     <p>{highlightMentionsInChildren(children)}</p>
@@ -348,50 +330,8 @@ export const markdownComponents: Components = {
   li: ({ children, node: _node, ...rest }) => (
     <li {...rest}>{highlightMentionsInChildren(children)}</li>
   ),
-  img: ({ src, alt }) => {
-    // react-markdown invokes this override as a real component, so useContext
-    // is valid here; the rule misfires only because the key is lowercase `img`.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const baseDir = useContext(MarkdownBaseDirContext);
-    // Same component, same reason as the line above: the key is lowercase `img`.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const resolveImage = useContext(MarkdownImageResolverContext);
-    if (!src || typeof src !== 'string') return null;
-
-    // Pass-through for data/blob/http(s) — no rewriting, no MediaImage.
-    if (/^(data|blob|https?):/i.test(src)) {
-      return <img src={src} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />;
-    }
-
-    if (resolveImage) {
-      const url = resolveImage(src);
-      return url
-        ? <img src={url} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />
-        : <span className="text-app-text-muted">{alt || ''}</span>;
-    }
-
-    // Normalize upload paths (handle both /uploads/x.png and topics-app/uploads/x.png)
-    let normalizedSrc = src;
-    if (src.includes('uploads/') && !src.startsWith('/') && !src.startsWith('http')) {
-      normalizedSrc = '/uploads/' + src.split('uploads/').pop();
-    }
-
-    // Resolve relative srcs against the active markdown file's directory (MD preview).
-    // `baseDir` is null in chat-message contexts, preserving today's behavior there.
-    if (baseDir && !normalizedSrc.startsWith('/')) {
-      try {
-        normalizedSrc = new URL(normalizedSrc, 'file://' + baseDir + '/').pathname;
-      } catch {
-        // Leave normalizedSrc unchanged on malformed URL input.
-      }
-    }
-
-    // Serve /uploads/ paths directly (screenshots, attachments hosted by Topics server)
-    if (normalizedSrc.startsWith('/uploads/')) return <MediaImage path={normalizedSrc} />;
-    const isMediaPath = normalizedSrc.startsWith('/Users/') || normalizedSrc.startsWith('/tmp/');
-    if (isMediaPath) return <MediaImage path={normalizedSrc} />;
-    return <img src={normalizedSrc} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />;
-  },
+  // Repeated here for the two surfaces that hand this map to a bare ReactMarkdown.
+  img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   // `a` NON è qui: il renderer dei link è il default di ChatMarkdown, che ogni
   // superficie markdown eredita (i commenti della board e i piani non avevano
   // link cliccabili proprio perché la regola viveva solo in questo file).
@@ -1022,6 +962,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
   );
 
   if (role === 'user') {
+    // The answer to an open question reads as «question → choice», without the id the agent gets.
+    const openAnswer = cleanText ? parseOpenQuestionAnswer(cleanText) : null;
     const renderUserText = (text: string) => {
       const lines = text.split('\n');
       const blocks: { type: 'quote' | 'text'; content: string }[] = [];
@@ -1078,7 +1020,9 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             <ChatMarkdown components={markdownComponents}>{cleanText}</ChatMarkdown>
           </div>
         ) : (
-          cleanText && renderUserText(cleanText)
+          cleanText && (openAnswer
+            ? <RecapLine testId="open-question-answer-line" question={openAnswer.question} answer={openAnswer.answer} />
+            : renderUserText(cleanText))
         )}
       </div>
     );

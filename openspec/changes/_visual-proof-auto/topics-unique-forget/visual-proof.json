@@ -1,0 +1,102 @@
+[
+  {
+    "component": "client/src/components/Layout/StreamingIndicator.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SubAgentsStrip.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/BoardTabCounts.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/atoms.tsx",
+    "widths": {
+      "375": "loader-states-board-375.jpg",
+      "768": "loader-states-board-768.jpg",
+      "1440": "loader-states-board-1440.jpg",
+      "3440": "loader-states-board-3440.jpg"
+    },
+    "reference": "loader-states-board-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentsPane.tsx",
+    "widths": {
+      "375": "loader-states-agents-375.jpg",
+      "768": "loader-states-agents-768.jpg",
+      "1440": "loader-states-agents-1440.jpg",
+      "3440": "loader-states-agents-3440.jpg"
+    },
+    "reference": "loader-states-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/ProcessLogPane.tsx",
+    "widths": {
+      "375": "loader-states-process-375.jpg",
+      "768": "loader-states-process-768.jpg",
+      "1440": "loader-states-process-1440.jpg",
+      "3440": "loader-states-process-3440.jpg"
+    },
+    "reference": "loader-states-process-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/BackgroundWorkLine.tsx",
+    "widths": {
+      "375": "loader-states-375.jpg",
+      "768": "loader-states-768.jpg",
+      "1440": "loader-states-1440.jpg",
+      "3440": "loader-states-3440.jpg"
+    },
+    "reference": "loader-states-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentLines.tsx",
+    "widths": {
+      "375": "loader-states-signals-375.jpg",
+      "768": "loader-states-signals-768.jpg",
+      "1440": "loader-states-signals-1440.jpg",
+      "3440": "loader-states-signals-3440.jpg"
+    },
+    "reference": "loader-states-signals-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsRow.tsx",
+    "widths": {
+      "375": "loader-states-agents-375.jpg",
+      "768": "loader-states-agents-768.jpg",
+      "1440": "loader-states-agents-1440.jpg",
+      "3440": "loader-states-agents-3440.jpg"
+    },
+    "reference": "loader-states-agents-1440.jpg"
+  }
+]

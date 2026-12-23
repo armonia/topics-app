@@ -64,6 +64,12 @@ describe("static-rails: la catena dei cancelli statici", () => {
     // the committer's name and home path (meaningless on a runner), and
     // `dependencies` is the one piece that needs the network.
     "check:security": "both sides, different --only",
+    // Listed in `gates:fast`, which the delivery gate runs before this chain and the
+    // CI step calls: a copy here would run each of them twice per delivery.
+    "check:dup": "in gates:fast, which the delivery gate runs first",
+    "check:safe-area-source": "in gates:fast, which the delivery gate runs first",
+    "check:primary-role": "in gates:fast, which the delivery gate runs first",
+    "check:e2e-quarantine": "in gates:fast, which the delivery gate runs first",
   };
 
   test("porta i sei cancelli con cui la catena e' nata", () => {
@@ -104,9 +110,13 @@ describe("static-rails: la catena dei cancelli statici", () => {
     for (let i = start + 1; i < ci.length; i++) {
       if (/^ {6}- name: /.test(ci[i]!)) { end = i; break; }
     }
+    const stepLines = ci.slice(start, end).filter((l) => !/^\s*#/.test(l));
+    // The step runs `bun run gates:fast`, so the guards that moved there are still
+    // what CI runs: read them from the script the step names.
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as { scripts: Record<string, string> };
+    const fastChain = stepLines.some((l) => /bun run gates:fast\b/.test(l)) ? pkg.scripts["gates:fast"]! : "";
     const inCi = [...new Set(
-      ci.slice(start, end)
-        .filter((l) => !/^\s*#/.test(l))
+      [...stepLines, ...fastChain.split("&&")]
         .flatMap((l) => [...l.matchAll(/bun run (check:[\w:-]+)/g)].map((m) => m[1]!)),
     )];
     // Without this the test would pass on a step whose commands all vanished.

@@ -1,7 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Activity, Bot, Cpu, Tag } from 'lucide-react';
 import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
+import { STATUS_INK } from '@/lib/statusVisual';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { usePerfMetrics } from '@/hooks/usePerfMetrics';
 import { useFps, useFpsActive } from '@/lib/fpsMonitor';
@@ -13,7 +15,7 @@ import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
 
 import { useLoad } from '@/state/systemLoad';
 import { useT } from '@/hooks/useT';
-import { formatMemoryMB } from '@/lib/formatMemory';
+import { LoadFigureChips } from './UserBarFigures';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { refreshGateWaits, useGateWaits } from '../../state/gateWaits';
 import { WorkSignals } from './AgentLines';
@@ -21,7 +23,6 @@ import { PerfSection } from './PerfSection';
 import { VersionChip } from './VersionChip';
 import { bundleDrift } from './bundleDrift';
 import { reportLoadFailure } from '@/lib/chunkReloadGuard';
-import { busyDotColor, busyTone } from '../../lib/machineBusy';
 import type { WorkSignal } from './workSignals';
 import { apiFetch } from '../../lib/shell/net';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
@@ -165,9 +166,18 @@ export interface SidebarSystemMenuProps {
   onNavigate?: () => void;
   /** A level asked for by a door (the palette, HUBBR-19): System opens on it. */
   openLevel?: UserMenuLevel | null;
+  /** Rows the host puts above «Performance and agents» (the desktop menu: the
+   *  «Sistema» door). Absent on the phone, whose sheet is unchanged. */
+  leading?: ReactNode;
+  /** Rows the host puts between that level and the version, which stays last
+   *  (the desktop menu: devices and tools, then the app's own rows). */
+  beforeVersion?: ReactNode;
+  /** Where the version row is drawn, when the host pins it below its scrolling
+   *  body (the desktop menu): the body scrolls, the last row stays in sight. */
+  versionHost?: HTMLElement | null;
 }
 
-export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null }: SidebarSystemMenuProps) {
+export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, leading, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
   const tr = useT();
   // The machine's Processes read the usage hub: without it the row does not exist (HUBBR-04).
   const hubPresent = useHubEverRead();
@@ -192,7 +202,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
   const waitingOnYou = agentRows.awaitingInput.length + useGateWaits();
   // Who works counts the hub's agents outside Topics too (Claude Code elsewhere, Codex, Muse,
   // sub-agents, workflow agents): the same number as the identity pill and the bell's foot (`state/atWork`).
-  const atWork = agentRows.working.length + useOutsideAgents();
+  // The ones that wait on their own work are said apart, beside the ones at work.
+  const pendingN = agentRows.working.filter((r) => r.pending).length;
+  const atWork = agentRows.working.length - pendingN + useOutsideAgents();
   const lastChange = useLastChangeTime();
   const { updateAvailable } = useServiceWorkerUpdate();
   // Only while the menu is open, which is the only time this component exists:
@@ -305,16 +317,76 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
     void reloadAllWindows();
   };
 
+  const versionRow = (
+    <>
+      {/* THE VERSION OPENS SIDEWAYS TOO. It used to be a chip carrying its own
+          popover, which landed ON TOP of the menu it was opened from: the one
+          row of this panel that answered somewhere else. The chip stays as the
+          tail (the number, the drift dot, the «dev» badge are read without
+          opening anything) and the row is the trigger. */}
+      <SubmenuItem
+        icon={Tag}
+        label={tr('statusBar.version.title')}
+        testId="menu-version"
+        minWidth={260}
+        maxWidth={300}
+        className="p-3 space-y-3"
+        onOpenChange={setMostraVersione}
+        tail={
+          <span className="flex flex-shrink-0 items-center gap-1.5 text-compact tabular-nums">
+            {updateAvailable && (
+              <span data-testid="menu-version-update-dot" title={tr('statusBar.updateAvailable')} className="h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+            <VersionChip
+              appVersion={version}
+              shellVersion={versioneGuscio}
+              drift={drift}
+              devInstall={devInstall}
+              hmrAge={isDev && lastChange ? formatChangeAge(lastChange) : undefined}
+              desktop={isDesktop}
+            />
+          </span>
+        }
+      >
+        <Suspense fallback={<div className="min-h-24 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
+          <VersionPanel
+            appVersion={version}
+            shellVersion={versioneGuscio}
+            drift={drift}
+            isDev={isDev}
+            buildDate={typeof __BUILD_TIME__ !== 'undefined' && __BUILD_TIME__ ? formatBuildDate(__BUILD_TIME__) : ''}
+            buildSha={typeof __BUILD_SHA__ !== 'undefined' ? __BUILD_SHA__ : ''}
+            onOpenChangelog={() => { setMostraVersione(false); onOpenChangelog(version); }}
+            restart={{
+              run: restart,
+              busy: riavviando,
+              desktop: isDesktop,
+              highlight: updateAvailable,
+              label: isDesktop ? tr('statusBar.restartApp') : updateAvailable ? tr('statusBar.updateAvailable') : tr('statusBar.reload'),
+            }}
+          />
+        </Suspense>
+      </SubmenuItem>
+    </>
+  );
+
   return (
     <div data-testid="sidebar-system-menu">
+      {leading}
       {/* ONE ROW FOR THE WORK AND ITS COST, and a LEVEL, not an accordion.
           «Active agents» and «performance» were two rows one above the other,
           and they are the same question at two zooms: who is working, and what
           the machine is paying for it. The accordion under this row pushed the
           version and the restart down the panel every time it opened. */}
+      {/* NAMED FOR WHAT IT HOLDS (18/12). It was «Sistema», the same word as
+          the System page's door, and two rows with one name are a coin toss.
+          Now «Activity» (`userBar.activity`), as the Mac's Activity Monitor:
+          what is running (agents, processes) and what it costs, with the
+          performance detail one level in. One word, so the row stays one line
+          with its tail at 288. */}
       <SubmenuItem
         icon={Cpu}
-        label={tr('statusBar.system.title')}
+        label={tr('userBar.activity')}
         testId="menu-system-status"
         defaultOpen={openLevel === 'agents'}
         minWidth={312}
@@ -340,20 +412,11 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               onFocus={showInventory}
               className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
             >
-              {load?.misurato && (
-                <span
-                  data-testid="system-load-gauge"
-                  className="h-1.5 w-7 flex-shrink-0 overflow-hidden rounded-full bg-app-border"
-                  title={tr('statusBar.system.loadTitle', { n: Math.round(load.livello * 100) })}
-                >
-                  <span
-                    className="block h-full rounded-full"
-                    style={{ width: `${Math.max(6, Math.min(100, Math.round(load.livello * 100)))}%`, backgroundColor: busyDotColor(busyTone(Math.round(load.livello * 100))) }}
-                  />
-                </span>
-              )}
-              {load?.totalMB != null && <span>{formatMemoryMB(load.totalMB, { partial: load.partial })}</span>}
-              {load?.totalCpu != null && <span>{Math.round(load.totalCpu)}%</span>}
+              {/* No Mac load bar here any more (18/12): the card's laptop
+                  mark says it, and the row has to stay on one line. */}
+              {/* The card's own chips: same icons, same sentences (as the
+                  accessible names; the tooltip here is the inventory's). */}
+              <LoadFigureChips load={load} labelled={false} />
             </span>
           </>
         }
@@ -403,9 +466,11 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />
               {waitingOnYou === 1 ? tr('agentsJobs.tail.waitingOne') : tr('agentsJobs.tail.waiting', { n: waitingOnYou })}
             </span>
-          ) : atWork > 0 ? (
+          ) : atWork > 0 || pendingN > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex-shrink-0 text-app-text-secondary tabular-nums">
-              {tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && pendingN > 0 && ' · '}
+              {pendingN > 0 && <span className={STATUS_INK.pending}>{tr('agentsJobs.tail.pending', { n: pendingN })}</span>}
             </span>
           ) : undefined}
         >
@@ -429,54 +494,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         )}
       </SubmenuItem>
 
-      {/* THE VERSION OPENS SIDEWAYS TOO. It used to be a chip carrying its own
-          popover, which landed ON TOP of the menu it was opened from: the one
-          row of this panel that answered somewhere else. The chip stays as the
-          tail (the number, the drift dot, the «dev» badge are read without
-          opening anything) and the row is the trigger. */}
-      <SubmenuItem
-        icon={Tag}
-        label={tr('statusBar.version.title')}
-        testId="menu-version"
-        minWidth={260}
-        maxWidth={300}
-        className="p-3 space-y-3"
-        onOpenChange={setMostraVersione}
-        tail={
-          <span className="flex flex-shrink-0 items-center gap-1.5 text-compact tabular-nums">
-            {updateAvailable && (
-              <span data-testid="menu-version-update-dot" title={tr('statusBar.updateAvailable')} className="h-1.5 w-1.5 rounded-full bg-primary" />
-            )}
-            <VersionChip
-              appVersion={version}
-              shellVersion={versioneGuscio}
-              drift={drift}
-              devInstall={devInstall}
-              hmrAge={isDev && lastChange ? formatChangeAge(lastChange) : undefined}
-              desktop={isDesktop}
-            />
-          </span>
-        }
-      >
-        <Suspense fallback={<div className="min-h-24 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
-          <VersionPanel
-            appVersion={version}
-            shellVersion={versioneGuscio}
-            drift={drift}
-            isDev={isDev}
-            buildDate={typeof __BUILD_TIME__ !== 'undefined' && __BUILD_TIME__ ? formatBuildDate(__BUILD_TIME__) : ''}
-            buildSha={typeof __BUILD_SHA__ !== 'undefined' ? __BUILD_SHA__ : ''}
-            onOpenChangelog={() => { setMostraVersione(false); onOpenChangelog(version); }}
-            restart={{
-              run: restart,
-              busy: riavviando,
-              desktop: isDesktop,
-              highlight: updateAvailable,
-              label: isDesktop ? tr('statusBar.restartApp') : updateAvailable ? tr('statusBar.updateAvailable') : tr('statusBar.reload'),
-            }}
-          />
-        </Suspense>
-      </SubmenuItem>
+      {beforeVersion}
+
+      {versionHost ? createPortal(versionRow, versionHost) : versionRow}
 
     </div>
   );

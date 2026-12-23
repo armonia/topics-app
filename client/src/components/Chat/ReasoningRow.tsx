@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useFindFocusThinking } from '../../state/chatFindFocus';
 import { Brain, ChevronDown, ChevronRight } from 'lucide-react';
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { DisclosureBody } from './DisclosureBody';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useT } from '../../hooks/useT';
+import { scrollParent } from '../../hooks/useLoadOnReach';
 import { applyReasoningTranslations, requestReasoningTranslation, useReasoningTranslationsVersion } from '../../state/reasoningTranslations';
 
 interface Props {
@@ -14,6 +15,31 @@ interface Props {
   partial?: boolean;
   /** The message the reasoning belongs to, for the chat find bar. */
   messageId?: string;
+}
+
+/** How far past the visible part of the transcript an open block already asks for its translation. */
+const TRANSLATE_AHEAD_PX = 200;
+
+/**
+ * Whether `el` is on screen or within {@link TRANSLATE_AHEAD_PX} of it, inside
+ * the element that scrolls it (the observer's root, so the margin counts there:
+ * against the window the scroller would clip it away). False with no element,
+ * and where IntersectionObserver does not exist: nothing is asked blind.
+ */
+function useNearScreen(el: HTMLElement | null): boolean {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) setNear(entry.isIntersecting);
+    }, { root: scrollParent(el), rootMargin: `${TRANSLATE_AHEAD_PX}px 0%` });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      setNear(false);
+    };
+  }, [el]);
+  return near;
 }
 
 /**
@@ -33,6 +59,12 @@ interface Props {
  * window, sentence by sentence. A small «Original» control, laid over the empty
  * end of the header row, switches back; it adds no height and takes no space
  * from the row, so the end of the turn still moves nothing.
+ *
+ * A settled block asks for its translation only while it is open AND near the
+ * screen, never just for being mounted: settled rows are open by default, and
+ * a long chat mounts dozens of them off screen. Asking for all of them at once
+ * once held every connection of the webview for minutes. Closed, scrolled away
+ * or unmounted, the row withdraws an ask that has not left yet.
  */
 export function ReasoningRow({ content, partial, messageId }: Props) {
   const live = !!partial && content.length > 0;
@@ -53,12 +85,20 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
   const [showOriginal, setShowOriginal] = useState(false);
   const translated = applyReasoningTranslations(content);
   const hasTranslation = translated.count > 0;
-  // A settled block that a person opens is translated on demand; the live one
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // The body is mounted only while open, so watching it covers "open" too.
+  const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
+  const attachBody = useCallback((el: HTMLDivElement | null) => {
+    bodyRef.current = el;
+    setBodyEl(el);
+  }, []);
+  const nearScreen = useNearScreen(bodyEl);
+  // A settled block the person can see is translated on demand; the live one
   // is left in the original: nothing translates while the model is writing.
   useEffect(() => {
-    if (!collapsed && !live && content) void requestReasoningTranslation(content);
-  }, [collapsed, live, content]);
-  const bodyRef = useRef<HTMLDivElement>(null);
+    if (collapsed || live || !content || !nearScreen) return;
+    return requestReasoningTranslation(content);
+  }, [collapsed, live, content, nearScreen]);
   // While live the body follows the newest line.
   useLayoutEffect(() => {
     const el = bodyRef.current;
@@ -79,8 +119,8 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
         className="group/reasoning w-full flex items-center gap-2 py-1 text-left text-app-text-secondary hover:text-app-text transition-colors"
       >
         <Brain size={13} className="text-purple-500 flex-shrink-0" />
-        <span className="text-app-text">Thinking</span>
-        <span className="text-mini text-app-text-muted">({length.toLocaleString()} chars)</span>
+        <span className="text-app-text">{tr('chat.reasoning.title')}</span>
+        <span className="text-mini text-app-text-muted">{tr('chat.reasoning.chars', { n: length.toLocaleString() })}</span>
         {/* The chevron sits at the end of the row, on hover and focus only: no column
             reserved on the left, so the row starts flush with the text. */}
         {collapsed ? <ChevronRight size={12} aria-hidden="true" className="flex-shrink-0 text-app-text-muted opacity-0 transition-opacity group-hover/reasoning:opacity-100 group-focus-visible/reasoning:opacity-100 coarse:opacity-100" /> : <ChevronDown size={12} aria-hidden="true" className="flex-shrink-0 text-app-text-muted opacity-0 transition-opacity group-hover/reasoning:opacity-100 group-focus-visible/reasoning:opacity-100 coarse:opacity-100" />}
@@ -107,7 +147,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
         {/* Prose, not code: the thinking is sentences, in the reading font,
             muted and set off by a rule on the left. */}
         <div
-          ref={bodyRef}
+          ref={attachBody}
           data-testid="reasoning-body"
           data-translated={hasTranslation && !showOriginal ? 'true' : undefined}
           className="text-compact text-app-text-muted whitespace-pre-wrap break-words leading-relaxed border-l-2 border-app-border pl-3 overflow-auto max-h-96"

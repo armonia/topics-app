@@ -77,12 +77,13 @@ async function seedTask(request: Req, text: string, status: string): Promise<str
   return id;
 }
 
+/** Zero-padded numbers: no title is the prefix of another, so a search for one finds one card. */
 /** A ondate: trecento andate e ritorno in fila costerebbero più del test. */
 async function seedMany(request: Req, count: number, status: string, prefix: string): Promise<void> {
   const WAVE = 20;
   for (let i = 0; i < count; i += WAVE) {
     await Promise.all(
-      Array.from({ length: Math.min(WAVE, count - i) }, (_, k) => seedTask(request, `${prefix} ${i + k}`, status)),
+      Array.from({ length: Math.min(WAVE, count - i) }, (_, k) => seedTask(request, `${prefix} ${String(i + k).padStart(3, "0")}`, status)),
     );
   }
 }

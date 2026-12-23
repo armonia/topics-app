@@ -26,6 +26,7 @@
  * we wanted to do AFTER it.
  */
 
+import { sessionAwaitsCardOutcome } from "../lib/card-outcome-registry";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import type { Topic } from "../types";
@@ -38,6 +39,7 @@ type ChatRouteLike = (
 import { closeGoal, getActiveGoal, setGoalLoop } from "./goals";
 import {
   GOAL_JUDGE_PROMPT,
+  goalJudgeModel,
   TOOL_BUDGET_RESUME_TEXT,
   goalLoopStep,
   goalNudgeText,
@@ -618,8 +620,8 @@ export function goalContinuationForChatRoute(deps: {
     // off. `complete` is a single one-shot: no tools, no session.
     judge: async (prompt, info) => {
       const provider = deps.resolveProvider(ctx.getTopicById(info.topicId));
-      const cheap = provider.name === "claude-code" ? { model: "claude-haiku-4-5" } : undefined;
-      const answer = await provider.complete([{ role: "user", content: prompt }], { ...cheap, purpose: "goal-judge" });
+      const model = goalJudgeModel(provider.name);
+      const answer = await provider.complete([{ role: "user", content: prompt }], { ...(model ? { model } : {}), purpose: "goal-judge" });
       return answer.content ?? "";
     },
     resend,
@@ -629,7 +631,7 @@ export function goalContinuationForChatRoute(deps: {
     broadcast: ctx.broadcastToAll,
     log: deps.log,
     isBusy: (sk) => ctx.activeStreams.has(sk), // the entry, not `isStreaming`: that one drops a turn silent for 3 min
-    backgroundWork: (sk) => sessionHasBackgroundWork(sk) || (deps.commandWakeState?.(sk) ?? "none") !== "none" || (deps.subagentWakeState?.(sk) ?? "none") !== "none",
+    backgroundWork: (sk) => sessionHasBackgroundWork(sk) || (deps.commandWakeState?.(sk) ?? "none") !== "none" || (deps.subagentWakeState?.(sk) ?? "none") !== "none" || sessionAwaitsCardOutcome(sk),
     wakeQueued: (sk) => sessionBackgroundState(sk) === "wake-queued" || deps.commandWakeState?.(sk) === "wake-queued" || deps.subagentWakeState?.(sk) === "wake-queued",
   });
 
@@ -689,12 +691,14 @@ export type CommandWake = "running" | "wake-queued" | "none";
  */
 export function backgroundOfTurn(
   provider: unknown, sessionKey: string, command: CommandWake = "none", subagent: CommandWake = "none",
+  card: CommandWake = sessionAwaitsCardOutcome(sessionKey) ? "running" : "none",
 ): { backgroundWork: boolean; backgroundWakeOnly: boolean } {
   const p = provider as { backgroundState?: (sk: string) => string; hasBackgroundWork?: (sk: string) => boolean };
   const state = p.backgroundState?.(sessionKey) ?? (p.hasBackgroundWork?.(sessionKey) ? "running" : "none");
   // A `spawn_agent` child working for this chat wakes it when its turn ends
   // (`subagentWakeState`): background work like a task of the CLI's own.
-  const states = [state, command, subagent];
+  // A card the chat opened and still waits on wakes it with its outcome (`card-outcome-wake`).
+  const states = [state, command, subagent, card];
   return {
     backgroundWork: states.some((s) => s !== "none"),
     // Only a wake is pending when something is queued and nothing still runs.

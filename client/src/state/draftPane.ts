@@ -41,26 +41,8 @@ export function setDraftDirty(paneId: string, dirty: boolean): void {
   dirtyDrafts.set(paneId, dirty);
 }
 
-/**
- * Bozze che hai TOCCATO: un doppio clic sulla tab, un clic dentro la pane, un
- * tasto nel campo. È una domanda diversa da «è vuota», e più giusta di «hai
- * smesso di guardarla»: una tab che non hai mai toccato non l'hai scelta, l'hai
- * solo aperta — è un'anteprima, e le anteprime si possono richiudere da sole.
- * Dal momento in cui la tocchi diventa tua e non se ne va più.
- */
-const touchedDrafts = new Set<string>();
-
-export function markDraftTouched(paneId: string): void {
-  if (paneId.startsWith('draft:')) touchedDrafts.add(paneId);
-}
-
-export function isDraftTouched(paneId: string): boolean {
-  return touchedDrafts.has(paneId);
-}
-
 export function forgetDraft(paneId: string): void {
   dirtyDrafts.delete(paneId);
-  touchedDrafts.delete(paneId);
 }
 
 /** C'è qualcosa da perdere in questa bozza? */
@@ -89,7 +71,60 @@ export function findEmptyDraftPane(paneIds: readonly string[]): string | null {
   return null;
 }
 
-/** Una bozza che non hai mai toccato E non contiene niente: si può richiudere. */
+/**
+ * An EMPTY draft may be closed. Touching it (a click in the field, a key) does
+ * not make it yours: only typing or attaching something does, and that already
+ * makes it non-empty.
+ */
 export function isDraftDisposable(paneId: string): boolean {
-  return paneId.startsWith('draft:') && !isDraftTouched(paneId) && isDraftPaneEmpty(paneId);
+  return paneId.startsWith('draft:') && isDraftPaneEmpty(paneId);
+}
+
+// ── A project's new chat ─────────────────────────────────────────────────
+//
+// It is born as a real topic (drafts live only in the standalone group, not in
+// a project's groups) but follows the draft's rule: at most one empty new chat
+// in the whole app, and it closes by itself when left empty. The registry
+// below lists the topics born from «new chat» and not written to yet; «empty»
+// stays defined here, with the same function the drafts use.
+
+const NEW_CHATS_KEY = 'project-new-chats';
+const projectNewChats = new Map<string, string>(); // topicId → projectPath
+
+function persistProjectNewChats(): void {
+  try { localStorage.setItem(NEW_CHATS_KEY, JSON.stringify([...projectNewChats])); } catch { /* storage denied: the registry stays in memory */ }
+}
+
+try {
+  const raw = localStorage.getItem(NEW_CHATS_KEY);
+  if (raw) for (const [id, path] of JSON.parse(raw) as [string, string][]) projectNewChats.set(id, path);
+} catch { /* unreadable registry: start empty */ }
+
+export function registerProjectNewChat(topicId: string, projectPath: string): void {
+  projectNewChats.set(topicId, projectPath);
+  persistProjectNewChats();
+}
+
+/** The first message (or the close) makes it a real chat. */
+export function forgetProjectNewChat(topicId: string): void {
+  if (projectNewChats.delete(topicId)) persistProjectNewChats();
+  dirtyDrafts.delete(topicId);
+}
+
+export function isProjectNewChat(topicId: string): boolean {
+  return projectNewChats.has(topicId);
+}
+
+export function projectNewChatPath(topicId: string): string | undefined {
+  return projectNewChats.get(topicId);
+}
+
+/** Ids of every project new chat still registered. */
+export function projectNewChatIds(): string[] {
+  return [...projectNewChats.keys()];
+}
+
+/** A project new chat that is still blank (no text, no attachment). */
+export function isProjectNewChatEmpty(topicId: string): boolean {
+  return projectNewChats.has(topicId) && isDraftPaneEmpty(topicId);
 }

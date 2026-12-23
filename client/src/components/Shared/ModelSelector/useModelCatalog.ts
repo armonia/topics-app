@@ -160,8 +160,12 @@ export function rowSelected(row: CatalogRow, value: AiExecutionSelection): boole
   if (row.automatic) return value.model === null && !!value.provider && value.provider === row.engine?.name;
   if (!value.model) return false;
   if (row.stale) return value.model === row.model;
-  const ids = value.provider ? [row.ids[value.provider]].filter(Boolean) : Object.values(row.ids);
-  return ids.some((id) => id!.model === value.model || id!.longModel === value.model);
+  // `topics` is the switch above the list, never an engine of a row: a chat
+  // that runs there stores it, and any row of that model is its choice.
+  const ids = value.provider && value.provider !== 'topics' ? [row.ids[value.provider]].filter(Boolean) : Object.values(row.ids);
+  // A stored `[1m]` still names the row when the engine lists the bare id only (from 5.5 the bare id has the million).
+  const bare = value.model.replace(LONG, '');
+  return ids.some((id) => id!.model === value.model || (id!.longModel ? id!.longModel === value.model : id!.model === bare));
 }
 
 /**
@@ -368,6 +372,17 @@ export function catalogColumns(groups: CatalogGroup[]): CatalogGroup[][] {
  * generations are searched too. A group with nothing left disappears, and so
  * do the connect boxes.
  */
+/** `word` occurs at the start of a word of `haystack` (after anything that is
+ *  neither a letter nor a digit, or at the start). A plain substring let «rop» match every row of
+ *  Anthropic, whose company is in each row's haystack, so the list looked
+ *  unfiltered. */
+function startsAWord(haystack: string, word: string): boolean {
+  for (let at = haystack.indexOf(word); at !== -1; at = haystack.indexOf(word, at + 1)) {
+    if (at === 0 || !/[a-z0-9]/.test(haystack[at - 1]!)) return true;
+  }
+  return false;
+}
+
 export function filterModelCatalog(groups: CatalogGroup[], query: string, automaticLabel: string): CatalogGroup[] {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return groups;
@@ -377,7 +392,7 @@ export function filterModelCatalog(groups: CatalogGroup[], query: string, automa
       row.model ?? '', group.label, group.maker,
       ...row.engines.map((engine) => `${engine.label} ${engine.name}`), row.description ?? '',
     ].join(' '));
-    return words.every((word) => haystack.includes(word));
+    return words.every((word) => startsAWord(haystack, word));
   };
   return groups.map((group) => ({
     ...group,

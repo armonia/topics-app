@@ -373,6 +373,10 @@
   --text-display-md: 32px;
   --text-display-lg: 40px;
   --text-display-xl: 48px;
+
+  /* The width of the user card from which it draws the frame-rate curve
+     (UserBarFigures): the 256 column has 228 inside, the 248 one 220. */
+  --container-userbar-curve: 224px;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,
@@ -1949,6 +1953,12 @@ input[type="range"]::-webkit-slider-thumb {
   border-color: var(--border-input);
 }
 
+/* A new card of the questions deck rises into place. */
+@keyframes deckIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* Toast animation */
 @keyframes slideInRight {
   from {
@@ -2382,6 +2392,13 @@ input[type="range"]::-webkit-slider-thumb {
   align-items: center;
   justify-content: center;
 }
+/* A board tab's three numbers (needs you, working, pending) are wider than one
+ * glyph: the slot grows to hold them, and the close command still lands on its
+ * right edge on hover, where it covers them as it covers any signal. */
+.tab-slot[data-wide] {
+  width: auto;
+  min-width: 20px;
+}
 .tab-slot-signal {
   display: flex;
   align-items: center;
@@ -2633,7 +2650,8 @@ html.native-frost.dark .edge-lit::before {
  * una volta invece di ripetere `0.5rem` dentro una `calc` dove nessuno lo
  * troverebbe. Uguale su desktop e telefono (8px), come la classe `m-2` che gli sta
  * accanto. */
-:root { --composer-gap: 0.5rem; }
+:root { --composer-gap: 0.5rem; --chrome-row-h: 44px; }
+@media (min-width: 768px) { :root { --chrome-row-h: 40px; } }
 @media (max-width: 767px) { :root { --composer-gap: 0.5rem; } }
 
 /* IL POSTO DEI TASTI, DENTRO LO SCROLLER. Una pane che si spende da sola la
@@ -4162,6 +4180,17 @@ html.native-frost:not(.dark) .glass-surface,
 html.native-frost:not(.dark) [data-sheet-open] {
   background-color: hsl(220 20% 94% / 0.72);
   @apply backdrop-blur-xl backdrop-saturate-150;
+}
+/* AN OPAQUE POPOVER, for a panel that floats over text and is read line by
+ * line (the composer's session profile). Through the 0.72 frost the chat under
+ * it stayed legible and mixed with the panel's own rows. Same ground as the
+ * web popover, alpha 1, no blur to pay for. The selectors outweigh the two
+ * frost rules above (0,3,1) whatever the order. */
+html .glass-surface.popover-opaque,
+html.native-frost.dark .glass-surface.popover-opaque,
+html.native-frost:not(.dark) .glass-surface.popover-opaque {
+  background-color: var(--popover-bg, var(--bg-surface));
+  @apply backdrop-filter-none;
 }
 
 /* Input bubbles (chat composer, board composer) read as REAL glass: a LIGHT

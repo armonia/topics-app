@@ -5,9 +5,9 @@
 - [x] 0.2 Un requisito con scenario per ciascuno dei punti 1-12 e per ogni difetto della passata
 - [x] 0.3 Registro delle segnalazioni (`usability-reports.json`)
 - [x] 0.4 Proposta di criterio di usabilità per spec-flow (`spec-flow-D24-usability.md`)
-- [ ] 0.5 Rilettura dei messaggi di Attilio degli ultimi 7 giorni nel DB vivo e aggiunta delle segnalazioni mancanti (serve una sessione che veda `data/topics.db`)
-- [ ] 0.6 PR su `armonia/spec-flow` con D24: ramo `usability-d24` pushato con la modifica a STANDARD.md, PR da aprire
-- [ ] 0.7 Creare le sottocard di `subcards.json` con parent bc16fce8
+- [x] 0.5 Rilettura dei messaggi di Attilio degli ultimi 7 giorni nel DB vivo: nessuna segnalazione grafica nuova su topics-app
+- [x] 0.6 PR su `armonia/spec-flow` con D24: ramo `usability-d24`, PR #37 (https://github.com/armonia/spec-flow/pull/37)
+- [x] 0.7 Sottocard create con parent bc16fce8: abcf591b, 67b79973, 95e14847, 417e8c5e, 6bf531bb
 
 ## 1. Chat: il turno e le sue azioni (sottocard «chat-turno»)
 - [ ] 1.1 CHAT-USAB-01 testata del turno
@@ -20,15 +20,16 @@
 - [ ] 1.8 CHAT-USAB-13 azioni su un livello
 
 ## 2. Chat: numeri, lingua, 375 (sottocard «chat-dettagli»)
-- [ ] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
-- [ ] 2.2 CHAT-USAB-10 una lingua sola
-- [ ] 2.3 CHAT-USAB-11 una durata sola
-- [ ] 2.4 CHAT-USAB-15 righe intere a 375
-- [ ] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
-- [ ] 2.6 CHAT-USAB-17 composer a 375
-- [ ] 2.7 CHAT-USAB-18 numeri con etichetta
+- [x] 2.1 CHAT-USAB-05 riga dei metadati sempre visibile e coerente
+- [x] 2.2 CHAT-USAB-10 una lingua sola
+- [x] 2.3 CHAT-USAB-11 una durata sola (barra «4m 12s» con title «Durata del turno: dalla richiesta all'ultima uscita», gruppo «in strumenti 1m 29s»; `evidence/prima-dopo-1440.jpg`)
+- [x] 2.4 CHAT-USAB-15 righe intere a 375 (durate e costi misurati dentro 375, nessuno tagliato: `evidence/chat-measurements.json`, `evidence/prima-dopo-375.jpg`)
+- [x] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
+- [x] 2.6 CHAT-USAB-17 composer a 375 (segnaposto «Messaggio…» su una riga; modello «Automatico» intero al posto di «Automatico…», nome completo nel title e nel menu)
+- [x] 2.7 CHAT-USAB-18 numeri con etichetta
 
 ## 3. Tab e testata (sottocard «tab»)
+- [x] 3.0 Fonti degli indicatori per tab e piano di caduta delle larghezze (`tab-indicators.md`, residuo di 95e14847)
 - [ ] 3.1 LAYOUT-USAB-01 stima prima → dopo
 - [ ] 3.2 LAYOUT-USAB-02 titolo che usa lo spazio
 - [ ] 3.3 LAYOUT-USAB-03 breadcrumb dei sotto-livelli

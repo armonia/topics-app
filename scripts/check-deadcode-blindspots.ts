@@ -206,6 +206,7 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape: the `inherit-verdict` job runs `bun run scripts/ci-supersede.ts`,
   // and `scripts/ci-supersede.test.ts` imports what it tests.
   { file: "scripts/ci-supersede.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  { file: "scripts/collect-card-evidence.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   { file: "scripts/ci-queue-report.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // Same shape again: CI's `changes` job runs `bun run scripts/ci-changes.ts`
   // to plan the jobs, and `scripts/ci-changes.test.ts` imports what it tests.
@@ -217,9 +218,15 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape: .github/workflows/pr-overlap.yml runs `bun run scripts/pr-overlap.ts`;
   // the logic and its tests live in scripts/pr-overlap-lib.ts, which knip still sees.
   { file: "scripts/pr-overlap.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: e2e-nightly.yml runs `bun run scripts/e2e-failed-titles.ts` to name the red tests.
+  { file: "scripts/e2e-failed-titles.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // Same shape: ci.yml runs `bun run scripts/ci-quarantine.ts update|gate`; the rules it
   // applies live in scripts/ci-quarantine-rules.ts and shared/ci-quarantine.ts, which knip still sees.
   { file: "scripts/ci-quarantine.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // server/boot/channels-ci-wiring.test.ts copies the whole export set of these two modules to
+  // hand it back after mock.module (a namespace capture would restore nothing under Bun).
+  { file: "server/lib/machine-health.ts", reason: "test copies the whole namespace to restore mock.module" },
+  { file: "server/services/app-settings.ts", reason: "test copies the whole namespace to restore mock.module" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────

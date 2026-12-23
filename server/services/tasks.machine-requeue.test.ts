@@ -13,6 +13,7 @@ import type { TaskService } from "./tasks";
 import { MACHINE_RETRY_CAP } from "./tasks/shared";
 import { freshDb, svc, PID } from "./tasks-test-db";
 import { PARKED_WAITED_OUT, WAIT_STREAK_CAP } from "../../shared/board";
+import { AGENT_WAIT_STREAK_CAP } from "../../shared/agent-wait-cap";
 
 const T0 = Date.parse("2026-11-10T09:00:00.000Z");
 const MIN = 60_000;
@@ -46,17 +47,21 @@ describe("rientro automatico delle card fermate dalla macchina", () => {
     expect(s.sweepMachineWaitedOut()).toEqual([]);
   });
 
-  test("an agent's repeated waits never park: the card stays in todo, waiting", () => {
+  test("an agent's waits sleep through the whole ladder, then park, and the machine sweep leaves them to a person", () => {
     const t = s.create({ projectId: PID, text: "card sul nodo", status: "todo" });
-    for (let i = 0; i < WAIT_STREAK_CAP + 3; i++) {
+    for (let i = 0; i < AGENT_WAIT_STREAK_CAP; i++) {
       s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
       s.deferForWait({ taskId: t.id, reason: "attendo il bonifico", minutes: 1, by: "agent", source: "agent" });
       clock.t += 24 * 60 * MIN + MIN;
     }
+    expect(s.get(t.id)!.task.status).toBe("todo");
+    expect(s.get(t.id)!.task.dispatchState).toBe("waiting");
+    s.claim({ taskId: t.id, cap: 5, maxAttempts: 2 });
+    s.deferForWait({ taskId: t.id, reason: "attendo il bonifico", minutes: 1, by: "agent", source: "agent" });
     expect(s.sweepMachineWaitedOut()).toEqual([]);
     const now = s.get(t.id)!.task;
-    expect(now.status).toBe("todo");
-    expect(now.dispatchState).toBe("waiting");
+    expect(now.status).toBe("backlog");
+    expect(now.dispatchState).toBe(PARKED_WAITED_OUT);
   });
 
   test("tetto: dopo MACHINE_RETRY_CAP giri resta in backlog", () => {

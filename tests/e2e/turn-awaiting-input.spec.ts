@@ -206,22 +206,17 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       },
     });
 
-    // La domanda parcheggia il turno ⇒ compare la striscia di chiusura, con la
-    // stessa contabilità di un messaggio finito: totale, quanto era rilettura,
-    // quanto nuovo, e il costo.
+    // La domanda parcheggia il turno => compare la striscia di chiusura, con la
+    // stessa contabilita' di un messaggio finito, in UNA sola unita' (token
+    // grezzi): contesto letto, di cui da cache, prodotti; e il costo in tutto.
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    // Il totale è QUANTO È COSTATO, non quanti token sono passati:
-    // `shared/token-cost.ts` pesa la rilettura di cache 0,1, ed è la stessa
-    // definizione della card e del grafico. Da 1.000.000 letti di cui 900.000
-    // riletti e 40.000 scritti, più 12.000 di output:
-    // (1.000.000 − 900.000) + 12.000 + 0,1 × 900.000 = 202.000 → `202k`.
-    await expect(footer).toContainText("202k tokens");
-    // Le due quote in chiaro, coi loro numeri: sommano al letto (900k + 100k) e
-    // sono la ragione per cui il totale sopra non è un milione.
+    // 1.000.000 letti di cui 900.000 da cache, 12.000 prodotti. Il costo pesato
+    // (`shared/token-cost.ts`) sta solo nel title, non in riga.
     const split = page.getByTestId("message-token-split").last();
-    await expect(split).toContainText("900k da cache");
-    await expect(split).toContainText("100k nuovi");
-    await expect(footer).toContainText("$0.42");
+    await expect(split).toContainText(/1[.,]?000\s?k token letti|1\s?M token letti/);
+    await expect(split).toContainText(/di cui 900\s?k da cache/);
+    await expect(footer).toContainText(/12\s?k token prodotti/);
+    await expect(footer).toContainText("0,42 $ in tutto");
     // E i numeri NON sono più anche in riga: detti due volte sarebbero rumore.
     await expect(inlineUsage).toHaveCount(0);
 
@@ -248,7 +243,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer).toContainText("$0.42");
+    await expect(footer).toContainText("0,42 $");
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {

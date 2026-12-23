@@ -18,6 +18,7 @@ import { BlockerRef, DispatchMemoryQueueReason } from './board-contract';
  */
 export type QueueReasonKind =
   | 'cloud_pace'     // the cloud account is over its spend pace: the card waits in the local queue
+  | 'cloud_refused'  // the GitHub app refuses the repository to every cloud account: no cloud until the refusal expires
   | 'node_waking'   // un nodo spento viene svegliato con una prova; la card aspetta un altro posto
   | 'slot'           // idoneo: aspetta solo il suo turno nella coda
   | 'blocked'        // `blocked_by_task_id` ancora aperto
@@ -127,6 +128,7 @@ export const QUEUE_REASON_MESSAGE_KEYS: Record<QueueReasonKind, string[]> = {
   ],
   node_waking: ['board.queue.nodeWaking'],
   cloud_pace: ['board.queue.cloudPace'],
+  cloud_refused: ['board.queue.cloudRefused'],
   unknown: ['board.queue.unknown'],
 };
 
@@ -206,6 +208,8 @@ export interface QueueContext {
   nodeWaking?: { node: string; nextAt: string } | null;
   /** The cloud spend pace holds this card in the local queue: the sentence that says why. */
   cloudPaceHold?: string | null;
+  /** Every cloud account is refused this card's repository: the repository and when the first refusal expires (ISO). */
+  cloudRefusal?: { repo: string; until: string } | null;
   /** The card's project is paused by its quota limit (read from the project row, never the machine). */
   projectPaused?: boolean;
   /**
@@ -625,6 +629,14 @@ export function deriveQueueReason(
     return {
       kind: 'node_waking', tone: 'waiting', key: 'board.queue.nodeWaking',
       params: { node: ctx.nodeWaking.node, clock: (ctx.formatTime ?? formatClock)(ctx.nodeWaking.nextAt) },
+    };
+  }
+
+  // Before the pace: while the repository is refused the cloud is no choice at any pace.
+  if (ctx.cloudRefusal) {
+    return {
+      kind: 'cloud_refused', tone: 'waiting', key: 'board.queue.cloudRefused',
+      params: { repo: ctx.cloudRefusal.repo, clock: (ctx.formatTime ?? formatClock)(ctx.cloudRefusal.until) },
     };
   }
 

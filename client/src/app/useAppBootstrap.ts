@@ -14,6 +14,7 @@ import { decodeNotifyTarget, openNotifyToken } from '../lib/notify/notifyTarget'
 import { runNotificationAction } from '../lib/notify/notificationAction';
 import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
+import { tauriInvoke } from '../lib/shell/tauri';
 import { importCommandPalette } from './commandPaletteChunk';
 
 /**
@@ -142,6 +143,14 @@ export function useShellGlobals(toggleSidebar: () => void): void {
   useEffect(() => {
     (window as unknown as { __topicsOpenTask?: (id: string) => void }).__topicsOpenTask =
       (id: string) => { openNotifyToken(id); };
+    // Links received before this global existed (cold launch from a URL); the
+    // call also tells the shell it can deliver directly from now on. An older
+    // shell lacks the command: nothing to collect there.
+    if (isTauri) {
+      tauriInvoke<string[]>('take_deep_link_tokens')
+        .then((tokens) => tokens.forEach(openNotifyToken))
+        .catch(() => {});
+    }
     return () => { delete (window as unknown as { __topicsOpenTask?: (id: string) => void }).__topicsOpenTask; };
   }, []);
 

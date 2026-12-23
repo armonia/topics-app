@@ -970,3 +970,320 @@ union. Reading the union alone would have said the change did nothing.
 There is no gate on the profile: it needs a seeded server, a headless Chromium
 and six minutes. The gate is the bun test above; this is the measurement that
 says what the gate is defending.
+
+## Avvio a freddo (2026-12-19, card 23c615c6)
+
+Method: quit the Tauri client (`osascript ... to quit`), wait 6 s, note the clock,
+`open -a Topics`, and stop the clock at the first `POST /api/history/<topic>` in
+the server log (the chat asking for its messages, 20-28 ms to answer). The server
+stays up (it is a separate process), so this is the cost of the CLIENT cold
+start, not of the host. 5 runs, Apple silicon, v2.x release build, the machine
+under normal agent load.
+
+| run | launch to first chat request |
+|---|---|
+| 1-5 | 1.50, 1.45, 2.22, 1.83, 1.56 s (median 1.56 s) |
+
+Milestones: client process alive at 0.04 s, first data request of the bundle
+(`/api/hub-live`) at about 1.1 s, chat history request at about 1.5 s. Painting
+adds a frame or two after that and is not in the number. The shell is already
+native Rust (Tauri); the remaining time is WebKit loading the bundle, which a
+native UI would replace only by dropping the web engine, so a native app could
+win at most about 1 s of 1.5 s, once per launch.
+
+## Energia (card 23c615c6, 2026-12-19)
+
+Method without root: `powermetrics` needs sudo, so the system power is read
+from `ioreg -rw0 -c AppleSmartBattery` (`SystemLoad`, mW, whole machine on AC),
+sampled every 5 s for 10 min (115-118 samples), together with the summed CPU%
+of the Topics processes (client, `bun` server, WebKit helpers) and of all
+processes. Two windows, back to back, Apple silicon laptop.
+
+| window | mean system power | median | Topics CPU (sum) | all-process CPU |
+|---|---|---|---|---|
+| "rest": no agent of mine, but the machine kept its normal card load | 34.7 W | 34.8 W | 73% of a core | 322% |
+| 3 read-only agents working | 28.4 W | 30.8 W | 60% of a core | 297% |
+
+Verdict on the numbers: the second window is LOWER, so the difference is noise
+from unrelated load on a shared machine, not an effect of the 3 agents. A clean
+idle window does not exist here; this method cannot isolate the app. What it
+does bound: Topics (client + server + WebKit) is about 60-73% of ONE core out of
+roughly 3 busy cores, a fifth of the CPU of the machine, and its swing between
+"rest" and "3 agents" is smaller than the swing of the rest of the system. A
+native UI could only cut the WebKit share of that fifth. Per-process energy
+(`powermetrics --samplers tasks`) stays unmeasured; the command is
+`sudo powermetrics --samplers cpu_power,tasks -i 10000 -n 60`, to run once if
+ever needed. The earlier `top` run (client 31.8%, `bun` 13.5%, WebKit 2.6%
+CPU) agrees in order of magnitude.
+
+## Server at rest: what holds the CPU (card 9c67893d, 2026-12-19)
+
+**Memory is not the problem now.** `footprint` of the live server read 486-546 MB
+three times in ten minutes (the 1.2-1.4 GB of the morning was a reading during
+boot churn, 2.2 GB on 12-04 before the idle-GC work); a quiet copy of the same
+database sits at 143-167 MB. Under the 800 MB bar. **CPU was the real gap:**
+live server about 24% of a core over 60 s (`ps -o time=` delta), against 4% for
+the quiet copy, which has no agents, no dispatcher and no polls.
+
+**Method, repeatable without touching the live server.** Clone the data
+(`cp -c` of `topics.db`, `-wal`, `-shm`, instant on APFS), then:
+`TOPICS_QUIET=1 TOPICS_QUIET_KEEP="merged pull requests,production checkout,machine health,quota sampler,provider hold,project quota" TOPICS_DATA_DIR=<clone> PORT=<free> bun --cpu-prof --cpu-prof-md --cpu-prof-dir=<dir> run server.ts`,
+leave it ~5 minutes, stop it with SIGINT: the `.md` profile is written on exit
+and names JS functions (a native `sample` of Bun only shows anonymous JIT frames).
+
+**Where the CPU went (share of 16 s of CPU in 283 s):** SQLite statements 39%,
+git/gh child processes 14%, session transcript tail and import 17%, lag sampler 5%.
+The biggest single cause in that profile (a copy WITH imported sessions, not the quiet copy used for the before/after below): `findForkContinuation` asked the database "is this
+file already followed?" for EVERY transcript in a project folder (hundreds)
+before checking that the file was newer than the session, and each of the 30
+dormant sessions rescans its folder every 10 s. The ownership query now runs
+only on a file that passed the cheap stat filters (test: no query for 20 older
+files). Tail of the list, each 1-3%, not cured here: `whatIsStillWorking`
+(quiescence), `chatsParkedOnQuestion`, `readDefaults` in the project quota
+sweep, squash-landed git rounds, `readDaemonVersion` in the heartbeat. Re-run
+the method above after landing to read the new split; the 5-minute live bar
+(server under 15% CPU, under 800 MB) needs a restart of the live server and is
+NOT measured by this card.
+
+**Before/after on the quiet copy (same method, 60 s warmup, then 240 s).**
+Before the cure 1.1% of a core, 129 MB; after 1.1%, 86 MB. No difference, and
+that is expected: the copy has no dormant sessions, so `findForkContinuation`
+never runs there (it is absent from both profiles). The cure only shows on the
+live server (about 30 dormant sessions, each rescanning its folder every 10 s),
+so the proof of the gain is `scripts/idle-cost.sh 300 5` after landing and a
+restart, not a copy. The copy's 1.1% is the floor of the method.
+
+**Live server read, 2026-12-19 (release in service, WITHOUT the cure).** 30 s
+`ps -o time=` delta: 4.29 s of CPU = 14% of a core; `footprint` 788 MB; 29
+threads. A native `sample` of 8 s: the main thread is in `kevent` (idle) for
+86% of the samples, so the 14% is almost all main-thread JS; of the busy 14%
+the native top frames are SQLite (`sqlite3VdbeExec`, `BtreeTableMoveto`,
+`pread`) and file-system walks (`openat`, `getdirentries64`, `stat`), which
+matches the per-session folder rescan above. The other threads (GC helpers,
+JIT, pool) are idle. So on this reading the live server sits at the edge of the
+bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
+window. The 5-minute bar after the cure needs the cured release in service and
+is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
+
+## Turn host to Rust (card 735db2e7): status 2026-12-21
+
+Decided. First real slice done: the Rust host runs **text-only turns** for real
+behind a flag; the tool loop is not ported yet.
+
+**What exists.**
+- `server/providers/native/turn-host-contract.test.ts`: the pool protocol and a
+  real text turn as an executable oracle (10 cases: framing, bad lines, kill,
+  streamed answer, history back, abort mid-answer with `stoppedByPerson`). It
+  runs against the Bun host by default and against any other with
+  `TOPICS_TURN_HOST_CMD='["native/turn-host/target/release/turn-host","--pool"]'`.
+  The turn cases talk to the scripted API of the e2e (`fake-anthropic-api.ts`).
+- `native/turn-host/` (Rust, tokio current-thread + reqwest/rustls, 2.9 MB):
+  pool framing, credential and base URL as `auth.ts`/`base-url.ts` read them,
+  request body as `buildRoundRequest` builds it (identity, system, thinking per
+  model generation), SSE folded into `text`/`think`/`usage`/`done`, abort, kill,
+  steer-left, `end`. 10 unit tests, clippy clean with `-D warnings`.
+- The flag: `TOPICS_NATIVE_HOST=bun` selects the Bun host (default: Rust; binary: `TOPICS_NATIVE_HOST_BIN` or the
+  release build). `hostChoice` in `detached-turn.ts` sends a turn to Rust only
+  when it carries no tool and the binary exists; everything else stays on Bun.
+  The Rust hosts pool under their own key.
+
+**Measure, 200 agents alive** (`bun bench/turn-host-footprint.ts 200`, Linux
+PSS, same broker, pool share 5, same scripted API, all 200 turns confirmed
+still streaming at the sample; 2026-12-21, container):
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 815 MB | 20.4 MB | 7.5 s |
+| Rust | 40 | 26.7 MB | 0.7 MB | under 0.01 s |
+
+30x less memory. **Read it with its limits:** (1) Linux PSS here, not macOS
+`footprint` (the 20/12 Bun figure there was ~51 MB per host, so the Bun side is
+smaller in this container and the ratio on a Mac is larger, not smaller);
+(2) the Rust host does only the text path, so it will grow as the tool loop,
+compaction and the MCP fleet land: 0.7 MB is the floor, not the end state;
+(3) CPU over a 15 s window of mostly waiting, a streaming-only profile.
+
+**Not ported, and what happens instead.** Tool rounds (`tools.ts`), compaction,
+history repair, retries on 429/5xx, hooks, the MCP fleet proxy, the OAuth
+refresh and the macOS Keychain read, the prompt-cache marks
+(`applyPromptCache`: a Rust turn pays the uncached prefix), freeze/thaw of
+commands. A tool-less turn that meets an expired token, or one whose stream asks
+for a tool, ends with an `error` naming it; real chats always carry tools, so
+today they all stay on Bun.
+
+**Next, in order** (each with the same pipeline: a cheap model ports the module,
+`cargo build` plus the contract are the oracle, the costly model only on red
+modules and on the idiomatic pass, one before/after number per step):
+1) contract cases with a tool round, steer, freeze/thaw and the MCP not-sent
+retry, written first; 2) `retry`, `history-repair`, `context-window`, then
+`tools` and `mcp-fleet`, then `compaction` and the cache marks; 3) the OAuth
+refresh; 4) re-run the 200-agent measure with tools loaded and widen
+`hostChoice`; 5) then providers and the server, same order of work.
+
+## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
+
+`sample` on the live app shell (8 s, 2726 samples per thread) showed one
+unnamed thread, the dev hot-reload watcher, spending about half of each second
+in `fstatat` and `getdirentries64`. It walked the whole served `public/` tree
+every second to detect a new build, and that tree held ~96k stale chunks in
+`assets/`. All other shell threads were parked in `cvwait`, `kevent` or
+`mach_msg`; the main thread was ~5% active, mostly serving the custom URL
+scheme to the webview.
+
+Cure: `public_dir_signature` now reads only the direct entries of `public/`
+(newest mtime and count). A build rewrites `index.html` and touches `assets/`,
+so the change is still seen, at the cost of one `readdir` plus a few `stat`.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`) needs the rebuilt app, and the 1.3 GB renderer is a separate cause
+(the live renderer showed 2.5 GB RSS) that this change does not address. The
+stale `assets/` pile itself is dev-checkout debris, not product code.
+
+### Tool turns (card 877dfde4): status 2026-12-21
+
+Second slice. The Rust host now runs the **tool loop**, with a first set of
+tools, and **retries**; it is still not the default and not every real chat can
+go to it.
+
+**Done.**
+- Contract first: 13 new cases in `turn-host-contract.test.ts` (tool round with
+  its journal order, history shape back, `read_file` numbering, `edit_file`
+  once-only, unknown tool, workspace escape, `ask` mode denial, two calls in one
+  round, steer at the round boundary and steer left over, 529 retried with
+  `retry` events, 400 not retried, Stop during the backoff). **23/23 green on
+  the Bun host and on the Rust host** (`TOPICS_TURN_HOST_CMD=...`). The fake API
+  can now fail a round (`failFirst`).
+- `native/turn-host/src/`: `retry.rs` (policy and backoff of `retry.ts`, pure,
+  9 unit tests), `tools.rs` (`read_file`, `write_file`, `edit_file`, the `ask`
+  gate, result clipping; 9 tests), `sse.rs` (blocks, tool calls, `forApi`),
+  `turn.rs` (the round loop of `runAgentTurn`). 33 unit tests, clippy clean with
+  `-D warnings`.
+- `hostChoice` sends a turn to Rust when every tool it carries is in
+  `RUST_TOOLS`, with no MCP tools, sub-agent policy, Topics tools, delegation
+  counter or declared lifecycle hooks.
+
+**Measure, 200 agents alive, each after a tool round** (`bun
+bench/turn-host-footprint.ts 200 tools`, Linux PSS, container, 2026-12-21; 400
+API requests served on both sides):
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1046.7 MB | 26.2 MB | 10.8 s |
+| Rust | 40 | 38.2 MB | 1.0 MB | 0.04 s |
+
+27x less. Text-only re-measured the same day: 816 MB against 28.9 MB (28x), so
+the tool loop cost the Rust host about 0.3 MB per host process. **NOT measured:**
+the macOS `footprint` figure on 200 real sessions (needs the user's Mac).
+
+**Still not ported (a turn that needs any of these stays on Bun).** `bash`,
+`grep`, `glob`, `web_fetch` and the Topics tools (so a real chat, which carries
+them, does not go to Rust yet); compaction and the full-context recovery; the
+prompt-cache marks (a Rust round pays the uncached prefix); history repair;
+lifecycle hooks; the MCP fleet; the OAuth refresh and the Keychain read (a 401
+only re-reads the credential file); image reads; resuming a round cut by
+`max_tokens`; the throttled partial `tool_args`; the extra write roots of
+`native-write-roots.json`; account switching on a spent plan; HTTP-date
+`retry-after`. The default flip needs the first four to land.
+
+**Next.** `bash` (command registry, freeze/thaw, rm guard) and `grep`/`glob`,
+then compaction with the cache marks, then the OAuth refresh; flip the default
+only when a real chat's tool set is inside `RUST_TOOLS`, and re-measure with
+`footprint` on the Mac.
+
+### Compaction and access renewal (card 4c25b5b8): status 2026-12-21
+
+Third slice. The Rust host now **compacts the context** and **renews the OAuth
+access**, so a long conversation or a token near its expiry no longer keeps a
+turn on Bun.
+
+**Done.**
+- Contract first: 7 new cases in `turn-host-contract.test.ts`. Compaction at the
+  agent's ceiling before the first request; recovery from a "prompt is too long"
+  400 (recalibrate, cut the oldest turns with the notice that quotes the
+  person's words, `compaction` and `retry` events, round redone); the readable
+  full-context error once compacting frees nothing. Renewal of a token past its
+  margin before the turn (file rewritten 0600, rest of the file kept, no lock
+  left); a 401 mid-turn renewed once and retried; a refused renewal; a lock held
+  by another process that renewed meanwhile (double-check, no second renewal).
+  The expected histories and token counts come from `compaction.ts` itself.
+  Red on the previous Rust build (23 pass, 7 fail), **30/30 green on the Bun
+  host and on the Rust host**. The fake API serves `/v1/oauth/token`
+  (`OAUTH_TOKEN_URL_OVERRIDE`, loopback only, as in `auth.ts`), a per-round
+  `requireToken` and `inputTokens`.
+- `native/turn-host/src/compaction.rs`: `compaction.ts`, `compaction-user-words.ts`
+  and the policy of `context-window.ts`, lengths in UTF-16 units like JS. The
+  calibration rides back on `end` when the spec carries one.
+- `native/turn-host/src/auth.rs`: both credential files (Claude Code, jcode),
+  the five-minute margin, `<file>.lock` with O_EXCL, 30 s stale, 20 s wait, the
+  re-read after the lock, atomic write 0600, the unsaved-pair memory.
+- `hostChoice` keeps on Bun a history that carries an image and, on a Mac with
+  the Keychain in use, a turn whose file token would need renewing, besides what
+  it already kept there. 43 unit tests, clippy clean with `-D warnings`.
+
+**Measure on macOS, 200 agents alive, each after a tool round.**
+
+    bun bench/turn-host-footprint.ts 200 tools
+
+macOS 27.3, Mac14,6, 2026-12-21. `phys_footprint` from `footprint -p <pid>`,
+summed over the distinct host processes; CPU from `ps -o time`; 400 API
+requests served on both sides, 200/200 turns still streaming when sampled.
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1462.0 MB | 36.5 MB | 9.67 s |
+| Rust | 40 | 131.2 MB | 3.3 MB | 0.40 s |
+
+11x less. The Linux PSS figure (38.2 MB) is not comparable: footprint counts
+each process's dirty and compressed pages whole. The first run of this bench on
+the Mac measured Bun against Bun: `topicsHome` falls back to `os.homedir()`,
+which ignores HOME on macOS, so the machine's own `hooks.json` kept every turn
+on Bun. The bench now sets `TOPICS_HOME` and warns when the Rust run is not
+served by `turn-host`.
+
+**Default flipped to Rust (card 7e654d95).** `hostChoice` now picks the Rust
+host unless `TOPICS_NATIVE_HOST=bun` (the way back, kept for a week). Measure
+redone with that default, `bun bench/turn-host-footprint.ts 200 tools`, macOS,
+2026-12-21:
+
+| host | processes | total | each | CPU (sum) |
+|---|---|---|---|---|
+| Bun | 40 | 1278.0 MB | 31.9 MB | 11.46 s |
+| Rust | 40 | 137.7 MB | 3.4 MB | 0.45 s |
+
+9.3x less (89%). `turn-host-contract.test.ts` (63 cases, with images, bash,
+MCP calls and hooks) is green on the Bun host and on the Rust binary through
+`TOPICS_TURN_HOST_CMD`.
+
+**Still on Bun.** A turn carrying `grep`, `glob`, `web_fetch`, the Topics tools
+or a delegation counter. Not ported inside Rust: the prompt-cache marks, history
+repair, resuming a round cut by `max_tokens`, account switching on a spent plan.
+
+### Renderer at rest (card feebaa55): status 2026-12-21
+
+Measured on the live app (window 2 h 20 old): main WebContent 935 MB footprint
+(peak 1.5 GB), 718 MB of it dirty `WebKit Malloc`; `heap` shows 625 MB of
+unclassed JS-side allocations and ~20,900 allocations of 16 KB (the JS GC
+blocks). The renderer main thread was 37% busy in `WebSocket` message handlers
+with the window doing nothing, at 14% CPU.
+
+Cause found by counting the frames a window receives over 40 s (a second
+socket opened from inside the page): `scripts:updated` was **44 frames and
+22 MB** in 40 s, ~500 KB each, about one a second, while every other frame type
+together was under 4 MB. The snapshot held **1,313 rows, 1,303 of them
+`running`** and 1,292 with a dead pid: scheduled-job commands whose stop had
+failed once. `finishCommand` returned early on `stopFailed` for ever, so the
+row never closed even after the process was gone, and every snapshot re-sent
+all of them. Each frame is parsed to strings and objects the GC then has to
+collect, which is the churn that inflates the malloc footprint.
+
+Cure (server): `finishCommand` is held by `stopFailed` only while the pid is
+alive; the detection cycle sweeps stop-failed rows with a dead pid
+(`settleDeadStopFailedCommands`); `broadcastScriptsUpdate` does not resend a
+snapshot identical to the last one. The declared owners of the heap probe sum
+to ~12 MB, so nothing in the client state explains the rest; the client cure,
+if the bar is still missed after this, needs a rebuilt app to measure.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`). The cure lives in the server and the running server was not restarted
+(it would end every live session); after the next restart the dead rows are
+closed at boot and the bar can be run on the live app.

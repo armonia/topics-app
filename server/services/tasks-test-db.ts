@@ -25,7 +25,7 @@ import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schem
 export function freshDb(): Database {
   const db = new Database(":memory:");
   db.run("PRAGMA foreign_keys = ON");
-  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT)`);
+  db.run(`CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT, slug TEXT)`);
   db.run(`CREATE TABLE topics (id TEXT PRIMARY KEY, effort TEXT, project_path TEXT)`);
   db.run(TASKS_DDL);
   db.run(TASKS_FK_STUBS_DDL);
@@ -39,7 +39,7 @@ export function freshDb(): Database {
     dispatch_idle_min INTEGER NOT NULL DEFAULT 5,
     dispatch_mcp TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER, review_checks TEXT,
-    dispatch_fanout INTEGER,
+    dispatch_fanout INTEGER, kickoff_rules TEXT,
     -- migration 053: mancava qui, e senza di lei ogni lettura del tetto VERO
     -- (riga '*', readGlobalCap) esplode invece di misurare.
     max_agents_auto INTEGER

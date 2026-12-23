@@ -207,7 +207,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     await send(askPage, askChat.id, "SCEN:ask scegli tu");
     const question = chatPanel(askPage, askChat.id).locator('[data-testid^="tool-call-row-"][data-status="waiting_for_input"]');
     await expect(question).toHaveCount(1, { timeout: 30_000 });
-    await expect(question.locator('[data-testid^="tool-input-form-"]')).toBeVisible();
+    await expect(askPage.locator('[data-testid^="tool-input-form-"]')).toBeVisible();
     const askRound0 = fake.requests.find((r) => r.scen === "ask" && r.round === 0);
     expect(askRound0?.toolUseIds, "the model asked with one tool_use").toHaveLength(1);
     const toolUseId = askRound0!.toolUseIds[0]!;
@@ -268,7 +268,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
 
     // ── The question: still there, answered now, delivered to the same tool_use. ──
     await expect(question, "the question panel is still open after the restart").toHaveCount(1, { timeout: 20_000 });
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = askPage.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await form.locator('input[type="radio"][value="Due"]').check();
     await form.getByTestId("ask-submit").click();

@@ -30,12 +30,15 @@
  * server would outlive a cut run. Measured: the test goes red right where the
  * registration contract breaks, on `kill(-pid, 0)` for the registered server.
  */
+import { testTmpBase } from "../helpers/test-tmp-base";
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROJECT_ROOT } from "./helpers";
 import { slackMs } from "../helpers/time-slack";
 import { readOrphanGuardRegistry } from "../helpers/orphan-guard";
+import { PRIVATE_SCRATCH_ENV } from "../setup/test-tmp-dirs";
 
 /** The test of the two-server file that boots one server and nothing else. */
 const CHILD_TEST_NAME = "a virgin server claims a todo card";
@@ -98,10 +101,16 @@ function isLoopback(address: string): boolean {
 
 let leftovers: { groups: number[]; roots: string[] } = { groups: [], roots: [] };
 let runnerGroup = 0;
+// The runner child gets a TMPDIR of its own CHOOSING (the preload would invent a
+// private one this test could not find), and its roots and its registry live
+// under it: that is where `testTmpDir` and the guard put them now.
+const childTmp = mkdtempSync(join(tmpdir(), "cut-run-"));
+const childBase = testTmpBase(childTmp);
 
 // This test exists to prove nothing is left behind, so it must not BE the thing
 // that leaves something behind when it fails.
 afterAll(() => {
+  rmSync(childTmp, { recursive: true, force: true });
   // A red assertion before the cut must not leave the runner itself behind.
   if (runnerGroup) {
     try { process.kill(-runnerGroup, "SIGKILL"); } catch { /* already gone */ }
@@ -110,14 +119,14 @@ afterAll(() => {
     try { process.kill(-group, "SIGKILL"); } catch { /* already gone */ }
   }
   for (const root of leftovers.roots) {
-    if (root.startsWith("/tmp/topics-test/")) rmSync(root, { recursive: true, force: true });
+    if (root.startsWith(childBase + "/")) rmSync(root, { recursive: true, force: true });
   }
 });
 
 test("a cut run leaves no server process group and no scratch folder", async () => {
   const runner = Bun.spawn(["bun", "test", "tests/integration/primary-role-two-servers-pairing.test.ts", "-t", CHILD_TEST_NAME], {
     cwd: PROJECT_ROOT,
-    env: { ...process.env },
+    env: { ...process.env, TMPDIR: childTmp, [PRIVATE_SCRATCH_ENV]: "1" },
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
@@ -129,16 +138,16 @@ test("a cut run leaves no server process group and no scratch folder", async () 
 
   // The run has started a server once it has registered one with the watchdog.
   const bootDeadline = Date.now() + slackMs(120_000);
-  let registry = readOrphanGuardRegistry(runner.pid);
+  let registry = readOrphanGuardRegistry(runner.pid, join(childBase, ".guards"));
   while (Date.now() < bootDeadline && (registry === null || registry.groups.length === 0)) {
     if (runner.exitCode !== null) break;
     await Bun.sleep(200);
-    registry = readOrphanGuardRegistry(runner.pid);
+    registry = readOrphanGuardRegistry(runner.pid, join(childBase, ".guards"));
   }
   expect(registry?.groups ?? []).not.toHaveLength(0);
   const { groups, roots } = registry as { groups: number[]; roots: string[] };
   leftovers = { groups, roots };
-  expect(roots.every((root) => root.startsWith("/tmp/topics-test/"))).toBe(true);
+  expect(roots.every((root) => root.startsWith(childBase + "/"))).toBe(true);
   expect(groups.every((group) => groupAlive(group))).toBe(true);
 
   // Not cut at the spawn, but once the server is really LISTENING: that is the

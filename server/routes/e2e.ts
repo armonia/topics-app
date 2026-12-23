@@ -81,6 +81,9 @@
  *                              non c'è modo di popolare quel registro, e senza
  *                              popolarlo non si può guardare la card della chat
  *                              aggiornarsi.
+ *   POST /api/test/mac-memory-pressure    stages a macOS memory reading for
+ *                              the admission gate, judged by the real verdict:
+ *                              a Linux runner is never a Mac out of memory.
  *   POST /api/test/terminal/park-idle     fa girare SUBITO lo sweep che
  *                              parcheggia le sessioni ferme. In produzione è un
  *                              timer al minuto con una soglia di mezz'ora:
@@ -132,6 +135,8 @@ import { observePlanUsage } from "../providers/native/usage-window";
 import { registerProvider, removeProvider } from "../providers";
 import { partialTurnRows } from "../lib/partial-turn-fixture";
 import { setInjectedSwapFreezeViews } from "../lib/swap-freeze-hold";
+import { macMemoryPressureVerdict, stageMacMemoryPressureReading, type MacMemoryPressureReading } from "../services/mac-memory-pressure-gate";
+import { resolveMacMemoryGateThresholds } from "../services/app-settings";
 import { setBenchStaleTimeout, setBenchStaleTick } from "../lib/stale-stream-sweep";
 import { setBenchEndedTtl } from "../lib/live-work";
 import { setChildPhase, type SubAgentPhase } from "../lib/subagent-runtime";
@@ -141,9 +146,24 @@ import { __resetPendingForTests } from "./auth";
 import { reloadAttentionTable } from "../attention/store";
 import type { SwapFreezeView } from "../../shared/swap-freeze";
 import { setReasoningHelperOverride } from "../reasoning-translation/default";
+import { setCloudRefusalHold } from "../services/dispatch-block-signal";
 
 /** The `sleep` children `POST /api/test/session-usage` spawned (a bun process holding memory), by session key. */
 const e2eSessionChildren = new Map<string, { pid: number; kill: () => void }>();
+/** The session keys whose CLI pid a test route registered (the child above, or the server itself for a background shell). */
+const e2eCliKeys = new Set<string>();
+
+/**
+ * What the hermetic boundary takes back: the children the test routes spawned and every CLI pid they registered.
+ * A pid left behind is not harmless: the server's own pid registered as a dead session's CLI makes the server a
+ * head of that session, so the process attribution no longer shares it between the live sessions of the next file.
+ */
+function releaseE2eSessionPids(): void {
+  for (const child of e2eSessionChildren.values()) child.kill();
+  e2eSessionChildren.clear();
+  for (const key of e2eCliKeys) clearSessionCliPid(key);
+  e2eCliKeys.clear();
+}
 
 /** Attivo solo dove `start-test-server.sh` lo dichiara. */
 export function e2eRoutesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -248,6 +268,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // own, but a spec that dies mid-hold would leave it armed on the next
       // file: here, where the files separate, it is dropped regardless.
       releaseDispatchHold();
+      // And the macOS reading a spec staged for the memory gate.
+      stageMacMemoryPressureReading(null);
       // Same for the stale-stream threshold a spec cut to 1 s.
       setBenchStaleTimeout(null);
       setBenchStaleTick(null);
@@ -256,6 +278,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       // that shows the pairing screen leaves one pending, and every later file
       // would open under the approval card that covers the bottom-right corner.
       __resetPendingForTests();
+      // The session pids and children the test routes registered for the file that ends.
+      releaseE2eSessionPids();
       const snap = loadBaseline();
       if (!snap) {
         // Meglio un errore esplicito che un reset silenziosamente saltato: chi
@@ -400,6 +424,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         // dichiara un padre vivo (il server stesso) invece di disarmare lo
         // sweep, così il test cammina sulla strada di produzione.
         setSessionCliPid(body.sessionKey, process.pid);
+        e2eCliKeys.add(body.sessionKey);
         registerBackgroundShell({
           sessionKey: body.sessionKey,
           topicId: body.topicId ?? null,
@@ -455,6 +480,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
         const child = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore", stderr: "ignore" });
         e2eSessionChildren.set(body.sessionKey, child);
         setSessionCliPid(body.sessionKey, child.pid);
+        e2eCliKeys.add(body.sessionKey);
       }
       if (body.input || body.output || body.cacheRead) {
         recordTurnUsage(body.sessionKey, {
@@ -477,6 +503,36 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
       const views = Array.isArray(body?.views) ? body!.views! : [];
       setInjectedSwapFreezeViews(views);
       return json({ ok: true, views: views.length });
+    }
+
+    // POST /api/test/mac-memory-pressure {reading} — a macOS memory reading for
+    // the admission gate, judged by the REAL verdict.
+    //
+    // Same reason as `swap-freeze`: the gate closes only on a Mac really out of
+    // memory (swap growing, compressor with free pages short, the kernel at
+    // warn), and a Linux runner never is. The verb stages the READING only
+    // (`stageMacMemoryPressureReading`): the sentence, the resource block, the
+    // tick that holds the queue, the chip and the thread line are production
+    // code. `platform` is forced to darwin. `{ reading: null }` clears it, and
+    // so does the hermetic reset.
+    if (method === "POST" && pathname === "/api/test/mac-memory-pressure") {
+      const body = (await req.json().catch(() => null)) as { reading?: Partial<MacMemoryPressureReading> | null } | null;
+      const r = body?.reading;
+      const staged: MacMemoryPressureReading | null = r ? {
+        platform: "darwin",
+        swapUsedMB: r.swapUsedMB ?? null,
+        swapTotalMB: r.swapTotalMB ?? null,
+        swapGrowthMB: r.swapGrowthMB ?? null,
+        compressorPages: r.compressorPages ?? null,
+        pageSize: r.pageSize ?? null,
+        totalRamBytes: r.totalRamBytes ?? null,
+        pressureLevel: r.pressureLevel ?? null,
+        availMB: r.availMB ?? null,
+      } : null;
+      stageMacMemoryPressureReading(staged);
+      // The sentence the gate composes for it, so the spec asserts the product's text, not a copy.
+      const verdict = staged ? macMemoryPressureVerdict(staged, resolveMacMemoryGateThresholds()) : null;
+      return json({ ok: true, staged: !!staged, cause: verdict?.cause ?? null, reason: verdict?.reason ?? null });
     }
 
     // POST /api/test/claude-sessions/reap {aheadMs} - one pass of the session
@@ -748,7 +804,7 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
     // la colonna si scrive a mano, ed è l'unico punto in cui questo file lo fa.
     const gate = /^\/api\/test\/tasks\/([^/]+)\/dispatch-gate$/.exec(pathname);
     if (method === "POST" && gate) {
-      const body = (await req.json().catch(() => null)) as { attempts?: number; deferMinutes?: number; deferReason?: string } | null;
+      const body = (await req.json().catch(() => null)) as { attempts?: number; deferMinutes?: number; deferReason?: string; cloudRefusal?: { repo: string; until: string } } | null;
       const taskId = decodeURIComponent(gate[1]);
       try {
         const svc = createTaskService(db);
@@ -762,6 +818,8 @@ export function createE2eRouter(ctx: AppContext, hooks: E2eRouterHooks = {}): Ro
             minutes: body.deferMinutes,
           });
         }
+        // The overflow round writes this hold when every cloud account is refused the repo.
+        if (body?.cloudRefusal) setCloudRefusalHold(taskId, body.cloudRefusal);
         const task = svc.get(taskId)?.task ?? null;
         if (!task) return json({ error: "task_not_found" }, 404);
         return json({ ok: true, task });

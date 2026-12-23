@@ -261,7 +261,7 @@ export async function callGetTask(
 
 export async function callWaitForCondition(
   args: ParsedArgs,
-  toolArgs: { task_id?: unknown; reason?: unknown; minutes?: unknown },
+  toolArgs: { task_id?: unknown; reason?: unknown; minutes?: unknown; until_task_id?: unknown },
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) {
@@ -272,6 +272,7 @@ export async function callWaitForCondition(
   }
   const reqBody: Record<string, unknown> = { reason: toolArgs.reason };
   if (typeof toolArgs.minutes === "number" && Number.isFinite(toolArgs.minutes)) reqBody.minutes = toolArgs.minutes;
+  if (typeof toolArgs.until_task_id === "string" && toolArgs.until_task_id.trim()) reqBody.until_task_id = toolArgs.until_task_id.trim();
   const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/defer`;
   const res = await httpJson<{ dispatchDeferredUntil?: string; dispatchState?: string }>(args, "POST", path, reqBody, fetchImpl);
   // Il server può RIFIUTARE l'attesa: troppe di fila sulla stessa condizione, o
@@ -309,6 +310,22 @@ export async function callWaitForMail(
     ? "The task is parked on this wait until the mail arrives or the deadline passes. Your turn is done: do not move it to review, and do not call wait_for_condition."
     : "You will get ONE message in this chat when the mail arrives, or when the deadline passes without it. You may end your turn.";
   return `Waiting for the mail (wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). ${tail}`;
+}
+
+export async function callWaitForPr(
+  args: ParsedArgs,
+  toolArgs: { repo?: unknown; number?: unknown; until?: unknown; expires_at?: unknown; expires_in_minutes?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.repo !== "string" || !toolArgs.repo.trim()) throw new Error("wait_for_pr: 'repo' (owner/name) is required");
+  if (typeof toolArgs.number !== "number") throw new Error("wait_for_pr: 'number' is required");
+  if (typeof toolArgs.until !== "string") throw new Error("wait_for_pr: 'until' is required");
+  const body: Record<string, unknown> = { repo: toolArgs.repo, number: toolArgs.number, until: toolArgs.until };
+  if (typeof toolArgs.expires_at === "string" && toolArgs.expires_at) body.expires_at = toolArgs.expires_at;
+  if (typeof toolArgs.expires_in_minutes === "number" && Number.isFinite(toolArgs.expires_in_minutes)) body.expires_in_minutes = toolArgs.expires_in_minutes;
+  if (!body.expires_at && body.expires_in_minutes === undefined) throw new Error("wait_for_pr: a deadline is required ('expires_at' or 'expires_in_minutes')");
+  const res = await httpJson<{ waitId?: string; expiresAt?: string }>(args, "POST", `/api/sessions/${encodeURIComponent(args.sessionKey)}/pr-waits`, body, fetchImpl);
+  return `Waiting for ${toolArgs.repo}#${toolArgs.number} (${toolArgs.until}; wait ${res?.waitId}, until ${res?.expiresAt ?? "the deadline"}). You will get ONE message in this chat at the outcome or at the deadline, with no model turn in between. End your turn now.`;
 }
 
 export async function callCancelMailWait(

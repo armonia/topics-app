@@ -71,7 +71,13 @@ import { ChecksInterruptedError } from "./checks-gate";
 import { cardTag, reusablePullRequest, supersedePreviousDelivery } from "./ci-supersede";
 import { CI_PUSH_TIMEOUT_MS, type CiStep, pushRejectedAsNonFastForward, reportStepFault } from "./ci-evidence-fault";
 import { reviewChecksStopping } from "./review-checks-brakes";
+import { GITHUB_QUEUE_FULL_CODE, cancelRunsInBulk, githubGate, githubLane, isGithubCall } from "./github-gate";
+import { slimBody, splitIncluded } from "./github-etag";
+export { slimBody, splitIncluded };
 import type { QueueMode } from "./merge-queue";
+import { mergeQueuePort, type RequeueState } from "./merge-queue-graphql";
+import type { MergeGroupRun } from "./merge-group-verdict";
+import { redLogRows } from "./ci-fail-log";
 
 /** No verdict this long after the push is NOT MEASURED (42 min measured in a 10-PR burst). */
 export const CI_E2E_DEADLINE_MS = 60 * 60_000;
@@ -95,6 +101,15 @@ export const CI_API_ERRORS_MAX = 5;
 export const CI_CALL_TIMEOUT_MS = 60_000;
 export const CI_CONFIG_PATH = ".github/workflows/ci.yml";
 export const CI_BASE_BRANCH = "main";
+/** The label `visual.yml` reads to regenerate the reference screenshots on a pull request. */
+export const SCREENSHOT_LABEL = "aggiorna-screenshot";
+
+export interface PullRequestWithLabels { number: number; labels?: Array<{ name?: string }> }
+
+/** True when a pull request other than `pr` still carries the label that asks for the reference screenshots. */
+export function otherPullRequestHoldsScreenshotLabel(prs: PullRequestWithLabels[], pr: number): boolean {
+  return prs.some((p) => p.number !== pr && (p.labels ?? []).some((l) => l.name === SCREENSHOT_LABEL));
+}
 
 /** What unblocks a row whose run ended without a verdict, in the words of the card. */
 const NEEDS_A_NEW_COMMIT = "this same commit cannot be measured again, only a new commit can";
@@ -124,6 +139,19 @@ const NO_OWN_COMMIT =
   `Either the work of this card is already in ${CI_BASE_BRANCH}, or it never touched the repo at all.`;
 const E2E_JOB = /^e2e( \(\d+\))?$/;
 const PREPARE_JOB = "prepare-e2e";
+/** The first job of ci.yml: the e2e shards of a run can only be skipped on purpose once it answered. */
+const CHANGES_JOB = "changes";
+/**
+ * THE E2E OF A PULL REQUEST RUN IN THE MERGE GROUP (18/12/2026). Every card paid two
+ * full CI runs, ~28 jobs each, on an organisation that may run 20 at once: the merge
+ * queue sat still for hours. The pull request now runs only the fast checks (gates,
+ * the unit tests it touches) and ci.yml skips its e2e jobs; the merge group still runs
+ * the whole suite before main moves. So a pull request run whose `changes` job is green
+ * and whose e2e jobs are all `skipped` is not a run without a verdict: the row says the
+ * e2e is the queue's, as a skipped row (`ok`, never a claimed pass).
+ */
+export const E2E_DEFERRED_TO_QUEUE =
+  "the pull request CI runs no e2e: the merge group runs the whole e2e suite before main moves";
 /** The jobs whose red stops the e2e shards of a pull request (scripts/e2e-stop-on-red.sh). */
 const SHARD_STOPPERS = new Set(["unit", "gates"]);
 /** The job and step of ci.yml whose conclusion is the unit verdict. */
@@ -167,7 +195,9 @@ export type CiEvidence =
   | { kind: "pending"; run: GithubRun | null }
   | { kind: "pass"; run: GithubRun; jobs: GithubJob[] }
   | { kind: "fail"; run: GithubRun; jobs: GithubJob[]; failed: GithubJob[]; redElsewhere?: string }
-  | { kind: "notMeasured"; run: GithubRun | null; reason: string };
+  | { kind: "notMeasured"; run: GithubRun | null; reason: string }
+  /** The pull request run left every e2e job to the merge group on purpose: nothing to read here, nothing missing either. */
+  | { kind: "deferred"; run: GithubRun; reason: string };
 
 /** `git@github.com:owner/name.git` or `https://github.com/owner/name(.git)` to `owner/name`. */
 export function repoFromRemote(url: string): string | null {
@@ -193,6 +223,20 @@ export function latestCiRun(sha: string, runs: GithubRun[], workflowFile?: strin
   return mine.reduce<GithubRun | null>((best, r) => (!best || r.id > best.id ? r : best), null);
 }
 
+/** The job of ci.yml that runs the specs a pull request touched, for the screens. Its red step is a warning, never the job's verdict. */
+export const PR_SCREENS_JOB = "e2e screens (pull request)";
+const TOUCHED_STEP = "E2E dei file toccati (pull request, per gli scatti)";
+const TOUCHED_WARN_STEP = "Warn on a red touched spec";
+
+/** The screens job when `check:e2e-touched` ended red on it (the warn step only runs then), else null. */
+function redTouchedSpecs(jobs: GithubJob[]): GithubJob | null {
+  const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+  const steps = screens?.steps ?? [];
+  const red = steps.some((s) => s.name === TOUCHED_STEP && s.status === "completed" && s.conclusion === "failure")
+    || steps.some((s) => s.name === TOUCHED_WARN_STEP && s.status === "completed" && s.conclusion === "success");
+  return screens && red ? screens : null;
+}
+
 /** The e2e outcome of `sha`, given the runs listed for it and the jobs of its latest run. */
 export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[]): CiEvidence {
   const run = latestCiRun(sha, runs);
@@ -207,6 +251,18 @@ export function readE2eEvidence(sha: string, runs: GithubRun[], jobs: GithubJob[
     return { kind: "notMeasured", run, reason: `${PREPARE_JOB} concluded ${prepare.conclusion ?? "without a conclusion"}: the e2e shards did not run` };
   }
   const e2e = jobs.filter((j) => E2E_JOB.test(j.name));
+  const changes = jobs.find((j) => j.name === CHANGES_JOB);
+  if (e2e.length > 0 && changes?.conclusion === "success"
+    && e2e.every((j) => j.status === "completed" && j.conclusion === "skipped")) {
+    // The full e2e is the queue's, but the touched specs of the card ran in
+    // PR_SCREENS_JOB and its red step is only a warning there (the job is green):
+    // a red touched spec stops the delivery here, not one merge-queue round later.
+    const screens = jobs.find((j) => j.name === PR_SCREENS_JOB);
+    if (screens && screens.status !== "completed") return { kind: "pending", run };
+    const red = redTouchedSpecs(jobs);
+    if (red) return { kind: "fail", run, jobs: [red], failed: [red] };
+    return { kind: "deferred", run, reason: E2E_DEFERRED_TO_QUEUE };
+  }
   if (e2e.length === 0) {
     return run.status === "completed"
       ? { kind: "notMeasured", run, reason: "the CI run finished without any e2e job" }
@@ -397,8 +453,54 @@ export function readGenericJobEvidence(
   return { kind: "notMeasured", run, reason: `the job "${jobName}" concluded ${job.conclusion ?? "without a conclusion"}` };
 }
 
+/** The workflow of the visual screens: its jobs are not in ci.yml, so the e2e row reads them from here. */
+export const VISUAL_WORKFLOW = "visual.yml";
+
+/** Every pull request run of the visual workflow for `sha`, newest first. */
+export function visualRuns(sha: string, runs: GithubRun[]): GithubRun[] {
+  const config = `.github/workflows/${VISUAL_WORKFLOW}`;
+  return runs.filter((r) => r.head_sha === sha && r.event === "pull_request" && (r.path === config || r.path.startsWith(`${config}@`)))
+    .sort((a, b) => b.id - a.id);
+}
+
+/**
+ * The visual workflow of `sha` as a verdict on the e2e row. A pull request whose
+ * `screens` job is red, or whose `regenerate` could not redo the baselines
+ * ("a person looks"), is a red delivery: reading only ci.yml called it green and
+ * woke a reviewer on it (card b5ee95ea, run 50779036948). No visual run at all
+ * is no opinion, never a red.
+ */
+export function readVisualEvidence(sha: string, runs: GithubRun[], jobsOfRun: Map<number, GithubJob[]>): CiEvidence | null {
+  // A `labeled` event makes a newer run with `screens` skipped: it must not hide the real one.
+  const candidates = visualRuns(sha, runs);
+  const run = candidates.find((r) => {
+    const s = (jobsOfRun.get(r.id) ?? []).find((j) => j.name === "screens");
+    return s && s.conclusion !== "skipped";
+  }) ?? candidates[0];
+  if (!run) return null;
+  const jobs = jobsOfRun.get(run.id) ?? [];
+  const screens = jobs.find((j) => j.name === "screens");
+  const regenerate = jobs.find((j) => j.name === "regenerate");
+  if (!screens) return run.status === "completed" ? null : { kind: "pending", run };
+  if (screens.status !== "completed" || (regenerate && regenerate.status !== "completed")) return { kind: "pending", run };
+  if (regenerate?.conclusion === "failure") return { kind: "fail", run, jobs: [screens, regenerate], failed: [regenerate] };
+  if (screens.conclusion === "failure") {
+    // `regenerate` exits 0 even when it redid nothing: only a committed baseline cures a red screens.
+    const commit = jobs.find((j) => j.name === "commit-baselines");
+    if (commit && commit.status !== "completed") return { kind: "pending", run };
+    if (commit?.conclusion !== "success") return { kind: "fail", run, jobs: [screens], failed: [screens] };
+  }
+  return null;
+}
+
 /** The outcome a declared CI row reads from the same run. */
 export function readCiEvidence(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
+  const base = readCiEvidenceOfCi(check, sha, runs, jobs, jobsOfRun);
+  if (check.cmd.trim() !== E2E_CI_CHECK.cmd || (base.kind !== "pass" && base.kind !== "deferred")) return base;
+  return readVisualEvidence(sha, runs, jobsOfRun ?? new Map()) ?? base;
+}
+
+function readCiEvidenceOfCi(check: ReviewCheck, sha: string, runs: GithubRun[], jobs: GithubJob[], jobsOfRun?: Map<number, GithubJob[]>): CiEvidence {
   if (isUnitRow(check)) return readUnitEvidence(sha, runs, jobs);
   if (isGatesRow(check)) return readGatesEvidence(sha, runs, jobs);
   const genericJob = check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
@@ -459,17 +561,26 @@ export function ciSkipped(check: ReviewCheck, reason: string): CheckRun {
   return { name: check.name, cmd: check.cmd, ok: true, code: 0, ms: 0, timedOut: false, skipped: true, tail: `SKIPPED: ${reason}` };
 }
 
+/** A row the pull request CI left to the merge group: skipped like `ciSkipped`, and it says why. */
+export function ciDeferredToQueue(check: ReviewCheck, reason: string, ctx: RunContext & { ms?: number; run: GithubRun }): CheckRun {
+  return {
+    ...ciSkipped(check, reason), ms: ctx.ms ?? 0, deferredToQueue: true, ciCommit: ctx.run.head_sha,
+    tail: [`SKIPPED: ${reason}`, ...contextLines(ctx.run, ctx)].join("\n"),
+  };
+}
+
 /** The CheckRun of a settled outcome (a pending one is not a row). */
-export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}): CheckRun {
+export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { kind: "pending" }>, ms: number, ctx: RunContext = {}, failRows: readonly string[] = []): CheckRun {
   if (outcome.kind === "notMeasured") return ciNotMeasured(check, outcome.reason, { ...ctx, ms, run: outcome.run });
+  if (outcome.kind === "deferred") return ciDeferredToQueue(check, outcome.reason, { ...ctx, ms, run: outcome.run });
   const unit = isUnitRow(check);
   const gates = isGatesRow(check);
   const genericJob = unit || gates || check.cmd.trim() === E2E_CI_CHECK.cmd ? null : ciEvidenceJobName(check);
   const label = unit ? "unit tests" : gates ? "typecheck, lint and static guard rails" : genericJob ? `job ${genericJob}` : "e2e";
-  const gateSteps = gates ? Object.values(GATES_STEPS).map((name) => {
-    const step = outcome.jobs.find((job) => job.name === GATES_JOB)?.steps?.find((candidate) => candidate.name === name);
-    return `${name} ${step?.conclusion ?? "without a conclusion"}`;
-  }) : [];
+  const gateSteps = gates ? [
+    ...Object.values(GATES_STEPS).map((name) => `${name} ${outcome.jobs[0]?.steps?.find((candidate) => candidate.name === name)?.conclusion ?? "without a conclusion"}`),
+    ...(outcome.jobs[0]?.steps ?? []).filter((extra) => extra.conclusion === "failure" && !(Object.values(GATES_STEPS) as string[]).includes(extra.name)).map((extra) => `${extra.name} failure`), // a red step outside GATES_STEPS, e.g. a spec-flow check
+  ] : [];
   const jobList = unit
     ? `step "${UNIT_STEP}" of job ${UNIT_JOB}: ${outcome.kind === "pass" ? "success" : "failure"}`
     : gates
@@ -497,6 +608,7 @@ export function ciCheckRun(check: ReviewCheck, outcome: Exclude<CiEvidence, { ki
       ...contextLines(outcome.run, ctx),
       jobList,
       ...failureDetails,
+      ...failRows,
     ].join("\n"),
   };
 }
@@ -523,6 +635,11 @@ export interface GithubPort {
   openPullRequest(cwd: string, repo: string, branch: string): Promise<Got<PullRequestRef | null>>;
   draftPullRequest(cwd: string, repo: string, branch: string, title: string, body: string): Promise<Got<PullRequestRef>>;
   closePullRequest(cwd: string, repo: string, pr: number, comment: string): Promise<Got<"closed">>;
+  /**
+   * Moves the label that asks for the reference screenshots to be regenerated from the card's
+   * earlier pull requests (any state) that still wear it to `pr`. Optional so older fakes keep compiling.
+   */
+  carryScreenshotLabel?(cwd: string, repo: string, tag: string, pr: number): Promise<Got<"carried" | "none">>;
   setPullRequestTitle?(cwd: string, repo: string, pr: number, title: string): Promise<Got<"titled">>; // optional: older fakes keep compiling
   /** Takes a draft pull request out of draft, so GitHub will actually merge it. */
   markReady(cwd: string, repo: string, pr: number): Promise<Got<"ready">>;
@@ -541,6 +658,14 @@ export interface GithubPort {
   mergeQueue?(cwd: string, repo: string): Promise<QueueMode>;
   /** The branch's latest pull request on GitHub, any state, or null: read every land, so a restart sees what the queue did. */
   queueState?(cwd: string, repo: string, branch: string): Promise<Got<QueuedPullRequest | null>>;
+  /** What a re-enqueue needs to know about an open pull request: node id, head, mergeability and the required checks red on its head. Optional: older fakes keep compiling. */
+  requeueState?(cwd: string, repo: string, pr: number): Promise<Got<RequeueState>>;
+  /** Puts the pull request back in the merge queue (GraphQL `enqueuePullRequest`), only if its head is still `expectedHead`. Never `gh pr merge`. */
+  enqueuePullRequest?(cwd: string, pullRequestId: string, expectedHead: string): Promise<Got<"enqueued">>;
+  /** The jobs of the pull request's latest `merge_group` run, or null when the queue never ran one: why the queue threw it out. */
+  mergeGroupRun?(cwd: string, repo: string, pr: number): Promise<Got<MergeGroupRun | null>>;
+  /** The last lines of a job's log, for the card the red goes back to. */
+  jobLogTail?(cwd: string, repo: string, jobId: number): Promise<Got<string>>;
   /** Turns GitHub's auto-merge back off, so a land that gave up is not merged later behind its back. */
   disableAutoMerge(cwd: string, repo: string, pr: number): Promise<Got<"disabled">>;
   /** What the pull request looks like right now: still a draft, merged, and the merge commit GitHub produced. */
@@ -557,6 +682,9 @@ export interface GithubPort {
   /** The pull request runs of one branch, any status. */
   branchRuns(repo: string, branch: string): Promise<Got<GithubRun[]>>;
   cancelRun(repo: string, runId: number): Promise<Got<void>>;
+  /** Many cancellations as ONE bulk operation (github-gate.ts: paced, or sent from a node); one answer per id. */
+  cancelRuns?(repo: string, runIds: readonly number[]): Promise<Array<Got<void>>>;
+  failedLog?(repo: string, jobId: number): Promise<Got<string>>;
 }
 
 export type PullRequestRef = { number: number; url: string; /** The commit the pull request currently points at, when the lookup asked for it. */ headRefOid?: string; /** The tip of the base branch the pull request is measured against, when the lookup asked for it. */ baseRefOid?: string };
@@ -567,7 +695,7 @@ export type PullRequestState = {
   checksGreen?: boolean;
 };
 /** `armed`: auto-merge on or in the queue. `dequeued`: the last queue event after the head's last push is a removal. */
-export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean };
+export type QueuedPullRequest = { number: number; state: "OPEN" | "CLOSED" | "MERGED"; mergeCommit: string | null; headRefOid: string | null; armed: boolean; dequeued: boolean; /** The pull request targets the repository's default branch, as GitHub says; absent when not asked. */ intoDefault?: boolean; /** Removals from the merge queue since the head's last push; absent when not asked. */ dequeues?: number };
 export type OpenPullRequest = PullRequestRef & { headRefName: string; title: string; isDraft?: boolean };
 
 type Spawned = { code: number; out: string; err: string };
@@ -583,7 +711,12 @@ type Spawned = { code: number; out: string; err: string };
 /** How long the output of an exited call may keep draining through a lingering child. */
 const EXIT_DRAIN_MS = 2_000;
 
-export function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+export async function spawnCapped(argv: string[], cwd: string, capMs = CI_CALL_TIMEOUT_MS): Promise<Spawned> {
+  if (isGithubCall(argv)) {
+    // The server's one GitHub queue, BEFORE the cap starts. A full queue answers like a failed call (never a throw).
+    try { await githubGate().acquire(githubLane(argv)); }
+    catch (e) { return { code: GITHUB_QUEUE_FULL_CODE, out: "", err: e instanceof Error ? e.message : String(e) }; }
+  }
   return new Promise((resolve) => {
     const ownGroup = process.platform !== "win32";
     let out = "";
@@ -650,46 +783,6 @@ async function call<T>(argv: string[], cwd: string, parse: (out: string) => T): 
  */
 const ETAG_CACHE = new Map<string, { etag: string; body: string }>();
 export const ETAG_CACHE_MAX = 500;
-
-/** Splits `gh api -i` output into status line, headers and body. */
-export function splitIncluded(out: string): { status: number; etag: string | null; body: string } {
-  const text = out.replace(/\r\n/g, "\n");
-  const cut = text.indexOf("\n\n");
-  const head = cut < 0 ? text : text.slice(0, cut);
-  const body = cut < 0 ? "" : text.slice(cut + 2);
-  const status = Number(head.match(/^HTTP\/\S+\s+(\d{3})/)?.[1] ?? 0);
-  const etag = head.match(/^etag:\s*(.+)$/im)?.[1]?.trim() ?? null;
-  return { status, etag, body };
-}
-
-/**
- * The cached copy keeps only what the readers look at. A runs page carries a
- * `repository` and `head_repository` object per run (most of its ~100 KB) and a
- * jobs page a full record per step: nested objects of each listed item are
- * dropped and steps keep name, status and conclusion. Same answer for every
- * reader (GithubRun, GithubJob, main-ci-watch), a fraction of the memory.
- */
-export function slimBody(body: string): string {
-  let parsed: unknown;
-  try { parsed = JSON.parse(body); } catch { return body; }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return body;
-  const page = parsed as Record<string, unknown>;
-  for (const field of ["workflow_runs", "jobs"]) {
-    const list = page[field];
-    if (!Array.isArray(list)) continue;
-    page[field] = list.map((item) => {
-      if (!item || typeof item !== "object") return item;
-      const kept: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(item as Record<string, unknown>)) {
-        if (k === "steps" && Array.isArray(v)) {
-          kept.steps = v.map((st: Record<string, unknown>) => ({ name: st?.name, status: st?.status, conclusion: st?.conclusion }));
-        } else if (!v || typeof v !== "object" || Array.isArray(v)) kept[k] = v;
-      }
-      return kept;
-    });
-  }
-  return JSON.stringify(page);
-}
 
 /** `gh api <path>` with If-None-Match: a 304 returns the cached body for free. */
 export async function conditionalApi(path: string, cwd: string, run: typeof spawnCapped = spawnCapped): Promise<Spawned> {
@@ -784,21 +877,7 @@ export function githubPort(): GithubPort {
       const { mergeQueueOn } = await import("./merge-queue");
       return mergeQueueOn(cwd, repo);
     },
-    queueState: (cwd, repo, branch) => {
-      const [owner, name] = repo.split("/");
-      return call(["gh", "api", "graphql",
-        "-f", "query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){defaultBranchRef{name} pullRequests(headRefName:$b,first:1,orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state baseRefName headRefOid mergeCommit{oid} autoMergeRequest{enabledAt} mergeQueueEntry{state} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,HEAD_REF_FORCE_PUSHED_EVENT,PULL_REQUEST_COMMIT]){nodes{__typename}}}}}}",
-        "-f", `o=${owner}`, "-f", `n=${name}`, "-f", `b=${branch}`], cwd, (o) => {
-        type Node = { number: number; state: string; baseRefName?: string; headRefOid?: string; mergeCommit?: { oid: string } | null; autoMergeRequest?: unknown; mergeQueueEntry?: unknown; timelineItems?: { nodes?: Array<{ __typename?: string }> } };
-        const parsed = JSON.parse(o) as { data?: { repository?: { defaultBranchRef?: { name?: string } | null; pullRequests?: { nodes?: Node[] } } | null } };
-        const nodes = parsed.data?.repository?.pullRequests?.nodes;
-        if (!nodes) throw new Error("no pull requests in the answer");
-        const p = nodes[0]; if (!p) return null;
-        const state = p.state === "MERGED" || p.state === "CLOSED" ? p.state : "OPEN";
-        const last = p.timelineItems?.nodes?.at(-1)?.__typename;
-        return { number: p.number, state, mergeCommit: p.mergeCommit?.oid ?? null, headRefOid: p.headRefOid ?? null, armed: Boolean(p.autoMergeRequest || p.mergeQueueEntry), dequeued: last === "RemovedFromMergeQueueEvent", intoDefault: Boolean(p.baseRefName) && p.baseRefName === parsed.data?.repository?.defaultBranchRef?.name };
-      });
-    },
+    ...mergeQueuePort(call),
     disableAutoMerge: (cwd, repo, pr) => call(
       ["gh", "pr", "merge", String(pr), "--repo", repo, "--disable-auto"], cwd, () => "disabled" as const),
     pullRequestState: (cwd, repo, pr) => call(
@@ -831,6 +910,15 @@ export function githubPort(): GithubPort {
         return { number: n, url };
       });
     },
+    carryScreenshotLabel: async (cwd, repo, tag, pr) => {
+      // The label is spent (removed) once the baselines are committed, so a sibling pull request that still wears it is an unmet request.
+      const held = await call(
+        ["gh", "pr", "list", "--repo", repo, "--state", "all", "--search", `"${tag}" in:title`, "--json", "number,labels", "--limit", "20"], cwd,
+        (o) => otherPullRequestHoldsScreenshotLabel(JSON.parse(o) as PullRequestWithLabels[], pr));
+      if (!held.ok) return held;
+      if (!held.value) return { ok: true, value: "none" };
+      return call(["gh", "pr", "edit", String(pr), "--repo", repo, "--add-label", SCREENSHOT_LABEL], cwd, () => "carried" as const);
+    },
     runs: (repo, sha) => conditionalCall(`repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=20`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     jobs: (repo, runId) => conditionalCall(`repos/${repo}/actions/runs/${runId}/jobs?filter=latest&per_page=100`,
@@ -844,6 +932,9 @@ export function githubPort(): GithubPort {
     branchRuns: (repo, branch) => conditionalCall(`repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=pull_request&per_page=50`,
       (o) => listField<GithubRun>(o, "workflow_runs")),
     cancelRun: (repo, runId) => call(["gh", "run", "cancel", String(runId), "--repo", repo], process.cwd(), () => undefined),
+    cancelRuns: async (repo, runIds) => (await cancelRunsInBulk(repo, runIds, process.cwd(), spawnCapped))
+      .map((r): Got<void> => (r.code === 0 ? { ok: true, value: undefined } : failed(r.argv, r))),
+    failedLog: (repo, jobId) => call(["gh", "api", `repos/${repo}/actions/jobs/${jobId}/logs`], process.cwd(), (o) => o),
   };
 }
 
@@ -969,6 +1060,8 @@ export async function awaitCiEvidence(
     if (!pr.ok) return fault("draft-pr", `cannot open or find the draft pull request: ${pr.error}`, true);
     await supersedePreviousDelivery(port, { cwd, repo: repo.value, taskId: input.taskId, branch: branchName, sha, pr: pr.value, baseBranch: CI_BASE_BRANCH })
       .catch(() => undefined);
+    // A redelivery opens a NEW pull request: the request to regenerate the screenshots must follow it (417e8c5e, 5 rounds red).
+    await port.carryScreenshotLabel?.(cwd, repo.value, cardTag(input.taskId), pr.value.number).catch(() => undefined);
   }
   const ctx: RunContext = { repo: repo.value, prUrl: pr.value.url };
   const pushedAt = now();
@@ -1012,12 +1105,14 @@ export async function awaitCiEvidence(
       // Rows that name another workflow file read the jobs of THAT run.
       const extra = new Map<number, GithubJob[]>();
       let extraError: string | null = null;
-      for (const file of new Set(checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f))) {
-        const other = latestCiRun(sha, runs.value, file);
-        if (!other) continue;
-        const got = await port.jobs(repo.value, other.id);
-        if (got.ok) extra.set(other.id, got.value);
-        else extraError = got.error;
+      const visual = checks.some((c) => c.cmd.trim() === E2E_CI_CHECK.cmd) ? [VISUAL_WORKFLOW] : [];
+      for (const file of new Set([...checks.map(ciEvidenceWorkflow).filter((f): f is string => !!f), ...visual])) {
+        const others = file === VISUAL_WORKFLOW ? visualRuns(sha, runs.value) : [latestCiRun(sha, runs.value, file)].filter((r): r is GithubRun => !!r);
+        for (const other of others) {
+          const got = await port.jobs(repo.value, other.id);
+          if (got.ok) extra.set(other.id, got.value);
+          else extraError = got.error;
+        }
       }
       if (jobs.ok && !extraError) {
         errors = 0;
@@ -1137,7 +1232,8 @@ export async function awaitCiEvidence(
           noRun ||= !outcome.run;
           continue;
         }
-        settled.set(check, ciCheckRun(check, deadEnd(check, outcome), elapsed(), ctx));
+        const verdict = deadEnd(check, outcome);
+        settled.set(check, ciCheckRun(check, verdict, elapsed(), ctx, isUnitRow(check) ? await redLogRows(port, repo.value, verdict) : []));
       }
       // ONE RED ENDS THE ROUND, like the local commands (`review-checks.ts`:
       // sequential, stop at the first red). An actionable red used to be

@@ -63,6 +63,7 @@ import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
+import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
 import { CloseChatBridge } from './components/Chat/CloseChatButton';
@@ -76,6 +77,9 @@ import { TopicsMenuPortal } from './app/TopicsMenuPortal';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
+import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
@@ -342,6 +346,19 @@ function App() {
 
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
+  // The bell lists every chat's open questions and answers them through the same sender as the chat.
+  // The sender goes through a ref: `sendMessage` changes identity with the socket state, and re-running the load on each change would re-render the whole app.
+  const openQuestionSendRef = useRefMirror(sendMessage);
+  useEffect(() => {
+    registerOpenQuestionSender((...args: Parameters<typeof sendMessage>) => openQuestionSendRef.current(...args));
+    loadAllOpenQuestions();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
+    });
+    // Frames sent while the socket was down are lost: read the whole list again on every re-open.
+    const offReconnect = subscribeReconnect(loadAllOpenQuestions);
+    return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
+  }, [onWSMessage, openQuestionSendRef]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -363,6 +380,7 @@ function App() {
   const { themeMode, toggleTheme, setTheme } = useTheme(onWSMessage);
 
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
+  useOpenHomeFromUrl();
   const menuPreferences = useMenuPreferences({ settings: appSettings, setSettings: setAppSettings, themeMode, setTheme, onOpenShortcuts: openShortcuts });
   // Claude Code session tracker, subscribes to /api/claude-hooks-driven
   // `session:state` broadcasts. Feeds the unified signals store (useSignalsSync
@@ -806,9 +824,6 @@ function App() {
         boardInFront={boardInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
-        systemOpen={openPanels.includes('__system-page__')}
-        systemFocused={focusedPanelId === '__system-page__'}
-        onCloseSystem={() => handleClosePanelDeferred('__system-page__')}
       >
           {/* THE GROUPS are cards inside the tree (TopicTree): each one holds
               its own tabs and opens and closes by itself. There is no
@@ -1068,7 +1083,7 @@ function App() {
           onPanelInitialTabConsumed={(topicId) => setPanelInitialTab((prev: typeof panelInitialTab) => { const n = { ...prev }; delete n[topicId]; return n; })}
           pendingProjectPane={pendingProjectPane}
           onPendingProjectPaneConsumed={() => setPendingProjectPane(null)}
-          onNewChatInProject={(projectPath, groupId) => handleQuickCreateTopic(projectPath, groupId)}
+          onNewChatInProject={handleQuickCreateTopic}
           onNewChat={() => handleQuickCreateTopic()}
           pendingProjectFocus={pendingProjectFocus}
           onPendingProjectFocusConsumed={() => setPendingProjectFocus(null)}
@@ -1096,7 +1111,7 @@ function App() {
             of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
             front on the phone the banner sat behind that row, its reload
             button answering as the «+» door. */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end gap-1.5 empty:hidden"
           style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
       </div>
 

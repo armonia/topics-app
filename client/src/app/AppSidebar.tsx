@@ -42,10 +42,6 @@ interface AppSidebarProps {
   boardInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
-  systemOpen: boolean;
-  /** The System page is the tab in front. */
-  systemFocused: boolean;
-  onCloseSystem: () => void;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
 }
@@ -59,7 +55,7 @@ export function AppSidebar({
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
-  boardInFront, handleMobileBoardToggle, waitingCount, systemOpen, systemFocused, onCloseSystem, children,
+  boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   return (
     <>
@@ -207,7 +203,7 @@ export function AppSidebar({
             centre of the reload button landed on the search button. */}
         <div
           data-update-slot
-          className="flex-shrink-0 empty:hidden"
+          className="flex flex-shrink-0 flex-col gap-1.5 empty:hidden"
           style={{
             paddingInline: ROW_INSET,
             paddingBottom: isMobile ? `calc(${ROW_INSET}px + var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px))` : ROW_INSET,
@@ -230,9 +226,6 @@ export function AppSidebar({
         {!isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
-            systemOpen={systemOpen}
-            systemFocused={systemFocused}
-            onCloseSystem={onCloseSystem}
             wsStatus={wsStatus}
             dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the

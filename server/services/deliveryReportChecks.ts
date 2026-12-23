@@ -36,7 +36,8 @@ export type Claim =
   | { kind: "sha"; value: string }
   | { kind: "migrazione"; number: string }
   | { kind: "file"; path: string; line?: number }
-  | { kind: "simbolo"; name: string };
+  | { kind: "simbolo"; name: string }
+  | { kind: "card"; value: string };
 
 export type Finding = {
   /** Stable key, so a caller can act on the kind rather than the prose. */
@@ -49,6 +50,8 @@ export type Finding = {
     | "file-missing"
     | "line-lacks-symbol"
     | "symbol-never-written"
+    | "card-missing"
+    | "card-not-blocked"
     | "nothing-to-check";
   detail: string;
 };
@@ -58,6 +61,9 @@ export interface RepoSearchContext {
   knownRoots?: readonly string[];
   /** Home used when a report names a path with `~` or a home-relative path. */
   homeDirectory?: string;
+  /** Task and topic ids of the board, lowercase with hyphens stripped: a token
+   *  contained in one is a card citation, not a commit claim. */
+  knownIds?: ReadonlySet<string>;
 }
 
 /** Everything this module needs from the repository. Injected so the checks
@@ -107,18 +113,18 @@ export interface RepoProbe {
 }
 
 /** The symbols a report declares: the ones `symbolInHistory` is asked about. */
-export function declaredSymbols(report: string): string[] {
-  return extractClaims(report).filter((c) => c.kind === "simbolo").map((c) => (c as { name: string }).name);
+export function declaredSymbols(report: string, knownIds?: ReadonlySet<string>): string[] {
+  return extractClaims(report, knownIds).filter((c) => c.kind === "simbolo").map((c) => (c as { name: string }).name);
 }
 
 /** What `checkReport` asks git about one report: the cited shas, whether it
  *  cites a file (the tracked list), and the declared symbols in order. */
-export function gitQuestions(report: string): { shas: string[]; citesFiles: boolean; symbols: string[] } {
-  const claims = extractClaims(report);
+export function gitQuestions(report: string, knownIds?: ReadonlySet<string>): { shas: string[]; citesFiles: boolean; symbols: string[] } {
+  const claims = extractClaims(report, knownIds);
   return {
     shas: claims.flatMap((c) => (c.kind === "sha" ? [c.value] : [])),
     citesFiles: claims.some((c) => c.kind === "file"),
-    symbols: declaredSymbols(report),
+    symbols: declaredSymbols(report, knownIds),
   };
 }
 
@@ -148,7 +154,7 @@ const NOT_SYMBOLS = new Set([
  * a hallucinated one costs a false accusation, which is far more expensive
  * because it teaches people to ignore the gate.
  */
-export function extractClaims(report: string): Claim[] {
+export function extractClaims(report: string, knownIds?: ReadonlySet<string>): Claim[] {
   const out: Claim[] = [];
   const seen = new Set<string>();
   const push = (c: Claim) => {
@@ -202,7 +208,22 @@ export function extractClaims(report: string): Claim[] {
     // A board/run label excludes a token only when it directly names that token.
     const preceding = report.slice(Math.max(0, start - 40), start).trimEnd();
     if (/(?:\b(?:run|cron|id|card|task|replay|case|caso|turno)\s*(?:[:=#]\s*)?|\bcaso\s+vero\s*)$/i.test(preceding)) continue;
+    // A board task or topic id is a UUID whose first hex groups read as a short
+    // sha: citing a card by its id is not claiming a commit. The token is looked
+    // for INSIDE the id, hyphens stripped, so a fully written id cannot leak its
+    // tail either. Errs toward silence, like the guards above.
+    if (knownIds) {
+      let isKnownId = false;
+      for (const id of knownIds) if (id.includes(v)) { isKnownId = true; break; }
+      if (isKnownId) continue;
+    }
     push({ kind: "sha", value: v });
+  }
+
+  // "card 1dc32cf3", "task deadbeef": a deferral to a card is a claim that the
+  // card exists. It is looked up on the board, never as a commit.
+  for (const m of report.matchAll(/\b(?:card|task)\s+[`«"']?([0-9a-f]{8})\b/gi)) {
+    push({ kind: "card", value: m[1]!.toLowerCase() });
   }
 
   /**
@@ -266,11 +287,19 @@ export function extractClaims(report: string): Claim[] {
  * Run the four checks. Empty result means every claim the report made checked
  * out; it does NOT mean the work is good.
  */
-export function checkReport(report: string, probe: RepoProbe): Finding[] {
-  const claims = extractClaims(report);
+/** What the board knows about the delivering card and its blockers. */
+export interface BoardLinks {
+  /** Id of the card being delivered, lowercase, hyphens stripped. */
+  selfId: string;
+  /** Task id (lowercase, hyphens stripped) to the id of the card it is blocked by (same form), or null. */
+  blockedBy: ReadonlyMap<string, string | null>;
+}
+
+export function checkReport(report: string, probe: RepoProbe, knownIds?: ReadonlySet<string>, board?: BoardLinks): Finding[] {
+  const claims = extractClaims(report, knownIds);
   const findings: Finding[] = [];
 
-  const symbols = declaredSymbols(report);
+  const symbols = declaredSymbols(report, knownIds);
 
   // 1. Every cited sha must resolve.
   //    WHAT THIS FINDING MEANS CHANGED, and only forward. Until the delivery ref
@@ -278,7 +307,7 @@ export function checkReport(report: string, probe: RepoProbe): Finding[] {
   //    opposite reasons: the agent invented it, or the land squashed the branch
   //    away and gc collected a commit nobody had ever kept. On this board that
   //    was 213 prunings hiding 17 inventions. Since a delivery is pinned by
-  //    `refs/consegne/<taskId>` when it is recorded, a delivery commit that no
+  //    `refs/consegne/<taskId>` when it is recorded, a delivery commit that no  allow-italian: a real ref name
   //    longer resolves inside the retention window says one thing only. Cards
   //    delivered BEFORE that, and cards past the window, are not recoverable and
   //    this check cannot separate them retroactively.
@@ -309,6 +338,36 @@ export function checkReport(report: string, probe: RepoProbe): Finding[] {
       const locations = probe.shaSearchLocations?.(c.value) ?? [];
       const where = locations.length > 0 ? ` nei repo cercati: ${locations.join(", ")}` : " in nessun ref";
       findings.push({ code: "sha-missing", detail: `il commit ${c.value} non esiste${where}` });
+    }
+  }
+
+  // 1b. Every cited card must exist on the board. Without the board's ids
+  //     (`knownIds`) nothing is accused. Prefix match: reports cite 8 characters.
+  if (knownIds && knownIds.size > 0) {
+    for (const c of claims) {
+      if (c.kind !== "card") continue;
+      let found = false;
+      for (const id of knownIds) if (id.startsWith(c.value)) { found = true; break; }
+      if (!found) findings.push({ code: "card-missing", detail: `la card ${c.value} citata non esiste sulla board` });
+    }
+  }
+
+  // 1c. "card X blocked on this one" is a claim about blocked_by_task_id: the
+  //     deferral only holds if the board really keeps X behind this card.
+  if (board) {
+    const seen = new Set<string>();
+    const re = /\b(?:card|task)\s+[`«"']?([0-9a-f]{8})\b([^.\n]{0,80})/gi;
+    for (const m of report.matchAll(re)) {
+      const id = m[1]!.toLowerCase();
+      if (seen.has(id) || !/bloccat[ao]\s+(?:su|da)\s+(?:questa|quest')|blocked\s+(?:on|by)\s+this/i.test(m[2] ?? "")) continue;
+      seen.add(id);
+      let row: string | null | undefined;
+      let exists = false;
+      for (const [tid, by] of board.blockedBy) if (tid.startsWith(id)) { exists = true; row = by; break; }
+      // A missing card is already reported as card-missing.
+      if (exists && row !== board.selfId) {
+        findings.push({ code: "card-not-blocked", detail: `la card ${id} e' detta bloccata su questa, ma sulla board non lo e'` });
+      }
     }
   }
 

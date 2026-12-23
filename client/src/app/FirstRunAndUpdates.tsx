@@ -2,6 +2,7 @@ import { Suspense, type ComponentType, type Dispatch, type SetStateAction } from
 import { HomePanelHost } from '../components/Settings/HomePanelHost';
 import { UpdaterToast } from '../components/UpdaterToast';
 import { DevBundleToast } from '../components/DevBundleToast';
+import { PersonKeyNotice } from '../components/PersonKeyNotice';
 import { ReloadedFlash } from '../components/ReloadedFlash';
 import { ToastOutlet } from '../components/Shared/Toast';
 import { ChangelogModal, FirstRunHost } from './lazyHosts';
@@ -32,6 +33,8 @@ export function FirstRunAndUpdates({
       {/* In-page bundle refresh prompt (dev rebuilds + stale-chunk 404s),
           the manual-reload replacement for the old silent auto-reload. */}
       <DevBundleToast docked={!sidebarCollapsed} />
+      {/* The person's signing key: the alarm, the offer to register it, the request to approve on the phone. */}
+      <PersonKeyNotice docked={!sidebarCollapsed} />
       {/* «Reloaded» ACK after a user-requested reload: a reload that redraws
           the same screen, without a word, reads as «it is broken». */}
       <ReloadedFlash />

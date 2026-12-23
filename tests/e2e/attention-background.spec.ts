@@ -86,7 +86,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       await expectAttention(frames, subject, { state: "working", lit: false }, "the turn that left a job running is not at work");
       await expect(tabT).not.toHaveAttribute("data-attention", /.+/);
       await expect(tabT.locator("[data-notification-count]")).toHaveCount(0);
-      await expect(tabT.locator('[data-loader-state="working"]'), "the terminal tab has no working ring").toBeVisible({ timeout: 10_000 });
+      await expect(tabT.locator('[data-loader-state="pending"]'), "the terminal tab waiting on its job has no pending loader").toBeVisible({ timeout: 10_000 });
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       await page.getByTestId("inbox-button").click();
       const panel = page.getByTestId("inbox-panel");
@@ -142,7 +142,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       await expectAttention(frames, subject, { state: "working", lit: false }, "the turn that left the job running is not at work");
       const line = page.getByTestId("background-work-line");
       await expect(line).toContainText("BGKEEP-JOB", { timeout: 20_000 });
-      await expect(tab.locator('[data-loader-state="working"]'), "the chat tab has no working ring").toBeVisible({ timeout: 10_000 });
+      await expect(tab.locator('[data-loader-state="pending"]'), "the chat tab waiting on its job has no pending loader").toBeVisible({ timeout: 10_000 });
       await expect(tab).not.toHaveAttribute("data-attention", /.+/);
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       expect(await bannerLog(page), "a banner rang while the job was running").toEqual([]);

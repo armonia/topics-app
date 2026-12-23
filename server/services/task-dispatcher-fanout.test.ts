@@ -10,6 +10,7 @@
  *
  * @covers KANBAN-13
  */
+import { TOPICS_APP_KICKOFF_RULES } from "../../shared/board";
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createTaskService, type TaskService } from "./tasks";
@@ -34,7 +35,7 @@ function freshDb(): Database {
     dispatch_use_worktree INTEGER NOT NULL DEFAULT 1, dispatch_timeout_min INTEGER NOT NULL DEFAULT 20,
     dispatch_mcp TEXT,
     dispatch_retry_cap INTEGER, dispatch_retry_backoff_s INTEGER,
-    max_agents_auto INTEGER, dispatch_fanout INTEGER
+    max_agents_auto INTEGER, dispatch_fanout INTEGER, kickoff_rules TEXT
   )`);
   db.run(`CREATE TABLE task_comments (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, author TEXT NOT NULL DEFAULT 'user',
@@ -155,6 +156,7 @@ function boardWithFanOut(h: ReturnType<typeof harness>, fanOut: number, o: { cap
     autoDispatch: true,
     dispatchUseWorktree: o.useWorktree ?? true,
     dispatchFanOut: fanOut,
+    kickoffRules: TOPICS_APP_KICKOFF_RULES,
   });
   h.svc.setGlobalCap({ auto: false, max: o.cap ?? 5 });
 }
@@ -254,7 +256,7 @@ describe("task-dispatcher fan-out", () => {
     for (const gate of ["typecheck", "lint", "check:deadcode", "test:unit"]) expect(k).toContain(gate);
     // E la regola che rende verde il terzo: lo script a mano si DICHIARA.
     expect(k).toContain("knip.jsonc");
-    expect(k).toContain("scripts/disk-report.ts!");
+    expect(k).toContain("scripts/x.ts!");
   });
 
   /**
@@ -278,8 +280,8 @@ describe("task-dispatcher fan-out", () => {
     const k = h.turns[0].content;
     expect(k).toContain("bun run bump");
     expect(k).toContain("bun run bump sync");
-    // Il PERCHÉ, non solo il comando: il posto dimenticato è quello generato.
-    expect(k).toContain("lockfile");
+    // The rule says WHEN not to bump too: never from a card.
+    expect(k).toContain("ON A CARD YOU DO NOT BUMP");
   });
 
   it("il confronto si scrive quando ha finito l'ULTIMO tentativo, non il primo", async () => {

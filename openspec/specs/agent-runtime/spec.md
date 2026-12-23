@@ -267,6 +267,52 @@ scelta; lo stesso limite non scritto è una sorpresa.
   app di `~/Library`, librerie di foto) NON SHALL partire, se la cartella di
   lavoro non sta già lì
 
+### Requirement: RT-12: Un rm si giudica come lo eseguirebbe la shell
+
+Al livello intermedio un `rm` ricorsivo o forzato SHALL essere giudicato sul
+comando ANALIZZATO come lo analizza la shell, non sul testo: ogni forma delle
+opzioni (corte, lunghe anche abbreviate, raggruppate, separate, dopo i
+bersagli) SHALL contare, e ogni `rm` SHALL essere trovato ovunque stia (dopo
+`&&`, in una sottoshell, in una sostituzione di comando, dietro un comando che
+lo lancia, dentro il codice passato a un'altra shell).
+
+Ogni bersaglio SHALL essere risolto nel percorso REALE, rispetto alla cartella
+in cui la shell si trova in quel punto (`cd` compreso) e seguendo i
+collegamenti simbolici. Un bersaglio la cui espansione non si risolve in un
+percorso letterale (variabili, `~` non iniziale, sostituzioni, glob, graffe)
+SHALL essere bloccato. `~` e la variabile della cartella personale SHALL
+valere la cartella personale, mai un nome relativo.
+
+#### Scenario: le forme che passavano
+- **GIVEN** `rm --recursive ~/Projects`, `rm -v -rf ~/Projects`, `rm -rf ~` con
+  la cartella di lavoro sotto `/tmp`, `cd ~/Projects && rm -rf node_modules`,
+  un bersaglio fra graffe, con `${IFS}` o con `$(…)`, un collegamento in `/tmp`
+  con la barra finale che punta fuori
+- **THEN** ciascuno SHALL essere bloccato
+
+#### Scenario: la pulizia delle cartelle temporanee
+- **GIVEN** un `rm -rf` su un percorso letterale sotto `/tmp` o nella cartella
+  temporanea del turno
+- **THEN** SHALL passare
+
+#### Scenario: nessuna forma bloccata prima passa ora
+- **GIVEN** un comando che la guardia sul testo, quella di prima del parser,
+  bloccava
+- **WHEN** il parser non dimostra che è sicuro (rm, `git rm` o `npm rm` scritti
+  per esteso, senza codice annidato, bersagli letterali sotto `/tmp` o del turno)
+- **THEN** SHALL restare bloccato, qualunque forma abbia (lanciatori, `[[ ]]`,
+  interpreti con `-c` o `-e`, alias, trap, funzioni)
+
+#### Scenario: la prova di sicurezza è un elenco chiuso
+- **GIVEN** un comando che la guardia sul testo bloccava
+- **WHEN** contiene un comando fuori dall'elenco (rm con opzioni fra `-r -R -f
+  -v -d` e bersagli letterali sotto `/tmp` o del turno, `git rm --cached` con
+  opzioni scritte per intero, `npm rm` o `npm uninstall` su nomi di pacchetto,
+  `cd` su una cartella assoluta che esiste già, `echo`, `true`, `mkdir`, `ls`,
+  `touch` senza espansioni), per esempio `builtin cd`, `eval`, `export
+  CDPATH`, `set -P`, `ln -s`, `cd -P` o `git rm --forc`
+- **THEN** SHALL restare bloccato
+
 ### Requirement: RT-08 — Una sessione ferma si sfratta, un turno vivo MAI
 
 Le sessioni tenute in memoria SHALL essere SFRATTATE dopo un tempo di inattività:

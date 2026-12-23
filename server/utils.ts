@@ -24,6 +24,7 @@ import { appDataRoots, resolveAppDataDir, resolveStateDir } from "./lib/data-dir
 import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
+import { noteExternalWaitFrame } from "./attention/external-waits";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
@@ -55,6 +56,7 @@ import {
 } from "./services/global-orchestrator-session";
 import { createAppStatements, type DbRow } from "./app-context/app-statements";
 import { createMessageThreadReads } from "./app-context/message-thread-reads";
+import { listOpenQuestions } from "./services/open-questions";
 import { createMessageThreadWrites } from "./app-context/message-thread-writes";
 import { createMessageBranches } from "./app-context/message-branches";
 import { createStreamRegistry } from "./app-context/stream-registry";
@@ -415,7 +417,11 @@ export function createAppContext(baseDir: string): AppContext {
         $session_key: topic.sessionKey,
         $color: topic.color,
         $icon: topic.icon,
-        $system_prompt: topic.systemPrompt || null,
+        // A list-shape topic carries `hasSystemPrompt` and no prompt: saving
+        // it must keep the stored one, not write NULL over it (DBSLOW-07).
+        $system_prompt: (topic.systemPrompt ?? (topic.hasSystemPrompt
+          ? (stmts.getTopicSystemPrompt.get(topic.id) as { system_prompt: string | null } | null)?.system_prompt
+          : null)) || null,
         $project_path: topic.projectPath || null,
         $sort_order: topic.sortOrder ?? 0,
         // Di base la chat AGISCE. Con `|| 'ask'` un topic senza scelta veniva
@@ -603,6 +609,9 @@ export function createAppContext(baseDir: string): AppContext {
         try { observeCardFrame(card); } catch { /* a wake must never break a broadcast */ }
       }
     }
+    // A card or a mail wait changed: the chats that wait on them read their external waits again (BGVIS-11).
+    // Every card transition (a park, a resume, its checks, a queued land) is announced with a `task:` frame.
+    try { noteExternalWaitFrame(message as { type?: unknown; task?: unknown }); } catch { /* a wait's reading must never break a broadcast */ }
     const frame = presentedMessage as OutboundMessage & { topicId?: unknown; sessionKey?: unknown };
     // A topic frame reaches only the windows holding that topic. It goes through the same loop as
     // every other frame, so the guest rules below still decide what a guest receives.
@@ -1080,7 +1089,10 @@ export function createAppContext(baseDir: string): AppContext {
 
   const {
     saveLocalMessages, appendLocalMessage, appendImportedMessages, createPartialMessage, reuseOrCreatePartialForReattach, reuseHeadstoneOrCreate, updateLastMessage, appendToLastMessage, finalizeLastMessage, addToolCallToLastMessage, updateToolCallResult, updateToolCallFields,
-  } = createMessageThreadWrites({ db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread });
+  } = createMessageThreadWrites({
+    db, stmts, parseBlocksCol, rowToMessage, metaParams, writeMessage, loadActiveThread,
+    onQuestionsAnswered: (topicId) => broadcastToAll({ type: "open-questions:updated", topicId, questions: listOpenQuestions(db, topicId) }),
+  });
 
 
 
@@ -1326,7 +1338,10 @@ export function createAppContext(baseDir: string): AppContext {
       xls: "application/vnd.ms-excel",
       xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     };
-    return types[ext] || "application/octet-stream";
+    const type = types[ext] || "application/octet-stream";
+    // WebKit reads a text type without a charset as Latin-1 and garbles accents.
+    // `normalizeMime` strips parameters, so the active-content lists still match.
+    return /^text\/|^application\/(json|javascript)$/.test(type) ? `${type}; charset=utf-8` : type;
   }
 
   function isPathAllowed(filepath: string): boolean {

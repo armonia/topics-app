@@ -2,7 +2,7 @@
 //! `bg_jobs`. Qui solo la lettura e la registrazione: chi li guarda nel tempo e riferisce in chat è il tick.
 use crate::bg::{self, NewJob};
 use crate::store::{self, Db};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -34,6 +34,10 @@ pub trait Probe: Send + Sync {
     /// Come `script_output`, con il file che Topics segue per quel comando (`follows`: lo stdout rediretto), se c'è.
     fn script_log(&self, process_id: &str) -> Result<(String, Option<String>), String> {
         self.script_output(process_id).map(|o| (o, None))
+    }
+    /// `POST /api/digest/reply`: the owner's text as a possible reply to the decision digest. Without a reading the message goes on as a normal one.
+    fn digest_reply(&self, _text: &str) -> Result<Value, String> {
+        Err("riepilogo non raggiungibile".into())
     }
     /// L'ultima risposta finita di un sottoagente di Topics (`agent` = il suo agentId, che è anche la sua chat), letta dalla
     /// sua chat: serve quando il risveglio col suo esito non arriva al padre. `Ok(None)` = Topics ha risposto ma un esito
@@ -118,6 +122,9 @@ impl HttpProbe {
 }
 
 impl Probe for HttpProbe {
+    fn digest_reply(&self, text: &str) -> Result<Value, String> {
+        crate::card::Topics::new(self.base(), self.token(), "").call("POST", "/api/digest/reply", Some(&json!({ "text": text })))
+    }
     fn topic_for(&self, conv: &str) -> Option<String> {
         crate::engine::topic_id(&self.home, conv)
     }
@@ -291,7 +298,7 @@ pub fn resends_from(messages: &Value, live_work: &Value, since_ms: i64, until_ms
             if name != "send_to_agent" && !name.ends_with("__send_to_agent") {
                 continue;
             }
-            let result = tc["result"].as_str().or_else(|| tc["detail"]["result"].as_str()).unwrap_or("");
+            let result = tool_result(tc);
             if tc["status"] == "error" || !result.trim_start().starts_with("sent to") {
                 continue;
             }
@@ -340,6 +347,15 @@ fn ids_in_result(result: &str) -> Vec<String> {
         .collect()
 }
 
+/// The text a tool call returned, wherever Topics puts it. `leanToolCall` (shared/lean-tool-call.ts) drops `toolCall.result`
+/// when `detail` carries the same string, and on the messages this crate reads it always does: `run_command` is a shell
+/// detail with the text in `detail.output` (shared/tool-detail.ts), `spawn_agent` and the MCP tools keep it in
+/// `detail.result`, a read in `detail.content`.
+fn tool_result(tc: &Value) -> &str {
+    let d = &tc["detail"];
+    tc["result"].as_str().or_else(|| d["output"].as_str()).or_else(|| d["result"].as_str()).or_else(|| d["content"].as_str()).unwrap_or("")
+}
+
 /// I rilanci dichiarati nei messaggi di una chat (`{messages: […]}`): per ogni chiamata di strumento con `retry_of` fra gli
 /// argomenti, l'id del lavoro che ha avviato (dal suo risultato) e quello che rilancia. È l'unico legame fra un lavoro e il
 /// guasto che rimedia: nessun orario, nessuna finestra. Una chiamata ancora senza risultato non lega niente.
@@ -352,11 +368,7 @@ pub fn retries_in(messages: &Value) -> HashMap<String, String> {
             Value::Number(n) => n.to_string(),
             _ => continue,
         };
-        // Topics toglie `toolCall.result` quando `detail.result` ne porta una copia identica (`leanToolCall`, e lo fa proprio
-        // sulla lettura dei messaggi che fa questo crate): per `run_command` l'esito sta quasi sempre solo in `detail.result`
-        let tc = &b["toolCall"];
-        let result = tc["result"].as_str().or_else(|| tc["detail"]["result"].as_str()).unwrap_or("");
-        for id in ids_in_result(result) {
+        for id in ids_in_result(tool_result(&b["toolCall"])) {
             out.insert(id, retry.clone());
         }
     }
@@ -384,6 +396,16 @@ pub fn attach_same_command(launches: &mut [Launch], scripts: &Value, failed: &[S
         if let [only] = same.as_slice() {
             l.retry_of = Some((*only).clone());
         }
+    }
+}
+
+/// The relaunch of a lost agent. `spawn_agent` takes no `retry_of`, so the agent cannot name the job it relaunches: in the
+/// answer to the round on ONE lost agent (`lost_prompt` asks for a single `spawn_agent`), the one new agent with no other
+/// link is its relaunch. Two new agents, or none, link nothing: no guess between them.
+pub fn attach_lone_agent(launches: &mut [Launch], lost: &str) {
+    let mut fresh = launches.iter_mut().filter(|l| l.kind == "agent" && l.retry_of.is_none() && l.reference != lost);
+    if let (Some(only), None) = (fresh.next(), fresh.next()) {
+        only.retry_of = Some(lost.to_string());
     }
 }
 
@@ -646,10 +668,15 @@ pub fn eta_from_announcement(db: &Db, turn_id: i64, said: &str, now: i64) -> usi
     set_eta(db, turn_id, left, now)
 }
 
-/// `left` minutes from `at` become the estimate of the turn's jobs that have none, counted from each one's start.
+/// `left` minutes from `at` become the estimate of the turn's jobs that have none of their own, counted from the start of
+/// the work each one belongs to (`work_started`). One inherited from the work (`eta_inherited`) gives way: the turn that
+/// launched the job has just said a fresher one.
 fn set_eta(db: &Db, turn_id: i64, left: i64, now: i64) -> usize {
     db.lock()
         .unwrap()
-        .execute("UPDATE bg_jobs SET eta_min = ?1 + MAX(0, (?2 - started) / 60000) WHERE turn_id = ?3 AND eta_min IS NULL", rusqlite::params![left, now, turn_id])
+        .execute(
+            "UPDATE bg_jobs SET eta_min = ?1 + MAX(0, (?2 - COALESCE(work_started, started)) / 60000) WHERE turn_id = ?3 AND eta_min IS NULL",
+            rusqlite::params![left, now, turn_id],
+        )
         .unwrap_or(0)
 }

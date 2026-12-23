@@ -6,7 +6,7 @@
  * this after every patch; the table tests in `compose.test.ts` pin the nine
  * rules and the transitions.
  */
-import type { AttentionOutcome, AttentionReason, AttentionState, AttentionTaskMap } from "../../shared/attention";
+import { isExternalWaitKind, type AttentionOutcome, type AttentionReason, type AttentionState, type AttentionTaskMap } from "../../shared/attention";
 
 /** A person in the middle: a question, a permission, a plan to approve. */
 export interface AttentionHold {
@@ -77,6 +77,19 @@ export function countingTaskCount(background: AttentionTaskMap | undefined): num
   if (!background) return 0;
   let n = 0;
   for (const t of Object.values(background)) if (!t.recurring) n++;
+  return n;
+}
+
+/**
+ * The tasks the CLI's own clocks read (the phase machine at `Stop`, the
+ * emptied-map observer): the counting ones without the external waits
+ * (`isExternalWaitKind`, BGVIS-11), which keep the chat `working` for the
+ * person but are nothing its process runs or reports.
+ */
+export function processCountingTaskCount(background: AttentionTaskMap | undefined): number {
+  if (!background) return 0;
+  let n = 0;
+  for (const t of Object.values(background)) if (!t.recurring && !isExternalWaitKind(t.kind)) n++;
   return n;
 }
 

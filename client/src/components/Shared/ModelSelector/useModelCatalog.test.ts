@@ -1,4 +1,6 @@
 /**
+ * @covers SPROF-03
+ *
  * The selector's catalog on the snapshot measured on 2026-10-02 (Claude Code's
  * 11 ids, Codex's 8) and on the audit fleet of revision 2026-10-04.
  *
@@ -95,7 +97,7 @@ describe('the audit fleet, with keys (revision §3.4-3.5, AC-04, AC-13, AC-14)',
     expect(group(groups, 'openai').rows.some((r) => r.ids['direct-ollama']?.model === 'gpt-oss:20b')).toBe(true);
   });
 
-  test('OpenAI: 8 current rows and «Precedenti (6)», by the family rule where nobody declares', () => {
+  test('OpenAI: 8 current rows and «Altri modelli (6)», by the family rule where nobody declares', () => {
     expect(group(groups, 'openai').rows).toHaveLength(8);
     expect(group(groups, 'openai').older).toHaveLength(6);
     expect(group(groups, 'anthropic').rows).toHaveLength(4);
@@ -218,6 +220,31 @@ describe('without ready accounts: the connect box (revision §4.6, AC-16, AC-17,
   });
 });
 
+describe('a saved choice the server still offers is never called gone', () => {
+  // 22/12: 565 of 591 open chats ran on `topics`, and each read «no longer available» under its own model.
+  const anthropic = (value: { provider: string; model: string }, snapshot = MEASURED) => {
+    const own = group(buildModelCatalog(snapshot, 'chat', value), 'anthropic');
+    return [...own.rows, ...own.older].filter((row) => row.stale || rowSelected(row, value));
+  };
+
+  test('a chat on the Topics engine selects the row of its model, short or long id', () => {
+    for (const model of ['claude-opus-5-5', 'claude-opus-5-5[1m]']) {
+      const rows = anthropic({ provider: 'topics', model });
+      expect(rows.map((row) => [row.label, !!row.stale])).toEqual([['Opus 5.5', false]]);
+    }
+  });
+
+  test('a saved [1m] selects the bare row when the engine lists no long twin', () => {
+    const bareOnly = snapshotOf([entry('claude-code', 'Claude Code', ['claude-opus-5-6']), ENGINE]);
+    const rows = anthropic({ provider: 'claude-code', model: 'claude-opus-5-6[1m]' }, bareOnly);
+    expect(rows.map((row) => [row.label, !!row.stale])).toEqual([['Opus 5.6', false]]);
+  });
+
+  test('a model nobody lists stays a disabled row', () => {
+    expect(anthropic({ provider: 'topics', model: 'claude-opus-3' }).map((row) => !!row.stale)).toEqual([true]);
+  });
+});
+
 describe('cards (scope task)', () => {
   test('only coding engines, with «Automatico» within Codex', () => {
     const fleet = snapshotOf([CLAUDE_CODE, CODEX_ENTRY, entry('openai', 'OpenAI', ['gpt-api-only'], { capabilities: ['streaming'] })]);
@@ -262,6 +289,14 @@ describe('the search', () => {
     expect(filterModelCatalog(groups, 'ópus', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Opus 5.5', 'Opus 4.8']);
     expect(filterModelCatalog(groups, 'opus 4', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Opus 4.8']);
     expect(filterModelCatalog(groups, 'zzz', 'Automatico')).toEqual([]);
+  });
+  test('a word matches from the start of a word, not inside one: «rop» is not «anthropic»', () => {
+    // Typed «Rop», the whole Anthropic section stayed: every row carries its
+    // company in the haystack, and «rop» sits inside «anthropic».
+    expect(filterModelCatalog(groups, 'Rop', 'Automatico')).toEqual([]);
+    expect(filterModelCatalog(groups, 'sonn', 'Automatico').flatMap((g) => labels(g.rows))).toEqual(['Sonnet 5.5', 'Sonnet 4.6']);
+    expect(filterModelCatalog(groups, 'anthr', 'Automatico').map((g) => g.maker)).toEqual(['anthropic']);
+    expect(filterModelCatalog(groups, 'gpt-6', 'Automatico').flatMap((g) => g.rows.map((r) => r.model))).toEqual(['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
   });
 });
 

@@ -35,7 +35,9 @@ import { createScheduleDelivery } from "../schedule/deliver/wiring";
 import { startMailInbox } from "../mail/inbox/wiring";
 import { startMailRules } from "../mail/rules/wiring";
 import { startMailWaits } from "../mail/waits/wiring";
+import { createPrWaits, ghPrReader } from "../pr-waits/service";
 import { recordSubjectNotice } from "../attention/owner-notices";
+import { noteExternalWaitChanged } from "../attention/external-waits";
 import { jobSubject } from "../../shared/attention";
 import { createExternalSessionsService } from "../services/external-sessions";
 import { type AgentWorktreeDeps } from "../services/worktree-for-agent";
@@ -71,7 +73,10 @@ import { CloudApi, cloudApiIsReal } from "../providers/claude-cloud/api";
 import { credentialsFor } from "../providers/claude-cloud/creds";
 import { recordSystemNotice } from "../attention/system-notices";
 import { createMacBridgeWiring } from "./mac-bridge-wiring";
-import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, cloudCredentialsPresent, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { createCloudGate } from "../providers/claude-cloud/gate";
+import { CLOUD_NODE_BASE_URL, CLOUD_NODE_HOST, CLOUD_NODE_NAME, CLOUD_NODE_TOKEN, createCloudNodeClient, isCloudBaseUrl } from "../providers/claude-cloud/node";
+import { cloudCredentialsProbe } from "../providers/claude-cloud/keychain-boot-probe";
+import { cloudCredentialsProbeAsync } from "../providers/claude-cloud/keychain-status";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterRouters1 } from "./scope";
 import { late } from "./late";
@@ -223,8 +228,19 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     },
     wakeChat: () => late.mailWakeChat,
     chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    onChanged: (waitId) => ctx.broadcastToAll({ type: "mail-wait:changed", waitId }),
   });
   late.mailWaits = mailWaits;
+  // A chat that waits for a pull request event: the server polls GitHub, the chat gets one wake (card 162b9a37).
+  const prWaits = createPrWaits({
+    db: ctx.db, now: scheduleNow, read: ghPrReader(),
+    wakeChat: async (target) => (late.mailWakeChat?.(target) ?? "retry"),
+    chatOpen: (sessionKey) => { const topic = ctx.getTopicBySessionKey(sessionKey); return !!topic && !topic.archived; },
+    // The chat shows «waiting» while a wait is open: its external waits are read again.
+    onChanged: () => noteExternalWaitChanged(),
+  });
+  late.prWaits = prWaits;
+  if (!quietSkip("pull request waits")) prWaits.start();
   // The rules of a mailbox (P9): they look at what the round stored and never send; a card they open stays in the backlog.
   const mailRules = startMailRules({
     db: ctx.db, svc: dispatcherSvc, alert: scheduleDelivery.alert, now: scheduleNow, wakeChat: () => late.mailWakeChat,
@@ -239,12 +255,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     maxConcurrent: () => { const set = Number(process.env.TOPICS_SCHEDULE_MAX_COMMANDS); return Number.isInteger(set) && set > 0 ? set : DEFAULT_MAX_CONCURRENT; },
     executors: { card: createCardAction(ctx.db, dispatcherSvc), command: commandAction.executor, ...(agentAction ? { agent: agentAction.executor } : {}) }, now: scheduleNow,
     // Outcomes leave the app and failures are counted after every tick (R22 to R24); the sweep never throws into the tick.
-    onTick: () => { void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error)); },
+    onTick: () => {
+      void scheduleDelivery.delivery.sweep().catch((error) => console.warn("[schedule] delivery sweep failed:", error));
+      // A run started or ended, a next run moved or passed: the chats a kept job comes back to read it again (BGVIS-11).
+      noteExternalWaitChanged();
+    },
   });
   // The registry reports a scheduled command's end; the ones that ended while the server was down close now.
   jobRunner.onEnd((end) => commandAction.ended(end));
   const scheduledJobs = createJobsService(ctx.db, {
-    engine: scheduleEngine, now: scheduleNow,
+    engine: scheduleEngine, now: scheduleNow, onChanged: noteExternalWaitChanged,
     agentJobMode: () => scheduleDelivery.settings().agentJobs,
     // R20: a job turned off or deleted archives its last chat.
     onTurnedOff: (job) => agentAction?.turnedOff(job),
@@ -527,7 +547,9 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   );
 
   // Quiet mode: no cloud machine row, so the heartbeat never probes the cloud environment.
-  const cloudEnabled = cloudCredentialsPresent() && !quietSkip("Claude cloud node");
+  // Re-read at every heartbeat while it is off: a login Keychain not yet available at boot must not switch the cloud off until the next restart.
+  const cloudGate = createCloudGate({ read: cloudCredentialsProbe, readAsync: () => cloudCredentialsProbeAsync(), quiet: () => quietSkip("Claude cloud node") });
+  const cloudEnabled = cloudGate.enabled;
 
   // What the tray reads on the cloud row: live sessions and, when it is off, why.
   setCloudCapacityReader(() => ({
@@ -538,7 +560,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     slotsReason: cloudNode.slots.snapshot().reason,
     pace: (currentCloudPace()?.accounts ?? []).map(({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over }) => ({ account, usedPct, ratePerHour, allowedPerHour, resetsAtMs, over })),
     offReason: cloudOffReason({
-      enabled: cloudEnabled,
+      enabled: cloudEnabled(),
       switchedOff: process.env.TOPICS_CLAUDE_CLOUD === "0",
       configDirs: cloudConfigDirs().length,
       env: cloudNode.environmentReady(),
@@ -546,14 +568,16 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     }),
   }));
 
-  if (cloudEnabled) {
+  const ensureCloudRow = () => {
     // Un nodo accoppiato che si chiama proprio «claude-cloud» resta suo: non gli si riscrive l'indirizzo.
     const existing = ctx.machineStore.getByHostname(CLOUD_NODE_HOST);
     if (!existing || isCloudBaseUrl(existing.baseUrl)) {
       try { ctx.machineStore.upsertNode({ hostname: CLOUD_NODE_HOST, name: existing?.name ?? CLOUD_NODE_NAME, baseUrl: CLOUD_NODE_BASE_URL }); }
       catch (err) { console.warn("[claude-cloud] riga della macchina cloud non scritta", err); }
     }
-  }
+  };
+  cloudGate.onEnabled(ensureCloudRow);
+  if (cloudEnabled()) ensureCloudRow();
 
 
   /**
@@ -730,5 +754,5 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // Owned here so the quiescence wait can see lands still queued or running.
   const landingQueue = createLandingQueue({ log: (m) => console.warn(m) });
 
-  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleDelivery, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
+  return { DISPATCH_AUTONOMY, agentWorktreeDeps, cloudEnabled, cloudGate, cloudNode, macBridge, deliveryIsOnMain, deliveryOnlyWaitsOnChecks, dispatchMemoryInputs, dispatchUsageReader, dispatcherSvc, externalSessions, isChecksHold, landingQueue, listKnownDeliveryRepoRoots, memSignal, memoryOwners, memoryPressureSignal, nodeBranchPlanter, nodeClient, projectPathForNode, recordDispatchMemoryHistory, remoteNodeRoad, announceTick, releaseWakingCards, repoRootForCard, scheduleDelivery, scheduleEngine, scheduledCards, scheduledJobs, swapFreezeLedger, taskAttemptStore, tickScheduledCards, turniInVolo, worktreeGc, worktreeOfTask };
 }

@@ -1,0 +1,365 @@
+{
+ "prima": {
+  "1440-metaOpacityAway": 0,
+  "1440-metaOpacityHover": 1,
+  "1440-rows": [
+   {
+    "sel": "tool-duration",
+    "text": "21s",
+    "left": 1170,
+    "right": 1190,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "0.9s",
+    "left": 1167,
+    "right": 1190,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1m 01s",
+    "left": 1151,
+    "right": 1190,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1.2s",
+    "left": 1167,
+    "right": 1190,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0310",
+    "left": 1196,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0040",
+    "left": 1196,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0900",
+    "left": 1196,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0070",
+    "left": 1196,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   }
+  ],
+  "1440-visibleText": [
+   "TODAY",
+   "Thinking",
+   "chars",
+   " ago",
+   "tokens",
+   "Sub-agent",
+   " fa"
+  ],
+  "1440-modelChip": {
+   "shown": "Automatico · Claude Code",
+   "cut": false,
+   "title": "Provider e modello"
+  },
+  "1440-placeholder": "Messaggio…",
+  "375-metaOpacityAway": 0,
+  "375-metaOpacityHover": 0,
+  "375-rows": [
+   {
+    "sel": "tool-duration",
+    "text": "21s",
+    "left": 295,
+    "right": 315,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "0.9s",
+    "left": 292,
+    "right": 315,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1m 01s",
+    "left": 276,
+    "right": 315,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1.2s",
+    "left": 292,
+    "right": 315,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0310",
+    "left": 321,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0040",
+    "left": 321,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0900",
+    "left": 321,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "$0.0070",
+    "left": 321,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   }
+  ],
+  "375-visibleText": [
+   "TODAY",
+   "Thinking",
+   "chars",
+   " ago",
+   "tokens",
+   "Sub-agent"
+  ],
+  "375-modelChip": {
+   "shown": "Automatico · Claude Code",
+   "cut": true,
+   "title": "Provider e modello"
+  },
+  "375-placeholder": "Messaggio…"
+ },
+ "dopo": {
+  "1440-metaOpacityAway": 0,
+  "1440-metaOpacityHover": 1,
+  "1440-rows": [
+   {
+    "sel": "tool-duration",
+    "text": "21s",
+    "left": 1182,
+    "right": 1202,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "0,9s",
+    "left": 1171,
+    "right": 1195,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1m 01s",
+    "left": 1162,
+    "right": 1202,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1,2s",
+    "left": 1179,
+    "right": 1202,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,03 $",
+    "left": 1208,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "<0,01 $",
+    "left": 1201,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,09 $",
+    "left": 1208,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,01 $",
+    "left": 1208,
+    "right": 1242,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 1440
+   }
+  ],
+  "1440-visibleText": [
+   "Ragionamento",
+   "caratteri",
+   " fa",
+   "Sotto-agente",
+   "in strumenti"
+  ],
+  "1440-modelChip": {
+   "shown": "Automatico · Claude Code",
+   "cut": false,
+   "title": "Automatico · Claude Code\nProvider e modello"
+  },
+  "1440-placeholder": "Messaggio…",
+  "375-metaOpacityAway": 0,
+  "375-metaOpacityHover": 0,
+  "375-rows": [
+   {
+    "sel": "tool-duration",
+    "text": "21s",
+    "left": 307,
+    "right": 327,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "0,9s",
+    "left": 296,
+    "right": 320,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1m 01s",
+    "left": 287,
+    "right": 327,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-duration",
+    "text": "1,2s",
+    "left": 304,
+    "right": 327,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,03 $",
+    "left": 333,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "<0,01 $",
+    "left": 326,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,09 $",
+    "left": 333,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   },
+   {
+    "sel": "tool-cost",
+    "text": "0,01 $",
+    "left": 333,
+    "right": 367,
+    "clipped": false,
+    "clipBy": null,
+    "vw": 375
+   }
+  ],
+  "375-visibleText": [
+   "Ragionamento",
+   "caratteri",
+   " fa",
+   "Sotto-agente",
+   "in strumenti"
+  ],
+  "375-modelChip": {
+   "shown": "Automatico",
+   "cut": false,
+   "title": "Automatico · Claude Code\nProvider e modello"
+  },
+  "375-placeholder": "Messaggio…"
+ }
+}

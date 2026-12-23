@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 test("projects published from the local main are set to publish-script, others untouched", () => {
   const db = new Database(":memory:");
-  db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, publish_mode TEXT NOT NULL DEFAULT 'github')");
+  db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, publish_mode TEXT NOT NULL DEFAULT 'github', channel_chat TEXT)");
   for (const [id, name] of [["a", "Jarvis"], ["b", "Casa di Jarvis"], ["c", "jarvis-voice"], ["d", "topics-app"]]) {
     db.run("INSERT INTO projects (id, name) VALUES (?, ?)", [id, name]);
   }

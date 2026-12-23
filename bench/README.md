@@ -24,6 +24,7 @@ bun run bench                       # collect, print the table, write bench/resu
 bun run bench --markdown            # the same rows as the table below
 bun run bench --update-readme       # refresh the generated block in this file
 bun run bench --max-age-days 30     # exit 1 if any published number is older than that
+bun run scripts/bench/first-request.ts   # tokens of a new chat's first native request, in process, no server
 bun run bench --require-all         # exit 1 if a declared harness never ran on this machine
 ```
 
@@ -36,6 +37,12 @@ mistake the memory harness exists to avoid.
 Three exits: `0` report produced, `1` the report cannot be trusted (an artefact
 is unreadable, a number lost its machine or its day, a row is staler than asked
 for), `2` nothing measurable at all.
+
+`first-request.ts` builds the body with the native provider's own functions on
+a new chat of this repo (`--project DIR` for another folder) and writes
+`bench/results/first-request.json`. With `ANTHROPIC_API_KEY` set the totals are
+counted by the API (`count_tokens`); without it they are characters / 3.5 and
+the row says `est`.
 
 ## The numbers
 
@@ -116,6 +123,20 @@ Never summed: two of these overlap in wall clock, because the client is already 
 | first provider event, to first token readable | `17.2 ms` | Apple M2 Max, 12 cores, darwin 25.2.0 | 2026-08-15 | `turn` |
 | mid-stream event, to that token readable<br>the one that runs hundreds of times a turn. | `23.1 ms` | Apple M2 Max, 12 cores, darwin 25.2.0 | 2026-08-15 | `turn` |
 | accepted, to the first provider event<br>not measured by construction: the default mode never calls a model, so this leg is absent rather than fast. Re-run with BENCH_AI_REAL=1 against a logged-in provider to measure it. It belongs to the provider and the network and moves for reasons this repo does not control. | **not measured** | - | - | `turn` |
+
+### THE FIRST REQUEST, tokens before the conversation (tokens of the first request a new chat sends: system prompt + tool schemas + context)
+
+What every agent pays before the person has said anything. Topics native is built in process by the provider's own functions on a new chat of this repo; the other rows are medians recorded from session logs.
+
+| what | value | machine | measured | source |
+| --- | --- | --- | --- | --- |
+| Topics native<br>tools 15904, system 481, context 26315; 47 tools deferred behind tool_search. counted by the API. | `42700 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
+| Topics native, no user config<br>the same chat on an empty home (no global rules, memory index or skills): what Topics itself adds. | `20768 tokens` | Apple M2 Max, 12 cores, 32 GB, darwin arm64 | 2026-12-21 | `first-request` |
+| Topics native before this change<br>recorded 2026-12-21 from session logs, not re-run by this command. | `60600 tokens` | session logs | 2026-12-21 | `first-request` |
+| Claude Code, empty folder<br>recorded 2026-12-21 from session logs, not re-run by this command. | `44800 tokens` | session logs | 2026-12-21 | `first-request` |
+| jcode, user config<br>recorded 2026-12-21 from session logs, not re-run by this command. | `34600 tokens` | session logs | 2026-12-21 | `first-request` |
+| jcode, clean<br>recorded 2026-12-21 from session logs, not re-run by this command. | `12800 tokens` | session logs | 2026-12-21 | `first-request` |
+| Codex, median of 38 sessions<br>recorded 2026-12-21 from session logs, not re-run by this command. | `34100 tokens` | session logs | 2026-12-21 | `first-request` |
 
 ### FRAMES AND BYTES, from the gates that already measure them
 
@@ -287,9 +308,15 @@ red is that gate's business.
 
 ## What this suite does not measure, and why
 
-- **Agent quality.** Topics drives Claude Code and Codex. A task-completion
-  benchmark run through this app would measure THEM, and would move when a model
-  ships, not when this repo changes. There is no honest way to put it in a table
+- **Agent quality, only as a small pilot.** For the native engine the success
+  rate depends on this repo too. On the first 20 tasks of `terminal-bench@2.0`
+  (Sonnet 5.5, effort medium, one sample each, 2026-12-22) Topics native passed
+  13 (65%) and Claude Code 15 (75%), with about the same input tokens (2.72M
+  and 2.74M) and output tokens (48k and 52k). Two tasks out of 20 is noise, but
+  Topics did not tie, so no full run follows
+  (`bench/results/terminal-bench-pilot-20261222.json`, `bench/terminal-bench/`).
+  Through the Claude Code and Codex CLIs a task benchmark would
+  measure THEM, and would move when a model ships, not when this repo changes. There is no honest way to put it in a table
   whose other rows are milliseconds of our own paint path.
 - **Anything needing another vendor's binary.** The only control arm is `claude`,
   because that is the CLI this machine has. Rows for CLIs this repo cannot launch

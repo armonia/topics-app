@@ -39,6 +39,20 @@ export interface AttentionTask {
   recurring?: boolean;
 }
 
+/**
+ * The kinds of a wait that lives outside the CLI (BGVIS-11): the chat's card
+ * parked on a condition, its checks or its queued land (`card-wait`), a mail it
+ * waits for (`mail`), a pull request event it waits for (`pr`), a scheduled job that keeps its chat (`scheduled`). They
+ * keep the chat `working` for the person, but they are no work of the CLI: no
+ * phase clock, no reaper and no composer Stop reads them.
+ */
+export const EXTERNAL_WAIT_KINDS = ["card-wait", "mail", "pr", "scheduled"] as const;
+export type ExternalWaitKind = (typeof EXTERNAL_WAIT_KINDS)[number];
+
+export function isExternalWaitKind(kind: string): kind is ExternalWaitKind {
+  return (EXTERNAL_WAIT_KINDS as readonly string[]).includes(kind);
+}
+
 /** The task map as the store keeps it: task id to what it is. */
 export type AttentionTaskMap = Record<string, Omit<AttentionTask, "id">>;
 

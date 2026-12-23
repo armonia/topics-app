@@ -6,6 +6,8 @@
  * its spawn and, once the node is done, its settlement.
  */
 import { randomUUID } from "node:crypto";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { getDatabase } from "../db";
 import type { AppContext } from "../types";
 import { isCloudBaseUrl } from "../providers/claude-cloud/node";
@@ -18,7 +20,7 @@ import { settleRemoteChildBranch } from "./subagent-remote-return";
 import { isChildVoice } from "./subagent-remote-read";
 import { type ChildNodeCandidate } from "./subagent-remote-run";
 import { spawnRemoteChild } from "./subagent-remote-spawn";
-import type { MacOnlyResource } from "./subagent-remote-decision";
+import { localPlaceOf, type MacOnlyResource } from "./subagent-remote-decision";
 import { classifyStayLocal } from "../services/stay-local-sweep";
 
 export interface RemoteRoad {
@@ -43,6 +45,8 @@ export interface SpawnRemoteChildAttemptInput {
   agentType: string | null;
   /** `body.runtime` as the caller sent it: anything but "topics"/absent stays on the local path, which owns the 400. */
   runtime?: unknown;
+  /** The caller's explicit `machine`: "local" pins the child here, "node" lifts the place rules. */
+  machine?: "local" | "node" | null;
   runtimeReason: "asked" | "default";
   parentSessionKey: string;
 }
@@ -50,7 +54,7 @@ export interface SpawnRemoteChildAttemptInput {
 /** Failed settles in a row (bundle not arriving, adopt refused, node unpaired) before the parent hears "failed": ~1 min at the 5 s watch. */
 export const SETTLE_TRIES = 12;
 /** How long a node may stay silent before its child is reported lost. */
-export const UNREACHABLE_GIVE_UP_MS = 30 * 60_000;
+export const UNREACHABLE_GIVE_UP_MS = 5 * 60_000;
 
 const BROWSER_WORK = /\bbrowser\b|\bplaywright\b|\bchrome\b|\bsafari\b|\bscreenshot\b|\bbrowser_\w+/i;
 const JARVIS_WORK = /\bjarvis\b|\bimessage\b|\bwhatsapp\b|\bgmail\b|\bcalendar\b/i;
@@ -103,6 +107,11 @@ export type SpawnRemoteChildAttemptResult =
   | { ok: true; agentId: string; name: string; cwd: string; branch: string }
   | { ok: false; reason: string };
 
+/** What the parent reads when a node stayed silent past the give-up window. */
+export function unreachableDetail(nodeName: string, silentMs: number, err: unknown, runId: string): string {
+  return `the node ${nodeName} has not answered for ${Math.max(1, Math.round(silentMs / 60_000))} min: ${err instanceof Error ? err.message : String(err)} (run ${runId} may still be there)`;
+}
+
 export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRoad, unreachableGiveUpMs = UNREACHABLE_GIVE_UP_MS) {
   const settling = new Set<string>();
   // Failed settles in a row per child, in memory: a restart gives each child its tries again,
@@ -110,6 +119,10 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
   const misses = new Map<string, number>();
   // First failed read of the run per child; also in memory, so a restart restarts the clock.
   const unreachableSince = new Map<string, number>();
+
+  function nodeNameOf(machineId: string): string {
+    return ctx.machineStore.list().find((m) => m.id === machineId)?.name ?? machineId;
+  }
 
   /** Paired nodes only, online, with a free seat (SUBAGENT-27): never the cloud machine, which has no door for a bare child run. */
   function childNodeCandidates(): ChildNodeCandidate[] {
@@ -133,11 +146,25 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
       id, cwd: input.cwd, prompt: input.prompt, name: input.name, model: input.model, effort: input.effort,
       runtime: input.runtime === "topics" ? "topics" : undefined, isGitRepo: await isGitRepo(input.cwd),
       macOnlyResource: macOnlyResourceOf(input.prompt, input.agentType),
+      machine: input.machine ?? null,
+      localPlace: localPlaceOf({
+        cwd: input.cwd, prompt: input.prompt, ownCheckout: resolve(import.meta.dir, "../.."),
+        dataDirs: [ctx.APP_DATA_DIR, join(homedir(), ".topics")].filter((d): d is string => !!d),
+        scratchDirs: ["/tmp", "/private/tmp", tmpdir()],
+      }),
       originUrl: originCheck.code === 0 && originCheck.stdout ? originCheck.stdout : null,
       nodes: childNodeCandidates(),
       baseUrlOf: road().baseUrlOf, tokenOf: road().tokenOf, createRun: road().createRun, nodeModels: road().codingModels,
     });
-    if (!remote) return null;
+    if (!remote) {
+      // An explicit machine "node" is never silently answered with a local child: the caller learns why.
+      if (input.machine === "node") {
+        const nodes = childNodeCandidates();
+        if (nodes.length === 0) return { ok: false, reason: "no node is online (no paired node with a free seat): machine \"node\" cannot be honoured" };
+        return { ok: false, reason: "no online node could take this child (no git origin, model missing on the node, bundle too large or run refused): machine \"node\" cannot be honoured" };
+      }
+      return null;
+    }
     if (!remote.ok) return { ok: false, reason: remote.reason };
     insertSubagent(getDatabase(), {
       id, parentSessionKey: input.parentSessionKey, name: input.name, model: input.model, agentType: input.agentType,
@@ -182,7 +209,7 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
           const since = unreachableSince.get(row.id) ?? Date.now();
           unreachableSince.set(row.id, since);
           if (Date.now() - since >= unreachableGiveUpMs) {
-            finish(row, { failed: true, text: "", detail: `the node has not answered for ${Math.round(unreachableGiveUpMs / 60_000)} min: ${err instanceof Error ? err.message : String(err)} (run ${runId} may still be there)` });
+            finish(row, { failed: true, text: "", detail: unreachableDetail(nodeNameOf(row.remoteMachineId), Date.now() - since, err, runId) });
           }
           return;
         }
@@ -260,7 +287,11 @@ export function createRemoteSubagentWiring(ctx: AppContext, road: () => RemoteRo
    */
   function startWatch(intervalMs = 5_000): () => void {
     const timer = setInterval(() => {
-      for (const row of runningSubagents(getDatabase())) {
+      // A tick that lands while the database is closed (shutdown, or a test that
+      // closed it) has nothing to settle: skip it instead of throwing from a timer.
+      let rows: ReturnType<typeof runningSubagents>;
+      try { rows = runningSubagents(getDatabase()); } catch { return; }
+      for (const row of rows) {
         if (row.remoteMachineId && row.remoteRunId) settleIfDone(row).catch(() => {});
       }
     }, intervalMs);

@@ -1,6 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
+import { readableErrorText } from '../../../shared/error-text';
+import { parseOpenQuestionAnswer } from '../lib/openQuestionAnswer';
 
 /**
  * L'anteprima dell'ultimo messaggio di ogni chat, per la riga di sidebar.
@@ -84,7 +86,10 @@ export function cleanPreviewText(raw: string): string {
   // ciascuna riscorre tutto il testo. Il server tronca già a 600 caratteri, il
   // WS no — di qui passa il `content` intero, fino a 158.122 caratteri per il
   // messaggio più lungo in archivio. Vedi TOPIC_PREVIEW_SOURCE_MAX per la misura.
-  let s = raw.length > TOPIC_PREVIEW_SOURCE_MAX ? raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX) : raw;
+  // The answer to an open question reads as «question → choice», never with the id the agent gets.
+  const openAnswer = parseOpenQuestionAnswer(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX));
+  if (openAnswer) raw = `${openAnswer.question} → ${openAnswer.answer}`;
+  let s = readableErrorText(raw.length > TOPIC_PREVIEW_SOURCE_MAX ? raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX) : raw);
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a metà.

@@ -20,6 +20,7 @@
  * A card keeps its project even after its worktree is gone: the card's task
  * names the project, the folder is only the fallback.
  */
+import { coveredByLedger, ledgerCoverage } from "./subagent-ledger";
 import { channelKindOfIcon } from "../../shared/channel-origin";
 import type { Database } from "bun:sqlite";
 import { readdirSync, statSync } from "node:fs";
@@ -31,15 +32,23 @@ import { usageFamily, type QuotaSurface, type UsageFamily } from "../../shared/u
 import { calculateCostWithCache } from "./pricing";
 import { HOUR_MS } from "./person-usage";
 import type { FolderResolver } from "./project-folders";
+import { CLAUDE_NEWEST } from "../../shared/claude-model-id";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
-/** What a call is weighed as when its model is unknown or unpriced: the model most of the spend runs on. */
-export const FALLBACK_MODEL = "claude-opus-5-5";
+/** What a call is weighed as when its model is unknown or unpriced: the model most of the spend runs on. The floor of `fallbackModel`. */
+export const FALLBACK_MODEL: string = CLAUDE_NEWEST.opus;
+
+/** The newest Opus served, when the price table has a row for it (a guessed row counts); else {@link FALLBACK_MODEL}. */
+function fallbackModel(): string {
+  const newest = newestClaudeId("opus");
+  return modelPrice(newest) ? newest : FALLBACK_MODEL;
+}
 
 export interface CallTokens { input: number; output: number; cacheWrite: number; cacheRead: number; cacheWrite1h?: number }
 
 /** List price of one call in micro-dollars: the weight the hour's points are split by. */
 export function callWeight(model: string | null | undefined, t: CallTokens): number {
-  const priced = model && modelPrice(model) ? model : FALLBACK_MODEL;
+  const priced = model && modelPrice(model) ? model : fallbackModel();
   const write1h = Math.min(t.cacheWrite1h ?? 0, t.cacheWrite);
   return calculateCostWithCache({
     model: priced, freshInputTokens: t.input, outputTokens: t.output,
@@ -166,9 +175,11 @@ function collectNative(db: Database, owners: Owners, o: CollectOptions, push: Pu
        AND (EXISTS (SELECT 1 FROM topics t WHERE t.session_key = m.session_key AND t.provider = 'topics')
          OR EXISTS (SELECT 1 FROM subagents s WHERE s.session_key = m.session_key AND s.runtime = 'topics'))`,
   ).all(iso(o.sinceMs), iso(o.untilMs)) as Array<{ sk: string; ts: string; model: string | null; p: number; o: number; cr: number; cw: number; cw1h: number }>;
+  const coverage = ledgerCoverage(db);
   for (const m of msgs) {
     const ts = Date.parse(m.ts);
     if (!Number.isFinite(ts)) continue;
+    if (coveredByLedger(coverage, m.sk, ts)) continue;
     const root = owners.rootOf(m.sk);
     // `usage_prompt_tokens` includes the cache reads and writes: the fresh input is the remainder.
     const weight = callWeight(m.model ?? root.sub?.model ?? root.topic?.model, { input: Math.max(0, m.p - m.cr - m.cw), output: m.o, cacheWrite: m.cw, cacheRead: m.cr, cacheWrite1h: m.cw1h });
@@ -227,14 +238,14 @@ function collectNodeCards(db: Database, o: CollectOptions, calls: QuotaCall[], f
 /** One-shot calls (a card title, a stall judge): they ran for a chat, so they count for its project. */
 function collectRecords(db: Database, owners: Owners, o: CollectOptions, push: Push): void {
   const records = db.query(
-    `SELECT u.timestamp ts, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
+    `SELECT u.timestamp ts, u.purpose purpose, u.session_key sk, u.topic_id topic_id, u.model model, u.project_path folder,
         COALESCE(u.input_tokens,0) i, COALESCE(u.output_tokens,0) o, COALESCE(u.cache_read_tokens,0) cr,
         COALESCE(u.cache_creation_tokens,0) cw, COALESCE(u.cache_creation_1h_tokens,0) cw1h
      FROM usage_records u WHERE u.timestamp > ? AND u.timestamp <= ? AND u.measured = 1`,
-  ).all(o.sinceMs, o.untilMs) as Array<{ ts: number; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
+  ).all(o.sinceMs, o.untilMs) as Array<{ ts: number; purpose: string | null; sk: string; topic_id: string | null; model: string; folder: string | null; i: number; o: number; cr: number; cw: number; cw1h: number }>;
   for (const r of records) {
     const topic = (r.topic_id ? owners.topicById.get(r.topic_id) : null) ?? owners.rootOf(r.sk).topic;
-    push(r.ts, callWeight(r.model, { input: r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false);
+    push(r.ts, callWeight(r.model, { input: r.purpose === "subagent" ? Math.max(0, r.i - r.cr - r.cw) : r.i, output: r.o, cacheWrite: r.cw, cacheRead: r.cr, cacheWrite1h: r.cw1h }), "single", topic, r.folder || null, false);
   }
 }
 

@@ -6,9 +6,11 @@
  * @covers USAGE-20
  * @covers THINK-07
  */
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageContent } from '../MessageContent';
+import { ReasoningRow } from './ReasoningRow';
+import { mount, type Harness } from '../../test/reactHarness';
 import { rememberReasoningTranslation, resetReasoningTranslations } from '../../state/reasoningTranslations';
 
 const render = (partial: boolean, thinking: string) =>
@@ -126,7 +128,92 @@ describe('ReasoningRow with a translation', () => {
     expect(html).toContain('data-translated="true"');
     expect(html).toContain('reasoning-original-toggle');
     // The count in the header is the original text's: translating changes no number the row shows.
-    expect(html).toContain(`(${(ONE.length + 1 + TWO.length).toLocaleString()} chars)`);
+    expect(html).toContain(`(${(ONE.length + 1 + TWO.length).toLocaleString()} caratteri)`);
     resetReasoningTranslations();
+  });
+});
+
+describe('ReasoningRow asks for a translation only where it can be seen', () => {
+  // No DOM in this project: the observer is a fake the test drives, and the
+  // body element is handed to the row's own ref, as React would on commit.
+  type Watch = { el: object; callback: IntersectionObserverCallback; on: boolean };
+  let watches: Watch[] = [];
+  class FakeIntersectionObserver {
+    private watch: Watch | null = null;
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe(el: object) {
+      this.watch = { el, callback: this.callback, on: true };
+      watches.push(this.watch);
+    }
+    disconnect() {
+      if (this.watch) this.watch.on = false;
+    }
+  }
+  const show = (el: object, isIntersecting: boolean) => {
+    for (const w of watches) {
+      if (w.el === el && w.on) w.callback([{ isIntersecting } as IntersectionObserverEntry], w as unknown as IntersectionObserver);
+    }
+  };
+
+  const sent: string[] = [];
+  const answers: Array<() => void> = [];
+  const realFetch = globalThis.fetch;
+  const realObserver = globalThis.IntersectionObserver;
+  beforeEach(() => {
+    watches = [];
+    sent.length = 0;
+    answers.length = 0;
+    resetReasoningTranslations();
+    globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+    globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+      sent.push((JSON.parse(String(init?.body)) as { text: string }).text);
+      return new Promise<Response>((resolve) => {
+        answers.push(() => resolve(new Response(JSON.stringify({ available: true, sentences: [] }), { status: 200 })));
+      });
+    }) as typeof fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    globalThis.IntersectionObserver = realObserver;
+    resetReasoningTranslations();
+  });
+
+  const block = (n: number) => `Block ${n}: first I need to read the failing test and see what it expects.`;
+
+  /** Mounts a settled row and gives its open body an element, the way a commit would. */
+  function mountRow(content: string): { harness: Harness; body: object } {
+    const harness = mount(<ReasoningRow content={content} messageId={`m-${content.length}`} />);
+    const host = harness.last().hosts.find((h) => h.props['data-testid'] === 'reasoning-body');
+    if (!host) throw new Error('a settled row is open: its body must be drawn');
+    const body = { parentElement: null };
+    (host.props.ref as (el: unknown) => void)(body);
+    return { harness, body };
+  }
+
+  test('settled rows mounted off screen ask for nothing; the one that comes on screen asks', () => {
+    const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => mountRow(block(n)));
+    // Mounted and observed, not yet reported: nothing asked at mount.
+    expect(watches.length).toBe(8);
+    expect(sent).toEqual([]);
+    for (const row of rows) show(row.body, false);
+    expect(sent).toEqual([]);
+    // The same row, seen: now it asks, so the zero above is the gate and not a dead row.
+    show(rows[3]!.body, true);
+    expect(sent).toEqual([block(4)]);
+    for (const row of rows) row.harness.unmount();
+  });
+
+  test('a row unmounted while its ask waits in the queue never sends it', async () => {
+    const a = mountRow(block(1));
+    const b = mountRow(block(2));
+    show(a.body, true);
+    show(b.body, true);
+    // One ask at a time: the second waits behind the first.
+    expect(sent).toEqual([block(1)]);
+    b.harness.unmount();
+    answers.shift()?.();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(sent).toEqual([block(1)]);
+    a.harness.unmount();
   });
 });

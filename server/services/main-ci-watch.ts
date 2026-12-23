@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { CI_CONFIG_PATH, conditionalApi, githubPort, spawnCapped } from "./ci-evidence";
 import { runGit } from "../lib/run-git";
 import { alarms, MAX_AGE_DAYS, parseState, RELEASE_AFTER_GREENS } from "../../shared/ci-quarantine";
+import { newestClaudeId } from "../providers/native/model-catalog";
 
 export type MainCiState = "pass" | "fail" | "pending" | "none";
 
@@ -142,8 +143,10 @@ export async function mainRedStop(port: MainCiPort, nowMs: number = Date.now()):
   return null;
 }
 
-/** The model every red-main card runs on: the repair is a recipe, not research. */
-export const MAIN_RED_MODEL = "claude-sonnet-5-5";
+/** The model every red-main card runs on: the repair is a recipe, not research. The newest Sonnet served, read when the card is born. */
+export function mainRedModel(): string {
+  return newestClaudeId("sonnet");
+}
 
 /** The run id at the end of a GitHub run URL, or a placeholder when the URL has none. */
 const runId = (url: string): string => /\/runs\/(\d+)/.exec(url)?.[1] ?? "<id>";

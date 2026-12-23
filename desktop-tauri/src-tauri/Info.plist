@@ -54,6 +54,19 @@
        `LSHandlerRank` è `Alternate` ovunque, di proposito: Topics vuole essere
        NELL'elenco «Apri con», non diventare l'app predefinita del .md di
        qualcun altro il giorno dell'installazione. -->
+  <!-- topics://task/<id> and topics://topic/<id> (src/deep_link.rs). -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>io.armonia.topics.tauri</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>topics</string>
+      </array>
+    </dict>
+  </array>
+
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

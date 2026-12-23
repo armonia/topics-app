@@ -97,7 +97,7 @@ test.describe.serial("Tool Call & Attachment Rendering", () => {
 
     // Assert tool call name
     const toolCallName = toolCallCard.locator('[data-testid="tool-call-name"]');
-    await expect(toolCallName).toContainText("Read");
+    await expect(toolCallName).toContainText(/Lettura|Read/);
 
     // Assert status is success
     await expect(toolCallCard).toHaveAttribute("data-status", "success");

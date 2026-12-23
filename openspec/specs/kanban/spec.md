@@ -381,6 +381,21 @@ sessione.
 - **WHEN** l'agente chiama `list_tasks` senza `scope`
 - **THEN** riceve solo i task di P
 
+### Requirement: KANBAN-SHORT-TASK-ID-01 — get_task accetta l'id breve che gli agenti citano
+
+Gli agenti citano nei commenti i primi 8 caratteri dell'id di una card. Quando `get_task` (e `resolve_tab` sul link di una card) riceve un riferimento di almeno 8 caratteri che è prefisso di UN solo id della board, SHALL restituire quella card. Quando il prefisso ne colpisce più d'una, SHALL rispondere 409 con l'elenco dei candidati, senza indovinare. Un riferimento più corto di 8 caratteri non è un id breve e SHALL restare 404.
+
+#### Scenario: id breve univoco
+- **GIVEN** una card il cui id inizia con `b65c8543`
+- **WHEN** l'agente chiama `get_task` con `b65c8543`
+- **THEN** la risposta SHALL essere la card
+
+#### Scenario: prefisso ambiguo
+- **GIVEN** due card della stessa board i cui id iniziano con lo stesso prefisso di 8 caratteri
+- **WHEN** l'agente chiama `get_task` con quel prefisso o `resolve_tab` con il link breve della card
+- **THEN** la risposta SHALL essere 409 con `code` `ambiguous_task_id` e l'elenco dei candidati
+
+
 ### Requirement: KANBAN-07 — Auto-dispatch reattivo (opt-in)
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: the global switch lives on the reserved `project_id='*'` row behind `/api/all-boards/settings` (`server/routes/tasks.ts:1985`), covered by BOARD-06 and BOARD-08.
@@ -521,6 +536,14 @@ implementa solo al resume con l'approvazione.
 - **WHEN** la card viene trascinata in un'altra colonna
 - **THEN** il chip SHALL restare, e con lui il comando «Ferma», che è l'unico che serve
 - **AND** lo stesso SHALL valere per i chip che descrivono un parcheggio (`waiting`, `failed`, `blocked`, `stopped`): non sono una coda
+
+#### Scenario: nel checkout vivo non si riscrive l'indice né l'albero
+- **GIVEN** una sessione (motore nativo, chat comprese, o CLI dispatchata col hook PreToolUse) il cui comando bash gira nel checkout vivo da cui il server di produzione esegue
+- **WHEN** il comando è `git read-tree`, `checkout-index`, `update-index`, `rm`, `stash` (salvo `list`/`show`), `clean` (salvo `-n`) o `reset` con `--hard`, `--soft`, `--keep`, `--merge` o un commit posizionale
+- **THEN** il comando SHALL essere rifiutato con un messaggio che indica le alternative (`git show <sha>:<file>`, `git merge-tree --write-tree` + `git archive`, `GIT_INDEX_FILE=$(mktemp)`, il proprio worktree), anche quando il percorso è scritto `cd ~/…`
+- **AND** `git reset`, `git reset -q` e `git reset [HEAD] -- <path>` SHALL restare permessi: ricostruiscono l'indice da HEAD senza toccare l'albero, ed è la riparazione
+- **AND** con `GIT_INDEX_FILE=<file>` (in linea o `export` in un segmento precedente) `read-tree` e `update-index` SHALL essere permessi, e `checkout-index` solo con `--prefix=` che punta fuori dal checkout
+- **AND** in un worktree collegato gli stessi comandi SHALL restare permessi; merge, pull e commit non cambiano
 
 ### Requirement: KANBAN-08 — Task annidati (subtask a cascata)
 
@@ -686,6 +709,11 @@ periodico: un turno già ripreso non viene mai raddoppiato.
 - **WHEN** la riconciliazione gira
 - **THEN** il task torna in `todo` senza binding e il tentativo interrotto è rimborsato
 
+#### Scenario: topic archived counts as gone
+- **GIVEN** un task in `todo` legato a un topic con `archived=1`
+- **WHEN** la riconciliazione (boot o poll) gira
+- **THEN** il binding è azzerato come per un topic cancellato, e il task torna dispatchabile
+
 #### Scenario: auto-dispatch spento durante il downtime
 - **GIVEN** un task `in_progress` chip `working` e l'interruttore globale spento
 - **WHEN** la riconciliazione gira
@@ -715,7 +743,9 @@ rapporto di consegna, senza esprimere giudizi sulla qualità del lavoro:
 3. ogni percorso citato DEVE esistere, e una riga citata (`file:riga`) DEVE
    contenere almeno uno dei simboli dichiarati;
 4. almeno uno dei simboli dichiarati DEVE comparire in un commit di tutta la
-   storia (`git log --all -S`).
+   storia (`git log --all -S`);
+5. ogni card citata (`card <id8>`, `task <id8>`) DEVE esistere sulla board: un
+   rinvio a una card inesistente non è una citazione, è un lavoro perso.
 
 Un rapporto che non cita **niente di verificabile** NON DEVE essere trattato come
 un rapporto che ha superato i controlli: "niente da controllare" e "controllato e
@@ -2556,6 +2586,10 @@ dice il falso SU SÉ STESSO costa più di un documento assente, perché lo si cr
 - **GIVEN** nessuna regola corrispondente nell'envelope
 - **THEN** il banco SHALL fallire
 
+#### Scenario: l'envelope torna a crescere
+- **GIVEN** un kickoff di una card tipica oltre 16.500 byte, o un fan-out oltre 7.000
+- **THEN** il banco SHALL fallire: una regola vive in un posto solo (un cancello, la descrizione di un tool, il documento) e l'envelope porta al più una riga di rinvio
+
 ### Requirement: KANBAN-60 — Un collegamento consegnato si SONDA, e il dubbio non lo mostra
 
 Un indirizzo consegnato SHALL essere SONDATO prima di essere mostrato come vivo.
@@ -4154,10 +4188,9 @@ la corsa nuova è preceduta dalla cancellazione della vecchia.
 - **WHEN** il dispatcher la riprende per lo stesso nodo
 - **THEN** `DELETE /api/nodes/runs/<vecchia>` SHALL precedere la creazione
 
-
 ### Requirement: KANBAN-137 — Un riavvio del server non butta via né la corsa né la consegna di un nodo
 
-Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo.
+Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo RISPONDE che la sua corsa non c'è più o è chiusa. Un nodo che non risponde (nessuna strada, nessuna risposta in tempo) SHALL lasciare la corsa alla card: il riattacco si ritenta ai giri successivi, e la coda arriva solo dopo `NODE_REATTACH_PATIENCE_MS` di silenzio. Una consegna già arrivata e piantata qui, la cui misura prima della review era in corso, SHALL essere ripresa dalla riga della card (prima il trasporto, cioè il ramo su origin e la sua PR, poi la misura, poi review o ritorno all'agente sul rosso) senza nessuna corsa nuova sul nodo. La ripresa SHALL rileggere tutto dalla riga della card, così che un secondo riavvio durante la ripresa la riprenda di nuovo invece di lasciarla ferma. Il tetto di tempo della misura prima della review SHALL partire quando la misura ottiene il suo slot nel meter, mai mentre la card aspetta in coda: con più consegne riprese insieme di quante il meter ne misuri alla volta, quelle in coda SHALL essere misurate anche se aspettano lo slot più a lungo del tetto.
 
 #### Scenario: Il nodo è irraggiungibile al boot e poi torna
 - **GIVEN** una card con una corsa aperta su un nodo e un riavvio del server
@@ -4167,7 +4200,17 @@ Dopo un riavvio, una card su un nodo SHALL tornare in coda soltanto se il nodo R
 #### Scenario: Riavvio durante la misura di una consegna già piantata
 - **GIVEN** una consegna del nodo piantata qui e la sua misura prima della review in corso
 - **WHEN** il server riparte
-- **THEN** la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+- **THEN** il ramo va su origin con la sua PR, la misura riprende sulla consegna piantata, e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Un secondo riavvio durante la ripresa
+- **GIVEN** una consegna del nodo piantata qui, ripresa al boot
+- **WHEN** il server riparte di nuovo durante il push o durante la misura
+- **THEN** al boot dopo la ripresa ricomincia dalla riga della card, la PR resta una sola e la card va in review senza nessuna corsa nuova
+
+#### Scenario: Più consegne riprese insieme di quanti slot ha il meter
+- **GIVEN** quattro consegne del nodo piantate qui, riprese allo stesso boot, e il meter che ne misura tre alla volta
+- **WHEN** la quarta aspetta lo slot più a lungo del tetto della misura
+- **THEN** la quarta viene misurata comunque e va in review con il ramo su origin e la sua PR, senza nessuna corsa nuova
 
 ### Requirement: KANBAN-78 — Ciò che Topics lancia per un agente non passa mai davanti a chi usa la macchina
 
@@ -5631,7 +5674,6 @@ una promessa a intuito.
 - **AND** chi legge `episodes` deve sapere che il primo e' garantito a ogni boot:
   e' la ragione per cui `since` e' esposto accanto al conteggio
 
-
 ### Requirement: KANBAN-98 - Il feed globale si rivalida invece di riscaricarsi
 
 Il feed globale (`GET /api/all-boards/tasks`) SHALL portare un ETag calcolato sul
@@ -6223,6 +6265,10 @@ no UI file, SHALL leave no trace.
 - **GIVEN** a touched `.tsx` and a touched `openspec/changes/<name>/` file in the same diff
 - **THEN** the proof SHALL be written inside that change's own folder
 
+#### Scenario: a merge of main does not lend another card's change
+- **GIVEN** a branch that merged main, which brought in `openspec/changes/<other>/` from another card
+- **THEN** only the files of the branch's own commits SHALL count, and the proof SHALL never be written inside `<other>/`; a change where the branch only wrote proof artifacts SHALL never count, so a proof already misplaced there goes to `_visual-proof-auto/` on the next round
+
 #### Scenario: no UI touched, no proof
 - **GIVEN** a diff with no file under the declared UI roots
 - **THEN** no `visual-proof.json` SHALL be written or modified
@@ -6281,6 +6327,15 @@ When the meter takes a checkout on a node delivery, the router SHALL open it on 
 - **WHEN** the router builds the delivery checkout
 - **THEN** it SHALL open the checkout with the handed-in open on the row commit, ask whether the commit is an ancestor of the tip in that order, and re-attach the checkout to the tip
 
+### Requirement: KANBAN-LAND-NODE-QUEUE-01 — A node delivery waiting for a meter slot is queued, not measuring
+
+The node delivery meter SHALL count as measuring only the cards that hold one of its slots. A card waiting for a slot SHALL be queued, apart: `isMeasuring` SHALL be false for it, and it SHALL be measured on the commit delivered when its slot frees up, so the card gets its checks state on that commit. A second request for a card already queued SHALL join the first one and leave a note on the card, never return mute.
+
+#### Scenario: a fourth delivery with three measures running
+- **GIVEN** three node deliveries being measured with three slots
+- **WHEN** a fourth node delivery asks to be measured
+- **THEN** it SHALL be queued and not measuring, a second request for it SHALL join the first with a note on the card, and when a slot frees up it SHALL be measured and carry a checks state on its delivered commit
+
 ### Requirement: BOARD-DEFER-01 — Cards that cannot move yet sink to the foot of their column
 
 In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, or that is blocked by a card still open, SHALL stay in its column, visible, after every card that can move. Its chip says why. No card is hidden in a closed row and there is no horizon setting.
@@ -6289,7 +6344,6 @@ In Backlog and Todo, a card whose wake or schedule time is more than 24 h away, 
 - **GIVEN** a todo card scheduled 48 h ahead and another blocked by an open card
 - **WHEN** the column renders
 - **THEN** both are drawn after the cards that can move, and a card blocked by a done or archived card keeps its place
-
 
 ### Requirement: KANBAN-OTHER-BY-PROJECT-01 — Processes outside Topics' trees are attributed to a project by cwd
 
@@ -6390,6 +6444,23 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **WHEN** the card goes to review
 - **THEN** the board SHALL NOT push the branch; `publish-script` only checks the commits are on the local main
 
+### Requirement: KANBAN-145 - The server's GitHub calls leave through one paced queue, and bulk operations can leave from a node
+
+Every GitHub call of the server (any `gh`, and git's push, fetch, pull, ls-remote and clone) SHALL wait in one queue, a token bucket configured by `TOPICS_GITHUB_RATE` (calls per second, default 1) and `TOPICS_GITHUB_BURST` (default 3): no burst above the bucket leaves, and no queued call is dropped. A bulk operation (the cancellation of many runs) SHALL run as one batch: with `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix and the batch at least `TOPICS_GITHUB_BULK_MIN` (default 5) large, the batch SHALL leave from that command in one invocation, not from this machine. No host or address is wired in the code.
+
+#### Scenario: fifty calls asked together
+- **GIVEN** a configured rate and burst
+- **WHEN** the server asks for 50 GitHub calls at once
+- **THEN** no window of time sees more calls than burst plus rate times the window, and all 50 complete
+
+#### Scenario: a bulk cancellation with a remote configured
+- **GIVEN** `TOPICS_GITHUB_BULK_REMOTE` set to a command prefix
+- **WHEN** the server cancels 28 runs
+- **THEN** the remote command runs once and every `gh run cancel` runs on its side, none from this machine
+
+> Born on 18/12/2026: 28 `gh run cancel` back to back from the Mac got the pair Mac -> api.github.com blocked by the router's IDS for an hour; no land, pull request or check went out from 11:15 to 12:13.
+> Tests: `server/services/github-gate.test.ts`.
+
 ### Requirement: KANBAN-REVIEW-THREAD-01 - A review Discord thread opens only for a person's question, mentions the owner and reuses the live thread of the same work
 
 When a card enters review with a question, the review Discord thread SHALL open only for the person classes (visual, money, public, people, irreversible, decision), never for technical or system questions. The message SHALL mention the owner configured for the bridge and carry the question in plain words, the recommended answer and the card link, not the agent's raw text. Before opening a thread the server SHALL look for one of the card itself, then for a live one (last 72 hours) of another card of the same project, and write there. The card SHALL be linked to the topic of that thread, not to the channel's topic.
@@ -6407,3 +6478,243 @@ The Todo column SHALL show on top the cards the dispatcher can take, headed "Rea
 - **GIVEN** a Todo with one ready card and one card queued behind another
 - **WHEN** the board opens, the group is unfolded and the page reloads
 - **THEN** the ready card is on top, the queued card is hidden until the group is opened, and the open state survives the reload
+
+### Requirement: KANBAN-134 — La barra di una card arriva a chi la lavora
+
+Quando una card ha una barra (`tasks.bar`), il kickoff dell'agente SHALL mostrarla per intero,
+incorniciata come dato della card, e gli strumenti `get_task` e `get_global_task` SHALL stamparla.
+Quando la card la lavora un nodo, la barra SHALL viaggiare nella descrizione che il nodo riceve.
+Quando la barra manca, quei testi SHALL restare come prima, senza righe vuote.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0`
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** il testo contiene quella barra dentro la cornice dei dati della card
+
+#### Scenario: la barra in get_task
+- **GIVEN** la stessa card
+- **WHEN** l'agente chiama `get_task`
+- **THEN** la risposta contiene la barra
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la descrizione che il nodo riceve contiene la barra, dopo quella della card e prima del thread
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, si chiama `get_task` o si manda la corsa a un nodo
+- **THEN** il testo è identico a quello di prima della regola
+
+### Requirement: KANBAN-135 — La barra della card si vede e si scrive dal drawer
+
+I dettagli di una card SHALL mostrare il testo della barra per intero e per primo, e SHALL permettere a una persona di scriverla o correggerla. Una card ancora aperta senza barra SHALL
+offrire di scriverla; una chiusa no. Quando una consegna aspetta una decisione, la barra SHALL
+leggersi accanto ai bottoni, senza aprire niente.
+
+#### Scenario: card con barra
+- **GIVEN** una card con la barra `bun test x.test.ts esce 0` e una descrizione lunga
+- **WHEN** la persona apre i dettagli
+- **THEN** legge la barra per intero senza scorrere
+
+#### Scenario: card senza barra
+- **GIVEN** una card aperta senza barra
+- **WHEN** la persona apre i dettagli e scrive una barra
+- **THEN** la barra è salvata e si legge riaprendo la card
+
+#### Scenario: card chiusa senza barra
+- **GIVEN** una card fatta senza barra
+- **WHEN** la persona apre i dettagli
+- **THEN** nessuna riga le chiede di scriverla
+
+#### Scenario: consegna da decidere
+- **GIVEN** una card con barra in review
+- **WHEN** la persona apre la card
+- **THEN** la barra si legge accanto ai bottoni di decisione
+
+#### Scenario: campo aperto e non toccato
+- **GIVEN** una persona che ha aperto il campo della barra, o della descrizione, senza scriverci
+- **WHEN** un agente scrive quel campo e poi la persona ne esce
+- **THEN** il testo dell'agente resta
+
+### Requirement: KANBAN-136 — L'agente prova la barra prima di consegnare
+
+Con la barra l'agente SHALL ricevere la regola di consegna: provarla prima di consegnare, riportarne
+l'esito, dichiarare non misurato ciò che lì non si può misurare, non consegnare come finita una prova
+rossa. Nel kickoff, nel fan-out e nella
+ripresa la regola SHALL stare fuori dalla cornice dei dati e non citare il testo della barra. Una card
+senza barra non la riceve.
+
+#### Scenario: card con barra
+- **GIVEN** una card con una barra
+- **WHEN** il dispatcher prepara il kickoff
+- **THEN** fuori dalla cornice il testo dice di provarla prima di consegnare
+
+#### Scenario: la card si riprende
+- **GIVEN** la stessa card, già lavorata
+- **WHEN** una persona scrive e il dispatcher prepara la ripresa
+- **THEN** il testo ripete la regola
+
+#### Scenario: card lavorata da un nodo
+- **GIVEN** la stessa card assegnata a un nodo
+- **WHEN** il dispatcher manda la corsa al nodo
+- **THEN** la regola viaggia accanto alla barra
+
+#### Scenario: card senza barra
+- **GIVEN** una card senza barra
+- **WHEN** si prepara il kickoff, la ripresa o la corsa di un nodo
+- **THEN** il testo non parla di barre
+
+### Requirement: KANBAN-WORK-REF-01 — Every unit of work names the requirement it changes
+
+Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL carry, in at least one of its commits, a trailer `Req: <ID>` naming a `### Requirement: <ID>` of `openspec/specs/`, or `Change: <name>` naming a folder of `openspec/changes/`, and every declared reference SHALL resolve. Work on tooling (CI, gates, board, test infrastructure) SHALL name the product requirement it unblocks. When no requirement fits, the requirement SHALL be written first. Merge and release commits (`chore(release)`, `github-actions[bot]`) declare nothing. The CI job `gates` SHALL run `spec-flow check-work-ref` on the commits of every pull request (against its base) and of every merge group (against the group's base). The pull request body SHALL NOT count: a merge group has none, so a reference written only there would pass the pull request and fail in the queue. The kickoff of a board card SHALL tell its agent to write the trailer in its commits and in the pull request body. The move of a board card to review SHALL run the same `spec-flow check-work-ref` in the card's worktree against origin's main, and SHALL refuse the delivery (409 `review_needs_work_ref`) when it is red, naming `Req:` and `Change:` and the commit (even an empty one) that fixes it; a check that cannot run lets the delivery through, and CI still holds the line. The check SHALL apply only to a project whose CI workflows run `check-work-ref`, and a delivery planted from a node or the cloud SHALL be checked the same way on its planted branch before the card enters review, going back to its agent with the reasons when red.
+
+#### Scenario: a pull request without a reference
+- **GIVEN** a pull request whose commits carry no `Req:` and no `Change:` trailer
+- **WHEN** CI runs on the pull request or on its merge group
+- **THEN** the `gates` job SHALL fail with the missing reference, and the pull request SHALL NOT merge
+
+#### Scenario: a reference that does not resolve
+- **GIVEN** a pull request declaring `Req: KANBAN-9999`, which no spec defines
+- **WHEN** CI runs
+- **THEN** the `gates` job SHALL fail and name the nearest existing requirements, because a false link is worse than a missing one
+
+#### Scenario: the agent of a card is told
+- **GIVEN** a card dispatched to an agent
+- **WHEN** the agent reads its kickoff
+- **THEN** the kickoff SHALL ask for `Req: <ID>` or `Change: <name>` at the end of every commit message, and for the requirement to be written first when none exists
+
+#### Scenario: a delivery without a reference
+- **GIVEN** a card whose branch has no commit carrying a `Req:` or `Change:` that resolves
+- **WHEN** its agent sets the card to review
+- **THEN** the move SHALL be refused with the reasons of `check-work-ref`, naming `Req:` and `Change:`, and the card SHALL stay with the agent, who fixes it in the same turn
+
+#### Scenario: a project whose CI does not ask for it
+- **GIVEN** a project with `openspec/specs` whose CI workflows never run `check-work-ref`
+- **WHEN** its agent sets a card to review with no trailer
+- **THEN** the delivery SHALL NOT be refused
+
+#### Scenario: a delivery planted from a node
+- **GIVEN** a run on a node or the cloud whose planted branch carries no `Req:` or `Change:`
+- **WHEN** the board concludes the delivery
+- **THEN** the card SHALL go back to its agent with the reasons instead of entering review
+
+> Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
+> The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
+> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+
+### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with available memory short, or the kernel's pressure level
+
+On macOS the dispatcher SHALL admit no card while ANY of these holds on the memory signal's newest fresh sample, even when the available-memory floor reads room: `kern.memorystatus_vm_pressure_level` at or above `mem_gate_pressure_level` (default 2, warn); available memory from `vm_stat` (free + speculative + purgeable + file-backed pages, never "Pages free" alone, which is always near zero on macOS) under `mem_gate_free_mb` (default 1024 MB) together with RAM held by the compressor over `mem_gate_compressor_pct` (default 20%) of total RAM; swap used (`sysctl vm.swapusage`) grown by more than `mem_gate_swap_growth_mb` (default 1024 MB) over the last `mem_gate_swap_growth_min` minutes (default 15). A high but still swap SHALL NOT close admissions alone. The hold SHALL have no first-card exemption, a full disk SHALL speak first, and the reason SHALL name the cause with its numbers in the log and on the waiting card. Off macOS nothing SHALL change.
+
+#### Scenario: the 16:40 swap reading
+- **GIVEN** swap at 4.7 of 6 GB, grown from 3.5 GB in the last 10 minutes, with 110 MB free
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `swap`
+
+#### Scenario: the calm 17:05 reading
+- **GIVEN** 2.4 GB free, 24.5% compressed, swap at 61% and still, kernel level 1
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL stay open
+
+#### Scenario: compression and kernel level
+- **GIVEN** 8.5 GB compressed on 32 GB with 830 MB free, or kernel level 2
+- **WHEN** the gate reads it
+- **THEN** admissions SHALL be closed with cause `compressor` or `pressure`
+
+> Born on 18/12/2026: at 16:40 Beeper and Discord would not open (31 of 32 GB used, 110-830 MB free, 8.5 GB compressed, swap 4.7/6 GB) while cards kept starting. The same Mac at 17:05, calm, read swap 61% and still, 24.5% compressed and 2.4 GB free: macOS does not give swap back, hence growth instead of a share, and the compressor only with free pages short.
+> Tests: `server/services/mac-memory-pressure-gate.test.ts`.
+
+### Requirement: KANBAN-159 - Il rosso della riga gates nomina ogni passo rosso, anche fuori dai tre fissi
+
+La riga `gates` della consegna legge tre passi fissi del job `gates` di `ci.yml`
+(typecheck, lint, static guard rails). Un passo fuori da quella lista, come il
+controllo `Req:` del work-ref di spec-flow, può far fallire il job senza comparire
+nel referto: il commento diceva «success, success, success» e la card leggeva un
+guasto del runner, perdendo un giro. Quindi il referto di un rosso SHALL nominare
+ogni passo del job `gates` concluso con `failure`, anche se non è fra i tre fissi.
+I tre fissi restano elencati con il loro esito.
+
+#### Scenario: a red step outside the fixed three is named
+- **GIVEN** the job `gates` finished `failure`, with the three fixed steps `success` and a step `spec-flow check-work-ref` concluded `failure`
+- **WHEN** the delivery reads the gates row
+- **THEN** the row SHALL be red and its text SHALL contain `spec-flow check-work-ref failure`
+
+> Tests: `server/services/ci-evidence-gates.test.ts`.
+
+### Requirement: KANBAN-160 — A delivery that takes a requirement id already taken is refused before the push
+
+When the delivered branch touches `openspec/`, the pre-review realign SHALL apply the same rule as `check:req-ids` to the merged tree (`openspec/specs` plus the active changes in `openspec/changes`, never the archive). A requirement id added by the branch that already exists on main or in another active change SHALL send the card back to its agent with a reason that names the id and where it lives, and nothing SHALL be pushed.
+
+#### Scenario: the id is already in an active change
+- **GIVEN** a branch whose spec adds `KANBAN-143` while `openspec/changes/<name>/specs` on main already adds it
+- **WHEN** the board realigns the branch before review
+- **THEN** the delivery SHALL be refused with a reason containing `KANBAN-143`, and the branch SHALL be left as it was
+
+#### Scenario: no openspec change
+- **GIVEN** a branch whose diff does not touch `openspec/`
+- **WHEN** the board realigns it
+- **THEN** the check SHALL not run
+
+> Born on 18/12/2026: second time (cards fbe1beb5, 92d8d8c6) that the next id was taken looking only at `openspec/specs`, costing a node round and about 25 minutes of CI.
+> Tests: `server/services/realign-collisions.spec-id.test.ts`.
+
+### Requirement: KANBAN-NODE-PUSH-01 — Il ramo di consegna va su origin prima del rilavoro su un nodo
+
+Prima di affidare a un nodo una card che ha già un ramo di consegna, il dispatcher SHALL spingere quel ramo su
+origin, anche se la card è delegata. Se la spinta fallisce la card SHALL restare in coda (todo) con il motivo scritto
+sulla card; NON SHALL essere parcheggiata in backlog.
+
+#### Scenario: ramo solo in locale
+- **GIVEN** una card delegata con il ramo di consegna presente solo nel checkout locale, assegnata a un nodo
+- **WHEN** il dispatcher la manda al nodo
+- **THEN** il ramo viene spinto su origin prima del brief
+
+#### Scenario: spinta fallita
+- **GIVEN** la stessa card e un origin che rifiuta la spinta
+- **WHEN** il dispatcher prova a mandarla
+- **THEN** la card resta in todo con il motivo e ritenta con intervalli crescenti, anche oltre il tetto delle attese del nodo
+
+#### Scenario: si archivia la corsa precedente
+- **GIVEN** una card ancora attiva sul server di origine con una PR aperta e un ramo su origin
+- **WHEN** il nodo archivia la vecchia copia della corsa per un rinvio, una cancellazione o una revoca
+- **THEN** la PR resta aperta e il ramo resta su origin, disponibile anche alla nuova corsa
+
+#### Scenario: si archivia la card di origine
+- **GIVEN** una card con una PR aperta e un ramo su origin
+- **WHEN** si archivia la card stessa sulla board di origine
+- **THEN** la pulizia chiude la PR e cancella il ramo su origin
+
+> Tests: `server/services/task-dispatcher-remote-node-push.test.ts`, `server/lib/delegated-board-delete.test.ts`, `server/routes/tasks.delivery-sweep.test.ts`.
+
+### Requirement: KANBAN-LESSONS-01 — Il kickoff porta un file di lezioni, vuoto di default, incorniciato come dato
+
+A ogni dispatch il kickoff SHALL leggere `lessons.md` sotto la home dei dati di Topics (`APP_DATA_DIR`) e, se ha
+contenuto, portarne al più 15 righe e 2000 byte, ciascuna prefissata con `> `, incorniciate come DATO e non come istruzione. Il file è vuoto di default (assente),
+è configurazione generica e NON SHALL contenere il nome o il percorso di una persona. Il kickoff dice anche che ogni
+punto della card si consegna con la sua prova sul vero.
+
+#### Scenario: file assente o vuoto
+- **GIVEN** nessun file di lezioni, o un file senza righe
+- **THEN** il kickoff NON SHALL portare alcun blocco di lezioni
+
+#### Scenario: file oltre il tetto
+- **GIVEN** un file con più di 15 righe
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
+
+#### Scenario: riga ostile
+- **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
+- **THEN** la riga SHALL uscire prefissata con `> ` e NON SHALL chiudere il blocco, anche se separata da `\r` solo, U+2028 o altri separatori di riga
+
+> Tests: `server/services/task-dispatcher-kickoff.lessons.test.ts`, `server/services/task-dispatcher-kickoff.size.test.ts`.
+
+### Requirement: KANBAN-CHECKS-DEFERRED-01 — A check deferred to the merge group reads as deferred, not as red or unknown
+
+When the pull request CI runs no e2e and the merge group runs the whole suite, the check row is a skipped row marked `deferredToQueue`. The checks line of the card drawer SHALL name it as deferred to the merge group, never as a failure and never as the generic "skipped, no commit of its own".
+
+#### Scenario: card with the e2e deferred
+- **GIVEN** a card in review whose checks pass with an e2e row marked `deferredToQueue`
+- **WHEN** the drawer opens its delivery panel
+- **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
+
+> Tests: `tests/e2e/board-checks-deferred.spec.ts`.

@@ -49,6 +49,8 @@
         // it picks between being the server and being the ai-bridge daemon.
         "server/sidecar-entry.ts!",
         "server/ai-bridge.mjs!", // spawned as a detached daemon
+        "scripts/ci-dynamic-server.ts!", // run by hand or cron: bun run scripts/ci-dynamic-server.ts [--dry-run]
+        "scripts/visual-expected.ts!", // run by the visual workflow: bun run scripts/visual-expected.ts <changed.txt> <expected.txt>
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
@@ -114,9 +116,6 @@
         "scripts/ci-impact-measure.ts",
         // `bun scripts/test-touched-measure.ts`: replays the selector on past red CI runs (needs gh).
         "scripts/test-touched-measure.ts",
-        // Same shape: only .github/workflows/e2e-nightly.yml runs it, to name the
-        // red tests inside the issue instead of sending the reader to the run.
-        "scripts/e2e-failed-titles.ts",
         "scripts/typecheck-*.ts",
         // I banchi: uno per asse, si lanciano a mano (`bun run bench` li chiama
         // tutti, ma ognuno vive anche da solo) e nessuno li importa, quindi per
@@ -170,6 +169,7 @@
         "scripts/probe-dispatch-budget.ts",
         "scripts/e2e-shards-summary.ts", // invoked by scripts/e2e-shards.sh:88
         "scripts/e2e-shard-run.ts", // invoked by scripts/e2e-shards.sh before starting any shard
+        "scripts/e2e-shadow.ts", // invoked by ci.yml (the e2e shadow steps) and scripts/e2e-shadow-commit.sh
         // `bun run scripts/merge-shard-reports.ts <dir> --out <file>` — fonde i
         // report-N.json dei quattro shard in un report solo. Lo chiama
         // `scripts/specflow-evidence.sh:90`, cioe' una riga di shell: knip legge
@@ -259,6 +259,9 @@
         // guarda cosa risponde il tetto automatico. Si lancia a mano, occupa la
         // macchina un paio di minuti, e nessuno lo importa.
         "scripts/dispatch-brake-bench.ts",
+        // Hand-run probe of the live card weight (MACHINE-40): the sampling
+        // cost on the real process table. Nobody imports it.
+        "scripts/card-live-weight-bench.ts",
         // `bun run test:unit:junit [paths...]` - the unit suite with a junit
         // report on a path derived per run. Launched as a command, never
         // imported except by its own bench.
@@ -395,6 +398,7 @@
         "scripts/migrate-uuid-board-ids.ts",
         "scripts/*.test.ts",             // run by `bun test ./scripts` in test:unit
         "scripts/git-hooks/*.test.ts",   // idem: `bun test ./scripts` walks the folder, the hook scripts have no other caller
+        "scripts/mail-adapters/*.test.ts", // idem: `bun test ./scripts` walks the folder
         // `bun scripts/backfill-project-parents.ts [--db <path>] [--apply]` - the
         // manual door of the project-family backfill the server also runs at boot.
         // Dry run unless `--apply`; run by hand, imported by nobody.

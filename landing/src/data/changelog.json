@@ -1,5 +1,65 @@
 [
   {
+    "version": "2.5.153",
+    "date": "2026-12-21",
+    "sections": {
+      "new": [
+        {
+          "text": "coda dei check pesanti fuori dal Mac e peso misurato per card (#4778)",
+          "scope": "machines"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "a job joining a work without an estimate reads the sibling's one (#4728)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.152",
+    "date": "2026-12-19",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una CLI disinstallata smette di risultare connessa (#3946)",
+          "scope": "provider"
+        },
+        {
+          "text": "a measure waiting for a slot is queued, not measuring (#4441)",
+          "scope": "node-meter"
+        },
+        {
+          "text": "a land-only delivery is no technical question to bounce (#4470)",
+          "scope": "review"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.151",
+    "date": "2026-12-17",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una copia del DB non pulisce worktree, ref e cartelle del principale vero (#3805)",
+          "scope": "quiete"
+        }
+      ],
+      "perf": [
+        {
+          "text": "lista della board senza scorrere ogni commento né ogni card chiusa (#3798)",
+          "scope": "board"
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.148",
     "date": "2026-12-16",
     "sections": {

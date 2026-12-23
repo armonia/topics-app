@@ -63,6 +63,21 @@ describe("apply a digest reply", () => {
     expect((await applyReply("ok", null, { current: () => items, postCardComment: recorder().postCardComment })).errors).toEqual(["No digest has been sent yet."]);
   });
 
+  // @covers HOLD-45
+  test("a text that is not a reply is not understood, a reply is", async () => {
+    const deps = { current: () => items, postCardComment: recorder().postCardComment };
+    expect((await applyReply("che ore sono?", stateOf(items), deps)).understood).toBe(false);
+    expect((await applyReply("ok", null, deps)).understood).toBe(false);
+    expect((await applyReply("ok", stateOf(items), deps)).understood).toBe(true);
+  });
+
+  // @covers HOLD-45
+  test("a bare ok that applies nothing is not a reply", async () => {
+    const gone = { current: () => [], postCardComment: recorder().postCardComment };
+    expect((await applyReply("ok", stateOf(items), gone)).understood).toBe(false);
+    expect((await applyReply("1.1 ok", stateOf(items), gone)).understood).toBe(true);
+  });
+
   test("the state file round-trips, and an unreadable one reads as none", () => {
     dir = mkdtempSync(join(tmpdir(), "digest-state-"));
     const file = join(dir, "decision-digest.json");

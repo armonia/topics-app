@@ -1,0 +1,233 @@
+/**
+ * Every route reserved to the person, entered through the real route, with a key
+ * registered (card 023cba88): the interface mark alone gets a 403, the app's
+ * signature passes, and the direction that does NOT concede (switching off,
+ * revoking, cancelling) stays open to everyone. Each case fails if the gate on
+ * its route is taken away.
+ *
+ * @covers PERSON-SIG-06
+ * @covers PERSON-SIG-07
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import type { KeyObject } from "node:crypto";
+import type { AppContext, RouteHandler } from "../types";
+import { createChatMoveRoutes } from "./chat-move";
+import { createScheduledJobsRouter } from "./scheduled-jobs";
+import { createTasksRouter } from "./tasks";
+import { createJobsService } from "../schedule/jobs-service";
+import { createScheduledCardsService } from "../schedule/cards-service";
+import { buildEngine, fakeRunner, migratedDb } from "../schedule/command-test-support";
+import { hasMoveGrant, setMoveGrant } from "../lib/chat-move";
+import { projectIdForPath } from "../services/tasks";
+import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
+import { cancelAsk } from "../lib/ask-user-bridge";
+import { topicSessionKey } from "../services/agent-census";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
+import { makeCtx, setCiPhaseMode } from "./tasks-test-support";
+
+const DAEMON_TOKEN = { "x-daemon-token": "d".repeat(64) };
+const REPO = "/repo";
+const PID = projectIdForPath(REPO);
+let key: KeyObject;
+
+beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+afterEach(() => { clearTestKey(); _resetRoutedAsks(); });
+
+/** One request into a router, as the front door hands it over: signed with the app's key only when `signed`. */
+async function enter(router: RouteHandler, method: string, target: string, opts: { body?: unknown; signed?: boolean; headers?: Record<string, string> } = {}): Promise<Response> {
+  const req = await personRequest(method, target, { body: opts.body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
+  const url = new URL(req.url);
+  return (await router(req, url, url.pathname, method))!;
+}
+
+describe("PERSON-SIG-06: letting a session move chats concedes, taking it back does not", () => {
+  const db = () => migratedDb();
+  const routes = (d: Database) => createChatMoveRoutes({
+    db: d, json: (data: unknown, status = 200) => Response.json(data, { status }), readJSON: async (r: Request) => r.json(),
+    matchRoute: (path: string, pattern: string) => { const m = path.match(new RegExp(`^${pattern.replace(":sessionKey", "([^/]+)")}$`)); return m ? { sessionKey: m[1]! } : null; },
+  } as unknown as AppContext);
+  const PATH = "/api/sessions/topic%3Acoord/move-grant";
+
+  test("granted:true needs the signature; the mark alone and an agent are refused, the signed request passes", async () => {
+    const d = db();
+    d.run("CREATE TABLE IF NOT EXISTS chat_move_grants (session_key TEXT PRIMARY KEY, granted_by TEXT, granted_at TEXT)");
+    const router = routes(d);
+    const mark = await enter(router, "PUT", PATH, { body: { granted: true } });
+    expect(mark.status).toBe(403);
+    expect(((await mark.json()) as { code: string }).code).toBe("person_only");
+    expect((await enter(router, "PUT", PATH, { body: { granted: true }, headers: { ...INTERFACE_MARK, ...DAEMON_TOKEN }, signed: true })).status).toBe(403);
+    expect(hasMoveGrant(d, "topic:coord")).toBe(false);
+    expect((await enter(router, "PUT", PATH, { body: { granted: true }, signed: true })).status).toBe(200);
+    expect(hasMoveGrant(d, "topic:coord")).toBe(true);
+  });
+
+  test("granted:false is open: anyone can take a grant away, with no mark and no signature", async () => {
+    const d = db();
+    d.run("CREATE TABLE IF NOT EXISTS chat_move_grants (session_key TEXT PRIMARY KEY, granted_by TEXT, granted_at TEXT)");
+    setMoveGrant(d, "topic:coord", true, "human");
+    const res = await enter(routes(d), "PUT", PATH, { body: { granted: false }, headers: DAEMON_TOKEN });
+    expect(res.status).toBe(200);
+    expect(hasMoveGrant(d, "topic:coord")).toBe(false);
+  });
+
+  test("a signature made for another body does not carry over: granted:true signed as false is refused", async () => {
+    const d = db();
+    d.run("CREATE TABLE IF NOT EXISTS chat_move_grants (session_key TEXT PRIMARY KEY, granted_by TEXT, granted_at TEXT)");
+    const req = await personRequest("PUT", PATH, { body: { granted: true }, headers: INTERFACE_MARK, key, sign: { signedBody: JSON.stringify({ granted: false }) } });
+    const res = (await routes(d)(req, new URL(req.url), new URL(req.url).pathname, "PUT"))!;
+    expect(res.status).toBe(403);
+  });
+});
+
+describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the person", () => {
+  let db: Database;
+  let router: RouteHandler;
+  beforeEach(() => {
+    db = migratedDb();
+    const clock = { now: new Date("2026-01-01T08:50:00.000Z") };
+    const built = buildEngine(db, fakeRunner().runner, clock);
+    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] } });
+    router = createScheduledJobsRouter({ db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
+      pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
+    }) as RouteHandler;
+  });
+  const NEW_JOB = { name: "Daily", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" } };
+  const create = async (signed: boolean, extra: Record<string, unknown> = {}) =>
+    (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed })).json()) as { id: string; enabled: boolean };
+
+  test("a job created without the app's signature is off, even when it asks to be on; a signed one is on", async () => {
+    expect((await create(false)).enabled).toBe(false);
+    expect((await create(false, { enabled: true })).enabled).toBe(false);
+    expect((await create(true)).enabled).toBe(true);
+  });
+
+  test("PATCH enabled:true needs the signature; enabled:false and an edit that says nothing about it do not", async () => {
+    const job = await create(false);
+    const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, signed });
+    expect((await patch({ enabled: true })).status).toBe(403);
+    expect((await patch({ enabled: true }, false)).status).toBe(403);
+    // An edit with no `enabled` leaves it as it was: off stays off.
+    const renamed = await patch({ name: "Renamed" });
+    expect(renamed.status).toBe(200);
+    expect(((await renamed.json()) as { enabled: boolean }).enabled).toBe(false);
+    const on = await patch({ enabled: true }, true);
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { enabled: boolean }).enabled).toBe(true);
+    // Open direction: anyone switches a job off, and a later edit keeps it on or off as it was.
+    const off = await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { enabled: false }, headers: DAEMON_TOKEN });
+    expect(((await off.json()) as { enabled: boolean }).enabled).toBe(false);
+  });
+});
+
+describe("PERSON-SIG-06: the board's reserved controls", () => {
+  let db: Database;
+  let router: RouteHandler;
+  beforeEach(() => {
+    db = setCiPhaseMode(migratedDb(), "before");
+    db.run("ALTER TABLE board_settings ADD COLUMN delegate_sight_ok INTEGER NOT NULL DEFAULT 0"); // the shared test table predates this column
+    router = createTasksRouter(makeCtx(db, []), undefined, { listProjectDirs: () => [REPO], scheduledCards: createScheduledCardsService(db) } as never) as RouteHandler;
+  });
+  const CARD = { text: "Weekly report", status: "todo", labels: [], cron: "0 9 * * 1", timeZone: "UTC" };
+  const enabledOf = (id: string) => (db.prepare("SELECT enabled FROM scheduled_jobs WHERE id = ?").get(id) as { enabled: number }).enabled;
+  const scheduled = async (signed: boolean) => (await (await enter(router, "POST", `/api/boards/${PID}/scheduled-cards`, { body: CARD, signed })).json()) as { id: string; enabled: boolean };
+
+  test("a scheduled card created without the app's signature is off; signed it is on", async () => {
+    const off = await scheduled(false);
+    expect(off.enabled).toBe(false);
+    expect(enabledOf(off.id)).toBe(0);
+    expect((await scheduled(true)).enabled).toBe(true);
+  });
+
+  test("a scheduled card: enabled:true needs the signature, and an edit that omits `enabled` never switches it on", async () => {
+    const card = await scheduled(false);
+    const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/boards/${PID}/scheduled-cards/${card.id}`, { body, signed });
+    expect((await patch({ enabled: true })).status).toBe(403);
+    expect(enabledOf(card.id)).toBe(0);
+    expect((await patch({ ...CARD, text: "Weekly report, edited" })).status).toBe(200);
+    expect(enabledOf(card.id)).toBe(0);
+    expect((await patch({ enabled: true }, true)).status).toBe(200);
+    expect(enabledOf(card.id)).toBe(1);
+    // An edit of a card that is on keeps it on; switching off is open.
+    expect((await patch({ ...CARD, text: "Edited again" })).status).toBe(200);
+    expect(enabledOf(card.id)).toBe(1);
+    expect((await enter(router, "PATCH", `/api/boards/${PID}/scheduled-cards/${card.id}`, { body: { enabled: false }, headers: DAEMON_TOKEN })).status).toBe(200);
+    expect(enabledOf(card.id)).toBe(0);
+  });
+
+  test("delegateSightOk: true needs the signature, false is open", async () => {
+    const created = await (await enter(router, "POST", `/api/boards/${PID}/tasks`, { body: { text: "feature" } })).json() as { projectId: string };
+    const settings = `/api/boards/${created.projectId}/settings`;
+    expect((await enter(router, "PATCH", settings, { body: { delegateSightOk: true } })).status).toBe(403);
+    const on = await enter(router, "PATCH", settings, { body: { delegateSightOk: true }, signed: true });
+    if (on.status !== 200) console.log("DEBUG", await on.text());
+    expect(on.status).toBe(200);
+    expect((await enter(router, "PATCH", settings, { body: { delegateSightOk: false }, headers: DAEMON_TOKEN })).status).not.toBe(403);
+    expect(((await (await enter(router, "GET", settings)).json()) as { delegateSightOk: boolean }).delegateSightOk).toBe(false);
+  });
+
+  /** A card bound to a task in the given column, and the comments route of its board. */
+  async function cardIn(status: string) {
+    const task = await (await enter(router, "POST", `/api/boards/${PID}/tasks`, { body: { text: "feature" } })).json() as { id: string };
+    db.run("UPDATE tasks SET status = ?, review_at = '2026-12-15T00:00:00.000Z' WHERE id = ?", [status, task.id]);
+    const comment = (content: string, signed: boolean, extra: Record<string, unknown> = {}) =>
+      enter(router, "POST", `/api/boards/${PID}/tasks/${task.id}/comments`, { body: { content, ...extra }, signed });
+    const saved = (content: string) => !!db.prepare("SELECT 1 FROM task_comments WHERE task_id = ? AND content = ?").get(task.id, content);
+    return { id: task.id, comment, saved };
+  }
+
+  test("the sight-ok: an ok on a card in review asks for no signature; the same word on a card not in review is a plain comment", async () => {
+    const review = await cardIn("review");
+    expect((await review.comment("ok", false)).status).not.toBe(403);
+    expect(review.saved("ok")).toBe(true);
+
+    const working = await cardIn("in_progress");
+    expect((await working.comment("ok", false)).status).toBe(201);
+    expect(working.saved("ok")).toBe(true);
+  });
+
+  describe("the confirmation of a send, answered in the card's thread", () => {
+    /** An open routed question offering the confirm word, as the outbound gate writes it. */
+    async function openConfirmation() {
+      db.run("INSERT INTO topics (id) VALUES ('top-ask')");
+      const task = await (await enter(router, "POST", `/api/boards/${PID}/tasks`, { body: { text: "con conferma", status: "in_progress" } })).json() as { id: string };
+      db.prepare("UPDATE tasks SET assigned_topic_id = 'top-ask' WHERE id = ?").run(task.id);
+      const deps = {
+        db,
+        comment: (a: { taskId: string; content: string }) => {
+          const id = `q-${Math.random().toString(16).slice(2, 10)}`;
+          db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'agent:top-ask', ?, 'comment', ?)").run(id, a.taskId, a.content, new Date().toISOString());
+          return id;
+        },
+        // Only builds the question in the registry: the route answers through its own `deliver`.
+        deliver: () => true,
+      };
+      const session = topicSessionKey("top-ask");
+      const ask = routeAskToTaskThread(deps, { sessionKey: session, questions: [{ key: "outbound:aaa", question: "Preventivo -> cliente@esempio.test. Confermi?", options: ["Conferma", "Annulla"] }] })!;
+      return { id: task.id, askId: ask.askId ?? "", session };
+    }
+    const reply = (id: string, content: string, askId: string, signed: boolean) =>
+      enter(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { body: { content, answerTo: askId }, signed });
+
+    test("Conferma with the mark alone stays a note and the question stays open; signed it is delivered", async () => {
+      const q = await openConfirmation();
+      try {
+        const unsigned = await (await reply(q.id, "Conferma", q.askId, false)).json() as { delivery: string };
+        expect(unsigned.delivery).toBe("note");
+        expect(pendingRoutedAsk(q.id)?.askId).toBe(q.askId);
+        const signed = await (await reply(q.id, "Conferma", q.askId, true)).json() as { delivery: string };
+        expect(signed.delivery).toBe("answered");
+        expect(pendingRoutedAsk(q.id)).toBeNull();
+      } finally { cancelAsk(q.session, "end of test"); }
+    });
+
+    test("Annulla is open to everyone: it is delivered with no signature", async () => {
+      const q = await openConfirmation();
+      try {
+        const res = await (await reply(q.id, "Annulla", q.askId, false)).json() as { delivery: string };
+        expect(res.delivery).toBe("answered");
+        expect(pendingRoutedAsk(q.id)).toBeNull();
+      } finally { cancelAsk(q.session, "end of test"); }
+    });
+  });
+});

@@ -23,6 +23,7 @@ import {
   Circle,
   CircleCheck,
   CircleDot,
+  EyeOff,
   Pencil,
   Square,
   Target,
@@ -52,17 +53,43 @@ interface Props {
   onStopLoop?: () => void;
   /** The person adopts a goal the agent proposed. Absent = no button. */
   onPromote?: () => void;
+  /** Whether the steps are open. Controlled when `onExpandedChange` is given (remembered per topic), local otherwise. */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  /** Hides the whole strip for this chat (view only: the agent still gets the goal). Absent = no command. */
+  onHide?: () => void;
+}
+
+/** The small way back once the strip is hidden: one icon where the strip was. */
+export function GoalBarHiddenChip({ onShow }: { onShow: () => void }) {
+  const tr = useT();
+  return (
+    <div className="mx-2 mb-1 flex justify-end">
+      <button
+        type="button"
+        data-testid="goal-bar-show"
+        onClick={onShow}
+        title={tr('goal.show')}
+        aria-label={tr('goal.show')}
+        className="flex items-center rounded-md border border-app-border/60 bg-app-hover/40 p-1 text-app-text-muted hover:text-app-text coarse:min-h-11 coarse:min-w-11 coarse:justify-center"
+      >
+        <Target size={13} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 type Row = { content: string; status: 'pending' | 'in_progress' | 'completed' };
 
-export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote }: Props) {
+export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote, expanded: expandedProp, onExpandedChange, onHide }: Props) {
   const tr = useT();
   // Closed until the person opens it, whoever wrote the goal. An agent goal
   // used to open its plan by itself, and a list of steps sitting open above the
   // input got in the way of typing (24/09). The closed line still carries the
   // step in progress and the done/total counter, which is what a glance needs.
-  const [expanded, setExpanded] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const expanded = onExpandedChange ? !!expandedProp : localExpanded;
+  const setExpanded = onExpandedChange ?? setLocalExpanded;
   const disclose = useDisclosureToggle();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(goal.content);
@@ -113,6 +140,7 @@ export function GoalBar({ goal, fallback, onClose, onEdit, onStopLoop, onPromote
     ...(chasing && onStopLoop ? [{ id: 'stop', testId: 'goal-loop-stop', label: tr('goal.loop.stop'), icon: Square, glyph: 11, run: onStopLoop }] : []),
     ...(byAgent && onPromote ? [{ id: 'promote', testId: 'goal-promote', label: tr('goal.promote'), icon: UserCheck, glyph: 13, run: onPromote }] : []),
     { id: 'edit', testId: 'goal-edit', label: tr('goal.edit'), icon: Pencil, glyph: 12, run: () => { setDraft(goal.content); setEditing(true); } },
+    ...(onHide ? [{ id: 'hide', testId: 'goal-hide', label: tr('goal.hide'), icon: EyeOff, glyph: 12, run: onHide }] : []),
     { id: 'achieved', label: tr('goal.achieved'), icon: Check, glyph: 13, run: () => onClose('achieved') },
     { id: 'abandoned', label: tr('goal.abandon'), icon: X, glyph: 12, run: () => onClose('abandoned') },
   ];

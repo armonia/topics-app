@@ -17,14 +17,17 @@
  * @covers APPSET-01, BROWSER-STORE-REAP-02, BROWSER-STORE-REAP-03, BROWSER-STORE-REAP-05, BROWSER-STORE-REAP-08, WORKTREE-STD-15
  */
 
-import { describe, expect, test, beforeAll, afterAll, beforeEach, spyOn } from "bun:test";
+import { describe, expect, test, beforeAll, afterAll, beforeEach, afterEach, spyOn } from "bun:test";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { homedir, tmpdir } from "os";
+import { dirname, join } from "path";
 import { Database } from "bun:sqlite";
 import { initDatabase, closeDatabase, getDatabase } from "../db";
 import { getAppSettings, updateAppSettings } from "../services/app-settings";
 import { createAppSettingsRouter } from "./app-settings";
+import { createProvidersRouter } from "./providers";
+import { removeProvider } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { getAgenda, resetCalendarCache } from "../services/calendar-feed";
 import type { AppContext } from "../types";
@@ -564,8 +567,9 @@ describe("a read that failed is never answered as 'never touched'", () => {
       updateAppSettings({ calendarEnabled: null, calendarFeedUrl: null, calendarHorizonDays: null });
     }
     expect(r.status).toBe(503);
-    expect(invalidated).toEqual([["claude"]]);
-    expect(storedAtInvalidate).toEqual(["model-after-the-save"]);
+    // Every engine that inherits the Claude default redraws it.
+    expect(invalidated).toEqual([["claude"], ["claude-code"], ["topics"]]);
+    expect(storedAtInvalidate).toEqual(Array(3).fill("model-after-the-save"));
     expect(fetchesBeforeTheSave).toBe(1);
     expect(fetches).toBe(2);
     expect(getAppSettings().claudeModel).toBe("model-after-the-save");
@@ -639,5 +643,109 @@ describe("time zone setting", () => {
     const r = await put({ timeZone: null });
     expect(r.status).toBe(200);
     expect(getAppSettings().timeZone).toBeNull();
+  });
+});
+
+/** @covers PERSON-SIG-08 */
+describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+  afterEach(() => { clearTestKey(); });
+
+  /** One PUT as the front door hands it over: interface mark, signed only when `signed`. */
+  async function gated(body: unknown, signed = false): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body, headers: INTERFACE_MARK, ...(signed ? { key } : {}) });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+
+  test("claudeCodePermissionMode: loosening unsigned is 403 and keeps the value, signed passes, tightening is free", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan" });
+    expect(await gated({ claudeCodePermissionMode: "bypassPermissions" })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+    expect(await gated({ claudeCodePermissionMode: "bypassPermissions" }, true)).toBe(200);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("bypassPermissions");
+    expect(await gated({ claudeCodePermissionMode: "plan" })).toBe(200);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("codexApprovalMode: loosening unsigned is 403 and keeps the value, signed passes, tightening is free", async () => {
+    updateAppSettings({ codexApprovalMode: "auto" });
+    expect(await gated({ codexApprovalMode: "full-access" })).toBe(403);
+    expect(getAppSettings().codexApprovalMode).toBe("auto");
+    expect(await gated({ codexApprovalMode: "full-access" }, true)).toBe(200);
+    expect(await gated({ codexApprovalMode: "auto" })).toBe(200);
+    expect(getAppSettings().codexApprovalMode).toBe("auto");
+  });
+
+  test("clearing an override that falls back to a looser default is a loosening", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan" });
+    expect(await gated({ claudeCodePermissionMode: null })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+
+  test("a single step looser (default to acceptEdits) is still a loosening", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "default" });
+    expect(await gated({ claudeCodePermissionMode: "acceptEdits" })).toBe(403);
+    expect(getAppSettings().claudeCodePermissionMode).toBe("default");
+  });
+
+  test("claude-code configure: a looser permissionMode needs the person, a stricter one does not", async () => {
+    const providers = createProvidersRouter(fakeCtx());
+    const call = async (permissionMode: string, signed: boolean) => {
+      const req = await personRequest("POST", "/api/providers/claude-code/configure", {
+        body: { model: "sonnet", permissionMode }, headers: INTERFACE_MARK, ...(signed ? { key } : {}),
+      });
+      return (await providers(req, new URL(req.url), "/api/providers/claude-code/configure", "POST"))!.status;
+    };
+    try {
+      updateAppSettings({ claudeCodePermissionMode: "plan" });
+      expect(await call("bypassPermissions", false)).toBe(403);
+      expect(await call("bypassPermissions", true)).toBe(200);
+      expect(await call("plan", false)).toBe(200);
+    } finally {
+      removeProvider("claude-code");
+    }
+  });
+
+  test("a neutral setting stays free", async () => {
+    expect(await gated({ claudeModel: "claude-opus-5" })).toBe(200);
+    expect(await gated({ dockCount: "needs-you" })).toBe(200);
+    expect(getAppSettings().dockCount).toBe("needs-you");
+  });
+
+  test("a neutral key riding along a loosening is refused with it", async () => {
+    updateAppSettings({ claudeCodePermissionMode: "plan", dockCount: "lit" });
+    expect(await gated({ dockCount: "needs-you", claudeCodePermissionMode: "bypassPermissions" })).toBe(403);
+    expect(getAppSettings().dockCount).toBe("lit");
+    expect(getAppSettings().claudeCodePermissionMode).toBe("plan");
+  });
+});
+
+/** @covers PERSON-SIG-10 */
+describe("the folders agents may delete are the person's (card 047a51be)", () => {
+  let key: import("node:crypto").KeyObject;
+  beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
+  afterEach(() => { clearTestKey(); });
+
+  async function gated(body: unknown, signed = false): Promise<number> {
+    const req = await personRequest("PUT", "/api/app-settings", { body, headers: INTERFACE_MARK, ...(signed ? { key } : {}) });
+    return (await router(req, new URL(req.url), "/api/app-settings", "PUT"))!.status;
+  }
+
+  test("adding a folder unsigned is 403 and keeps the list, signed passes, narrowing and clearing are free", async () => {
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch" })).toBe(403);
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch\n/var/tmp/x" }, true)).toBe(200);
+    expect(getAppSettings().agentDeletableFolders).toBe("/mnt/scratch\n/var/tmp/x");
+    expect(await gated({ agentDeletableFolders: "/mnt/scratch" })).toBe(200);
+    expect(await gated({ agentDeletableFolders: null })).toBe(200);
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
+  });
+
+  test("entries that would swallow too much are refused at save, signed or not", async () => {
+    for (const bad of ["/", homedir(), dirname(homedir()), "srv/offload", "/srv/a/../..", "/srv/ok\n/"]) {
+      expect(await gated({ agentDeletableFolders: bad }, true)).toBe(400);
+    }
+    expect(getAppSettings().agentDeletableFolders).toBeNull();
   });
 });

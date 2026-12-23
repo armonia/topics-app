@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -14,4 +14,48 @@ test("the late sub-agent name and the lossless split keep their Rust tests", () 
   const outbox = readFileSync(join(SRC, "outbox.rs"), "utf8");
   expect(tick).toContain("fn observe_renames_a_job_registered_without_a_name_once_the_subagent_has_one");
   expect(outbox).toContain("fn long_message_with_fence_and_list_loses_no_line_and_leaves_no_open_fence");
+});
+
+test("the three closed channel failures keep their regression tests", () => {
+  const file = readFileSync(join(SRC, "../tests/closed_cards_regressions.rs"), "utf8");
+  expect(file).toContain("fn the_gap_recovery_rereads_private_chats_seen_as_turns_and_as_stopped_messages");
+  expect(file).toContain("fn health_reports_a_whatsapp_message_stuck_in_the_queue_for_over_fifteen_minutes");
+  expect((file.match(/#\[(tokio::)?test\]/g) ?? []).length).toBe(3);
+});
+
+test("the production guard keeps its probe test and stays wired into engine::call", () => {
+  const guard = readFileSync(join(SRC, "prod_guard.rs"), "utf8");
+  const engine = readFileSync(join(SRC, "engine.rs"), "utf8");
+  expect(guard).toContain("fn engine_call_without_engine_json_hits_the_guard");
+  expect(guard).toContain("production request reached the probe");
+  expect(guard).toContain("fn home_dir_is_never_the_real_data_folder");
+  expect(guard).toContain("fn a_real_secrets_folder_is_refused");
+  expect(guard).toContain("fn lookup_never_reaches_the_keychain_in_tests");
+  expect(engine).toContain("crate::prod_guard::check_url(url)?;");
+});
+
+test("the progress lines that say where the work stands keep their Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
+  expect(file).toContain("fn a_new_job_in_the_same_thread_keeps_the_name_the_clock_and_the_estimate_of_the_work");
+  expect(file).toContain("fn a_quota_error_is_told_as_what_stops_the_work_and_until_when");
+  expect(file).toContain("fn a_step_is_what_a_person_reads");
+});
+
+test("the answer to a joined message keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/steer_reply_after_progress.rs"), "utf8");
+  expect(file).toContain("fn the_answer_after_a_joined_message_leaves_as_a_new_message_not_as_an_edit");
+});
+
+test("the six-hour stall threshold and the resume-round grace keep their Rust tests and constants", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const tick = readFileSync(join(SRC, "tick.rs"), "utf8");
+  expect(wake).toContain("fn an_agent_silent_for_three_hours_is_not_closed_as_stale");
+  expect(wake).toContain("fn a_message_within_a_minute_of_the_stale_closure_is_not_a_return");
+  expect(tick).toContain("STALE_STEP_MS: i64 = 6 * 3_600_000");
+  expect(tick).toContain("BACK_GRACE_MS: i64 = 2 * 60_000");
+});
+
+test("the confirmation shown once and answered from its thread keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/confirm_in_thread.rs"), "utf8");
+  expect(file).toContain("fn a_confirmation_answers_from_its_thread_and_is_shown_once");
 });

@@ -17,6 +17,7 @@ struct FakeTopics {
     base: String,
     scripts: Arc<Mutex<(u16, String)>>,
     live: Arc<Mutex<(u16, String)>>,
+    digest: Arc<Mutex<(u16, String)>>,
     seen: Arc<Mutex<Vec<String>>>,
 }
 
@@ -26,7 +27,8 @@ impl FakeTopics {
         let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
         let ok = |v: Value| Arc::new(Mutex::new((200u16, v.to_string())));
         let (scripts, live, seen) = (ok(json!({"scripts": []})), ok(json!({"rows": []})), Arc::new(Mutex::new(Vec::<String>::new())));
-        let (s, lv, sn) = (scripts.clone(), live.clone(), seen.clone());
+        let digest = Arc::new(Mutex::new((200u16, json!({"understood": false}).to_string())));
+        let (s, lv, sn, dg) = (scripts.clone(), live.clone(), seen.clone(), digest.clone());
         std::thread::spawn(move || {
             for conn in l.incoming() {
                 let Ok(mut c) = conn else { continue };
@@ -38,16 +40,19 @@ impl FakeTopics {
                     s.lock().unwrap().clone()
                 } else if req.contains("/live-work") {
                     lv.lock().unwrap().clone()
+                } else if req.starts_with("POST /api/digest/reply") {
+                    dg.lock().unwrap().clone()
                 } else {
                     (404, "{}".into())
                 };
                 let _ = write!(c, "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
-        FakeTopics { base, scripts, live, seen }
+        FakeTopics { base, scripts, live, digest, seen }
     }
+    /// The request lines, the digest reading of a private owner message aside (each of those tests asserts only on the launch reads).
     fn requests(&self) -> Vec<String> {
-        self.seen.lock().unwrap().iter().map(|r| r.lines().next().unwrap_or("").to_string()).collect()
+        self.seen.lock().unwrap().iter().map(|r| r.lines().next().unwrap_or("").to_string()).filter(|r| !r.starts_with("POST /api/digest/reply")).collect()
     }
 }
 
@@ -93,6 +98,12 @@ impl Harness {
 
     async fn owner_dm(&self) {
         let m = Inbound { channel: "whatsapp".into(), account: "default".into(), chat: "1".into(), user: "7".into(), chat_type: "dm", text: "fai".into(), ..Default::default() };
+        assert!(self.queue.receive(&m));
+        self.queue.idle().await;
+    }
+
+    async fn owner_says(&self, text: &str) {
+        let m = Inbound { channel: "whatsapp".into(), account: "default".into(), chat: "1".into(), user: "7".into(), chat_type: "dm", text: text.into(), msg_id: Some("m1".into()), ..Default::default() };
         assert!(self.queue.receive(&m));
         self.queue.idle().await;
     }
@@ -340,6 +351,42 @@ fn a_retry_is_read_from_the_tool_call_arguments_and_nothing_else() {
     assert_eq!(got, want);
 }
 
+/// The relaunch as `GET /api/topics/<id>/messages` really serves it (keys read from a live topic, 21/12): name
+/// `run_command`, shell detail with the text in `detail.output`, no `toolCall.result` (`leanToolCall` drops it). On
+/// this shape the reader found nothing: 4 relaunches out of 4 with `retry_of` stayed at attempt 1.
+#[test]
+fn a_retry_is_read_from_run_command_as_topics_serves_it() {
+    let messages = json!({"messages": [{"id": "m1", "role": "assistant", "timestamp": "2026-12-20T17:50:00.000Z", "blocks": [
+        {"kind": "text", "text": "Lo rilancio."},
+        {"kind": "tool", "toolCall": {"id": "toolu_1", "name": "run_command", "status": "success", "contentOffset": 12, "inputStreaming": false,
+            "startedAt": 1_797_000_000_000_i64, "endedAt": 1_797_000_000_900_i64,
+            "args": {"command": "rsync -a a/ b/", "description": "copy again", "retry_of": "p-lost"},
+            "detail": {"type": "shell", "command": "rsync -a a/ b/", "description": "copy again",
+                "output": "started · processId=p-new · pid=4976 · this topic gets a message with the outcome when it ends, so you can end your turn"}}},
+    ]}]});
+    let got = jarvis_channels::launch::retries_in(&messages);
+    assert_eq!(got.get("p-new").map(String::as_str), Some("p-lost"), "{got:?}");
+}
+
+/// `spawn_agent` has no `retry_of`: the one new agent born in the answer to a lost agent is its relaunch; two, or one
+/// already linked, link nothing.
+#[test]
+fn the_only_new_agent_in_the_answer_to_a_lost_agent_is_its_relaunch() {
+    use jarvis_channels::launch::{Launch, attach_lone_agent};
+    let agent = |r: &str| Launch { kind: "agent", reference: r.into(), label: "x".into(), started: 1, wakes: true, end: None, retry_of: None };
+    let cmd = Launch { kind: "command", ..agent("p1") };
+    let mut one = vec![agent("a2"), cmd.clone()];
+    attach_lone_agent(&mut one, "a1");
+    assert_eq!(one[0].retry_of.as_deref(), Some("a1"));
+    assert_eq!(one[1].retry_of, None, "a command is not an agent relaunch");
+    let mut two = vec![agent("a2"), agent("a3")];
+    attach_lone_agent(&mut two, "a1");
+    assert!(two.iter().all(|l| l.retry_of.is_none()), "two candidates: no guess");
+    let mut itself = vec![agent("a1")];
+    attach_lone_agent(&mut itself, "a1");
+    assert_eq!(itself[0].retry_of, None, "the lost agent seen again is not its own relaunch");
+}
+
 /// Il segno di vita di un sottoagente: l'ora del suo ultimo messaggio (forma vera di `messages?limit=1`, `timestamp` ISO),
 /// e un comando in corso della sua chat in `/api/scripts`.
 #[test]
@@ -435,4 +482,27 @@ fn a_label_with_a_slash_in_its_words_is_not_cut_like_a_path_and_never_ends_in_an
     assert_eq!(clean_label("Riavvio canale 9f3a21"), "Riavvio canale");
     let long = format!("{} (dettaglio che non entra nel titolo lungo)", "parole ".repeat(8));
     assert!(!clean_label(&long).contains('('), "{}", clean_label(&long));
+}
+
+// @covers HOLD-45
+#[tokio::test]
+async fn a_reply_to_the_digest_is_answered_from_the_server_and_does_not_become_a_turn() {
+    let h = Harness::new("digest-reply", &[("proprietario:privato", "T1")]);
+    *h.topics.digest.lock().unwrap() = (200, json!({"understood": true, "applied": [{"n": "1.1", "title": "Ship", "action": "answered", "content": "Land it"}], "errors": []}).to_string());
+    h.owner_says("ok").await;
+    assert_eq!(h.query::<i64>("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(h.query::<String>("SELECT text FROM outbox WHERE origin = 'digest_risposta:m1'"), "✓ 1.1 Ship: Land it");
+    // the reply went to the probe's server, not to a real one
+    assert!(h.topics.seen.lock().unwrap().iter().any(|r| r.starts_with("POST /api/digest/reply")));
+    h.done();
+}
+
+// @covers HOLD-45
+#[tokio::test]
+async fn a_text_the_server_does_not_read_as_a_reply_goes_on_as_a_turn() {
+    let h = Harness::new("digest-not-reply", &[("proprietario:privato", "T1")]);
+    h.owner_says("vai").await;
+    assert_eq!(h.query::<String>("SELECT status FROM turns"), "done");
+    assert_eq!(h.query::<i64>("SELECT COUNT(*) FROM outbox WHERE origin LIKE 'digest_risposta%'"), 0);
+    h.done();
 }

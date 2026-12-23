@@ -120,7 +120,7 @@ describe("land vs consegna — su git vero", () => {
       });
       expect(res.status).toBe("merged");
       if (res.status !== "merged") return;
-      expect(res.deliveryDrift).toContain("non è raggiungibile");
+      expect(res.deliveryDrift).toContain("non è più raggiungibile");
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -490,6 +490,115 @@ describe("land vs consegna — su git vero", () => {
       rmSync(root, { recursive: true, force: true });
     }
   }, 30_000);
+
+  /**
+   * Card 3b4b54a4 (18-19/12): the work reached main as the squash of one pull
+   * request (#4160), the card was delivered again as another (#4281), and the
+   * redelivery is a realign merge, so no earlier witness can read it. Its files
+   * are identical on main: the card is on main, and the squash that names the
+   * card is the proof.
+   */
+  describe("redelivery of work another squash already put on main", () => {
+    const CARD = "3b4b54a4-0000";
+    function redelivered(mainBody: string) {
+      const { root, repo, clone } = remoteCardRepo();
+      git(repo, "branch", "topics/rebuilt", "main");
+      git(clone, "switch", "-q", "-c", "topics/leaden-cliff");
+      commit(clone, "card.txt", "card work\n", "the card's own work");
+      commit(repo, "moved.txt", "main moved\n", "main moves while the card is in review");
+      git(repo, "push", "-q", "origin", "main");
+      git(clone, "fetch", "-q", "origin");
+      git(clone, "merge", "-q", "--no-edit", "-m", "Riporta origin/main nel ramo prima del land", "origin/main");
+      const delivered = git(clone, "rev-parse", "HEAD");
+      git(clone, "push", "-q", "origin", "topics/leaden-cliff");
+      git(repo, "fetch", "-q", "origin", "topics/leaden-cliff:topics/leaden-cliff");
+      // The other pull request lands the same file on main.
+      commit(repo, "card.txt", mainBody, "board: topics/yielding-console (card 3b4b54a4)");
+      const squash = git(repo, "rev-parse", "HEAD");
+      commit(repo, "later.txt", "later\n", "an unrelated commit after the squash");
+      return { root, repo, delivered, squash, head: git(repo, "rev-parse", "HEAD") };
+    }
+    const land = (repo: string, delivered: string) => createTaskAutoMerge({
+      resolveTaskMerge: () => null,
+      declaredDelivery: declaredDeliveryFor({
+        getTask: () => ({ projectId: "topics-app-abc123", deliveryBranch: "topics/rebuilt", priorBranch: null }),
+        resolveRepoPath: () => repo,
+      }),
+    }).tryMerge(CARD, "redelivered card", { branch: "topics/rebuilt", commit: delivered });
+
+    test("same files on main: nothing to land, proof is the squash naming the card", async () => {
+      const { root, repo, delivered, squash } = redelivered("card work\n");
+      try {
+        const res = await land(repo, delivered);
+        expect(res.status).toBe("nothing");
+        if (res.status !== "nothing") return;
+        expect(res.onMain?.commit).toBe(squash);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("no squash names the card: the head of main is the proof", async () => {
+      const { root, repo, delivered, head } = redelivered("card work\n");
+      try {
+        git(repo, "commit", "-q", "--amend", "-m", "board: another title", "--allow-empty");
+        const res = await createTaskAutoMerge({
+          resolveTaskMerge: () => null,
+          declaredDelivery: declaredDeliveryFor({
+            getTask: () => ({ projectId: "topics-app-abc123", deliveryBranch: "topics/rebuilt", priorBranch: null }),
+            resolveRepoPath: () => repo,
+          }),
+        }).tryMerge("ffffffff-0000", "other card", { branch: "topics/rebuilt", commit: delivered });
+        expect(res.status).toBe("nothing");
+        if (res.status !== "nothing") return;
+        expect(res.onMain?.commit).toBe(git(repo, "rev-parse", "main"));
+        expect(head).not.toBe(res.onMain?.commit);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("real differences on a file of the card: refused as today, never accepted", async () => {
+      const { root, repo, delivered } = redelivered("card work, but main edited it afterwards\n");
+      try {
+        const res = await land(repo, delivered);
+        expect(res.status).toBe("skipped");
+        if (res.status !== "skipped") return;
+        expect(res.code).toBe("not-on-main");
+        expect(res.reason).toContain("niente è atterrato, e la card non si accetta così");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+
+    test("the comparison cannot be read (git fails on the diff): refused, never accepted", async () => {
+      const { root, repo, delivered } = redelivered("card work\n");
+      try {
+        const real = async (cwd: string, args: string[]) => {
+          const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", env: gitEnv() });
+          return { code: r.exitCode ?? 1, stdout: new TextDecoder().decode(r.stdout), stderr: new TextDecoder().decode(r.stderr) };
+        };
+        const broken = async (cwd: string, args: string[]) => {
+          const sub = args[0] === "-c" ? args.slice(2) : args;
+          if (sub[0] === "diff" && sub.includes("--name-only") && sub.some((a) => a.includes("..."))) return { code: 128, stdout: "", stderr: "fatal" };
+          return real(cwd, args);
+        };
+        const res = await createTaskAutoMerge({
+          resolveTaskMerge: () => null,
+          runGit: broken,
+          declaredDelivery: declaredDeliveryFor({
+            getTask: () => ({ projectId: "topics-app-abc123", deliveryBranch: "topics/rebuilt", priorBranch: null }),
+            resolveRepoPath: () => repo,
+          }),
+        }).tryMerge(CARD, "redelivered card", { branch: "topics/rebuilt", commit: delivered });
+        expect(res.status).toBe("skipped");
+        if (res.status !== "skipped") return;
+        expect(res.code).toBe("not-on-main");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }, 30_000);
+  });
 
   /**
    * Cards f7778c9f, bff04b52, 9bffca9a (13/12): the pull request of the branch

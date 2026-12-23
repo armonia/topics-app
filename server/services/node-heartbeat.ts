@@ -28,7 +28,7 @@ export const PROBE_RUN_ID = "heartbeat-probe";
 export interface NodeProbeDeps {
   /** Every machine row; the probe picks the paired nodes itself. */
   list: () => Machine[];
-  client: Pick<NodeClient, "readRun"> & Partial<Pick<NodeClient, "readVersion" | "codingModels" | "capabilities" | "worktreeSummary">>;
+  client: Pick<NodeClient, "readRun"> & Partial<Pick<NodeClient, "readVersion" | "codingModels" | "codingRuntimes" | "capabilities" | "worktreeSummary">>;
   /** The device token of a node, `null` when this server holds none. */
   tokenOf: (machineId: string) => string | null;
   /** Gives a node's row the name the node reports for itself; see `MachineStore.setNodeHostname`. */
@@ -43,7 +43,7 @@ export interface NodeProbeDeps {
   onRefreshed: (machine: Machine) => void;
   isCloud: (baseUrl: string | null) => boolean;
   /** Stores what the node reported about itself (version, models); the probe reads both best-effort. */
-  recordReported?: (machineId: string, input: { version?: string | null; models?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; cpuBusyPercent?: number | null; resourceReport?: boolean; capabilities?: MachineCapabilities | null }) => Machine | null;
+  recordReported?: (machineId: string, input: { version?: string | null; models?: string[] | null; runtimes?: string[] | null; freeMemoryMb?: number | null; freeDiskGb?: number | null; cpuBusyPercent?: number | null; resourceReport?: boolean; capabilities?: MachineCapabilities | null }) => Machine | null;
   /**
    * Stores the node's worktree summary (T12). A node whose version does not declare
    * `worktreeStandard` is recorded as unsupported and never asked; one whose version could
@@ -74,13 +74,14 @@ async function probeOnce(deps: NodeProbeDeps): Promise<number> {
       let row = deps.touch(node.id);
       // A node built before these routes answers neither: the row then keeps «unknown», never a guess.
       if (row && deps.recordReported) {
-        const [version, models, capabilities] = await Promise.all([
+        const [version, models, runtimes, capabilities] = await Promise.all([
           deps.client.readVersion?.({ baseUrl: node.baseUrl, token }).catch(() => null),
           deps.client.codingModels?.({ baseUrl: node.baseUrl, token }).catch(() => null),
+          deps.client.codingRuntimes?.({ baseUrl: node.baseUrl, token }).catch(() => null),
           deps.client.capabilities?.({ baseUrl: node.baseUrl, token }).catch(() => null),
         ]);
         // Always record: a failed read clears the old RAM figure instead of leaving a stale one.
-        row = deps.recordReported(node.id, { version: version?.version ?? null, models, freeMemoryMb: version?.freeMemoryMb ?? null, freeDiskGb: version?.freeDiskGb ?? null, cpuBusyPercent: version?.cpuBusyPercent ?? null, ...(version ? { resourceReport: version.resourceReport === true } : {}), capabilities: capabilities ?? null }) ?? row;
+        row = deps.recordReported(node.id, { version: version?.version ?? null, models, runtimes, freeMemoryMb: version?.freeMemoryMb ?? null, freeDiskGb: version?.freeDiskGb ?? null, cpuBusyPercent: version?.cpuBusyPercent ?? null, ...(version ? { resourceReport: version.resourceReport === true } : {}), capabilities: capabilities ?? null }) ?? row;
         // Only a row still keyed by its URL host (the tunnel address) is renamed; a real name stays.
         if (version?.hostname && deps.renameHost && version.hostname !== node.hostname && node.hostname === urlHost(node.baseUrl)) {
           row = deps.renameHost(node.id, version.hostname) ?? row;

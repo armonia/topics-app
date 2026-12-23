@@ -51,7 +51,7 @@ muore il processo colpevole, il Listener resta) e qui nessuna ammissione ordinar
 CI_SWAP_MAX_GB (isteresi CI_MEM_MARGIN_GB, vedi mem_gate). Annulla: rm i drop-in 95-memoria-job.conf + daemon-reload, e cp di .bak-20261213.
 Prove: `ci-governor --selftest` (logica pura) · `--resume` (riprende tutti) · `--status` (cosa vede, senza toccare niente) · `--dry-run`.
 """
-import calendar, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import calendar, fnmatch, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 MAX_JOBS = int(os.environ.get("CI_MAX_JOBS", "2"))
@@ -73,6 +73,11 @@ LOAD_MARGIN = float(os.environ.get("CI_LOAD_MARGIN", "3"))
 MEM_MIN_GB = float(os.environ.get("CI_MEM_MIN_GB", "4"))
 SWAP_MAX_GB = float(os.environ.get("CI_SWAP_MAX_GB", "6"))
 MEM_MARGIN_GB = float(os.environ.get("CI_MEM_MARGIN_GB", "2"))
+# Memory pressure gate (20/12): at 00:47Z load hit 230 with MemAvailable/swap not tight enough to trip the gate above, but
+# /proc/pressure/memory said some avg10 97.5 and full 79 (thrashing: 6 heavy jobs at once). Ordinary admissions stop while
+# some avg10 > PSI_MAX and resume only at or below PSI_MAX - PSI_MARGIN. Missing PSI file = gate off.
+PSI_MAX = float(os.environ.get("CI_PSI_MAX", "40"))
+PSI_MARGIN = float(os.environ.get("CI_PSI_MARGIN", "20"))
 URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
 TICK = float(os.environ.get("CI_TICK", "2"))
@@ -121,7 +126,56 @@ QUEUE_IGNORE_S = int(os.environ.get("CI_QUEUE_IGNORE_S", "1800"))
 # re-read at once, so QUEUE_RUNNING_S is only the cap while the run looks unchanged. A warm round then measured 31-36.
 QUEUE_RUNNING_S = int(os.environ.get("CI_QUEUE_RUNNING_S", "120"))
 QUEUE_CACHE = os.environ.get("CI_QUEUE_CACHE", "/var/lib/ci-governor/etag-cache.json")
-EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in os.environ.get("CI_EXEMPT", "ci-runner:0").split(",")}
+# CI_EXEMPT: units the governor never pauses and never counts in MAX_JOBS, "prefix:instance", the instance may be a glob.
+# Default: node-0 and the merge lane's runners ci-runner@m1.. (ci-runners.sh N_MERGE_LIGHT). A merge runner is idle most
+# of the time, so a governed one would sit paused = offline, and scripts/light-lane.sh only opens the lane on runners
+# online AND idle: the lane would never open (the governor pauses exactly the idle runners). They run light jobs only and
+# are the lane that brings work to main.
+def _exempt_set(spec):
+    return {x.strip().replace(":", chr(64)) + ".service" for x in spec.split(",") if x.strip()}
+EXEMPT = _exempt_set(os.environ.get("CI_EXEMPT", "ci-runner:0,ci-runner:m*"))
+def is_exempt(unit, exempt=None):
+    return any(fnmatch.fnmatchcase(unit, pat) for pat in (EXEMPT if exempt is None else exempt))
+def governed_units(rs, exempt=None, merge=()):
+    """The runners the governor may pause: not exempt, not a merge-lane runner (`merge`, see merge_runner_units) and with a Listener."""
+    return {u: r for u, r in rs.items() if not is_exempt(u, exempt) and u not in merge and r["listener"]}
+
+
+# MERGE LANE NEVER PAUSED (20/12/2026): at 16:17 the node was at load 110 on 16 cores and the governor had paused 3 of the 4
+# merge runners (permanent-merge-1/2/3, offline on GitHub). A job that waits more than a few minutes for a paused runner loses it
+# and dies without a log (BlobNotFound after exactly 10 min: the "growth" check of #4697 and #4843); every dropped group
+# rebuilds all those behind it. The unit-name exemption (CI_EXEMPT ci-runner:m*) is not enough: it breaks as soon as the
+# environment overrides CI_EXEMPT, or a runner is moved to the lane by label only (as b-light-1/2 were that day). So a runner
+# is also a merge runner when its GitHub name ends in -merge-N or when it carries MERGE_LABEL. Under load the governor pauses
+# the other projects' runners (quadra, zenocms) and the PR runners, never these.
+MERGE_NAME_RE = re.compile(r"-merge-\d+$")
+
+
+def is_merge_runner(name, labels=None):
+    """True for a runner of the merge lane: GitHub name `<prefix>-merge-N` (ci-runners.sh) or MERGE_LABEL among its labels."""
+    return bool(MERGE_NAME_RE.search(name or "")) or bool(MERGE_LABEL and MERGE_LABEL in (labels or ()))
+
+
+def merge_runner_units(rs, labels_by_name=None):
+    """Units of `rs` ({unit: {"listener": pid, ...}}) whose runner (agentName in `.runner`) belongs to the merge lane.
+    `labels_by_name` is the watcher's {runner name: labels}; None/empty (no token) leaves only the name rule."""
+    out = set()
+    for u, r in rs.items():
+        if not r.get("listener"):
+            continue
+        try:
+            cfg = json.load(open(os.path.join(os.readlink(f"/proc/{r['listener']}/cwd"), ".runner"), encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        name = cfg.get("agentName", "")
+        if is_merge_runner(name, (labels_by_name or {}).get(name)):
+            out.add(u)
+    return out
+def lane_split(rs, labels_by_name=None, exempt=None):
+    """(governed, merge): what the governor may pause and the merge-lane units it must never pause. The one place main(), --status
+    and the selftest take this from, so a test that fails here is the loop failing."""
+    merge = merge_runner_units(rs, labels_by_name)
+    return governed_units(rs, exempt, merge), merge
 LOG = os.environ.get("CI_GOV_LOG", "/var/log/ci-governor.log")
 LOADLOG = os.environ.get("CI_LOAD_LOG", "/var/log/ci-load.log")
 KEEP_COMM = ("Runner.", "run.sh", "run-helper.sh", "runsvc.sh")
@@ -140,15 +194,21 @@ JOB_MAX_DEFAULT = float(os.environ.get("CI_JOB_MAX_DEFAULT", "370"))
 PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in os.environ.get(
     "CI_PRIORITY", "ci-runner:2").split(",") if ":" in x)}
 PRIORITY_DEFAULT = int(os.environ.get("CI_PRIORITY_DEFAULT", "1"))
+# SHED_FIRST (20/12/2026): unit prefixes of the OTHER projects' runners. Over the load cap, when awake idle runners exceed the free
+# places, these are paused before the PR runners (ci-runner), whatever their tier. The merge lane is never paused at all.
+SHED_FIRST = {x.strip() for x in os.environ.get("CI_SHED_FIRST", "quadra-runner,zenocms-runner").split(",") if x.strip()}
 # The runner label of a release's jobs (scripts/light-placement.sh RELEASE_POOL): such a queued job goes first.
 RELEASE_LABEL = os.environ.get("CI_RELEASE_LABEL", "permanent-release").lower()
+# The merge lane's runner label (ci-runners.sh MERGE_LABEL, ci.yml vars.MERGE_LIGHT_LABEL): a merge group's light job waiting
+# for it is urgent like a release, never held back by the load cap (18/12/2026: nothing reached main for hours). Empty: none.
+MERGE_LABEL = os.environ.get("CI_MERGE_LABEL", "permanent-merge").lower()
 
 
 def is_urgent_job(labels):
     """A queued job that must not wait for the load: a release, or a job of topics-app booked on the node with a pn- label
     (merge queue group or push of main, scripts/ci-permanent-reserve.sh). 11/12 23:17-23:52Z: the merge group of #3161
     waited 35 min on pn-48896558510-1 with load1 48 (offload scripts and one e2e of another repo) and 2/5 jobs running."""
-    return RELEASE_LABEL in labels or any(l.startswith("pn-") for l in labels)
+    return RELEASE_LABEL in labels or (bool(MERGE_LABEL) and MERGE_LABEL in labels) or any(l.startswith("pn-") for l in labels)
 
 
 def meminfo_gb():
@@ -159,11 +219,26 @@ def meminfo_gb():
     return m["MemAvailable"], m["SwapTotal"] - m["SwapFree"]
 
 
-def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB):
-    """True = memory tight, no ordinary admissions. Hysteresis kept in `state` (dict modified here)."""
-    if avail_gb < min_gb or swap_gb > swap_max:
+def psi_memory_some(path="/proc/pressure/memory"):
+    """some avg10 of the memory PSI, or None when the kernel does not expose it."""
+    try:
+        for line in open(path):
+            if line.startswith("some "):
+                return float(dict(kv.split("=") for kv in line.split()[1:])["avg10"])
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
+def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB,
+             psi=None, psi_max=PSI_MAX, psi_margin=PSI_MARGIN):
+    """True = memory tight, no ordinary admissions. Hysteresis kept in `state` (dict modified here).
+    `psi` is memory PSI some avg10 (None = unknown, ignored): it catches thrashing the GB thresholds miss."""
+    psi_hot = psi is not None and psi > psi_max
+    psi_cool = psi is None or psi <= psi_max - psi_margin
+    if avail_gb < min_gb or swap_gb > swap_max or psi_hot:
         state["tight"] = True
-    elif avail_gb >= min_gb + margin and swap_gb <= swap_max - margin:
+    elif avail_gb >= min_gb + margin and swap_gb <= swap_max - margin and psi_cool:
         state["tight"] = False
     return state.get("tight", False)
 
@@ -182,7 +257,7 @@ def job_limit_s(unit, table=None, default=None):
 
 def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP, rotate_s=ROTATE_S, extra=0, served=None,
            starve_s=STARVE_S, granted=None, wanted=None, covered=None, tier=None, urgent=None, held=None,
-           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN, mem_tight=False):
+           hold_s=URGENT_HOLD_S, cap_state=None, margin=LOAD_MARGIN, mem_tight=False, shed_first=None):
     """runners: {unit: {"worker": bool, "stopped": bool, "pending": bool, "hold": bool}} (solo i non esenti con un Listener;
     pending e hold facoltativi).
     extra: suite Playwright lanciate a mano sul server con systemd-run (agenti): non sono job di un runner e
@@ -265,7 +340,8 @@ def decide(runners, load1, now, last_awake, max_jobs=MAX_JOBS, load_cap=LOAD_CAP
     keep_awake = [u for u in awake if u not in stale and u not in granted]
     stop = list(stale)
     if len(keep_awake) > free:                       # più svegli dei posti: fermo i più recenti (a covered one stays)
-        keep_awake.sort(key=lambda u: (u not in covered, last_awake.get(u, now)))
+        shed = SHED_FIRST if shed_first is None else shed_first      # other projects' runners are the first to go
+        keep_awake.sort(key=lambda u: (u not in covered, u.split("@", 1)[0] in shed, last_awake.get(u, now)))
         stop += keep_awake[free:]
         keep_awake = keep_awake[:free]
     # a queued job waits for a paused runner and no place is free: an awake idle runner nobody waits for gives its place up,
@@ -650,6 +726,12 @@ def selftest():
     assert mem_gate(10, 1, st) is False and mem_gate(3.5, 1, st) is True and mem_gate(5, 1, st) is True
     assert mem_gate(6.5, 1, st) is False and mem_gate(10, 6.5, st) is True and mem_gate(10, 4.5, st) is True
     assert mem_gate(10, 3.9, st) is False
+    # 20/12 00:47Z: RAM and swap look fine-ish but PSI some avg10 97.5 (thrashing) must close the gate, and reopen only with margin
+    st = {}
+    assert mem_gate(10, 3.9, st, psi=97.5) is True
+    assert mem_gate(10, 3.9, st, psi=30.0) is True       # inside the hysteresis band (> 40 - 20)
+    assert mem_gate(10, 3.9, st, psi=15.0) is False
+    assert mem_gate(10, 3.9, {}, psi=None) is False       # no PSI file: gate behaves as before
     rs = {"a@1": {"worker": True, "stopped": False}, "a@2": {"worker": False, "stopped": False}}
     stop, cont = decide(rs, 1.0, 1000.0, {"a@2": 0}, max_jobs=5, load_cap=16, mem_tight=True, cap_state={})
     assert "a@2" in stop, (stop, cont)
@@ -1074,6 +1156,86 @@ def selftest():
     # MERGE QUEUE (11/12 23:17-23:52Z, run 48896558510): load1 48 > cap 16 from offload scripts, 2/5 jobs running, a pn-
     # booked job queued 30 min for paused ci-runner@1: woken at once. A non-urgent wanted runner still waits for the load.
     assert is_urgent_job(frozenset({"self-hosted", "pn-48896558510-1"})) and not is_urgent_job(frozenset({"permanent"}))
+    # MERGE LANE (18/12/2026): a merge group's light job queued on the merge label is urgent too. Merge runner paused, load 30
+    # over a cap of 24, 3 jobs running, one such job queued: it is woken. Without MERGE_LABEL in is_urgent_job it stayed paused (nothing woken).
+    assert is_urgent_job(frozenset({"self-hosted", "permanent-merge"})) and not is_urgent_job(frozenset({"permanent-light"}))
+    rm = {"ci-runner@m1": {"worker": False, "stopped": True, "pending": False, "hold": False},
+          **{"ci-runner@%d" % k: {"worker": True, "stopped": False, "pending": False, "hold": False} for k in (1, 2, 3)}}
+    st, co = decide(rm, 30, N, {}, served={}, wanted=["ci-runner@m1"], covered=set(), max_jobs=5, load_cap=24, urgent={"ci-runner@m1"})
+    assert co == ["ci-runner@m1"], "a paused merge runner with a queued merge job wakes over the load cap: %r" % (st,)
+    st, co = decide(rm, 30, N, {}, served={}, wanted=["ci-runner@m1"], covered=set(), max_jobs=5, load_cap=24, urgent=set())
+    assert co == [], "the same case without the urgency stays paused: the failure the merge label in is_urgent_job fixes"
+    # MERGE LANE, real state (19/12/2026): 4 idle merge runners, 6 governed jobs running (cap 6), load 30 over the cap of 24.
+    # The lane opens only on runners online AND idle (light-lane.sh), and a paused Listener reads as offline, so the merge
+    # runners must be outside the governor: not in governed_units(), hence never in the units decide() may stop.
+    # With the exemption removed the same state pauses every one of them (the failure: the lane never opened).
+    L = lambda u: {"listener": True, "worker": False}
+    ru = {"ci-runner@m%d" % k: L(0) for k in (1, 2, 3, 4)}
+    ru.update({"ci-runner@%d" % k: L(0) for k in (0, 1, 2, 3, 4, 5, 6)})
+    assert is_exempt("ci-runner@m1.service") and is_exempt("ci-runner@m4.service") and is_exempt("ci-runner@0.service")
+    assert not is_exempt("ci-runner@l1.service") and not is_exempt("ci-runner@1.service")
+    ru_u = {k + ".service": v for k, v in ru.items()}
+    gov = governed_units(ru_u)
+    assert not any("@m" in u for u in gov) and "ci-runner@1.service" in gov, sorted(gov)
+    gov_bad = governed_units(ru_u, exempt=_exempt_set("ci-runner:0"))
+    assert sum("@m" in u for u in gov_bad) == 4, "without the exemption the merge runners are governed"
+    def idle_stop(g):
+        g = {u[:-8]: {"worker": u[:-8] in busy, "stopped": False, "pending": False, "hold": False} for u in g}
+        return decide(g, 30, N, {}, served={}, wanted=[], covered=set(), max_jobs=6, load_cap=24, urgent=set())[0]
+    busy = {"ci-runner@%d" % k for k in range(1, 7)}
+    assert not any("@m" in u for u in idle_stop(gov)), "merge runners are never stopped over the load cap"
+    assert sum("@m" in u for u in idle_stop(gov_bad)) == 4, "the same state without the exemption pauses all 4 merge runners: the lane stays closed"
+    # MERGE LANE NEVER PAUSED (20/12/2026, load 110 on 16 cores): permanent-merge-1/2/3 were paused and the merge groups died.
+    # Identity comes from the runner's GitHub name / label, not from the unit name, so it holds even with CI_EXEMPT overridden.
+    assert is_merge_runner("topics-permanent-node-merge-3") and is_merge_runner("b-light-1", frozenset({"permanent-merge"}))
+    assert not is_merge_runner("topics-permanent-node-light-1", frozenset({"permanent-light"})) and not is_merge_runner("quadra1")
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    procs = {}
+    try:
+        for unit, agent in {"ci-runner@7.service": "topics-permanent-node-merge-1", "ci-runner@8.service": "b-light-1",
+                            "ci-runner@9.service": "topics-permanent-node-light-1", "quadra-runner@1.service": "quadra1",
+                            "quadra-runner@2.service": "quadra2", "zenocms-runner@1.service": "zenocms1",
+                            "ci-runner@1.service": "topics-permanent-node-1", "ci-runner@2.service": "topics-permanent-node-2"}.items():
+            d = os.path.join(tmp, unit)
+            os.mkdir(d)
+            json.dump({"agentName": agent, "gitHubUrl": "https://github.com/armonia/x"}, open(os.path.join(d, ".runner"), "w"))
+            procs[unit] = subprocess.Popen(["sleep", "30"], cwd=d)
+        lb = {"b-light-1": frozenset({"self-hosted", "permanent-merge"})}
+        rr = {u: {"listener": p.pid, "worker": False, "stopped": False} for u, p in procs.items()}
+        mu = merge_runner_units(rr, lb)
+        assert mu == {"ci-runner@7.service", "ci-runner@8.service"}, mu
+        assert merge_runner_units(rr) == {"ci-runner@7.service"}, "no token (no labels): the name rule alone still holds"
+        # Same state with CI_EXEMPT overridden (no m* in it): the units that wear the merge label stay out of the governor.
+        ov = _exempt_set("ci-runner:0")
+        gv, mu2 = lane_split(rr, lb, exempt=ov)            # the very function main() and --status use
+        assert mu2 == mu and not (set(gv) & mu), sorted(gv)
+        shed = {"quadra-runner@1.service", "quadra-runner@2.service", "zenocms-runner@1.service"}
+        pr = {"ci-runner@1.service", "ci-runner@2.service", "ci-runner@9.service"}
+        assert set(gv) == shed | pr, sorted(gv)
+        # Load 110 over the cap of 16, every runner idle and awake, one place free by design. The merge runners woke last (the ones
+        # decide() pauses first when it may touch them) and quadra/zenocms have been awake the longest (the ones the old order kept).
+        Pg = lambda: {"worker": False, "stopped": False, "pending": False, "hold": False}
+        la = {u: N - 1000 for u in shed}
+        la.update({u: N - 100 for u in pr}); la.update({u: N - 1 for u in mu})
+        def under_load(group, state=Pg):
+            return decide({u: state() for u in group}, 110, N, dict(la), served={}, wanted=[], covered=set(), max_jobs=5, load_cap=16, urgent=set())
+        st, co = under_load(gv)
+        assert shed <= set(st), st                          # quadra and zenocms are paused first...
+        assert len(set(st) & pr) == len(pr) - 1, st         # ...and only then the PR runners: one of them keeps the free place
+        assert not (set(st) & mu), "merge runners are never paused under load"
+        # Sensitivity: the same load with the merge runners handed to decide() (the exclusion removed) pauses them.
+        assert set(under_load(governed_units(rr, exempt=ov))[0]) & mu == mu, "the test must go red without the exclusion"
+        # Without the shed-first order the longest-awake quadra/zenocms would keep their places and a PR runner would be paused.
+        assert not shed <= set(decide({u: Pg() for u in gv}, 110, N, dict(la), served={}, wanted=[], covered=set(), max_jobs=5,
+                                      load_cap=16, urgent=set(), shed_first=set())[0]), "the test must go red without the shed-first order"
+        # Left paused by an earlier life (stopped, no worker) the lane is not in what decide() may touch either: main() resumes it.
+        assert not (set(decide({u: {**Pg(), "stopped": True} for u in gv}, 110, N, {}, served={}, wanted=[], covered=set(),
+                                max_jobs=5, load_cap=16, urgent=set())[1]) & mu)
+    finally:
+        for p in procs.values():
+            p.kill(); p.wait()
+        import shutil; shutil.rmtree(tmp, ignore_errors=True)
     rs = {"m1": P(1, 0), "h": P(1, 0), "c1": P(0, 1), "c2": P(0, 1), "z": P(0, 1)}
     T = {"m1": 1, "h": 0, "c1": 2, "c2": 2, "z": 0}.get
     st, co = decide(rs, 48, N, {}, served={"c1": N - 30 * 60, "z": N - 30 * 60}, wanted=["z", "c1"], covered=set(),
@@ -1478,7 +1640,7 @@ def _service_env():
     MAX_JOBS = int(env.get("CI_MAX_JOBS", MAX_JOBS))
     LOAD_CAP = float(env.get("CI_LOAD_CAP", LOAD_CAP))
     if "CI_EXEMPT" in env:
-        EXEMPT = {x.strip().replace(":", chr(64)) + ".service" for x in env["CI_EXEMPT"].split(",")}
+        EXEMPT = _exempt_set(env["CI_EXEMPT"])
     if "CI_PRIORITY" in env:
         PRIORITY = {k.strip(): int(v) for k, v in (x.split(":") for x in env["CI_PRIORITY"].split(",") if ":" in x)}
 
@@ -1498,15 +1660,15 @@ def main():
     token = read_token()
     if "--status" in sys.argv:
         for u, r in sorted(rs.items()):
-            print(f"{u:34} worker={int(r['worker'])} listener_fermo={int(r['stopped'])} priorita={tier_of(u)}{' (esente)' if u in EXEMPT else ''}")
-        print(f"load1={os.getloadavg()[0]:.1f} job in corso={sum(r['worker'] for u, r in rs.items() if u not in EXEMPT)}/{MAX_JOBS}")
+            print(f"{u:34} worker={int(r['worker'])} listener_fermo={int(r['stopped'])} priorita={tier_of(u)}{' (esente)' if is_exempt(u) else ''}")
+        print(f"load1={os.getloadavg()[0]:.1f} job in corso={sum(r['worker'] for u, r in rs.items() if not is_exempt(u))}/{MAX_JOBS}")
         if token:                                   # one synchronous round: what the governor would see right now
             w = QueueWatch(token, extra_repos=runner_repos(rs), cache_file=QUEUE_CACHE)
             w.round()
             snap, _ = w.view()
             for repo, labels, private, jid in snap[1]:
                 print(f"in coda: {repo} {sorted(labels)} job {jid}")
-            gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
+            gov, _ = lane_split(rs, w.view()[1])
             wanted, covered, n = queue_wants(w, rs, gov, time.time(), {})
             if wanted is not None:
                 wanted = sorted(wanted, key=tier_of)
@@ -1555,10 +1717,16 @@ def main():
         except (OSError, KeyError, ValueError):
             avail_gb, swap_gb = 99.0, 0.0
         was_tight = mem_state.get("tight", False)
-        mem_tight = mem_gate(avail_gb, swap_gb, mem_state)
+        psi = psi_memory_some()
+        mem_tight = mem_gate(avail_gb, swap_gb, mem_state, psi=psi)
         if mem_tight != was_tight:
-            log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB)")
-        gov = {u: r for u, r in rs.items() if u not in EXEMPT and r["listener"]}
+            log(f"memoria {'stretta: niente job nuovi' if mem_tight else 'tornata libera'} (MemAvailable {avail_gb:.1f} GB, swap usato {swap_gb:.1f} GB, PSI some {psi})")
+        gov, merge = lane_split(rs, watch.view()[1] if watch else None)
+        for u in merge:                             # a merge runner left paused by an earlier life or by hand: wake it, never pause it
+            if rs[u]["stopped"] and not dry:
+                log(f"riprendo {u}: runner della coda di merge, il governatore non lo pausa")
+                os.kill(rs[u]["listener"], signal.SIGCONT)
+                rs[u]["stopped"] = False
         for u, r in gov.items():
             if not r["stopped"] and not r["worker"]:
                 last_awake.setdefault(u, now)
@@ -1641,8 +1809,16 @@ def main():
                 if r["worker_age"] > job_limit_s(u):
                     kill_job(u, r["listener"], f"job oltre il tetto ({int(r['worker_age'] / 60)} min > {int(job_limit_s(u) / 60)}) su", dry)
                 continue
-            t0 = idle_since.setdefault(u, now)
+            if r["stopped"]:
+                idle_since.pop(u, None)             # a frozen listener cannot take a job: the idle clock does not run
+                continue
+            # A resume restarts the clock: the listener needs time to pick up a job and start its Worker.
+            t0 = max(idle_since.setdefault(u, now), last_awake.get(u, 0))
             if now - t0 < REAP_GRACE:
+                continue
+            # A Worker born between scan() and here is a live job: re-read before killing.
+            if not dry and scan().get(u, {}).get("worker"):
+                idle_since.pop(u, None)
                 continue
             kill_job(u, r["listener"], f"orfano (runner senza job da {int(now - t0)} s) di", dry)
             idle_since[u] = now - REAP_GRACE + 30      # riprova fra 30 s, non a ogni giro

@@ -7,7 +7,6 @@
 import { describe, it, expect } from 'bun:test';
 import {
   EFFORT_TIERS,
-  effortIndex,
   providerEffortTier,
   resolveEffectiveProvider,
 } from './effortTiers';
@@ -21,13 +20,6 @@ describe('EFFORT_TIERS', () => {
     expect([...EFFORT_TIERS]).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
   });
 
-  it('effortIndex dà la posizione, -1 per un tier che non esiste', () => {
-    expect(effortIndex('low')).toBe(0);
-    expect(effortIndex('max')).toBe(4);
-    expect(effortIndex('turbo')).toBe(-1);
-    expect(effortIndex(null)).toBe(-1);
-    expect(effortIndex(undefined)).toBe(-1);
-  });
 });
 
 describe('resolveEffectiveProvider', () => {

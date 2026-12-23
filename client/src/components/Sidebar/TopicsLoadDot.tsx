@@ -1,5 +1,8 @@
 /**
- * THE DOT NEXT TO "Topics": how loaded this machine is, at a glance.
+ * THE MAC'S LOAD, at a glance: a dot on the phone's profile door, a laptop mark
+ * on the desktop user card (18/12: a bare dot beside Topics' own digits read
+ * as Topics' load, and «the yellow dot is not clear»; the mark names its
+ * subject by its shape and its sentence, `loadFigures.macFigure`).
  *
  * ── WHY IT EXISTS AT ALL ────────────────────────────────────────────────────
  * Memory, CPU and frame rate used to sit in a strip at the foot of the column,
@@ -25,6 +28,7 @@
  * is not merely wasteful but wrong). The menu subscribes to what this publishes.
  */
 import { useEffect } from 'react';
+import { Laptop } from 'lucide-react';
 // RELATIVE, NOT `@/`: this component is MOUNTED by a unit test
 // (`TopicsLoadDot.test.tsx`) and `bun test` does not resolve the alias — the
 // same reason `VersionChip` next door is written this way. Vite resolves both,
@@ -34,21 +38,32 @@ import { usePerfMetrics } from '../../hooks/usePerfMetrics';
 import { useFps } from '../../lib/fpsMonitor';
 import { computeTopicsFootprint } from '../../lib/topicsFootprint';
 import { publishLoad } from '../../state/systemLoad';
-import { useActiveLocale, useT } from '../../hooks/useT';
-import { busyDotColor, busyTone, machineBusyPct, pctPlaceholders, type BusyTone } from '../../lib/machineBusy';
+import { useT } from '../../hooks/useT';
+import { addCatalogue } from '../../lib/i18n';
+import SYSTEM_ROW_IT from '../../lib/i18n-system-row-it';
+import SYSTEM_ROW_EN from '../../lib/i18n-system-row-en';
+import { busyDotColor, busyTone, machineBusyPct, machineMemPct } from '../../lib/machineBusy';
+import { macFigure } from './loadFigures';
 
-/** The three words the hover says, one per tone of the one number. */
-const WORD: Record<Exclude<BusyTone, 'unknown'>, 'calmo' | 'caldo' | 'carico'> = { ok: 'calmo', busy: 'caldo', critical: 'carico' };
+addCatalogue('it', SYSTEM_ROW_IT);
+addCatalogue('en', SYSTEM_ROW_EN);
 
-export function TopicsLoadDot({ hidden = false, alarm = false }: {
+/** The offline alarm's ink, shared by the laptop mark and the dot so the two never drift apart. */
+const ALARM_INK = 'var(--warning, #f59e0b)';
+
+export function TopicsLoadDot({ hidden = false, alarm = false, alarmText = null, variant = 'dot' }: {
   /** Covered by the window commands (Tauri, menu open): kept in the DOM, made
    *  invisible. Unmounting it resized the trigger row at the click. */
   hidden?: boolean;
   /** Something that cannot wait behind a gesture: WS down, or a data notice. */
   alarm?: boolean;
+  /** What the alarm is, in words, on the hover: a pulse nobody can read is
+   *  not a signal. */
+  alarmText?: string | null;
+  /** `dot` on the phone's profile door (unchanged), `mark` on the desktop card. */
+  variant?: 'dot' | 'mark';
 } = {}) {
   const tr = useT();
-  const locale = useActiveLocale();
   // The same cadences the status bar used, and for the same reasons: system
   // status is a minute (it is a server round trip), the shell metrics are five
   // seconds (they are a local call and the number has to move while you watch
@@ -90,13 +105,45 @@ export function TopicsLoadDot({ hidden = false, alarm = false }: {
   // Published for the menu, which spells the same sample out in words. Written
   // in an effect and not during render: a render that writes to a store outside
   // React is the one shape that can tear a concurrent render.
+  const machineCpuPct = status?.machine?.machineCpuPct ?? null;
+  const memPct = machineMemPct(status?.machine);
   useEffect(() => {
-    publishLoad({ livello: level, misurato: measured, totalMB: usage.totalMB, totalCpu: usage.totalCpu, fps, partial });
-  }, [level, measured, usage.totalMB, usage.totalCpu, fps, partial]);
+    publishLoad({ livello: level, misurato: measured, totalMB: usage.totalMB, totalCpu: usage.totalCpu, fps, partial, machineCpuPct, machineMemPct: memPct });
+  }, [level, measured, usage.totalMB, usage.totalCpu, fps, partial, machineCpuPct, memPct]);
 
-  const title = tone !== 'unknown' && busyPct != null
-    ? tr(`statusBar.load.${WORD[tone]}`, pctPlaceholders(locale, { pct: busyPct }))
-    : tr('statusBar.load.unknown');
+  // The same sentence the card's Mac mark says, from the same function: which
+  // axis set the number, what the colours mean, and the alarm when there is one.
+  const title = macFigure(
+    { livello: level, misurato: measured, totalMB: null, totalCpu: null, fps, partial, machineCpuPct, machineMemPct: memPct },
+    tr,
+    alarm ? (alarmText ?? null) : null,
+  ).label;
+
+  if (variant === 'mark') {
+    return (
+      <span
+        data-testid="connection-status"
+        data-load-dot="true"
+        data-load={level.toFixed(2)}
+        data-tone={tone}
+        data-measured={measured ? 'true' : 'false'}
+        data-alarm={alarm || undefined}
+        role="img"
+        aria-label={title}
+        title={title}
+        // A laptop, because the subject is the Mac and not Topics: the digits
+        // beside it are Topics' own, and a dot gave no way to tell the two
+        // apart. Same three colours as every load surface; unmeasured is the
+        // muted ink, never a reassuring green.
+        // `-ml-1`: half the row's gap, the mark belongs with the figures
+        // before it and the 248 column has no pixel to spare.
+        className={`-ml-1 flex h-3 w-3 flex-shrink-0 items-center justify-center ${alarm ? 'animate-pulse' : ''} ${hidden ? 'invisible' : ''}`}
+        style={{ color: alarm ? ALARM_INK : measured ? busyDotColor(tone) : 'var(--text-muted)' }}
+      >
+        <Laptop size={12} strokeWidth={2.25} aria-hidden="true" />
+      </span>
+    );
+  }
 
   return (
     <span
@@ -122,7 +169,7 @@ export function TopicsLoadDot({ hidden = false, alarm = false }: {
         // a green fill would say "all good", and those are different facts.
         // The alarm OVERRIDES the load tint: "you are offline" outranks "the
         // machine is busy", and painting both on one dot would mean neither.
-        backgroundColor: alarm ? 'var(--warning, #f59e0b)' : busyDotColor(tone),
+        backgroundColor: alarm ? ALARM_INK : busyDotColor(tone),
         boxShadow: alarm || measured ? undefined : 'inset 0 0 0 1px var(--text-muted)',
       }}
     />

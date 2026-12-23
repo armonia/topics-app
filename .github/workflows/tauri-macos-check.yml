@@ -1,0 +1,56 @@
+name: Tauri macOS check
+
+# The desktop shell's keychain code (person_key.rs) only compiles for real on
+# macOS, and the full `tauri` job of ci.yml does not run on a pull request. This
+# is the cheap rehearsal: `cargo check` plus the person_key unit tests on a macOS
+# runner, only when the shell (or this file) changed.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop-tauri/**"
+      - ".github/workflows/tauri-macos-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-macos-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri
+
+      # tauri::generate_context! embeds the client build and checks that the
+      # sidecars named in tauri.conf.json exist. A check needs the paths, not
+      # the contents: an empty `public/` and empty placeholders are enough.
+      - name: Placeholders for the embedded client and the sidecars
+        shell: bash
+        run: |
+          mkdir -p public
+          cd desktop-tauri/src-tauri
+          triple="$(rustc -vV | sed -n 's/host: //p')"
+          mkdir -p binaries
+          for s in topics-server pty-bridge webrtc-bridge turn-host; do
+            touch "binaries/$s-$triple"
+          done
+
+      - name: Cargo check
+        run: cargo check
+        working-directory: desktop-tauri/src-tauri
+
+      - name: Cargo test (person_key)
+        run: cargo test --lib person_key
+        working-directory: desktop-tauri/src-tauri

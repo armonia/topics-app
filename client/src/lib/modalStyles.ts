@@ -49,6 +49,14 @@ export const MODAL_OVERLAY =
  */
 export const MODAL_BACKDROP = 'fixed inset-0 bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter';
 
+/**
+ * The same veil WITHOUT the blur, for the command palette, which repaints on
+ * every keystroke. A `backdrop-filter` under a repainting card is filtered
+ * again on each of those frames: without a GPU (VM, remote desktop, CI runner)
+ * that alone took a filter keystroke from about 40 ms to about 110 ms.
+ */
+export const MODAL_VEIL = 'fixed inset-0 bg-black/30 dark:bg-black/50 modal-backdrop-enter';
+
 /*
  * Both veils carry `modal-backdrop-enter` (index.css): they fade in over the
  * panel's own 150ms instead of landing at full opacity on the first frame. The

@@ -3,6 +3,7 @@
  */
 import { createPublishCardBranch } from "../services/publish-card-branch";
 import { strayBranches, strayBranchesReason } from "../services/stray-branches";
+import { workRefRefusal } from "../services/work-ref-gate";
 import { basename } from "path";
 import { serverChecksMemoryFloor } from "../services/review-checks-brakes";
 import { cpus, loadavg } from "node:os";
@@ -12,9 +13,10 @@ import { pushMainToOrigin } from "../services/main-on-origin";
 import { CI_BASE_BRANCH, awaitCiEvidence, githubPort, spawnCapped } from "../services/ci-evidence";
 import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
-import { releasedDeliverySafe } from "./released-delivery";
+import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
+import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
@@ -32,7 +34,7 @@ import { defaultLifecycleHooks } from "../services/lifecycle-hooks";
 import { getAppSettings, resolveOutputLanguage, resolveDiscordPresenceEnabled, resolveDiscordDetailLevel } from "../services/app-settings";
 import { startDiscordPresence } from "../services/discord-presence";
 import { computePresenceCounts } from "../services/profile-stats";
-import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
+import { createNodeCheckWorktrees, IDLE_CHECKOUTS_PER_REPO, IDLE_CHECKOUT_TTL_MS, nodeCheckRoot, openNodeDeliveryCheckout } from "../services/node-check-worktree";
 import { legacyNodeCheckRoot, sweepScratch } from "../services/worktree-scratch";
 import { quietSkip } from "../lib/quiet-mode";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
@@ -91,12 +93,13 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The throwaway checkouts node deliveries are measured on. No measure is in
   // flight at boot, so whatever the previous process left (cut mid-measure by a
   // restart, or killed) goes now: nothing else would ever remove it.
-  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
+  const nodeChecks = createNodeCheckWorktrees({ git: runGitCap, root: nodeCheckRoot(), maxIdlePerRepo: IDLE_CHECKOUTS_PER_REPO, idleTtlMs: IDLE_CHECKOUT_TTL_MS, resolveHead: (cwd) => resolveCommit(cwd, "HEAD") });
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
+    prWaits: () => late.prWaits,
     scheduledCards,
     taskModelSnapshot: () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy to preserve provider startup order
@@ -157,6 +160,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const stray = await strayBranches(wt.absPath, wt.branchName);
       return stray && stray.length > 0 ? strayBranchesReason(wt.branchName, stray) : null;
     },
+    taskWorkRef: async (taskId) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return null;
+      return workRefRefusal(wt.absPath);
+    },
     taskPublishBranch: (taskId) => publishCardBranch(taskId),
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
@@ -175,9 +183,9 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const row = ctx.db.prepare(`SELECT delivery_commit AS c, delivery_branch AS b FROM tasks WHERE id = ?`).get(taskId) as { c: string | null; b: string | null } | undefined;
       return releasedDeliverySafe({
         repoPath: repo ?? null,
-        delivery: row ? { commit: row.c, branch: row.b } : null,
-        commitIsAncestor: (c) => commitIsAncestor(repo as string, c),
-        branchIsMerged: async (b) => (await branchStatusFromRepo(repo as string, b)) === "merged",
+        delivery: row ? { commit: row.c, branch: row.b ?? worktreeOfTask(taskId)?.branchName ?? null } : null,
+        commitIsAncestor: (c) => commitInMain(repo as string, c),
+        branchIsMerged: (b) => branchInMain(repo as string, b),
         listWorktrees: () => listRepoWorktrees(defaultRunGit, repo as string),
         dirtProbe: (p) => worktreeDirtProbe(p),
       });
@@ -281,7 +289,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // `main` di quel checkout, riletto da git dopo il merge. `defaultBranch` è
     // "main" ovunque qui (vedi `resolveTaskMerge` sopra), quindi la domanda è
     // esattamente quella che il land ha provato a rendere vera.
-    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, "main"),
+    confirmLandedOnMain: (repoPath, commit) => commitIsAncestor(repoPath, commit, integrationBranchSync(repoPath)),
     // THE SAME THREE QUESTIONS THE AUDIT ASKS (`landing-audit-pass.ts`), here
     // asked BEFORE the merge, on a card the unmeasured-delivery gate would
     // otherwise block forever: is the commit already an ancestor of the

@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.5.150"
+version = "2.5.153"
 description = "Topics — low-footprint desktop shell (Tauri)"
 authors = ["Armonia <hi@armonia.io>"]
 license = "MIT"
@@ -76,6 +76,11 @@ tauri-plugin-global-shortcut = "2"
 # "Open at Login" (Electron parity: app.setLoginItemSettings). Menu toggle.
 tauri-plugin-autostart = "2"
 sysinfo = "0.33"
+# The person's signing key (person_key.rs): Ed25519 signatures on the writes the
+# app sends to its server. `rand_core` is what lets dalek generate a key.
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+base64 = "0.22"
 # Loopback TLS-origination proxy: the WKWebView talks plain HTTP/WS to a local
 # port; this re-originates TLS to the data server (whose local-CA cert WKWebView
 # won't trust). tokio comes via tauri's async runtime.
@@ -133,6 +138,22 @@ cairo-rs = { version = "0.18", features = ["png"] }
 glib = "0.18"
 gio = "0.18"
 soup3 = "0.5"
+
+# System keychain for the signing key (person_key.rs), one backend per platform.
+# Linux talks to the secret service over D-Bus (`vendored` builds libdbus, so no
+# system library is needed); without a running service the key falls back to a
+# 0600 file in the app data dir.
+[target.'cfg(target_os = "windows")'.dependencies.keyring]
+version = "3"
+features = ["windows-native"]
+
+[target.'cfg(target_os = "macos")'.dependencies.keyring]
+version = "3"
+features = ["apple-native"]
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies.keyring]
+version = "3"
+features = ["sync-secret-service", "crypto-rust", "vendored"]
 
 # macOS-only: toggle the native traffic-light buttons (close/min/zoom) so they
 # stay hidden by default and reveal only when the Topics menu opens — matching

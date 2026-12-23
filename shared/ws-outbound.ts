@@ -594,6 +594,8 @@ const streamActionSchema = z.looseObject({
   sessionKey: z.string(),
   topicId: z.string(),
   action: z.enum(AGENT_ACTIONS),
+  // The running tool's name, when the action is a tool's: a wait on work is told by it.
+  tool: z.optional(z.string()),
 });
 
 const streamToolCallSchema = z.looseObject({
@@ -758,6 +760,15 @@ const browserLoginRequestSchema = z.looseObject({
   topicId: z.optional(z.string()),
 });
 
+// The wait on a detached login ended (signed in, or the 30 minutes ran out):
+// the window holding the topic brings it back to the main window.
+const browserLoginDoneSchema = z.looseObject({
+  type: z.literal('browser:login-done'),
+  contextId: z.string(),
+  topicId: z.string(),
+  reason: z.enum(['logged_in', 'timeout']),
+});
+
 // Apertura ACCANTO a una pane esistente: un terminale Claude Code ha chiamato
 // open_browser_pane, e il browser va messo di fianco a CHI l'ha aperto (la
 // chat passa invece dal `browser:navigate` mirato al topic). `paneId` è la
@@ -827,6 +838,19 @@ const primaryHoldSchema = z.looseObject({
   hold: z.looseObject({ active: z.boolean() }),
 });
 
+/** The key the app signs the person's actions with changed: fingerprints only, never the key itself. */
+const personKeyChangedSchema = z.looseObject({
+  type: z.literal('person-key:changed'),
+  from: z.nullable(z.string()),
+  to: z.nullable(z.string()),
+});
+
+/** A new key waits for the paired phone to approve its fingerprint (macOS root anchor): never the key itself. */
+const personKeyEnrollRequestedSchema = z.looseObject({
+  type: z.literal('person-key:enroll-requested'),
+  fingerprint: z.string(),
+});
+
 const machineUpdatedSchema = z.looseObject({
   type: z.literal('machine:updated'),
   machine: machineShape,
@@ -878,6 +902,22 @@ const goalUpdatedSchema = z.looseObject({
           updatedAt: z.string(),
         }),
       ),
+    }),
+  ),
+});
+
+// The questions an agent pinned above a chat changed: the whole open list, so a window needs no GET.
+const openQuestionsUpdatedSchema = z.looseObject({
+  type: z.literal('open-questions:updated'),
+  topicId: z.string(),
+  questions: z.array(
+    z.looseObject({
+      id: z.string(),
+      topicId: z.string(),
+      question: z.string(),
+      images: z.optional(z.array(z.string())),
+      options: z.array(z.looseObject({ label: z.string(), description: z.optional(z.string()), recommended: z.optional(z.boolean()), image: z.optional(z.string()) })),
+      createdAt: z.string(),
     }),
   ),
 });
@@ -1582,6 +1622,7 @@ const OUTBOUND_SCHEMAS = {
   'browser:close-pane': browserClosePaneSchema,
   'browser:focus-pane': browserFocusPaneSchema,
   'browser:login-request': browserLoginRequestSchema,
+  'browser:login-done': browserLoginDoneSchema,
   'browser:open-near-pane': browserOpenNearPaneSchema,
   'browser:open-task-tab': browserOpenTaskTabSchema,
   'pane:focus-suggest': paneFocusSuggestSchema,
@@ -1591,10 +1632,13 @@ const OUTBOUND_SCHEMAS = {
   'gateway:status': gatewayStatusSchema,
   'machine:updated': machineUpdatedSchema,
   'primary:hold': primaryHoldSchema,
+  'person-key:changed': personKeyChangedSchema,
+  'person-key:enroll-requested': personKeyEnrollRequestedSchema,
   'machine:upserted': machineUpsertedSchema,
   'machine:deleted': machineDeletedSchema,
   'memory:updated': memoryUpdatedSchema,
   'goal:updated': goalUpdatedSchema,
+  'open-questions:updated': openQuestionsUpdatedSchema,
   'open-project': openProjectSchema,
   'topics:reordered': topicsReorderedSchema,
   'ui-state:init': uiStateInitSchema,
@@ -1671,6 +1715,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'browser:close-pane': 'global',
   'browser:focus-pane': 'global',
   'browser:force-open': 'global',
+  'browser:login-done': 'global',
   'browser:login-request': 'global',
   'browser:navigate': 'global',
   'browser:open-near-pane': 'global',
@@ -1689,9 +1734,12 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'gateway:status': 'global',
   'git:status': 'project',
   'goal:updated': 'global',
+  'open-questions:updated': 'global',
   'machine:deleted': 'global',
   'machine:updated': 'global',
   'primary:hold': 'global',
+  'person-key:changed': 'global',
+  'person-key:enroll-requested': 'global',
   'machine:upserted': 'global',
   'memory:updated': 'global',
   'message': 'topic',

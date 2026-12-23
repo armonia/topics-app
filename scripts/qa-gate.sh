@@ -135,7 +135,8 @@ STATICI=(check:any check:any-budget check:ref-callbacks check:nul check:eol chec
          check:identifier-language check:names check:sleeps check:tmp-canonical
          check:api-door
          check:untraced-tests check:module-mock-restore check:gates-orfani check:spec-coverage
-         check:migrations check:security check:deadcode check:deadcode-prod)
+         check:migrations check:security check:deadcode check:deadcode-prod
+         check:dup check:safe-area-source check:primary-role check:e2e-quarantine)
 
 # Before the lanes start: the list is exactly what the gates are about to miss.
 misura untracked-files ./scripts/untracked-files.sh

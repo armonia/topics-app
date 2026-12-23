@@ -19,6 +19,7 @@
  * interrupted rebase/merge/cherry-pick, a branch already in the base (checked
  * after a fetch), a different or unknown base, any git error.
  */
+import { githubGate, isGithubCall } from "./github-gate";
 import { existsSync } from "fs";
 import { join } from "path";
 import type { TaskAttempt, TaskAttemptStore } from "./task-attempts";
@@ -91,6 +92,7 @@ export function resumeBlockReason(facts: ResumeFacts, baseBranch: string): strin
 /** Normalizes a stored baseRef: `origin/main` → `main`; a sha or an attempt branch → unknown. */
 export function normalizeBaseRef(ref: string | null | undefined): string | null {
   if (!ref) return null;
+  if (ref.startsWith("refs/topics/")) return null; // a carried-work ref (archive of a moved branch), not a base branch
   const name = ref.replace(/^refs\/remotes\//, "").replace(/^refs\/heads\//, "").replace(/^origin\//, "");
   if (/^[0-9a-f]{7,40}$/.test(name) || name.startsWith("topics/")) return null;
   return name;
@@ -110,6 +112,10 @@ export async function probeResumeGit(input: {
 }): Promise<ResumeFacts> {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   const git = async (cwd: string, args: string[], timeoutMs: number = SPAWN_TIMEOUT.query) => {
+    if (isGithubCall(["git", ...args])) {
+      try { await githubGate().acquire(); }
+      catch (e) { return { code: -1, out: e instanceof Error ? e.message : String(e) }; }
+    }
     const r = await runBounded(["git", ...args], { cwd, env, timeoutMs });
     if (r.spawnFailed || r.timedOut || r.exitCode === null) return { code: -1, out: r.spawnError ?? r.stderr };
     return { code: r.exitCode, out: r.stdout };
@@ -118,8 +124,10 @@ export async function probeResumeGit(input: {
   const worktreeGone = !input.worktreePath || !existsSync(input.worktreePath);
   const facts: ResumeFacts = { pendingOp: null, landed: false, base, worktreePath: input.worktreePath, worktreeGone };
   const fail = (error: string): ResumeFacts => ({ ...facts, error });
-  // No recorded base at all = the `worktrees` row is gone: the base is read from git below.
-  const deriveBase = input.recordedBase == null;
+  // No usable recorded base = the `worktrees` row is gone, or it holds a sha / an attempt branch (a node's
+  // checkout records what it was born from, not a branch name): the base is read from git below, which
+  // still refuses a branch born from ANOTHER branch. Before, a node's card lost its turn at every restart.
+  const deriveBase = base == null;
   // A recorded base that is unknown or different: blocked already, no need to ask git anything else.
   if (!deriveBase && (!base || base !== input.baseBranch)) return facts;
   if (!worktreeGone) {
@@ -143,6 +151,13 @@ export async function probeResumeGit(input: {
   if (deriveBase) {
     // No recorded base: the card's base (its base_branch, else the project's), unless git shows the branch
     // was born from ANOTHER branch: a branch tip in its history that the base does not have. Fail-closed.
+    // A recorded sha is a claim, not noise: it must be a commit of the branch's history that the base has too.
+    const recordedRef = input.recordedBase?.replace(/^refs\/remotes\//, "").replace(/^origin\//, "") ?? null;
+    if (recordedRef && (/^[0-9a-f]{7,40}$/.test(recordedRef) || recordedRef.startsWith("refs/topics/"))) {
+      for (const [a, b] of [[recordedRef, input.branch], [recordedRef, upstream]]) {
+        if ((await git(input.repoPath, ["merge-base", "--is-ancestor", a, b])).code !== 0) return facts;
+      }
+    }
     const mb = await git(input.repoPath, ["merge-base", input.branch, upstream]);
     if (mb.code !== 0 || !mb.out.trim()) return facts;
     const tips = async (ref: string) => {

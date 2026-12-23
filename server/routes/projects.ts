@@ -50,6 +50,8 @@ import { projectIdOfFolder } from "../usage/project-folders";
 import { setProjectLimit } from "../usage/project-limit";
 import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
+import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
+import { listProviders } from "../providers";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -557,6 +559,23 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       }
     }
 
+    // GET|PUT /api/projects/:id/session-defaults: the project's override of the
+    // default session profile, with the global layer and the two resolved. A
+    // PUT field set to null follows the global layer again.
+    {
+      const params = matchRoute(pathname, "/api/projects/:id/session-defaults");
+      if (params && (method === "GET" || method === "PUT")) {
+        const project = projectStore.get(params.id);
+        if (!project || !visibile(req, project)) return errorResponse(404, "Project not found");
+        if (method === "PUT") {
+          const parsed = parseSessionDefaultsPatch(await readJSON(req), new Set(listProviders().map((p) => p.name)));
+          if (!parsed.ok) return errorResponse(400, parsed.error);
+          writeProjectSessionDefaults(db, params.id, parsed.patch);
+        }
+        return json(sessionDefaultsView(projectSessionDefaults(db, params.id)));
+      }
+    }
+
     // /api/projects/:id sub-tree
     {
       const idParams = matchRoute(pathname, "/api/projects/:id");
@@ -577,7 +596,13 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChat?: string | null } = {};
+          if (body.channelChat !== undefined) {
+            if (body.channelChat !== null && (typeof body.channelChat !== "string" || !/^[\w.:-]{1,64}$/.test(body.channelChat))) {
+              return errorResponse(400, "channelChat must be null or a chat id");
+            }
+            patch.channelChat = body.channelChat;
+          }
           if (body.publishMode !== undefined) {
             if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
               return errorResponse(400, "publishMode must be github, publish-script or none");

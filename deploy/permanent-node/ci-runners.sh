@@ -37,12 +37,28 @@ set -euo pipefail
 : "${REG_TOKEN:?registration token}"
 pending=0
 N=${N:-4}
+# Runner names. A server that is not the permanent node MUST set its own prefix: --replace takes over a registration with the same name.
+RUNNER_PREFIX=${RUNNER_PREFIX:-topics-permanent-node}
 N_LIGHT=${N_LIGHT:-2}
 # Governed runners 1..N_GOVERNED_LIGHT also carry permanent-light (GATE-38); the rest stay for the pn-* bookings only,
 # so a light job can never leave the merge queue without a free runner to book.
 N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
+# The merge lane (18/12/2026): m1..mN_MERGE_LIGHT are EXTRA light runners that carry only MERGE_LABEL, never permanent-light
+# (the permanent-light runners l1..lN_LIGHT are left as they are: pull requests keep their capacity). A merge group never
+# queues its light jobs behind pull requests (scripts/light-placement.sh, header of `light-placement` in ci.yml).
+# MERGE_LABEL must match vars.MERGE_LIGHT_LABEL (default permanent-merge). 0 = no merge lane.
+# Sizing: one merge group runs ~8 light jobs, ~4 at a time. Run 50552844487 measured 1465 s of light jobs back to back
+# (24 min on ONE runner) against ~5.7 min in parallel; 4 runners give ~6 min. The placement takes the lane only while
+# MERGE_MIN_IDLE (default 2, scripts/light-placement.sh) of them are idle, else the group goes to GitHub as before.
+# The m* runners are exempt from ci-governor (CI_EXEMPT default `ci-runner:0,ci-runner:m*`): the governor pauses idle runners,
+# a paused Listener reads as offline, and the lane opens only on runners online AND idle. A node whose governor drop-in sets
+# CI_EXEMPT by hand must add `ci-runner:m*` to it.
+# A runner already registered keeps its labels: add one by hand through the REST API, no restart, no job touched:
+#   gh api -X POST repos/armonia/topics-app/actions/runners/<id>/labels -f 'labels[]=permanent-merge'
+N_MERGE_LIGHT=${N_MERGE_LIGHT:-4}
+MERGE_LABEL=${MERGE_LABEL:-permanent-merge}
 URL=${URL:-https://github.com/armonia/topics-app}
-PW_VERSION=${PW_VERSION:-1.59.1}
+PW_VERSION=${PW_VERSION:-1.60.0}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o DPkg::Lock::Timeout=600 update -qq
@@ -127,14 +143,14 @@ EOS
 # for ~3 minutes under global OOM, with ci.slice at 22G/26G).
 mkdir -p /etc/systemd/system/system.slice.d /etc/systemd/system/topics.service.d
 printf '[Slice]\nMemoryMin=2G\n' > /etc/systemd/system/system.slice.d/riserva.conf
+# CI_ONLY=1: a server with no Topics node (the on-demand CI server): no topics.service drop-ins.
+if [ -z "${CI_ONLY:-}" ]; then
 printf '[Service]\nMemoryMin=4G\nOOMScoreAdjust=-500\n' > /etc/systemd/system/topics.service.d/riserva.conf
 mkdir -p /etc/systemd/system/topics.service.d
 printf '[Service]\nCPUWeight=100\n' > /etc/systemd/system/topics.service.d/precedenza.conf
 # Agent runs throttle at 12G and sshd survives any OOM: with ci.slice at its 16G high the box
 # stays under 30G (06/12 01:51: CI plus agents hit a global OOM that killed sshd and the tunnel).
 printf '[Service]\nMemoryHigh=12G\n' > /etc/systemd/system/topics.service.d/60-high.conf
-mkdir -p /etc/systemd/system/ssh.service.d
-printf '[Service]\nOOMScoreAdjust=-1000\n' > /etc/systemd/system/ssh.service.d/60-oom.conf
 # The node answers only on loopback (the Mac comes through the ssh tunnel): a server made
 # from an older recipe listened on *:3333, on the public address.
 printf '[Service]\nEnvironment=SERVER_HOST=127.0.0.1\n' > /etc/systemd/system/topics.service.d/locale.conf
@@ -146,6 +162,7 @@ install -m 644 /root/topics-lossless.conf /etc/systemd/system/topics.service.d/l
 # Its agent browser and its previews below 3342 too: privileged ports the runners can
 # neither take nor reach. The e2e servers keep CDP 199xx and previews 3400-3450.
 printf '[Service]\nEnvironment=TOPICS_CDP_PORT=3302\nEnvironment=TOPICS_PREVIEW_PORTS=3303-3340\n' > /etc/systemd/system/topics.service.d/porte-nodo.conf
+fi
 
 # Kills what the job left behind: every process of this runner's cgroup that is not
 # an ancestor of this hook (run.sh, Runner.Listener, Runner.Worker).
@@ -210,15 +227,16 @@ tgz=/opt/actions-runner-$V.tar.gz
 [ -f "$tgz" ] || curl -fsSL -o "$tgz" "https://github.com/actions/runner/releases/download/v$V/actions-runner-linux-x64-$V.tar.gz"
 
 # i = 0 is the prep runner (label permanent-prep, one light job per run), 1..N take shards,
-# l1..lN_LIGHT are the light-job runners (label permanent-light, ci-light.slice).
-for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
+# l1..lN_LIGHT are the light-job runners (label permanent-light, ci-light.slice), m1..mN_MERGE_LIGHT the merge lane's.
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/') $(seq 1 "$N_MERGE_LIGHT" | sed 's/^/m/'); do
   u=ci$i
   id "$u" >/dev/null 2>&1 || useradd -M -d "/srv/rh-$i" -g ci -s /bin/bash "$u"
   mkdir -p "/srv/rh-$i" "/srv/runner-$i"
   chown "$u:ci" "/srv/rh-$i" "/srv/runner-$i"; chmod 700 "/srv/rh-$i" "/srv/runner-$i"
   case "$i" in
-    l*) name="topics-permanent-node-light-${i#l}" ;;
-    *) name="topics-permanent-node-$i" ;;
+    l*) name="$RUNNER_PREFIX-light-${i#l}" ;;
+    m*) name="$RUNNER_PREFIX-merge-${i#m}" ;;
+    *) name="$RUNNER_PREFIX-$i" ;;
   esac
   # A runner registered under another name (the server had an Italian name until 12/11):
   # GitHub cannot rename a runner, so the old registration goes and a new one comes.
@@ -232,7 +250,7 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       || rm -f "/srv/runner-$i/.runner" "/srv/runner-$i/.credentials" "/srv/runner-$i/.credentials_rsaparams"
   fi
   case "$i" in
-    l*) mkdir -p "/etc/systemd/system/ci-runner@$i.service.d"
+    l*|m*) mkdir -p "/etc/systemd/system/ci-runner@$i.service.d"
         printf '[Service]\nSlice=ci-light.slice\n' > "/etc/systemd/system/ci-runner@$i.service.d/slice.conf" ;;
   esac
   if [ ! -f "/srv/runner-$i/.runner" ]; then
@@ -245,6 +263,7 @@ for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
       # behind node-0 alone while runners 1-4 sat idle (unit, gates and check run one at a time).
       0) l=permanent-prep,permanent-release ;;
       l*) l=permanent-light ;;
+      m*) l=$MERGE_LABEL ;;
       # permanent-overflow: light jobs when the hosted cap is full (scripts/light-placement.sh,
       # 10/12). Only 1..N: they are governed (in CI_MAX_JOBS, paused by ci-governor), node-0 is not.
       # Runners registered before carry no such label: node-pool permanent-ci adds it through the
@@ -275,10 +294,10 @@ systemctl enable ci-governor.service >/dev/null
 systemctl restart ci-governor.service
 systemctl restart ci-firewall.service  # a re-run must apply the rules it just wrote
 # Same value as precedenza.conf: a runtime property outranks every drop-in, so it must never disagree.
-systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
+[ -n "${CI_ONLY:-}" ] || systemctl set-property --runtime topics.service CPUWeight=100 2>/dev/null || true
 # A unit changed by a re-run of this script takes effect on restart: only idle runners,
 # a busy one would lose its job (the next re-run catches it).
-for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/'); do
+for i in 0 $(seq 1 "$N") $(seq 1 "$N_LIGHT" | sed 's/^/l/') $(seq 1 "$N_MERGE_LIGHT" | sed 's/^/m/'); do
   systemctl enable "ci-runner@$i.service" >/dev/null
   pgrep -u "ci$i" -x Runner.Worker >/dev/null || systemctl restart "ci-runner@$i.service"
 done
@@ -288,7 +307,7 @@ done
 # would: probing 3333 itself says nothing, the node already holds it (EADDRINUSE).
 echo 'net.ipv4.ip_unprivileged_port_start=3342' > /etc/sysctl.d/60-ci-ports.conf
 sysctl -q -p /etc/sysctl.d/60-ci-ports.conf
-printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' > /etc/systemd/system/topics.service.d/porte.conf
+[ -n "${CI_ONLY:-}" ] || printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' > /etc/systemd/system/topics.service.d/porte.conf
 systemctl daemon-reload
 if runuser -u ci1 -- python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 3340))' 2>/dev/null; then
   echo "un runner può prendere le porte del nodo Topics: fermo" >&2; exit 1

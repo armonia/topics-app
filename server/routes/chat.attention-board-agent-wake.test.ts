@@ -180,4 +180,24 @@ describe("a board agent's topic stays idle through the turns the dispatcher did 
     expect(getAttention(r.subject).state).toBe("idle");
     expect(r.pushes).toHaveLength(0);
   });
+
+  // Exact body shape of the channels service (`chat_body`): `dispatched: true` always, `sender.kind` only for a person.
+  const channelSender = { channel: "whatsapp", id: "39@s.whatsapp.net", name: "Chiara", owner: false };
+  async function channelTurn(name: string, sender: Record<string, unknown> | undefined) {
+    const r = await rig(name, { archived: false, ownedByRunningCard: false });
+    const l = lines(`sess-${name}`);
+    await r.send({ messages: [{ role: "user", content: "ciao" }], dispatched: true, ...(sender ? { sender } : {}) },
+      [l.init(), ...l.text(`${name}-1`, "Ok."), l.result("Ok.")]);
+    return r;
+  }
+
+  test("a person's dispatched channel turn is not a board agent's: its end notifies", async () => {
+    const r = await channelTurn("chan-person", { ...channelSender, kind: "person" });
+    expect(r.pushes).toHaveLength(1);
+  });
+
+  test("a machine dispatch (cron, or a sender without kind) stays a board agent's turn: no push", async () => {
+    expect((await channelTurn("chan-cron", undefined)).pushes).toHaveLength(0);
+    expect((await channelTurn("chan-nokind", channelSender)).pushes).toHaveLength(0);
+  });
 });

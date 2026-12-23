@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# Turn identical copies of heavy tracked files across the worktrees of a repo into APFS clones (cp -c).
+# Why: a repo that tracks hundreds of MB of images gets a full copy in every worktree, and a burst of
+# worktrees eats the disk in hours.
+# The content stays byte-identical and git sees no change: only the blocks change, now shared.
+# It touches only clean files (same blob as the index, no local change) and never opens the contents: the git blob counts.
+# Usage: dedup-worktree-clones [--dry-run|--report] <repo>...
+#   --report prints the MB still held as full copies (for disk-basins-check), via the .git/dedup-clones.tsv registry.
+import os, subprocess, sys, collections
+
+MIN = 64 * 1024
+mode = 'run'
+args = sys.argv[1:]
+if args and args[0] in ('--dry-run', '--report'):
+    mode = args.pop(0)[2:]
+
+def git(d, *a):
+    return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True).stdout
+
+total_duplicate = 0
+for repo in args:
+    worktrees = [l[9:] for l in git(repo, 'worktree', 'list', '--porcelain').splitlines() if l.startswith('worktree ')]
+    worktrees = [w for w in worktrees if os.path.isdir(w)]
+    by_blob = collections.defaultdict(list)
+    for w in worktrees:
+        dirty = set(git(w, 'diff', '--name-only', 'HEAD').splitlines())
+        for line in git(w, 'ls-files', '-s').splitlines():
+            meta, path = line.split('\t', 1)
+            blob = meta.split()[1]
+            if path in dirty:
+                continue
+            p = os.path.join(w, path)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if st.st_size >= MIN and os.path.isfile(p) and not os.path.islink(p):
+                by_blob[blob].append((p, st.st_size, st.st_ino, st.st_mtime_ns))
+    common = git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()
+    reg = os.path.join(common, 'dedup-clones.tsv')
+    seen = set()
+    if os.path.exists(reg):
+        for l in open(reg):
+            a, b = l.rstrip('\n').rsplit('\t', 1); seen.add((a, int(b)))
+    keep = set()
+    done = 0
+    for blob, copies in by_blob.items():
+        if len(copies) < 2:
+            continue
+        src, src_size, src_inode, src_mtime = copies[0]
+        for p, size, inode, mtime in copies[1:]:
+            # A clone cannot be told from a copy by stat: the registry (path, inode) of past runs decides.
+            if (p, inode) in seen:
+                keep.add((p, inode)); continue
+            total_duplicate += size
+            if mode == 'dry-run':
+                print(p)
+            elif mode == 'run':
+                tmp = p + '.dedup-tmp'
+                if subprocess.run(['cp', '-c', '-p', src, tmp]).returncode == 0:
+                    # If someone rewrote it after the index was read, their version wins.
+                    cur = os.lstat(p); src_now = os.lstat(src)
+                    if (cur.st_mtime_ns, cur.st_size, cur.st_ino) != (mtime, size, inode) or \
+                       (src_now.st_mtime_ns, src_now.st_size, src_now.st_ino) != (src_mtime, src_size, src_inode):
+                        os.remove(tmp); continue
+                    os.replace(tmp, p)
+                    keep.add((p, os.lstat(p).st_ino))
+                    done += size
+                elif os.path.exists(tmp):
+                    os.remove(tmp)
+    if mode == 'run':
+        with open(reg, 'w') as f:
+            f.writelines(f'{a}\t{b}\n' for a, b in sorted(keep))
+        print(f'dedup {repo}: {done/1048576:.0f} MB resi cloni')
+if mode == 'report':
+    print(int(total_duplicate / 1048576))

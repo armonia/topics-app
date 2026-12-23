@@ -19,6 +19,7 @@ import { stagedEntries, buildSystemPrompt, buildUserPrompt, rulesFallback, usabl
 import { getProvider } from "../providers";
 import { HEAVY_DIRS } from "../lib/file-tree";
 import { getFileTree } from "../lib/file-tree-cache";
+import { conditionalJson } from "../lib/conditional-json";
 import { isProtectedFromWalk, protectedDirExcludes } from "../lib/protected-app-data";
 // La cache dello stato git vive in `lib/` e non qui: la riempie questa route,
 // ma a invalidarla è `git-watcher`, e finché la funzione stava in questo file
@@ -29,6 +30,7 @@ import { computeGitStatus } from "../lib/git-status";
 import { recordServerSpawn } from "../lib/spawn-metrics";
 import { gitEnvFor } from "../lib/git-identity";
 import { SPAWN_TIMEOUT, spawnBounded } from "../lib/bounded-spawn";
+import { githubGate } from "../services/github-gate";
 
 // Conservative git ref/remote name validation (mirrors worktrees.ts BASE_REF_REGEX)
 const GIT_REF_MAX = 200;
@@ -158,6 +160,8 @@ async function runNetworkGit(
   // credential helper) and closes the streams. With a bare `proc.kill()` on git,
   // an `ssh` left holding the pipe kept the request hanging past the declared
   // timeout.
+  try { await githubGate().acquire(); }
+  catch (e) { return { ok: false, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false }; }
   const proc = spawnBounded(args, {
     cwd,
     stdout: "pipe",
@@ -179,6 +183,9 @@ async function runNetworkGit(
   const timedOut = proc.timedOut;
   return { ok: !timedOut && proc.exitCode === 0, stdout: stdout.trim(), stderr: stderr.trim(), timedOut };
 }
+
+/** ETag of each cached tree, dropped with the tree itself. */
+const fileTreeTags = new WeakMap<object, string>();
 
 /** Tetto di durata per una ricerca nei file. Oltre, si tronca e lo si DICE. */
 const SEARCH_TIMEOUT_MS = 15_000;
@@ -232,7 +239,10 @@ export function createFilesRouter(ctx: AppContext): RouteHandler {
       // Idempotente, come `watchGitDir` da `/api/git/status`: chiedere l'albero
       // è anche il momento in cui si comincia a osservarlo.
       watchProjectFiles(resolvedPath, ctx);
-      return json(await getFileTree(resolvedPath, depth));
+      // An unchanged tree answers 304. While the cached tree is live the tag
+      // comes with it; after a `files:changed` the disk is walked again, since
+      // only the walk can tell whether the listing moved.
+      return conditionalJson(req, await getFileTree(resolvedPath, depth), fileTreeTags);
     }
 
     // --- File search (grep) ---

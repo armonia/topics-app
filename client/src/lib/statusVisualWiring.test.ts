@@ -132,7 +132,7 @@ describe('statusVisual wiring', () => {
 
     // The lit count of the Board tile: the review slot counts "awaiting you".
     const counts = read('Sidebar/BoardTileCounts.tsx');
-    const lit = counts.slice(counts.indexOf("status === 'review'\n"), counts.indexOf('<StatusIcon status={status} />'));
+    const lit = counts.slice(counts.indexOf("kind === 'needsYou'\n"), counts.indexOf('<SparkLoader size={size} state={kind}'));
     expect(lit).toContain('<STATUS_ICON.wait');
     expect(lit).toContain('STATUS_INK.wait');
 
@@ -149,7 +149,7 @@ describe('statusVisual wiring', () => {
     expect(working, 'AgentsPane TEXT.working').toContain('STATUS_INK.working');
     expect(working).not.toMatch(GREEN);
     // An agent at work wears the square loader, the one status icon of Topics.
-    expect(pane).toContain(`if (state === 'working') return <SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'}`);
+    expect(pane).toContain(`if (state === 'working') return <span data-loader-state="working" className="inline-flex flex-shrink-0"><SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'}`);
     const groupCount = elementAround(pane, "tr('agents.working', { n: g.working })");
     expect(groupCount).toContain('STATUS_INK.working');
     expect(groupCount).toContain('<AgentStateGlyph state="working" />');
@@ -184,7 +184,7 @@ describe('statusVisual wiring', () => {
       ['Board/Card.tsx', 'data-testid="card-not-landed"'],
       ['Board/Card.tsx', "tr('board.card.checksRed')"],
       ['Board/Card.tsx', "tr('board.task.stopped')"],
-      ['Board/Card.tsx', 'data-kind="unattended"'],
+      ['Board/CardSteps.tsx', 'data-kind="unattended"'],
       ['Board/TaskThread.tsx', 'data-testid="task-action-error"'],
       ['Board/TaskDeliveryBand.tsx', 'data-testid="task-not-landed-banner"'],
       ['Board/TaskHeader.tsx', "tr('board.task.stopped')"],
@@ -203,7 +203,7 @@ describe('statusVisual wiring', () => {
 
     // Rose survives on the Board only where it is not a state: the Review
     // column glyph and the priority. Every other rose is a regression.
-    for (const file of ['Board/Card.tsx', 'Board/TaskDetail.tsx', 'Board/constants.ts']) {
+    for (const file of ['Board/Card.tsx', 'Board/CardMenu.tsx', 'Board/CardSteps.tsx', 'Board/TaskDetail.tsx', 'Board/constants.ts']) {
       const src = read(file);
       const priorityDots = file.endsWith('constants.ts') ? objectOf(src, 'PRIORITY_DOT') : '';
       const roses = src.replace(priorityDots, '').split('\n').filter((l) => ROSE.test(l) && !/priority|review:|PRIORITY_DOT|\* /.test(l));

@@ -2,7 +2,7 @@ import type { ServerWebSocket } from "bun";
 import type { Database } from "bun:sqlite";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import type { Principal } from "./lib/grants-query";
-import type { ApproveCardAsPerson } from "./lib/chat-card-approval";
+import type { ApproveCardAsPerson, ApprovableCardsFor } from "./lib/chat-card-approval";
 
 // Re-export so existing imports `from "./types"` keep resolving.
 export type { AskUserQuestionItem, UserInputSchema } from "../shared/types";
@@ -576,6 +576,11 @@ export interface AppContext {
    * named cards (lib/chat-card-approval.ts). Absent when no board routes run.
    */
   approveCardAsPerson?: ApproveCardAsPerson;
+  /**
+   * Whether each named card can be approved from a chat: the panel reads it to show the cards under
+   * the option before the click (card be52a064). Bound with `approveCardAsPerson`, same check.
+   */
+  approvableCards?: ApprovableCardsFor;
   broadcastToAll: (message: OutboundMessage) => void;
   /**
    * The three frames that carry a whole `projects` row. They do NOT go through

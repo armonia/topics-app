@@ -163,7 +163,7 @@ test.describe("Il lavoro dell'agente in una chat di task", () => {
     await expect(fold).toHaveAttribute("data-actions", "10");
     const summary = fold.getByTestId("task-work-summary");
     await expect(summary).toContainText("10");
-    await expect(summary).toContainText("Read");
+    await expect(summary).toContainText("Lettura");
     await expect(fold.getByTestId("task-work-duration")).toBeVisible();
     // Three files WRITTEN (a.ts, b.ts, d.ts): a file only read is not touched.
     await expect(fold.getByTestId("task-work-files")).toContainText("3");

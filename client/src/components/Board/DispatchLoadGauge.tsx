@@ -41,7 +41,11 @@ import { pctPlaceholders } from '../../lib/machineBusy';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { spendLabel } from './spendFormat';
 import { budgetShare, capMode } from '../../lib/board';
+import { useCardLiveWeights } from '../../state/cardLiveWeights';
+import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
+/** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
+export { CheckQueueChip } from './CheckQueueChip';
 
 /** Ring geometry. `r` small enough to sit on a badge line, stroke thin enough
  *  that the FILL is what the eye catches and not the ring itself. */
@@ -175,6 +179,8 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
   const verdict = reading.heldBy && cap?.admission ? admissionVerdictText(cap.admission, cap) : null;
   const agents = agentsLineKey(reading);
   const nodeLine = nodeStatusLine(s.nodes, tr);
+  const live = useCardLiveWeights();
+  const liveTotal = live && live.cards.length > 0 ? liveWeightTotal(live) : null;
 
   return (
     <>
@@ -250,6 +256,17 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
                 </p>
               )}
               {mem && <p className="tabular-nums" data-testid="dispatch-load-memory">{tr('board.gauge.memLine', mem)}</p>}
+              {/* What the cards in flight weigh, measured, and what measuring costs (MACHINE-44). */}
+              {liveTotal && live && (
+                <p className="tabular-nums" data-testid="dispatch-load-live-weight">
+                  {tr('board.liveWeight.total', {
+                    n: liveTotal.cards,
+                    mem: fmtMem(liveTotal.memMB),
+                    peak: fmtMem(liveTotal.peakMB),
+                    cost: fmtCostPct(live.cost.machinePct),
+                  })}
+                </p>
+              )}
               {nodeLine && <p className="tabular-nums" data-testid="dispatch-load-nodes">{nodeLine}</p>}
               {reading.frozen > 0 && <p className="tabular-nums">{tr('board.gauge.frozen', { n: reading.frozen })}</p>}
               {s.spend && (

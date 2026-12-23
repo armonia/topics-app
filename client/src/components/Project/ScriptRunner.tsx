@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { STATUS_CHIP } from '../../lib/statusVisual';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { TREE_ROW_CARD } from '@/lib/selectionStyles';
 import { Copy, ExternalLink, FileText, Link2, Play, Square, Terminal } from 'lucide-react';
 import { scriptsApi } from '../../lib/api';
@@ -72,10 +74,12 @@ function AwaitedChip({ watchers }: { watchers?: { label: string; since: string; 
   return (
     <span
       data-testid="process-awaited"
-      className="flex items-center gap-1 text-mini uppercase tracking-wide px-1 py-px rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 flex-shrink-0"
+      // A chat waits on this process: the pending tone (`statusVisual`), not
+      // the amber of "your turn", and a still link, not a pulse of its own.
+      className={`flex items-center gap-1 text-mini uppercase tracking-wide px-1 py-px rounded flex-shrink-0 ${STATUS_CHIP.pending}`}
       title={`${testa}\n${chi}`}
     >
-      <Link2 size={9} className="animate-pulse" />
+      <Link2 size={9} />
       {tr('processes.awaited.chip')}
     </span>
   );
@@ -126,9 +130,9 @@ function CommandRow({ sp, stopping, onOpen, onStop }: {
       {stopping || isRetiring ? (
         <Spinner size="xs" tone="current" className="text-red-500 flex-shrink-0" />
       ) : running ? (
-        <div className="w-2.5 h-2.5 flex-shrink-0 relative">
-          <div className={`absolute inset-0 rounded-full ${failed ? 'bg-red-500' : 'bg-green-500'} animate-pulse`} />
-        </div>
+        failed
+          ? <div className="w-2.5 h-2.5 flex-shrink-0 rounded-full bg-red-500" />
+          : <SparkLoader size={10} activity="tool" className="flex-shrink-0" />
       ) : (
         <div className={`w-2.5 h-2.5 flex-shrink-0 rounded-full ${failed || outcome.kind === 'unknown' ? 'bg-red-500' : 'bg-app-text-faint'}`} />
       )}
@@ -369,9 +373,9 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
               {isStopping ? (
                 <Spinner size="xs" tone="current" className="text-red-500 flex-shrink-0" />
               ) : running ? (
-                <div className="w-2.5 h-2.5 flex-shrink-0 relative">
-                  <div className={`absolute inset-0 rounded-full ${stopFailed ? 'bg-red-500' : 'bg-green-500'} animate-pulse`} />
-                </div>
+                stopFailed
+                  ? <div className="w-2.5 h-2.5 flex-shrink-0 rounded-full bg-red-500" />
+                  : <SparkLoader size={10} activity="tool" className="flex-shrink-0" />
               ) : stopped ? (
                 <div className="w-2.5 h-2.5 flex-shrink-0 rounded-full bg-app-text-faint" />
               ) : isStarting ? (
@@ -466,9 +470,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
                 {isStopping ? (
                   <Spinner size="xs" tone="current" className="text-red-500 flex-shrink-0" />
                 ) : (
-                  <div className="w-2.5 h-2.5 flex-shrink-0 relative">
-                    <div className="absolute inset-0 rounded-full bg-green-500 animate-pulse" />
-                  </div>
+                  <SparkLoader size={10} activity="tool" className="flex-shrink-0" />
                 )}
                 <span className={`truncate ${isStopping ? 'text-red-500/70' : 'text-green-500 font-medium'}`}>{sp.scriptName}</span>
                 <span
@@ -555,9 +557,7 @@ export function ScriptRunner({ projectPath, onRunScript, onOpenProcessLog }: Scr
               {isStopping ? (
                 <Spinner size="xs" tone="current" className="text-red-500 flex-shrink-0" />
               ) : (
-                <div className="w-2.5 h-2.5 flex-shrink-0 relative">
-                  <div className="absolute inset-0 rounded-full bg-green-500 animate-pulse" />
-                </div>
+                <SparkLoader size={10} activity="tool" className="flex-shrink-0" />
               )}
               <span className={`truncate ${isStopping ? 'text-red-500/70' : 'text-green-500 font-medium'}`}>{sp.scriptName}</span>
               <span

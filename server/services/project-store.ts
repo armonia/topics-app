@@ -33,6 +33,7 @@ interface ProjectRow {
   parent_id: string | null;
   merge_mode: string | null;
   publish_mode: string | null;
+  channel_chat: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -77,7 +78,7 @@ export interface ProjectStore {
   update(
     id: string,
     patch: {
-      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode;
+      name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode; channelChat?: string | null;
       /** Moves a project into or out of org visibility. `null` = personal
        *  again, a live org id = shared with that org's members (subject to
        *  each member's grants). Missing = leave the existing value alone. */
@@ -146,6 +147,7 @@ export function createProjectStore(db: Database): ProjectStore {
       parentId: row.parent_id ?? null,
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
+      channelChat: row.channel_chat ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -235,6 +237,8 @@ export function createProjectStore(db: Database): ProjectStore {
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });
+      // Its own statement, run only when asked: databases built before the column keep every other patch working.
+      if (patch.channelChat !== undefined) db.run("UPDATE projects SET channel_chat = ? WHERE id = ?", [patch.channelChat, id]);
       const row = stmts.getById.get(id);
       return row ? rowToProject(row) : null;
     },

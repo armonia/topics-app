@@ -8,14 +8,16 @@
  * expand reserved nothing and its content began `ROW_CHEVRON_SLOT` (12px) plus
  * `ROW_GAP` (8px) left of its sister's.
  *
+ * Since card 7a60e80e the project chevron sits right of its name, so no row
+ * reserves an EMPTY accordion box any more: with it a chat, a terminal or a
+ * browser started 16px right of the project names and read as their child.
+ *
  * The verification is NOT by eye. Every row of the tree is read with
  * `getBoundingClientRect()`, and two things are demanded of the real layout:
  *
- *   1. every TOP-LEVEL row opens with the accordion box, chevron or not (a
- *      nested row opens with nothing: below the top nothing expands), and the box is
- *      the same width on all of them;
- *   2. inside one depth level (rows share the same left edge) the content that
- *      follows the box starts at ONE left value, not two.
+ *   1. no row opens with an empty accordion box;
+ *   2. inside one depth level (rows share the same left edge) the first thing
+ *      a row draws starts at ONE left value, not two.
  *
  * The companion unit test, `client/src/components/Sidebar/rowChevronColumn.test.ts`,
  * covers the row families no fixture happens to render here.
@@ -33,12 +35,8 @@ interface RowMetrics {
   name: string;
   /** Left edge of the row card: rows of the same depth share it. */
   rowLeft: number;
-  /** Width of the row's first element child, i.e. the accordion box. */
-  leadWidth: number;
   /** Left edge of the first element child. */
   leadLeft: number;
-  /** Left edge of the content that follows the accordion box. */
-  contentLeft: number | null;
 }
 
 async function readRows(page: import("@playwright/test").Page): Promise<RowMetrics[]> {
@@ -65,14 +63,11 @@ async function readRows(page: import("@playwright/test").Page): Promise<RowMetri
           return r.width > 0 && r.height > 0 && !positioned;
         });
         const lead = children[0];
-        const next = children[1];
         if (!lead) return null;
         return {
           name: (row.textContent ?? "").trim().slice(0, 40),
           rowLeft: Math.round(box.left * 10) / 10,
-          leadWidth: Math.round(lead.getBoundingClientRect().width * 10) / 10,
           leadLeft: Math.round(lead.getBoundingClientRect().left * 10) / 10,
-          contentLeft: next ? Math.round(next.getBoundingClientRect().left * 10) / 10 : null,
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
@@ -85,50 +80,21 @@ test.describe("sidebar: the accordion column", () => {
     await openBaselineChats(request);
   });
 
-  test("ROWALIGN-01: every row opens with the same accordion box", async ({ page }) => {
-    // Two requirements, one measurement: LAYOUT-26 says every row RESERVES the
-    // chevron box even with nothing to open, ROWALIGN-01 says the column then
-    // starts at ONE x. Naming ROWALIGN-01 only in the title made it look
-    // declared while `check-spec-coverage` counted it as covered by nobody.
+  test("ROWALIGN-01: no row opens with an empty accordion box", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-26" });
     test.info().annotations.push({ type: "spec", description: "ROWALIGN-01" });
     await goToApp(page);
     await expect(page.locator('[role="tree"]')).toBeVisible({ timeout: 15000 });
-
-    const rows = await readRows(page);
-    // The seeded sidebar can be a single top-level chat once the board row
-    // is left out: one row still has to open with the box.
-    expect(rows.length, "no sidebar row was measurable").toBeGreaterThan(0);
-
-    // The accordion column lives where something opens: at the top of the
-    // tree, beside the project rows. Below it nothing expands, and since card
-    // 058ea722 (2026-09-03) a nested row opens with its glyph or its name, not
-    // with 16px of reserved air.
-    const top = Math.min(...rows.map((r) => r.rowLeft));
-    const topRows = rows.filter((r) => r.rowLeft === top);
-    const widths = [...new Set(topRows.map((r) => r.leadWidth))];
-    expect(
-      widths.length,
-      `every top-level row must open with the SAME box (the accordion column), found ${widths.join(
-        ", ",
-      )}px on: ${topRows.map((r) => `${r.name}=${r.leadWidth}`).join(" | ")}`,
-    ).toBe(1);
-    for (const r of rows.filter((x) => x.rowLeft > top)) {
-      expect(
-        r.leadWidth,
-        `nested row "${r.name}" still opens with the accordion box (${r.leadWidth}px): below the top of the tree nothing opens, so nothing is reserved`,
-      ).not.toBe(widths[0]);
-    }
+    expect((await readRows(page)).length, "no sidebar row was measurable").toBeGreaterThan(0);
+    await expect(page.locator('[role="tree"] [data-row-chevron-slot="empty"]')).toHaveCount(0);
   });
 
-  test("ROWALIGN-02: one content start per depth level", async ({ page }) => {
+  test("ROWALIGN-02: one start per depth level", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-26" });
     await goToApp(page);
     await expect(page.locator('[role="tree"]')).toBeVisible({ timeout: 15000 });
 
-    const rows = (await readRows(page)).filter((r) => r.contentLeft !== null);
-    // The seeded sidebar can be a single top-level chat once the board row
-    // is left out: one row still has to open with the box.
+    const rows = await readRows(page);
     expect(rows.length, "no sidebar row was measurable").toBeGreaterThan(0);
 
     const byDepth = new Map<number, RowMetrics[]>();
@@ -139,12 +105,12 @@ test.describe("sidebar: the accordion column", () => {
     }
 
     for (const [rowLeft, group] of byDepth) {
-      const starts = [...new Set(group.map((r) => r.contentLeft))];
+      const starts = [...new Set(group.map((r) => r.leadLeft))];
       expect(
         starts.length,
-        `at depth (row left ${rowLeft}px) the content of the rows starts at ${starts.length} ` +
+        `at depth (row left ${rowLeft}px) the rows start drawing at ${starts.length} ` +
           `different x: ${starts.join(", ")}. One column, one alignment. Rows: ` +
-          group.map((r) => `${r.name}=${r.contentLeft}`).join(" | "),
+          group.map((r) => `${r.name}=${r.leadLeft}`).join(" | "),
       ).toBe(1);
     }
   });

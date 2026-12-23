@@ -91,10 +91,11 @@ jobs:
     permissions:
       contents: write
       # Read-only, for ONE thing: the GraphQL query `mergeQueue(branch:"main")`
-      # that scripts/bot-push-main.sh runs before the push, to wait for an empty
-      # queue (a push to main restarts every merge group). Nothing is written
-      # with it.
-      pull-requests: read
+      # that scripts/bot-push-main.sh runs before the push (a push to main restarts
+      # every merge group). Write, to open and queue the bump PR when the queue is busy.
+      pull-requests: write
+    # The bump may wait for the merge queue (BOT_PUSH_ENQUEUE): up to 120 minutes.
+    timeout-minutes: 150
     outputs:
       version: ${{ steps.bump.outputs.version }}
       sha: ${{ steps.push.outputs.sha }}
@@ -176,10 +177,18 @@ jobs:
           VERSION: ${{ steps.bump.outputs.version }}
           APPROVED_SHA: ${{ steps.gate.outputs.sha }}
           MAIN_PUSH_DEPLOY_KEY: ${{ secrets.MAIN_PUSH_DEPLOY_KEY }}
-          # Push only with an empty merge queue: groups in it = skip this tick
-          # (exit 4), an unreadable queue = red (exit 1).
+          # Empty merge queue: direct push. Groups in it: a PR through the queue.
+          # An unreadable queue = red (exit 1).
           BOT_PUSH_WAIT_QUEUE: "1"
-          GH_TOKEN: ${{ github.token }}
+          # ... and with groups in it the bump goes in as a PR through the queue
+          # instead of waiting for a window that never comes (card 52dd6442).
+          BOT_PUSH_RESULT_FILE: ${{ runner.temp }}/bump-merged-sha
+          # A token whose events start runs (a GITHUB_TOKEN PR gets no CI, so the required
+          # check `verdict` never appears): RELEASE_BUMP_TOKEN (fine-grained PAT or App,
+          # contents + pull_requests on this repo), RUNNER_ADMIN_TOKEN as the declared
+          # stopgap. With neither, the bump keeps the old rule: busy queue = next tick.
+          GH_TOKEN: ${{ secrets.RELEASE_BUMP_TOKEN || secrets.RUNNER_ADMIN_TOKEN || github.token }}
+          ENQUEUE_TOKEN_SET: ${{ (secrets.RELEASE_BUMP_TOKEN != '' || secrets.RUNNER_ADMIN_TOKEN != '') && '1' || '' }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -203,9 +212,10 @@ jobs:
           # Only exit 2 (a real non-fast-forward) is "main moved". A refused push
           # (GH013, revoked key, missing secret) exits 1 with an ::error:: and
           # stays red: green-with-no-release at every tick would hide it.
+          export BOT_PUSH_ENQUEUE="$ENQUEUE_TOKEN_SET"
           rc=0; bash scripts/bot-push-main.sh || rc=$?
           if [ "$rc" -eq 4 ]; then
-            echo "::notice::merge groups in flight: the bump waits for an empty queue, the next tick retries."
+            echo "::notice::the bump PR is still in the merge queue or left it: the next tick retries."
             exit 0
           fi
           [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || exit "$rc"
@@ -213,7 +223,9 @@ jobs:
             echo "::warning::main moved past ${APPROVED_SHA} during the bump: nothing shipped, the next tick will pick up the new tip once the CI has judged it."
             exit 0
           fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # Through the queue the commit to release is the merge commit, not HEAD.
+          SHA="$(cat "$RUNNER_TEMP/bump-merged-sha" 2>/dev/null || git rev-parse HEAD || true)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
   # Build and publish the installers for the version just bumped, live to
   # everybody. Skips itself when `bump` did not ship.

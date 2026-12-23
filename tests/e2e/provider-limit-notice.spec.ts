@@ -137,7 +137,7 @@ for (const mobile of [false, true]) {
         // The door lands on Claude Code's detail (SETHOME-01, revision
         // 2026-10-04 §5.1): in the model selector of the chat on screen, or in
         // the sheet without one; no user menu in between.
-        const surfaces = page.locator('[data-testid="provider-model-popover"], [data-testid="home-panel-providers"]');
+        const surfaces = page.locator('[data-testid="session-profile-panel"], [data-testid="home-panel-providers"]');
         await expect(page.getByTestId('provider-detail-claude-code')).toBeVisible();
         await expect(page.getByTestId('profile-menu')).toHaveCount(0);
         const defaultAfter = (await (await request.get('/api/providers/snapshot')).json()).defaultProvider;
