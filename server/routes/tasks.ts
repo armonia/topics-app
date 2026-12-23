@@ -30,6 +30,7 @@ import { toFeedTask } from "../../shared/board-feed";
 import { selectTaskSessionPeek } from "../../shared/task-session-peek";
 import { parseTaskPatch, unapplicableFieldsBody } from "./task-patch";
 import { createBoardRoutes } from "./tasks-board";
+import { applyDispatchDefaultPatch, dispatchDefaultFields, hasDispatchDefaultPatch } from "./dispatch-defaults";
 import { applySpendCapPatch, hasSpendCapPatch, spendCapFields, spendSnapshot } from "./task-spend-caps";
 import { decodeMemoryQueueRef } from "../services/dispatch-memory-reference";
 import { confirmCardOrigin } from "../services/card-origin-notice";
@@ -904,6 +905,7 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
             ...globalCapFields(svc.getGlobalCap()),
             ...checksFloorFields(svc),
             ...spendSnapshot(svc),
+            ...dispatchDefaultFields(svc),
           });
         } catch (e) { return fail(e); }
       }
@@ -922,8 +924,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         // value that will actually rule.
         const hasFloor = Number.isFinite(body?.checksMemFloorGB);
         const hasSpend = hasSpendCapPatch(body);
-        if (!hasAuto && !hasCapAuto && !hasCapMax && !hasCapMode && !hasBudget && !hasFloor && !hasSpend) {
-          return json({ error: "autoDispatch, maxAgentsAuto (boolean), maxAgents, maxAgentsMode ('count'|'resources'), budgetShare, checksMemFloorGB, agentCostCapCents and/or agentCostCapCents24h (number) required", code: "invalid_input" }, 400);
+        const hasDefaults = hasDispatchDefaultPatch(body);
+        if (!hasAuto && !hasCapAuto && !hasCapMax && !hasCapMode && !hasBudget && !hasFloor && !hasSpend && !hasDefaults) {
+          return json({ error: "autoDispatch, maxAgentsAuto (boolean), maxAgents, maxAgentsMode ('count'|'resources'), budgetShare, checksMemFloorGB, agentCostCapCents, agentCostCapCents24h (number), dispatchModel (string) and/or dispatchFallbackOrder (array) required", code: "invalid_input" }, 400);
         }
         try {
           let autoDispatch = svc.getGlobalAutoDispatch();
@@ -946,11 +949,14 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
           if (hasFloor) svc.setChecksMemFloorGB(body.checksMemFloorGB);
           // The spend caps are written by a PERSON, from here. Zero clears a cap.
           if (hasSpend) applySpendCapPatch(svc, body);
+          if (hasDefaults) applyDispatchDefaultPatch(svc, body);
           const capFields = globalCapFields(svc.getGlobalCap());
           const floor = checksFloorFields(svc);
           const caps = spendCapFields(svc);
-          broadcastToAll({ type: "board:global-cap", ...capFields, ...floor, ...caps });
-          return json({ autoDispatch, ...capFields, ...floor, ...caps });
+          // The defaults travel only when written: an open board re-reads its settings on them.
+          const defaults = dispatchDefaultFields(svc);
+          broadcastToAll({ type: "board:global-cap", ...capFields, ...floor, ...caps, ...(hasDefaults ? defaults : {}) });
+          return json({ autoDispatch, ...capFields, ...floor, ...caps, ...defaults });
         } catch (e) { return fail(e); }
       }
       return null;
