@@ -775,6 +775,8 @@ const EN = {
   'chat.slash.kind.skill': 'Skill',
   'chat.slash.kind.command': 'Command',
   'chat.composer.commands': 'Commands',
+  'chat.composer.enlarge': 'Enlarge the field',
+  'chat.composer.reduce': 'Shrink the field',
   'chat.command.title.status': 'Session status',
   'chat.command.title.health': 'Subsystem health',
   'chat.resume.noProject': '/resume lists the Claude Code sessions of a project, and this chat has none. Link one with /project open <name> and try again.',
