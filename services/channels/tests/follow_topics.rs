@@ -673,3 +673,67 @@ async fn a_newer_owner_message_on_another_channel_supersedes_the_follow() {
     assert_eq!(statuses(&db), ["done", "done"]);
     assert_eq!(said(&db, "dm7"), [FOLLOW_LINE, "risposta: seconda"]);
 }
+
+/// A fake Topics that accepts a turn: records the body of `POST /api/chat` and streams one short answer.
+fn start_fake_chat() -> (String, Arc<Mutex<Vec<serde_json::Value>>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let posts: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
+    let seen = Arc::clone(&posts);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let seen = Arc::clone(&seen);
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut first, mut len) = (String::new(), 0usize);
+                if reader.read_line(&mut first).is_err() {
+                    return;
+                }
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        return;
+                    }
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0u8; len];
+                let _ = reader.read_exact(&mut body);
+                if first.starts_with("POST /api/chat ") {
+                    seen.lock().unwrap().push(serde_json::from_slice(&body).unwrap_or_default());
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                    let _ = write!(stream, "data: {}\n\ndata: [DONE]\n\n", serde_json::json!({"choices": [{"delta": {"content": "fatto"}}]}));
+                    return;
+                }
+                let out = serde_json::json!({"messages": []}).to_string();
+                let _ = write!(stream, "HTTP/1.1 200 x\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+            });
+        }
+    });
+    (url, posts)
+}
+
+/// An extra round on a person's turn is the system speaking: Topics must not get `kind: "person"` for it
+/// (end-of-turn push, open questions closed, goals unblocked). The turn itself keeps the kind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_extra_round_on_a_persons_turn_is_not_posted_as_a_person() {
+    let (url, posts) = start_fake_chat();
+    let home = engine_home("extra-round", &url);
+    let meta = Meta { agent: "main".into(), owner: true, sender_id: "7".into(), sender_name: "Tizio".into(), person: true, ..Default::default() };
+    let turn = engine::run(&home, &follow_turn(&meta)).await;
+    let extra = engine::follow_up(&home, &follow_turn(&meta), "send it with jc s").await;
+    std::fs::remove_dir_all(&home).ok();
+    assert!(turn.is_ok() && extra.is_ok(), "{turn:?} {extra:?}");
+    let posts = posts.lock().unwrap();
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert_eq!(posts[0]["sender"]["kind"], "person", "{}", posts[0]);
+    assert_eq!(posts[1]["sender"]["id"], "7", "{}", posts[1]);
+    assert!(posts[1]["sender"]["kind"].is_null(), "{}", posts[1]);
+}
