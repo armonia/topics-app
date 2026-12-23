@@ -575,7 +575,7 @@ const IT: Dict = {
   'appearance.language': 'Lingua · Language',
   'appearance.timeZone': 'Fuso orario',
   'appearance.timeZone.aria': 'Fuso orario in cui sono scritti gli orari',
-  'appearance.timeZone.device': 'Del dispositivo ({zone})',
+  'appearance.timeZone.device': 'Dispositivo ({zone})',
   'appearance.timeZone.hint': 'Quello del dispositivo ti segue quando viaggi. Uno scelto resta fermo.',
   'perms.title': 'Strumenti sempre consentiti',
   'perms.blurb': 'Quando una chat chiede il permesso di usare uno strumento puoi rispondere «Consenti sempre»: la regola finisce qui e vale per tutte le chat. Tutto il resto continua a chiedere, una volta per volta.',

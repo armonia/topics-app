@@ -2,13 +2,14 @@
  * The levels of a menu: one width through all of them, opened on the way of the
  * pointer, and a way back one step at a time.
  *
- * @covers MENU-01 @covers MENU-02
+ * @covers MENU-01 @covers MENU-02 @covers MENU-03
  */
 import { test, expect, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
 import { expectConstantWidth } from "./helpers/menu-width";
+import { openUserMenuLevel } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -132,6 +133,50 @@ test("MENU-02b: there and back with the keyboard alone, one level per key", asyn
   await expect(row(page)).toBeFocused();
 });
 
+test.describe("a preference with a gloss", () => {
+  // A zone with a long name: the machine of the runner is on «UTC».
+  test.use({ timezoneId: "Europe/Rome" });
+
+  test("MENU-01b: in the 320 px levels the gloss is under its line, as wide as the row, and nothing is cut", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-01" });
+    await goToApp(page);
+    // The level, a control with a gloss, a piece of that gloss.
+    const cases = [
+      ["appearance", "settings-language", "settings-language-support"],
+      ["appearance", "settings-time-zone", "Quello del dispositivo ti segue"],
+      ["view", "topics-menu-tabs-position", "Nella sidebar, anche chiusa"],
+      ["view", "topics-menu-close-archives", "Spento: chiusa"],
+    ] as const;
+    for (const [name, control, gloss] of cases) {
+      const panel = await openUserMenuLevel(page, name);
+      // This gloss says what «off» does: it is there only when it is off.
+      if (control === "topics-menu-close-archives") await panel.getByTestId(control).click();
+      const text = gloss.startsWith("settings-") ? panel.getByTestId(gloss) : panel.getByText(gloss);
+      await expect(text).toBeVisible();
+      const seen = await text.evaluate((el, id) => {
+        const button = el.closest('[role="menu"], [data-popover]')!.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+        let row = button.parentElement!;
+        while (!row.contains(el)) row = row.parentElement!;
+        const style = getComputedStyle(row);
+        const inner = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        let block = el as HTMLElement;
+        while (getComputedStyle(block).display === "inline") block = block.parentElement!;
+        const label = row.querySelector<HTMLElement>(".truncate")!;
+        const cut = [label, ...button.querySelectorAll<HTMLElement>(".truncate")]
+          .filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent);
+        const a = label.getBoundingClientRect();
+        const b = button.getBoundingClientRect();
+        const c = block.getBoundingClientRect();
+        return { inner, width: c.width, below: c.top >= Math.max(a.bottom, b.bottom) - 1, sameLine: Math.abs(a.top + a.bottom - b.top - b.bottom) / 2, cut };
+      }, control);
+      expect(seen.width, `${control}: the gloss is as wide as the row`).toBeCloseTo(seen.inner, 0);
+      expect(seen.below, `${control}: the gloss is under the control`).toBe(true);
+      expect(seen.sameLine, `${control}: name and control are centred on one line`).toBeLessThanOrEqual(1);
+      expect(seen.cut, `${control}: nothing on the line is cut`).toEqual([]);
+    }
+  });
+});
+
 test.describe("with no room beside the menu", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: false, isMobile: false });
 
@@ -157,4 +202,51 @@ test.describe("with no room beside the menu", () => {
     await expect(level(page, "colour")).toHaveCount(0);
     await expect(menu(page)).toBeVisible();
   });
+});
+
+test("MENU-03: a pinned chat is renamed on its tile", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-03" });
+  const topic = await createTopic(request, "Listino di primavera");
+  topics.push(topic.id);
+  await resetPaneStore(request, [topic.id]);
+  const state = { pinnedItems: [topic.id], viewMode: "timeline", showArchived: false };
+  await request.put("/api/ui-state/sidebar-state", { data: state });
+  await page.addInitScript((s) => localStorage.setItem("topics-sidebar-state", s), JSON.stringify(state));
+  await goToApp(page);
+  const pinned = page.getByTestId("sidebar-pinned-section");
+  const tile = (name: string) => pinned.locator(`[data-testid="pinned-tile"][aria-label="${name}"]`);
+  const field = pinned.getByTestId("rename-field");
+  const rename = async (name: string) => {
+    await tile(name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rinomina" }).click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(name);
+  };
+  await expect(tile("Listino di primavera")).toBeVisible({ timeout: 15_000 });
+  const before = (await tile("Listino di primavera").boundingBox())!;
+
+  // The field is on the tile, and the tile does not move.
+  await rename("Listino di primavera");
+  const box = (await field.boundingBox())!;
+  expect(await tile("Listino di primavera").boundingBox()).toEqual(before);
+  expect(box.x).toBeGreaterThanOrEqual(before.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(before.x + before.width);
+  expect(box.y).toBeGreaterThanOrEqual(before.y);
+  expect(box.y + box.height).toBeLessThanOrEqual(before.y + before.height);
+
+  // Escape puts the old name back, Enter and leaving the field save.
+  await page.keyboard.type("mai salvato");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(tile("Listino di primavera")).toBeVisible();
+  await rename("Listino di primavera");
+  await page.keyboard.type("Listino d'estate");
+  await page.keyboard.press("Enter");
+  await expect(tile("Listino d'estate")).toBeVisible();
+  await rename("Listino d'estate");
+  await page.keyboard.type("Listino d'autunno");
+  await field.blur();
+  await expect(tile("Listino d'autunno")).toBeVisible();
+  await expect.poll(async () => (await (await request.get(`/api/topics/${topic.id}`)).json()).topic.name).toBe("Listino d'autunno");
 });

@@ -138,7 +138,7 @@ test("nessun <select> di sistema in pagina, e la lingua si cambia col menu dell'
   await page.getByTestId("settings-language").click();
   await page
     .getByRole("listbox", { name: "Lingua · Language" })
-    .getByRole("option", { name: /Automatica/ })
+    .getByRole("option", { name: "Auto", exact: true })
     .click();
 });
 

@@ -12,3 +12,7 @@ SHALL fermare il turno della chat. Il campo SHALL essere uno solo (`RenameField`
 - **THEN** la riga porta il nome nuovo, senza che si sia aperto nessun modulo
 - **WHEN** scelgo di nuovo Rinomina, scrivo e premo Esc
 - **THEN** la riga porta il nome che aveva
+
+#### Scenario: rinominare un gruppo e una tessera
+- **WHEN** scelgo Rinomina dal menu di un gruppo o di una chat fissata
+- **THEN** il campo sta al posto del nome nella sua intestazione o tessera, e Invio, uscita dal campo ed Esc fanno lo stesso che nella riga
