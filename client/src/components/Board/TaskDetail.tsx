@@ -1204,6 +1204,12 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     stickRef.current = false;
     if (threadScrollRef.current) threadScrollRef.current.scrollTop = 0;
   }, [task?.id, opensOnLead, workspaceOpen, twoCol]);
+  // With the workspace open the head strip is hidden on one column: the bar keeps its own row then.
+  const phoneLead = isMobile && opensOnLead && !workspaceOpen;
+  const tabsBar = (inline?: boolean) => (
+    <TaskTabsBar inline={inline} browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
+      toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+  );
   const timelineRef = useRef<TimelineItem[]>([]);
   const timeline = useMemo(
     () => mergeTaskTimeline(threadComments, storeMessages, { status: task?.status ?? '', pinnedDeliveryId }, timelineRef.current),
@@ -1387,14 +1393,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
           setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
       </div>
-      <TaskTabsBar browser={browser} hasWorkspacePanes={hasWorkspacePanes} setWorkspaceOpen={setWorkspaceOpen}
-        toggleWorkspaceOpen={toggleWorkspaceOpen} tr={tr} workspaceOpen={workspaceOpen} workspacePaneCount={workspacePaneCount} />
+      {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>
         <div className={`relative flex min-h-0 min-w-0 flex-col ${twoCol ? 'w-[min(50%,30rem)] shrink-0 border-r border-app-border' : 'flex-1'}`}>
           <div className={`${workspaceOpen && !twoCol ? 'hidden' : 'flex'} min-h-0 flex-1 flex-col`} data-testid="task-session-column">
             {/* The floating composer and its dock sit over the bottom of this column: the open panels of the head cap their own height against the room left above them, so no toggle is ever under the decision buttons. The head itself never scrolls: one scroller per panel. */}
             <div className="shrink-0" data-testid="task-head-cap">
-            <TaskHeadStrip deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
+            <TaskHeadStrip phoneLead={phoneLead ? tabsBar(true) : null} deliveryOpen={deliveryOpen} detailsOpen={detailsOpen}
               hasDelivery={hasDelivery} machines={machines} modelLine={modelTrigger.line}
               outcome={hasDigest ? null : headOutcome} scrollRequestedRef={detailsScrollRequested}
               setDeliveryOpen={setDeliveryOpen} setDetailsOpen={setDetailsOpen}

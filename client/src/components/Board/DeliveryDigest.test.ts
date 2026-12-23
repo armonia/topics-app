@@ -16,8 +16,13 @@ describe("DeliveryChange", () => {
     expect(paint(true)).toContain(summary.decision);
   });
 
-  test("without a question the risk waits under Details", () => {
-    expect(paint(false)).not.toContain(summary.risk);
+  test("a written decision keeps its risk in view, question or not", () => {
+    expect(paint(false)).toContain(summary.risk);
     expect(paint(false)).toContain(summary.decision);
+  });
+
+  test("with nothing to decide and nothing asked the risk waits under Details", () => {
+    const html = renderToStaticMarkup(createElement(DeliveryChange, { summary: { ...summary, decision: null }, asked: false }));
+    expect(html).not.toContain(summary.risk);
   });
 });

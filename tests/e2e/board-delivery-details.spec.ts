@@ -157,7 +157,8 @@ test('a review drawer shows the change, the risk, the decision, the preview and 
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/task/${id}`);
     const change = drawer.getByTestId('task-delivery-change');
-    await expect(change).toHaveText(CHANGE);
+    // The block also carries the risk and the decision: the change is its first line.
+    await expect(change.locator('> p').first()).toHaveText(CHANGE);
     await expect(change).toBeInViewport();
     await expect(drawer.getByTestId('delivery-evidence').locator('img')).toBeVisible();
     await expect(drawer.getByTestId('task-ask-box')).toContainText(QUESTION);
@@ -199,7 +200,7 @@ test('the board card of that delivery shows the change line only', async ({ page
 test.describe('on a touch phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('the question opens whole above the reply field and above Approve', async ({ page, request }, testInfo) => {
+  test('the question opens whole above the reply field and above Approve, and the risk can be read over it', async ({ page, request }, testInfo) => {
     test.info().annotations.push({ type: 'spec', description: 'KANBAN-161' });
     const id = await seed(request);
     await page.goto(`/task/${id}`);
@@ -221,6 +222,15 @@ test.describe('on a touch phone', () => {
       const askBottom = askBox.y + askBox.height;
       expect(askBottom, 'question above the reply field').toBeLessThanOrEqual(composerBox.y + 1);
       expect(askBottom, 'question above Approve').toBeLessThanOrEqual(approveBox.y + 1);
+    }).toPass({ timeout: 10_000 });
+    // The question rides over the thread: the risk must have room above it, at open or after scrolling.
+    const risk = drawer.getByTestId('task-delivery-risk');
+    await expect(async () => {
+      await risk.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      const [riskBox, askBox] = await Promise.all([risk.boundingBox(), ask.boundingBox()]);
+      if (!riskBox || !askBox) throw new Error('a box is not on screen');
+      expect(riskBox.y + riskBox.height, 'risk above the question').toBeLessThanOrEqual(askBox.y + 1);
+      await expect(risk).toBeInViewport({ ratio: 1 });
     }).toPass({ timeout: 10_000 });
     await testInfo.attach('drawer-touch-390', { body: await page.screenshot({ path: testInfo.outputPath('drawer-touch-390.png') }), contentType: 'image/png' });
   });
