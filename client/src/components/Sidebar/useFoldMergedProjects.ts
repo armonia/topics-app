@@ -16,6 +16,10 @@ export function useFoldMergedProjects(items: SidebarItem[]): SidebarItem[] {
     const parentOf = mergedParentMap(families);
     if (parentOf.size === 0) return items;
     const pathByBoard = new Map((index ?? []).map((p) => [p.projectId, p.path]));
-    return foldMergedProjects(items, parentOf, { pathOfBoard: (id) => pathByBoard.get(id) || undefined });
+    const members = new Set(families.filter((l) => l.linkedCheckout === false).map((l) => l.projectId));
+    return foldMergedProjects(items, parentOf, {
+      pathOfBoard: (id) => pathByBoard.get(id) || undefined,
+      isFolderMember: (id) => members.has(id),
+    });
   }, [items, families, index]);
 }

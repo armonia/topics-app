@@ -75,10 +75,11 @@ export function waitingQueue(
   };
 
   const pinnedById = new Map<string, SidebarItem>();
-  for (const item of items) {
+  const collect = (item: SidebarItem) => {
     if (item.pinned) pinnedById.set(item.id, item);
-    for (const child of item.children ?? []) if (child.pinned) pinnedById.set(child.id, child);
-  }
+    item.children?.forEach(collect);
+  };
+  items.forEach(collect);
   for (const id of pinnedIds) {
     const item = pinnedById.get(id);
     if (!item) continue;

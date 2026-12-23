@@ -98,6 +98,7 @@ import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { useFoldMergedProjects } from './useFoldMergedProjects';
+import { useProjectFolderDrag } from './useProjectFolderDrag';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
@@ -756,6 +757,8 @@ export function TopicTree({
   const spaceCards = useSpaceCards();
   const goToSpace = useGoToSpace();
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(loadCollapsedGroups);
+  // A project dragged out of its folder may have nothing open, so no row: opening it gives it one.
+  const folderDrag = useProjectFolderDrag(useCallback((path: string) => onProjectClick?.(path), [onProjectClick]));
   const toggleGroup = useCallback((id: string) => {
     setCollapsedGroups(prev => {
       const next = new Set(prev);
@@ -876,12 +879,11 @@ export function TopicTree({
   const pinnedBlock = useMemo(() => {
     if (pinnedItems.length === 0) return [];
     const byId = new Map<string, SidebarItem>();
-    for (const item of filteredItems) {
+    const collect = (item: SidebarItem) => {
       if (item.pinned) byId.set(item.id, item);
-      for (const child of item.children ?? []) {
-        if (child.pinned) byId.set(child.id, child);
-      }
-    }
+      item.children?.forEach(collect);
+    };
+    filteredItems.forEach(collect);
     // La Board generale, quando è fissata, è una tessera come le altre. La riga
     // la costruiamo QUI e non nel builder di proposito: il builder emette le
     // utility dalle tab aperte, e la board ha già una riga dedicata sua — da lì
@@ -1438,6 +1440,8 @@ export function TopicTree({
       if (child.type === 'chat') return renderChatItem(child, d, { chip: !inSection, inProject: true });
       if (child.type === 'terminal') return renderTerminalItem(child, d, true);
       if (child.type === 'browser') return renderBrowserItem(child, d, true);
+      // A project inside a folder: its whole row, one step in.
+      if (child.type === 'project') return renderProjectItem(child);
       return null;
     };
     const baseGroupId = `project:${pp}:base`;
@@ -1497,14 +1501,17 @@ export function TopicTree({
     // 76c69af7: same left, padding and height, pinned by the island e2e). The
     // rows inside take their inset and their one gap from index.css
     // (`[data-project-island]`), and that gap is the column's own, handed over here.
-    const islandOpen = isExpanded && children.length > 0;
+    // Inside a folder the row lives on the folder's card: no card of its own.
+    const islandOpen = !item.inFolder && isExpanded && children.length > 0;
 
     return (
       <div
         key={item.id}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
-        className={islandOpen ? `${PROJECT_ISLAND} flex flex-col` : undefined}
-        style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : undefined}
+        className={islandOpen ? `${PROJECT_ISLAND} flex flex-col` : item.inFolder ? 'flex flex-col' : undefined}
+        style={islandOpen ? { '--row-gap': `${COLUMN_GAP}px` } as CSSProperties : item.inFolder ? { marginLeft: SIDEBAR_INDENT_STEP } : undefined}
+        data-project-folder={boardIdForPath(pp)}
+        data-folder-member={item.inFolder ? item.name : undefined}
         data-project-island={islandOpen ? '' : undefined}
       >
         {/* Project header: not a treeitem, so it says it is a row that
@@ -1531,7 +1538,7 @@ export function TopicTree({
             // dopo aver selezionato altro (prima tornava blu, perché la fase Claude
             // resta `awaiting-user` fino al turno dopo). `folderFilled` resta come
             // valvola per i figli che nessuna soglia può raggiungere.
-            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: islandOpen })
+            sidebarRowCard({ focused: folderFilled, attention: projectFill, tab: isProjectOpen ? 'open' : 'closed', inline: islandOpen || !!item.inFolder })
           }`}
           data-attention={projTier ?? undefined}
           data-attention-fill={projectFill ?? undefined}
@@ -1673,21 +1680,24 @@ export function TopicTree({
             <ProjectGlyphSlot path={pp} />
             <span className="truncate" data-row-name="project">{item.name}</span>
           </button>
-          <button
-            onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
-            // To the right of the title, as in the project sidebar's panels.
-            // Under a finger the box is 44 wide (the glyph stays 14): it trails
-            // the title, so the extra width takes nothing from a neighbour.
-            // With a mouse the box is 24 (WCAG target size) yet the flow keeps
-            // only 2: -ml-2 eats the gap before it, so it starts where the title
-            // ends and steals none of it, and -mr-3.5 gives the rest back.
-            className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mx-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
-            data-testid={`project-chevron-${item.name}`}
-            aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
-            aria-expanded={isExpanded}
-          >
-            <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
-          </button>
+          {/* A folder's project with nothing open has nothing to unfold. */}
+          {!(item.inFolder && children.length === 0) && (
+            <button
+              onClick={(e) => { e.stopPropagation(); toggleProject(item.id); }}
+              // To the right of the title, as in the project sidebar's panels.
+              // Under a finger the box is 44 wide (the glyph stays 14): it trails
+              // the title, so the extra width takes nothing from a neighbour.
+              // With a mouse the box is 24 (WCAG target size) yet the flow keeps
+              // only 2: -ml-2 eats the gap before it, so it starts where the title
+              // ends and steals none of it, and -mr-3.5 gives the rest back.
+              className={`${ROW_CHEVRON_SLOT_BARE} w-6 -ml-2 -mr-3.5 pointer-coarse:w-11 pointer-coarse:mx-0 tap-expand-y h-full text-app-text-secondary hover:text-app-text transition-colors`}
+              data-testid={`project-chevron-${item.name}`}
+              aria-label={isExpanded ? `Collapse ${item.name}` : `Expand ${item.name}`}
+              aria-expanded={isExpanded}
+            >
+              <ChevronRight size={ROW_CHEVRON} className={`transition-transform duration-fast ${isExpanded ? 'rotate-90' : ''}`} />
+            </button>
+          )}
           {boardChipShown ? (
             <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} onPressRow={pressName} onFill={projOnFill} />
           ) : (
@@ -1791,7 +1801,7 @@ export function TopicTree({
           <div className="flex flex-col">
             {/* The card says these rows belong to the project: the first level starts on the project name's
                 column (`rowIndent`, index.css), and only deeper levels step in. */}
-            {renderProjectChildren(children, pp, 1)}
+            {renderProjectChildren(children, pp, item.inFolder ? 2 : 1)}
           </div>
         )}
 
@@ -2252,6 +2262,8 @@ export function TopicTree({
         // divergono al primo che se ne aggiunge una quarta. Chi cade DENTRO il
         // blocco dei fissati non conta — lì il drop è un riordino, e servirlo
         // due volte vorrebbe dire riordinare e sfissare nello stesso gesto.
+        // A project row dragged in or out of a folder (capture: it wins over the rows' own targets).
+        {...folderDrag}
         onDragOver={e => {
           if (!(onUnpinToList ?? onTogglePin) || !e.dataTransfer.types.includes(DND_TYPES.PINNED_TILE)) return;
           // Sopra i fissati l'anteprima si SPEGNE, e lo decide questo stesso

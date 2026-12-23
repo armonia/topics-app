@@ -70,6 +70,8 @@ export interface SidebarItem {
   projectPath?: string;      // for project items: the path; for children: their parent project
   /** Set on a row that was folded under a parent project (accorpa): the label of the project it really belongs to. */
   viaProject?: string;
+  /** A project drawn inside its parent's folder, not on the first level (`lib/sidebarProjectFamilies.ts`). */
+  inFolder?: boolean;
   children?: SidebarItem[];  // only for project items (accordion content)
   /** Sub-agents this terminal spawned (orchestrator → children). Rendered
    *  nested one level deeper than the parent terminal row. Distinct from
@@ -1166,7 +1168,7 @@ export function filterSidebarItems(items: SidebarItem[], query: string): Sidebar
       // Check if project name matches
       const projectMatches = item.name.toLowerCase().includes(q);
       // Filter children
-      const matchingChildren = item.children?.filter(c => c.name.toLowerCase().includes(q));
+      const matchingChildren = filterSidebarItems(item.children ?? [], query);
 
       if (projectMatches || (matchingChildren && matchingChildren.length > 0)) {
         acc.push({
