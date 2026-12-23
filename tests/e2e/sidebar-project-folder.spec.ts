@@ -28,9 +28,8 @@ const rowIds: Record<string, string> = {};
 
 const exactly = (name: string) => new RegExp(`^${name}$`);
 const member = (page: Page, name: string) => page.locator(`[data-folder-member="${name}"]`);
-/** A row of this name on the first level, not inside a folder. */
-const firstLevel = (page: Page, name: string) =>
-  page.locator("[data-project-folder]:not([data-folder-member])").locator(`:scope > * [data-testid="project-toggle-${name}"]`);
+/** Every sidebar row of this name, wherever it sits: a second one would be on the first level. */
+const anyRow = (page: Page, name: string) => page.getByTestId(`project-toggle-${name}`);
 
 async function openSidebar(page: Page) {
   const section = page.getByRole("button", { name: /sezione Progetti/ });
@@ -67,8 +66,8 @@ test.describe("Project folder in the sidebar", () => {
     for (const name of KIDS) await expect(projectRow(page, exactly(name))).toHaveCount(0);
     await chevron.click();
     for (const name of KIDS) {
-      await expect(member(page, name)).toBeVisible();
-      await expect(firstLevel(page, name)).toHaveCount(0);
+      await expect(member(page, name).getByTestId(`project-toggle-${name}`)).toBeVisible();
+      await expect(anyRow(page, name)).toHaveCount(1);
     }
     await page.screenshot({ path: testInfo.outputPath("folder-open.png") });
     await page.reload();
