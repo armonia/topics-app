@@ -101,13 +101,13 @@ describe("service worker: navigations and preload", () => {
     expect(fetched).not.toContain(LINK);
   });
 
-  test("the offline copy is renewed when the bundle changed or is unknown, never when it is the same", async () => {
+  test("the offline copy is renewed when the opened bundle changed, never when it is the same or has no name", async () => {
     const cases = [
       { kept: "one", opened: "one", asked: [] },
       { kept: "one", opened: "two", asked: [SHELL] },
       { kept: null, opened: "two", asked: [SHELL] },
-      { kept: "one", opened: null, asked: [SHELL] },
-      { kept: null, opened: null, asked: [SHELL] },
+      { kept: "one", opened: null, asked: [] },
+      { kept: null, opened: null, asked: [] },
       { kept: undefined, opened: "two", asked: [SHELL] },
     ];
     for (const { kept, opened, asked } of cases) {
@@ -133,15 +133,27 @@ describe("service worker: navigations and preload", () => {
     }
   });
 
-  test("installing takes the first offline copy, and without network it still installs", async () => {
-    const online = loadWorker(async () => pageOf("one"));
-    await online.lifecycle("install");
-    expect(await online.offlineCopy()).toBe("page one");
+  test("installing keeps nothing: the lazy chunks of the first visit never went through the worker", async () => {
+    const worker = loadWorker(async () => pageOf("one"));
+    await worker.lifecycle("install");
+    expect({ asked: worker.fetched, kept: worker.storedPaths() }).toEqual({ asked: [], kept: [] });
+  });
 
-    const offline = loadWorker(down);
-    await offline.lifecycle("install");
-    expect(offline.fetched).toEqual([SHELL]);
-    expect(await offline.offlineCopy()).toBeUndefined();
+  test("a bundle published after the page was opened is not kept: nobody has loaded its chunks", async () => {
+    const worker = loadWorker(async () => pageOf("three"), { kept: pageOf("one") });
+    const { answer, background } = worker.navigate(Promise.resolve(pageOf("two")));
+    await answer;
+    await background;
+    expect(await worker.offlineCopy()).toBe("page one");
+  });
+
+  test("the old copy served with the server down is not a reason to ask again", async () => {
+    // A copy left by the worker before this one carries no bundle name.
+    const { navigate, fetched } = loadWorker(down, { kept: pageOf(null, "old copy") });
+    const { answer, background } = navigate(Promise.resolve(undefined));
+    expect(await (await answer).text()).toBe("old copy");
+    await background;
+    expect(fetched).toEqual([LINK, ...WAITS.map(() => LINK)]);
   });
 
   // Twice the same file: `cache.addAll` refuses a list with a duplicate.
@@ -153,21 +165,24 @@ describe("service worker: navigations and preload", () => {
       if (url === SHELL) return pageOf("two", APP);
       return new URL(url).pathname === broken ? how() : new Response("file");
     };
+    const open = async (worker: ReturnType<typeof loadWorker>) => {
+      const { answer, background } = worker.navigate(Promise.resolve(pageOf("two")));
+      await answer;
+      await background;
+    };
     const first = loadWorker(app());
-    await first.lifecycle("install");
+    await open(first);
     expect(first.storedPaths()).toEqual(["/", ...FILES]);
     expect(await first.offlineCopy()).toBe(APP);
 
     for (const file of FILES) {
       for (const how of [down, async () => new Response("gone", { status: 404 })]) {
         const never = loadWorker(app(file, how));
-        await never.lifecycle("install");
+        await open(never);
         expect(never.storedPaths()).toEqual([]);
 
         const renewing = loadWorker(app(file, how), { kept: pageOf("one", "copy of one") });
-        const { answer, background } = renewing.navigate(Promise.resolve(pageOf("two")));
-        await answer;
-        await background;
+        await open(renewing);
         expect(renewing.storedPaths()).toEqual(["/"]);
         expect(await renewing.offlineCopy()).toBe("copy of one");
       }
@@ -175,11 +190,7 @@ describe("service worker: navigations and preload", () => {
   });
 
   test("a redirect of `/`, a sign-in page on the same origin, is never the offline copy", async () => {
-    const signIn = async () => Object.defineProperty(pageOf(null, "sign in"), "redirected", { value: true });
-    const first = loadWorker(signIn);
-    await first.lifecycle("install");
-    expect(first.storedPaths()).toEqual([]);
-
+    const signIn = async () => Object.defineProperty(pageOf("two", "sign in"), "redirected", { value: true });
     const later = loadWorker(signIn, { kept: pageOf("one") });
     const { answer, background } = later.navigate(Promise.resolve(pageOf("two")));
     await answer;

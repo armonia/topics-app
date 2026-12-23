@@ -52,7 +52,8 @@ async function startServer(): Promise<CountingServer> {
     }
     if (/^\/(api|chat|ws)/.test(path)) return send('text/html', '<p>document</p>', { 'X-Kept': 'yes', 'Content-Security-Policy': 'sandbox allow-same-origin' });
     // `no-store`: the browser has no copy of its own, so only the worker's can open the page.
-    if (path === '/app.js') return send('text/javascript', `document.getElementById('root').textContent = '${state.build}';`, { 'Cache-Control': 'no-store' });
+    if (path === '/app.js') return send('text/javascript', `import('/lazy.js').then(({ text }) => { document.getElementById('root').textContent = text; });`, { 'Cache-Control': 'no-store' });
+    if (path === '/lazy.js') return send('text/javascript', `export const text = '${state.build}';`, { 'Cache-Control': 'no-store' });
     if (state.scripted) return send('text/html', '<div id="root"></div><script src="/app.js"></script>', { 'X-Bundle-Rev': state.build });
     // The real server names the bundle of the page in this header (`appShellResponse`).
     send('text/html', `<div id="root">${state.build}</div>`, { 'X-Bundle-Rev': state.build });
@@ -76,16 +77,18 @@ async function visitOnce(page: Page): Promise<void> {
   await serviceWorkerActivated(page);
 }
 
+/** The copy is taken after the page has its answer, so the page is no sign of it. */
+const offlineCopyHolds = (page: Page, build: string) =>
+  expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain(build);
+
 async function openWithWorker(page: Page): Promise<void> {
   await visitOnce(page);
   await page.reload();
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
   expect(await page.evaluate(async () => (await (await navigator.serviceWorker.ready).navigationPreload.getState()).enabled)).toBe(true);
+  // Its request would otherwise land in what the test counts next.
+  await offlineCopyHolds(page, server.build);
 }
-
-/** The copy is taken after the page has its answer, so the page is no sign of it. */
-const offlineCopyHolds = (page: Page, build: string) =>
-  expect.poll(() => page.evaluate(async () => (await caches.match('/'))?.text())).toContain(build);
 
 test('every address opened in a tab reaches the server once', async ({ context, page }) => {
   await openWithWorker(page);
@@ -147,11 +150,19 @@ test('a server that restarts serves the new page, one that stays down the offlin
   await expect(page.locator('#root')).toHaveText('second build');
 });
 
-test('after one visit only, the app opens with the server down, its script included', async ({ page }) => {
-  // The navigation waits out the worker's retries, about 7 s.
+test('with the server down the app never opens in pieces: whole after two visits, not at all after one', async ({ page }) => {
+  // Each navigation waits out the worker's retries, about 7 s.
   test.slow();
   server.scripted = true;
   await visitOnce(page);
+  await expect(page.locator('#root')).toHaveText('first build');
+  server.down = true;
+  await expect(page.goto(`${server.origin}/task/any`)).rejects.toThrow();
+
+  server.down = false;
+  await page.goto(server.origin);
+  await expect(page.locator('#root')).toHaveText('first build');
+  await expect.poll(() => page.evaluate(async () => Promise.all(['/', '/app.js', '/lazy.js'].map(async (path) => Boolean(await caches.match(path)))))).toEqual([true, true, true]);
   server.down = true;
   await page.goto(`${server.origin}/task/any`);
   await expect(page.locator('#root')).toHaveText('first build');

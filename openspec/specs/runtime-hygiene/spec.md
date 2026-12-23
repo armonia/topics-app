@@ -784,12 +784,13 @@ Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 Una pagina aperta SHALL arrivare al server UNA volta sola, anche in Safari: la
 risposta che il browser ha già ricevuto SHALL tornare alla pagina senza essere
 letta né copiata. Il guscio in cache SHALL essere chiesto a parte, senza far
-aspettare la pagina, e solo quando il bundle servito è cambiato o non è noto.
+aspettare la pagina, e solo quando il bundle della pagina aperta è cambiato.
 La copia SHALL contenere la pagina e tutti gli script e gli stili che nomina, o
 restare quella di prima: una pagina senza i suoi file si apre bianca. Un rinvio
 di `/`, per esempio a una pagina di accesso, SHALL NOT diventare la copia.
-La prima copia SHALL essere presa all'installazione, così l'app si apre a server
-giù dopo una sola visita.
+La copia SHALL essere solo del bundle che l'utente ha aperto attraverso il service
+worker, perché solo quella pagina porta in cache anche i pezzi caricati dopo. Dopo
+una sola visita SHALL NOT esserci copia: resta l'errore del browser.
 
 #### Scenario: mezzo secondo di server giù
 - **GIVEN** un riavvio breve
@@ -807,7 +808,12 @@ giù dopo una sola visita.
 #### Scenario: server giù dopo la prima visita
 - **GIVEN** l'app aperta una volta sola
 - **WHEN** il server resta giù e si apre un indirizzo di Topics
-- **THEN** SHALL essere servito il guscio in cache, con i suoi script e stili
+- **THEN** SHALL NOT aprirsi una pagina incompleta o bianca
+
+#### Scenario: server giù dopo la seconda visita
+- **GIVEN** l'app aperta due volte
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
+- **THEN** SHALL aprirsi l'app intera, compresi i pezzi caricati dopo
 
 #### Scenario: un file della versione nuova non arriva
 - **GIVEN** una copia offline completa della versione prima

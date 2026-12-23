@@ -97,17 +97,19 @@ async function fetchWithRetry(request, cacheKey, preload) {
 const shellKey = () => new Request(new URL('/', self.location.origin).href);
 
 // The offline copy, asked for on its own. `rev` is the bundle of the page just
-// opened: when the copy already holds that bundle there is nothing to ask. Without a
-// rev on either side nobody can tell, so the copy is renewed.
-// Whole or not at all: the scripts and styles the page names go in first, and one
-// that fails leaves the copy before. Kept alone, the page opens blank offline, which
-// is worse than the browser's own error. A redirect is a sign-in page, not the app.
+// opened, and only that bundle is kept: its lazy chunks reach the cache because the
+// open page loads them through this worker, and no list here could name them. A page
+// without a rev is not the app, or is an old copy served offline: nothing to renew.
+// The scripts and styles the page names go in first, and one that fails leaves the
+// copy before: kept alone, the page opens blank offline, which is worse than the
+// browser's own error. A redirect is a sign-in page, not the app.
 async function refreshOfflineCopy(rev) {
+  if (!rev) return;
   const cache = await caches.open(CACHE_NAME);
-  const kept = rev && await cache.match(shellKey());
+  const kept = await cache.match(shellKey());
   if (kept && kept.headers.get('X-Bundle-Rev') === rev) return;
   const fresh = await fetch(shellKey());
-  if (!fresh.ok || fresh.redirected) return;
+  if (!fresh.ok || fresh.redirected || fresh.headers.get('X-Bundle-Rev') !== rev) return;
   const html = await fresh.clone().text();
   const files = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(([, path]) => path);
   await cache.addAll([...new Set(files)]);
@@ -118,10 +120,10 @@ async function refreshOfflineCopy(rev) {
 // browser keeps the OLD SW in control until either the user closes every
 // tab OR our app posts SKIP_WAITING via the sidebar Reload button. This
 // preserves the user's session across silent backend rebuilds.
-// The first visit never goes through the worker: taking the shell here is what
-// makes the app open offline after that one visit. No network, no copy, still installed.
-self.addEventListener('install', (event) => {
-  event.waitUntil(refreshOfflineCopy().catch(() => {}));
+// No offline copy here: the first visit does not go through the worker, so the lazy
+// chunks of the app would be missing from it and the app would open in pieces.
+self.addEventListener('install', () => {
+  // intentionally empty
 });
 
 // Activate: clean old caches. We DO NOT call self.clients.claim() — the
