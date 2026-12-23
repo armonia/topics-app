@@ -134,7 +134,7 @@ export function getBoardTasksError(): string | null {
  * prima rilettura del feed — e nel frattempo le due superfici mostrerebbero la
  * stessa card in due colonne diverse. Un id che non c'è non sveglia nessuno.
  */
-export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
+export function patchBoardTask(id: string, patch: Partial<BoardTask>, over: readonly (typeof WHILE_TRUE)[number][] = []): void {
   const i = tasks.findIndex((t) => t.id === id);
   if (i < 0) return;
   const row = tasks[i];
@@ -144,9 +144,11 @@ export function patchBoardTask(id: string, patch: Partial<BoardTask>): void {
   // did not change.
   const lean = toFeedTask(patch) as Partial<BoardTask>;
   const keys = Object.keys(lean) as (keyof BoardTask)[];
-  if (keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
+  const gone = over.filter((key) => Object.hasOwn(row, key));
+  if (gone.length === 0 && keys.every((key) => Object.hasOwn(row, key) && sameJsonValue(row[key], lean[key]))) return;
   const next = tasks.slice();
   next[i] = { ...row, ...lean };
+  for (const key of gone) delete next[i][key];
   setBoardTasks(next);
 }
 
@@ -172,6 +174,12 @@ export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boo
 }
 
 /**
+ * The server sends these only while they are true: missing from a whole row, they
+ * are over. Kept like any other missing field, a stopped clock ran on in this window.
+ */
+const WHILE_TRUE = ['workSince', 'workHeld'] as const;
+
+/**
  * Writes the frame's row over the one in the store, when it is absorbable.
  * `false` = it is not, and the caller owes the feed a read.
  *
@@ -180,7 +188,7 @@ export function canAbsorbBoardTaskFrame(task: BoardTask | null | undefined): boo
  */
 export function applyBoardTaskFrame(task: BoardTask | null | undefined): boolean {
   if (!canAbsorbBoardTaskFrame(task)) return false;
-  patchBoardTask(task!.id, task!);
+  patchBoardTask(task!.id, task!, WHILE_TRUE.filter((key) => !Object.hasOwn(task!, key)));
   return true;
 }
 

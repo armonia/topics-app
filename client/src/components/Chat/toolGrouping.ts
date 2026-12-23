@@ -6,6 +6,7 @@
  * per-call <ToolCallRow>. Kept free of React so it unit-tests under bun:test.
  */
 
+import { durationText } from '../../../../shared/duration';
 import type { ToolCall } from '../../types';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
 import { formatTokens as sharedFormatTokens } from '../../lib/formatTokens';
@@ -229,10 +230,5 @@ export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
   // The decimal separator follows the interface language: «0,9s» in Italian (CHAT-USAB-10).
   if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)}s`;
-  const totalS = Math.round(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const totalM = Math.floor(totalS / 60);
-  if (totalM < 60) return `${totalM}m ${String(totalS % 60).padStart(2, '0')}s`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  return durationText(ms, { seconds: true, round: true });
 }

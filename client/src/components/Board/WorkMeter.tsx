@@ -1,8 +1,6 @@
-import { useSharedNow } from '../../state/useSharedNow';
 import type { LiveAgentRow } from '../../../../shared/live-work';
 import { ContextShare } from './ContextShare';
 import { TaskCountdown } from './TaskCountdown';
-import { childBasis } from '../../lib/workLine';
 import { fmtTok } from './format';
 
 /**
@@ -12,14 +10,12 @@ import { fmtTok } from './format';
  * finished) and the percent only with a context the provider measured;
  * with neither, the tokens spent so far, and with nothing at all, nothing.
  */
-export function WorkMeter({ startedAt, estimateMs, estimateHistoryMs, weight, className = '' }: Pick<LiveAgentRow, 'startedAt' | 'estimateMs' | 'estimateHistoryMs' | 'weight'> & { className?: string }) {
-  const now = useSharedNow();
-  const started = Date.parse(startedAt);
+export function WorkMeter({ startedAt, estimate, weight, className = '' }: Pick<LiveAgentRow, 'startedAt' | 'estimate' | 'weight'> & { className?: string }) {
   const measure = weight && weight.usedTokens != null && weight.windowTokens != null
     ? { usedTokens: weight.usedTokens, windowTokens: weight.windowTokens, estimated: weight.estimated }
     : null;
   const spent = weight && weight.billableTokens > 0 ? weight.billableTokens : 0;
-  const countdown = estimateMs && Number.isFinite(started) ? <TaskCountdown basis={childBasis(estimateMs, estimateHistoryMs)} elapsedMs={Math.max(0, now - started)} /> : null;
+  const countdown = estimate ? <TaskCountdown clock={{ bookedMs: 0, since: startedAt, plan: estimate }} /> : null;
   if (!countdown && !measure && !spent) return null;
   return (
     <span data-testid="work-meter" className={`inline-flex flex-shrink-0 items-center gap-2 text-mini ${className}`}>

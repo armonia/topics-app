@@ -1,3 +1,4 @@
+import { durationText } from '../../../../shared/duration';
 import { pointerWithin, closestCorners, type CollisionDetection } from '@dnd-kit/core';
 import { columnIdOfDropTarget } from './boardLanes';
 import { TASK_STATUSES, attemptHasWork, type TaskAttempt, type TaskStatus } from '../../lib/board';
@@ -155,14 +156,7 @@ export const fmtMs = (ms: number): string => {
 
 /** Live duration — seconds ALWAYS visible so the ticker is seen moving on
  *  in-progress cards (45s · 12m 05s · 1h 20m). fmtMs stays for static totals. */
-export const fmtLive = (ms: number): string => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
-  const h = Math.floor(m / 60);
-  return `${h}h ${String(m % 60).padStart(2, '0')}m`;
-};
+export const fmtLive = (ms: number): string => durationText(ms, { seconds: true, round: true });
 
 /** How much of a tool input the card prints: one line under the foot, never a paragraph. */
 export const LIVE_TOOL_INPUT_CHARS = 60;

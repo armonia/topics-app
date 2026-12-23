@@ -11,7 +11,8 @@
 import { useEffect, useMemo } from 'react';
 import { boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
-import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
+import { summarizeRunning, type RunningSummary } from '../../../../shared/work-measure';
+import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
 import { rollupAttention, useLitAttentionRows } from '../../state/attention';
 import { boardLitCards } from '../../state/attentionRollups';
@@ -132,17 +133,18 @@ export function useBoardWorkCounts(projectPath: string | undefined, lit: number)
 
 /**
  * What the cards in progress of this board say about time (the soonest to
- * finish, how many are late), from the same feed and the same history of
- * closed cards the cards' own countdown reads. The tab's tooltip words it.
+ * finish, how many are late), from the same feed and the same measure the
+ * cards' own countdown reads. The tab's tooltip words it.
  */
 export function useBoardRunning(projectPath?: string): RunningSummary {
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
+  const now = useSharedNow();
   return useMemo(() => {
-    if (projectPath && !ownId) return summarizeRunning([], new Map());
+    if (projectPath && !ownId) return summarizeRunning([], now);
     const inBoard = (id: string) => !projectId || (typeof projectId === 'string' ? id === projectId : projectId.includes(id));
     const running = tasks.filter((t) => t.status === 'in_progress' && !t.parentTaskId && inBoard(t.projectId));
-    return summarizeRunning(running, estimatesByProject(tasks));
-  }, [tasks, projectId, ownId, projectPath]);
+    return summarizeRunning(running, now);
+  }, [tasks, projectId, ownId, projectPath, now]);
 }

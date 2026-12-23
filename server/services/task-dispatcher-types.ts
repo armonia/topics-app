@@ -19,6 +19,7 @@ import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
+import type { WorkHoldReason } from "../../shared/work-measure";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -619,6 +620,12 @@ export interface TaskDispatcher {
   taskForSession(sessionKey: string): string | null;
   /** The sessions of the cards in flight: their topics are board agents' (rule 2 of the attention state). */
   sessionsInFlight(): string[];
+  /**
+   * A command of this card was frozen, or let go: its work clock stops while any
+   * `source` holds it. Nothing on a card with no run in flight.
+   */
+  holdWork(taskId: string, source: string, reason: WorkHoldReason): void;
+  releaseWork(taskId: string, source: string): void;
   /** Try to fill free slots on one board: claim + launch the oldest eligible todo(s). */
   tick(projectId: string): Promise<void>;
   /** Human moved a task INTO todo → schedule a debounced tick (shows `queued`). */
