@@ -442,6 +442,9 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(retries[0]!.delayMs).toBeGreaterThanOrEqual(375);
     expect(retries[0]!.delayMs).toBeLessThanOrEqual(500);
     expect(retries[1]!.delayMs).toBeGreaterThanOrEqual(750);
+    // An overload is not the plan's limit: it is said as itself, and nobody reads the windows.
+    expect(ev.filter((e) => e.e === "refused").map((e) => e.reason)).toEqual(["API 529", "API 529"]);
+    expect(ev.map((e) => e.e)).not.toContain("plan_usage");
     expect(textOf2(ev)).toBe("after the retry");
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -1007,6 +1010,10 @@ describe("turn host pool protocol, a spent account", () => {
     const ev = await finishTurn(h);
     expect(sent("acct-minute")).toEqual([FIRST, FIRST]);
     expect(effects(ev).map((e) => e.e)).toEqual(["plan_usage", "retry"]);
+    // The refusal is said before the windows are read, and the windows still reach the server.
+    expect(ev.filter((e) => ["refused", "plan_usage", "retry"].includes(e.e as string)).map((e) => e.e)).toEqual(["refused", "plan_usage", "retry"]);
+    expect(ev.find((e) => e.e === "refused")!.reason).toBe("API 429");
+    expect((ev.find((e) => e.e === "plan_usage")!.u as { fiveHour: { utilization: number } }).fiveHour.utilization).toBe(60);
     const info = ev.find((e) => e.e === "retry")!.info as { delayMs: number; reason: string };
     expect(info.reason).toBe("API 429");
     expect(info.delayMs).toBeGreaterThanOrEqual(375);
