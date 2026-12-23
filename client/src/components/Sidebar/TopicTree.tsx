@@ -1411,6 +1411,7 @@ export function TopicTree({
         key={item.id}
         bc={bc}
         itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
+        isNewTab={item.name === NEW_TAB_LABEL}
         depth={depth}
         isFocused={isFocused}
         isOpen={isOpen}
@@ -3167,6 +3168,8 @@ function ProjectRowPendingOverlay({ projectPath, paneId }: { projectPath: string
 interface BrowserSidebarItemProps {
   bc: BrowserContextInfo;
   itemName: string;
+  /** Never been anywhere: a «+», not a page's globe. */
+  isNewTab: boolean;
   depth: number;
   isFocused: boolean;
   isOpen: boolean;
@@ -3180,7 +3183,7 @@ interface BrowserSidebarItemProps {
   tab?: 'open' | 'closed';
 }
 
-function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
+function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
   const tr = useT();
   // v3 sidebar↔topbar sync: also check `close-tab:browser:<id>` so the
   // sidebar browser row shows the countdown when the close is initiated
@@ -3237,7 +3240,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           contavano sull'assenza del gap — e non ci contano più, stanno fuori dal
           flusso. */}
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-        <Globe size={ROW_GLYPH} className="opacity-60" />
+        {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
       <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
         {itemName}

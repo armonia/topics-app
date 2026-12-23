@@ -33,6 +33,7 @@ const base: NewTabSources = {
   ],
   historyWords: ['cronologia', 'history'],
   slashCommands: ['/status', '/model'],
+  agents: [{ id: 'codex', words: ['codex', 'Codex'] }, { id: 'kimi-code', words: ['kimi-code', 'Kimi Code', 'kimi'] }],
   projectPath: P,
   canConvert: true,
 };
@@ -42,6 +43,13 @@ const kinds = (text: string, over: Partial<NewTabSources> = {}, opts = {}) =>
 const first = (text: string) => newTabCandidates(text, index)[0];
 
 describe('what each text does', () => {
+  test('the name of an installed agent starts it, one that is not here is a question', () => {
+    expect(first('Kimi Code')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
+    expect(first('kimi')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
+    expect(kinds('codex')).toContain('ask');
+    expect(first('muse').kind).not.toBe('agent');
+    expect(first('codex keeps failing on the build').kind).toBe('ask');
+  });
   test('nothing typed proposes nothing', () => expect(kinds('  ')).toEqual([]));
   test('a question is one row', () => expect(kinds('Why does the cloud stutter on Safari?')).toEqual(['ask']));
   test('a sentence is one row even when its words match a chat', () => {

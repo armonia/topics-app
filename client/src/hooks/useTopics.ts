@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { whenArrivalsOpen } from '../state/tabArrivals';
 import { pruneBrowserHistory } from '../lib/browserHistoryPrune';
 import type { Topic, CreateTopicRequest, UpdateTopicRequest } from '../types';
 import { ApiError, topicsApi } from '../lib/api';
@@ -406,7 +407,7 @@ export function useTopics() {
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
   // the half: a `topic:archived` for a chat closed elsewhere moves it over.
   const applyTopicFromWS = useCallback((topic: Topic) => {
-    setBuckets(prev => upsertTopics(prev, [topic]));
+    whenArrivalsOpen(() => setBuckets(prev => upsertTopics(prev, [topic])));
   }, []);
 
   useEffect(() => {

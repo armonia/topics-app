@@ -4,7 +4,8 @@
  * project's files and scripts come from the server, are kept per project, and
  * join when they land. No row waits for them.
  */
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { TerminalAgentType } from '../../../shared/terminal-session-types';
 import { filesApi } from '../lib/api';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
 import { buildHistoryRows } from '../lib/historyRows';
@@ -16,6 +17,8 @@ import { pagesSnapshot, subscribeSites } from '../state/browserSiteHistory';
 import { SLASH_COMMANDS } from '../components/Chat/slashCommands';
 import { useTopics, useWorkspaceProjects } from '../contexts/TopicsContext';
 import { useDetectedScripts } from './useDetectedScripts';
+import { useInstalledAgents } from './useInstalledAgents';
+import { TERMINAL_AGENT_LABELS } from '../lib/terminalAgents';
 import { useT } from './useT';
 
 const FILES_MAX = 20_000;
@@ -60,6 +63,41 @@ function useProjectFiles(projectPath: string | undefined): readonly string[] {
   const files = useSyncExternalStore(subscribeFiles, read, read);
   useEffect(() => { if (projectPath) void loadFiles(projectPath); }, [projectPath]);
   return files;
+}
+
+// ── The file changed last ───────────────────────────────────────────────────
+
+export interface LatestFile { path: string; at: number }
+
+const latestKey = (projectPath: string) => `topics:latest-file:${projectPath}`;
+
+/** Kept per project on the device: the row is there in the first frame, and the
+ *  answer of the server only corrects it. */
+function keptLatest(projectPath: string | undefined): LatestFile | undefined {
+  if (!projectPath) return undefined;
+  try {
+    const kept = JSON.parse(localStorage.getItem(latestKey(projectPath)) ?? 'null') as LatestFile | null;
+    return typeof kept?.path === 'string' && typeof kept.at === 'number' ? kept : undefined;
+  } catch { return undefined; }
+}
+
+function useLatestFile(projectPath: string | undefined): LatestFile | undefined {
+  const [read, setRead] = useState<{ of: string; file: LatestFile | undefined } | null>(null);
+  useEffect(() => {
+    if (!projectPath) return;
+    let gone = false;
+    filesApi.latest(projectPath, FILES_MAX).then(({ latest }) => {
+      if (gone || latest === undefined) return;
+      setRead({ of: projectPath, file: latest ?? undefined });
+      try {
+        if (latest) localStorage.setItem(latestKey(projectPath), JSON.stringify(latest));
+        else localStorage.removeItem(latestKey(projectPath));
+      } catch { /* storage denied: read again next time */ }
+    }).catch(() => { /* no row: the page works without it */ });
+    return () => { gone = true; };
+  }, [projectPath]);
+  const kept = useMemo(() => keptLatest(projectPath), [projectPath]);
+  return read && read.of === projectPath ? read.file : kept;
 }
 
 // ── The pages of Topics ─────────────────────────────────────────────────────
@@ -109,7 +147,7 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   /** The tab that asks never proposes itself. */
   seatPaneId: string | undefined;
   canConvert: boolean;
-}): { index: NewTabIndex; projects: NewTabProject[] } {
+}): { index: NewTabIndex; projects: NewTabProject[]; agents: readonly TerminalAgentType[]; latest: LatestFile | undefined } {
   const tr = useT();
   const topics = useTopics();
   const panes = usePaneStore((s) => s.panes);
@@ -118,6 +156,8 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const files = useProjectFiles(projectPath);
   const { scripts } = useDetectedScripts(projectPath ?? '');
   const projects = useNewTabProjects(projectPath);
+  const agents = useInstalledAgents();
+  const latest = useLatestFile(projectPath);
 
   const chats = useMemo(() => Object.values(topics)
     .filter((t) => !t.subagentOf)
@@ -137,6 +177,8 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const index = useMemo(() => indexNewTab({
     chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
     places: words.places, historyWords: words.history, slashCommands: COMMANDS,
-  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words]);
-  return { index, projects };
+    // «Claude» alone is what people call Claude Code, and «Kimi» Kimi Code.
+    agents: agents.map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),
+  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents]);
+  return { index, projects, agents, latest };
 }

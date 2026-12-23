@@ -25,10 +25,33 @@ tab, or a native view letting go of the keyboard, SHALL give the caret back to
 the field, never taking it from another field in use. The field SHALL grow with
 its text up to half of the pane, then scroll.
 
+Until it goes somewhere an empty tab is not a page: in the bar and in the column
+its icon SHALL be the same «+», and it SHALL carry no page command (reload, page
+menu, address).
+
+The empty page SHALL offer what to resume, what to create and the project's
+usual scripts. Among what to resume SHALL be one row with the number of the
+project's cards that wait for the person, which opens the Board, and the file
+of the project changed last; each only when there is one. The terminal agents
+SHALL be one box with their menu: only the agents installed on this machine,
+the last one used first. The name of an installed agent typed in the field
+SHALL start it. A script SHALL run with the project's own package manager: its
+lockfile, or the one its manifest declares.
+
 #### Scenario: a fresh tab has the caret and no sheet
 - **GIVEN** a browser pane with no url
 - **WHEN** its new-tab page appears
 - **THEN** `document.activeElement` SHALL be the new-tab field, and no tab sheet SHALL be open
+
+#### Scenario: an empty tab is a «+»
+- **GIVEN** a tab just opened that went nowhere
+- **WHEN** the pointer is on it
+- **THEN** its icon SHALL be a «+» in the bar and in the column, with no reload and no page menu
+
+#### Scenario: the agents are one box
+- **GIVEN** a machine with Claude Code and Codex installed, Codex used last
+- **WHEN** the empty page is shown and the agents' box pressed
+- **THEN** its menu SHALL list Codex, then Claude Code, and nothing else
 
 #### Scenario: a long text has room
 - **GIVEN** the new-tab field

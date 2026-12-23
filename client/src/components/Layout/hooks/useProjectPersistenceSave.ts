@@ -17,7 +17,7 @@
  * needs; deps mirror the original inline effect exactly so behavior is
  * unchanged.
  */
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import type { Pane, PaneGroup, GroupLayoutRow } from '../../../types';
 import {
   savePersistedTabState,
@@ -108,8 +108,12 @@ export function useProjectPersistenceSave(
       sidebarCollapsed,
       focusedGroupId,
     });
+  }, [panes, groups, rows, rowHeights, sidebarCollapsed, activeChatTopicId, focusedGroupId, projectPath]);
 
-    // Report open panes to parent for sidebar filtering
+  // Report open panes to parent for sidebar filtering. In the layout phase, or
+  // the column draws one frame with the tabs of before beside what one of them
+  // has just become (NEWTAB-ARC-05).
+  useLayoutEffect(() => {
     onOpenPanesChange?.(panes.map(p => p.id));
-  }, [panes, groups, rows, rowHeights, sidebarCollapsed, activeChatTopicId, focusedGroupId, projectPath, onOpenPanesChange]);
+  }, [panes, onOpenPanesChange]);
 }

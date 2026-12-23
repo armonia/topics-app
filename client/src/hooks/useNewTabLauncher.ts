@@ -15,6 +15,7 @@ import type { ClosedTabRecord } from '../state/pane/adapters';
 import { createDraftPaneId, createPaneId, createProjectSingletonPaneId, getPaneConfig, isProjectSingletonPaneType } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
 import { noteBornSending, notePromotion } from '../state/composerHandoff';
+import { holdArrivals } from '../state/tabArrivals';
 import { draftTextKey, registerProjectNewChat, setDraftDirty } from '../state/draftPane';
 import { DEFAULT_TOPIC_ICON } from '../lib/topicIcons';
 import { markTabPermanent } from '../lib/previewTabs';
@@ -32,6 +33,8 @@ import type { TerminalOps } from './appHookTypes';
 import { useToast } from '../components/Shared/Toast';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
+
+const NAME_WAIT_MS = 1500;
 
 export interface NewTabLauncherDeps {
   createTopic: (req: CreateTopicRequest) => Promise<Topic | null>;
@@ -130,55 +133,63 @@ export function useNewTabLauncher(deps: NewTabLauncherDeps): void {
         return true;
       }
 
-      const topic = await at().createTopic({ name: firstMessageName(target.text ?? '') || 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
-      if (!topic) { at().toast.error(at().tr('newTab.chatFailed')); return false; }
-      if (!text) {
-        registerProjectNewChat(topic.id, projectPath);
-        if (draft) seedComposer(topic.id, draft);
-        at().settleOtherEmptyChats(topic.id);
-      }
-      // Sent before the pane exists, so its first frame already has the
-      // message; and a turn in flight is not covered by the pane's first read
-      // of a history that does not hold it yet.
-      if (text) {
-        noteBornSending(topic.id);
-        void at().sendMessage(topic.sessionKey, text, options);
-      }
-      if (projectPath === seat.projectPath) {
-        settle(seat, { id: createPaneId('chat', topic.id), type: 'chat', topicId: topic.id, title: topic.name });
-      } else {
-        at().openProject(projectPath);
-        at().focusChatInProject(projectPath, topic.id);
-        vacate(seat);
-      }
-      return true;
+      const release = holdArrivals();
+      try {
+        const topic = await at().createTopic({ name: firstMessageName(target.text ?? '') || 'New Chat', icon: DEFAULT_TOPIC_ICON, color: '#0066ff', projectPath });
+        if (!topic) { at().toast.error(at().tr('newTab.chatFailed')); return false; }
+        if (!text) {
+          registerProjectNewChat(topic.id, projectPath);
+          if (draft) seedComposer(topic.id, draft);
+          at().settleOtherEmptyChats(topic.id);
+        }
+        // Sent before the pane exists, so its first frame already has the
+        // message; and a turn in flight is not covered by the pane's first read
+        // of a history that does not hold it yet.
+        if (text) {
+          noteBornSending(topic.id);
+          void at().sendMessage(topic.sessionKey, text, options);
+        }
+        if (projectPath === seat.projectPath) {
+          settle(seat, { id: createPaneId('chat', topic.id), type: 'chat', topicId: topic.id, title: topic.name });
+        } else {
+          at().openProject(projectPath);
+          at().focusChatInProject(projectPath, topic.id);
+          vacate(seat);
+        }
+        return true;
+      } finally { release(); }
     }
 
     async function openTerminal(target: Extract<NewTabTarget, { kind: 'terminal' }>, seat: NewTabSeat): Promise<boolean> {
       const { projectPath, agent, command, title } = target;
       const body = buildTerminalSessionBody(agent, { cwd: projectPath, skipPermissions: at().skipPermissions });
-      const data = await createTerminalSession(body, at().toast, at().tr);
-      if (!data) return false;
-      if (command) setPendingTerminalPaste(data.id, command, { run: true });
-      at().terminalOps.markRecentlyCreated(data.id);
-      const name = title ?? (data.name || TERMINAL_AGENT_LABELS[agent]);
-      // As a rename, not in the create: a shell left to itself is named after
-      // its folder, and three scripts of one project would read the same.
-      if (title) renameTerminalSession(data.id, title, at().toast, at().tr);
-      at().terminalOps.addOptimisticSession({
-        id: data.id, name, createdAt: data.createdAt, cwd: data.cwd, command: data.command, clients: 0, topicId: data.topicId, type: data.type,
-      });
-      if (projectPath === seat.projectPath) {
-        settle(seat, { id: createPaneId('terminal', data.id), type: 'terminal', title: name, terminalType: agent, preview: false });
-      } else if (projectPath) {
-        at().openProject(projectPath);
-        at().showTerminalInProject(projectPath, data.id);
-        vacate(seat);
-      } else {
-        at().showTerminal(data.id);
-        vacate(seat);
-      }
-      return true;
+      const release = holdArrivals();
+      try {
+        const data = await createTerminalSession(body, at().toast, at().tr);
+        if (!data) return false;
+        if (command) setPendingTerminalPaste(data.id, command, { run: true });
+        at().terminalOps.markRecentlyCreated(data.id);
+        const name = title ?? (data.name || TERMINAL_AGENT_LABELS[agent]);
+        // As a rename, not in the create: a shell left to itself is named after
+        // its folder, and three scripts of one project would read the same.
+        // Named before the tab is it, or it wears the folder's name until the
+        // roster catches up; a slow server only gives up the wait, not the name.
+        if (title) await Promise.race([renameTerminalSession(data.id, title, at().toast, at().tr), new Promise((done) => setTimeout(done, NAME_WAIT_MS))]);
+        at().terminalOps.addOptimisticSession({
+          id: data.id, name, createdAt: data.createdAt, cwd: data.cwd, command: data.command, clients: 0, topicId: data.topicId, type: data.type,
+        });
+        if (projectPath === seat.projectPath) {
+          settle(seat, { id: createPaneId('terminal', data.id), type: 'terminal', title: name, terminalType: agent, preview: false });
+        } else if (projectPath) {
+          at().openProject(projectPath);
+          at().showTerminalInProject(projectPath, data.id);
+          vacate(seat);
+        } else {
+          at().showTerminal(data.id);
+          vacate(seat);
+        }
+        return true;
+      } finally { release(); }
     }
 
     const launch: NewTabLauncher = async (target, seat) => {
@@ -203,10 +214,13 @@ export function useNewTabLauncher(deps: NewTabLauncherDeps): void {
             vacate(seat);
           }
           return true;
-        case 'reopen':
-          await at().reopenClosedTab(target.record);
+        case 'reopen': {
+          // Asked before this tab goes, in one tick: never both on screen.
+          const reopened = at().reopenClosedTab(target.record);
           vacate(seat);
+          await reopened;
           return true;
+        }
         case 'close':
           vacate(seat);
           return true;
