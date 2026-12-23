@@ -105,6 +105,16 @@ export function pidPathFor(socketPath, platform = process.platform, tmpDir = tmp
 }
 
 /**
+ * Where the AI bridge listens. A Unix socket is a file under /tmp; Windows has
+ * no such thing, and its named pipe lives in a namespace of its own, gone with
+ * the process that opened it. One rule for the daemon (`ai-bridge.mjs`) and its
+ * client (`lib/ai-bridge-client.ts`).
+ */
+export function aiBridgeSocketPath(hash, platform = process.platform) {
+  return platform === 'win32' ? `\\\\.\\pipe\\topics-ai-bridge-${hash}` : `/tmp/topics-ai-bridge-${hash}.sock`;
+}
+
+/**
  * Can `fs.existsSync(socketPath)` answer "is a bridge listening?"
  *
  * Only on unix, where the socket is a file. On Windows `existsSync` of a named
