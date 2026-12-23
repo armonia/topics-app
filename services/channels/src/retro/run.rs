@@ -13,6 +13,8 @@ const HOLD_MS: i64 = 24 * 3_600_000;
 /// Pause after a turn that failed, and how many failures end the retrospective.
 const RETRY_MS: i64 = 60 * 60_000;
 const MAX_FAILURES: i64 = 3;
+/// A copy that Topics does not answer for is waited this long before its failures count.
+const AWAY_MS: i64 = 6 * 3_600_000;
 const OUTCOME_CHARS: usize = 6000;
 
 #[derive(Debug, Clone)]
@@ -209,8 +211,8 @@ impl Retro {
     }
 
     async fn fork(&self, run: &Run, now: i64) -> Result<Forked, String> {
-        let (home, parent, name) = (self.home.clone(), run.parent.clone(), run.name.clone());
-        let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name})))).await?;
+        let (home, parent, name, tools) = (self.home.clone(), run.parent.clone(), run.name.clone(), self.cfg.tools.clone());
+        let (code, v) = blocking(move || topic_call(&home, "POST", &format!("/{parent}/fork"), Some(&json!({"name": name, "tools": tools})))).await?;
         match (code, v["code"].as_str()) {
             (200..300, _) => {
                 self.bind(run, &v, now)?;
@@ -224,6 +226,10 @@ impl Retro {
     /// The copy and its stop are written together: a copy that is not registered never gets a message.
     fn bind(&self, run: &Run, topic: &Value, now: i64) -> Result<(), String> {
         let (Some(id), Some(session)) = (topic["id"].as_str(), topic["sessionKey"].as_str()) else { return Err(format!("copia senza id: {topic}")) };
+        // an older Topics ignores the list and gives a copy that can do everything, sub-agents and mail included
+        if topic["forkedFrom"]["tools"] != json!(self.cfg.tools) {
+            return Err(format!("copia {id} senza il limite degli strumenti, nessun messaggio parte"));
+        }
         let mut c = self.c();
         let tx = c.transaction().map_err(|e| e.to_string())?;
         crate::quiet::add(&tx, session, "retrospective", now).map_err(|e| format!("copia {id} non registrata, nessun messaggio parte: {e}"))?;
@@ -265,7 +271,8 @@ impl Retro {
         let ended = crate::store::now_ms();
         let answer = match answer {
             Ok(a) => a,
-            Err(e) if unreachable(&e) => return Err(e),
+            // a provider taken away answers like a Topics that is not there: waited for, but not forever, since one at a time
+            Err(e) if unreachable(&e) && ended - run.created < AWAY_MS => return Err(e),
             Err(e) => {
                 // without quota nothing is wrong with the question: it waits without counting
                 let failures = run.failures + i64::from(!crate::quota::is_quota_error(&e));

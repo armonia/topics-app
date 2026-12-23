@@ -22,11 +22,11 @@ the compatible command line.
 - **THEN** the command SHALL exit non-zero saying why
 - **AND** the queue, the background jobs, the promises and the closed threads SHALL NOT change
 
-#### Scenario: A sub-agent of the copy is refused too
+#### Scenario: The copy has a short list of tools
 <!-- @covers RETRO-01 -->
-- **GIVEN** a sub-agent started from the copy, at any depth
-- **WHEN** it runs a command that writes
-- **THEN** the command SHALL be refused as it is from the copy itself
+- **WHEN** the copy is made
+- **THEN** it SHALL be asked with the configured `tools` (CHAT-FORK-06), so it cannot start sub-agents, write to other chats or send mail
+- **AND** if the copy does not carry exactly that list, it SHALL get no message
 
 #### Scenario: Every other session works as before
 <!-- @covers RETRO-01 -->
@@ -115,6 +115,12 @@ the compatible command line.
 <!-- @covers RETRO-05 -->
 - **WHEN** the service stops while the copy is made or while it answers
 - **THEN** the next start SHALL go on with the same copy and the same question
+
+#### Scenario: Topics answers but the copy cannot work
+<!-- @covers RETRO-05 -->
+- **GIVEN** a copy whose question keeps failing as if Topics were away
+- **WHEN** 6 hours have passed since the retrospective began
+- **THEN** the failures SHALL be counted and noted, and after three the retrospective SHALL end as failed, so the next ones go on
 
 #### Scenario: Guests
 <!-- @covers RETRO-05 -->

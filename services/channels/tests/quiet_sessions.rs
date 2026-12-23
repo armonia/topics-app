@@ -31,12 +31,7 @@ fn setup(name: &str) -> (PathBuf, Db) {
 }
 
 fn run_as(bin: &Path, home: &Path, session: &str, args: &[&str]) -> (i32, String) {
-    run_below(bin, home, session, "", args)
-}
-
-fn run_below(bin: &Path, home: &Path, session: &str, above: &str, args: &[&str]) -> (i32, String) {
     let mut c = Command::new(bin);
-    c.env("TOPICS_PARENT_SESSION_KEYS", above);
     for k in ["JARVIS_TURN_ID", "JARVIS_CRON_JOB", "JARVIS_TURN_CHANNEL", "JARVIS_TURN_CHAT"] {
         c.env_remove(k);
     }
@@ -158,24 +153,5 @@ fn the_original_chat_keeps_every_command() {
     assert!(code != quiet::REFUSED_EXIT && said.contains("prova:"), "{code} {said}");
     let (code, said) = run_as(Path::new(BIN), &home, ORIGINAL, &["thread", "chiudi", "1000000000000000001"]);
     assert!(code == 1 && said.contains("pallini Discord non configurati"), "{code} {said}");
-    let _ = std::fs::remove_dir_all(&home);
-}
-
-// @covers RETRO-01
-#[test]
-fn a_sub_agent_of_a_quiet_session_is_refused_too() {
-    let (home, db) = setup("child");
-    let before = state(&home, &db);
-    // a child and a grandchild of the copy
-    for above in [COPY.to_string(), format!("topic:middle,{COPY}")] {
-        for args in WRITES {
-            let (code, said) = run_below(Path::new(BIN), &home, "topic:child", &above, args);
-            assert_eq!(code, quiet::REFUSED_EXIT, "{above} {args:?}: {said}");
-        }
-    }
-    assert_eq!(state(&home, &db), before, "a refused command changed something");
-    // the child of an ordinary chat writes as before
-    let (code, said) = run_below(Path::new(BIN), &home, "topic:child", ORIGINAL, &["s", "-t", "7", "dal figlio"]);
-    assert_eq!(code, 0, "{said}");
     let _ = std::fs::remove_dir_all(&home);
 }

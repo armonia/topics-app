@@ -6,6 +6,7 @@
  * undefined at load).
  */
 import { getSubagent, getSubagentBySessionKey, isAdoptedSubagent, subagentDepth, type SubagentRow } from "./subagent-store";
+import { readForkTools } from "./chat-fork-store";
 import type { Database } from "bun:sqlite";
 
 /**
@@ -56,7 +57,7 @@ export function engineToolsOfProfile(tools: readonly string[] | null | undefined
   return [...out];
 }
 
-/** The policy of this session, if it is a native child's chat; null for every other chat. */
+/** The policy of this session, if it is a native child's chat or a limited branch; null for every other chat. */
 export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, as the provider does
@@ -64,7 +65,11 @@ export function nativeSubagentToolPolicy(sessionKey: string): SubagentToolPolicy
     const db = getDatabase();
     const row = getSubagentBySessionKey(db, sessionKey);
     // An adopted chat keeps the tools of the person's chat it is (card 43ff321b).
-    if (!row || isAdoptedSubagent(db, row.id)) return null;
+    if (!row || isAdoptedSubagent(db, row.id)) {
+      // A branch born with a short list (CHAT-FORK-06) keeps to it, and never delegates: a child would not be limited.
+      const tools = readForkTools(db, sessionKey);
+      return tools ? { allowed: new Set(tools), noDelegation: true } : null;
+    }
     return { allowed: row.tools ? new Set(row.tools) : null, noDelegation: subagentDepth(db, sessionKey) >= MAX_AGENT_DEPTH };
   } catch {
     return null;

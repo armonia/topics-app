@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { readForkTools } from "../lib/chat-fork-store";
 import type { AppContext, RouteHandler } from "../types";
 import type { TerminalSessionType } from "../../shared/terminal-session-types";
 import { encodeExitReason, ROSTER_RECONCILED_HEADER, TERMINAL_INPUT_DROPPED, TERMINAL_WS_CLOSE_DORMANT, TERMINAL_WS_CLOSE_REPLAY_UNANSWERED } from "../../shared/terminal-messages";
@@ -726,6 +727,10 @@ export function createTerminalRouter(ctx: AppContext, tracker?: ClaudeSessionTra
         // fan-out of agent processes.
         if (isGlobalOrchestratorSession(ctx.db, parentKey)) {
           return errorResponse(403, "global coordinator sessions cannot spawn, send to, read, or stop sub-agents");
+        }
+        // The same for a branch with a limited list (CHAT-FORK-06): a script in its shell knows this road too.
+        if (readForkTools(ctx.db, parentKey)) {
+          return errorResponse(403, "a chat with a limited list of tools cannot use sub-agents");
         }
       }
 

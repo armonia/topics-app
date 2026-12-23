@@ -12,7 +12,6 @@ const TESTS: Record<string, string[]> = {
   "tests/quiet_sessions.rs": [
     "a_quiet_session_is_refused_every_write_and_changes_nothing",
     "a_quiet_session_can_still_read",
-    "a_sub_agent_of_a_quiet_session_is_refused_too",
     "the_original_chat_keeps_every_command",
   ],
   "tests/retro_diary.rs": [
@@ -26,6 +25,8 @@ const TESTS: Record<string, string[]> = {
     "from_the_copy_nothing_leaves_while_the_original_goes_on_answering",
     "a_copy_that_cannot_be_registered_never_gets_a_message",
     "a_chat_on_a_runtime_that_cannot_be_stopped_is_not_copied",
+    "a_copy_without_its_short_list_of_tools_never_gets_a_message",
+    "a_copy_topics_never_answers_for_does_not_hold_the_others",
     "switched_off_nothing_happens",
     "a_guest_chat_gets_no_retrospective",
     "a_thread_waits_for_silence_jobs_and_promises",

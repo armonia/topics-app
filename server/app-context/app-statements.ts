@@ -91,9 +91,9 @@ export function createAppStatements({ db }: { db: Database }) {
     getHalfTopicPinnedMessages: db.prepare(`SELECT topic_id, message_id FROM topic_pinned_messages WHERE ${ofHalf("topic_id")}`),
     getHalfTopicDisabledSources: db.prepare(`SELECT topic_id, source_id FROM topic_disabled_sources WHERE ${ofHalf("topic_id")}`),
     // CHAT-FORK-05: where a branch came from. `parent_id` NULL = the original is gone.
-    getAllChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id`),
-    getHalfChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE ${sessionOfHalf("f.session_key")}`),
-    getChatFork: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE f.session_key = ?`),
+    getAllChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, f.tools, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id`),
+    getHalfChatForks: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, f.tools, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE ${sessionOfHalf("f.session_key")}`),
+    getChatFork: db.prepare(`SELECT f.session_key, f.parent_name, f.fork_point_message_id, f.tools, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE f.session_key = ?`),
 
     // True UPSERT, NOT `INSERT OR REPLACE`: in SQLite, REPLACE resolves the
     // conflict by DELETING the old row and inserting a new one, and with

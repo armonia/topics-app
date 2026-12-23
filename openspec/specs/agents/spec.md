@@ -1036,12 +1036,6 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 - **WHEN** the command reads `TOPICS_SESSION_KEY`
 - **THEN** it finds the chat's session key, and the work it hands back is a sub-agent of that chat on the engine
 
-#### Scenario: A sub-agent's command says who is above it
-- **GIVEN** a sub-agent started by a chat, or by another sub-agent of it
-- **WHEN** one of its commands reads `TOPICS_PARENT_SESSION_KEYS`
-- **THEN** it finds the session keys of every chat above it, nearest first and comma-separated, so a tool that refuses something to a chat refuses it to its sub-agents too
-- **AND** the command of a chat that nobody started has no such variable
-
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
 A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.

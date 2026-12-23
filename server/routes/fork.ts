@@ -2,7 +2,7 @@ import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { forkModeFor } from "../../shared/chat-fork";
 import { cliForkBlocker, copyThreadForFork, forkPointIndex } from "../lib/chat-fork";
-import { insertChatFork } from "../lib/chat-fork-store";
+import { insertChatFork, readForkTools } from "../lib/chat-fork-store";
 import { cleanupStaleSideQuestions, deleteSideQuestion } from "../lib/side-question";
 import { isSideQuestionTopicId, SIDE_QUESTION_TOPIC_PREFIX } from "../../shared/chat-fork";
 import { isGlobalOrchestratorSession } from "../services/global-orchestrator-session";
@@ -96,6 +96,10 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
     if (!sideQuestion && isStreaming(parent.sessionKey)) {
       return json({ error: "wait for the turn to end before forking", code: "turn_in_progress" }, 409);
     }
+    // A branch of a limited branch would be a way out of its list.
+    if (readForkTools(db, parent.sessionKey)) {
+      return json({ error: "a chat with a limited list of tools cannot be forked", code: "limited_fork" }, 409);
+    }
     // The RESOLVED provider, not the column: a topic with no provider runs on the installation's.
     // One that does not resolve (not connected, not routable) could not run the branch either.
     let provider: AIProvider;
@@ -114,6 +118,14 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
     if (point < 0) return json({ error: "there is no finished answer to fork from", code: "nothing_to_fork" }, 400);
 
     const body = await readJSON(req);
+    const tools = body?.tools === undefined || body?.tools === null ? null : body.tools;
+    if (tools && !(Array.isArray(tools) && tools.length > 0 && tools.every((t: unknown) => typeof t === "string" && t.trim()))) {
+      return json({ error: "tools must be a non-empty array of tool names" }, 400);
+    }
+    // Only the native engine takes a list per chat: elsewhere the branch would run with everything.
+    if (tools && runtime !== "db-history") {
+      return json({ error: `${provider.name} cannot limit the tools of one chat`, code: "fork_unsupported" }, 409);
+    }
     const name = (typeof body?.name === "string" ? body.name.trim() : "") || `${parent.name} (ramo)`; // allow-italian: the default name CHAT-FORK-01 fixes, for API callers; the client sends the translated one
 
     // The CLI runtimes fork the parent's own session, unless its memory would
@@ -168,7 +180,7 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
       if (copy.length) saveLocalMessages(sessionKey, copy);
       insertChatFork(db, {
         sessionKey, parentTopicId: parent.id, parentName: parent.name, forkPointMessageId: sideQuestion ? thread[point].id : copy[copy.length - 1].id,
-        runtime, parentRef, parentAt, branchRef, createdAt: now,
+        runtime, parentRef, parentAt, branchRef, tools, createdAt: now,
       });
       // The branch's session, minted here so the fork is bound to it (lib/chat-fork.ts,
       // `forkStartFor`). `import_offset` NULL: not an adopted session, the import sweep must not follow it.

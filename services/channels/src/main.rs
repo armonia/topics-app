@@ -123,7 +123,8 @@ async fn main() {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
     // before every command, compat ones and future ones included: a quiet session (quiet.rs) only reads
-    if let Some(why) = jarvis_channels::quiet::refusal(&default_home(), &jarvis_channels::quiet::sessions_of_this_command(), &args) {
+    let topics_session = std::env::var("TOPICS_SESSION_KEY").ok();
+    if let Some(why) = jarvis_channels::quiet::refusal(&default_home(), topics_session.as_deref(), &args) {
         eprintln!("{why}");
         std::process::exit(jarvis_channels::quiet::REFUSED_EXIT);
     }

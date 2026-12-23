@@ -40,7 +40,8 @@ setEnv(ENV);
 
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
-const { closeDatabase, initDatabase } = await import("../../db");
+const { closeDatabase, getDatabase, initDatabase } = await import("../../db");
+const { insertChatFork } = await import("../../lib/chat-fork-store");
 const { insertSubagent } = await import("../../lib/subagent-store");
 const { createMcpRouter } = await import("../../routes/mcp");
 
@@ -208,6 +209,19 @@ describe("the spec of a real native turn, on the turn host", () => {
     expect(r.spec.policy).toEqual({ allowed: null, noDelegation: false });
     expect(r.offered).toContain("spawn_agent");
     expectWorked(r, EVERY_TOOL);
+  }, 40_000);
+
+  test("a branch born with a short tool list (CHAT-FORK-06): the host offers only those, and no way to delegate", async () => {
+    const session = addTopic("limited-branch", { projectPath: project });
+    const tools = ["read_file", "grep", "glob", "get_goal", "spawn_agent"];
+    insertChatFork(getDatabase(), {
+      sessionKey: session, parentTopicId: "x", parentName: "x", forkPointMessageId: "x", runtime: "db-history",
+      parentRef: null, parentAt: null, branchRef: null, tools, createdAt: new Date().toISOString(),
+    });
+    const r = await run(session, "real-limited");
+    expect(r.spec.policy).toEqual({ allowed: tools, noDelegation: true });
+    expect(r.offered.filter((n) => n !== "tool_search").sort()).toEqual(["get_goal", "glob", "grep", "read_file"]);
+    expect(r.results.filter((x) => x.name === "bash").map((x) => x.isError)).toEqual([true]);
   }, 40_000);
 
   test("a sub-agent of a sub-agent with a short tool list: only those are offered, a call outside them is refused and the turn goes on", async () => {

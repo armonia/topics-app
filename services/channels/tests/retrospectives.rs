@@ -136,7 +136,7 @@ fn serve(mut stream: std::net::TcpStream, s: Arc<Mutex<State>>, working: Arc<Ato
                 let mut st = s.lock().unwrap();
                 let parent = st.topics.iter().find(|t| t["id"] == *id).cloned().unwrap();
                 let n = st.topics.len();
-                let copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x"}});
+                let copy = json!({"id": format!("fork{n}"), "name": v["name"], "sessionKey": format!("topic:fork{n}"), "provider": parent["provider"], "gone": parent["gone"], "createdAt": chrono::Utc::now().to_rfc3339(), "archived": false, "forkedFrom": {"topicId": id, "name": parent["name"], "atMessageId": "x", "tools": v["tools"]}});
                 st.topics.push(copy.clone());
                 copy
             };
@@ -164,6 +164,10 @@ fn serve(mut stream: std::net::TcpStream, s: Arc<Mutex<State>>, working: Arc<Ato
         },
         ("POST", ["chat"]) => {
             let (session, key, text) = (v["sessionKey"].as_str().unwrap().to_string(), v["clientMessageId"].as_str().unwrap().to_string(), v["messages"][0]["content"].as_str().unwrap().to_string());
+            // the provider of this chat was taken away: Topics is there and answers 503
+            if s.lock().unwrap().topics.iter().any(|t| t["sessionKey"] == session.as_str() && t["gone"] == true) {
+                return reply("503 Service Unavailable", json!({"code": "provider_unavailable"}));
+            }
             let answer_id = {
                 let mut st = s.lock().unwrap();
                 if let Some(id) = st.keys.get(&key).cloned() {
@@ -451,6 +455,24 @@ async fn a_copy_that_cannot_be_registered_never_gets_a_message() {
 
 // @covers RETRO-01
 #[tokio::test(flavor = "multi_thread")]
+async fn a_copy_without_its_short_list_of_tools_never_gets_a_message() {
+    let b = Bed::new("limited", quick("fatto"));
+    b.thread("900", 1, now_ms() - HOUR, true);
+    // a Topics that does not know the list: the copy it left behind has none
+    b.topics.cut_fork.store(true, Ordering::SeqCst);
+    b.service().tick(now_ms()).await;
+    let asked = b.topics.copies()[0]["forkedFrom"]["tools"].clone();
+    assert!(asked.as_array().is_some_and(|l| l.contains(&json!("bash")) && !l.contains(&json!("spawn_agent")) && !l.contains(&json!("send_chat_message"))), "{asked}");
+    b.topics.s.lock().unwrap().topics.iter_mut().filter(|t| t["forkedFrom"].is_object()).for_each(|t| t["forkedFrom"]["tools"] = Value::Null);
+    b.service().tick(now_ms()).await;
+    let copies = b.topics.copies();
+    assert_eq!(copies.len(), 1);
+    assert!(b.topics.asked(copies[0]["sessionKey"].as_str().unwrap()).is_empty());
+    assert!(b.notes("retro_errore").iter().any(|n| n.contains("senza il limite degli strumenti")), "{:?}", b.notes("retro_errore"));
+}
+
+// @covers RETRO-01
+#[tokio::test(flavor = "multi_thread")]
 async fn a_chat_on_a_runtime_that_cannot_be_stopped_is_not_copied() {
     let b = Bed::new("runtime", quick("fatto"));
     b.thread("900", 1, now_ms() - HOUR, true);
@@ -552,6 +574,23 @@ async fn a_restart_while_the_copy_is_made_does_not_make_two() {
     let copies = b.topics.copies();
     assert_eq!((copies.len(), b.one::<String>("SELECT state FROM retro_runs")), (1, "done".into()));
     assert_eq!(b.topics.asked(copies[0]["sessionKey"].as_str().unwrap()).len(), 1);
+}
+
+// @covers RETRO-05
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_topics_never_answers_for_does_not_hold_the_others() {
+    let b = Bed::new("gone", quick("fatto"));
+    b.thread("900", 1, now_ms() - 2 * HOUR, true);
+    b.topics.s.lock().unwrap().topics[0]["gone"] = json!(true);
+    // written 7 hours ago, with two failures already: the next one is the last
+    b.db.lock().unwrap().execute_batch(&format!("CREATE TRIGGER old AFTER INSERT ON retro_runs BEGIN UPDATE retro_runs SET created = created - {}, failures = 2 WHERE id = NEW.id; END", 7 * HOUR)).unwrap();
+    b.service().tick(now_ms()).await;
+    assert_eq!(b.one::<String>("SELECT state FROM retro_runs"), "failed");
+    assert_eq!(b.notes("retro_fallita").len(), 1);
+    b.db.lock().unwrap().execute_batch("DROP TRIGGER old").unwrap();
+    b.thread("901", 2, now_ms() - HOUR, true);
+    b.service().tick(now_ms()).await;
+    assert_eq!(b.one::<String>("SELECT state || ':' || outcome FROM retro_runs ORDER BY id DESC LIMIT 1"), "done:fatto");
 }
 
 // @covers RETRO-05

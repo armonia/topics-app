@@ -1451,7 +1451,7 @@ export interface Topic {
    * `atMessageId` is the branch's copy of the fork point, the row the «Forked
    * from» divider sits under.
    */
-  forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
+  forkedFrom?: { topicId: string | null; name: string; atMessageId: string; /** The only tools it may use, when it was born limited. */ tools?: string[] };
   /**
    * Phase 30 BROWSER-CHAT-01 — last-known browser state for this topic.
    * Populated by BrowserService on every navigation. Restored on server

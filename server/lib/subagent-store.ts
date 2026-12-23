@@ -248,22 +248,6 @@ export function rootSessionKeyOf(db: Db, sessionKey: string): string {
   return key;
 }
 
-/**
- * The sessions above this one, nearest first: empty when it is not a child.
- * An adopted chat starts a chain of its own, as in `subagentDepth`.
- */
-export function ancestorSessionKeys(db: Db, sessionKey: string): string[] {
-  const above: string[] = [];
-  const seen = new Set<string>([sessionKey]);
-  for (let key = sessionKey; ; ) {
-    const row: SubagentRow | null = getSubagent(db, key) ?? getSubagentBySessionKey(db, key);
-    if (!row?.parentSessionKey || isAdoptedSubagent(db, row.id) || seen.has(row.parentSessionKey)) return above;
-    key = row.parentSessionKey;
-    seen.add(key);
-    above.push(key);
-  }
-}
-
 export function getSubagent(db: Db, id: string): SubagentRow | null {
   return attempt(null, () => {
     const r = db.query(`SELECT ${COLUMNS} FROM subagents WHERE id = ?`).get(id) as RawRow | null;

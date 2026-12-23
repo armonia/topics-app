@@ -13,13 +13,14 @@
  * `os.homedir()` is fixed per process under Bun, so the cwd is a throwaway
  * test directory and its project folder is removed afterwards (the same
  * precedent as `server/lib/claude-transcript-path.test.ts`).
- * @covers SUBAGENT-04, SUBAGENT-05, SUBAGENT-07, SUBAGENT-12, SUBAGENT-17
+ * @covers SUBAGENT-04, SUBAGENT-05, SUBAGENT-07, SUBAGENT-12, SUBAGENT-17, CHAT-FORK-06
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir, installDaemonToken } from "./helpers";
 import { startFakeClaudeBridge, type FakeBridge, type FakeChild } from "./helpers/fake-claude-bridge";
+import { insertChatFork } from "../../server/lib/chat-fork-store";
 import { _setClaudeSessionsDirForTests } from "../../server/lib/claude-live-session";
 import type { SubAgentExitInfo } from "../../server/routes/subagent-exit";
 import type { AIProvider, StreamHandler } from "../../server/providers/types";
@@ -272,6 +273,42 @@ describe("spawn_agent from a chat", () => {
     expect(stateOf(agentId)).toBe("stopped");
     expect(reportsFor(agentId)).toHaveLength(2);
   }, 30_000);
+
+  test("a branch with a short tool list gets a 403 on every sub-agent route, a branch without one does not (CHAT-FORK-06)", async () => {
+    const branch = (id: string, tools: string[] | null) => {
+      const now = new Date().toISOString();
+      const sessionKey = `topic:${id}`;
+      ctx.saveSingleTopic({
+        id, name: id, slug: id, parentId: null, links: [], sessionKey,
+        color: "#aabbcc", icon: "chat", createdAt: now, updatedAt: now, archived: false, projectPath: PROJECT,
+      } as Topic);
+      insertChatFork(ctx.db, {
+        sessionKey, parentTopicId: TOPIC_ID, parentName: "Sunshine", forkPointMessageId: "m1", runtime: "db-history",
+        parentRef: null, parentAt: null, branchRef: null, tools, createdAt: now,
+      });
+      return sessionKey;
+    };
+    const routes: Array<[string, string, object?]> = [
+      ["", "GET"], ["/spawn", "POST", { prompt: "x", name: "x", runtime: "claude-code" }],
+      ["/nobody/send", "POST", { input: "x" }], ["/nobody/read", "GET"], ["/nobody/stop", "POST"], ["/nobody/wait", "GET"],
+    ];
+    const statuses = async (key: string, only = routes) => {
+      const out: Record<string, number> = {};
+      for (const [path, method, body] of only) out[path] = (await call(`/api/sessions/${encodeURIComponent(key)}/agents${path}`, method, body)).status;
+      return out;
+    };
+    const created = () => bridge.received.filter((m) => m.type === "create").length;
+    const before = created();
+    expect(await statuses(branch("limited-branch", ["read_file", "bash"]))).toEqual({
+      "": 403, "/spawn": 403, "/nobody/send": 403, "/nobody/read": 403, "/nobody/stop": 403, "/nobody/wait": 403,
+    });
+    expect(created()).toBe(before);
+    // Same calls, no list: they reach the real handlers. (Spawning from a normal chat is every other test here.)
+    const open = { "": 200, "/nobody/send": 404, "/nobody/read": 404, "/nobody/stop": 404, "/nobody/wait": 404 };
+    const withoutSpawn = routes.filter(([path]) => path !== "/spawn");
+    expect(await statuses(branch("open-branch", null), withoutSpawn)).toEqual(open);
+    expect(await statuses(PARENT, withoutSpawn)).toEqual(open);
+  });
 
   test("a built-in Agent id gets a 404 that says so", async () => {
     const res = await call(`/api/sessions/${encodeURIComponent(PARENT)}/agents/a6a16ed2dbeb2ede4/read`, "GET");

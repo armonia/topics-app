@@ -17,6 +17,8 @@ pub struct Config {
     pub split_hour: u32,
     /// Model that divides a day into jobs; empty = the model of engine.json. The retrospective itself runs on the model of the chat.
     pub model: String,
+    /// The only tools of the copy (names of the native engine). Sub-agents are never among them, listed or not.
+    pub tools: Vec<String>,
     /// Name of the copy: `{chat}` and `{date}` are replaced.
     pub name: String,
     /// What the copy is asked to do, after the list of jobs: `{marker}` is `decisionMarker`.
@@ -37,6 +39,7 @@ impl Default for Config {
             keep_days: 14,
             split_hour: 4,
             model: String::new(),
+            tools: ["read_file", "write_file", "edit_file", "bash", "grep", "glob", "todo_write", "skill", "web_fetch", "list_tasks", "get_task", "create_task"].map(String::from).to_vec(),
             name: "Retrospettiva: {chat}, {date}".into(),
             instruction: INSTRUCTION.into(),
             decision_marker: "DA DECIDERE:".into(),
