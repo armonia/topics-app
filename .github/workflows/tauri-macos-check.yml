@@ -59,18 +59,13 @@ jobs:
         run: cargo test --lib window_
         working-directory: desktop-tauri/src-tauri
 
-      # A real drag on real webviews. 2 = the runner refuses posted mouse
-      # events: said in the log, not counted as a pass of the behaviour.
+      # A real drag on real webviews, with posted mouse events: released
+      # outside, on another window, inside, and cancelled with Esc.
       - name: Drag a tab out of a real window
-        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/tear-off"
           cargo build --example window_tear_off
-          code=0
-          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off || code=$?
-          echo "window_tear_off exit $code"
-          if [ "$code" = 2 ]; then echo "::warning::the drag check proved nothing on this runner"; exit 0; fi
-          exit "$code"
+          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
         working-directory: desktop-tauri/src-tauri
 
       - uses: actions/upload-artifact@v4

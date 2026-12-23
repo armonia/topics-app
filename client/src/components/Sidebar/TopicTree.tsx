@@ -1727,6 +1727,7 @@ export function TopicTree({
                 <Pin size={12} />
               </span>
             )}
+            <ElsewhereGlyph paneId={projectPaneId} />
             {/* Last-update timestamp — the SAME trailing "agg. X fa" the chat,
                 terminal and browser rows all show (relativeTime of the row's real
                 last activity). `item.lastActivity` is the project's aggregate
@@ -1883,7 +1884,6 @@ export function TopicTree({
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
-            <ElsewhereGlyph paneId={projectPaneId} />
             <NotificationBadge count={totalUnread} />
           </div>
         </div>

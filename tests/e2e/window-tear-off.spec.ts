@@ -10,7 +10,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { goToApp } from "./helpers";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { hermetic } from "./fixtures/hermetic";
@@ -23,6 +23,8 @@ const PROJECT = join(ROOT, "sito-armonia");
 const CHAT = "Menu: larghezze uguali";
 const OTHER = "Nuvola più realistica";
 const IN_PROJECT = "Rifinire la landing";
+// Two whole apps per test, sometimes on a browser across the network.
+test.describe.configure({ timeout: 90_000 });
 let chatId = "";
 let otherId = "";
 let projectChatId = "";
@@ -125,6 +127,7 @@ test("a chat dragged out opens in its window, is marked here, and comes back whe
   await expect(rowOf(main, CHAT).locator("[data-elsewhere]")).toBeVisible();
   await expect(rowOf(main, OTHER).locator("[data-elsewhere]")).toHaveCount(0);
   await expect(tabOf(main, chatId)).toHaveCount(0);
+  await main.mouse.move(900, 700);
   await shot(main, "elsewhere-1440");
   await shot(torn, "torn-1440");
 
@@ -136,6 +139,22 @@ test("a chat dragged out opens in its window, is marked here, and comes back whe
   await closeAsked(main, torn, spaceId);
   await expect(rowOf(main, CHAT).locator("[data-elsewhere]")).toHaveCount(0);
   await expect(tabOf(main, chatId)).toBeAttached();
+});
+
+test("the mark fits the row at every width", async ({ context }) => {
+  const main = await openMain(context);
+  await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
+  await openAsked(context, main);
+  const mark = rowOf(main, CHAT).locator("[data-elsewhere]");
+  await expect(mark).toBeVisible({ timeout: 15_000 });
+  for (const width of [3440, 768, 375]) {
+    await main.setViewportSize({ width, height: 900 });
+    if (width === 375) await main.locator('[data-testid="sidebar-toggle"]:visible, [data-testid="sidebar-reopen"]:visible').first().click();
+    await expect(mark).toBeInViewport();
+    const [row, box] = [(await rowOf(main, CHAT).boundingBox())!, (await mark.boundingBox())!];
+    expect(box.x + box.width).toBeLessThanOrEqual(row.x + row.width);
+    await shot(main, `elsewhere-${width}`);
+  }
 });
 
 test("Esc, and a drag that ends inside, move and close nothing", async ({ context }) => {
@@ -150,7 +169,9 @@ test("Esc, and a drag that ends inside, move and close nothing", async ({ contex
   await expect(tabOf(main, otherId)).toBeAttached();
 });
 
-test("a project's chat gets its window and goes back into its project", async ({ context }) => {
+test("a project's chat gets its window and goes back into its project", async ({ context, request }) => {
+  await seedProjectPane(request, PROJECT);
+  await seedProjectInnerChats(request, PROJECT, [projectChatId]);
   const main = await openMain(context);
   const project = main.getByTestId("project-toggle-sito-armonia");
   await expect(project).toBeVisible({ timeout: 15_000 });
@@ -182,6 +203,21 @@ test("the board in another window: the tile brings that window forward", async (
   await torn.close();
 });
 
+test("a whole project in another window: its row brings that window forward", async ({ context, request }) => {
+  const paneId = await seedProjectPane(request, PROJECT);
+  const main = await openMain(context);
+  const project = main.getByTestId("project-toggle-sito-armonia");
+  await expect(project).toBeVisible({ timeout: 15_000 });
+  await main.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds: [id] }, cancelable: true })), paneId);
+  const { page: torn } = await openAsked(context, main);
+  await expect(torn.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
+  await expect(main.locator('[aria-label="Topics sidebar"] [data-elsewhere]')).toHaveCount(1);
+  await expect(main.getByTestId("project-window")).toHaveCount(0);
+  await project.click();
+  await expect.poll(() => calls(main, "window_show_pane")).toEqual([{ label: "space-1", pane: paneId, adopt: false }]);
+  await expect(main.getByTestId("project-window")).toHaveCount(0);
+});
+
 test("a tab dropped on the main window moves there, and the emptied window closes", async ({ context }) => {
   const main = await openMain(context);
   await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
@@ -208,4 +244,26 @@ test("a restart reopens the window without the focus, and forgets a group that i
     .toEqual([{ space: spaceId, x: 10, y: 20, width: 900, height: 700, focus: false }]);
   await expect.poll(() => calls(again, "window_space_forget")).toEqual([{ space: "space:window-gone" }]);
   expect(await calls(again, "window_focus_label")).toEqual([]);
+});
+
+test("a tab torn off right after the start stays in its window past the cleanup of the lost ones", async ({ context }) => {
+  const main = await openMain(context);
+  await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
+  await expect(tabOf(main, chatId)).toHaveCount(0);
+  // Its window is slow to open: nobody has announced it when the cleanup runs
+  // (`HOMELESS_GRACE_MS`, 10 s from the start). Time itself is the subject.
+  await expect.poll(() => main.evaluate(() => performance.now()), { timeout: 30_000, intervals: [1_000] }).toBeGreaterThan(20_000);
+  await expect(tabOf(main, chatId)).toHaveCount(0);
+});
+
+test("a group whose window did not come back returns to the main window", async ({ context }) => {
+  const main = await openMain(context);
+  await dragRow(main, CHAT, { kind: "outside", x: 1200, y: 300 });
+  const { page: torn } = await openAsked(context, main);
+  await expect(tabOf(torn, chatId)).toBeAttached({ timeout: 15_000 });
+  await torn.close();
+  await main.close();
+  const again = await openWindow(context, "main");
+  await goToApp(again);
+  await expect(tabOf(again, chatId)).toBeAttached({ timeout: 30_000 });
 });
