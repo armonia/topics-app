@@ -97,6 +97,8 @@ import { useProjectBrowserPanes } from './useProjectBrowserPanes';
 import { useProjectTerminalSync } from './useProjectTerminalSync';
 import { reconcileRowsWithGroups } from './rowLayoutReconcile';
 import { popOutTopic } from '../../../lib/popOutTopic';
+import { usePaneStore } from '../../../state/pane/store';
+import { useShallow } from 'zustand/react/shallow';
 import { isWindowSpace, requestTearOff } from '../../../lib/windowTabs';
 import { createTerminalSession } from '../../../lib/terminalActions';
 import { dismissSubAgent } from '../../../state/endedSubAgents';
