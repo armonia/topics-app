@@ -332,6 +332,28 @@ describe("only news wakes the chat", () => {
     expect(s.posted[2]).toContain("RED check");
   });
 
+  test("an outcome handed to another chat is told to it once", async () => {
+    const posted: string[] = [];
+    let handed = false;
+    const wake = createCardOutcomeWake({
+      pollMs: 1, debounceMs: 20, isBusy: () => false,
+      sessionKeyOfTopic: (id) => `session:${id}`,
+      openerNow: () => (handed ? "topic-b" : "topic-a"),
+      canWake: (sk) => (handed && sk === "session:topic-a" ? "row" : "wake"),
+      route: async (req) => {
+        const body = (await req.json()) as { sessionKey: string; messages: Array<{ content: string }> };
+        posted.push(`${body.sessionKey} ${body.messages[0]!.content.split("<card-outcome ").length - 1}`);
+        return new Response("data: [DONE]\n\n");
+      },
+    });
+    wake.observe(frame(inReview(1)));
+    handed = true;
+    // The frame of the hand-over arrives while the outcome is still queued.
+    wake.observe(frame({ ...inReview(1), openerTopicId: "topic-b" }));
+    await wake.idle();
+    expect(posted).toEqual(["session:topic-b 1"]);
+  });
+
   test("a wake the chat route refused is not taken as told", async () => {
     const s = server();
     s.answer(500);

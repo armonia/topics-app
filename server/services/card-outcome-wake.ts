@@ -211,8 +211,11 @@ export function createCardOutcomeWake(deps: CardOutcomeWakeDeps) {
         const opener = deps.openerNow?.(x.frame.id);
         const heir = opener ? deps.sessionKeyOfTopic(opener) : null;
         if (!heir || heir === sessionKey || deps.canWake(heir, { taskId: x.frame.id }) === "row") return;
-        // Queued is as good as told: the next frame must not queue it a second time.
-        known.set(keyOf(heir, x.frame.id), new Set(mergeFacts([...knownFacts(heir, x.frame.id)], x.facts)));
+        // A frame of the hand-over may have told or queued it already. Queued is as good as told.
+        const theirs = knownFacts(heir, x.frame.id);
+        const queued = pending.get(heir)?.some((q) => q.frame.id === x.frame.id && q.outcome === x.outcome);
+        if (queued || (x.facts.length > 0 && x.facts.every((f) => theirs.has(f)))) return;
+        known.set(keyOf(heir, x.frame.id), new Set(mergeFacts([...theirs], x.facts)));
         enqueue(heir, x.frame, x.outcome, x.facts, x.at);
       });
       pending.delete(sessionKey);
