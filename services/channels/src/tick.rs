@@ -1967,6 +1967,10 @@ pub fn eta_from_text(text: &str) -> Option<i64> {
 /// detta vale più di quella data al via, che invecchia con il lavoro. It is the work's: every running job of it takes it,
 /// or a sibling's next line would go back to the older one.
 fn learn_eta(db: &Db, j: &Job, w: &Work, text: &str, now: i64) -> Option<i64> {
+    // a delivery time told to the person stands: the duration of one step does not replace it
+    if crate::launch::delivery_due(db, &j.channel, &j.chat, j.thread.as_deref(), w.started).is_some() {
+        return None;
+    }
     let eta = (now - w.started).max(0) / 60_000 + eta_from_text(text)?;
     let _ = db.lock().unwrap().execute(
         &format!("UPDATE bg_jobs SET eta_min = ?5 WHERE id = ?6 OR ({SAME_WORK} AND state = 'running')"),
@@ -2017,6 +2021,10 @@ pub(crate) fn work_of(db: &Db, j: &Job) -> Work {
                         |r| r.get(0),
                     )
                     .ok();
+            }
+            // the last delivery time told in the conversation is the estimate, over any duration given before
+            if let Some(due) = crate::launch::delivery_due(db, &j.channel, &j.chat, j.thread.as_deref(), started) {
+                eta = Some((due - started).max(0) / 60_000);
             }
             let label = label.map(|l| l.trim().to_string()).filter(|l| !is_weak_label(l)).unwrap_or_else(|| j.label.clone());
             Work { started, label, eta, said_eta, said_left, said_at }
