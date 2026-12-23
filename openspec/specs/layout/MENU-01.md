@@ -13,12 +13,19 @@ La larghezza NON SHALL cambiare passando da un livello all'altro, né quando
 arrivano i dati: un nome lungo si tronca, una frase va a capo. Un controllo SHALL
 fallire se un punto d'uso scrive una larghezza sua.
 
+In un livello da 320 px la spiegazione di una preferenza SHALL stare sotto la
+riga, larga quanto la riga, col nome e il controllo da soli sulla prima.
+
 #### Scenario: un titolo di 80 caratteri
 - **GIVEN** una chat con un titolo di 80 caratteri
 - **WHEN** apro il suo menu e passo su Cambia colore, Disposizione e Sposta
 - **THEN** il menu e ogni livello sono larghi 240 px e nessuna riga ne esce
 - **WHEN** scelgo Archivia
 - **THEN** il menu è chiuso e la domanda sta nel dialogo di conferma dell'app
+
+#### Scenario: una preferenza con la spiegazione
+- **WHEN** apro Aspetto dal menu utente
+- **THEN** «Lingua» e «Fuso orario» hanno nome e selettore sulla stessa riga, interi, e la spiegazione sotto a tutta larghezza
 
 #### Scenario: un numero scritto in un punto d'uso
 - **GIVEN** un `<Menu>` con `minWidth`, un numero in `width` o una classe `w-…`
