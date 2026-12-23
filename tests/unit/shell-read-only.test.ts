@@ -103,7 +103,7 @@ describe("PERMPOL-03 the CLI's own read tools", () => {
   });
   test("a secret or a state file of the home reaches the model", () => {
     for (const file_path of [
-      "~/.topics-server-env", `${homedir()}/.topics-server-env`, "~/.topics/daemon-state.json", "~/.zshenv", "~/.ssh/config", " ~/.ssh/config", "~/.config/stripe/config.toml", "~/.config/rclone/rclone.conf", "~/.claude/.credentials.json", "~/x/../.zshenv",
+      "~/.topics-server-env", `${homedir()}/.topics-server-env`, "~/.topics/daemon-state.json", "~/.zshenv", "~/.ssh/config", " ~/.zshenv", "~/.config/stripe/config.toml", "~/.config/rclone/rclone.conf", "~/.claude/.credentials.json", "~/x/../.zshenv",
       join(own, ".env"), "settings/.env", join(own, "plain.txt"), "gcp-key.json", "server.key.bak", "/x/client_secret.json", "/x/.env.local",
     ]) expect([file_path, tool("Read", { file_path })]).toEqual([file_path, "model"]);
     expect(tool("NotebookRead", { notebook_path: "~/.ssh/x.ipynb" })).toBe("model");

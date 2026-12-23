@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixedVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
+import { fixedRefusal, fixedVerdict, reviewPermission } from "../../server/lib/permission-reviewer";
 import { decide } from "../../server/providers/native/permissions";
 import { gitEnv } from "../setup/bun-test-preload";
 
@@ -79,6 +79,12 @@ describe("PERMPOL-03 every other forced push stays a fixed refusal", () => {
 
   test("another destination: main, master, somebody else's branch, a tag", () => {
     for (const to of ["HEAD:main", "HEAD:refs/heads/main", `${OWN}:main`, "main", "HEAD:master", "HEAD:claude/card-2", "claude/card-2", "HEAD:refs/tags/v1", `claude/card-2:${OWN}`, `:${OWN}`]) refused(push(LEASE, "origin", to));
+  });
+
+  test("where no reviewer will judge it, a consent cannot stand in: refused", () => {
+    const req = { toolName: "Bash", input: { command: push(LEASE, "origin", OWN) }, cwd: card };
+    expect(fixedRefusal(req, { reviewed: true })).toBeNull();
+    expect(fixedRefusal(req, { reviewed: false })).toContain("git push");
   });
 
   test("the force option beside the lease, a plus, or an option that reaches more branches", () => {
