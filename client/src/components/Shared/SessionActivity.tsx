@@ -165,16 +165,6 @@ function SessionActivityText({ subjectId, onFill, className = '' }: SessionActiv
   );
 }
 
-/** Whether {@link TopicSubline} draws a line at all, the reserved one of the boot included. */
-export function useTopicSecondLineShown(topicId: string | undefined): boolean {
-  const activity = useSessionActivity(topicId);
-  const agents = useAgentsAtWorkBreakdown(topicId);
-  const waitingOn = useTopicWaitingOn(topicId);
-  const preview = useTopicPreview(topicId);
-  const settled = usePreviewsSettled();
-  return !!(activity || waitingOn || agents.atWork > 0 || preview || !settled);
-}
-
 /**
  * TopicSubline — la riga sotto il nome di una chat, che deve dire SEMPRE
  * qualcosa.
