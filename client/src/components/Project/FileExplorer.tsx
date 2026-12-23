@@ -23,7 +23,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadEditorTabs } from '../../state/pane/panePreload';
 import { fileTreeClaimsDrag } from './fileTreeDrag';
-import { revealOffered } from '../../lib/revealInFinder';
+import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
 import { errMessage } from '../../lib/errMessage';
@@ -1455,7 +1455,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
             }}
             className="w-full text-left px-3 py-1.5 text-compact text-app-text-body hover:bg-app-hover transition-colors flex items-center gap-2"
           >
-            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr('files.menu.revealInFinder')}
+            <ExternalLink size={14} className="text-app-text-tertiary" /> {tr(revealLabelKey(navigator.platform))}
           </button>}
           <div className="border-t border-app-border my-1" />
         </>

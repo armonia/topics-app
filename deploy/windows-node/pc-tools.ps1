@@ -44,6 +44,22 @@ foreach ($line in Get-Content $List) {
 # gh is already logged in: it becomes the helper for github.com.
 if (-not $VerifyOnly -and (Has-Command "gh")) { gh auth setup-git --hostname github.com *> $null }
 
+# The Claude CLI stays on the latest release. The node's server runs it with
+# CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 (start-node.ps1), which turns its own
+# updater off, and a node left behind gets no card for the successor model: so a
+# task of its own, not a step of a card's hook.
+$task = "topics-claude-update"
+if (-not $VerifyOnly) {
+  $dir = Split-Path $List
+  New-Item -ItemType Directory -Force -Path "$dir\logs" | Out-Null
+  $a = New-ScheduledTaskAction -Execute "wscript.exe" -Argument "//B //Nologo $dir\run-hidden.vbs powershell.exe -NoProfile -ExecutionPolicy Bypass -File $dir\claude-update.ps1 -Log $dir\logs\claude-update.log"
+  $t = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 6)))
+  $pr = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType S4U -RunLevel Limited
+  $st = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName $task -Action $a -Trigger $t -Principal $pr -Settings $st -Force *> $null
+}
+if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { "OK $task" } else { "MISSING ${task}: scheduled task not registered"; $missing++ }
+
 # Check with the agent's cleaned environment (agent-env.ts of topics-app):
 # only these variables, prompts off.
 $keep = 'PATH','APPDATA','LOCALAPPDATA','USERPROFILE','HOMEDRIVE','HOMEPATH','SystemRoot','SystemDrive','windir','ComSpec','PATHEXT','TEMP','TMP','ProgramData','ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles','USERNAME','USERDOMAIN','COMPUTERNAME','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE','OS'
