@@ -14,13 +14,13 @@ import { enrollPersonKey, isPairedOwnerDevice, personKeyStatus } from "../lib/pe
 import { approvePersonKey, onEnrollRequest } from "../lib/person-key-approval";
 import { onPersonKeyChange, rootAnchorPath } from "../lib/person-key-store";
 import { readPasskeys, registerPasskey } from "../lib/person-passkey";
-import { sendPushToAll } from "../push-service";
+import { sendNotice } from "../push-service";
 import { resolveRequestSigner } from "../lib/request-signer";
 import { topicsHome } from "../services/daemon-state";
 
 /** A web push to the paired phone: a closed app learns of a key change too. Never blocks the check. */
 function pushToPhone(payload: { title: string; body: string; tag: string }): void {
-  sendPushToAll(payload).catch((err) => console.warn("[person-key] push failed:", err?.message || err));
+  sendNotice("decide", payload).catch((err) => console.warn("[person-key] push failed:", err?.message || err));
 }
 
 export function createPersonKeyRoutes(ctx: AppContext): RouteHandler {

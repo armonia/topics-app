@@ -32,6 +32,8 @@
 import { agedFinished } from "./aging";
 import type { Database } from "bun:sqlite";
 import { buildAnnouncement, type AnnounceFact } from "../push-triggers";
+import { routeNotice } from "../notices/routing";
+import { noticeTypeOfSubject } from "../../shared/notice-routing";
 import type { NotificationRecordInput, NotificationRow } from "../../shared/notification-log";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import {
@@ -635,13 +637,15 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
         console.warn("[attention] history row failed:", (err as Error)?.message || err);
       }
       // The announce, unless the subject is silenced or a board agent's (rule 2 never lights one).
-      if (!description?.silenced) {
-        announce = { title: words.push.title, body: words.push.body, tag: subject, url: words.push.url ?? "/",
+      const noticeType = noticeTypeOfSubject(subject, fact?.kind === "finished" || fact?.kind === "error" ? "finished" : "needs-you");
+      const route = routeNotice({ type: noticeType, silenced: !!description?.silenced, bornSeen });
+      if (route.announce) {
+        announce = { title: words.push.title, body: words.push.body, tag: subject, url: words.push.url ?? "/", noticeType,
           ...(words.push.actions ? { actions: words.push.actions } : {}),
           ...(words.push.requests ? { requests: words.push.requests } : {}) };
         // The push, for every announce not born seen, with the current count.
-        if (!bornSeen) {
-          try { deps.sendPush({ ...words.push, badge: pushBadgeCount() }); } catch (err) {
+        if (route.push) {
+          try { deps.sendPush({ ...words.push, badge: pushBadgeCount() }, noticeType); } catch (err) {
             console.warn("[attention] push failed:", (err as Error)?.message || err);
           }
         }

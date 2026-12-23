@@ -1457,6 +1457,24 @@ const attentionInitSchema = z.looseObject({
   rows: z.array(attentionSnapshotSchema),
 });
 
+const noticeSoundSchema = z.looseObject({ id: z.string(), volume: z.number(), repeat: z.number() });
+
+/** `NoticeRoute` (`shared/notice-routing.ts`): what the receiving person's preferences say of an announce. */
+const noticeRouteSchema = z.looseObject({ mac: z.boolean(), phone: z.boolean(), sound: z.nullable(noticeSoundSchema) });
+
+/**
+ * «Send a test», to the windows of the person who asked. The one that draws it
+ * answers on `POST /api/notifications/test/:id/answer`. Sender
+ * `server/notices/test-notice.ts`.
+ */
+const noticeTestSchema = z.looseObject({
+  type: z.literal('notice:test'),
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  sound: z.nullable(noticeSoundSchema),
+});
+
 /**
  * One subject's state changed: state, epoch, seen, unread, tasks. `live` is
  * false for a recomposition at boot, which never announces. `announce` comes
@@ -1475,6 +1493,8 @@ const attentionUpdatedSchema = z.looseObject({
     body: z.string(),
     tag: z.string(),
     url: z.string(),
+    noticeType: z.optional(z.string()),
+    route: z.optional(noticeRouteSchema),
   })),
   bornSeen: z.optional(z.boolean()),
   history: z.optional(notificationRowSchema),
@@ -1696,6 +1716,7 @@ const OUTBOUND_SCHEMAS = {
   'auth:shares-changed': authSharesChangedSchema,
   // Cronologia delle notifiche
   // Lo stato di attenzione (notifications-redesign)
+  'notice:test': noticeTestSchema,
   'attention:init': attentionInitSchema,
   'attention:updated': attentionUpdatedSchema,
   'attention:history': attentionHistorySchema,
@@ -1756,6 +1777,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message': 'topic',
   'message:media': 'topic',
   'message:new': 'global',
+  'notice:test': 'global',
   'open-project': 'global',
   'open-tab': 'global',
   'pane:focus-suggest': 'global',

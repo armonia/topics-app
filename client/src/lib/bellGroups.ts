@@ -28,6 +28,7 @@
  */
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { OpenQuestion } from '../../../shared/open-questions';
+import { noticeTypeOfSubject, type NoticeType } from '../../../shared/notice-routing';
 import type { Topic } from '../types';
 import type { InboxItem } from './inboxModel';
 import {
@@ -38,8 +39,8 @@ import type { HubLiveState } from '../state/hubLive';
 import { machineAlerts, quotaOutlooks, type MachineAlert, type QuotaOutlook } from './hubSignals';
 import type { AutomationWait } from './hubGates';
 
-export const BELL_GROUP_ORDER = ['decide', 'broken', 'quota', 'look', 'finished'] as const;
-export type BellGroupKey = (typeof BELL_GROUP_ORDER)[number];
+/** The same five types the notice preferences are kept by, in the order of `NOTICE_TYPES`. */
+export type BellGroupKey = NoticeType;
 
 /** A hub group shows this many rows, then «N more». */
 export const BELL_GROUP_PREVIEW = 5;
@@ -180,7 +181,7 @@ export function bellGroups(
       entries: [
         ...hub.failed.map((job): BellEntry => ({ source: 'failed', key: `job:${job.key}`, job })),
         // A scheduled job that broke three times in a row (R24) sits with the other failures.
-        ...model.finished.filter((item) => item.kind === 'job').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })),
+        ...model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'broken').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })),
         ...hub.services.map((service): BellEntry => ({ source: 'service', key: `service:${service.id}`, service })),
         ...hub.machines.filter((m) => m.machine === 'pc').map((machine): BellEntry => ({ source: 'machine', key: `machine:${machine.machine}`, machine })),
       ],
@@ -203,7 +204,7 @@ export function bellGroups(
         ...hub.contradictions.map((item): BellEntry => ({ source: 'contradiction', key: item.id, item })),
       ],
     },
-    { key: 'finished', entries: model.finished.filter((item) => item.kind !== 'job').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
+    { key: 'finished', entries: model.finished.filter((item) => noticeTypeOfSubject(item.subject, 'finished') === 'finished').map((item): BellEntry => ({ source: 'topics', key: item.subject, item })) },
   ];
   return groups.filter((g) => g.entries.length > 0);
 }
