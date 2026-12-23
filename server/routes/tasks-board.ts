@@ -19,7 +19,7 @@ import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTI
 import { PERSON } from "../services/turn-gate";
 import { answerPendingMailFromThread } from "../lib/outbound-mail-ledger";
 import { isConfirmReply } from "../lib/outbound-gate";
-import { isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
+import { AUTO_PROJECT_ID, isLandActionLabel, isPublishActionLabel, TaskServiceError, UNASSIGNED_PROJECT_ID, type Task, type TaskService } from "../services/tasks";
 import { interceptBoardAction } from "../services/board-actions";
 import { gateThenLoadBeforeLand } from "../services/land-gate";
 import { isSightOkYes, sightOkHoldOf, sightDelegationFor } from "../services/visual-ok-gate";
@@ -81,6 +81,7 @@ export interface BoardRouteDeps {
   emitReviewReadyEdge: typeof emitReviewReadyEdge;
   titoloInSottofondo: (task: { id: string; text: string; description: string | null }, projectId: string) => void;
   resolveBoardId: (projectId: string, text: unknown, description: unknown, byTitle?: boolean) => string;
+  targetBoard: (rawBoardId: string) => string;
   sweepRemoteDelivery: (
     projectId: string, taskId: string, reason: string,
     over?: { cwd?: string | null; landed?: string | null; extra?: Array<string | null | undefined> },
@@ -127,6 +128,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     emitReviewReadyEdge,
     titoloInSottofondo,
     resolveBoardId,
+    targetBoard,
     sweepRemoteDelivery,
     captureDelivery,
     capturaConsegna,
@@ -373,7 +375,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
           // A reminder mirrored by the sync lands on the board of the project its
           // title names, not on the personal board the sync happens to post to.
           const byTitle = isReminderSyncSource(resolveCreatedSource(req, body)) && !body?.parentTaskId;
-          const effectiveProjectId = resolveBoardId(projectId, body?.text, body?.description, byTitle);
+          const resolvedBoard = resolveBoardId(projectId, body?.text, body?.description, byTitle);
+          // A step of a card already on that board follows its parent, wherever it is.
+          const onParentBoard = typeof body?.parentTaskId === "string" && svc.get(body.parentTaskId)?.task.projectId === resolvedBoard;
+          const effectiveProjectId = onParentBoard ? resolvedBoard : targetBoard(resolvedBoard);
           // Absent = the board's default machine (see `TaskService.create`);
           // null = this machine on purpose; an id must be a known machine, as on PATCH.
           const bornMachine = body?.machineId === undefined ? undefined
@@ -623,13 +628,17 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
     if (bMove && method === "POST") {
       const body = (await readJSON(req)) as any;
       try {
+        const named = typeof body?.toProjectId === "string" ? body.toProjectId.trim() : "";
+        // Resolved and checked BEFORE the queue entry is touched: a refused move changes nothing.
+        const card = named === AUTO_PROJECT_ID ? svc.get(bMove.taskId)?.task : null;
+        const toProjectId = named ? targetBoard(card ? resolveBoardId(named, card.text, card.description) : named) : "";
         // A card that is only queued drops its queue entry (grace timer, chip) before
         // leaving; it re-enters todo on the new board below.
         if (dispatcher && svc.get(bMove.taskId)?.task?.dispatchState === "queued") dispatcher.onLeaveTodo(bMove.taskId);
         const task = svc.moveToProject({
           taskId: bMove.taskId,
           projectId: bMove.projectId,
-          toProjectId: typeof body?.toProjectId === "string" ? body.toProjectId : "",
+          toProjectId,
         });
         broadcastToAll({ type: "task:updated", projectId: bMove.projectId, task });
         if (task.projectId !== bMove.projectId) {
