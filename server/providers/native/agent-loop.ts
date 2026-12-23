@@ -56,7 +56,7 @@ import type { StreamHandler } from "../types";
 import type { TurnEndInfo } from "../stop-reason";
 import { stopCauseFromSignal } from "../stop-reason";
 import { splitLongWindow, betaHeader, spiegaErrore } from "./long-window";
-import { thinkingConfigFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
+import { thinkingConfigFor, maxOutputFor, DEFAULT_MAX_TOKENS } from "../../lib/native-parity";
 import { ROUTE_HOOKED_TOOLS, type LifecycleHookRunner } from "../../services/lifecycle-hooks";
 import { anthropicMessagesUrl, engineHoldUntil, engineJustGaveUp, workingDirectoryHeader } from "./base-url";
 import type { createDelegationTracker } from "../../lib/delegation-policy";
@@ -96,8 +96,6 @@ const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for 
  */
 /** Resumes after a round cut by the output cap, per turn. */
 export const MAX_TOKENS_RETRIES = 3;
-/** The ceiling a raised cap may reach: haiku stops at the default (64k), the others at `clampMaxTokens`' top. */
-const outputCeiling = (model: string): number => (model.includes("haiku") ? DEFAULT_MAX_TOKENS : 128_000);
 const MAX_TOKENS_RESUME_PROMPT =
   "Output token limit hit. Resume directly, no apology, no recap of what you were doing. "
   + "Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
@@ -1284,7 +1282,7 @@ export async function runAgentTurn(
       // the model ceiling). A cut inside prose is kept and the model is told to
       // go on. The count caps both, so the loop cannot spin forever.
       if (toolUses.length > 0) {
-        const raised = Math.min(outputCeiling(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
+        const raised = Math.min(maxOutputFor(opts.model), (opts.maxTokens ?? DEFAULT_MAX_TOKENS) * 2);
         if (raised > (opts.maxTokens ?? DEFAULT_MAX_TOKENS)) {
           maxTokensRetries++;
           // The cut calls were already announced at content_block_start and
@@ -1345,6 +1343,10 @@ export async function runAgentTurn(
       handler.onDone?.({ result: finalText, turnEnd: end, usage: toProviderUsage(total) });
       return { turnEnd: end, text: finalText, usage: total };
     }
+
+    // A turn that was cut and resumed keeps collecting: the prose of the tool
+    // rounds in between is part of the same answer as the cut piece.
+    if (resumedText) finalText = resumedText += prosaDelGiro;
 
     const results: Block[] = [];
     for (const t of toolUses) {

@@ -23,6 +23,7 @@ import { join, resolve, dirname } from "node:path";
 import { runBounded } from "./bounded-spawn";
 import { disabledSkillNames, skillDirs } from "./slash-command-source";
 import { thinkingGenerationOf } from "./thinking-generation";
+import { parseClaudeModelId } from "../../shared/claude-model-id";
 
 /** Past this, a rules file is an attachment, not an instruction. */
 const MAX_RULES_BYTES = 64 * 1024;
@@ -424,6 +425,19 @@ export function thinkingConfigFor(model: string, effort: string | null | undefin
 export const DEFAULT_MAX_TOKENS = 64_000;
 const MIN_MAX_TOKENS = 1_024;
 const MAX_MAX_TOKENS = 128_000;
+
+/**
+ * The most output the API accepts from a model in one request, per the models
+ * overview (read 2026-12-23): Opus 4.1 and older 32k; the 4.5 generation and
+ * older 64k; everything from 4.6 up, and Haiku 5.5, 128k. An id that cannot be
+ * read stays at the default cap, which the loop already sends.
+ */
+export function maxOutputFor(model: string): number {
+  const parsed = parseClaudeModelId(model);
+  if (!parsed) return DEFAULT_MAX_TOKENS;
+  if (parsed.family === "opus" && parsed.rank < 405) return 32_000;
+  return parsed.rank < 406 ? DEFAULT_MAX_TOKENS : MAX_MAX_TOKENS;
+}
 
 /**
  * A user-set cap, kept inside what the API accepts. `undefined`, NaN or a
