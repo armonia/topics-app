@@ -7,12 +7,16 @@
  * @covers NOTIF-ROUTE-02
  * @covers NOTIF-ROUTE-03
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createECDH, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTICE_TYPES, noticeChannelOfDevice, noticeTypeOfSubject } from "../../shared/notice-routing";
+import { configureAttentionStore, resetAttentionStore, turnEnded, turnStarted } from "../attention/store";
+import { hashToken } from "../lib/device-auth";
+import { setRootAnchorForTests } from "../lib/person-key-store";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { closeDatabase, getDatabase, initDatabase } from "../db";
 import { sendNotice } from "../push-service";
@@ -99,8 +103,9 @@ function router(which: typeof createNotificationsRouter = createNotificationsRou
   return which(ctx);
 }
 let notifications = router();
-async function call(method: string, path: string, body?: unknown, handler = notifications): Promise<{ status: number; body: any }> {
-  const req = new Request(`http://localhost${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+/** The person at the interface, unless the headers or the key say otherwise. */
+async function call(method: string, path: string, body?: unknown, handler = notifications, as: Parameters<typeof personRequest>[2] = { headers: INTERFACE_MARK }): Promise<{ status: number; body: any }> {
+  const req = await personRequest(method, path, { ...as, body });
   const url = new URL(req.url);
   const res = await handler(req, url, url.pathname, method);
   return { status: res!.status, body: await res!.json() };
@@ -134,6 +139,7 @@ describe("one classification, the bell's", () => {
     expect(noticeTypeOfSubject("task:a", "needs-you")).toBe("decide");
     expect(noticeTypeOfSubject("job:a", "finished")).toBe("broken");
     expect(noticeTypeOfSubject("topic:a", "finished")).toBe("finished");
+    expect(noticeTypeOfSubject("topic:a", "finished", true)).toBe("broken");
   });
   test("a phone is never taken for a computer, an unknown device stays a phone", () => {
     expect([IPHONE, "Mozilla/5.0 (Linux; Android 15)", MAC, "Mozilla/5.0 (X11; Linux x86_64)", "Mac", null].map(noticeChannelOfDevice))
@@ -207,6 +213,93 @@ describe("each person has their own", () => {
     expect((await call("POST", "/api/push/devices/prefs", { deviceId: "giulia-phone", whenOpen: "in-app" }, push)).status).toBe(200);
     await call("POST", "/api/push/devices/prefs", { deviceId: "giulia-phone", whenOpen: "native" }, push);
     expect(subscriptions()).toEqual(before as never);
+  });
+});
+
+describe("who may choose", () => {
+  const as = (who: Parameters<typeof personRequest>[2]) => call("PUT", "/api/notifications/preferences/finished", { mac: false }, notifications, who);
+  const chosen = () => getDatabase().query("SELECT COUNT(*) AS n FROM notice_preferences").get() as { n: number };
+  const AGENT = { "x-agent-token": "a".repeat(64) };
+  beforeEach(clearTestKey);
+  afterEach(() => { clearTestKey(); setRootAnchorForTests(undefined); delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE; });
+
+  for (const keyed of [false, true]) {
+    test(`an agent with its token, dressed as the interface or not: refused, key registered ${keyed}`, async () => {
+      if (keyed) await enrollTestKey();
+      for (const headers of [AGENT, { ...AGENT, ...INTERFACE_MARK }]) {
+        const refused = await as({ headers });
+        expect([refused.status, refused.body.code]).toEqual([403, "person_only"]);
+      }
+      expect(chosen()).toEqual({ n: 0 });
+    });
+    test(`a request with no credential: refused, key registered ${keyed}`, async () => {
+      if (keyed) await enrollTestKey();
+      expect((await as({})).status).toBe(403);
+      expect(chosen()).toEqual({ n: 0 });
+    });
+  }
+
+  test("a process imitating the interface: refused once the person has a key", async () => {
+    await enrollTestKey();
+    expect((await as({ headers: INTERFACE_MARK })).status).toBe(403);
+    expect(chosen()).toEqual({ n: 0 });
+  });
+
+  test("the person with a key: the signed request passes, a signature for another type does not", async () => {
+    const key = await enrollTestKey();
+    expect((await as({ headers: INTERFACE_MARK, key: key.privateKey, sign: { signedTarget: "/api/notifications/preferences/look" } })).status).toBe(403);
+    expect((await as({ headers: INTERFACE_MARK, key: key.privateKey })).body).toMatchObject({ type: "finished", mac: false, phone: true });
+    expect(chosen()).toEqual({ n: 1 });
+  });
+
+  test("the person's paired phone passes with its cookie, where the devices table can be trusted", async () => {
+    await enrollTestKey();
+    getDatabase().run("INSERT OR IGNORE INTO installation_owners (person_id, added_at, is_default) VALUES ('giulia', 1, 0)");
+    getDatabase().run("UPDATE devices SET token_hash = ? WHERE id = 'phone-giulia'", [hashToken("cookie-giulia")]);
+    const headers = { ...INTERFACE_MARK, cookie: "topics_device=cookie-giulia" };
+    try { expect((await as({ headers })).status).toBe(200); }
+    finally { getDatabase().run("DELETE FROM installation_owners WHERE person_id = 'giulia'"); }
+  });
+
+  test("the person without a key is not locked out, on a new Mac too", async () => {
+    expect((await as({ headers: INTERFACE_MARK })).status).toBe(200);
+    // A new Mac: the root anchor is on and nothing is registered behind it.
+    setRootAnchorForTests(join(root, "nowhere", "person-key.pub"));
+    expect((await as({ headers: INTERFACE_MARK })).status).toBe(200);
+    expect((await as({ headers: { ...AGENT, ...INTERFACE_MARK } })).status).toBe(403);
+    expect((await as({})).status).toBe(403);
+  });
+
+  test("an installation that demands the signature gets it", async () => {
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    expect((await as({ headers: INTERFACE_MARK })).status).toBe(403);
+  });
+
+  test("reading stays open; a test and its answer refuse an agent and never ask the person for a signature", async () => {
+    await enrollTestKey();
+    expect((await call("GET", "/api/notifications/preferences", undefined, notifications, {})).status).toBe(200);
+    for (const [path, body] of [["/api/notifications/test", { type: "decide" }], ["/api/notifications/test/x/answer", { banner: "delivered", sound: "delivered" }]] as const) {
+      for (const headers of [{}, AGENT, { ...AGENT, ...INTERFACE_MARK }]) expect((await call("POST", path, body, notifications, { headers })).status).toBe(403);
+    }
+    expect(reached).toEqual([]);
+    expect((await call("POST", "/api/notifications/test", { type: "decide" })).status).toBe(200);
+  });
+});
+
+describe("a chat that ends in an error", () => {
+  afterEach(() => { resetAttentionStore(); });
+  test("is broken, on the push and on the announce: turning «finished» off does not hide it", async () => {
+    const types: unknown[] = [];
+    configureAttentionStore({
+      db: () => null, recordRow: () => null, describe: () => ({ name: "Menu della settimana", silenced: false }),
+      sendPush: (_payload, type) => { types.push(type); },
+      broadcast: (f) => { const a = (f as { announce?: { noticeType?: string } }).announce; if (a) types.push(a.noticeType); },
+    });
+    for (const outcome of ["error", "done"] as const) {
+      turnStarted(`topic:${outcome}`);
+      turnEnded(`topic:${outcome}`, { turnId: outcome, outcome, detail: "x" });
+    }
+    expect(types).toEqual(["broken", "broken", "finished", "finished"]);
   });
 });
 

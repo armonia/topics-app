@@ -16,9 +16,12 @@ hermetic(test);
 const AS_BEFORE = { mac: true, phone: true, sound: { on: true, id: "classic", volume: 50, repeat: 1, quietHours: null } };
 
 async function choose(request: APIRequestContext, type: string, patch: Record<string, unknown>): Promise<void> {
-  const res = await request.put(`${E2E_BASE}/api/notifications/preferences/${type}`, { data: patch });
+  const res = await request.put(`${E2E_BASE}/api/notifications/preferences/${type}`, { headers: INTERFACE, data: patch });
   expect(res.ok(), `the preference was refused: ${res.status()}`).toBe(true);
 }
+
+/** What tells the server the interface from an agent. */
+const INTERFACE = { "X-Topics-Action-Origin": "interface" };
 
 /** Counts the tones the page starts. */
 async function countTones(page: Page): Promise<() => Promise<number>> {
@@ -57,6 +60,8 @@ test.describe("where a notice goes", () => {
       await openApp(page);
       await expect.poll(() => frames.inits(), { timeout: 15_000 }).toBeGreaterThan(0);
 
+      const agent = await request.put(`${E2E_BASE}/api/notifications/preferences/finished`, { data: { mac: false } });
+      expect(agent.status(), "a request that is not the person's changed the notices").toBe(403);
       await choose(request, "finished", { mac: false });
       await runChatTurn(request, quiet.id, "finish please");
       await expectAttention(frames, `topic:${quiet.id}`, { state: "finished", lit: true }, "the chat did not light");
@@ -78,7 +83,7 @@ test.describe("where a notice goes", () => {
     test.info().annotations.push({ type: "spec", description: "NOTIF-ROUTE-03" });
     const topic = await createTopic(request, "Menu della settimana", { provider: "claude-code" });
     const send = async () => {
-      const res = await request.post(`${E2E_BASE}/api/notifications/test`, { data: { type: "decide" } });
+      const res = await request.post(`${E2E_BASE}/api/notifications/test`, { headers: INTERFACE, data: { type: "decide" } });
       expect(res.status()).toBe(200);
       return ((await res.json()) as { channels: Record<string, string> }).channels;
     };

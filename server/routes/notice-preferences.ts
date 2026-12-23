@@ -1,4 +1,5 @@
 import { NOTICE_SOUNDS, NOTICE_TYPES, isNoticeType } from "../../shared/notice-routing";
+import { isPersonByInterface, isPersonForOwnSetting, personOnlyBody } from "../lib/person-signature";
 import { noticePersonOf, patchNoticePreference, readNoticePreference, writeNoticePreference } from "../notices/preferences";
 import { createNoticeTester } from "../notices/test-notice";
 import { sendNotice } from "../push-service";
@@ -14,6 +15,10 @@ import type { AppContext, RouteHandler } from "../types";
  *
  * The person is always the request's own identity: no route takes one from the
  * path or the body, so nobody reaches the preferences of somebody else.
+ *
+ * Changing them is the person's: an agent that turned them off would do it unseen.
+ * The test only refuses an agent: it plays a fixed text a few times a minute at
+ * most, which is not worth a Touch ID, and its answer is sent by the window alone.
  */
 export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
   const { json, readJSON } = ctx;
@@ -33,6 +38,9 @@ export function createNoticePreferencesRouter(ctx: AppContext): RouteHandler {
 
     if (isList) return json({ types: NOTICE_TYPES.map(view), sounds: Object.keys(NOTICE_SOUNDS) });
 
+    if (change ? !(await isPersonForOwnSetting(req, ctx.db)) : !isPersonByInterface(req, ctx.db)) {
+      return json(personOnlyBody(change ? "choosing where the person's notices go" : "testing the person's notices"), 403);
+    }
     const body = await readJSON(req);
     if (change) {
       const type = change[1];

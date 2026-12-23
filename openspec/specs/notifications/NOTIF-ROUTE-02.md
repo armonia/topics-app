@@ -10,6 +10,21 @@ senza persona SHALL avere una chiave sua, mai quella del proprietario. Le finest
 persona SHALL ricevere solo le proprie scelte. L'elenco dei dispositivi iscritti e i loro
 interruttori SHALL mostrare e toccare solo quelli della persona che chiede.
 
+Scrivere una scelta SHALL essere solo della persona: una richiesta con la credenziale di un
+agente, o senza il segno dell'interfaccia, SHALL ricevere 403 `person_only`. Con una chiave
+registrata SHALL servire la firma (o un altro canale di `isVerifiedPerson`); senza chiave
+SHALL bastare l'interfaccia, anche su un Mac nuovo, così la persona non resta chiusa fuori.
+La lettura SHALL restare aperta.
+
+#### Scenario: un agente prova a spegnere gli avvisi
+- **GIVEN** una chiave registrata
+- **WHEN** arriva una scrittura con un token d'agente, senza credenziali, o col solo segno dell'interfaccia
+- **THEN** la risposta SHALL essere 403 e niente SHALL essere scritto
+
+#### Scenario: un Mac nuovo senza chiave
+- **WHEN** la persona cambia una scelta dall'app
+- **THEN** la scelta SHALL essere scritta
+
 #### Scenario: «Finite» spente sul telefono
 - **GIVEN** una persona che ha spento il telefono per «finite»
 - **WHEN** una chat finisce

@@ -637,7 +637,7 @@ function recompose(subject: string, opts: RecomposeOpts): AttentionSnapshot {
         console.warn("[attention] history row failed:", (err as Error)?.message || err);
       }
       // The announce, unless the subject is silenced or a board agent's (rule 2 never lights one).
-      const noticeType = noticeTypeOfSubject(subject, fact?.kind === "finished" || fact?.kind === "error" ? "finished" : "needs-you");
+      const noticeType = noticeTypeOfSubject(subject, fact?.kind === "finished" || fact?.kind === "error" ? "finished" : "needs-you", fact?.kind === "error");
       const route = routeNotice({ type: noticeType, silenced: !!description?.silenced, bornSeen });
       if (route.announce) {
         announce = { title: words.push.title, body: words.push.body, tag: subject, url: words.push.url ?? "/", noticeType,

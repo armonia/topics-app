@@ -17,7 +17,7 @@
 import type { AttentionAnnounce } from '../../../../shared/attention';
 import { taskIdOfSubject, topicIdOfSubject } from '../../../../shared/attention';
 import type { NotifyAction } from '../../../../shared/notify-actions';
-import { DEFAULT_NOTICE_SOUND, type NoticeDeviceChannel, type NoticeSound } from '../../../../shared/notice-routing';
+import { DEFAULT_NOTICE_SOUND, type NoticeDeviceChannel, type NoticeRoute, type NoticeSound } from '../../../../shared/notice-routing';
 import type { NotifyTarget } from './notifyTarget';
 
 export interface AnnounceSettings {
@@ -111,15 +111,16 @@ export function announceBannerOf(raw: unknown, settings: AnnounceSettings, ledge
   const bornSeen = frame.bornSeen === true;
   if (bornSeen && !settings.notifyEvenWhenFocused) return null;
   if (settings.pushSubscribed && !bornSeen) return null;
-  // No route: a server from before the preferences, or a frame of a test.
-  if (announce.route && !announce.route[settings.device]) return null;
+  // Only an explicit no stops it: a route that is missing or incomplete lets the notice through.
+  const route = announce.route as Partial<NoticeRoute> | undefined;
+  if (route?.[settings.device] === false) return null;
   return {
     claimKey: `${subject}#${row.epoch}`,
     title: announce.title,
     body: announce.body,
     tag: announce.tag || subject,
     target: announceTarget(subject),
-    sound: announce.route ? announce.route.sound : DEFAULT_NOTICE_SOUND,
+    sound: route?.sound === undefined ? DEFAULT_NOTICE_SOUND : route.sound,
     ...(announce.actions?.length ? { actions: announce.actions } : {}),
   };
 }
