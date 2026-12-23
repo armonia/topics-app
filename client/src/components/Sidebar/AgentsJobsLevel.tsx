@@ -43,7 +43,7 @@ import { ChildWorkMeter } from '../Board/ChildWorkMeter';
 import { attentionOf, terminalSubject, topicSubject, useAttentionRows } from '../../state/attention';
 import { openAutomation, openAutomationsCalendar } from '../../state/automationTarget';
 import { peekAgentsJobsFilter, takeAgentsJobsFilter } from '../../lib/agentsJobsLink';
-import { exchangeRateOf, formatCurrency } from '../../lib/hubUsage';
+import { useQuotaShare } from '../../state/quotaRate';
 import { JobProjectIcon } from './JobProjectIcon';
 import { useCloseLevel } from '../Shared/levelClose';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
@@ -82,8 +82,6 @@ interface HubReads {
   /** The hub's board and live agents: who works outside Topics. */
   board: unknown;
   live: unknown;
-  /** The proxy's dollar to euro rate, for a session's cost. */
-  rate: number;
   /** reading: nothing answered yet; ok: the hub answered; down: it did not. */
   state: 'reading' | 'ok' | 'down';
   /** The hub's last answer, kept on screen while it is silent. */
@@ -99,19 +97,13 @@ interface HubReads {
  * weigh most of a megabyte, so they are read once a minute, not every round.
  */
 function useHubJobs(enabled: boolean): HubReads & { reread: () => void } {
-  const [reads, setReads] = useState<HubReads>({ queue: null, diary: null, proxy: null, automations: null, board: null, live: null, rate: exchangeRateOf(null), state: 'reading', okAt: null, downSince: null });
+  const [reads, setReads] = useState<HubReads>({ queue: null, diary: null, proxy: null, automations: null, board: null, live: null, state: 'reading', okAt: null, downSince: null });
   const alive = useRef(true);
   const round = useRef(0);
   const read = useCallback(async (force = false) => {
-    const first = round.current === 0;
     if (force || round.current++ % AUTOMATIONS_EVERY === 0) {
       void readJson('/api/hub/automations', NO_STORE).then((automations) => {
         if (alive.current && automations !== null) setReads((r) => ({ ...r, automations }));
-      });
-    }
-    if (first) {
-      void readJson('/api/switchboard/settings', NO_STORE).then((settings) => {
-        if (alive.current && settings !== null) setReads((r) => ({ ...r, rate: exchangeRateOf(settings) }));
       });
     }
     const [queue, diary, proxy, board, live] = await Promise.all([
@@ -218,15 +210,15 @@ function pct(n: number, locale: string): string {
 }
 
 /** Tokens and share of the week, the cost of a row: the same words for every source. */
-function spend(tr: Tr, row: JobRow, locale: string, rate: number): string[] {
+function spend(tr: Tr, row: JobRow, locale: string, quotaOf: (usd: number) => string): string[] {
   const parts: string[] = [];
   if (row.tokens) parts.push(tr('agentsJobs.meta.tokens', { n: shortTokens(row.tokens, locale) }));
   if (row.weekPct) parts.push(tr('agentsJobs.meta.week', { n: pct(row.weekPct, locale) }));
-  if (row.costUsd && row.tone !== 'live') parts.push(tr('agentsJobs.meta.cost', { eur: formatCurrency(row.costUsd, rate, locale) }));
+  if (row.costUsd && row.tone !== 'live') parts.push(tr('agentsJobs.meta.cost', { share: quotaOf(row.costUsd) }));
   return parts;
 }
 
-function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number): string {
+function metaOf(tr: Tr, row: JobRow, locale: string, now: number, quotaOf: (usd: number) => string): string {
   const parts: string[] = [];
   if (row.source === 'topic' || row.source === 'terminal') {
     parts.push(tr(row.source === 'topic' ? 'agentsJobs.src.topic' : 'agentsJobs.src.terminal'));
@@ -238,7 +230,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     if (row.model) parts.push(row.model);
     if (row.project && row.title) parts.push(row.project);
     if (row.onCommand) parts.push(tr('agentsJobs.meta.onCommand'));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
   } else if (row.source === 'proxy') {
     parts.push(tr('agentsJobs.src.proxy'));
     if (row.account) parts.push(row.account);
@@ -247,7 +239,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
     if (row.idleSince) parts.push(tr('agentsJobs.meta.idle', { t: elapsed(tr, now - row.idleSince) }));
     else if (row.activity) parts.push(row.activity.file ? tr(`agentsJobs.act.${row.activity.verb}.file`, { file: row.activity.file }) : tr(`agentsJobs.act.${row.activity.verb}`));
     if (row.requests) parts.push(row.requests === 1 ? tr('agentsJobs.meta.requestsOne') : tr('agentsJobs.meta.requests', { n: row.requests }));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
     if (row.tone === 'ok' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
   } else if (row.source === 'queue') {
     // A job still in line has no executor yet: it is the hub's, and says so.
@@ -279,7 +271,7 @@ function metaOf(tr: Tr, row: JobRow, locale: string, now: number, rate: number):
       parts.push(row.steps.length === 1 ? tr('agentsJobs.meta.phasesOne') : tr('agentsJobs.meta.phases', { n: row.steps.length }));
     }
     if (row.agents) parts.push(row.agents === 1 ? tr('agentsJobs.meta.agentsOne') : tr('agentsJobs.meta.agents', { n: row.agents }));
-    parts.push(...spend(tr, row, locale, rate));
+    parts.push(...spend(tr, row, locale, quotaOf));
     if (row.tone !== 'live' && row.tone !== 'you' && row.durationMs) parts.push(elapsed(tr, row.durationMs));
   }
   return parts.join(' · ');
@@ -333,6 +325,7 @@ export interface AgentsJobsLevelProps {
 
 export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
   const tr = useT();
+  const quotaOf = useQuotaShare();
   const locale = useLocale();
   const { isMobile } = useMobile();
   const now = useSharedNow();
@@ -489,7 +482,7 @@ export function AgentsJobsLevel({ onNavigate }: AgentsJobsLevelProps) {
                 tr={tr}
                 pad={pad}
                 isMobile={isMobile}
-                meta={metaOf(tr, row, locale, now, hub.rate)}
+                meta={metaOf(tr, row, locale, now, quotaOf)}
                 right={rightOf(tr, row, clock, now)}
                 onAutomation={row.automationKey ? () => { onNavigate?.(); openAutomation(row.automationKey!); } : undefined}
                 timelineOpen={timelineOpen === row.key}

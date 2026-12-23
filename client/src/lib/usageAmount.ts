@@ -1,4 +1,3 @@
-import { formatCostCents } from '../components/Chat/toolGrouping';
 import { shortTokens } from './formatTokens';
 
 /**
@@ -12,13 +11,23 @@ export type UsageUnit = 'quota' | 'currency' | 'tokens';
 export interface UsageFigures {
   /** Estimated points of an account's week (100 = the whole week). */
   quotaPct?: number | null;
+  /** The real spend, shown as money only when `metered`. */
   costCents?: number | null;
+  /** A list price with no estimate of its own: it becomes a share through `pointsPerUsd`. */
+  listCents?: number | null;
+  pointsPerUsd?: number | null;
   tokens?: number | null;
   /** The work ran on an API key billed per call. */
   metered?: boolean;
 }
 
 const positive = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+
+/** The only money format of a model's work: two decimals, «<» under a cent. */
+function money(cents: number, locale: string): string {
+  const fmt = (v: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+  return cents < 0.5 ? `<${fmt(0.01)}` : fmt(cents / 100);
+}
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -31,9 +40,8 @@ export function quotaShare(pct: number, locale: string): string {
 }
 
 export function usageAmount(f: UsageFigures, locale: string, tr: Translate): { unit: UsageUnit; text: string } | null {
-  if (f.metered && positive(f.costCents)) return { unit: 'currency', text: formatCostCents(f.costCents, locale) };
-  if (!f.metered && typeof f.quotaPct === 'number' && Number.isFinite(f.quotaPct) && f.quotaPct >= 0) {
-    return { unit: 'quota', text: tr('usage.quota.week', { share: quotaShare(f.quotaPct, locale) }) };
-  }
+  if (f.metered && positive(f.costCents)) return { unit: 'currency', text: money(f.costCents, locale) };
+  const pct = f.quotaPct ?? (positive(f.listCents) && positive(f.pointsPerUsd) ? (f.listCents / 100) * f.pointsPerUsd : null);
+  if (!f.metered && pct !== null && Number.isFinite(pct) && pct >= 0) return { unit: 'quota', text: tr('usage.quota.week', { share: quotaShare(pct, locale) }) };
   return positive(f.tokens) ? { unit: 'tokens', text: tr('usage.tokens', { n: shortTokens(f.tokens, locale) }) } : null;
 }

@@ -228,6 +228,11 @@ export function sharedProjectQuota(db: Database, now: number = Date.now()): Read
   return hit;
 }
 
+/** Points of an account's week per dollar of list price, from the last reading; `null` before the first one or without a history. */
+export function quotaPointsPerUsd(db: Database): number | null {
+  return sharedProjectQuota(db)?.data.rates?.pointsPerUsd ?? null;
+}
+
 /**
  * `{ quotaPct }` to spread on a message or on a frame, empty when it cannot be
  * told. From the last reading, without starting one: every history page and

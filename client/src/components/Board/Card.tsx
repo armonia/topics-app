@@ -58,7 +58,8 @@ import { TaskContextChip } from './TaskContextChip';
 import { TaskChildrenChip } from './TaskChildrenChip';
 import type { EstimateBasis } from '../../../../shared/task-countdown';
 import { useCardRenderer } from './useCardRenderer';
-import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
+import { useQuotaShare, useUsageText } from '../../state/quotaRate';
+import { fmtMs, fmtTok, fmtAttesa, taskCopyText } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
@@ -665,6 +666,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   }, [dragTouchStart, cardLongPress.handlers]);
   const confirm = useConfirm();
   const tr = useT();
+  const usageText = useUsageText();
+  // The bare share: with its «sett.» the band wrapped to a second line on a phone. The tooltip says of what.
+  const quotaOf = useQuotaShare();
+  const cardUsage = task.agentCostCents > 0 ? quotaOf(task.agentCostCents / 100) : '';
   const toast = useToast();
   const personName = useOwnerName();
   // Numeri e date della card seguono la lingua scelta, non una fissata a mano.
@@ -1998,7 +2003,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               ? tr('board.card.effortTitle', {
                 work: fmtMs(task.agentMs),
                 cost: costo ? tr('board.card.effortCost', { cost: costo.toLocaleString(locale) }) : '',
-                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usd: fmtUsd(task.agentCostCents, locale) }) : '',
+                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usage: usageText({ listCents: task.agentCostCents, tokens: costo }) }) : '',
                 cache: task.agentCacheReadTokens > 0
                   ? tr('board.card.effortCache', { context: fmtTok(contesto), cache: fmtTok(task.agentCacheReadTokens) })
                   : '',
@@ -2009,7 +2014,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
           ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
               cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{costo > 0 && ` · ${fmtTok(costo)}`}</>}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
         {/* THE COUNTDOWN AND THE WEIGHT, on a row of their own under the effort chip: inside it they squeezed the
             description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}

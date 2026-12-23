@@ -18,11 +18,9 @@ import { compactCount } from '../../lib/compactCount';
  * fonte è `messages`/`tasks`/`topics`, e la storia sta in cima a
  * `server/services/profile-stats.ts`.
  *
- * ── IL COSTO PORTA CON SÉ CIÒ CHE NON SA ────────────────────────────────────
- * Il totale in dollari è quello MISURATO. Le righe scritte prima dello
- * scorporo della cache hanno un costo gonfiato di un fattore non
- * ricostruibile: non si sommano, e non si nascondono — la riga sotto dice
- * quante ne sono state escluse. Un dato mancante dichiarato è informazione.
+ * ── NESSUN COSTO ──────────────────────────────────────────────────────────
+ * The history of the quota covers a week: a lifetime total has no share to
+ * give, so the consumption here is the token figure alone.
  */
 
 function Cifra({ valore, etichetta, nota }: { valore: string; etichetta: string; nota?: string }) {
@@ -127,19 +125,6 @@ export function ProfileStatsSection() {
     return `${serverHttpBase()}/api/profile/banner.svg${query ? `?${query}` : ''}`;
   };
 
-  const togglePublishCost = useCallback(async () => {
-    if (!appSettings) return;
-    const next = !appSettings.profilePublishCost;
-    setAppSettings((s) => s ? { ...s, profilePublishCost: next } : s);
-    try {
-      const updated = await appSettingsApi.update({ profilePublishCost: next });
-      setAppSettings(updated);
-    } catch {
-      // Ripristina il valore precedente in caso di errore
-      setAppSettings((s) => s ? { ...s, profilePublishCost: !next } : s);
-    }
-  }, [appSettings]);
-
   /** Genera il token di condivisione (idempotente). */
   const handlePublish = useCallback(async () => {
     if (tokenBusy) return;
@@ -231,16 +216,6 @@ export function ProfileStatsSection() {
 
             <Sparkline serie={s.activity.last30} />
 
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-app-border pt-2">
-              <span className="text-mini text-app-text-secondary">
-                {t('profile.stats.spend', { v: s.cost.measuredUsd.toFixed(2) })}
-              </span>
-              {s.cost.uncertainRows > 0 && (
-                <span className="text-mini text-app-text-muted">
-                  {t('profile.stats.uncertain', { n: s.cost.uncertainRows })}
-                </span>
-              )}
-            </div>
 
             {/* Il banner sta qui e non in una scheda sua: è la stessa misura,
                 in un formato che si può portare fuori. */}
@@ -371,27 +346,6 @@ export function ProfileStatsSection() {
                   ? t('profile.public.hintLanOnly')
                   : t('profile.public.hintThisComputer')}
               </p>
-              {/* Toggle spesa: dato personale, opt-in esplicito. Visibile anche
-                  prima di pubblicare: la scelta si fa PRIMA di condividere. */}
-              {/* 12px bastano al mouse e non al DITO: il minimo tattile e' 44,
-                  e il cancello `settings-mobile` lo misura sull'INPUT, non sulla
-                  label che lo avvolge. `coarse:` e' la variante che il resto
-                  dell'app usa per la stessa cosa (questo device si puo' toccare,
-                  non lo schermo e' stretto), quindi col mouse la casella resta
-                  piccola com'era. */}
-              <label className="flex cursor-pointer items-start gap-2 coarse:items-center">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-3 w-3 flex-shrink-0 accent-primary coarse:mt-0 coarse:h-11 coarse:w-11"
-                  checked={appSettings?.profilePublishCost === true}
-                  onChange={togglePublishCost}
-                  disabled={appSettings == null}
-                />
-                <span className="text-mini text-app-text-secondary">
-                  {t('profile.public.showCost')}
-                  <span className="ml-1 text-mini text-app-text-muted">{t('profile.public.showCostHint')}</span>
-                </span>
-              </label>
             </div>
           </>
         )}

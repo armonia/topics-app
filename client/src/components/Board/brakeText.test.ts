@@ -4,6 +4,7 @@
  * @covers HUBBR-20
  */
 import { describe, expect, test } from 'bun:test';
+import { quotaShare } from '../../lib/usageAmount';
 import { brakeChipView, brakeDetail, columnNoteView, heldCount, holdingBrakes, queueChipView, spendWhy, waitingClause, whenLabel, workingClause } from './brakeText';
 import { liveBrakes, readBrakeAnswer } from '../../state/dispatchBrakes';
 import BRAKES_IT from '../../lib/i18n-brakes-it';
@@ -14,6 +15,8 @@ const tr = (key: string, vars: Record<string, string | number> = {}) =>
   (BRAKES_IT[key] ?? key).replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
 
 const NOW = new Date(2026, 10, 5, 12, 0).getTime();
+/** Two dollars for a tenth of a point, as `useQuotaShare` writes it. */
+const share = (usd: number) => quotaShare(usd * 0.045, 'en');
 const AT_1420 = new Date(2026, 10, 5, 14, 20).getTime();
 const TOMORROW_0930 = new Date(2026, 10, 6, 9, 30).getTime();
 
@@ -123,7 +126,7 @@ describe('the 24h spend cap, which stops every card whatever its provider', () =
 
   test('on the narrow layout the chip names the spend cap, since the gauge is off screen', () => {
     const state = readBrakeAnswer({ ...answer, brakes: [], held: [] }, NOW);
-    expect(queueChipView(state, NOW, tr, 'it', true)?.who).toBe(tr('brake.spend.who'));
+    expect(queueChipView(state, NOW, tr, 'it', share)?.who).toBe(tr('brake.spend.who'));
     expect(queueChipView(state, NOW, tr, 'it')).toBeNull();
   });
 
@@ -143,7 +146,7 @@ describe('the 24h spend cap, which stops every card whatever its provider', () =
   test('the reason reads in English too', () => {
     const en = (key: string, vars: Record<string, string | number> = {}) =>
       (BRAKES_EN[key] ?? key).replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`));
-    expect(spendWhy(readBrakeAnswer(answer, NOW).spend!, NOW, en, 'en')).toBe('35.59 of 30 USD, resumes tomorrow at 01:56');
+    expect(spendWhy(readBrakeAnswer(answer, NOW).spend!, NOW, en, 'en', share)).toBe('≈1.6% of ≈1.3% of the week, resumes tomorrow at 01:56');
   });
 });
 

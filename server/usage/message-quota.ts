@@ -21,6 +21,9 @@ import { isMeteredProvider } from "../../shared/provider-labels";
 import { HOUR_MS } from "./person-usage";
 import { callWeight } from "./project-calls";
 
+/** A weight is a list price in micro-dollars. */
+const MICRO_USD = 1_000_000;
+
 export interface QuotaRates {
   /** First and last whole hour (since epoch) the reading covers; the last one is still running. */
   firstHour: number;
@@ -29,6 +32,8 @@ export interface QuotaRates {
   byHour: Record<number, number>;
   /** The same over the last 24 hours: what a message of the running hour is priced at. */
   recent: number | null;
+  /** Points per dollar of list price over the whole window: for a total that has no hour of its own. */
+  pointsPerUsd: number | null;
 }
 
 export interface Spend { ts: number; weight: number }
@@ -70,12 +75,16 @@ export function quotaRates(spend: readonly Spend[], points: ReadonlyMap<number, 
   const byHour: Record<number, number> = {};
   let recentPoints = 0;
   let recentWeight = 0;
+  let allPoints = 0;
+  let allWeight = 0;
   for (const [h, w] of weights) {
     const p = points.get(h) ?? 0;
+    allPoints += p;
+    allWeight += w;
     if (w > 0) byHour[h] = p / w;
     if (h > lastHour - 24) { recentPoints += p; recentWeight += w; }
   }
-  return { firstHour: Math.floor(sinceMs / HOUR_MS), lastHour, byHour, recent: recentPoints > 0 ? recentPoints / recentWeight : null };
+  return { firstHour: Math.floor(sinceMs / HOUR_MS), lastHour, byHour, recent: recentPoints > 0 ? recentPoints / recentWeight : null, pointsPerUsd: allPoints > 0 ? (allPoints / allWeight) * MICRO_USD : null };
 }
 
 /** The message's points, or `null` when the week's history cannot price it: the reader falls back to tokens. */

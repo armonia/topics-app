@@ -8,7 +8,6 @@
 
 import type { ToolCall } from '../../types';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
-import { formatTokens as sharedFormatTokens } from '../../lib/formatTokens';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { coalesceBrowserOpens, type BrowserMarker } from './browserOpens';
 import { viewOf, type ViewOpen } from './viewOpens';
@@ -183,27 +182,6 @@ export function firstFailedTool(tools: ToolCall[]): { id: string; firstLine: str
  */
 export function isWhollyFailed(summary: Pick<ToolGroupSummary, 'errors' | 'total'>): boolean {
   return summary.total > 0 && summary.errors === summary.total;
-}
-
-/** Costo in centesimi → stringa breve per la riga del tool: `$0.0012` sotto un
- *  dollaro (quattro decimali, un'azione costa poco), `$1.20` sopra. Torna ''
- *  per zero/non-finito così il chiamante può ometterlo. */
-export function formatCostCents(cents: number, locale: string = 'en'): string {
-  if (!Number.isFinite(cents) || cents <= 0) return '';
-  const usd = cents / 100;
-  const fmt = (v: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-  // Never more than two decimals: a smaller figure reads as "less than a cent", the exact one is on hover.
-  return usd < 0.005 ? `<${fmt(0.01)}` : fmt(usd);
-}
-
-/** Token → stringa compatta: `1.2k`, `340`, `1.5M`. Il fallback quando il
- *  prezzo del modello non è noto. */
-export function formatTokensCompact(tokens: number): string {
-  // Variante compatta: il vuoto (non "0") quando non c'e' niente da mostrare,
-  // e un decimale solo sotto i 10k. Il resto — incluso il confine con i
-  // milioni, che qui stampava "1000k" a 999.600 — e' lib/formatTokens.
-  if (!Number.isFinite(tokens) || tokens <= 0) return '';
-  return sharedFormatTokens(tokens, { decimals: tokens < 10_000 ? 1 : 0, millionDecimals: 1 });
 }
 
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */

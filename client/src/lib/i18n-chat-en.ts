@@ -304,6 +304,7 @@ const CHAT_EN: Dict = {
   'chat.meta.why.currency': 'Real spend: this chat uses a pay-per-use API key.',
   'usage.quota.week': '{share} wk',
   'usage.tokens': '{n} tokens',
+  'chat.tool.usageTitle': 'What this action used. {tokens}',
   'chat.meta.inTools': '{duration} in tools',
   'chat.meta.turnDurationTitle': 'Turn duration: from the request to the last output',
   ...VIEWS_EN,

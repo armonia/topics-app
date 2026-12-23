@@ -98,6 +98,18 @@ Il consumo SHALL essere la percentuale stimata della settimana di un account; se
 - **WHEN** la chat usa una chiave API a consumo
 - **THEN** la riga mostra la spesa in valuta
 
+#### Scenario: Stessa unità ovunque
+- **WHEN** un'altra superficie mostra un consumo che conosce solo a listino (azioni, card, tetti, dashboard, account, progetti)
+- **THEN** lo scrive in quota coi punti per dollaro misurati sugli ultimi 7 giorni, e senza storico in token o con un trattino
+- **AND** il denaro resta solo per le chiavi API a consumo, i crediti API prepagati e i server a noleggio, e un test fallisce se compare altrove
+
+#### Scenario: Un tetto si legge in quota e non si sposta da solo
+- **GIVEN** un tetto salvato in centesimi e un rapporto punti per dollaro che cambia
+- **WHEN** la casella mostra la quota e si esce senza scrivere
+- **THEN** il tetto salvato resta identico
+- **WHEN** si scrive una quota diversa
+- **THEN** il tetto viene salvato in centesimi al rapporto di quel momento
+
 #### Scenario: Le quote di un'ora tornano
 - **GIVEN** più messaggi Claude nella stessa ora, anche di chat senza transcript collegato
 - **WHEN** gli account hanno perso 4 punti in quell'ora

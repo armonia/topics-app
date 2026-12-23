@@ -15,7 +15,7 @@ import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
 import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
-import { providerLabel } from '../../../../shared/provider-labels';
+import { isMeteredProvider, providerLabel } from '../../../../shared/provider-labels';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
@@ -189,6 +189,7 @@ export const MessageBubble = memo(function MessageBubble({
     agent: topic.provider ? providerLabel(topic.provider) : undefined,
     model: msg.model ? friendlyModelLabel(msg.model) : undefined,
     durationMs: msg.latencyMs ?? undefined,
+    metered: isMeteredProvider(topic.provider),
     failed: !!turnErrorOf(msg),
   }), [topic.provider, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
