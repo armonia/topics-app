@@ -40,6 +40,8 @@ struct FakeProbe {
     live: Mutex<Result<Value, String>>,
     /// Ciò che ogni comando ha stampato, per processId (`/api/scripts/<id>/output`).
     output: Mutex<HashMap<String, String>>,
+    /// What `/api/scripts/<id>/end` answers, by processId: Topics remembers the end of a row it no longer lists.
+    ends: Mutex<HashMap<String, Value>>,
     /// Il file che Topics segue per un comando (`follows`), per processId.
     follows: Mutex<HashMap<String, String>>,
     /// `/api/topics/<id>/messages`: `None` = illeggibili, e il tick non decide niente sugli esiti.
@@ -51,7 +53,7 @@ struct FakeProbe {
 
 impl FakeProbe {
     fn new() -> Arc<FakeProbe> {
-        Arc::new(FakeProbe { scripts: Mutex::new(Ok(json!({"scripts": []}))), live: Mutex::new(Ok(json!({"rows": []}))), output: Mutex::default(), follows: Mutex::default(), msgs: Mutex::default(), activity: Mutex::new(Err("attività non leggibile".into())), calls: Mutex::default() })
+        Arc::new(FakeProbe { scripts: Mutex::new(Ok(json!({"scripts": []}))), live: Mutex::new(Ok(json!({"rows": []}))), output: Mutex::default(), ends: Mutex::default(), follows: Mutex::default(), msgs: Mutex::default(), activity: Mutex::new(Err("attività non leggibile".into())), calls: Mutex::default() })
     }
     fn set_scripts(&self, v: Vec<Value>) {
         *self.scripts.lock().unwrap() = Ok(json!({ "scripts": v }));
@@ -86,6 +88,10 @@ impl Probe for FakeProbe {
     fn script_log(&self, id: &str) -> Result<(String, Option<String>), String> {
         let out = self.script_output(id)?;
         Ok((out, self.follows.lock().unwrap().get(id).cloned()))
+    }
+    fn script_end(&self, id: &str) -> Result<Value, String> {
+        self.calls.lock().unwrap().push(format!("end {id}"));
+        self.ends.lock().unwrap().get(id).cloned().ok_or_else(|| "Topics: HTTP 404".into())
     }
     fn messages(&self, _topic: &str) -> Result<Value, String> {
         self.msgs.lock().unwrap().clone().ok_or_else(|| "messaggi non leggibili".into())
@@ -1978,22 +1984,23 @@ async fn a_lost_job_is_relaunched_once_and_the_chat_reads_one_line() {
     h.done();
 }
 
-/// The agent finds the lost job already did its work: no relaunch, one line «era già fatto».
+/// The agent finds the lost job already did its work: no relaunch and no line about a loss.
 #[tokio::test]
-async fn a_lost_job_that_already_did_its_work_is_closed_as_done_with_one_line() {
+async fn a_lost_job_that_already_did_its_work_is_closed_as_done_without_a_loss_line() {
     let h = Harness::new("lost-done", "printf 'FATTO: la pagina risulta già pubblicata'");
     let id = h.owner_job("p9", "pubblica offerta", day());
     h.probe.set_scripts(vec![script("altro", "running", None, false)]);
     for m in [20, 21, 22, 23] {
         h.tick(day() + m * MIN).await;
     }
-    assert_eq!(lost_lines(&h, id), ["⚠️ «pubblica offerta» si era perso dalle 11:23: era già fatto."]);
+    h.tick(day() + 60 * MIN).await;
+    assert!(lost_lines(&h, id).is_empty(), "{:?}", h.lines());
     assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 1, "no relaunch");
     assert!(!h.all_outbox_text().contains("FATTO"), "the answer of the round is not a message");
     h.done();
 }
 
-/// The relaunch is lost too: the final notice, no round to the agent and no third launch.
+/// The relaunch is lost too: a round that only checks, then the final notice and no third launch.
 #[tokio::test]
 async fn a_lost_relaunch_gets_the_final_notice_and_no_other_relaunch() {
     let h = Harness::new("lost-twice", "printf RILANCIATO");
@@ -2016,7 +2023,9 @@ async fn a_lost_relaunch_gets_the_final_notice_and_no_other_relaunch() {
     let said = lost_lines(&h, relaunch);
     assert_eq!(said.len(), 1, "{:?}", h.lines());
     assert!(said[0].starts_with("⚠️ «pubblica offerta» si è perso di nuovo dalle ") && said[0].ends_with(": non sono riuscito a rilanciarlo."), "{}", said[0]);
-    assert_eq!(h.calls().len(), 1, "no round for the lost relaunch");
+    let calls = h.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls[1].contains("NON FATTO") && !calls[1].contains("retry_of"), "{}", calls[1]);
     assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_jobs"), 2, "no third launch");
     assert_eq!(lost_lines(&h, id).len(), 1);
     h.done();
@@ -2084,4 +2093,174 @@ fn no_word_to_type_and_no_lost_jobs_block_are_left_in_the_sources() {
             assert!(!src.contains(gone), "{name} still has {gone}");
         }
     }
+}
+
+/// The body of `GET /api/scripts/<id>/end` as Topics writes it for a `run_command` that left the list
+/// (`server/routes/processes.forgotten-end.test.ts` holds the server to these names).
+fn end_body(id: &str, status: &str, exit: i64) -> Value {
+    json!({"processId": id, "status": status, "exitCode": exit, "startedAt": iso(day()), "completedAt": iso(day() + 5 * MIN)})
+}
+
+/// The list as Topics answers it once ten newer commands pushed the finished one out of it.
+fn others() -> Vec<Value> {
+    (0..10).map(|i| script(&format!("newer-{i}"), "done", Some(0), false)).collect()
+}
+
+/// 22/12, job 3425: exit 0, push and page online, then «si era perso, era già fatto».
+/// @covers CHANNELS-05
+#[tokio::test]
+async fn a_finished_command_that_left_the_list_is_not_announced_as_lost() {
+    let h = Harness::new("forgotten-first", "printf 'FATTO'");
+    let id = h.owner_job("p9", "pubblica offerta", day());
+    h.probe.set_scripts(others());
+    h.probe.ends.lock().unwrap().insert("p9".into(), end_body("p9", "done", 0));
+    for m in [20, 21, 22, 23, 60] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert!(!h.all_outbox_text().contains("si era perso"), "{}", h.all_outbox_text());
+    assert_ne!(h.state(id).0, "lost");
+    let code: Option<i64> = h.db.lock().unwrap().query_row("SELECT exit_code FROM bg_jobs WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    assert_eq!(code, Some(0));
+    h.done();
+}
+
+/// 21/12, job 3315: the third attempt had passed, then «non sono riuscito a rilanciarlo».
+/// @covers CHANNELS-05
+#[tokio::test]
+async fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice() {
+    let h = Harness::new("forgotten-third", "printf 'FATTO'");
+    let id = h.owner_job("p9", "prova", day());
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET attempt = 3 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(others());
+    h.probe.ends.lock().unwrap().insert("p9".into(), end_body("p9", "done", 0));
+    for m in [20, 21, 22, 23, 60] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert!(!h.all_outbox_text().contains("non sono riuscito a rilanciarlo"), "{}", h.all_outbox_text());
+    assert_ne!(h.state(id).0, "lost");
+    h.done();
+}
+
+/// From the second attempt on, the loss is checked before it is told: a round that relaunches nothing.
+/// @covers CHANNELS-05
+#[tokio::test]
+async fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effect() {
+    let h = Harness::new("lost-again-done", "printf 'FATTO'");
+    let id = h.owner_job("p9", "prova", day());
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET attempt = 3 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(others());
+    for m in [20, 21, 22, 23, 60, 90] {
+        h.tick(day() + m * MIN).await;
+    }
+    let calls = h.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].contains("FATTO") && !calls[0].contains("retry_of"), "{}", calls[0]);
+    assert!(lost_lines(&h, id).is_empty(), "{:?}", h.lines());
+    h.done();
+}
+
+/// A sub-agent launched only to check joins the chain: the answer FATTO still wins over it.
+/// @covers CHANNELS-05
+#[tokio::test]
+async fn a_checking_agent_does_not_turn_done_into_relaunched() {
+    let h = Harness::new("lost-checker", "printf 'FATTO'");
+    let id = h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca fornitori", day());
+    make_lost(&h, id, day() + 360 * MIN, 1);
+    h.probe.set_live(vec![json!({"kind": "agent", "id": "a2", "name": "controllo", "state": "running", "startedAt": iso(store::now_ms() + 5_000)})]);
+    *h.probe.msgs.lock().unwrap() = Some(json!({"messages": []}));
+    h.tick(day() + 361 * MIN).await;
+    assert!(lost_lines(&h, id).is_empty(), "{:?}", h.lines());
+    h.done();
+}
+
+/// The one-off marker and its fix land together: a fix that fails leaves no marker, so the next start runs it again.
+#[test]
+fn a_one_off_fix_that_fails_leaves_no_done_marker() {
+    let h = Harness::new("once-done-atomic", "printf mai");
+    let id = h.owner_job("p-old", "copia vecchia", day());
+    make_lost(&h, id, day(), 2);
+    let file = h.dir.join("channels.sqlite");
+    {
+        let c = h.db.lock().unwrap();
+        c.execute("DELETE FROM once_done", []).unwrap();
+        c.execute("CREATE TRIGGER no_notes BEFORE INSERT ON bg_notes BEGIN SELECT RAISE(ABORT, 'no'); END", []).unwrap();
+    }
+    drop(store::open(file.to_str().unwrap()).unwrap());
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM once_done WHERE name = 'lost_told_backfill'"), 0);
+    h.db.lock().unwrap().execute("DROP TRIGGER no_notes", []).unwrap();
+    drop(store::open(file.to_str().unwrap()).unwrap());
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM once_done WHERE name = 'lost_told_backfill'"), 1);
+    assert_eq!(count(&h, "SELECT COUNT(*) FROM bg_notes WHERE mark = 'lost_told'"), 1);
+    h.done();
+}
+
+/// A message leaving for the chat at `at`, through the outbox like the real ones (`invio:<turn>`, `manda:`).
+fn say_at(h: &Harness, origin: &str, at: i64, text: &str) {
+    let outbox = Outbox::new(h.db.clone(), HashMap::new(), Some(Arc::new(move || at)));
+    outbox.enqueue(jarvis_channels::outbox::Message { channel: "whatsapp", chat: "1", thread: Some("th1"), text, origin, media: None });
+}
+
+fn turn_of(h: &Harness, job: i64) -> i64 {
+    h.db.lock().unwrap().query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [job], |r| r.get(0)).unwrap()
+}
+
+fn progress_lines(h: &Harness) -> Vec<String> {
+    h.lines().into_iter().filter(|l| l.0.starts_with("bg:")).map(|l| l.3).collect()
+}
+
+// the sentences of 22/12, as they left for the chat
+const SLIPS_TO_13_30: &str = "⏳ Sito r47: le correzioni sono finite, compresi i collegamenti che ora stanno al massimo su 3 righe da 768 px in su. Il revisore la sta riguardando, quindi la consegna slitta alle 13:30.";
+const DELIVERS_BY_19: &str = "Preso: faccio ripassare da capo al nuovo Opus tutti i tuoi feedback, con mockup, mano e braccio rifatti per primi. Te lo consegno qui come r48 con le affiancate entro le 19:00.";
+
+/// 22/12 12:19: «in corso da 18 h 12 min, oltre la stima di 18 h 8 min» fifteen minutes after «la consegna slitta alle
+/// 13:30», said by a send no turn owns (`manda:`): one work runs in the thread, so the time is its own.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_delivery_moved_by_voice_is_the_estimate_of_the_progress_line() {
+    let h = Harness::new("due-moved", "printf mai");
+    let started = utc(17, 7) - DAY;
+    let id = h.owner_job("p1", "Sito r47", started);
+    h.db.lock().unwrap().execute("UPDATE bg_jobs SET eta_min = 1088 WHERE id = ?1", [id]).unwrap();
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    say_at(&h, "manda:", utc(11, 4), SLIPS_TO_13_30);
+    // a step with a duration of its own does not take the place of the time told to the person
+    h.probe.set_output("p1", "Il revisore ricontrolla, circa 5 min\n");
+    h.tick(utc(11, 19)).await;
+    let t = progress_lines(&h);
+    // 71 minutes: the line writes hours from two on
+    assert!(t.last().unwrap().contains("manca circa 71 min"), "{t:?}");
+    h.done();
+}
+
+/// 22/12 14:43: «Te lo consegno qui come r48 … entro le 19:00», then four lines «stima non data».
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn a_delivery_time_said_at_launch_is_told_by_the_first_progress_line() {
+    let h = Harness::new("due-launch", "printf mai");
+    let id = h.owner_job("p1", "Sito r48", utc(13, 44));
+    h.probe.set_scripts(vec![script("p1", "running", None, false)]);
+    say_at(&h, &format!("invio:{}", turn_of(&h, id)), utc(13, 43), DELIVERS_BY_19);
+    h.tick(utc(13, 59)).await;
+    let t = progress_lines(&h);
+    assert!(t.last().unwrap().contains("in corso da 15 min, manca circa 4 h 1 min"), "{t:?}");
+    h.done();
+}
+
+/// With two works in a thread the time belongs to the work of the turn that says it; said by no turn, to neither.
+/// @covers CHANNELS-PROGRESS-01
+#[tokio::test]
+async fn in_a_thread_with_two_works_the_time_stays_with_the_turn_that_said_it() {
+    let h = Harness::new("due-two", "printf mai");
+    let a = h.owner_job("p1", "landing", day());
+    // an hour earlier: two works, not two jobs of one
+    h.owner_job("p2", "fatture", day() - 60 * MIN);
+    h.probe.set_scripts(vec![script("p1", "running", None, false), script("p2", "running", None, false)]);
+    say_at(&h, &format!("turno:{}", turn_of(&h, a)), day() + MIN, "La landing: te la consegno entro le 13:00.");
+    say_at(&h, "manda:", day() + 2 * MIN, "La consegna slitta alle 18:00.");
+    h.tick(day() + 16 * MIN).await;
+    let said = progress_lines(&h).join("\n");
+    let line = |name: &str| said.lines().find(|l| l.contains(name)).unwrap_or_else(|| panic!("{said}")).to_string();
+    assert!(line("landing").contains("manca circa 104 min"), "{said}");
+    assert!(line("fatture").contains("stima non data"), "{said}");
+    h.done();
 }

@@ -68,7 +68,7 @@ export async function bootBootSweeps(scope: AfterTerminalsWs) {
     // genuinely-dead one is cleaned by its .finally / the next boot. Never orphan
     // a possibly-live turn on an unconfirmed read.
     let listConfirmed = false;
-    if (aiBridgeEnabled()) {
+    if (aiBridgeEnabled() || nativeDetachedEnabled()) {
       for (let attempt = 0; attempt < 4 && !listConfirmed; attempt++) {
         try {
           await getAiBridgeClient().ensureConnected();

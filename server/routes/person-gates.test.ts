@@ -3,8 +3,10 @@
  * registered (card 023cba88): the interface mark alone gets a 403, the app's
  * signature passes, and the direction that does NOT concede (switching off,
  * revoking, cancelling) stays open to everyone. Each case fails if the gate on
- * its route is taken away.
+ * its route is taken away. The confirmation of a mail or a Google write is the
+ * one that asks for a click and no signature.
  *
+ * @covers PERSON-SIG-01
  * @covers PERSON-SIG-06
  * @covers PERSON-SIG-07
  */
@@ -13,6 +15,8 @@ import type { Database } from "bun:sqlite";
 import type { KeyObject } from "node:crypto";
 import type { AppContext, RouteHandler } from "../types";
 import { createChatMoveRoutes } from "./chat-move";
+import { createToolResponseRoutes } from "./topics-tool-response";
+import { _resetOutboundHolds, confirmOutbound, CONFIRM_LABEL, type ConfirmOutcome } from "../lib/outbound-gate";
 import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createTasksRouter } from "./tasks";
 import { createJobsService } from "../schedule/jobs-service";
@@ -21,7 +25,7 @@ import { buildEngine, fakeRunner, migratedDb } from "../schedule/command-test-su
 import { hasMoveGrant, setMoveGrant } from "../lib/chat-move";
 import { projectIdForPath } from "../services/tasks";
 import { _resetRoutedAsks, pendingRoutedAsk, routeAskToTaskThread } from "../services/board-ask-routing";
-import { cancelAsk } from "../lib/ask-user-bridge";
+import { cancelAsk, deliverAnswer } from "../lib/ask-user-bridge";
 import { topicSessionKey } from "../services/agent-census";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { makeCtx, setCiPhaseMode } from "./tasks-test-support";
@@ -120,6 +124,58 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
   });
 });
 
+describe("PERSON-SIG-01: a mail or a Google write is confirmed with one click, key registered and no signature", () => {
+  afterEach(() => { _resetOutboundHolds(); });
+
+  /** The send gate waiting on a chat panel, and the real route that answers it. */
+  function waitingSend(toolName: string, session: string) {
+    const row = { id: "row-send", tool_calls: JSON.stringify([{ id: "tool-send", name: toolName, status: "running" }]), blocks: null };
+    const db = migratedDb();
+    const ctx = {
+      db: {
+        prepare: (sql: string) => (sql.includes("FROM messages") ? { get: () => undefined, all: () => [row] } : db.prepare(sql)),
+        query: (sql: string) => db.query(sql),
+        transaction: (fn: () => void) => db.transaction(fn),
+      },
+      loadActiveThread: () => [{ id: row.id }],
+      json: (data: unknown, status = 200) => Response.json(data, { status }),
+      errorResponse: (status: number, error: string) => Response.json({ error }, { status }),
+      readJSON: async (r: Request) => r.json(),
+      broadcastToAll: () => {},
+      getTopicBySessionKey: () => undefined,
+      updateToolCallFields: () => {},
+    } as unknown as AppContext;
+    const route = createToolResponseRoutes(ctx, { resolveProvider: () => ({}) as never, answerRelay: { enqueue: () => {} } as never });
+    let outcome: ConfirmOutcome | null = null;
+    const gate = confirmOutbound(
+      { db: ctx.db as never, comment: () => null, deliver: (k, a) => deliverAnswer(k, a), lastToolRow: () => row, paint: () => {} },
+      { sessionKey: session, toolName, summary: "Preventivo -> cliente@esempio.test", digest: "d1", legMs: 3_000 } as never,
+    ).then((o) => (outcome = o));
+    const click = (headers: Record<string, string>) => enter(route, "POST", "/api/chat/tool-response", {
+      body: { sessionKey: session, toolCallId: "tool-send", response: { kind: "questions", answers: { "outbound:d1": CONFIRM_LABEL } } },
+      headers,
+    });
+    return { click, gate, outcome: () => outcome };
+  }
+
+  for (const [what, toolName] of [["a mail", "mcp__topics__send_mail"], ["a Google write", "mcp__topics__google_call"]] as const) {
+    test(`${what}: nothing leaves before the click or on an agent's, the interface click sends it unsigned`, async () => {
+      const session = `chat:send-${toolName}`;
+      const send = waitingSend(toolName, session);
+      try {
+        await Bun.sleep(20);
+        expect(send.outcome()).toBeNull();
+        expect((await send.click({ ...INTERFACE_MARK, ...DAEMON_TOKEN })).status).toBe(403);
+        expect((await send.click({})).status).toBe(403);
+        await Bun.sleep(20);
+        expect(send.outcome()).toBeNull();
+        expect((await send.click(INTERFACE_MARK)).status).toBe(200);
+        expect((await send.gate).state).toBe("granted");
+      } finally { cancelAsk(session, "end of test"); await send.gate; }
+    });
+  }
+});
+
 describe("PERSON-SIG-06: the board's reserved controls", () => {
   let db: Database;
   let router: RouteHandler;
@@ -209,14 +265,17 @@ describe("PERSON-SIG-06: the board's reserved controls", () => {
     const reply = (id: string, content: string, askId: string, signed: boolean) =>
       enter(router, "POST", `/api/boards/${PID}/tasks/${id}/comments`, { body: { content, answerTo: askId }, signed });
 
-    test("Conferma with the mark alone stays a note and the question stays open; signed it is delivered", async () => {
+    test("Conferma from the interface is delivered with no signature; before it, and from an agent, the question stays open", async () => {
       const q = await openConfirmation();
       try {
-        const unsigned = await (await reply(q.id, "Conferma", q.askId, false)).json() as { delivery: string };
-        expect(unsigned.delivery).toBe("note");
         expect(pendingRoutedAsk(q.id)?.askId).toBe(q.askId);
-        const signed = await (await reply(q.id, "Conferma", q.askId, true)).json() as { delivery: string };
-        expect(signed.delivery).toBe("answered");
+        const agent = await enter(router, "POST", `/api/boards/${PID}/tasks/${q.id}/comments`, {
+          body: { content: "Conferma", answerTo: q.askId }, headers: { ...INTERFACE_MARK, ...DAEMON_TOKEN },
+        });
+        expect(((await agent.json()) as { delivery: string }).delivery).toBe("note");
+        expect(pendingRoutedAsk(q.id)?.askId).toBe(q.askId);
+        const person = await (await reply(q.id, "Conferma", q.askId, false)).json() as { delivery: string };
+        expect(person.delivery).toBe("answered");
         expect(pendingRoutedAsk(q.id)).toBeNull();
       } finally { cancelAsk(q.session, "end of test"); }
     });

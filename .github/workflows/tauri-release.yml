@@ -255,9 +255,6 @@ jobs:
       - name: Build PTY bridge sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-pty-bridge.sh macos
-      - name: Build turn host sidecar (macOS universal)
-        if: runner.os == 'macOS'
-        run: ./scripts/build-turn-host-sidecar.sh macos
       - name: Build PTY bridge sidecar (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -306,6 +303,23 @@ jobs:
       - name: Build WebRTC bridge sidecar (Linux)
         if: runner.os == 'Linux' && steps.webrtc-bridge-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-webrtc-bridge.sh linux
+
+      # Build the Rust turn host sidecar (binaries/turn-host-<triple>). Native turns
+      # run only in this binary, and an installed app has no source tree to build it
+      # from: the compiled server finds it beside its own executable
+      # (turn-host-binary.ts turnHostBinary). WITHOUT it every native turn fails in the
+      # chat. See scripts/build-turn-host-sidecar.sh. Must run BEFORE tauri build so the
+      # externalBin (tauri.conf.json) resolves.
+      - name: Build turn host sidecar (macOS universal)
+        if: runner.os == 'macOS'
+        run: ./scripts/build-turn-host-sidecar.sh macos
+      - name: Build turn host sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./scripts/build-turn-host-sidecar.sh windows
+      - name: Build turn host sidecar (Linux)
+        if: runner.os == 'Linux'
+        run: ./scripts/build-turn-host-sidecar.sh linux
 
       - name: Build client (Vite → public/, the Tauri frontendDist)
         working-directory: client
@@ -512,6 +526,17 @@ jobs:
   # partirebbe proprio quando un build e' rosso, che e' precisamente il caso da
   # recuperare. `create-release` deve invece essere riuscito davvero — senza la
   # sua `release_id` non c'e' niente da misurare ne' da pubblicare.
+
+      # The signed app must still run its own server: the hardened runtime denied it the JIT,
+      # and releases shipped that way because nothing ever launched the packaged binary.
+      - name: The packaged server answers (signed macOS bundle)
+        if: runner.os == 'macOS'
+        run: |
+          server="$PWD/desktop-tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos/Topics.app/Contents/MacOS/topics-server"
+          codesign -dv "$server" 2>&1 | grep -E 'flags=|Signature=' || true
+          SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
+
+
   publish:
     needs: [create-release, build]
     # The job always runs: with publish=false it still composes latest.json,
@@ -591,7 +616,7 @@ jobs:
       # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
       # and null == false in an expression, which would skip the publish there.
       - name: Publish the release
-        if: ${{ format('{0}', inputs.publish) != 'false' }}
+        if: ${{ format('{0}', inputs.publish) != 'false' && needs.build.result == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
