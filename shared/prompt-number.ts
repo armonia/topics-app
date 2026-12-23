@@ -34,6 +34,34 @@ export const MACHINE_ROW_SQL = `(typeof(blocks) = 'text' AND (${MACHINE_ROW_KIND
 /** The gateway's context envelope: a user-role row that is not a prompt (exported for the SQL twin of this test). */
 export const CONTEXT_PREFIX = "[Chat messages since your last reply";
 
+/**
+ * How a user-role row nobody typed and nobody marked opens: the envelope above,
+ * the server's own continuations, and the messages a script sends to restart a
+ * chat. Whole sentences, not words, so a person who writes about them is still
+ * counted. New machine rows carry a mark; this list is for those that cannot.
+ */
+export const MACHINE_TEXT_PREFIXES: readonly string[] = [
+  CONTEXT_PREFIX,
+  "[Topics] The server restarted in the middle of your previous turn.",
+  "[Topics] Your previous turn was cut by an error before it finished.",
+  "Interrupted again (resume #",
+  "LAST TURN on `",
+  "Il limite d'uso è passato: riprendi esattamente da dove ti eri fermato", // allow-italian: how a stored row opens, compared, never shown
+  "La sessione si era fermata perché l'uso di Claude era finito", // allow-italian: how a stored row opens, compared, never shown
+  "Il tuo turno precedente su questo task è stato interrotto", // allow-italian: how a stored row opens, compared, never shown
+  "Il tuo turno si è interrotto (processo terminato)", // allow-italian: how a stored row opens, compared, never shown
+  "<system-reminder>",
+];
+
+const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
+
+/** A row another agent wrote: shown as a message, but not the person's. */
+const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown }): boolean =>
+  b.kind === "agent-message" || (b.kind === "steered" && b.byAgent === true);
+
+/** The rows `isPersonPrompt` refuses by their blocks, as SQL (same guard as `MACHINE_ROW_SQL`). */
+export const NOT_PERSON_ROW_SQL = `(${MACHINE_ROW_SQL} OR (typeof(blocks) = 'text' AND (blocks LIKE '%"kind":"agent-message"%' OR (blocks LIKE '%"kind":"steered"%' AND blocks LIKE '%"byAgent":true%'))))`;
+
 export interface NumberableMessage {
   id: string;
   role: string;
@@ -44,8 +72,8 @@ export interface NumberableMessage {
 export function isPersonPrompt(m: NumberableMessage, machineIds?: ReadonlySet<string>): boolean {
   if (m.role !== "user") return false;
   if (machineIds?.has(m.id)) return false;
-  if ((m.content ?? "").startsWith(CONTEXT_PREFIX)) return false;
-  return !(m.blocks ?? []).some((b) => (MACHINE_ROW_KINDS as readonly string[]).includes(b.kind));
+  if (opensLikeMachine(m.content ?? "")) return false;
+  return !(m.blocks ?? []).some((b) => (MACHINE_ROW_KINDS as readonly string[]).includes(b.kind) || isAgentBlock(b));
 }
 
 /**

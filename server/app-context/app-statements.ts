@@ -196,7 +196,8 @@ export function createAppStatements({ db }: { db: Database }) {
       `SELECT id, parent_id, branch_index, partial, role FROM messages WHERE session_key = ? ORDER BY sort_order ASC`,
     ),
     getContextEnvelopeIds: db.prepare(
-      `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user' AND substr(content, 1, length(?2)) = ?2`,
+      `SELECT id FROM messages WHERE session_key = ?1 AND role = 'user'
+         AND EXISTS (SELECT 1 FROM json_each(?2) p WHERE substr(content, 1, length(p.value)) = p.value)`,
     ),
     /** The partial rows of a session only, for the "empty partial" filter. */
     getPartialContents: db.prepare(`SELECT id, content FROM messages WHERE session_key = ? AND partial = 1`),

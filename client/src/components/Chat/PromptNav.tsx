@@ -1,0 +1,183 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, List } from 'lucide-react';
+import { useT } from '../../hooks/useT';
+import { searchApi } from '../../lib/api';
+import { useFindPaneId } from '../../state/findRegistry';
+import { registerPromptStep } from '../../state/promptStep';
+import { requestScrollToMessage } from '../../state/scrollToMessage';
+import { Spinner } from '../Shared/Spinner';
+import { promptText, type PromptEntry } from '../../../../shared/prompt-index';
+import type { ChatMessage } from '../../types';
+import { PromptList } from './PromptList';
+import { promptEdge, promptLineHeight, promptLineTop } from './promptLanding';
+import { usePromptIndex } from './usePromptIndex';
+import { useReadingPrompt } from './useReadingPrompt';
+
+interface PromptNavProps {
+  topicId: string;
+  sessionKey: string;
+  /** The settled rows of the list: a token of the answer does not change them. */
+  items: readonly ChatMessage[];
+  numbers: ReadonlyMap<string, number>;
+  /** The messages above the loaded page are not here yet. */
+  partial: boolean;
+  /** The transcript's box, whose top the line follows. */
+  listRef: RefObject<HTMLElement | null>;
+  scrollerEl: HTMLElement | null;
+  hidden: boolean;
+  isMobile: boolean;
+}
+
+/**
+ * The person's own messages, one gesture away (CHAT-MYPROMPTS-01, -02): the
+ * message being answered by what is on screen stays on one line at the top once
+ * it has scrolled out, with the one before, the one after and the whole list.
+ *
+ * Laid over the transcript, never in its flow: appearing it moves nothing. A
+ * sibling of the `role="log"` box, so a scroll is not announced as a message.
+ */
+export const PromptNav = memo(function PromptNav({ topicId, sessionKey, items, numbers, partial, listRef, scrollerEl, hidden, isMobile }: PromptNavProps) {
+  const tr = useT();
+  const paneId = useFindPaneId() ?? topicId;
+  const navRef = useRef<HTMLElement>(null);
+  const listButtonRef = useRef<HTMLButtonElement>(null);
+  const { prompts, rowOf, numberAt } = usePromptIndex(sessionKey, items, numbers, partial);
+
+  /** Where the last jump went. While the reader stays there the line stays too, or the second press of an arrow would find no arrow. */
+  const [cursor, setCursor] = useState<{ topicId: string; id: string; n: number; key: number } | null>(null);
+  const at = cursor?.topicId === topicId && cursor.n <= prompts.length ? cursor : null;
+  const isPromptRow = useCallback((row: number) => numbers.has(items[row]?.id ?? ''), [numbers, items]);
+  const reading = useReadingPrompt({
+    scrollerEl,
+    lineRef: navRef,
+    edgePx: promptEdge(isMobile),
+    numberAt,
+    lastNumber: prompts.length,
+    isPromptRow,
+    cursorKey: at?.key ?? 0,
+    cursorRow: at ? rowOf.get(at.id) ?? -1 : null,
+    onCursorLost: useCallback(() => setCursor(null), []),
+  });
+
+  const goTo = useCallback((p: PromptEntry) => {
+    if (!p.id) return; // counted, not named yet
+    setCursor((prev) => ({ topicId, id: p.id, n: p.n, key: (prev?.key ?? 0) + 1 }));
+    requestScrollToMessage(topicId, p.id, 'top');
+  }, [topicId]);
+  const adjacent = (n: number, dir: -1 | 1): PromptEntry | undefined => {
+    const p = prompts[n - 1 + dir];
+    return p?.id ? p : undefined;
+  };
+
+  const n = at?.n ?? reading.n;
+  const current = prompts[n - 1];
+  const shown = !hidden && !!current?.id && (at !== null || reading.out);
+
+  // From the keyboard the first ⌥↑ goes to the top of the answer being read,
+  // which is what «my last message» means at the end of a long one.
+  const step = (dir: -1 | 1): boolean => {
+    if (hidden || !current) return false;
+    const target = dir < 0 && !at && reading.out ? current : adjacent(n, dir);
+    if (target) goTo(target);
+    return !!target;
+  };
+  const stepRef = useRef(step);
+  useLayoutEffect(() => { stepRef.current = step; });
+  useEffect(() => registerPromptStep(paneId, (dir) => stepRef.current(dir)), [paneId]);
+
+  // The line follows the top of the transcript: the find bar or a strip above it push both.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const nav = navRef.current;
+    if (!list || !nav) return;
+    const place = () => {
+      nav.style.top = `${promptLineTop(list)}px`;
+      nav.style.left = `${list.offsetLeft}px`;
+      nav.style.width = `${list.offsetWidth}px`;
+    };
+    const ro = new ResizeObserver(place);
+    ro.observe(list);
+    place();
+    return () => ro.disconnect();
+  }, [listRef]);
+
+  const [listOpen, setListOpen] = useState(false);
+  const [openText, setOpenText] = useState<string | null>(null);
+  const expanded = shown && openText === current.id;
+  const button = 'h-full w-7 coarse:w-11 flex items-center justify-center flex-shrink-0 text-app-text-muted hover:text-app-text hover:bg-app-hover -outline-offset-2 aria-disabled:opacity-40 aria-disabled:pointer-events-none';
+  const before = adjacent(n, -1);
+  const after = adjacent(n, 1);
+
+  // The line lies outside the scroller: a wheel over it is still the reader's
+  // wheel on the transcript, gesture included.
+  const onWheel = (e: React.WheelEvent) => {
+    if (!scrollerEl || (e.target as Element).closest('[data-testid="my-prompt-text"], [data-popover]')) return;
+    scrollerEl.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaMode: e.deltaMode, ctrlKey: e.ctrlKey }));
+    if (!e.ctrlKey) scrollerEl.scrollBy(0, e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY);
+  };
+
+  return (
+    <nav ref={navRef} onWheel={onWheel} aria-label={tr('chat.prompts.nav')} className="absolute z-10 h-0">
+      {current && (
+        <div
+          data-testid="my-prompt-line"
+          data-prompt-number={current.n}
+          data-shown={shown}
+          inert={!shown}
+          className={`chat-measure bg-surface border border-t-0 border-app-border rounded-b-md max-md:border-x-0 max-md:rounded-none overflow-hidden transition-opacity duration-instant motion-reduce:transition-none ${shown ? '' : 'opacity-0 pointer-events-none'}`}
+        >
+          <div className="flex items-stretch" style={{ height: promptLineHeight(isMobile) }}>
+            <button
+              type="button"
+              data-testid="my-prompt-go"
+              title={tr('chat.prompts.goTo', { n: current.n })}
+              className="flex-1 min-w-0 flex items-center gap-1.5 px-4 max-md:px-2 text-left text-compact text-app-text-secondary hover:text-app-text -outline-offset-2"
+              onClick={() => goTo(current)}
+            >
+              {/* New nodes for a new message: «#9» becoming «#10» would push the text beside it. */}
+              <span key={`n-${current.id}`} className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">#{current.n}</span>
+              <span key={current.id} className="truncate">{current.text}</span>
+              {at && partial && !rowOf.has(at.id) && <Spinner size={12} />}
+            </button>
+            <button type="button" className={button} data-testid="my-prompt-prev" title={tr('chat.prompts.prev')} aria-label={tr('chat.prompts.prev')} aria-disabled={!before} onClick={() => { if (before) goTo(before); }}>
+              <ArrowUp size={14} aria-hidden />
+            </button>
+            <button type="button" className={button} data-testid="my-prompt-next" title={tr('chat.prompts.next')} aria-label={tr('chat.prompts.next')} aria-disabled={!after} onClick={() => { if (after) goTo(after); }}>
+              <ArrowDown size={14} aria-hidden />
+            </button>
+            <button ref={listButtonRef} type="button" className={button} data-testid="my-prompt-list-open" title={tr('chat.prompts.list')} aria-label={tr('chat.prompts.list')} aria-haspopup="dialog" aria-expanded={listOpen} onClick={() => setListOpen((v) => !v)}>
+              <List size={14} aria-hidden />
+            </button>
+            {/* On a phone the words need that width: the message itself is one tap away. */}
+            {!isMobile && (
+              <button type="button" className={button} data-testid="my-prompt-expand" title={tr('chat.prompts.full')} aria-label={tr('chat.prompts.full')} aria-expanded={expanded} onClick={() => setOpenText(expanded ? null : current.id)}>
+                <ChevronDown size={14} aria-hidden className={expanded ? 'rotate-180' : ''} />
+              </button>
+            )}
+          </div>
+          {expanded && (
+            <WholePrompt key={current.id} sessionKey={sessionKey} prompt={current} loaded={items[rowOf.get(current.id) ?? -1]?.content} maxHeight={(scrollerEl?.clientHeight ?? 0) * 0.4} />
+          )}
+        </div>
+      )}
+      <PromptList open={listOpen} anchorRef={listButtonRef} prompts={prompts} current={n} onClose={() => setListOpen(false)} onPick={(p) => { setListOpen(false); goTo(p); }} />
+    </nav>
+  );
+});
+
+/** The whole text of a prompt, from its row or, above the loaded page, from the server. */
+function WholePrompt({ sessionKey, prompt, loaded, maxHeight }: { sessionKey: string; prompt: PromptEntry; loaded: string | undefined; maxHeight: number }) {
+  const [fetched, setFetched] = useState<string | null>(null);
+  const missing = loaded === undefined;
+  useEffect(() => {
+    if (!missing) return;
+    let stale = false;
+    searchApi.promptText(sessionKey, prompt.id).then(({ text }) => { if (!stale) setFetched(text); }, () => { /* the excerpt stays */ });
+    return () => { stale = true; };
+  }, [missing, sessionKey, prompt.id]);
+  return (
+    <div data-testid="my-prompt-text" tabIndex={0} style={{ maxHeight }} className="overflow-y-auto overscroll-contain border-t border-app-border px-4 max-md:px-2 py-2 text-compact text-app-text whitespace-pre-wrap break-words">
+      {loaded !== undefined ? promptText(loaded) : fetched ?? prompt.text}
+    </div>
+  );
+}
