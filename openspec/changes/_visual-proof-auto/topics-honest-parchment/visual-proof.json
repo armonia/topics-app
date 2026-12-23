@@ -608,5 +608,21 @@
       "3440": "review-3440.jpg"
     },
     "reference": "appearance-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Segmented.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "1440": "project-menu-1440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectQuotaMenu.tsx",
+    "widths": {
+      "375": "project-menu-375.jpg",
+      "1440": "project-menu-1440.jpg"
+    },
+    "reference": "project-menu-before-1440.jpg"
   }
 ]

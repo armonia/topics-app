@@ -103,6 +103,8 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
         ariaLabel={tr('projectQuota.limit')}
         testId="project-quota-limit"
+        // Nine steps on one line of a 320 px menu were «1…», «2…»: two lines, read whole.
+        columns={5}
         disabled={busy}
       />
       {proposal !== null && (

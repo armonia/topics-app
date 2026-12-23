@@ -30,3 +30,12 @@ lasciata, scorrimento compreso.
 #### Scenario: una finestra di 390 px
 - **WHEN** apro Sposta dal menu di una chat
 - **THEN** le voci lasciano il posto alla lista, il pannello è largo come prima e «‹ Sposta» riporta alle voci
+
+#### Scenario: col dito, a 375 px
+- **WHEN** tengo premuta una chat, tocco Sposta e poi «‹ Sposta»
+- **THEN** il livello sta nel menu alla stessa larghezza, e il ritorno è un bersaglio di almeno 44 px
+
+#### Scenario: un livello sopra una pagina web nella app desktop
+- **GIVEN** una scheda del browser accanto alla colonna, dipinta dalla vista nativa
+- **WHEN** un livello di lato la attraversa
+- **THEN** la vista si fa da parte e il livello si vede; chiuso il livello, la pagina torna
