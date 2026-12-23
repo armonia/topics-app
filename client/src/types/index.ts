@@ -383,6 +383,11 @@ export interface WSOpenProjectMessage {
   projectPath: string;
 }
 
+export interface WSOpenTabMessage {
+  type: 'open-tab';
+  path: string;
+}
+
 export interface WSDragMessage {
   type: 'drag:start' | 'drag:end' | 'drag:accepted' | 'drag:drop';
   /** Originating window id. Some emit sites only set `windowId`; receivers
@@ -1301,6 +1306,7 @@ export type WSMessage =
   | WSTopicSwitchCompleteMessage
   | WSTopicSwitchMessage
   | WSOpenProjectMessage
+  | WSOpenTabMessage
   | WSDragMessage
   | WSPresenceAnnounceMessage
   | WSSubscribeMessage

@@ -806,7 +806,8 @@ function closeTurn(id: string, completed: boolean): void {
     writeWhenFree(`archive of child ${id}`, () => {
       const now = first ? topic : d.getTopicBySessionKey(sessionKey);
       first = false;
-      if (!now || now.archived || isSubagentEngaged(getDatabase(), id)) return;
+      // No row any more: moved out from under its parent while this waited, it is the person's.
+      if (!now || now.archived || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
       if (d.archive) d.archive(now);
       else d.saveTopic({ ...now, archived: true, updatedAt: new Date().toISOString() }, false);
     });
