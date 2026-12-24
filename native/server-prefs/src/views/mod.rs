@@ -94,8 +94,8 @@ pub fn list(dir: &Path, limit: Option<&str>) -> Result<Value, NotOurs> {
 
 /// What an MCP Apps host needs to show a view: the document (or the bare markup)
 /// and the origins its photos come from.
-fn app(id: &str, spec: &Value, origin: &str, language: Language, fragment: bool) -> Result<Value, NotOurs> {
-    let (markup, domains) = html::fragment(spec, language, &format!("{origin}{}", view_path(id)))?;
+fn app(id: &str, spec: &Value, origin: &str, language: Language, fragment: bool, local: Option<&mut html::LocalImage<'_>>) -> Result<Value, NotOurs> {
+    let (markup, domains) = html::fragment(spec, language, &format!("{origin}{}", view_path(id)), local)?;
     let html = if fragment { markup } else { html::document(spec["title"].as_str().unwrap_or(""), language, &markup) };
     Ok(json!({
         "uri": format!("ui://topics/view/{id}"),
@@ -106,9 +106,9 @@ fn app(id: &str, spec: &Value, origin: &str, language: Language, fragment: bool)
 }
 
 /// `GET /api/views/:id/app`.
-pub fn app_of(view: &Stored, origin: &str, language: Language) -> Result<Value, NotOurs> {
+pub fn app_of(view: &Stored, origin: &str, language: Language, local: Option<&mut html::LocalImage<'_>>) -> Result<Value, NotOurs> {
     let id = view.raw.get("id").and_then(Value::as_str).ok_or(NotOurs)?;
-    app(id, view.spec(), origin, language, false)
+    app(id, view.spec(), origin, language, false, local)
 }
 
 pub struct Published {
@@ -117,7 +117,8 @@ pub struct Published {
 }
 
 /// `POST /api/sessions/:sessionKey/views`, the body already parsed.
-pub fn publish(dir: &Path, body: &Value, topic_id: Option<&str>, origin: &str, language: Language, now: i64) -> Result<Published, NotOurs> {
+#[allow(clippy::too_many_arguments)]
+pub fn publish(dir: &Path, body: &Value, topic_id: Option<&str>, origin: &str, language: Language, now: i64, local: Option<&mut html::LocalImage<'_>>) -> Result<Published, NotOurs> {
     let spec = match spec::normalize(body)? {
         Ok(spec) => spec,
         Err(errors) => {
@@ -128,7 +129,7 @@ pub fn publish(dir: &Path, body: &Value, topic_id: Option<&str>, origin: &str, l
     getrandom::fill(&mut random).map_err(|_| NotOurs)?;
     let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
     // Drawn before it is written: what cannot be drawn here is Bun's to store.
-    let drawn = app(&id, &spec, origin, language, true)?;
+    let drawn = app(&id, &spec, origin, language, true, local)?;
     let mut stored = Map::new();
     stored.insert("id".into(), Value::from(id.as_str()));
     stored.insert("spec".into(), spec.clone());

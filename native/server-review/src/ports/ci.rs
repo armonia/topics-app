@@ -406,7 +406,8 @@ pub trait QueueHooks: Send + Sync {
         false
     }
     /// `None`: this queue closes no mark, the card is noted and asked again.
-    async fn abandon(&self, _project_id: &str, _task_id: &str, _why: &str) -> Option<()> {
+    /// `Some(Err)`: closing it failed, and the round of the queue fails with it.
+    async fn abandon(&self, _project_id: &str, _task_id: &str, _why: &str) -> Option<Got<()>> {
         None
     }
     async fn bisect(&self, _project_id: &str, _task_ids: &[String]) -> Option<Culprits> {

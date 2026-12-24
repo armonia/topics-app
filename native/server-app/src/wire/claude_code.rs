@@ -42,7 +42,7 @@ use topics_server_claude_code::ports::bridge::BridgeHost;
 use topics_server_claude_code::ports::provider::{ClaudeSettings, PromptShaping};
 use topics_server_claude_code::ports::session::*;
 use topics_server_claude_code::provider::anthropic_http::ReqwestHttp;
-use topics_server_claude_code::provider::api_adapter::{api_config, ClaudeApiAdapter};
+use topics_server_providers::claude_api_adapter::{api_config, ClaudeApiAdapter};
 use topics_server_claude_code::provider::claude_api::{ApiDeps, ChatMessage, ClaudeApiProvider, SdkEnv};
 use topics_server_claude_code::session::hook_token::{hook_token_path, legacy_hook_token_paths, resolve_hook_token};
 use topics_server_claude_code::session::jsval;

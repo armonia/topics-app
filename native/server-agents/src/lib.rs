@@ -8,6 +8,7 @@
 //! tracker) or calls a model is not claimed.
 
 pub mod channels;
+pub mod edit;
 pub mod env;
 pub mod fsx;
 pub mod health;
@@ -15,6 +16,7 @@ pub mod js;
 pub mod registry;
 pub mod settings;
 pub mod slice;
+pub mod stale;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
