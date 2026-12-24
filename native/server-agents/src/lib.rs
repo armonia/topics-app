@@ -1,6 +1,7 @@
-//! The agent routes of the Topics server (part of slice S8 of the Rust port),
-//! with no transport. [`Routes::answer`] takes a request and gives the reply Bun
-//! would give; `None` hands the request back to Bun untouched.
+//! The agent routes of the Topics server (part of slice S8 of the Rust port).
+//! [`Routes::answer`] takes a request and gives the reply Bun would give; `None`
+//! means that Bun would throw there, and Bun is asked. The server hooks in
+//! through [`slice`].
 //!
 //! Ported here: what reads or writes files and the channel bridge's database.
 //! Whatever needs Bun's memory (MCP fleet, provider registry, Claude session
@@ -10,40 +11,23 @@ pub mod channels;
 pub mod env;
 pub mod fsx;
 pub mod health;
-pub mod http;
 pub mod js;
 pub mod registry;
 pub mod settings;
+pub mod slice;
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use axum::response::Response;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
+use topics_server_core::Reply;
 
 pub use env::Env;
-pub use http::Reply;
 
 const CACHE: Duration = Duration::from_secs(60);
 const ACTIVITY_DAYS: i64 = 7;
-
-/// The paths claimed, `{id}` standing for one segment.
-pub const PATHS: [(&str, &[&str]); 14] = [
-    ("/api/stt/vuota", &["POST"]),
-    ("/api/mcp/gateway/settings", &["GET"]),
-    ("/api/skills/load", &["POST"]),
-    ("/api/providers/endpoints", &["GET"]),
-    ("/api/agent-channels", &["GET"]),
-    ("/api/agent-channels/card/{id}", &["GET"]),
-    ("/api/agent-channels/messages", &["GET"]),
-    ("/api/agent-channels/places", &["GET"]),
-    ("/api/agent-channels/activity", &["GET"]),
-    ("/api/agent-config", &["GET"]),
-    ("/api/agent-config/persona", &["GET"]),
-    ("/api/agent-permissions", &["GET"]),
-    ("/api/agent-permissions/stopped", &["GET"]),
-    ("/api/agents", &["GET", "POST"]),
-];
 
 pub struct Request<'a> {
     pub method: &'a str,
@@ -52,6 +36,8 @@ pub struct Request<'a> {
     pub query: Option<&'a str>,
     pub authorization: Option<&'a str>,
     pub daemon_token: Option<&'a str>,
+    /// The gate found a guest: what Bun refuses a guest is refused here.
+    pub guest: bool,
     pub user_agent: Option<&'a str>,
     pub body: &'a [u8],
 }
@@ -83,10 +69,6 @@ fn remembered(slot: &Mutex<Option<Cached>>, fresh: impl FnOnce() -> Option<Value
     Some(value)
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
-
 fn body_json(body: &[u8]) -> Option<Value> {
     // `req.json()` decodes as UTF-8, replacing what is not, and drops a BOM.
     let text = String::from_utf8_lossy(body);
@@ -110,15 +92,15 @@ impl Routes {
         Some(self.channels_db()?.map_or(empty, |db| read(&db)))
     }
 
-    pub fn answer(&self, request: &Request) -> Option<Reply> {
+    pub fn answer(&self, request: &Request) -> Option<Response> {
         let query: Vec<(String, String)> = url::form_urlencoded::parse(request.query.unwrap_or("").as_bytes()).into_owned().collect();
         let param = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
         let env = &self.env;
-        let ok = |value: Value| Some(Reply::json(200, &value));
+        let ok = |value: Value| Some(Reply::json(value));
         match (request.method, request.path) {
             ("POST", "/api/stt/vuota") => {
                 let body = body_json(request.body);
-                // A body that is literally `null` makes Bun answer 500.
+                // A body that is literally `null` makes Bun throw.
                 if body.as_ref().is_some_and(Value::is_null) {
                     return None;
                 }
@@ -153,7 +135,7 @@ impl Routes {
             ("GET", "/api/agent-channels/activity") => {
                 let both = remembered(&self.activity, || {
                     self.read_db(json!({ "rows": [], "turns": [] }), |db| {
-                        let now = now_ms();
+                        let now = js::now_ms();
                         json!({ "rows": channels::activity(db, ACTIVITY_DAYS, now), "turns": channels::turns(db, ACTIVITY_DAYS, now) })
                     })
                 })?;
@@ -166,7 +148,7 @@ impl Routes {
                 ok(json!({ "messages": messages }))
             }
             ("GET", "/api/agent-permissions") => match param("agent").filter(|a| !a.is_empty()) {
-                None => Some(Reply::json(400, &json!({ "error": "agent is required" }))),
+                None => Some(Reply::json_status(400, json!({ "error": "agent is required" }))),
                 Some(agent) => ok(registry::permissions(env, agent)?),
             },
             ("GET", "/api/agent-permissions/stopped") => self.stopped(&param),
@@ -175,7 +157,7 @@ impl Routes {
                 let flags = registry::PersonaFlags { walled: flag("walled"), owner: flag("owner"), private: flag("private") };
                 match registry::persona(env, param("agent").unwrap_or(""), &flags)? {
                     Some(persona) => ok(persona),
-                    None => Some(Reply::json(404, &json!({ "error": "unknown agent" }))),
+                    None => Some(Reply::json_status(404, json!({ "error": "unknown agent" }))),
                 }
             }
             ("GET", "/api/agent-config") => {
@@ -192,11 +174,14 @@ impl Routes {
             }
             ("GET", "/api/agents") => ok(json!({ "agents": registry::agents(env)? })),
             ("POST", "/api/agents") => {
-                let Some(body) = body_json(request.body) else { return Some(Reply::json(400, &json!({ "error": "invalid JSON body" }))) };
+                if request.guest {
+                    return Some(Reply::json_status(403, json!({ "error": "guest_forbidden" })));
+                }
+                let Some(body) = body_json(request.body) else { return Some(Reply::json_status(400, json!({ "error": "invalid JSON body" }))) };
                 let _one = self.creating.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                 match registry::create(env, &body)? {
                     Ok(agent) => ok(json!({ "ok": true, "agent": agent })),
-                    Err(message) => Some(Reply::json(400, &json!({ "error": message }))),
+                    Err(message) => Some(Reply::json_status(400, json!({ "error": message }))),
                 }
             }
             ("GET", path) => {
@@ -211,7 +196,7 @@ impl Routes {
         }
     }
 
-    fn stopped<'a>(&self, param: &impl Fn(&str) -> Option<&'a str>) -> Option<Reply> {
+    fn stopped<'a>(&self, param: &impl Fn(&str) -> Option<&'a str>) -> Option<Response> {
         let or = |name: &str, default: f64| {
             let read = js::parse_number(param(name).unwrap_or(""));
             let read = if param(name).is_none() { default } else { read };
@@ -227,7 +212,7 @@ impl Routes {
             let title = row["chat"].as_str().and_then(|chat| titles.get(chat)).cloned().unwrap_or(Value::Null);
             row["chatTitle"] = title;
         }
-        Some(Reply::json(200, &result))
+        Some(Reply::json(result))
     }
 }
 
