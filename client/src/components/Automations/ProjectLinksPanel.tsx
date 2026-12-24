@@ -60,7 +60,7 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
   const ready = linksToConfirm(onScreen, picks);
 
   const after = async () => { await read(); onLinked(); };
-  const takeBack = (answer: { undo: ProjectLinkRef[] } | { unrefuse: ProjectLinkRef[] }) => {
+  const takeBack = (answer: { undo: ProjectLinkRef[] } | { reconsider: ProjectLinkRef[] }) => {
     void projectLinksApi.answer(answer).then(after).catch((cause: Error) => toast.error(cause.message));
   };
   const send = async (work: () => Promise<void>) => {
@@ -79,7 +79,7 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
   const refuse = (subject: ProjectLinkSubject) => send(async () => {
     const refs = [{ kind: subject.kind, id: subject.id, projectId: subject.suggestion!.projectId }];
     await projectLinksApi.answer({ refuse: refs });
-    toast.info(tr('pl.refused', { name: subject.name }), UNDO_MS, { label: tr('pl.undo'), onClick: () => takeBack({ unrefuse: refs }) });
+    toast.info(tr('pl.refused', { name: subject.name }), UNDO_MS, { label: tr('pl.undo'), onClick: () => takeBack({ reconsider: refs }) });
   });
 
   const row = (subject: ProjectLinkSubject) => (

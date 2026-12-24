@@ -155,7 +155,7 @@ describe("the person's answer", () => {
     expect(jobs.get("job-backup").projectId).toBeNull();
     expect(store.get(harbor)!.channelChats).toEqual([]);
     await call("POST", { refuse: both });
-    await call("POST", { unrefuse: both });
+    await call("POST", { reconsider: both });
     expect((await subjects()).find((s) => s.id === "job-backup")!.suggestion).toEqual({ projectId: harbor, reason: "name" });
   });
 
