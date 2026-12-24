@@ -61,7 +61,7 @@ function git(target: Target, cwd: string, ...args: string[]): void {
 }
 
 /** A repository with an origin, and two worktrees made by hand, outside Topics' root. */
-function writeRepos(target: Target, root: string) {
+function writeRepository(target: Target, root: string) {
   const repo = join(root, "s9");
   mkdirSync(repo, { recursive: true });
   git(target, repo, "init", "--initial-branch=main");
@@ -115,7 +115,7 @@ export function cases(target: Target, repo: string): Case[] {
   const { kept, keep, later } = memory();
   const real = repo !== "/unused";
   const projects = real ? dirname(repo) : "/unused";
-  if (real) writeRepos(target, projects);
+  if (real) writeRepository(target, projects);
   if (real) mkdirSync(join(target.dataDir, "uploads"), { recursive: true });
   const s9 = join(projects, "s9");
   const byHand = join(projects, "s9-by-hand");
