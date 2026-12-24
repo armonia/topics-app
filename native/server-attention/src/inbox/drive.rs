@@ -224,6 +224,9 @@ pub fn drive(op: &str, input: &Value) -> Result<Value, String> {
             let jobs = client_jobs::legacy_table_to_jobs(&input["table"])?;
             Ok(json!({ "jobs": jobs, "rules": client_jobs::client_jobs_to_rules(&jobs, input["label"].as_str()) }))
         }
+        "scenario" => run(super::drive_round::scenario(input))?,
+        "adapter" => run(super::drive_round::adapter(input))?,
+        "mailRead" => run(super::drive_round::mail_read(input))?,
         "python" => Ok(Value::Object(client_jobs::python_dict_constant(text("source"), text("name"))?)),
         "script" => {
             let db = Connection::open(text("db")).map_err(|e| e.to_string())?;

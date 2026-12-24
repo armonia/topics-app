@@ -171,18 +171,18 @@ impl Inbox {
                 } else {
                     state.more.remove(&mailbox.name);
                 }
-                RoundOutcome::Read
+                Ok(RoundOutcome::Read)
             }
             Err(message) => {
                 lock(&self.0.state).more.remove(&mailbox.name);
                 let (name, now_ms) = (mailbox.name.clone(), self.0.world.now_ms());
-                self.0.db.write(move |c| store::record_failure(c, &name, &message, now_ms)).await?;
-                RoundOutcome::Failed
+                self.0.db.write(move |c| store::record_failure(c, &name, &message, now_ms)).await.map(|()| RoundOutcome::Failed)
             }
         };
+        // Released however the round ended, a failure that could not be written included.
         let (name, owner) = (mailbox.name.clone(), self.0.owner.clone());
         self.0.db.write(move |c| store::release_lease(c, &name, &owner)).await?;
-        Ok(outcome)
+        outcome
     }
 
     async fn check_health(&self, mailbox: &Mailbox) -> Result<(), DbError> {
@@ -251,8 +251,11 @@ impl Inbox {
                     break;
                 }
             }
-            if !lock(&self.0.state).early.get(&mailbox.name).copied().unwrap_or(false) {
-                break;
+            // Looked at and removed under one lock: a bell between the two would be lost.
+            let mut state = lock(&self.0.state);
+            if !state.early.get(&mailbox.name).copied().unwrap_or(false) {
+                state.early.remove(&mailbox.name);
+                return;
             }
         }
         lock(&self.0.state).early.remove(&mailbox.name);
