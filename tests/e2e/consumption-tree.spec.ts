@@ -39,7 +39,7 @@ function machine(calendar: number, notices: number, search: number): Consumption
     node("asks", "card", "Scegliere il fornitore delle mappe", 0, { state: "waiting", open: { cardId: "k1", boardId: "b1" } }),
     node("line", "chat", "Prove della fatturazione", 0, { state: "queued", reason: { code: "check-slot", position: 2 } }),
     node("i1", "chat", "Note di rilascio", 0.1, { state: "idle" }), node("i2", "chat", "Domande aperte", 0, { state: "idle" }),
-    node("far", "card", "Suite sul nodo", null, { state: "working", elsewhere: "cloud" }),
+    node("k2", "card", "Suite sul nodo", null, { state: "working", elsewhere: "cloud" }),
   ];
   const service = [node("server", "process", "bun", 3), node("service:ended", "ended", null, 9)];
   const topics = [node("project:web", "project", "acme-web", total(web), { children: web }), node("service", "service", null, total(service), { children: service })];
