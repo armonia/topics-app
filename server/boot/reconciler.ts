@@ -81,6 +81,10 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       const repo = await repoOf(task);
       return repo ? outsideMain(repo, task.deliveryBranch, task.deliveryCommit) : undefined;
     },
+    returnConflict: async (projectId, taskId) => {
+      if (!late.returnConflict) throw new Error("the conflict step is not ready");
+      return late.returnConflict(projectId, taskId);
+    },
     noCode: (taskId) => readNoCode(taskId, { svc: deps.svc, repoOf, onMain, outsideMain }),
     rerunCi: async (taskId, head) => {
       const task = deps.svc.get(taskId)?.task;

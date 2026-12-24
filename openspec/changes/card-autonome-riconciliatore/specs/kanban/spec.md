@@ -194,6 +194,26 @@ Rilanci di un check e di un'unione SHALL avere ciascuno un tetto di 6 tentativi 
 - **WHEN** passano altri giri
 - **THEN** non parte un altro tentativo e la card mostra la causa, che tocca alla persona e il prossimo promemoria
 
+#### Scenario: a generated list conflicts only on GitHub
+- **GIVEN** a delivery whose only conflict is on the generated migrations list, which GitHub does not merge as `union`
+- **WHEN** the conflict step reads it
+- **THEN** the server SHALL merge main into the branch, regenerate the list and publish with a plain push, with no agent turn
+
+#### Scenario: the conflict goes back to the author
+- **GIVEN** two cards that changed the same lines of one file, and the first on main
+- **WHEN** the second cannot merge and `conflict` is `ai`
+- **THEN** its author SHALL get the files and the card that changed them, redo the base with a rebase on a branch that needs no forced push, and a new pull request SHALL replace the old one
+
+#### Scenario: the content changed with the new base
+- **GIVEN** a land a person asked for before the conflict
+- **WHEN** the redone delivery does not carry the same work
+- **THEN** that approval SHALL NOT apply, and the delivery is reviewed again
+
+#### Scenario: the conflict does not get resolved
+- **GIVEN** 3 rounds on one card since a person last wrote on it
+- **WHEN** the delivery still conflicts
+- **THEN** no other round SHALL start, and the card SHALL show the reason and that it is a person's
+
 ### Requirement: KANBAN-RECON-08 — Nessuna card ferma senza motivo e ora di ripresa
 
 Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e un'ora di ripresa, scritti entro 30 minuti. All'ora di ripresa il riconciliatore SHALL rivalutarla. Una causa sconosciuta SHALL essere scritta come tale, con ripresa. La soglia di 30 minuti vale anche per la nota di BOARD-UNSTICK-01, modificata in questa change (era di 60).

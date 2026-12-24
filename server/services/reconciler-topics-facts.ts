@@ -218,6 +218,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
           ? { state: "pass", commit: t.deliveryCommit }
           : reviewOf(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
+        conflictStuck: sameCommit(t.ownership?.conflictStuckCommit, t.deliveryCommit),
         landFailure: deps.landFailure?.(cardId) ?? null,
       };
     },

@@ -82,6 +82,7 @@ function sweepThrowawayCheckouts(nodeChecks: ReturnType<typeof createNodeCheckWo
 }
 
 export function bootTasksRouter(scope: AfterPreviewDelivery) {
+  const worktreeIdOfPath = (absPath: string) => ctx.worktreeStore.list().find((w) => w.absPath === absPath)?.id;
   const { DISPATCH_WORKSPACE_DIR, abortHeadlessTurn, activeStreams, auditOneLanding, autoLandTurnCount, browserService, ctx, db, deliveryBranchDeps, dispatchExtraPaths, dispatcherSvc, landingQueue, listKnownDeliveryRepoRoots, listSelectableProjectDirs, memSignal, repoRootForCard, scheduledCards, taskAutoMerge, taskCheckoutRef, taskDeliveryRef, taskDispatcher, worktreeOfTask } = scope;
 
   // The card's branch on origin, and its pull request on the card: the one check a local delivery and a node's both pass.
@@ -168,6 +169,16 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       return workRefRefusal(wt.absPath);
     },
     taskPublishBranch: (taskId) => publishCardBranch(taskId),
+    switchTaskBranch: async (taskId, branch) => {
+      const wt = worktreeOfTask(taskId);
+      if (!wt || wt.mode !== "branch") return false;
+      // `-C`: the same name asked twice (a retried round) lands on the branch already made.
+      const made = await defaultRunGit(wt.absPath, ["switch", "-C", branch]);
+      if (made.code !== 0) return false;
+      const id = worktreeIdOfPath(wt.absPath);
+      if (id) ctx.worktreeStore.update(id, { branchName: branch });
+      return true;
+    },
     // Il task ha (o ha avuto) un tentativo con worktree di ramo registrato?
     // Usato dal cancello `review_needs_commit` per distinguere «non ho trovato
     // il worktree» da «questo task non ha mai avuto un ramo»: un task senza
@@ -261,6 +272,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
       late.relaunchLand = api.relaunchLand;
       late.autoLandIsWaiting = api.autoLandIsWaiting;
+      late.returnConflict = api.returnConflict;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };

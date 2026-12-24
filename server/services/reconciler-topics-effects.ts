@@ -6,7 +6,8 @@
  *  - a land that did not reach main: the land queue, with all its gates;
  *  - a card whose whole branch is on main: closed with the proof on the thread;
  *  - a delivery without code whose proof still holds: approved by the system;
- *  - a CI red of the machine: its failed jobs run again.
+ *  - a CI red of the machine: its failed jobs run again;
+ *  - a branch that conflicts with main: the conflict step (cured or sent back).
  * Every other step stays with the automation that takes it today.
  */
 import type { EffectPort, Fact, NoCodeFact } from "./reconciler/types";
@@ -19,6 +20,8 @@ export interface TopicsEffectsDeps {
   recover(): Promise<void>;
   /** Ask for the land again through the door of whoever decided it; throws with the reason when it does not. */
   relaunchLand(projectId: string, taskId: string): Promise<void>;
+  /** The conflict step on a card in review; false = nothing was done. Absent = left to the sweep. */
+  returnConflict?(projectId: string, taskId: string): Promise<boolean>;
   /** Same question the decision asked, asked again right before closing. */
   outsideMain(taskId: string): Promise<string | null | undefined>;
   /** Same proof the decision read for a delivery without code, read again. */
@@ -62,6 +65,7 @@ const REASONS: Array<[RegExp, string]> = [
   [/^the card still has open steps$/, "ha ancora passi aperti"],
   [/^a person took the card$/, "l'ha presa in mano una persona"],
   [/^the work is a person's$/, "il lavoro lo fa una persona"],
+  [/^the conflict with main is still there.*$/, "il conflitto con main c'è ancora dopo i giri previsti"],
   [/^the conflict with main is a person's to resolve$/, "il conflitto con main lo risolve una persona"],
   [/^waiting for a person's review$/, "aspetta la revisione di una persona"],
   [/^waiting for a person to approve the merge$/, "aspetta l'approvazione dell'unione"],
@@ -92,6 +96,8 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
   return {
     can(step, facts) {
       if (step === "close") return true;
+      // Only the bounce of a conflict: the other bounces stay with today's sweep.
+      if (step === "bounce") return !!deps.returnConflict && facts.pr.known && facts.pr.value.conflicting;
       // Only the pull request's own runs: a bar the machine could not measure is re-measured by today's sweep.
       if (step === "rerun_ci") return facts.checks.known && !!facts.checks.value.head;
       // Only a land somebody already decided is queued again: this port never decides one.
@@ -104,6 +110,10 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
       if (!task) throw new Error("the card is gone");
       if (key.step === "start_agent") {
         void deps.recover().catch((err) => console.warn("[reconciler] recovery failed", err));
+        return;
+      }
+      if (key.step === "bounce") {
+        if (!await deps.returnConflict?.(task.projectId, key.cardId)) throw new Error("the card was not sent back for its conflict");
         return;
       }
       if (key.step === "merge") {

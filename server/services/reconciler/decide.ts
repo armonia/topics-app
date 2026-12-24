@@ -76,6 +76,7 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.holds.openSteps) return person("the card still has open steps");
   if (f.pr.value.conflicting) {
     if (f.policy.owners.conflict === "person") return person("the conflict with main is a person's to resolve");
+    if (f.conflictStuck) return person("the conflict with main is still there after the capped rounds");
     return act("bounce", "the branch conflicts with main");
   }
 

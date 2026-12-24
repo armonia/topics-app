@@ -148,6 +148,10 @@ export interface TasksRouterOpts {
    * straight to the land queue as before.
    */
   integrationRepo?: (taskId: string) => Promise<string | null>;
+  /** Moves the card's live local worktree to a branch of this name; false = it has none. */
+  switchTaskBranch?: (taskId: string, branch: string) => Promise<boolean>;
+  /** Test seam: the GitHub doors the conflict step uses on a redelivery; the real `gh` by default. */
+  conflictGithub?: () => import("../services/ci-evidence").GithubPort;
   /** Test seam: the merge queue state behind a card (default: asked to GitHub through the repo's origin). */
   mergeQueueMode?: (taskId: string) => Promise<"on" | "off" | "unknown">;
   /** Reads the checks the PR of a branch shows now; the real `gh` read by default. Tests inject it. */
@@ -246,6 +250,8 @@ export interface TasksRouterOpts {
     /** Ask for a card's land again, through the door of whoever decided it (automatic land or CI phase). */
     relaunchLand: (projectId: string, taskId: string) => Promise<void>;
     autoLandIsWaiting: (taskId: string) => boolean;
+    /** The conflict step on one card in review; true = it was cured or sent back. */
+    returnConflict: (projectId: string, taskId: string) => Promise<boolean>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
     startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;

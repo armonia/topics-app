@@ -120,7 +120,7 @@ function buildBatch(rows: readonly any[], opts: { reasonsOnly?: boolean } = {}):
       } catch { /* a reduced schema: no board merges by itself */ }
       for (const [id, o] of readOwnership(db, open as { id: string; project_id: string }[], (projectId) => autoMergeBoards.has(projectId))) {
         // The default ("the AI works, a person approves") travels as nothing: the list stays light.
-        const chosen = o.hold || o.boardAutoMerge || o.reviewOkCommit || Object.keys(o.board).length || Object.keys(o.card).length || Object.keys(o.changed).length;
+        const chosen = o.hold || o.boardAutoMerge || o.reviewOkCommit || o.conflictStuckCommit || Object.keys(o.board).length || Object.keys(o.card).length || Object.keys(o.changed).length;
         if (chosen) b.ownership.set(id, o);
       }
     }
