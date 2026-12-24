@@ -28,7 +28,7 @@ pub(crate) struct FakeHost {
 struct FakeDeadline(Option<Duration>);
 
 #[async_trait]
-impl TurnDeadline for FakeDeadline {
+impl MuseTurnDeadline for FakeDeadline {
     fn note_activity(&self) {}
     async fn expired(&self) {
         match self.0 {
@@ -63,7 +63,7 @@ impl MuseHost for FakeHost {
     fn is_human_hold(&self, _: &str) -> bool {
         false
     }
-    fn arm_turn_deadline(&self, _: &str) -> Box<dyn TurnDeadline> {
+    fn arm_turn_deadline(&self, _: &str) -> Box<dyn MuseTurnDeadline> {
         Box::new(FakeDeadline(self.deadline_ms.map(Duration::from_millis)))
     }
 }
