@@ -288,6 +288,25 @@ describe("nodo cloud", () => {
     expect(r.reason).toContain("zzz-current");
   });
 
+  test("a turn that ends while background agents work is not the delivery; the one after them is", async () => {
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
+    await node.readRun({ runId });
+    const agents = (n: number) => ({ type: "system", subtype: "background_tasks_changed", uuid: `bg${n}`, tasks: [
+      ...Array.from({ length: n }, (_, i) => ({ task_id: `a${i}`, task_type: "local_agent" })),
+      { task_id: "server", task_type: "local_bash" },
+    ] });
+    cloud.events.push(agents(2), { type: "result", subtype: "success", uuid: "half", result: "waiting for the agents" });
+    expect((await node.readRun({ runId })).dispatchState).toBe("working");
+    cloud.events.push(agents(0));
+    expect((await node.readRun({ runId })).dispatchState).toBe("working");
+    cloud.events.push({ type: "result", subtype: "success", uuid: "whole", result: "all of it" });
+    const r = await node.readRun({ runId });
+    expect(r.status).toBe("review");
+    expect(r.comments.some((c) => c.content.includes("all of it"))).toBe(true);
+  });
+
   test("la sessione non ha spinto niente: review senza ramo, col nome che si cercava", async () => {
     const cloud = fakeCloud();
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout });

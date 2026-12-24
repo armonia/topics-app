@@ -180,6 +180,10 @@ interface CloudRun extends PushWatch {
   /** The lane "lures" the first report and does not write it: the first one stays empty on purpose. */
   reported: boolean;
   done: boolean;
+  /** Agents the session started in the background and that are still at work. */
+  agentsOpen?: number;
+  /** A turn ended well while those agents were at work: an update, not the delivery. */
+  heldResult?: boolean;
   failed: boolean;
   resultText: string;
   resultId?: string;
@@ -338,8 +342,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     }
     // Read again from the start: a request the previous process already answered is not run twice.
     if (run.replaying && ev.type === "user" && JSON.stringify(ev.message ?? "").includes(BRIDGE_ANSWER)) run.bridgeAsks?.shift();
-    if (ev.type === "result") {
-      run.done = true;
+    if (ev.type === "system" && ev.subtype === "background_tasks_changed" && Array.isArray(ev.tasks)) {
+      // Agents only: a dev server left in the background never ends.
+      run.agentsOpen = (ev.tasks as Array<{ task_type?: string }>).filter((t) => t?.task_type === "local_agent").length;
+    } else if (ev.type === "result") {
+      // The turn ends each time the session waits for its agents, and the end of an agent wakes it
+      // again. Taking the first end as the delivery collected half a job (24/12/2026, four cards).
+      run.heldResult = ev.subtype === "success" && !!run.agentsOpen;
+      run.done = !run.heldResult;
       run.failed = ev.subtype !== "success";
       run.resultText = typeof ev.result === "string" ? ev.result : run.resultText;
       run.resultId = typeof ev.uuid === "string" ? ev.uuid : run.resultId;
@@ -713,6 +723,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A paused VM or a polling that no longer sees anything: the card is stalled, never delivered.
       // An open question is not silence: the session is waiting for a person, it is not stalled.
       const waitingOnPerson = [...run.asks.values()].some((a) => !a.answered);
+      // Agents that never report back: what the session said last is its delivery, not a stall.
+      if (run.heldResult && !waitingOnPerson && now() - run.lastEventAt > stallMs) run.done = true;
       if (!run.done && !waitingOnPerson && now() - run.lastEventAt > stallMs) {
         const minutes = Math.round(stallMs / 60_000);
         await stop(input.runId);
