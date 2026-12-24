@@ -178,7 +178,7 @@ function AddMenu({
           `align="left"` perché il trigger adesso è il primo elemento della riga.
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
-      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" minWidth={230} restoreFocus={false}>
+      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
         {/* Allegare è la ragione per cui questo menu si apre: prima riga. */}
         {allowAttachments && <button
           type="button"

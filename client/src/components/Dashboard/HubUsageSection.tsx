@@ -25,7 +25,7 @@ import { addCatalogue } from '../../lib/i18n';
 import { STATUS_ICON } from '../../lib/statusVisual';
 import HUB_USAGE_IT from '../../lib/i18n-hub-usage-it';
 import HUB_USAGE_EN from '../../lib/i18n-hub-usage-en';
-import { apiFetch } from '../../lib/shell/net';
+import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { useHubLive, refreshHubLive } from '../../state/hubLive';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import {
@@ -132,19 +132,9 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
   const raise = useCallback(async (name: string, budgetPct: number) => {
     setFailure(null);
-    try {
-      const r = await apiFetch('/api/hub/project-settings', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, budgetPct }),
-      });
-      if (!r.ok) {
-        const why = await r.json().then((b: { error?: unknown }) => String(b.error ?? r.status)).catch(() => String(r.status));
-        setFailure(tr('hubUsage.failed', { why }));
-      }
-    } catch (e) {
-      setFailure(tr('hubUsage.failed', { why: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      await reread();
-    }
+    const r = await writeHubProjectSettings(JSON.stringify({ name, budgetPct }));
+    if (!r.ok) setFailure(r.personOnly ? tr('weeklyBudget.personOnly') : tr('hubUsage.failed', { why: r.why }));
+    await reread();
   }, [reread, tr]);
 
   return (

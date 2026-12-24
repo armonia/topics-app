@@ -185,6 +185,15 @@
   margin-block: -0.15em;
 }
 
+/* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
+@utility meter-road {
+  background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);
+}
+/* On a narrow card the first figure leaves the words: its hollow mark still says it on the line. */
+@utility meter-first-figure {
+  @container (max-width: 14rem) { display: none; }
+}
+
 /* ── CENTRARE UNA CIFRA SULLA SUA MAIUSCOLA, NON SULLA SCATOLA DEL FONT ─────
  *
  * `items-center` centra la LINE BOX, e dentro la line box il motore posa il
@@ -4250,15 +4259,11 @@ html.native-frost:not(.dark) .chrome-glass {
    token che vogliamo È `--chrome-bg`. Scritto per esteso perché chi legge non
    debba dedurlo dalla cascata. */
 
-/* Floating popovers — dropdowns, menus, context menus, autocompletes — read as
- * the SAME frosted glass as the chrome instead of an opaque `bg-surface` block.
- * In dark mode `--bg-surface` is #181a20 (a blue-tinted grey); rendered opaque
- * over the translucent chrome it stood out as a lighter "blue" panel. Unlike the
- * chrome — whose blur comes from native window vibrancy — a popover floats over
- * OPAQUE content panes, so it carries its OWN `backdrop-filter: blur()` to frost
- * whatever is behind it (content or desktop). Slightly more opaque than the
- * chrome (≈0.72 vs 0.55) so menu text stays crisp over busy content. On the web
- * (no `.native-frost`) the base rule keeps the opaque `--bg-surface` fallback. */
+/* Floating popovers (dropdowns, menus, context menus, autocompletes) are OPAQUE,
+ * on the desktop shell too. They were a 72% veil that only its blur made
+ * readable: where the blur is not drawn the rows behind showed through, and over
+ * the worst backdrop (black under the light theme, white under the dark one) the
+ * secondary inks fell to 2.3:1. The light theme holds 4.5:1 only from 99% up. */
 /* IL DISTACCO DEL POPOVER, fuori dalla media query dove era rimasto chiuso.
  *
  * `.glass-surface` senza vibrancy dipinge `--bg-surface`, cioè LO STESSO pixel
@@ -4278,8 +4283,7 @@ html.native-frost:not(.dark) .chrome-glass {
  *
  * Solo `.glass-surface`: `.native-occlude` e il form del pannello stanno su un
  * velo scuro e il distacco ce l'hanno già — includerli sarebbe una regressione.
- * E la regola resta sotto `html.native-frost .glass-surface`, che ha più peso:
- * la vibrancy del Mac non si tocca. */
+ * Vale anche sotto `native-frost`: nessuna regola della vibrancy la ricopre. */
 :root { --popover-bg: hsl(220 4.9% 95%); }
 .dark { --popover-bg: hsl(222 4.9% 17%); }
 .glass-surface,
@@ -4306,37 +4310,51 @@ html.native-frost:not(.dark) .chrome-glass {
  * letterali, e quella non lo era). Affordance zero: nessun hover, e nemmeno il
  * cursore, che il preflight v4 non mette. */
 .glass-surface-hover:hover { background-color: var(--bg-hover); }
-/* Use Tailwind's backdrop utilities via @apply rather than a raw
- * `backdrop-filter` declaration: the minifier (Lightning CSS) collapsed the raw
- * pair to ONLY `-webkit-backdrop-filter`, which Chromium (web, WebView2) ignores
- * (Blink ships the property UNPREFIXED), so the blur silently did nothing.
- * Tailwind emits the var-chain with BOTH the prefixed and unprefixed property,
- * which is exactly the form that works here (same as `backdrop-blur-*`). */
-html.native-frost.dark .glass-surface,
-html.native-frost.dark [data-sheet-open] {
-  background-color: hsl(224 26% 6% / 0.72);
-  @apply backdrop-blur-xl backdrop-saturate-150;
+
+/* A MENU THAT GOES ON BELOW ITS EDGE says so: its last lines fade until the end
+ * is reached. Driven by the scroll itself, so a menu that fits (or a row that
+ * arrives late) needs no code. On the panel it is a cover of the panel's own
+ * colour, because a mask would dissolve its ground and border too; a list inside
+ * the panel is masked. It is a sign and not a motion: the zero duration that
+ * `prefers-reduced-motion` gives to everything would leave it off for good.
+ * Without scroll timelines there is no sign at all: the same animation would run
+ * on the clock, a flash of a second at every opening. */
+@supports (animation-timeline: scroll()) {
+  .popover-more {
+    --more-fade: calc(var(--spacing) * 10);
+    scroll-timeline: --popover-more block;
+  }
+  .popover-more::after {
+    content: "";
+    display: block;
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    flex: none;
+    height: var(--more-fade);
+    margin-top: calc(var(--more-fade) * -1);
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(to top, var(--popover-bg), transparent);
+    animation: popover-more-cover linear both;
+    animation-duration: 1s !important;
+    animation-timeline: --popover-more;
+  }
+  .popover-more .overflow-y-auto:not(textarea, .edge-fade) {
+    animation: popover-more-mask linear both;
+    animation-duration: 1s !important;
+    animation-timeline: scroll(self block);
+  }
 }
-html.native-frost:not(.dark) .glass-surface,
-html.native-frost:not(.dark) [data-sheet-open] {
-  background-color: hsl(220 20% 94% / 0.72);
-  @apply backdrop-blur-xl backdrop-saturate-150;
-}
-/* AN OPAQUE POPOVER, for a panel that floats over text and is read line by
- * line (the composer's session profile). Through the 0.72 frost the chat under
- * it stayed legible and mixed with the panel's own rows. Same ground as the
- * web popover, alpha 1, no blur to pay for. The selectors outweigh the two
- * frost rules above (0,3,1) whatever the order. */
-html .glass-surface.popover-opaque,
-html.native-frost.dark .glass-surface.popover-opaque,
-html.native-frost:not(.dark) .glass-surface.popover-opaque {
-  background-color: var(--popover-bg, var(--bg-surface));
-  @apply backdrop-filter-none;
+@keyframes popover-more-cover { 0%, 98% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes popover-more-mask {
+  0%, 98% { mask-image: linear-gradient(to top, transparent, #000 var(--more-fade)); }
+  100% { mask-image: none; }
 }
 
 /* Input bubbles (chat composer, board composer) read as REAL glass: a LIGHT
- * translucent tint over the dark frost they float on. The 0.72 near-black of
- * `.glass-surface` is right for popovers over busy content but visually
+ * translucent tint over the dark frost they float on. The opaque ground
+ * of `.glass-surface` is right for popovers over busy content but visually
  * indistinguishable from an opaque surface when the backdrop is already dark
  * frost — an input must read lighter than its pane, not darker. `.input-glass`
  * is the class hook (board composer); the chat composer — ChatInput.tsx paints
