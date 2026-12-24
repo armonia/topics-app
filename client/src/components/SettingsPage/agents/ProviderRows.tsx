@@ -160,7 +160,7 @@ function AccountCards({ provider, accounts: a }: { provider: string; accounts: A
   return (
     <div className="grid gap-2.5 @2xl:grid-cols-2" data-testid="settings-accounts">
       {claude.map((c) => (
-        <ClaudeCard key={c.name} account={c} trail={a.trails.get(c.name) ?? null} readAt={a.reads?.at ?? 0} board={boardAccountFor(a.board, 'claude', c.label, c.name)} money={a.money} run={a.run} clock={a.clock} />
+        <ClaudeCard key={c.name} account={c} trail={a.trails.get(c.name) ?? null} readAt={a.reads?.at ?? 0} board={boardAccountFor(a.board, 'claude', c.label, c.name)} quotaOf={a.quotaOf} run={a.run} clock={a.clock} />
       ))}
       {metered.map((m) => <MeteredCard key={m.account} provider={m} board={boardAccountFor(a.board, m.provider, m.account)} run={a.run} clock={a.clock} />)}
       {orphans.map((b) => <LoginCard key={b.account} board={b} />)}

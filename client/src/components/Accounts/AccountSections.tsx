@@ -5,7 +5,7 @@
  * Agents page of Settings puts each one beside what it is about.
  */
 import { Button } from '../../ui/primitives/Button';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, Image as ImageIcon, Info, KeyRound, Lock, Pause, Play, Timer, Unlock } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useSharesOnly } from '../Shared/rowLook';
