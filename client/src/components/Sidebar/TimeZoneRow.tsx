@@ -61,7 +61,7 @@ export function TimeZoneRow() {
         onChange={handle}
         ariaLabel={tr('appearance.timeZone.aria')}
         testId="settings-time-zone"
-        className="w-48"
+        className="w-53 coarse:w-62"
         disabled={chosen === undefined}
         options={options}
       />

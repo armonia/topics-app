@@ -21,7 +21,7 @@ const SESSION_DEFAULTS_IT: Dict = {
   'sessionDefaults.profile': 'Decide il profilo',
   'sessionDefaults.on': 'Acceso',
   'sessionDefaults.off': 'Spento',
-  'sessionDefaults.follows': 'Segue il globale: {value}',
+  'sessionDefaults.follows': 'Globale: {value}',
   'sessionDefaults.saveFailed': 'Salvataggio non riuscito.',
 };
 

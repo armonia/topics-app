@@ -203,7 +203,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
         <LoadRing reading={reading} size={12} />
         <span data-testid="dispatch-load-word">{tr(loadWordKey(reading, !!spend))}</span>
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={264} testId="dispatch-load-popover">
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" testId="dispatch-load-popover">
         <div className="space-y-2 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="flex items-center gap-1.5 text-compact font-medium text-app-text-heading">
             <Gauge className="h-3.5 w-3.5 shrink-0" />
