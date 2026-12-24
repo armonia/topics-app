@@ -440,7 +440,7 @@ export interface DispatcherDeps {
    * chiudere una card sul dubbio significa buttare via il lavoro che manca.
    * Assente (test/host degradato) ⇒ cancello spento, comportamento storico.
    */
-  deliveryLanded?: (repoPath: string, commit: string) => Promise<boolean | null>;
+  deliveryLanded?: (repoPath: string, commit: string, branch?: string | null) => Promise<boolean | null>;
   /**
    * `deliveryLanded` above needs THIS machine's own checkout for a card's project — never a remote
    * node's, which runs its own repository and can carry a stale `main` of its own. Absent = the

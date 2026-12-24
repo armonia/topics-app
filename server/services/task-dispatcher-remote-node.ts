@@ -1111,7 +1111,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // cloud as under the brake, its wait counting from now.
       if (reason === "cloud_wait") {
         const why = err instanceof Error ? err.message : String(err);
-        if (task.overflowedAt && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
+        // With no other machine that fits, moving it would count this wait as a stall (review on the second):
+        // it waits where it is.
+        const skipped = [...(task.overflowSkipMachines ?? []), machineId];
+        const elsewhere = host.machineFitsElsewhere?.(task, skipped) ?? true;
+        if (task.overflowedAt && elsewhere && requeueOffMachine(task.id, `Tolta dal cloud: ${why}. Torna in coda e parte dove c'è posto.`, undefined, machineId, PACE_HOLD_MS)) return;
         paceSince.set(task.id, paceSince.get(task.id) ?? Date.now());
         deferForSilentNode(task, why, Date.now() + PACE_HOLD_MS, why);
         return;

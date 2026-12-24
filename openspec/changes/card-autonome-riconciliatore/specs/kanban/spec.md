@@ -19,6 +19,16 @@ A ogni giro il server SHALL leggere per ogni card aperta lo stato vero (ramo, PR
 - **WHEN** le parole dell'agente portano una prova, oppure dicono «doppione di <card>» e quella card è done su main
 - **THEN** la card si chiude con la prova scritta nel thread, altrimenti dice perché resta aperta
 
+#### Scenario: un secondo commit del ramo non è su main
+- **GIVEN** il commit consegnato è su main e sullo stesso ramo ce n'è un altro che main non ha
+- **WHEN** la card viene approvata, o un land la trova «già su main», o torna in coda
+- **THEN** non si chiude su quella prova e dice quale commit manca
+
+#### Scenario: cloud senza posto al lancio, unica macchina adatta
+- **GIVEN** una card che può girare solo sul cloud
+- **WHEN** il cloud non ha posto per due lanci di fila
+- **THEN** resta in coda col motivo e non va in review
+
 ### Requirement: KANBAN-RECON-02 — Ogni azione si può ripetere senza danni
 
 Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritta nel database prima dell'effetto. Dopo un riavvio il riconciliatore SHALL verificare sullo stato se l'effetto c'è già prima di rifarlo. Nessuna coda di lavoro SHALL vivere solo in memoria.
