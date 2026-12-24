@@ -7,6 +7,8 @@ import { dirname, resolve } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
@@ -63,7 +65,7 @@ hermetic(test);
 const BASE = E2E_BASE;
 
 /** Ad-hoc board id, like `inkbench-e2e001`: the general board aggregates every board. */
-const BOARD_ID = "dragbench-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-dragbench`);
 /**
  * The seeded volume. 150 `done` is the live board's shape rounded down (449
  * measured on 2026-08-15), and it is the point of the bench: a drag on an empty
@@ -313,6 +315,7 @@ test.describe("@nightly Kanban drag - frame time bench", () => {
 
   test.beforeAll(async ({ request }) => {
     const seed = async (text: string, done: boolean): Promise<string> => {
+      await ensureBoardProject(request, BOARD_ID);
       const res = await request.post(`${BASE}/api/boards/${BOARD_ID}/tasks`, {
         data: { text, status: "todo" },
       });
