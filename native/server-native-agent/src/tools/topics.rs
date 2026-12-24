@@ -11,6 +11,10 @@ use crate::api::{AbortSignal, ToolImage, ToolResult, ToolSpec};
 /// Tools that start a process in the topic's project: a topic without one is refused by their routes.
 const PROJECT_BOUND_TOOLS: [&str; 2] = ["run_script", "run_command"];
 
+/// The permission channel a CLI calls by itself. The CLI needs it in the MCP `tools/list`
+/// and hides it from its model; this engine has no CLI in between.
+const CLI_ONLY_TOOLS: [&str; 1] = ["approval_prompt"];
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TopicsToolContext {
@@ -49,7 +53,7 @@ pub fn topics_tool_specs(deps: &ToolDeps, profile: Option<&str>, has_project: Op
     deps.topics
         .tools_for_profile(profile, cwd)
         .into_iter()
-        .filter(|tool| has_project != Some(false) || !PROJECT_BOUND_TOOLS.contains(&tool.name.as_str()))
+        .filter(|tool| !CLI_ONLY_TOOLS.contains(&tool.name.as_str()) && (has_project != Some(false) || !PROJECT_BOUND_TOOLS.contains(&tool.name.as_str())))
         .collect()
 }
 

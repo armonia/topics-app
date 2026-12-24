@@ -53,12 +53,9 @@ pub fn handle_auto_name(request: &Request, host: &impl AutoNameHost) -> Result<O
     let suggested = detected.filter(|_| !truthy(&topic["projectPath"]));
     if let Some(path) = &suggested {
         // Read again, so two concurrent runs do not both write.
-        if let Some(mut fresh) = host.topic_by_id(&id) {
+        if let Some(fresh) = host.topic_by_id(&id) {
             if !truthy(&fresh["projectPath"]) && !host.is_orchestrator_topic(fresh["id"].as_str().unwrap_or_default()) {
-                fresh["projectPath"] = path.clone().into();
-                fresh["updatedAt"] = topics_server_core::js::iso_time(host.now_ms()).into();
-                host.save_topic(&fresh)?;
-                host.broadcast(json!({ "type": "topic:updated", "topic": fresh }));
+                host.bind_topic_to_project(fresh, path)?;
             }
         }
     }

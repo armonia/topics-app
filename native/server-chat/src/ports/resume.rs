@@ -265,6 +265,10 @@ pub trait Checkouts {
     fn scratch_dir(&self) -> std::path::PathBuf;
     fn scratch_id(&self, session_key: &str) -> String;
     fn worktree_repo_of(&self, path: &std::path::Path) -> Option<std::path::PathBuf>;
+    /// `worktree_gc_mode` is `list`: nothing goes. Asked at every run and again before each removal.
+    fn list_only(&self) -> bool {
+        false
+    }
 }
 
 /// The lease and the quiet switch (`lib/quiet-mode.ts`, `lib/primary-role.ts`).

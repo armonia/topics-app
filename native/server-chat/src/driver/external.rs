@@ -407,7 +407,7 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
                 Some(key) => chat_move::MoveActor::Agent { session_key: key.into() },
                 None => chat_move::MoveActor::Person { label: s(&a["actor"], "label").into() },
             };
-            let answer = chat_move::move_chat(&db, &world, &actor, s(a, "topicId"), &ChatDestination::from_json(&a["to"]), "NOW");
+            let answer = chat_move::move_chat(&db, &world, &actor, s(a, "topicId"), &ChatDestination::from_json(&a["to"]), false, "NOW");
             let answer = match answer {
                 Ok(m) => json!({ "ok": true, "topic": m.topic, "undo": m.undo.to_json(), "changed": m.changed }),
                 Err(e) => json!({ "ok": false, "status": e.status, "error": e.error, "code": e.code }),
