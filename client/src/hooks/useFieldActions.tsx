@@ -20,6 +20,13 @@ import { useHubEverRead } from '../state/hubLive';
 import { useCopyTabLink } from './useCopyTabLink';
 import { useMobile } from './useMobile';
 import { useT } from './useT';
+import { addCatalogue } from '../lib/i18n';
+import MAIL_RULES_IT from '../lib/i18n-mail-rules-it';
+import MAIL_RULES_EN from '../lib/i18n-mail-rules-en';
+
+// The panel brings its own words: without them its row would show a bare key, and no name would find it.
+addCatalogue('it', MAIL_RULES_IT);
+addCatalogue('en', MAIL_RULES_EN);
 
 export interface FieldAction {
   id: string;

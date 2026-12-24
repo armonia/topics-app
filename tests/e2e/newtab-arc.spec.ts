@@ -395,7 +395,7 @@ test.describe("newtab-arc", () => {
     ] } }));
     const { scope } = await openNewTab(page, browserProcessPageV2);
     const boxes = scope.getByTestId("new-tab-create").locator('[role="option"]');
-    await expect(boxes).toHaveCount(8);
+    await expect(boxes).toHaveCount(9);
     await scope.getByTestId("new-tab-create-agent").click();
     await expect(page.getByTestId("new-tab-agent-menu").getByRole("menuitem")).toHaveText(["Codex", "Claude Code"]);
     await page.keyboard.press("Escape");
@@ -526,8 +526,11 @@ test.describe("newtab-arc", () => {
     await scope.getByTestId("new-tab-project").click();
     await page.getByTestId("new-tab-project-menu").getByRole("button", { name: /Nessun progetto|No project/ }).click();
     await expect(pictures, "under another project").toHaveCount(1);
-    await input.press("Meta+w");
-    await expect(scope).toHaveCount(0);
+    // ⌘W is the desktop app's: here the tab closes by its own command.
+    const tab = page.getByTestId("project-window").locator(`[data-testid^="pane-tab-"][data-pane-id="${EMPTY_INNER_ID}"]`);
+    await tab.hover();
+    await tab.getByTestId("pane-tab-close").click();
+    await expect(tab).toHaveCount(0);
     await page.keyboard.press("Meta+Shift+t");
     await expect(pictures, "the tab reopened").toHaveCount(1);
     await expect(input).toHaveValue("what is this?");
