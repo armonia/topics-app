@@ -11,7 +11,7 @@
  * sidebar, le stesse classi del messaggio per la chat). Se la riga cambia
  * altezza, lo scheletro la segue senza che nessuno se ne ricordi.
  */
-import { ROW_H, ROW_PX, ROW_GAP } from '@/lib/selectionStyles';
+import { aboveChatNotice, ROW_H, ROW_PX, ROW_GAP } from '@/lib/selectionStyles';
 
 // Fixed, varied widths (%) cycled by row index so the placeholder list looks
 // staggered without an impure Math.random() call during render.
@@ -182,7 +182,7 @@ export function SkeletonChatMessages({ isMobile = false, count = FILL_BUBBLES, b
       aria-hidden="true"
       data-testid="chat-skeleton"
       className={`absolute inset-x-0 flex flex-col justify-start overflow-hidden pointer-events-none ${isMobile ? 'px-2' : 'px-4'}`}
-      style={{ top: 'var(--chat-gutter, 0px)', bottom: bottomInset }}
+      style={{ top: 'var(--chat-gutter, 0px)', bottom: aboveChatNotice(bottomInset) }}
     >
       <div className="chat-measure space-y-3">
         {righe.map((linee, i) => {

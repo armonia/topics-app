@@ -25,4 +25,15 @@ describe("promptNumbers (server, whole thread)", () => {
     const got = promptNumbers(thread as never);
     expect([...got]).toEqual([["u1", 1]]);
   });
+
+  it("does not count unmarked machine texts nor what another agent wrote", () => {
+    const thread = [
+      { id: "u1", role: "user", content: "prima" },
+      { id: "m1", role: "user", content: "[Topics] Your previous turn was cut by an error before it finished. Continue." },
+      { id: "m2", role: "user", content: "[Topics] The server restarted in the middle of your previous turn. Go on" },
+      { id: "g1", role: "user", content: "fatto, guarda", blocks: [{ kind: "agent-message" }] },
+      { id: "u2", role: "user", content: "was my previous turn cut by an error?" },
+    ] as const;
+    expect([...promptNumbers(thread as never)]).toEqual([["u1", 1], ["u2", 2]]);
+  });
 });

@@ -9,15 +9,7 @@
  * top of what is loaded only when the whole thread is here.
  */
 import type { ChatMessage } from '../../types';
-import { isMachineRow } from './machineRow';
-
-const CONTEXT_PREFIX = '[Chat messages since your last reply';
-
-function isPersonPrompt(m: ChatMessage): boolean {
-  if (m.role !== 'user') return false;
-  if ((m.content ?? '').startsWith(CONTEXT_PREFIX)) return false;
-  return !isMachineRow(m.blocks);
-}
+import { isPersonPrompt } from '../../../../shared/prompt-number';
 
 export function resolvePromptNumbers(
   messages: readonly ChatMessage[],
