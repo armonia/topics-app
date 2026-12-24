@@ -44,6 +44,7 @@ import { shortcut } from '../../lib/shortcutLabel';
 import { homeCommands } from './paletteHomeCommands';
 import { Spinner } from './Spinner';
 import { readableAnswers } from '../../../../shared/open-questions';
+import { projectRootOf } from '../../state/projectRoots';
 
 export interface CommandAction {
   id: string;
@@ -310,7 +311,7 @@ export function CommandPalette({
       } catch { return []; }
     })();
     const projectPaths = new Set<string>();
-    Object.values(topics).forEach(t => { if (t.projectPath) projectPaths.add(t.projectPath); });
+    Object.values(topics).forEach(t => { if (t.projectPath) projectPaths.add(projectRootOf(t.projectPath)); });
     recentProjects.forEach(p => projectPaths.add(p));
     workspaceProjects.forEach(p => projectPaths.add(p));
     const ordered = [

@@ -23,6 +23,7 @@ import { boardApi, boardIdForPath, type BoardProjectRef, type BoardFamilyLink } 
 import { unregisteredProjectName } from '../../../shared/project-name';
 import { formatProjectFamilyLabel, mergedParentMap, projectFamilyLabel, type ProjectFamilyLabel } from '../../../shared/project-family';
 import { subscribeFrames } from './wsFrameBus';
+import { projectRootOf } from '../state/projectRoots';
 
 let projects: BoardProjectRef[] | null = null;
 /** La cartella dove nascerà un progetto creato per nome: dedotta dal server,
@@ -315,7 +316,7 @@ export function familyLabelForId(projectId: string): string {
 
 /** `familyLabelForId`, from a project's path instead of its board id. */
 export function familyLabelForPath(path: string): string {
-  return familyLabelForId(boardIdForPath(path));
+  return familyLabelForId(boardIdForPath(projectRootOf(path)));
 }
 
 /** Reactive `familyLabelPartsForId`, for a component that renders the parent and the child with different weight. */
