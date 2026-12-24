@@ -5,7 +5,8 @@ Ogni menu, tendina e sottomenu SHALL prendere la larghezza da una scala sola
 i suoi livelli, 320 px una lista con ricerca o un modulo breve, 420 px un
 pannello. Nessun menu SHALL superare la finestra meno 16 px. Una `Select` SHALL
 seguire il suo grilletto fra 160 e 320 px. Le altre eccezioni SHALL essere
-dichiarate nella scala con il loro perché: la tabella della board, il foglio dei
+dichiarate nella scala con il loro perché: la tendina della board di un progetto,
+232 px, che resta dentro la colonna a ogni sua larghezza, la tabella della board, il foglio dei
 provider, il visore dei file. Un livello SHALL avere la larghezza del menu che lo
 ospita, salvo che sia un modulo o un pannello di dati.
 
@@ -49,6 +50,11 @@ mancare, oppure dire il perché: non resta spenta senza spiegazione.
 - **GIVEN** il menu aperto di un progetto accorpato a un altro, oppure di un padre con tre figli accorpati
 - **WHEN** arrivano «Separa» e «Togli», o i tre «Separa»
 - **THEN** «Chiudi» e «Archivia» sono dov'erano, e le voci nuove stanno sotto a tutto
+
+#### Scenario: l'hub risponde prima dei dati del progetto
+- **GIVEN** il menu di un progetto aperto prima che l'hub abbia risposto
+- **WHEN** risponde l'hub, e solo dopo arrivano i dati del progetto
+- **THEN** la sua sezione c'è, una volta sola, in fondo al menu, e «Archivia» è dov'era
 
 #### Scenario: niente a cui accorpare
 - **WHEN** il progetto è l'unico
