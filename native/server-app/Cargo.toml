@@ -8,6 +8,7 @@ description = "The Topics server without Bun: every crate of the port, wired to 
 
 [dependencies]
 axum = { version = "0.8", default-features = false }
+indexmap = "2"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "signal", "process", "time", "sync"] }
