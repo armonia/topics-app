@@ -12,7 +12,7 @@ export function NewTabAgentMenu({ anchorRef, items, label, onClose }: {
   onClose: () => void;
 }) {
   return (
-    <Menu open anchorRef={anchorRef} onClose={onClose} minWidth={180} restoreFocus={false} ariaLabel={label} testId="new-tab-agent-menu">
+    <Menu open anchorRef={anchorRef} onClose={onClose} restoreFocus={false} ariaLabel={label} testId="new-tab-agent-menu">
       {items.map((item) => (
         <RowMenuItem key={item.id} glyph={<AddMenuIcon item={item} size={14} />} label={item.label} onClick={() => { onClose(); item.run(); }} testId={`new-tab-agent-${item.id}`} />
       ))}
