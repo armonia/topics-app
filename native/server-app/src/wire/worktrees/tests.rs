@@ -1,0 +1,270 @@
+use std::process::Command;
+
+use topics_server_worktrees::ports::{NoteKind, RunnerPorts};
+
+use super::*;
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// A folder of its own, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(std::fs::canonicalize(dir).unwrap())
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An app on a database with the real schema.
+fn app(at: &Scratch) -> Arc<App> {
+    let data = at.0.join("data");
+    let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
+    drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
+    let bun = topics_server_core::Bun::new(1, "test");
+    let ctx = Ctx {
+        db: Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
+        home: at.0.join("home"),
+        data_dir: data,
+        caller: topics_server_core::Caller::unknown(),
+        events: topics_server_core::Events::new(bun.clone()),
+        bun,
+    };
+    App::build(ctx, at.0.clone(), 1)
+}
+
+fn sql(app: &App, statements: &str) {
+    let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
+    Connection::open(file).unwrap().execute_batch(statements).unwrap();
+}
+
+fn add_project(app: &App, id: &str, path: &Path) {
+    sql(app, &format!("INSERT INTO projects (id, slug, name, path, created_at, updated_at) VALUES ('{id}', '{id}', '{id}', '{}', 'x', 'x');", path.display()));
+}
+
+fn add_row(app: &App, id: &str, project: &str, name: &str, path: &Path, source: &str) {
+    sql(app, &format!(
+        "INSERT INTO worktrees (id, project_id, name, mode, abs_path, status, created_at, updated_at, source) \
+         VALUES ('{id}', '{project}', '{name}', 'reuse', '{}', 'ready', '2020-01-01T00:00:00.000Z', 't', '{source}');",
+        path.display()
+    ));
+}
+
+async fn call(app: &Arc<App>, method: &str, path: &str, auth: bool, body: Value) -> (u16, Value, Vec<Value>) {
+    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let bearer = format!("Bearer {TOKEN}");
+    let body = serde_json::to_vec(&body).unwrap();
+    let asked = Asked {
+        method: &method,
+        path,
+        query,
+        host: Some("127.0.0.1:1"),
+        authorization: auth.then_some(bearer.as_str()),
+        guest: false,
+        token: Some(TOKEN),
+        body: &body,
+        app: app.clone(),
+    };
+    let (response, frames) = answer(&app.ctx.db, &asked).await;
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap(), frames)
+}
+
+fn git_in(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn repository(at: &Scratch) -> PathBuf {
+    let repo = at.0.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git_in(&repo, &["init", "-q", "-b", "main"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    repo
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_and_the_refusals() {
+    let at = Scratch::new("rename");
+    let app = app(&at);
+    add_project(&app, "p", &at.0);
+    add_row(&app, "a", "p", "first", &at.0.join("a"), "topics");
+    add_row(&app, "b", "p", "second", &at.0.join("b"), "topics");
+    let (status, body, frames) = call(&app, "PATCH", "/api/worktrees/a", false, json!({ "name": "renamed" })).await;
+    assert_eq!((status, body["name"].as_str(), body["source"].as_str()), (200, Some("renamed"), Some("topics")));
+    assert_eq!(frames[0]["type"], "worktree:updated");
+    assert_eq!(call(&app, "PATCH", "/api/worktrees/a", false, json!({ "name": "Not A Name" })).await.0, 400);
+    assert_eq!(call(&app, "PATCH", "/api/worktrees/a", false, json!({})).await.0, 400);
+    assert_eq!(call(&app, "PATCH", "/api/worktrees/zz", false, json!({ "name": "x" })).await.0, 404);
+    assert_eq!(call(&app, "PATCH", "/api/worktrees/b", false, json!({ "name": "renamed" })).await.0, 500);
+    assert_eq!(call(&app, "DELETE", "/api/worktrees/zz", false, Value::Null).await.0, 404);
+    let (status, body, _) = call(&app, "POST", "/api/worktrees", false, json!({ "mode": "branch" })).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("project_id required")));
+    let good = json!({ "project_id": "p", "mode": "branch", "base_ref": "main" });
+    let (status, body, _) = call(&app, "POST", "/api/worktrees", false, good).await;
+    let expected = format!("Project path is not a git repository: {}", at.0.display());
+    assert_eq!((status, body["error"].as_str()), (400, Some(expected.as_str())));
+    let (status, body, _) = call(&app, "POST", "/api/worktrees/relocate", false, json!({ "path": "relative", "action": "adopt" })).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("path must be an absolute path")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_is_created_made_ready_and_deleted_with_its_snapshots() {
+    let at = Scratch::new("life");
+    let app = app(&at);
+    let repo = repository(&at);
+    add_project(&app, "demo", &repo);
+    let input = json!({ "project_id": "demo", "mode": "branch", "base_ref": "main", "name": "made" });
+    let (status, body, frames) = call(&app, "POST", "/api/worktrees", false, input.clone()).await;
+    assert_eq!((status, body["status"].as_str(), frames[0]["type"].as_str()), (202, Some("pending"), Some("worktree:new")), "{body}");
+    let id = body["id"].as_str().unwrap().to_owned();
+    let manager = app.services.get::<WorktreeManager>();
+    let waited = id.clone();
+    let row = tokio::task::spawn_blocking(move || manager.await_materialisation(&waited, std::time::Duration::from_secs(60))).await.unwrap().unwrap();
+    assert_eq!(row.status, "ready", "{:?}", row.error_message);
+    let folder = PathBuf::from(&row.abs_path);
+    assert!(folder.join(".git").is_file());
+
+    sql(&app, &format!("INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES ('k', '{{\"openWorktreeIds\":[\"{id}\",\"x\"],\"activeWorktreeId\":\"{id}\"}}', 2, 4, 'x');"));
+    let (status, body, frames) = call(&app, "DELETE", &format!("/api/worktrees/{id}"), false, Value::Null).await;
+    assert_eq!((status, body), (200, json!({ "ok": true })));
+    assert_eq!(frames[0], json!({ "type": "ui-state:updated", "key": "k", "value": { "openWorktreeIds": ["x"] }, "payload_version": 2, "server_seq": 5 }));
+    assert_eq!(frames[1]["type"], "worktree:deleted");
+    assert!(!folder.exists());
+}
+
+/// The preview only: a real pass would act on the worktree root of whoever runs
+/// the tests. The contract slice runs one in a home of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_keeps_the_worktree_of_a_card_and_says_that_turns_cannot_be_told() {
+    let at = Scratch::new("pass");
+    let app = app(&at);
+    let repo = repository(&at);
+    add_project(&app, "demo", &repo);
+    // A past root of Topics: its sentinel and a row prove it.
+    let root = at.0.join("root");
+    std::fs::create_dir_all(root.join("demo")).unwrap();
+    std::fs::write(root.join(".topics-worktree-root"), "{}").unwrap();
+    let tree = root.join("demo/tree");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "work", tree.to_str().unwrap()]);
+    add_row(&app, "w", "demo", "tree", &tree, "topics");
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','done','x','x');
+               INSERT INTO task_attempts (id, task_id, idx, worktree_id, state, created_at) VALUES ('a1','t1',0,'w','done','x');");
+    let (status, body, _) = call(&app, "GET", "/api/worktrees/gc/plan", false, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    let entry = body["plan"]["entries"].as_array().unwrap().iter().find(|e| e.to_string().contains("demo/tree")).cloned().unwrap_or_default();
+    assert!(entry.to_string().contains(NOT_ARMED), "{body}");
+    assert!(tree.join(".git").is_file());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_of_another_tool_is_adopted_registered_and_listed_by_branch() {
+    let at = Scratch::new("foreign");
+    let app = app(&at);
+    let repo = repository(&at);
+    add_project(&app, "demo", &repo);
+    let by_hand = at.0.join("by-hand");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "by-hand", by_hand.to_str().unwrap()]);
+    git_in(&by_hand, &["commit", "-q", "--allow-empty", "-m", "work"]);
+
+    let ask = json!({ "path": by_hand, "action": "adopt" });
+    let (status, body, frames) = call(&app, "POST", "/api/worktrees/relocate", false, ask).await;
+    assert_eq!((status, body["ok"].as_bool(), frames[0]["type"].as_str()), (200, Some(true), Some("worktree:new")), "{body}");
+
+    let by_tool = at.0.join("by-tool");
+    git_in(&repo, &["worktree", "add", "-q", "-b", "by-tool", by_tool.to_str().unwrap()]);
+    let ask = json!({ "path": by_tool, "creator": "claude-code" });
+    let (status, body, frames) = call(&app, "POST", "/api/worktrees/register", true, ask.clone()).await;
+    assert_eq!((status, body["class"].as_str(), body["created"].as_bool()), (200, Some("foreign"), Some(true)), "{body}");
+    assert_eq!(frames[0]["worktree"]["source"], "claude-code");
+    let again = call(&app, "POST", "/api/worktrees/register", true, ask).await;
+    assert_eq!((again.0, again.1["created"].as_bool(), again.2.len()), (200, Some(false), 0));
+
+    let (status, body, _) = call(&app, "GET", "/api/worktrees/placement?project=demo", true, Value::Null).await;
+    assert_eq!((status, body["projectId"].as_str()), (200, Some("demo")));
+    assert_eq!(call(&app, "GET", "/api/worktrees/placement?project=nobody", true, Value::Null).await.0, 404);
+    let url = format!("/api/worktrees/placement?repo={}/.git", repo.display());
+    let (status, body, _) = call(&app, "GET", &url, true, Value::Null).await;
+    assert_eq!((status, body["slug"].as_str()), (200, Some("demo")));
+
+    let url = format!("/api/worktrees/branches?project_path={}", repo.display());
+    let (status, body, _) = call(&app, "GET", &url, false, Value::Null).await;
+    assert_eq!((status, body["entries"][0]["name"].as_str()), (200, Some("by-hand")), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unregister_forgets_only_a_gone_folder_of_another_tool() {
+    let at = Scratch::new("unregister");
+    let app = app(&at);
+    add_project(&app, "demo", &at.0);
+    let root = at.0.join("root");
+    let folder = root.join("demo/theirs");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(root.join(".topics-owned/demo")).unwrap();
+    std::fs::write(root.join(".topics-worktree-root"), "{}").unwrap();
+    let marker = root.join(".topics-owned/demo/theirs");
+    std::fs::write(&marker, "{}").unwrap();
+    add_row(&app, "t", "demo", "theirs", &folder, "codex");
+    add_row(&app, "o", "demo", "ours", &at.0.join("gone-ours"), "topics");
+    let ask = json!({ "path": folder });
+
+    let url = "/api/worktrees/unregister";
+    assert_eq!(call(&app, "POST", url, false, ask.clone()).await.0, 401);
+    assert_eq!(call(&app, "POST", url, true, ask.clone()).await.0, 409);
+    assert_eq!(call(&app, "POST", url, true, json!({ "path": at.0.join("gone-ours") })).await.0, 409);
+    std::fs::remove_dir(&folder).unwrap();
+    let (status, body, frames) = call(&app, "POST", url, true, ask.clone()).await;
+    assert_eq!((status, body), (200, json!({ "removed": true, "id": "t" })));
+    assert_eq!(frames[0], json!({ "type": "worktree:deleted", "worktree": { "id": "t" }, "payload_version": 1 }));
+    assert!(!marker.exists());
+    assert_eq!(call(&app, "POST", url, true, ask).await.1, json!({ "removed": false, "id": null }));
+}
+
+#[test]
+fn the_token_is_kept_and_a_legacy_one_adopted() {
+    let at = Scratch::new("token");
+    let own = at.0.join("claude-hooks/hook-token");
+    let made = hook_token(&own, &[]).unwrap();
+    assert_eq!((made.len(), hook_token(&own, &[])), (64, Some(made)));
+    let old = at.0.join("old");
+    std::fs::write(&old, TOKEN).unwrap();
+    assert_eq!(hook_token(&at.0.join("other/hook-token"), &[old]), Some(TOKEN.to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_collectors_notes_and_the_branch_stamp_reach_the_card() {
+    let at = Scratch::new("notes");
+    let app = app(&at);
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','review','x','x');");
+    let collector = collector::Collector(host::Neighbours::new(&app));
+    tokio::task::spawn_blocking(move || {
+        collector.comment("t1", "kept: unsaved work", NoteKind::ServiceOnce).unwrap();
+        collector.comment("t1", "kept: unsaved work", NoteKind::ServiceOnce).unwrap();
+        collector.set_delivery_branch("t1", "topics/work").unwrap();
+        assert!(collector.is_in_flight("t1"));
+    })
+    .await
+    .unwrap();
+    let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
+    let db = Connection::open(file).unwrap();
+    let notes: (i64, String, String) =
+        db.query_row("SELECT COUNT(*), author, kind FROM task_comments WHERE task_id = 't1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!(notes, (1, "system".into(), "service".into()));
+    let branch: String = db.query_row("SELECT delivery_branch FROM tasks WHERE id = 't1'", [], |r| r.get(0)).unwrap();
+    assert_eq!(branch, "topics/work");
+}
