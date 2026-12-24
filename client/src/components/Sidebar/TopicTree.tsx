@@ -42,7 +42,7 @@ import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
 import { FoldChevron } from './FoldChevron';
-import { FolderMemberShell, ProjectShell, ShutCues } from './ProjectShell';
+import { ProjectShell, ShutCues } from './ProjectShell';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
 import type { BoardTask, TaskStatus } from '@/lib/board';
@@ -1516,16 +1516,14 @@ export function TopicTree({
     // card of its own.
     const rowsOpen = isExpanded && children.length > 0;
     const islandOpen = !item.inFolder && rowsOpen;
-    const Shell = item.inFolder ? FolderMemberShell : ProjectShell;
     // Folded, an open project keeps showing the chat in front.
     const activeChild = isProjectOpen || isProjectFocused
       ? children.find(c => c.id === projectActiveTopics?.[pp] && c.type === 'chat')
       : undefined;
 
     return (
-      <Shell
-        key={item.id}
-        open={islandOpen}
+      <ProjectShell key={item.id} open={islandOpen}
+        member={item.inFolder}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         data-project-folder={boardIdForPath(pp)}
         data-folder-member={item.inFolder ? item.name : undefined}
@@ -1818,7 +1816,7 @@ export function TopicTree({
               column (`rowIndent`, index.css), and only deeper levels step in. */}
           {() => renderProjectChildren(children, pp, item.inFolder ? 2 : 1)}
         </DisclosureBody>
-      </Shell>
+      </ProjectShell>
     );
   };
 

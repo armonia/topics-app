@@ -6,8 +6,15 @@ import { COLUMN_GAP, PROJECT_ISLAND, SIDEBAR_INDENT_STEP } from '@/lib/selection
 
 const ground = (share: number): Keyframe => ({ opacity: share });
 
-/** A project's box in the column (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
-export function ProjectShell({ open, children, ...rest }: { open: boolean } & HTMLAttributes<HTMLDivElement>) {
+type ShellProps = { open: boolean } & HTMLAttributes<HTMLDivElement>;
+
+/** A project's box in the column. Inside a folder (`member`) it sits on the folder's card instead, one step in. */
+export function ProjectShell({ member, ...props }: ShellProps & { member?: boolean }) {
+  return member ? <FolderMemberShell {...props} /> : <OwnShell {...props} />;
+}
+
+/** The project's own box (`PROJECT_ISLAND`), always mounted: opening it only brings its ground in. */
+function OwnShell({ open, children, ...rest }: ShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   useFoldAlong(ref, open, ground, { pseudoElement: '::before' });
   return (
@@ -25,8 +32,8 @@ export function ProjectShell({ open, children, ...rest }: { open: boolean } & HT
   );
 }
 
-/** A project inside a folder sits on the folder's card, one step in: a box for the motion, no ground of its own. */
-export function FolderMemberShell({ open: _open, children, ...rest }: { open: boolean } & HTMLAttributes<HTMLDivElement>) {
+/** A box for the motion, no ground of its own. */
+function FolderMemberShell({ open: _open, children, ...rest }: ShellProps) {
   return (
     <div {...rest} data-sidebar-flip="" className="flex flex-col" style={{ marginLeft: SIDEBAR_INDENT_STEP }}>
       {children}
