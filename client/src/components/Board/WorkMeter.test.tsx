@@ -2,7 +2,7 @@
  * What the line says at every moment of a piece of work, read from its markup
  * (no DOM in this project: `renderToStaticMarkup`, like `TopicsLoadDot.test.tsx`).
  *
- * @covers KANBAN-WORK-METER-01
+ * @covers KANBAN-WORK-METER-01, KANBAN-WORK-METER-02
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,6 +11,9 @@ import IT from '../../lib/i18n-it';
 import { meterReading } from '../../lib/meterReading';
 import { meterText, meterWhy } from '../../lib/meterText';
 import { WorkMeter } from './WorkMeter';
+import type { BoardTask } from '../../lib/board';
+import { __resetBoardTasks, setBoardTasks } from '../../lib/boardTasksStore';
+import { TopicSubline } from '../Shared/SessionActivity';
 
 const MIN = 60_000;
 const plan = { firstMs: 40 * MIN, reviseAtMs: 30 * MIN, revisedMs: 65 * MIN };
@@ -72,5 +75,28 @@ describe('the drawing', () => {
 
   test('nothing on it moves by itself', () => {
     expect(html(worked(52), 'detail')).not.toMatch(/animate-|transition/);
+  });
+});
+
+describe('a row of the column', () => {
+  const row = (card: Record<string, unknown>) => {
+    setBoardTasks([{ id: 'c1', assignedTopicId: 'chat', status: 'in_progress', agentMs: 28 * MIN, ...card } as unknown as BoardTask]);
+    try { return renderToStaticMarkup(<TopicSubline topicId="chat" />); } finally { __resetBoardTasks(); }
+  };
+
+  test('the chat of a card at work draws its line, on time or late', () => {
+    expect(row({ estimate: plan })).toContain('data-size="column"');
+    expect(row({ estimate: plan, agentMs: 90 * MIN })).toContain('data-over="true"');
+  });
+
+  test('no estimate, or a card no longer at work: no line', () => {
+    expect(row({})).not.toContain('work-line');
+    expect(row({ estimate: plan, status: 'review' })).not.toContain('work-line');
+  });
+
+  test('on an attention fill nothing keeps a colour of its own', () => {
+    const late: MeterWork = { clock: { bookedMs: 90 * MIN, plan }, state: 'failed' };
+    const out = renderToStaticMarkup(<WorkMeter size="column" work={late} onFill />);
+    expect(out).not.toMatch(/amber|red-/);
   });
 });

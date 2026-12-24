@@ -17,6 +17,8 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { TopicSubline } from '@/components/Shared/SessionActivity';
 import { useTopicSecondLineShown } from '@/hooks/useTopicSecondLineShown';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useSubjectWork } from '@/state/subjectWork';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
@@ -178,6 +180,8 @@ export const TopicItem = memo(function TopicItem({
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
   const secondLineShown = useTopicSecondLineShown(topic.id);
+  /** The card this chat works for, or the sub-agent it is: its row says for how long, against what. */
+  const work = useSubjectWork(topic.id);
   const hasSecondLine = !!swapFreeze || secondLineShown;
   // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
   // 'error', blue 'done', or null. The server's attention state, the same one
@@ -525,7 +529,7 @@ export const TopicItem = memo(function TopicItem({
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
             "what is going on", and the name above keeps all its width. */}
-        {swapFreeze
+        {swapFreeze && !work?.clock.plan
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
           : <TopicSubline topicId={topic.id} onFill={onFill} />}
       </div>
@@ -608,7 +612,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {!inProgress && (
+        {work ? <WorkedMinutes work={work} onFill={onFill} /> : !inProgress && (
           <RelativeTime
             at={topic.updatedAt}
             suffix={tr('activity.updatedAgo', { label: '{label}' })}
