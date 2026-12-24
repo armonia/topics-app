@@ -5,6 +5,9 @@ name: Rust server
 # changes the crate, on the three systems, and costs the rest of the repo nothing.
 on:
   push:
+    # Never on the branch of a single card: eighteen of them write the port at once, and three hosted
+    # jobs each would take the 20 GitHub gives the organization away from the merge queue (24/12).
+    branches: [main, topics/rust-port]
     paths: ["server-rs/**", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", ".github/workflows/server-rs.yml"]
   pull_request:
     paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
