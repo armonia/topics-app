@@ -152,16 +152,7 @@ impl TaskBoard for Cards {
 
     fn release_waits_on(&self, blocker: &str, at: &str) {
         let (blocker, at) = (blocker.to_string(), at.to_string());
-        let done = self.on(move |svc| {
-            svc.db.execute(
-                "UPDATE tasks SET wait_reason = NULL, wait_since = NULL, wait_streak = 0, dispatch_deferred_until = NULL, \
-                 wait_source = NULL, dispatch_state = 'queued', dispatch_error = NULL, updated_at = ? \
-                 WHERE blocked_by_task_id = ? AND status = 'todo' AND archived = 0 AND wait_source = 'card' \
-                 AND wait_reason IS NOT NULL AND wait_reason NOT LIKE 'mail-wait:%'",
-                params![at, blocker],
-            )?;
-            Ok(())
-        });
+        let done = self.on(move |svc| svc.release_waits_on_blocker(&blocker, &at));
         if let Err(error) = done {
             eprintln!("[dispatcher] waits on a closed card not released: {error}");
         }

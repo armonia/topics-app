@@ -24,15 +24,10 @@ enum Reattach {
     Skip,
 }
 
-/// The node never answered. A node that answered with any status did.
-fn node_did_not_answer(err: &NodeError) -> bool {
-    if err.node {
-        return err.status.is_none() && err.reason.as_deref() == Some("unreachable");
-    }
-    err.message
-        .strip_prefix("no answer in ")
-        .and_then(|rest| rest.strip_suffix(" ms"))
-        .is_some_and(|ms| !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()))
+/// Only «not found» says the run is gone. No route, a 429, a 500 or an
+/// unreadable login say nothing about it.
+fn run_is_gone(err: &NodeError) -> bool {
+    matches!(err.status, Some(404 | 410))
 }
 
 /// A tip recorded that is not the one a review sent back.
@@ -264,7 +259,7 @@ impl RemoteNodeLane {
             Ok(report) => report,
             Err(err) => {
                 // Not answering is not «gone»: the tunnel may still be coming back.
-                if node_did_not_answer(&err) {
+                if !run_is_gone(&err) {
                     let now = self.host.now_ms();
                     let known = self.unanswered_since.borrow().get(&id).copied();
                     let since = known.unwrap_or(now);

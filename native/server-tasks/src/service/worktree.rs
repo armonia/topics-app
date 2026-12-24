@@ -101,17 +101,6 @@ fn task_id_of(args: &Value) -> &str {
     args["taskId"].as_str().unwrap_or_default()
 }
 
-pub(crate) fn record_agent_usage(svc: &TaskService, args: &Value) -> Result<Task> {
-    let task_id = task_id_of(args);
-    get_task_row(svc, task_id)?.ok_or_else(|| not_found(task_id))?;
-    run(
-        svc.db,
-        "UPDATE tasks SET agent_ms = agent_ms + ?, agent_tokens = agent_tokens + ?, agent_cache_read_tokens = agent_cache_read_tokens + ?, updated_at = ? WHERE id = ?",
-        &[&whole(args, "addMs"), &whole(args, "addTokens"), &whole(args, "addCacheReadTokens"), &svc.ports.now(), &task_id],
-    )?;
-    task_by_id(svc, task_id)
-}
-
 pub(crate) fn raise_agent_usage(svc: &TaskService, args: &Value) -> Result<Task> {
     let task_id = task_id_of(args);
     get_task_row(svc, task_id)?.ok_or_else(|| not_found(task_id))?;

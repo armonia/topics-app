@@ -82,7 +82,7 @@ mod("lib/subagent-store", {
 mod("lib/subagent-runtime", { childPhase: (id: string) => call("phase", id) });
 mod("lib/live-work", { liveWorkRows: (input: Json) => { log.push(["liveWorkRows", plain(input)]); return structuredClone(world.rows ?? []); }, endedTtlMs: () => 1000 });
 mod("lib/child-weight", {
-  childEstimate: (_db: Json, r: string) => call("estimate", r) ?? undefined,
+  subagentPlan: (_db: Json, id: string) => call("plan", id) ?? null,
   nativeChildWeight: (_db: Json, c: Json) => call("nativeWeight", c.id),
   cliChildWeight: (c: Json) => call("cliWeight", c.id),
 });
@@ -477,7 +477,7 @@ describe("live work", () => {
     running: [{ id: "a", name: "A", createdAt: "t", sessionKey: "s-a", runtime: "topics", parentSessionKey: "k" }, { id: "z", runtime: "claude-code", parentSessionKey: "k2" }, { id: "n", runtime: "topics", sessionKey: null, parentSessionKey: "k" }],
     ended: [{ id: "b", name: "B", createdAt: "t", runtime: "other", sessionKey: null, endedAt: "e" }, { id: "e", runtime: "topics", reportedAt: "r" }],
     commands: [{ id: "cmd" }], rows, "subagent:a": { id: "a", runtime: "topics" }, "subagent:b": { id: "b", runtime: "claude-code" }, "subagent:d": { id: "d", runtime: "topics" },
-    "nativeWeight:a": { kb: 1 }, "cliWeight:b": { kb: 2 }, estimate: { departureMs: 5, historyMs: [1, 2] },
+    "nativeWeight:a": { kb: 1 }, "cliWeight:b": { kb: 2 }, "plan:a": { firstMs: 5, reviseAtMs: null, revisedMs: null },
     "topicBySession:k": { id: "top", sessionKey: "k" },
   };
   const variants: Json[] = [

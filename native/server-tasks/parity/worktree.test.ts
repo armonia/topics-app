@@ -45,9 +45,6 @@ describe("bindTopic", () => {
 describe("usage, node runs and model", () => {
   test("usage counters and spend", async () => {
     const s = b.open();
-    const rec = (a: { taskId: string; addMs: number; addTokens: number; addCacheReadTokens?: number }) => s.same("worktree.recordAgentUsage", a, (v) => v.recordAgentUsage(a));
-    await rec({ taskId: "run", addMs: 10.9, addTokens: -3, addCacheReadTokens: 7 });
-    await rec({ taskId: "nope", addMs: 1, addTokens: 1 });
     const raise = (a: { taskId: string; tokens: number; cacheReadTokens: number; costCents?: number; unpricedCostTokens?: number }) =>
       s.same("worktree.raiseAgentUsage", a, (v) => v.raiseAgentUsage(a));
     await raise({ taskId: "run", tokens: 100, cacheReadTokens: 2 });

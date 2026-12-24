@@ -70,6 +70,8 @@ pub struct Thresholds {
     pub card_moves: f64,
     pub card_moves_window_min: f64,
     pub total_moves: f64,
+    /// A green card in review with no land order after this long is stuck (CHECK-05).
+    pub review_stuck_hours: f64,
     pub seats_window_hours: f64,
     pub seats_red_hours: f64,
     pub node_silent_min: f64,
@@ -81,7 +83,7 @@ pub struct Thresholds {
 impl Default for Thresholds {
     fn default() -> Self {
         Self {
-            todo_stuck_hours: 1.0, progress_stuck_hours: 2.0, card_moves: 4.0, card_moves_window_min: 60.0, total_moves: 10.0,
+            todo_stuck_hours: 1.0, progress_stuck_hours: 2.0, card_moves: 4.0, card_moves_window_min: 60.0, total_moves: 10.0, review_stuck_hours: 2.0,
             seats_window_hours: 12.0, seats_red_hours: 1.0, node_silent_min: 15.0, queue_moved_hours: 1.0, check_timeout_sec: 30.0, silent_node_hours: 0.5,
         }
     }
@@ -113,6 +115,7 @@ pub fn parse_settings(raw: Option<&str>) -> TopicsCheckSettings {
         ("cardMoves", &mut t.card_moves),
         ("cardMovesWindowMin", &mut t.card_moves_window_min),
         ("totalMoves", &mut t.total_moves),
+        ("reviewStuckHours", &mut t.review_stuck_hours),
         ("seatsWindowHours", &mut t.seats_window_hours),
         ("seatsRedHours", &mut t.seats_red_hours),
         ("nodeSilentMin", &mut t.node_silent_min),
@@ -542,6 +545,8 @@ pub fn sample_topics(db: &Connection, now: i64, t: &Thresholds, host: &dyn Check
         }
     }
 
+    stuck.extend(green_not_queued_cards(db, now, t.review_stuck_hours, host, &round.owner_names)?);
+
     let move_rows = rows(db, MOVES_SQL, params![iso_time(now - 24 * HOUR_MS)])?;
     let mut cured_at: IndexMap<String, i64> = IndexMap::new();
     for c in &move_rows {
@@ -564,6 +569,38 @@ pub fn sample_topics(db: &Connection, now: i64, t: &Thresholds, host: &dyn Check
         .collect();
     let todo = cards.iter().filter(|r| text(r, "status") == Some("todo")).count();
     Ok(Sample { at: now, todo, machines, stuck, moves, checks: None, cures: None })
+}
+
+/// Green on the delivered commit, not landed, no land order: the cheap columns
+/// decide which cards get read further (`services/topics-check-green-review.ts`).
+pub const GREEN_NOT_QUEUED_SQL: &str = "SELECT id, review_at, checks_at, dispatch_state, stage, description, human_ask, human_ask_class FROM tasks
+  WHERE status = 'review' AND archived = 0 AND checks_state = 'pass' AND delivery_commit != '' AND checks_commit = delivery_commit
+    AND land_intent IS NULL AND COALESCE(landing_state, '') NOT IN ('landed', 'superseded')";
+
+/// CHECK-05: a card whose checks are green and that nobody is landing. Read-only.
+pub fn green_not_queued_cards(db: &Connection, now: i64, limit_hours: f64, host: &dyn CheckHost, owner_names: &[String]) -> Result<Vec<StuckCard>, String> {
+    let mut found = Vec::new();
+    for r in rows(db, GREEN_NOT_QUEUED_SQL, [])? {
+        // Green counts from the later of the two: entering review, or the checks passing.
+        let since = field_ms(&r, "review_at").max(field_ms(&r, "checks_at"));
+        let hours = (now - since) as f64 / HOUR_MS as f64;
+        if since == 0 || hours < limit_hours || host.is_agent_working(text(&r, "dispatch_state")) || text(&r, "stage") == Some("human_review") {
+            continue;
+        }
+        // A bare «ok to land?» is the delivery itself, not something the person has to decide.
+        let ask = text(&r, "human_ask").map(str::trim).filter(|a| !a.is_empty() && !host.asks_only_approval(a));
+        let input = json!({ "status": "review", "description": r.get("description"), "human_ask": ask, "human_ask_class": r.get("human_ask_class") });
+        if host.wait_on_person(&input, owner_names).is_some_and(|reason| reason != "review") {
+            continue;
+        }
+        let id = text(&r, "id").unwrap_or_default().to_string();
+        let thread = rows(db, "SELECT author, content, kind FROM task_comments WHERE task_id = ? ORDER BY created_at, rowid", params![id])?;
+        if host.agent_ask_in_thread(&thread) {
+            continue;
+        }
+        found.push(StuckCard { id, status: "review".into(), hours, cause: "green-unqueued".into() });
+    }
+    Ok(found)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -596,6 +633,7 @@ pub fn cause_text(cause: &str) -> &'static str {
         "no-project" => "la card non ha un progetto in cui girare",
         "missed-run" => "la corsa programmata è passata senza partire",
         "working-idle" => "lavorazione ferma: nessun run aperto e nessuna attività da ore",
+        "green-unqueued" => "card coi controlli verdi ferme in review senza ordine di unione",
         "unknown" => "nessun turno vivo e nessuna domanda aperta",
         _ => "",
     }
@@ -636,7 +674,9 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
     let mut parts = Vec::new();
     let mut cause: Option<String> = None;
     if !stuck.is_empty() {
-        parts.push(format!("{} card ferme", stuck.len())); // allow-italian
+        let green = stuck.iter().filter(|c| c.cause == "green-unqueued").count();
+        let ready = if green > 0 { format!(" ({green} verdi da unire)") } else { String::new() }; // allow-italian
+        parts.push(format!("{} card ferme{ready}", stuck.len())); // allow-italian
         let mut counts: IndexMap<&str, usize> = IndexMap::new();
         for c in stuck {
             *counts.entry(&c.cause).or_default() += 1;
@@ -670,7 +710,8 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
     // (samples lost, of which a chosen machine off)
     let mut lost_by: IndexMap<&str, (usize, usize)> = IndexMap::new();
     for s in &in_window {
-        if s.todo + s.stuck.len() == 0 {
+        // A card waiting in review wants no seat.
+        if s.todo + s.stuck.iter().filter(|c| c.status != "review").count() == 0 {
             continue;
         }
         for m in &s.machines {
