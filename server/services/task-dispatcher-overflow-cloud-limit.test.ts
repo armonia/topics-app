@@ -2,7 +2,7 @@
  * The limit a person sets on the cloud row holds the launches: the lane takes the
  * lower of it and the measured seats; with no limit, every measured seat.
  *
- * @covers KANBAN-76
+ * @covers MACHINE-83
  */
 import { describe, expect, test } from "bun:test";
 import { overflowMachinesFrom } from "./dispatch-overflow";
