@@ -2336,7 +2336,7 @@ describe("turn host pool protocol, delegation counter", () => {
 
   test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
     const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
-    const nudge = delegationNudgeText(25, 150);
+    const nudge = delegationNudgeText(25);
     expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
     const end = ev.at(-1)!;
     expect(end.delegation).toEqual({ inline: 25, next: 50 });
