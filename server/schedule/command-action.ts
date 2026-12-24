@@ -13,8 +13,10 @@
  *  - when it closes, the tail of stdout and stderr goes to SQLite (R14).
  */
 import type { Database } from "bun:sqlite";
+import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import type { ActionExecutor } from "./engine";
 import { OPEN_RUNS, parseJob, parseRun, type RunRow, type ScheduledJob, type ScheduledJobRow, type ScheduledRun } from "./store";
+import { scheduledCommandRefusal } from "./command-refusal";
 import { normalizeCommandAction } from "./command-spec";
 import type { CommandLife } from "./command-life";
 
@@ -59,6 +61,8 @@ export interface CommandActionOptions {
   /** Called when a run closes, so a job waiting on it can restart right away (R9). */
   onClosed?: () => void;
   now?: () => Date;
+  /** The checkout the server runs from; injected by tests. */
+  productionRoot?: string;
 }
 
 type FinalStatus = "ok" | "error" | "timeout" | "cancelled" | "interrupted";
@@ -124,6 +128,9 @@ export function createCommandAction(db: Database, door: CommandEngineDoor, optio
       const action = normalizeCommandAction(current.action);
       const cwd = action.cwd ?? options.projectPath(current.projectId);
       if (!cwd) throw new Error("The command has no directory: name one or give the job a project.");
+      // Judged at every start, on the command that is about to run.
+      const refusal = scheduledCommandRefusal({ argv: action.argv, stdin: action.stdin, cwd, productionRoot: options.productionRoot ?? PRODUCTION_CHECKOUT_ROOT });
+      if (refusal) throw new Error(`Not started, refused by a fixed rule: ${refusal}`);
       const { processId } = runner.start({ jobId: current.id, runId: run.id, argv: action.argv, cwd, stdin: action.stdin, env: action.env, timeoutSec: action.timeoutSec });
       return { status: "running", processRef: processId };
     },

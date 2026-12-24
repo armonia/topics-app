@@ -27,6 +27,9 @@
  *    when the hold lifts. On 18/11 63 results sat in memory behind a hold
  *    while their parents went on working and never saw them.
  */
+import { internalRequest } from "../lib/abort-cause";
+import { waitPlace } from "../lib/turn-ceiling-door";
+import { sharedTurnCeiling } from "./turn-ceiling";
 import { formatSubAgentExitBody } from "../routes/subagent-exit";
 import { resultKey, type SubAgentResult } from "../lib/subagent-result";
 import type { WakeLaunch } from "../lib/wake-adoption";
@@ -302,6 +305,11 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
         continue;
       }
       saidWaiting = false;
+      // THE MACHINE CEILING is asked before the batch leaves the queue: while it
+      // waits, a Stop still finds the results and every check above runs again.
+      // A parent whose child already waited in line does not wait twice.
+      sharedTurnCeiling()?.useCredit(sessionKey);
+      if (await waitPlace(sessionKey, () => { writeAheadOfTurn(pending.get(sessionKey) ?? []); })) continue;
       const batch = pending.get(sessionKey)?.splice(0) ?? [];
       if (!batch.length) return;
       // Some cards are rows already: the rest join them, and the wake row draws one line, not the cards again.
@@ -310,7 +318,7 @@ export function createSubagentWake(deps: SubagentWakeDeps) {
       const results = batch.map((r) => r.result);
       const url = new URL("http://localhost/api/chat");
       const resp = await deps.route(
-        new Request(url, {
+        internalRequest(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

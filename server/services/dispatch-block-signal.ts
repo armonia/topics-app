@@ -19,6 +19,8 @@
  * a headless import - it stays `null` and the mapper behaves exactly as before.
  */
 
+import { machineNoun } from "./turn-ceiling";
+
 /**
  * Which of the three machine-wide blocks fired.
  *
@@ -30,6 +32,9 @@
  * that dissolves by itself and the other is not.
  */
 export type DispatchBlockKind = "resources" | "pressure" | "spend" | "plan" | "paused";
+
+/** Why a card waits under the machine-wide turn ceiling, on the card and in its thread. */
+export const MACHINE_TURNS_FULL = `Il ${machineNoun()} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.`; // allow-italian: task queue reason
 
 export interface DispatchBlock {
   kind: DispatchBlockKind;

@@ -5,8 +5,14 @@
  *
  * @covers SCHED-04
  * @covers SCHED-12
+ * @covers PERMPOL-03
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { Database } from "bun:sqlite";
 import { createScheduledJobsRouter } from "./scheduled-jobs";
 import { createJobsService } from "../schedule/jobs-service";
@@ -15,9 +21,15 @@ import { isGuestAllowedPath } from "../lib/grants";
 import { deviceTimeZone } from "../lib/device-time-zone";
 import type { AppContext } from "../types";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
+import { setRootAnchorForTests } from "../lib/person-key-store";
 import { PID } from "../services/tasks-test-db";
 import { projectIdForPath } from "../../shared/board-base";
 import type { KeyObject } from "node:crypto";
+
+/** A real checkout standing for the one the server runs from. */
+const LIVE = realpathSync(mkdtempSync(join(tmpdir(), "scheduled-live-")));
+spawnSync("git", ["-C", LIVE, "init", "-q", "-b", "main"], { env: gitEnv() });
+afterAll(() => rmSync(LIVE, { recursive: true }));
 
 let db: Database;
 let clock = { now: new Date("2026-01-01T08:50:00.000Z") };
@@ -29,7 +41,7 @@ beforeEach(() => {
   db = migratedDb();
   clock = { now: new Date("2026-01-01T08:50:00.000Z") };
   fake = fakeRunner();
-  built = buildEngine(db, fake.runner, clock);
+  built = buildEngine(db, fake.runner, clock, LIVE);
   const jobs = createJobsService(db, {
     engine: built.engine, now: () => clock.now, projectPath: (id) => id === "proj" ? "/work/project" : null,
     knownChoices: { agents: () => ["known-agent"] },
@@ -54,7 +66,39 @@ const COMMAND = { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" };
 const DAILY = { kind: "cron", expr: "0 9 * * *", tz: "UTC" };
 const create = (extra: Record<string, unknown> = {}) => call("POST", "/api/scheduled-jobs", { name: "Daily", schedule: DAILY, action: COMMAND, ...extra });
 
+describe("the fixed refusals hold when the command starts", () => {
+  const push = ["git", "push", "--force"].join(" ");
+  test.each([
+    ["a rewriting push, word by word", { argv: push.split(" ") }],
+    ["inside a shell's -c, behind a wrapper", { argv: ["/usr/bin/wrapper", "a title", "/bin/sh", "-lc", `echo go && ${push}`] }],
+    ["fed to a shell on stdin", { argv: ["bash"], stdin: `${push}\n` }],
+    ["a kill that matches too much", { argv: ["pkill", "node", "-f"] }],
+    ["a branch move in the server's checkout", { argv: ["git", "switch", "other"], cwd: LIVE }],
+  ])("%s: the run fails to start", async (_name, patch) => {
+    const { data } = await create({ id: "banned", action: { ...COMMAND, ...patch } });
+    await call("POST", `/api/scheduled-jobs/${data.id}/run`);
+    built.engine.tick();
+    expect(fake.started).toEqual([]);
+    expect(runsOf(db, "banned")[0]).toMatchObject({ status: "failed_to_start", reason: expect.stringContaining("fixed rule") });
+  });
+
+  test("ordinary work starts", async () => {
+    const { data } = await create({ id: "fine", action: { ...COMMAND, argv: ["/bin/sh", "-c", "echo hi | sort"] } });
+    await call("POST", `/api/scheduled-jobs/${data.id}/run`);
+    built.engine.tick();
+    expect(fake.started).toHaveLength(1);
+  });
+});
+
 describe("create", () => {
+  test("behind the root anchor with no key registered, the app's job is saved, switched off", async () => {
+    setRootAnchorForTests("/nonexistent/person-key.pub");
+    try {
+      const { status, data } = await create();
+      expect([status, data.enabled]).toEqual([201, false]);
+    } finally { setRootAnchorForTests(undefined); }
+  });
+
   test("writes the time limit and the zone on the job, and computes the next run", async () => {
     const { status, data } = await create();
     expect(status).toBe(201);

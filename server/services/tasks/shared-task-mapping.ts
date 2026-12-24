@@ -8,7 +8,8 @@ import type { ServiceOpts } from "../tasks";
 import { DISPATCH_CHIP_QUEUED, isAgentWorking, QUEUE_REASON_UNKNOWN, type QueueReason, WAITING_MEMORY_REASON, deriveQueueReason, readTaskWeight } from "../../../shared/board";
 import { projectIsPaused } from "../project-pause";
 import { readElsewhere } from "../task-elsewhere";
-import { cloudPaceHoldOf, cloudRefusalHoldOf, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
+import { machineNoun } from "../turn-ceiling";
+import { cloudPaceHoldOf, cloudRefusalHoldOf, MACHINE_TURNS_FULL, type DispatchBlock, currentDispatchBlock, currentMemoryWait, heldResumeBlock, nodeWakingOf } from "../dispatch-block-signal";
 import { type Task } from "../task-shapes";
 import { waitOnPerson, type WaitOnPerson } from "../../../shared/waits-on-person";
 import { readWorkflowRules } from "../board-workflow";
@@ -28,6 +29,10 @@ import { requiresFromColumn } from "../machine-capabilities";
 
 export function createSharedTaskMapping(db: Database, _opts: ServiceOpts, { heavyInFlight, idParam, liveCardGaps, now, readGlobalDispatch, tasksHaveStage }: SharedCore, { previewImagesFor, previewOf, rejectedPaths }: SharedPreviews, { awaitingAnswerFor, cardCommentsFor, drawsCardComments, labelsFor, rankQueue, resolveSubtaskWork, topicsHasEffort, topicsHasModel }: SharedCardRead) {
 
+
+/** The turn ceiling's block gets its own sentence on the card, in the reader's language. */
+const namedBlock = (block: DispatchBlock | null): (DispatchBlock & { machine?: string }) | null =>
+  block?.reason === MACHINE_TURNS_FULL ? { ...block, machine: machineNoun() } : block;
 
 /** The scheduled review interval of every board that has a card in review; a schema with no rules table reads as «no reviewer». */
 function reviewMinutesOf(rows: readonly { status?: unknown; project_id: string }[]): Map<string, number> {
@@ -267,9 +272,9 @@ function queueReasonOf(r: any, b: TaskBatch): QueueReason | null {
           // Una card in attesa di memoria porta il codice, non la frase del
           // pavimento (KANBAN-97): resta un blocco della macchina, o la card
           // ricadrebbe sul ramo dello slot.
-          dispatchBlock: inCoda
+          dispatchBlock: namedBlock(inCoda
             ? (r.dispatch_error === WAITING_MEMORY_REASON ? { kind: "resources", reason: WAITING_MEMORY_REASON } : currentDispatchBlock())
-            : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null,
+            : heldResume ? heldResumeBlock(r.id, r.dispatch_error) : null),
           // Only a card that waits (the queued chip) pays the one indexed row read.
           projectPaused: (inCoda || heldResume) && r.dispatch_state === DISPATCH_CHIP_QUEUED && projectIsPaused(db, r.project_id),
           nodeWaking: inCoda ? nodeWakingOf(r.id) : null,
