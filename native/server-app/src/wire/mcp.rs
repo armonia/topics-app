@@ -31,7 +31,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, Ctx, Db, Reply};
 use topics_server_mcp::gateway::config as gateway_config;
 use topics_server_mcp::held;
-use topics_server_mcp::host::{HostPorts, HostRoutes, MessageWriter, TopicsTable};
+use topics_server_native_agent::mcp_host::{HostPorts, HostRoutes, MessageWriter, TopicsTable};
 use topics_server_mcp::inventory;
 use topics_server_mcp::{Bridge, BridgeArgs};
 use topics_server_native_agent::mcp::{McpFleet, McpOAuth};

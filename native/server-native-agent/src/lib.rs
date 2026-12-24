@@ -10,6 +10,7 @@ pub mod api;
 pub mod engine;
 pub mod guard;
 pub mod mcp;
+pub mod mcp_host;
 pub mod ports;
 pub mod session;
 pub mod shell;
