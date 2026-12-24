@@ -28,7 +28,10 @@ import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 // the boot snapshot, and a bare `lazy()` here would put the spinner one hop
 // further down instead of removing it.
 // Asked for only when there is something to say: most files never need it.
-const UnsavedNotice = lazy(() => import('./UnsavedNotice').then((m) => ({ default: m.UnsavedNotice })));
+const UnsavedNotice = lazy(async () => {
+  const { UnsavedNotice } = await import('./UnsavedNotice');
+  return { default: UnsavedNotice };
+});
 const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 
 export interface TabInfo {

@@ -37,16 +37,21 @@ export function useWindowTabs(args: Omit<WindowTabsArgs, 'hadTabs'> & { shown: n
         waiting.current.push(() => window.dispatchEvent(e));
       }, { signal: early.signal });
     }
-    const load = () => {
-      import('../lib/windowTabsRuntime').then((m) => {
+    const load = async () => {
+      try {
+        const { startWindowTabs } = await import('../lib/windowTabsRuntime');
         if (gone) return;
         early.abort();
-        const now = started = m.startWindowTabs(latest, isDetached);
-        setTabs(now);
-        waiting.current.splice(0).forEach((go) => go(now));
-      }, () => { if (!gone) retry = setTimeout(load, RETRY_MS); });
+        started = startWindowTabs(latest, isDetached);
+      } catch {
+        if (!gone) retry = setTimeout(load, RETRY_MS);
+        return;
+      }
+      const now = started;
+      setTabs(now);
+      waiting.current.splice(0).forEach((go) => go(now));
     };
-    load();
+    void load();
     return () => {
       gone = true;
       early.abort();

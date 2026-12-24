@@ -29,7 +29,10 @@ const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 // load effect): the chunk arrives with the content, so the viewer mounts in the
 // same commit as the text instead of suspending once more behind a fallback.
 // Asked for only when there is something to say: most files never need it.
-const UnsavedNotice = lazy(() => import('./UnsavedNotice').then((m) => ({ default: m.UnsavedNotice })));
+const UnsavedNotice = lazy(async () => {
+  const { UnsavedNotice } = await import('./UnsavedNotice');
+  return { default: UnsavedNotice };
+});
 const loadDiffViewer = () => import('./DiffViewer');
 const DiffViewer = lazyWarm(loadDiffViewer, (m) => m.DiffViewer);
 // The Markdown preview drags parse5 in through `rehype-raw` — see the header
