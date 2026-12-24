@@ -54,19 +54,22 @@ async function flick(sheet: Locator) {
     const x = innerWidth / 2;
     const y0 = el.getBoundingClientRect().top + 24;
     const target = document.elementFromPoint(x, y0) ?? el;
-    const fire = (type: string, y: number) => {
+    // The gesture's own clock, 16 ms a frame: on a slow machine real frames would turn the flick into a slow pull.
+    const t0 = performance.now();
+    const fire = (type: string, y: number, frame: number) => {
       const e = new Event(type, { bubbles: true, cancelable: true });
       const touch = { target, clientX: x, clientY: y, identifier: 1 };
       Object.defineProperty(e, "touches", { value: type === "touchend" ? [] : [touch] });
       Object.defineProperty(e, "changedTouches", { value: [touch] });
+      Object.defineProperty(e, "timeStamp", { value: t0 + frame * 16 });
       target.dispatchEvent(e);
     };
-    fire("touchstart", y0);
+    fire("touchstart", y0, 0);
     for (let i = 1; i <= 6; i++) {
-      fire("touchmove", y0 + i * 20);
+      fire("touchmove", y0 + i * 20, i);
       await new Promise((r) => requestAnimationFrame(r));
     }
-    fire("touchend", y0 + 120);
+    fire("touchend", y0 + 120, 7);
   });
 }
 
