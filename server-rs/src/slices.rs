@@ -149,10 +149,15 @@ pub fn router(app: Arc<App>) -> Router {
         }
     }
     // The slices written before the shared base bring their own guard and take the app itself.
-    let routes = routes
-        .merge(prefs::router(app.clone()).with_state(app.clone()))
-        .merge(terminals::router().with_state(app.clone()))
-        .merge(browser_api::router().with_state(app.clone()));
+    // Without Bun they are not mounted: they would only forward, and the wiring owns those paths.
+    let routes = if app.solo.is_some() {
+        routes
+    } else {
+        routes
+            .merge(prefs::router(app.clone()).with_state(app.clone()))
+            .merge(terminals::router().with_state(app.clone()))
+            .merge(browser_api::router().with_state(app.clone()))
+    };
     // What no slice claims, and a claimed path asked with another method, is Bun's.
     let routes = routes
         .fallback_service(Router::new().fallback(front_door).with_state(app.clone()))
