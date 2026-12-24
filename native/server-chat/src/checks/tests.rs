@@ -79,3 +79,80 @@ fn a_failed_ensure_registers_nothing_and_leaves_no_transaction() {
     assert!(db.is_autocommit());
     assert!(orchestrator::list_global_orchestrator_topic_ids(&db).is_empty());
 }
+
+struct ReviewHost;
+
+impl crate::ports::ProofRunner for ReviewHost {
+    fn run_bounded(&self, _argv: &[String], _timeout_ms: i64) -> crate::ports::ProofRun {
+        crate::ports::ProofRun { code: 0, timed_out: false, missing: false }
+    }
+}
+
+impl crate::ports::CheckHost for ReviewHost {
+    fn board(&self) -> crate::ports::BoardConstants {
+        crate::ports::BoardConstants { node_unreachable_error: String::new(), waiting_memory_reason: String::new(), plan_spent_note: String::new(), empty_run_pin_ms: 0 }
+    }
+    fn status_event_enters(&self, _: &str, _: &str) -> bool {
+        false
+    }
+    fn owner_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn wait_on_person(&self, row: &Value, _: &[String]) -> Option<String> {
+        row["human_ask"].as_str().map(|_| "ask".to_string())
+    }
+    fn is_agent_working(&self, state: Option<&str>) -> bool {
+        state == Some("working")
+    }
+    fn asks_only_approval(&self, text: &str) -> bool {
+        text == "ok?"
+    }
+    fn agent_ask_in_thread(&self, comments: &[Value]) -> bool {
+        comments.iter().any(|c| c["content"] == "which one?")
+    }
+    fn queue_reasons(&self, _: &Connection, _: &[Value], _: &str) -> Result<crate::ports::BoardBatch, String> {
+        Ok(Default::default())
+    }
+    fn local_hostname(&self) -> String {
+        String::new()
+    }
+    fn paused_board_notes(&self, _: &Connection, _: i64) -> Vec<String> {
+        Vec::new()
+    }
+    fn ping(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_green_review_card_nobody_lands_is_stuck_after_the_threshold() {
+    let db = Connection::open_in_memory().unwrap();
+    let old = topics_server_core::js::iso_time(NOW - 3 * 3_600_000);
+    let fresh = topics_server_core::js::iso_time(NOW - 3_600_000);
+    db.execute_batch(
+        "CREATE TABLE tasks (id TEXT, status TEXT, archived INTEGER DEFAULT 0, checks_state TEXT, delivery_commit TEXT, checks_commit TEXT,
+           land_intent TEXT, landing_state TEXT, review_at TEXT, checks_at TEXT, dispatch_state TEXT, stage TEXT, description TEXT, human_ask TEXT, human_ask_class TEXT);
+         CREATE TABLE task_comments (task_id TEXT, author TEXT, content TEXT, kind TEXT, created_at TEXT);
+         INSERT INTO task_comments VALUES ('asked', 'agent', 'which one?', 'comment', 'x');",
+    )
+    .unwrap();
+    for (id, commit, checked, ask, at) in [
+        ("green", "abc", "abc", None, &old),
+        ("approval", "abc", "abc", Some("ok?"), &old),
+        ("question", "abc", "abc", Some("which colour?"), &old),
+        ("asked", "abc", "abc", None, &old),
+        ("stale", "abc", "def", None, &old),
+        ("young", "abc", "abc", None, &fresh),
+    ] {
+        db.execute(
+            "INSERT INTO tasks (id, status, checks_state, delivery_commit, checks_commit, review_at, human_ask) VALUES (?, 'review', 'pass', ?, ?, ?, ?)",
+            topics_server_core::rusqlite::params![id, commit, checked, at, ask],
+        )
+        .unwrap();
+    }
+    let found = green_not_queued_cards(&db, NOW, 2.0, &ReviewHost, &[]).unwrap();
+    assert_eq!(found.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["green", "approval"]);
+    let sample = Sample { at: NOW, stuck: found, ..Default::default() };
+    let said = voices(&[sample], &parse_settings(None));
+    assert_eq!(said[0].detail, "2 card ferme (2 verdi da unire): 6 h perse"); // allow-italian
+}

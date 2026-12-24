@@ -123,16 +123,12 @@ async fn step(engine: &Rc<Engine>, fake: &Arc<Fake>, s: &Value) -> Value {
         "night" => return serde_json::to_value(engine.night_status(opt(s, "project").unwrap_or("p"))).unwrap_or_default(),
         "anchor" => return json!(engine.anchor_usage(&id, &text(s, "session"), opt(s, "model"))),
         "book" => engine.book_usage_floor(&id, &text(s, "session"), opt(s, "model")),
-        "recordMs" => {
-            let t0 = engine.clock() - s["ago"].as_i64().unwrap_or(0);
-            engine.record_turn_ms(&id, t0);
-        }
         "forget" => engine.forget_usage(&id),
         "startLive" => {
             let session = text(s, "session");
             let usage0 = engine.session_usage(&session);
             let t0 = engine.clock();
-            engine.start_live_turn(&card(fake, &id), &session, t0, usage0, opt(s, "model"));
+            engine.start_live_turn(&card(fake, &id), &session, t0, usage0, opt(s, "model"), false);
         }
         "endLive" => engine.end_live_turn(&id),
         "retryWait" => engine.broadcast_retry_wait(&card(fake, &id), &s["wait"]),

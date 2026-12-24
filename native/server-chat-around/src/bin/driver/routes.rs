@@ -283,8 +283,8 @@ impl LiveWorkHost for Fake {
     fn cli_child_weight(&self, child: &Value) -> Option<Value> {
         self.some("cliWeight", json!([child["id"]]))
     }
-    fn child_estimate(&self, runtime: &str) -> Option<Value> {
-        self.some("estimate", json!([runtime]))
+    fn subagent_plan(&self, id: &str) -> Option<Value> {
+        self.some("plan", json!([id]))
     }
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         self.some("topicBySession", json!([session_key]))

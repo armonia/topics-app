@@ -225,6 +225,23 @@ pub(crate) fn board_settings_routes(call: &mut Call, path: &str) -> Result<Optio
             return put_workflow(call, &scope).map(Some);
         }
     }
+    // The card reconciler, per board (KANBAN-RECON-01): off by default, `shadow`
+    // reads and records beside today's code. `on` is refused: nothing can act yet.
+    if let Some(p) = match_route(path, "/api/boards/:projectId/reconciler")?.filter(|_| method == "GET" || method == "PUT") {
+        let board = param(&p, "projectId").to_string();
+        if method == "PUT" {
+            let body = call.body();
+            let Some(mode) = str_of(&body, "mode").filter(|m| matches!(*m, "off" | "shadow")).map(str::to_string) else {
+                return Ok(Some(invalid("mode must be off or shadow".into())?));
+            };
+            return call.tried(|call| {
+                call.ports.reconciler_set_mode(json!(board), json!(mode))?;
+                ok(call.ports.reconciler_view(json!(board))?)
+            })
+            .map(Some);
+        }
+        return call.tried(|call| ok(call.ports.reconciler_view(json!(board))?)).map(Some);
+    }
     // Every close given by an independent reviewer, for a person to reread.
     if let Some(p) = match_route(path, "/api/boards/:projectId/delegated-sight-oks")?.filter(|_| method == "GET") {
         let items = call.ports.delegated_sight_approvals(json!(param(&p, "projectId")))?;
