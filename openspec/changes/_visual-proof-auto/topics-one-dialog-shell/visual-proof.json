@@ -158,5 +158,15 @@
       "3440": "dialogs-3440.jpg"
     },
     "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/TopicBrowserWindow.tsx",
+    "widths": {
+      "375": "browser-window-375.jpg",
+      "768": "browser-window-768.jpg",
+      "1440": "browser-window-1440.jpg",
+      "3440": "browser-window-3440.jpg"
+    },
+    "reference": "browser-window-before-1440.jpg"
   }
 ]
