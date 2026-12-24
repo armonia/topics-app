@@ -10,13 +10,14 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Db;
+use topics_server_providers::ChatRole;
 use topics_server_relay::client::{Incoming, Outgoing, Thread};
 use topics_server_voice_call::socket::{Frame, Out, Socket};
 
 use super::bridge::{serve, LineDialer};
 use super::http::{Boxed, Http, HttpAnswer, HttpRequest};
 use super::stt::{self, Audio};
-use super::{lock, VoiceCalls};
+use super::{lock, request_of, VoiceCalls};
 
 struct FakeLine {
     sent: mpsc::UnboundedReceiver<Outgoing>,
@@ -245,4 +246,14 @@ async fn a_rejected_key_takes_its_engine_out_of_the_chain() {
     assert_eq!(caps["available"], false);
     let audio = Audio { bytes: vec![1], filename: "a.webm".into(), mime: "audio/webm".into() };
     assert_eq!(stt::transcribe(audio, &env, &keys, &http).await.unwrap_err().tried, 0);
+}
+
+#[test]
+fn a_thought_is_asked_with_bun_s_messages_and_options() {
+    let options = topics_server_voice_call::brain::think_options("m", "low");
+    let (messages, options) = request_of("rules".into(), "phrase".into(), options).expect("options the providers read");
+    assert_eq!(messages.iter().map(|m| (m.role, m.content.as_str())).collect::<Vec<_>>(), [(ChatRole::System, "rules"), (ChatRole::User, "phrase")]);
+    assert_eq!((options.model.as_deref(), options.reasoning_effort.as_deref()), (Some("m"), Some("low")));
+    assert_eq!((options.isolated, options.purpose.as_deref()), (Some(true), Some("voice-call")));
+    assert_eq!(options.timeout_ms, Some(topics_server_voice_call::brain::THINK_MAX_MS));
 }
