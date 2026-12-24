@@ -319,7 +319,7 @@ const IT: Dict = {
   'topic.waitingOnTool': 'Aspetta un lavoro che non è tuo (un sottoagente, un processo, un job). Non ti chiede niente',
   'loader.pending': 'Aspetta qualcosa che non sei tu',
   'board.counts.working': 'Agenti al lavoro: {n}',
-  'board.counts.pending': 'In attesa di controlli, coda di land o una condizione: {n}',
+  'board.counts.pending': 'In attesa: {n}',
   'topic.backgroundResuming': 'Il lavoro in background ha risposto e la chat sta per riprendere. Intanto è libera, puoi scrivere',
   'ctx.removeFromContext': 'Rimuovi dal contesto',
   'ctx.removeFile': 'Rimuovi il file',

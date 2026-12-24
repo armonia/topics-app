@@ -62,6 +62,22 @@ export interface PresenceIdentity {
 
 const EMPTY: PresenceIdentity = { orgs: [], io: null, pronto: false };
 
+/** Me, as the last read left me on this device: the card's first frame says my
+ *  name, not the machine's until the address book answers. */
+const ME_KEY = 'topics-identity-me-v1';
+function keptMe(): PersonWithProfile | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(ME_KEY) ?? 'null') as PersonWithProfile | null;
+    return typeof kept?.id === 'string' ? kept : null;
+  } catch { return null; }
+}
+function keepMe(me: PersonWithProfile | null): void {
+  try {
+    if (me) localStorage.setItem(ME_KEY, JSON.stringify(me));
+    else localStorage.removeItem(ME_KEY);
+  } catch { /* storage full: the next boot waits for the server, as before */ }
+}
+
 /** Every minute: the online threshold is five, so recounting more often
  *  changes nothing and costs one fetch per organisation. */
 const INTERVAL_MS = 60_000;
@@ -78,7 +94,7 @@ interface OrgApi {
 const MAX_ORG = 8;
 
 export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): PresenceIdentity {
-  const [state, setStato] = useState<PresenceIdentity>(EMPTY);
+  const [state, setStato] = useState<PresenceIdentity>(() => ({ ...EMPTY, io: keptMe() }));
 
   const read = useCallback(async () => {
     if (!isDocumentVisible()) return;
@@ -95,6 +111,8 @@ export function useIdentityPresence(enabled = true, intervalMs = INTERVAL_MS): P
 
     const rubrica: PersonWithProfile[] = rubricaRes.status === 'fulfilled' ? rubricaRes.value.people : [];
     const io = rubrica.find((p) => p.isMe) ?? null;
+    // Only an answer may forget me: a server that is down says nothing.
+    if (rubricaRes.status === 'fulfilled') keepMe(io);
     const orgsRaw: OrgApi[] = orgsRes.status === 'fulfilled' && orgsRes.value
       ? ((orgsRes.value as { orgs?: OrgApi[] }).orgs ?? [])
       : [];

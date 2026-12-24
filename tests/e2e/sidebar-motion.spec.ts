@@ -79,7 +79,10 @@ async function sampleDuring(
           const el = all.find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 || r.height > 0; }) ?? all[0];
           if (!el) return null;
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height, o: Number(getComputedStyle(el).opacity) };
+          // As it is seen: a fold fades its body, not each row inside it.
+          let o = 1;
+          for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+          return { x: r.x, y: r.y, w: r.width, h: r.height, o };
         };
         const tick = () => {
           const now = performance.now();
