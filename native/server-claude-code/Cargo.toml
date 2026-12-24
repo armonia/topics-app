@@ -13,12 +13,17 @@ indexmap = "2"
 chrono = { version = "0.4", default-features = false }
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }
 uuid = { version = "1", features = ["v4"] }
+md-5 = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "io-util", "io-std", "process", "signal", "fs"] }
+
+[[bin]]
+name = "topics-ai-bridge"
+path = "src/bridge/main.rs"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
