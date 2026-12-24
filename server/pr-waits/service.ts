@@ -62,8 +62,19 @@ export interface PrWaitsOptions {
   now?: () => Date;
   newId?: () => string;
   onChanged?: (waitId: string) => void;
+  /**
+   * Pull requests a chat only names as what it waits for, with no wait of their
+   * own (`server/close-state/service.ts`): looked at on a slower beat, nobody is
+   * woken, their end is only reported to `onEnded`.
+   */
+  watched?: () => Array<{ repo: string; prNumber: number }>;
+  /** A pull request seen merged or closed, whoever asked. */
+  onEnded?: (repo: string, prNumber: number, state: "MERGED" | "CLOSED") => void;
   beatMs?: number;
 }
+
+/** One round in this many looks at the watched ones: 2 minutes at the default beat. */
+const WATCH_EVERY = 4;
 
 const MAX_WAIT_MS = 30 * 24 * 3_600_000;
 const flat = (v: string, max: number) => Array.from(v, (ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 || c === 0x2028 || c === 0x2029 ? " " : ch; }).join("").trim().slice(0, max);
@@ -126,11 +137,28 @@ export function createPrWaits(options: PrWaitsOptions) {
     if (r.changes > 0) changed(w.id);
   }
 
+  let round = 0;
+  function reportEnd(repo: string, prNumber: number, seen: PrSnapshot): void {
+    if (seen.state === "OPEN") return;
+    try { options.onEnded?.(repo, prNumber, seen.state); } catch (e) { console.warn("[pr-wait] end listener failed:", e); }
+  }
+  async function lookAtWatched(): Promise<void> {
+    for (const pr of options.watched?.() ?? []) {
+      try {
+        const got = await options.read(pr.repo, pr.prNumber);
+        if (got.ok && got.value) reportEnd(pr.repo, pr.prNumber, got.value);
+      } catch (e) { console.warn(`[pr-wait] reading ${pr.repo}#${pr.prNumber} failed:`, e); }
+    }
+  }
+
   /** One round: look at every open wait, close the ones whose event happened or whose deadline passed, deliver the wakes owed. */
   async function sweep(): Promise<{ matched: number; expired: number; delivered: number }> {
     const out = { matched: 0, expired: 0, delivered: 0 };
-    const open = (db.query("SELECT * FROM pr_waits WHERE state = 'open'").all() as Row[]).map(toWait);
-    for (const w of open) {
+    const open = db.query("SELECT id FROM pr_waits WHERE state = 'open'").all() as Array<{ id: string }>;
+    for (const { id } of open) {
+      // Read again at its turn: a look at GitHub takes seconds, and a hand-over may have given the wait to another chat.
+      const w = get(id);
+      if (w?.state !== "open") continue;
       if (!options.chatOpen(w.sessionKey)) { cancel(w.id); continue; }
       const ref = `${w.repo}#${w.prNumber}`;
       let seen: PrSnapshot | null = null;
@@ -139,6 +167,7 @@ export function createPrWaits(options: PrWaitsOptions) {
         if (got.ok) seen = got.value;
       } catch (e) { console.warn(`[pr-wait] reading ${ref} failed:`, e); }
       if (seen) {
+        reportEnd(w.repo, w.prNumber, seen);
         db.query("UPDATE pr_waits SET last_seen = ? WHERE id = ?").run(describe(seen), w.id);
         const outcome = outcomeOf(w.until, seen);
         if (outcome) {
@@ -153,13 +182,16 @@ export function createPrWaits(options: PrWaitsOptions) {
         out.expired++;
       }
     }
-    for (const r of db.query("SELECT * FROM pr_waits WHERE wake_state = 'pending'").all() as Row[]) {
-      const w = toWait(r);
+    if (round++ % WATCH_EVERY === 0) await lookAtWatched();
+    for (const { id } of db.query("SELECT id FROM pr_waits WHERE wake_state = 'pending'").all() as Array<{ id: string }>) {
+      const w = get(id);
+      if (!w) continue;
       let verdict: "done" | "retry" | "gone";
       try { verdict = await options.wakeChat({ id: w.id, ownerId: w.sessionKey, wakeText: w.wakeText }); }
       catch (e) { console.warn(`[pr-wait] wake of ${w.id} failed:`, e); verdict = "retry"; }
       if (verdict === "retry") continue;
       db.query("UPDATE pr_waits SET wake_state = ? WHERE id = ? AND wake_state = 'pending'").run(verdict === "done" ? "delivered" : "dropped", w.id);
+      changed(w.id);
       if (verdict === "done") out.delivered++;
     }
     return out;
