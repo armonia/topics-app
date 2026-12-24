@@ -1,0 +1,39 @@
+//! A screenshot may never load this machine or its LAN, however the address is
+//! spelled. Hosts are given as the `url` crate (WHATWG) spells them.
+
+use topics_server_agents_around::services::mac_bridge::is_private_host;
+
+fn private(url: &str) -> bool {
+    is_private_host(url::Url::parse(url).unwrap().host_str().unwrap())
+}
+
+#[test]
+fn every_spelling_of_an_inner_address_is_private() {
+    let through: Vec<&str> = [
+        "https://[::ffff:127.0.0.1]/",
+        "https://[::ffff:10.0.0.1]/",
+        "https://[::ffff:169.254.169.254]/",
+        "https://[::127.0.0.1]/",
+        "https://[64:ff9b::7f00:1]/",
+        "https://[fe90::1]/",
+        "https://[febf::1]/",
+        "https://[fd12::1]/",
+        "https://localhost./",
+        "https://printer.local./",
+        "https://2130706433/",
+        "https://0x7f.1/",
+        "https://0177.0.0.1/",
+        "https://127.0.0.1./",
+    ]
+    .into_iter()
+    .filter(|url| !private(url))
+    .collect();
+    assert!(through.is_empty(), "taken for public: {through:?}");
+}
+
+#[test]
+fn a_public_address_stays_public() {
+    for url in ["https://[::ffff:8.8.8.8]/", "https://[2606:4700::1111]/", "https://example.com./", "https://8.8.8.8/"] {
+        assert!(!private(url), "{url} refused");
+    }
+}
