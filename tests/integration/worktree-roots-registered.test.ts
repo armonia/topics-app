@@ -2,7 +2,7 @@
  * GET /api/topics places a worktree under its REGISTERED project even when
  * that project has no live chat.
  *
- * @covers TOPIC-02
+ * @covers WORKTREE-STD-05
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
