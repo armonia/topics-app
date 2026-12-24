@@ -281,6 +281,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
  * The nightly round: the idle sweep over every worktree, then the ones it left
  * "locked" by Topics, through the same ownership checks as the reap after the idle wait.
  *
+ * @knipignore used by scripts/worktree-orphans.ts, outside the production graph
  * @covers WORKTREE-20
  */
 export async function runNightSweep(
