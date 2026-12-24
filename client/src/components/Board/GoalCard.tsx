@@ -3,6 +3,7 @@
  * much is done, when it should end, what slows it down, how many wait for you.
  * It opens in the right panel (`GoalPanel`).
  */
+import { useEffect, useRef } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { goalState, type Goal, type GoalForecast } from './goals';
 import { GoalDateLine, GoalProgress } from './goalBits';
@@ -17,8 +18,16 @@ export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
   const waiting = goal.waiting.length;
   // Nothing to follow (no card yet, or all done): one line, so the goals that move are seen first.
   const quiet = (state.kind === 'finished' || state.kind === 'empty') && waiting === 0;
+  // The panel takes width from the columns: the card it belongs to stays in view.
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
   return (
     <button
+      ref={ref}
       type="button" data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
       onClick={() => onOpen(goal.key)}
       className={`block w-full shrink-0 rounded-lg border border-app-border ${quiet ? 'px-3 py-2' : 'p-3'} text-left shadow-sm hover:bg-black/5 dark:hover:bg-white/5 ${open ? 'bg-black/5 dark:bg-white/10' : 'bg-surface'}`}
