@@ -75,6 +75,8 @@ export interface AttachFlags {
   expectsExecutor?: boolean;
   /** Its `register_native_executor` was handled: it now takes the tool-calls. */
   _nativeDelegate?: boolean;
+  /** A page no window is showing (`?background=1`): nobody can see it. */
+  backgroundHost?: boolean;
 }
 
 /**
@@ -94,7 +96,7 @@ export function hasAttachedPane(
   if (!clients) return false;
   for (const c of clients) {
     if (c.readyState !== 1) continue;
-    if (c.data.expectsExecutor && !c.data._nativeDelegate) continue;
+    if (c.data.backgroundHost || (c.data.expectsExecutor && !c.data._nativeDelegate)) continue;
     return true;
   }
   return false;

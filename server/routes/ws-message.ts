@@ -56,7 +56,8 @@ export function createWsMessage(scope: Pick<AfterHttp, "broadcast" | "broadcastP
             // DIROTTAMENTO (un secondo processo locale che si registra sul
             // contextId di una pane ancora servita, e ne intercetterebbe le
             // tool-call, browser_load_state compreso).
-            () => ws.readyState === 1 /* OPEN */,
+            // A background host always yields to a real pane.
+            () => ws.readyState === 1 /* OPEN */ && !ws.data.backgroundHost,
           );
           if (delegated === 'rejected') {
             // Un esecutore vivo serve gia' questo contextId. Dirlo al socket e
@@ -186,7 +187,7 @@ export function createWsMessage(scope: Pick<AfterHttp, "broadcast" | "broadcastP
             console.log(`[WS][browser] native executor registered for ctx ${ctxId}`);
             return;
           }
-          if (delegated === 'result') return;
+          if (delegated === 'result' || delegated === 'released') return;
           // The native pane hosting this context's mirror: its declaration, its
           // DOM events, and where its page is. Raw frames, like the delegation ones.
           const hostFrame = parseHostFrame(raw);
