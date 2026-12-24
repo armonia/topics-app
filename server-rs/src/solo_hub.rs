@@ -32,10 +32,7 @@ const PUBLISH_LIMIT: usize = 256 * 1024 * 1024;
 /// Routes with their state applied.
 pub fn router(app: &Arc<App>) -> Router {
     let Some(solo) = &app.solo else { return Router::new() };
-    let Some(hub) = solo.services.find::<LocalHub>() else {
-        eprintln!("[solo] not wired: server-hub::LocalHub");
-        return Router::new();
-    };
+    let hub = solo.services.get::<LocalHub>();
     let (_, secret) = app.proxy.channel();
     match HeaderValue::from_str(secret) {
         Ok(secret) => {

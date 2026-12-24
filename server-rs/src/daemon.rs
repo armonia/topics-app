@@ -17,9 +17,15 @@ use axum::Router;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{json, Value};
+use topics_server_app::App;
 use topics_server_core::js;
+use topics_server_fleet::machine::inputs::query_value;
+use topics_server_fleet::primary::boot_hold::BootHold;
+use topics_server_fleet::primary::fence::Fence;
+use topics_server_fleet::primary::store::{lease_refusal, process_env};
 use topics_server_shared::services::daemon_state::{self, DaemonState};
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe};
+use topics_server_worktrees::cleanup::GcRunner;
 
 use crate::boot::Stop;
 use crate::channel::{Caller, Via};
@@ -32,13 +38,15 @@ pub struct Control {
     commit: Option<String>,
     allowed_origins: Arc<Vec<String>>,
     stop: Stop,
+    /// The running areas, asked for when a command arrives.
+    app: Arc<App>,
 }
 
 impl Control {
-    pub fn new(public_dir: PathBuf, home: String, commit: Option<String>, stop: Stop) -> Self {
+    pub fn new(public_dir: PathBuf, home: String, commit: Option<String>, stop: Stop, app: Arc<App>) -> Self {
         let probe = BundleProbe::new(public_dir.clone(), 30 * 60_000, js::now_ms());
         let allowed = topics_gate::parse_allowed_origins(&std::env::var("TOPICS_ALLOWED_ORIGINS").unwrap_or_default());
-        Self { probe: Arc::new(Mutex::new(probe)), public_dir, home, commit, allowed_origins: Arc::new(allowed), stop }
+        Self { probe: Arc::new(Mutex::new(probe)), public_dir, home, commit, allowed_origins: Arc::new(allowed), stop, app }
     }
 }
 
@@ -89,15 +97,89 @@ async fn answer(State(control): State<Control>, ConnectInfo(caller): ConnectInfo
             });
             reply(StatusCode::ACCEPTED, json!({ "ok": true }))
         }
-        // Answering these needs the census of what is working (and the primary role):
-        // "idle" said without it would let a caller cut a running turn.
+        // NOT WIRED, both: the answer names who holds the restart (`holding`,
+        // `unrecoverable`, `waitingOnPerson`) and nobody counts that here yet.
+        // `server-dispatcher` has no dispatcher and the registry's `Census`
+        // says two booleans only. "Idle" said without it would let a caller cut
+        // a running turn; a restart without the wait would cut it for sure.
         (&Method::GET, "/__daemon/idle") => not_wired("dispatcher::what_is_still_working"),
         (&Method::POST, "/__daemon/restart-when-idle") => not_wired("dispatcher::wait_for_quiescence"),
-        (&Method::POST, "/__daemon/primary-reclaim" | "/__daemon/primary-claim" | "/__daemon/primary-release" | "/__daemon/primary-switch") => {
-            not_wired("fleet::primary_commands")
-        }
-        (&Method::POST, "/__daemon/worktree-gc") => not_wired("worktrees::run_worktree_gc"),
+        (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,
+        (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),
+        // NOT WIRED: `server-fleet` has the lease and the switch pieces, but not the
+        // orchestrations (`claimPrimary`, `runPrimarySwitch`); the switch also needs
+        // the dispatcher to drain.
+        (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),
+        (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),
+        (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,
         _ => next.run(req).await,
+    }
+}
+
+/// `handlePrimaryReclaim`: the way out of an uncertain switch.
+async fn primary_reclaim(control: &Control) -> Response<Body> {
+    if let Some((code, error)) = lease_refusal(&process_env()) {
+        return reply(StatusCode::CONFLICT, json!({ "ok": false, "code": code, "error": error }));
+    }
+    let Some(fence) = control.app.services.find::<Fence>() else {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, json!({ "error": "the primary role is not wired on this server", "code": "unavailable" }));
+    };
+    match tokio::task::spawn_blocking(move || fence.reclaim()).await {
+        Ok(Ok(epoch)) => {
+            // `restartThisServerSoon`: the answer leaves first, the supervisor starts it again.
+            let stop = control.stop.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                eprintln!("[primary] taken back at epoch {epoch}: stopping now, for the supervisor to start again");
+                stop.send_replace(true);
+            });
+            reply(StatusCode::OK, json!({ "ok": true, "epoch": epoch }))
+        }
+        Ok(Err((code, error))) => {
+            let status = if code == "error" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::CONFLICT };
+            reply(status, json!({ "ok": false, "code": code, "error": error }))
+        }
+        Err(error) => reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "code": "error", "error": error.to_string() })),
+    }
+}
+
+/// `handlePrimaryRelease`: ends the boot wait for the nodes by hand.
+fn primary_release(app: &App) -> Response<Body> {
+    let Some(hold) = app.services.find::<BootHold>() else {
+        return not_wired("server-fleet::BootHold");
+    };
+    let released = hold.release_by_hand();
+    let mut res = if released {
+        reply(StatusCode::OK, json!({ "ok": true }))
+    } else {
+        reply(StatusCode::CONFLICT, json!({ "ok": false, "code": "not_waiting", "error": "this server is not waiting for its nodes" }))
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// One collector pass on demand; `?dryRun=1` only says what a pass would do.
+async fn worktree_gc(app: &App, query: Option<&str>) -> Response<Body> {
+    // NOT WIRED until the worktrees area registers its collector: it needs
+    // `RunnerPorts` (who is inside a folder) and nobody implements them yet.
+    let Some(runner) = app.services.find::<GcRunner>() else {
+        return not_wired("worktrees::run_worktree_gc");
+    };
+    let dry_run = query_value(query, "dryRun").as_deref() == Some("1");
+    let weigh = query_value(query, "weigh").as_deref() != Some("0");
+    let done = tokio::task::spawn_blocking(move || {
+        if dry_run {
+            let plan = runner.plan_worktree_gc(weigh);
+            let status = if plan.is_some() { StatusCode::OK } else { StatusCode::INTERNAL_SERVER_ERROR };
+            (status, json!({ "ok": plan.is_some(), "dryRun": true, "plan": plan }))
+        } else {
+            (StatusCode::OK, json!({ "ok": true, "summary": runner.run_worktree_gc() }))
+        }
+    })
+    .await;
+    match done {
+        Ok((status, body)) => reply(status, body),
+        Err(error) => reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "ok": false, "error": error.to_string() })),
     }
 }
 

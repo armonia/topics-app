@@ -176,7 +176,7 @@ async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInf
         if let Some(res) = solo::before_the_bundle(&app, &req) {
             return res;
         }
-        if let Some(res) = crate::solo_static::answer(&app, req.method().clone(), req.uri().path().to_string()).await {
+        if let Some(res) = crate::solo_static::answer(&app, req.method().clone(), req.uri().path().to_string(), req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).map(str::to_string)).await {
             return res;
         }
     }
@@ -231,7 +231,7 @@ pub(crate) async fn guard(State(app): State<Arc<App>>, ConnectInfo(caller): Conn
         Way::Forward => return app.proxy.forward(req, caller).await,
         way => way,
     };
-    let asker = judged.map(|j| j.caller).unwrap_or_else(|| Asker::new(None, caller.addr.ip(), caller.via == Via::Tunnel));
+    let asker = judged.map(|j| j.caller).unwrap_or_else(|| Asker::new(None, gate::client_address(req.headers(), caller), caller.via == Via::Tunnel));
     let remote = !asker.is_loopback();
     let asked = req.headers().clone();
     let line = format!("{} {}", req.method(), req.uri().path());
