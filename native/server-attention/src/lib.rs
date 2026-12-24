@@ -8,6 +8,7 @@ pub mod ports;
 
 pub mod attention;
 pub mod inbox;
+pub mod inprocess;
 pub mod notify;
 pub mod post;
 pub mod wiring;
