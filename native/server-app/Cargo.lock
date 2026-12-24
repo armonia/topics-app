@@ -4038,7 +4038,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tower-service",
  "url",
 ]
 
@@ -4100,16 +4099,13 @@ dependencies = [
 name = "topics-server-claude-code"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
- "futures-util",
  "indexmap",
  "libc",
  "md-5",
  "regex",
- "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4284,7 +4280,9 @@ dependencies = [
  "topics-server-files",
  "topics-server-fleet",
  "topics-server-metering",
+ "topics-server-native-agent",
  "topics-server-prompt",
+ "topics-server-providers",
  "topics-server-relay",
  "topics-server-review",
  "topics-server-system-around",
@@ -4317,7 +4315,6 @@ name = "topics-server-native-agent"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "axum",
  "base64 0.22.1",
  "futures-util",
  "getrandom 0.3.4",
@@ -4325,32 +4322,14 @@ dependencies = [
  "libc",
  "regex",
  "reqwest",
- "rusqlite",
  "serde",
  "serde_json",
- "sha1",
  "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tokio-util",
  "topics-native",
- "topics-server-agents-around",
- "topics-server-chat",
- "topics-server-chat-around",
- "topics-server-claude-code",
  "topics-server-core",
- "topics-server-files",
- "topics-server-fleet",
- "topics-server-mcp",
- "topics-server-metering",
- "topics-server-prompt",
- "topics-server-providers",
- "topics-server-relay",
- "topics-server-review",
- "topics-server-shared",
- "topics-server-system-around",
- "topics-server-tasks",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4372,12 +4351,9 @@ version = "0.1.0"
 dependencies = [
  "form_urlencoded",
  "gethostname",
- "getrandom 0.3.4",
  "percent-encoding",
- "reqwest",
  "serde_json",
  "sha2 0.10.9",
- "tokio",
  "topics-gate",
  "topics-server-core",
  "url",
@@ -4392,12 +4368,10 @@ dependencies = [
  "getrandom 0.3.4",
  "iana-time-zone",
  "icu_collator",
- "libc",
  "regex",
  "reqwest",
  "rusqlite",
  "serde_json",
- "tokio",
  "url",
 ]
 
@@ -4441,18 +4415,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
- "topics-server-agents-around",
- "topics-server-chat",
- "topics-server-chat-around",
- "topics-server-claude-code",
  "topics-server-core",
- "topics-server-machine",
- "topics-server-mcp",
- "topics-server-metering",
- "topics-server-prefs",
- "topics-server-tasks",
- "unicode-normalization",
- "url",
 ]
 
 [[package]]
@@ -4477,16 +4440,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "libc",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tokio",
- "topics-server-core",
- "topics-server-providers",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -4560,7 +4517,6 @@ dependencies = [
  "notify",
  "p256",
  "regex",
- "reqwest",
  "rustls",
  "serde",
  "serde_json",
