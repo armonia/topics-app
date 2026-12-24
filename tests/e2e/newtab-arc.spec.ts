@@ -21,6 +21,7 @@ import { goToApp } from "./helpers";
 import {
   createTopic,
   deleteTopic,
+  resetPaneStore,
   resetProjectPanes,
   seedPaneStore,
   seedProjectInnerPanes,
@@ -43,6 +44,7 @@ let EMPTY_INNER_ID = "";
 
 test.describe("newtab-arc", () => {
   let topicId = "";
+  let freeChat = "";
   let tmpDir = "";
 
   test.beforeAll(async ({ request }) => {
@@ -52,12 +54,13 @@ test.describe("newtab-arc", () => {
     writeFileSync(`${tmpDir}/GUIDE.md`, "# The guide\n");
     const topic = await createTopic(request, `E2E-NewtabArc-${Date.now()}`, { projectPath: tmpDir });
     topicId = topic.id;
+    freeChat = (await createTopic(request, `E2E-Free-${Date.now()}`)).id;
   });
 
   test.afterAll(async ({ request }) => {
     await closeAllBrowserContexts(request);
     await deleteAllTerminalSessions(request);
-    if (topicId) await deleteTopic(request, topicId).catch(() => {});
+    for (const id of [topicId, freeChat]) if (id) await deleteTopic(request, id).catch(() => {});
     if (tmpDir) removeTmpDir(tmpDir);
   });
 
@@ -675,6 +678,21 @@ test.describe("newtab-arc", () => {
     expect(await tabsOf(page)).toHaveLength(before.length + 1);
     const id = (await tabsOf(page)).find((t) => !before.includes(t))!;
     await expect(page.locator(`[data-browser-pane="${id.replace("browser:", "")}"]`).getByTestId("browser-new-tab-input")).toHaveValue("straight away");
+  });
+
+  test("NEWTAB-ARC-06g: ⌘T opens beside the tab in front, in its row, never in a column of its own", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await resetPaneStore(request, [freeChat]);
+    await goToApp(page);
+    const bars = page.locator('[role="main"] [data-testid="panel-tab-bar"]:visible');
+    const tabs = bars.locator('[data-testid^="pane-tab-"][data-pane-id]');
+    await expect(tabs).toHaveCount(1, { timeout: 15_000 });
+    for (const [key, n] of [["Meta+t", 2], ["Meta+n", 3]] as const) {
+      await page.keyboard.press(key);
+      await expect(page.locator('[data-testid="browser-new-tab-input"]:visible')).toBeFocused({ timeout: 10_000 });
+      await expect(tabs, key).toHaveCount(n);
+      await expect(bars, `${key}: one row`).toHaveCount(1);
+    }
   });
 
   test("NEWTAB-ARC-06b: ⌘K is the same field over the page, with the same rows for the same text", async ({ page, browserProcessPageV2 }) => {

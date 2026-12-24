@@ -538,7 +538,7 @@ function App() {
     if (type === 'terminal') {
       handleQuickCreateTerminal(normalizeTerminalAgent(subType), claudeSkipPermissions);
     } else if (type === 'browser') {
-      openBrowserPane(newBrowserContextId());
+      openBrowserPane(newBrowserContextId(), { inRow: true });
     } else if (isUtilityPanelType(type)) {
       // The UTILITY panes: fixed id (`__board__`, `__dashboard__`, `__cron__`,
       // `__profile__`) and therefore not `createPaneId`, which would draw a

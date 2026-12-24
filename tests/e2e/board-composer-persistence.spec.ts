@@ -150,7 +150,7 @@ test.describe.serial("Composer della board — non sparisce", () => {
     await page.keyboard.press("Meta+k");
     const palette = page.getByTestId("command-palette");
     await expect(palette).toBeVisible({ timeout: 5000 });
-    await palette.getByRole("textbox").fill("board");
+    await palette.getByTestId("browser-new-tab-input").fill("board");
     await expect(composer).toHaveAttribute("data-e2e-mark", "vivo");
     await page.keyboard.press("Escape");
     await expect(palette).not.toBeVisible();
