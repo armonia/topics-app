@@ -35,7 +35,7 @@ import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
-  const { PORT, browserService, ctx, diskSpace, dispatcherSvc, taskDispatcher, server, tlsCert, useTls } = scope;
+  const { PORT, browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, server, tlsCert, useTls } = scope;
   const proto = useTls ? "https" : "http";
 
   const wsProto = useTls ? "wss" : "ws";
@@ -206,7 +206,7 @@ export function bootPostListen(scope: AfterRelay) {
   if (!quietSkip("machine health and dependency audit")) startMachineHealth(ctx);
 
   // Self-check round: three voices in hours lost, every 5 minutes, no model calls.
-  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, () => nodeWorktreeFreeGb(ctx)));
+  const cures = createCures(cureDepsOf(ctx.db, dispatcherSvc, taskDispatcher, { heldMemory: () => memSignal.held(), diskGB: () => nodeWorktreeFreeGb(ctx) }));
   // The cures change real cards: the e2e server keeps them off.
   // Off in quiet mode: the round pings the dead man's switch URL, and a copy pinging it hides a dead primary.
   if (!quietSkip("self-check round (dead man's switch ping)")) startTopicsCheck(ctx.db, (sample, s) => {
