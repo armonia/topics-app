@@ -27,6 +27,7 @@ use topics_server_fleet::nodes::transport::{FetchRequest, Transport};
 use topics_server_remote_agents::cloud::capacity::cloud_capacity;
 use topics_server_system_around::security::model_proxy::{mint_model_token, revoke_model_token};
 use topics_server_system_around::security::small::strip_ctrl;
+use topics_server_worktrees::cleanup::SummarySource;
 
 use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
@@ -387,9 +388,12 @@ async fn worktrees(Extension(m): St, ctx: Ctx, method: Method, headers: HeaderMa
         let local = m.store.get_by_hostname(&host::hostname()).await?;
         let mut lines = Vec::new();
         if let Some(local) = &local {
-            // This machine's summary is built by the worktree cleanup planner.
-            not_wired("worktrees::current_summary (this machine's line has no summary)");
-            lines.push(json!({ "machineId": local.id, "name": local.name, "status": local.status, "local": true, "supported": true, "summary": null }));
+            // The measure the node routes serve too: the last one, `null` until the first is in.
+            let summary = m.app.upgrade().and_then(|app| app.services.find::<SummarySource>()).map(|source| source.current());
+            if summary.is_none() {
+                not_wired("server-worktrees::SummarySource (this machine's line has no summary)");
+            }
+            lines.push(json!({ "machineId": local.id, "name": local.name, "status": local.status, "local": true, "supported": true, "summary": summary.flatten() }));
         }
         for node in nodes(&m).await? {
             if local.as_ref().is_some_and(|l| l.id == node.id) {

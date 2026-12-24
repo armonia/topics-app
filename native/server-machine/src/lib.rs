@@ -6,6 +6,7 @@
 //! schedule, the MCP fleet) are not claimed: see `slice.rs`.
 
 pub mod engine_log;
+pub mod health;
 pub mod heavy_slot;
 pub mod js;
 pub mod mail_rules;
@@ -13,6 +14,7 @@ pub mod pressure;
 pub mod pricing;
 pub mod quota;
 pub mod slice;
+pub mod stale;
 pub mod time;
 pub mod topics_check;
 pub mod usage;

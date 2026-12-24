@@ -4,6 +4,7 @@
 //! server, this file puts them on HTTP and arms the revocation retry.
 
 mod host;
+mod summary;
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -54,6 +55,7 @@ pub(crate) fn record_notification(db: &Connection, notification: &Value) {
 }
 
 pub fn install(app: &Arc<App>) {
+    summary::install(app);
     app.services.put(Nodes::new(Arc::new(host::NodeHost::new(app))));
 }
 
