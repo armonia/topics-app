@@ -12,7 +12,7 @@ import type { SendMessageOptions } from '../hooks/chatShared';
 import type { Pane } from '../types';
 import { createDraftPaneId, createPaneId, createProjectSingletonPaneId, getPaneConfig, isProjectSingletonPaneType } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
-import { noteBornSending, notePromotion } from '../state/composerHandoff';
+import { cancelDescent, noteBornSending, notePromotion } from '../state/composerHandoff';
 import { holdArrivals } from '../state/tabArrivals';
 import { draftTextKey, registerProjectNewChat, setDraftDirty } from '../state/draftPane';
 import { DEFAULT_TOPIC_ICON } from './topicIcons';
@@ -61,6 +61,9 @@ const settle = (seat: NewTabSeat, pane: Pane) => {
   });
   at().setOpenPanels((prev) => prev.map((id) => (id === seat.paneId ? pane.id : id)));
   window.dispatchEvent(new CustomEvent('topics:pane-id-remap', { detail: { from: seat.paneId, to: pane.id } }));
+  // The rename reads as a draft that has just sent, whose composer slides down:
+  // here there was no composer, and the new one is painted at its place.
+  cancelDescent(pane.id);
   if (at().focusedPanelIdRef.current === seat.paneId) at().setFocusedPanelId(pane.id);
   releaseBlankBrowser(seat.paneId);
 };

@@ -875,7 +875,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (!owner) return null;
     return openPanelsRef.current.includes(createPaneId('project', owner)) ? owner : null;
   }, [projectOpenPanesRef, openPanelsRef]);
-  const openBrowserPane = useCallback((contextId: string) => {
+  /** `inRow`: a tab of the main row (the new tab), not a cell of its own beside what is open. */
+  const openBrowserPane = useCallback((contextId: string, opts?: { inRow?: boolean }) => {
     const paneId = `browser:${contextId}`;
     // If this browser pane is already open somewhere (standalone group or
     // a solo split cell), don't queue another `pendingBrowserPane` — that
@@ -993,7 +994,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       return;
     }
     setPendingBrowserPane(contextId);
-    setPendingSoloPanelId(paneId);
+    if (!opts?.inRow) setPendingSoloPanelId(paneId);
     if (isMobile) {
       setSidebarCollapsed(true);
     }

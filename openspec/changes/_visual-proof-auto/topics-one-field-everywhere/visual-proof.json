@@ -60,7 +60,17 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Board/BoardSettingsPanel.tsx",
+    "component": "client/src/components/Automations/ScheduledJobsSection.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/ProjectChannelView.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -110,6 +120,16 @@
     "reference": "review-1440.jpg"
   },
   {
+    "component": "client/src/components/Browser/NewTabProject.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
     "component": "client/src/components/Browser/NewTabRows.tsx",
     "widths": {
       "375": "review-375.jpg",
@@ -131,6 +151,16 @@
   },
   {
     "component": "client/src/components/Chat/ResumePicker.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/SessionProfilePill.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
@@ -241,6 +271,16 @@
   },
   {
     "component": "client/src/components/Shared/RenameField.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TooltipDelegate.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",

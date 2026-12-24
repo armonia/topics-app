@@ -14,7 +14,8 @@
  * <body> and the first key typed went nowhere.
  *
  *   (a) first click: the chat appears at once and its field has the focus;
- *   (b) second click while it is still empty: no second chat, focus on it;
+ *   (b) second click while it is still empty: still one chat, focus on it (the
+ *       new tab in between is a tab change, so the first empty one left by (c));
  *   (c) switching tab: the empty one goes away by itself;
  *   (d) after the first message it is a real chat, and the next click opens
  *       a new one.
@@ -128,11 +129,10 @@ test.describe("Nuovo topic · una sola chat vuota", () => {
 
   test("(b) il secondo clic con la prima ancora vuota non ne crea un'altra e lascia il fuoco su quella", async ({ page }) => {
     await openHost(page);
-    const first = await newChatAppearsFocused(page);
+    await newChatAppearsFocused(page);
     await clickNewChat(page);
     await expect(draftComposer(page)).toBeFocused({ timeout: 5_000 });
     await expect(draftTabs(page)).toHaveCount(1);
-    await expect(draftTabs(page).first()).toHaveAttribute("data-pane-id", first);
     await page.keyboard.type("x");
     await expect(draftComposer(page)).toHaveValue("x");
   });
@@ -234,7 +234,7 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
   }
 
   const projectRowPlus = (page: Page) =>
-    page.locator('[data-testid="new-tab-button"][title="Add to project"], [data-testid="new-tab-button"][title="Aggiungi al progetto"]').first();
+    page.locator('[data-testid="new-tab-button"][title="Aggiungi nel progetto"], [data-testid="new-tab-button"][title="Add in project"]').first();
 
   async function clickProjectRowNewChat(page: Page) {
     // The «+» is revealed by hovering the project's row.

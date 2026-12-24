@@ -383,7 +383,7 @@ test.describe("ogni modulo vive dove si usa", () => {
         await expect(palette).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
       await palette.getByTestId("browser-new-tab-input").fill("Strumenti MCP");
-      await palette.locator('[data-testid="new-tab-row"][data-value="home-tools"]').click();
+      await palette.locator('[data-testid="new-tab-row"][data-kind="place"][data-value="tools"]').click();
       const panel = page.getByTestId("home-panel-tools");
       await expect(panel).toBeVisible();
       await expectBeside(panel, rightPlus);
@@ -405,7 +405,7 @@ test.describe("ogni modulo vive dove si usa", () => {
         await expect(palette).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
       await palette.getByTestId("browser-new-tab-input").fill(query);
-      const row = palette.locator(`[data-testid="new-tab-row"][data-kind="action"][data-value="${rowId}"]`);
+      const row = palette.locator(`[data-testid="new-tab-row"][data-value="${rowId}"], [data-testid="new-tab-row"][data-kind="place"][data-value="${rowId.replace(/^home-/, "")}"]`);
       await expect(row).toBeVisible();
       await row.click();
       await expect(palette).toHaveCount(0);
@@ -534,7 +534,7 @@ test.describe("il calendario si apre dalla sua tessera", () => {
       await expect(palette).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
     await palette.getByTestId("browser-new-tab-input").fill("Calendario");
-    await palette.locator('[data-testid="new-tab-row"][data-value="home-calendar"]').click();
+    await palette.locator('[data-testid="new-tab-row"][data-kind="place"][data-value="calendar"]').click();
     await expect(palette).toHaveCount(0);
     const panel = page.getByTestId("home-panel-calendar");
     await expect(panel).toBeVisible();
