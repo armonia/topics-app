@@ -3,7 +3,7 @@ import type { Dict } from './i18n-types';
 
 const UNSAVED_EN: Dict = {
   'editor.unsaved.restored': 'Text not saved yet, back where you left it.',
-  'editor.unsaved.unprotected': 'There is no room left to keep this text safe: save it now.',
+  'editor.unsaved.unprotected': 'This text is not kept safe (no room left, or a file of secrets): save it now.',
   'editor.unsaved.conflict': 'The file changed while you were writing. Your text is here and was not saved.',
   'editor.unsaved.gone': 'The file is gone. Your text is here and was not saved.',
   'editor.unsaved.compare': 'Compare',

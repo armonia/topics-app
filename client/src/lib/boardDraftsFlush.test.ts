@@ -16,13 +16,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { boardDrafts } from './board';
 import { flushBoardDrafts, uiPutDebounced } from './boardDraftsIO';
+import { refreshReplyDrafts, setReplyDraft } from './replyDrafts';
 
 type Call = { url: string; method: string; keepalive: boolean; body: string };
 
 const REAL_FETCH = globalThis.fetch;
 let calls: Call[];
 
-beforeEach(() => {
+beforeEach(async () => {
   calls = [];
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     calls.push({
@@ -33,6 +34,9 @@ beforeEach(() => {
     });
     return new Response(JSON.stringify({ value: null }), { status: 200 });
   }) as typeof fetch;
+  // The reply map is read once before it is written: not part of what a test counts.
+  await refreshReplyDrafts();
+  calls = [];
 });
 
 afterEach(() => {
@@ -45,7 +49,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('flushBoardDrafts', () => {
   test('sends every queued draft now, with keepalive', () => {
-    boardDrafts.putTaskDraft('task-flush-1', 'typed just before reload');
+    setReplyDraft('task-flush-1', 'typed just before reload');
     boardDrafts.putComposer({ text: 'composer text', model: null, prio: null, planFirst: false });
     expect(puts()).toHaveLength(0); // still inside the debounce
 
@@ -61,7 +65,7 @@ describe('flushBoardDrafts', () => {
   });
 
   test('a flushed draft is not sent a second time when its timer would have fired', async () => {
-    boardDrafts.putTaskDraft('task-flush-2', 'once');
+    setReplyDraft('task-flush-2', 'once');
     flushBoardDrafts();
     expect(puts()).toHaveLength(1);
     await wait(900);
@@ -74,7 +78,7 @@ describe('flushBoardDrafts', () => {
   });
 
   test('without a flush the debounce still decides, and the PUT is a normal one', async () => {
-    boardDrafts.putTaskDraft('task-flush-3', 'debounced');
+    setReplyDraft('task-flush-3', 'debounced');
     await wait(900);
     const sent = puts();
     expect(sent).toHaveLength(1);

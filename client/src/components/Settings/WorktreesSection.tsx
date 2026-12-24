@@ -14,6 +14,7 @@ import {
   DEFAULT_WORKTREE_MAX_PER_PROJECT,
   DEFAULT_WORKTREE_QUARANTINE_DAYS,
 } from '../../../../shared/worktree-settings';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /** Closed sets for the three dials: short lists read better than a free number. */
 const MAX_CHOICES = [5, 10, 20, 40, 80];
@@ -43,8 +44,8 @@ export function WorktreesSection() {
   const t = useT();
   const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
   const [root, setRoot] = useState('');
-  const [phrases, setPhrases] = useState('');
-  const [deletable, setDeletable] = useState('');
+  const [phrases, setPhrases, clearPhrases] = useTextDraft('worktrees:phrases', settings?.finishedSessionPhrases ?? '');
+  const [deletable, setDeletable, clearDeletable] = useTextDraft('worktrees:deletable', settings?.agentDeletableFolders ?? '');
   const [error, setError] = useState<string | null>(null);
   // The refusal of the deletable-folders field sits under that field, not at the top of the form.
   const [deletableError, setDeletableError] = useState<string | null>(null);
@@ -56,8 +57,6 @@ export function WorktreesSection() {
       if (!alive.current) return;
       setSettings(s);
       setRoot(s.worktreeRoot ?? '');
-      setPhrases(s.finishedSessionPhrases ?? '');
-      setDeletable(s.agentDeletableFolders ?? '');
     }).catch(() => {});
     return () => { alive.current = false; };
   }, []);
@@ -67,7 +66,7 @@ export function WorktreesSection() {
     setDeletableError(null);
     try {
       const next = await appSettingsApi.update(body);
-      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); setPhrases(next.finishedSessionPhrases ?? ''); setDeletable(next.agentDeletableFolders ?? ''); }
+      if (alive.current) { setSettings(next); setRoot(next.worktreeRoot ?? ''); if ('finishedSessionPhrases' in body) clearPhrases(); if ('agentDeletableFolders' in body) clearDeletable(); }
       return true;
     } catch (err) {
       const code = 'worktreeRoot' in body ? rootRefusalCode(err) : null;
@@ -78,7 +77,7 @@ export function WorktreesSection() {
       if (alive.current) setError(code ? t(`worktrees.root.refuse.${code}`) : failure ?? t('worktrees.saveFailed'));
       return false;
     }
-  }, [t]);
+  }, [t, clearPhrases, clearDeletable]);
 
   const saved = settings?.worktreeRoot ?? '';
   const dirty = root.trim() !== saved;
