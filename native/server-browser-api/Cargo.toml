@@ -1,0 +1,38 @@
+[package]
+name = "topics-server-browser-api"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The /api/browsers routes of the Topics server (slice S10 of the Rust port), with no transport and no browser engine."
+
+[dependencies]
+async-trait = "0.1"
+base64 = "0.22"
+getrandom = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
+hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1"] }
+bytes = "1"
+# The local clock of a log line: it works in a process with threads.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# The same SQLite as the access gate: a server links one.
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["net", "time", "rt"] }
+url = "2"
+
+[dev-dependencies]
+url = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

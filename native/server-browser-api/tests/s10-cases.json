@@ -1,0 +1,653 @@
+[
+ {
+  "name": "framable refuses a loopback page",
+  "method": "POST",
+  "path": "/api/browsers/framable",
+  "body": {
+   "url": "http://127.0.0.1:9/"
+  },
+  "match": "value"
+ },
+ {
+  "name": "framable refuses a scheme other than http",
+  "method": "POST",
+  "path": "/api/browsers/framable",
+  "body": {
+   "url": "about:blank"
+  },
+  "match": "value"
+ },
+ {
+  "name": "framable without url",
+  "method": "POST",
+  "path": "/api/browsers/framable",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "framable as text",
+  "method": "POST",
+  "path": "/api/browsers/framable",
+  "body": "x",
+  "headers": {
+   "content-type": "text/plain"
+  },
+  "match": "value"
+ },
+ {
+  "name": "framable with GET",
+  "method": "GET",
+  "path": "/api/browsers/framable",
+  "match": "value"
+ },
+ {
+  "name": "nav error logged",
+  "method": "POST",
+  "path": "/api/browsers/nav-error-log",
+  "body": {
+   "paneId": "contract",
+   "host": "example.com",
+   "code": -1003,
+   "description": "not found"
+  },
+  "match": "value"
+ },
+ {
+  "name": "nav error without paneId",
+  "method": "POST",
+  "path": "/api/browsers/nav-error-log",
+  "body": {
+   "host": "example.com",
+   "code": 1
+  },
+  "match": "value"
+ },
+ {
+  "name": "nav error without host",
+  "method": "POST",
+  "path": "/api/browsers/nav-error-log",
+  "body": {
+   "paneId": "contract",
+   "code": 1
+  },
+  "match": "value"
+ },
+ {
+  "name": "nav error without code",
+  "method": "POST",
+  "path": "/api/browsers/nav-error-log",
+  "body": {
+   "paneId": "contract",
+   "host": "example.com"
+  },
+  "match": "value"
+ },
+ {
+  "name": "viewers of a context",
+  "method": "GET",
+  "path": "/api/browsers/contract/viewers",
+  "match": "value"
+ },
+ {
+  "name": "console of a context never opened",
+  "method": "GET",
+  "path": "/api/browsers/contract/console",
+  "match": "value"
+ },
+ {
+  "name": "site data of a saved session",
+  "method": "GET",
+  "path": "/api/browsers/contract-site/site-data",
+  "match": "value"
+ },
+ {
+  "name": "site data of nothing",
+  "method": "GET",
+  "path": "/api/browsers/contract/site-data",
+  "match": "value"
+ },
+ {
+  "name": "forget site without names",
+  "method": "POST",
+  "path": "/api/browsers/contract-site/forget-site",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "forget one site",
+  "method": "POST",
+  "path": "/api/browsers/contract-site/forget-site",
+  "body": {
+   "displayNames": [
+    "example.com"
+   ]
+  },
+  "match": "value"
+ },
+ {
+  "name": "site data after forgetting",
+  "method": "GET",
+  "path": "/api/browsers/contract-site/site-data",
+  "match": "value"
+ },
+ {
+  "name": "login apply outside a task",
+  "method": "POST",
+  "path": "/api/browsers/contract/login-state/apply",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "login apply on a task tab without handle",
+  "method": "POST",
+  "path": "/api/browsers/task-contract-none/login-state/apply",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "task tabs with saved logins",
+  "method": "POST",
+  "path": "/api/ui-state/task-browser-tabs:contract",
+  "body": {
+   "tabs": [
+    {
+     "contextId": "task-contract",
+     "url": "http://127.0.0.1:9/host",
+     "title": "tab",
+     "seq": 0,
+     "loginHandle": "contract-login"
+    },
+    {
+     "contextId": "task-contract-missing",
+     "url": "http://127.0.0.1:9/host",
+     "title": "tab",
+     "seq": 1,
+     "loginHandle": "contract-missing"
+    }
+   ]
+  },
+  "match": "value"
+ },
+ {
+  "name": "login apply with a handle never saved",
+  "method": "POST",
+  "path": "/api/browsers/task-contract-missing/login-state/apply",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "login apply in the native pane",
+  "method": "POST",
+  "path": "/api/browsers/task-contract/login-state/apply",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "context never opened",
+  "method": "GET",
+  "path": "/api/browsers/contract",
+  "match": "value"
+ },
+ {
+  "name": "context hosted by the Mac",
+  "method": "GET",
+  "path": "/api/browsers/contract-host",
+  "match": "value"
+ },
+ {
+  "name": "context hosted, page not known yet",
+  "method": "GET",
+  "path": "/api/browsers/contract-host-silent",
+  "match": "value"
+ },
+ {
+  "name": "interact navigate without url on a host",
+  "method": "POST",
+  "path": "/api/browsers/contract-host/interact",
+  "body": {
+   "action": "navigate"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact invalid input on a host",
+  "method": "POST",
+  "path": "/api/browsers/contract-host/interact",
+  "body": {
+   "action": "click",
+   "x": "a"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact click on a host",
+  "method": "POST",
+  "path": "/api/browsers/contract-host/interact",
+  "body": {
+   "action": "click",
+   "x": 1,
+   "y": 2
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact reload on a host",
+  "method": "POST",
+  "path": "/api/browsers/contract-host/interact",
+  "body": {
+   "action": "reload"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact navigate on a host",
+  "method": "POST",
+  "path": "/api/browsers/contract-host/interact",
+  "body": {
+   "action": "navigate",
+   "url": "http://127.0.0.1:9/moved"
+  },
+  "match": "value"
+ },
+ {
+  "name": "context after the host moved",
+  "method": "GET",
+  "path": "/api/browsers/contract-host",
+  "match": "value"
+ },
+ {
+  "name": "interact without action",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "interact unknown action",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "dance"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact navigate without url",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "navigate"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact click without point",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "click"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact type without text",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "type"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact keypress without key",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "keypress"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact hover without point",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "hover"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact evaluate without script",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "evaluate"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact click_selector without selector",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "click_selector"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact fill without value",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "fill",
+   "selector": "a"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact resize without size",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "resize"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact save_cookies without context",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "save_cookies"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact load_cookies without context",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "load_cookies"
+  },
+  "match": "value"
+ },
+ {
+  "name": "interact with a browser that cannot start",
+  "method": "POST",
+  "path": "/api/browsers/contract/interact",
+  "body": {
+   "action": "reload"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "navigate without url",
+  "method": "POST",
+  "path": "/api/browsers/contract/navigate",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "navigate to a refused scheme",
+  "method": "POST",
+  "path": "/api/browsers/contract/navigate",
+  "body": {
+   "url": "ftp://example.com/"
+  },
+  "match": "value"
+ },
+ {
+  "name": "navigate with a browser that cannot start",
+  "method": "POST",
+  "path": "/api/browsers/contract/navigate",
+  "body": {
+   "url": "about:blank"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "inspect without point",
+  "method": "POST",
+  "path": "/api/browsers/contract/inspect",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "inspect a context never opened",
+  "method": "POST",
+  "path": "/api/browsers/contract/inspect",
+  "body": {
+   "x": 1,
+   "y": 1
+  },
+  "match": "value"
+ },
+ {
+  "name": "describe without point",
+  "method": "POST",
+  "path": "/api/browsers/contract/describe-element",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "describe in a context never opened",
+  "method": "POST",
+  "path": "/api/browsers/contract/describe-element",
+  "body": {
+   "x": 1,
+   "y": 1
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent open without url",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/open",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent open a refused scheme",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/open",
+  "body": {
+   "url": "ftp://example.com/"
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent open",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/open",
+  "body": {
+   "url": "about:blank"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent observe",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/observe",
+  "body": {},
+  "match": "keys"
+ },
+ {
+  "name": "agent act unknown action",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/act",
+  "body": {
+   "action": "dance"
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent act without ref",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/act",
+  "body": {
+   "action": "click"
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent act",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/act",
+  "body": {
+   "action": "scroll"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent extract without fields",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/extract",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent extract",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/extract",
+  "body": {
+   "fields": {
+    "title": "h1"
+   }
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent screenshot",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/screenshot",
+  "body": {},
+  "match": "keys"
+ },
+ {
+  "name": "agent point without description",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/point",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent point",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/point",
+  "body": {
+   "description": "the button"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent get-text",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/get-text",
+  "body": {},
+  "match": "keys"
+ },
+ {
+  "name": "agent read-screen",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/read-screen",
+  "body": {},
+  "match": "keys"
+ },
+ {
+  "name": "agent eval without expression",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/eval",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent eval",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/eval",
+  "body": {
+   "expression": "1"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent save-state without handle",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/save-state",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent save-state",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/save-state",
+  "body": {
+   "handle": "contract-saved"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "agent load-state without handle",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/load-state",
+  "body": {},
+  "match": "value"
+ },
+ {
+  "name": "agent load-state never saved",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/load-state",
+  "body": {
+   "handle": "contract-missing"
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent load-state never saved outside",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/load-state",
+  "body": {
+   "handle": "contract-login",
+   "from_external": true
+  },
+  "match": "value"
+ },
+ {
+  "name": "agent load-state",
+  "method": "POST",
+  "path": "/api/browsers/contract/agent/load-state",
+  "body": {
+   "handle": "contract-login"
+  },
+  "match": "keys"
+ },
+ {
+  "name": "snapshot with a browser that cannot start",
+  "method": "GET",
+  "path": "/api/browsers/contract/snapshot",
+  "match": "keys"
+ },
+ {
+  "name": "a11y with a browser that cannot start",
+  "method": "GET",
+  "path": "/api/browsers/contract/a11y",
+  "match": "keys"
+ },
+ {
+  "name": "forget the native pane caches",
+  "method": "DELETE",
+  "path": "/api/browsers/contract/cdp-target",
+  "match": "value"
+ },
+ {
+  "name": "close a context",
+  "method": "DELETE",
+  "path": "/api/browsers/contract",
+  "match": "value"
+ },
+ {
+  "name": "context after closing",
+  "method": "GET",
+  "path": "/api/browsers/contract",
+  "match": "value"
+ }
+]
