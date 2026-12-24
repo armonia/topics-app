@@ -1,19 +1,14 @@
-import type { ContextSource } from '../../lib/api';
+import { CONTEXT_LAYERS, type ContextLayer } from '../../../../shared/context-layers';
 import type { ContextUsage } from '../../types';
-import { useT } from '../../hooks/useT';
+import { useLocale, useT } from '../../hooks/useT';
 import { contextLevel } from '../../../../shared/context-thresholds';
-import { formatTokens } from '../../lib/formatTokens';
-
-const CATEGORY_COLORS: Record<string, string> = {
-  memory: '#8b5cf6',     // purple
-  prompt: '#f59e0b',     // amber
-  template: '#22c55e',   // green
-  file: '#ef4444',       // red
-  pinned: '#06b6d4',     // cyan
-};
+import { useTokenText } from '../../hooks/useTokenText';
+import { formatTokens, shortTokens } from '../../lib/formatTokens';
+import { LAYER_COLOR } from './contextSourceView';
 
 interface ContextBudgetBarProps {
-  sources: ContextSource[];
+  /** Tokens per layer, as the server counted them; null while the first answer is on its way. */
+  layers: Record<ContextLayer, number> | null;
   totalTokens: number;
   budgetLimit: number;
   budgetPercent: number;
@@ -41,8 +36,10 @@ interface ContextBudgetBarProps {
  * sotto, sottile, etichettato per quello che è, con la scomposizione a colori
  * e la legenda sulla stessa riga invece che su tre.
  */
-export function ContextBudgetBar({ sources, totalTokens, budgetLimit, budgetPercent, live }: ContextBudgetBarProps) {
+export function ContextBudgetBar({ layers, totalTokens, budgetLimit, budgetPercent, live }: ContextBudgetBarProps) {
   const tr = useT();
+  const tokens = useTokenText();
+  const locale = useLocale();
   // Le soglie sono quelle condivise, non una copia: la barra le riscriveva con
   // `>` mentre il server classifica con `>=`, e ignorava la soglia in token
   // assoluti. `totalTokens` la abilita anche qui.
@@ -65,7 +62,7 @@ export function ContextBudgetBar({ sources, totalTokens, budgetLimit, budgetPerc
       ? 'bg-amber-500'
       : 'bg-blue-500';
 
-  const enabledSources = sources.filter(s => s.enabled && s.tokens > 0 && s.countInBudget);
+  const filled = layers ? CONTEXT_LAYERS.filter((id) => layers[id] > 0).map((id) => ({ id, weight: layers[id] })) : [];
 
   return (
     <div data-testid="context-budget-bar" className="px-4 pt-3 pb-2.5 border-b border-app-border">
@@ -109,41 +106,33 @@ export function ContextBudgetBar({ sources, totalTokens, budgetLimit, budgetPerc
           {tr('ctxInspector.injected')}
         </span>
         <span data-testid="budget-percent" className={`text-mini tabular-nums ${isCritical ? 'text-red-500' : isWarning ? 'text-amber-500' : 'text-app-text-secondary'}`}>
-          {formatTokens(totalTokens)} / {formatTokens(budgetLimit)} ({budgetLimit > 0 ? budgetPercent : 0}%)
+          {shortTokens(totalTokens, locale)} / {tokens(budgetLimit)} ({budgetLimit > 0 ? budgetPercent : 0}%)
         </span>
       </div>
       {/* Stacked bar */}
       <div className="h-1.5 rounded-full bg-black/5 dark:bg-white/5 overflow-hidden flex">
-        {enabledSources.map(source => {
-          const widthPercent = budgetLimit > 0 ? (source.tokens / budgetLimit) * 100 : 0;
+        {filled.map(({ id, weight }) => {
+          const widthPercent = budgetLimit > 0 ? (weight / budgetLimit) * 100 : 0;
           if (widthPercent < 0.3) return null;
           return (
             <div
-              key={source.id}
+              key={id}
               className="h-full transition-all duration-base"
-              style={{
-                width: `${Math.min(widthPercent, 100)}%`,
-                backgroundColor: CATEGORY_COLORS[source.category] || '#6b7280',
-              }}
-              title={tr('names.sourceTokens', { label: source.label, n: formatTokens(source.tokens) })}
+              style={{ width: `${Math.min(widthPercent, 100)}%`, backgroundColor: LAYER_COLOR[id] }}
+              title={`${tr(`system.harness.${id}`)}: ${tokens(weight)}`}
             />
           );
         })}
       </div>
-      {/* Legend — una riga sola, e solo le categorie che esistono davvero. */}
-      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 mt-1.5">
-        {Object.entries(CATEGORY_COLORS).map(([cat, color]) => {
-          const catSources = enabledSources.filter(s => s.category === cat);
-          if (catSources.length === 0) return null;
-          const catTokens = catSources.reduce((sum, s) => sum + s.tokens, 0);
-          return (
-            <div key={cat} className="flex items-center gap-1 text-mini text-app-text-muted">
-              <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-              <span className="capitalize">{cat}</span>
-              <span className="tabular-nums">{formatTokens(catTokens)}</span>
-            </div>
-          );
-        })}
+      {/* Legend: the layers that weigh something, in the order the model reads them. */}
+      <div data-testid="context-legend" className="flex flex-wrap gap-x-2.5 gap-y-0.5 mt-1.5">
+        {filled.map(({ id, weight }) => (
+          <div key={id} className="flex items-center gap-1 text-mini text-app-text-muted">
+            <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: LAYER_COLOR[id] }} />
+            <span>{tr(`system.harness.${id}`)}</span>
+            <span className="tabular-nums">{tokens(weight)}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

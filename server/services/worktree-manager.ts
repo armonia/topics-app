@@ -29,8 +29,7 @@
  * rejected with a clear error. We refuse to chain worktrees.
  */
 
-import type { AppContext } from "../types";
-import type { Worktree } from "../types";
+import type { AppContext, Worktree } from "../types";
 import type { WorktreeStore } from "./worktree-store";
 import type { ProjectStore } from "./project-store";
 import { isValidWorktreeName } from "../utils/worktree-naming";
@@ -56,6 +55,7 @@ import { copyWorktreeIncludes, readWorktreeProjectConfig, runWorktreeCommand, wo
 import { defaultRunGit } from "./own-commits";
 import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
 import { lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
+import { salvageRow } from "./worktree-gc-salvage";
 import { restoreCheckout } from "./archived-worktree";
 import { resolveWorktreeAbandonDays } from "./app-settings";
 
@@ -109,10 +109,12 @@ export interface DeleteWorktreeOptions {
   /**
    * A human's EXPLICIT discard (the UI's DELETE): no guards, as always. Without
    * it the removal is automatic and the 2026-12-02 rule holds: a folder with
-   * uncommitted changes stays, and a branch with commits outside the base is
-   * deleted only after its custody ref (`branch-custody.ts`).
+   * uncommitted changes stays, or with lone commits no ref can take; a branch with
+   * commits outside the base goes only after its custody ref (`branch-custody.ts`).
    */
   discard?: boolean;
+  /** Why somebody still holds the folder, or null: asked in the queue, before anything is touched and right before the folder goes. */
+  heldNow?: () => Promise<string | null>;
 }
 
 export interface WorktreeManager {
@@ -606,21 +608,15 @@ export function createWorktreeManager(
    * THE FOLDER GOES BEFORE THE ROW, or the row goes and the folder stays
    * forever.
    *
-   * `git worktree remove --force` fails for ordinary reasons: a process still
-   * writing in the tree, or a registration git has already lost (`.git` in
-   * the folder points at a `.git/worktrees/<name>` that no longer exists, and
-   * git answers "is not a working tree"). Until 2026-09-03 the failure was a
-   * `console.warn` and the row was deleted anyway. The row is the ONLY handle
-   * the GC has on a folder: once it is gone, a copy of the repo weighing
-   * hundreds of MB is invisible to every sweep, and the human finds out from
-   * a full disk (measured: `sage-well`, 137 MB, task closed and landed).
+   * `git worktree remove --force` fails for ordinary reasons (a process still
+   * writing in the tree, a registration git has already lost). The row is the
+   * ONLY handle the GC has on a folder: once it is gone, a copy of the repo
+   * weighing hundreds of MB is invisible to every sweep (`sage-well`, 137 MB).
    *
    * So: on failure we prune (idempotent) and remove the folder ourselves,
-   * with a short retry. The decision to destroy was already taken by the
-   * caller and `evictOwnedScripts` has already run. If the folder still
-   * stands after that, we throw: the row and the branch stay, the error is
-   * logged and notified, and the next sweep tries again. Returning `false`
-   * here would read as "not found" to the route.
+   * with a short retry. If it still stands after that, we throw: the row and the
+   * branch stay, the error is logged and notified, the next sweep tries again.
+   * Returning `false` here would read as "not found" to the route.
    */
   async function removeFolderOurselves(projectPath: string, absPath: string, cause: string): Promise<void> {
     try {
@@ -659,6 +655,17 @@ export function createWorktreeManager(
     throw new WorktreeOperationError(`worktree folder could not be removed: ${absPath}`, detail, null);
   }
 
+  /** Asked before the processes inside are stopped and right before the folder goes. `repoPath`: this removal takes the folder. */
+  async function stillHeld(wt: Worktree, repoPath: string | undefined, opts: DeleteWorktreeOptions): Promise<boolean> {
+    if (!existsSync(wt.absPath)) return false;
+    const why = await opts.heldNow?.() ?? null;
+    if (why) console.log(`[WorktreeManager] ${wt.absPath} stays: ${why}`);
+    // Here and not in the callers: a new road to `delete` cannot forget it.
+    const unsaved = why || opts.discard || !repoPath ? null : await salvageRow(wt, repoPath, defaultRunGit);
+    if (unsaved) throw new WorktreeOperationError(`${unsaved} (${wt.absPath})`, unsaved, null);
+    return why !== null;
+  }
+
   async function del(id: string, opts: DeleteWorktreeOptions = {}): Promise<boolean> {
     const wt = deps.worktreeStore.get(id);
     if (!wt) return false;
@@ -666,13 +673,14 @@ export function createWorktreeManager(
     // Even if project is gone (defensive), proceed with row delete.
     return chainOnProjectQueue(wt.projectId, async () => {
       if (!opts.discard && deps.worktreeStore.get(id)?.archivedCheckoutRef) return false;
+      // «Ours» is any root Topics used (current, default, past): a root moved twice still counts.
+      const ownRoot = ownedRootsOfStores(deps).find((root) => isInsideDir(wt.absPath, root));
+      if (await stillHeld(wt, ownRoot || opts.includeForeign ? project?.path : undefined, opts)) return false;
       // NOT OURS TO REMOVE: a folder outside the worktree root came in by
       // adopting a session that already worked there (Claude Desktop's
       // `<repo>/.claude/worktrees/`, a `git worktree add` by hand). Topics
       // forgets the row; the folder, its git registration and its branch
       // belong to whoever made them.
-      // «Ours» is any root Topics used (current, default, past): a root moved twice still counts.
-      const ownRoot = ownedRootsOfStores(deps).find((root) => isInsideDir(wt.absPath, root));
       if (!ownRoot) {
         if (opts.includeForeign && project && existsSync(wt.absPath)) {
           await runGit(project.path, ["worktree", "remove", wt.absPath]);
@@ -701,6 +709,7 @@ export function createWorktreeManager(
         }
         // PUNTO 1: spegni i processi Topics dentro la worktree PRIMA di rimuoverla.
         await evictOwnedScripts(wt.absPath);
+        if (await stillHeld(wt, project.path, opts)) return false;
         try {
           await runGit(project.path, ["worktree", "remove", wt.absPath, "--force"]);
         } catch (err: any) {
@@ -721,10 +730,7 @@ export function createWorktreeManager(
         try {
           await runGit(project.path, ["worktree", "prune"]);
         } catch (err: any) {
-          console.warn(
-            `[WorktreeManager] git worktree prune failed for ${project.path}:`,
-            err?.stderr || err?.message,
-          );
+          console.warn(`[WorktreeManager] git worktree prune failed for ${project.path}:`, err?.stderr || err?.message);
         }
       }
       const shouldDeleteBranch =
@@ -749,10 +755,7 @@ export function createWorktreeManager(
           await runGit(project.path, ["branch", "-D", wt.branchName]);
         } catch (err: any) {
           // Branch may already be gone (e.g. user deleted it manually).
-          console.warn(
-            `[WorktreeManager] git branch -D ${wt.branchName} failed:`,
-            err?.stderr || err?.message,
-          );
+          console.warn(`[WorktreeManager] git branch -D ${wt.branchName} failed:`, err?.stderr || err?.message);
         }
       }
       const removed = deps.worktreeStore.delete(id);

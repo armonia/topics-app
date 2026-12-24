@@ -78,19 +78,20 @@ test.describe("Context, Memory & Settings", () => {
       contextPage.sourceRows.filter({ hasText: "SOUL.md" }),
     ).toBeVisible();
     await expect(
-      contextPage.sourceRows.filter({ hasText: "Topic Memory" }),
+      contextPage.sourceRows.filter({ hasText: "Memoria della chat" }),
     ).toBeVisible();
     await expect(
       contextPage.sourceRows.filter({ hasText: "~/.agents/AGENTS.md" }),
     ).toBeVisible();
     await expect(
-      contextPage.sourceRows.filter({ hasText: "System Prompt" }),
+      contextPage.sourceRows.filter({ hasText: "Prompt di sistema" }),
     ).toBeVisible();
 
-    // Verify token counts are displayed (e.g. "3.2K" for SOUL.md's 3200 tokens)
-    await expect(
-      contextPage.inspector.locator("text=3.2K tok"),
-    ).toBeVisible();
+    // Token counts are spelled the way Harness spells them (3200 and 420 tokens),
+    // and the header of the layer carries their sum.
+    await expect(contextPage.sourceRow("memory:SOUL.md")).toContainText("3,2 k token");
+    await expect(contextPage.sourceRow("memory:topic")).toContainText("420 token");
+    await expect(page.getByTestId("context-layer-memory")).toHaveAttribute("data-tokens", "3620");
   });
 
   test("CTX-02: budget bar with percentage and color coding", async ({
@@ -112,17 +113,10 @@ test.describe("Context, Memory & Settings", () => {
   }) => {
     await contextPage.openContextInspector();
 
-    // Find the Topic Memory source row within the inspector
-    const inspector = contextPage.inspector.first();
-    const topicMemoryRow = inspector
-      .locator("div.border-b")
-      .filter({ hasText: "Topic Memory" });
-    await expect(topicMemoryRow.first()).toBeVisible();
+    const topicMemoryRow = contextPage.sourceRow("memory:topic");
+    await expect(topicMemoryRow).toBeVisible();
 
-    // Click the disable button (Eye icon with title "Disable this source")
-    const disableBtn = topicMemoryRow.locator(
-      'button[title="Spegni questa fonte"]',
-    );
+    const disableBtn = topicMemoryRow.getByTestId("context-source-toggle");
     await expect(disableBtn).toBeVisible();
 
     // Set up request interception to verify PATCH was called
@@ -179,22 +173,20 @@ test.describe("Context, Memory & Settings", () => {
   }) => {
     await contextPage.openContextInspector();
 
-    // Find Topic Memory source row within the inspector
     const inspector = contextPage.inspector.first();
-    const topicMemoryRow = inspector
-      .locator("div.border-b")
-      .filter({ hasText: "Topic Memory" });
-    await expect(topicMemoryRow.first()).toBeVisible();
+    const topicMemoryRow = contextPage.sourceRow("memory:topic");
+    await expect(topicMemoryRow).toBeVisible();
 
-    // Click the Edit button (Edit3 icon, title="Edit") directly
-    // (clicking Edit also expands the row automatically)
-    const editBtn = topicMemoryRow.locator('button[title="Modifica"]');
+    // Editing also expands the row.
+    const editBtn = topicMemoryRow.getByTestId("context-source-edit");
     await expect(editBtn).toBeVisible();
     await editBtn.click();
 
     // Verify textarea appears
     const textarea = inspector.locator("textarea");
     await expect(textarea).toBeVisible();
+    // The whole memory, from its own route: the row's preview is cut.
+    await expect(textarea).toHaveValue("Topic-specific notes here");
 
     // Clear and type new content
     await textarea.fill("Updated topic memory content");
@@ -208,7 +200,7 @@ test.describe("Context, Memory & Settings", () => {
     );
 
     // Click Save button
-    const saveBtn = inspector.locator("button", { hasText: "Save" });
+    const saveBtn = inspector.getByTestId("context-source-save");
     await expect(saveBtn).toBeVisible();
     await saveBtn.click();
 
@@ -234,9 +226,9 @@ test.describe("Context, Memory & Settings", () => {
 
     await expect(inspector.locator("div.border-b").filter({ hasText: "Global Memory" })).toHaveCount(0);
 
-    const hubRow = inspector.locator("div.border-b").filter({ hasText: "~/.agents/AGENTS.md" });
-    await expect(hubRow.first()).toBeVisible();
-    await expect(hubRow.locator('button[title="Modifica"]')).toHaveCount(0);
+    const hubRow = contextPage.sourceRow("user:CLAUDE.md");
+    await expect(hubRow).toContainText("~/.agents/AGENTS.md");
+    await expect(hubRow.getByTestId("context-source-edit")).toHaveCount(0);
 
     expect(globalWrites).toEqual([]);
   });

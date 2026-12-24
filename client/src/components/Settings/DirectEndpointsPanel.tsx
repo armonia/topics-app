@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useId, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { ApiError, providersApi } from '../../lib/api';

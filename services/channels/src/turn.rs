@@ -248,12 +248,10 @@ pub struct TurnQueue {
     launch_retry: Mutex<Vec<Duration>>,
 }
 
-/// Un messaggio del proprietario rilanciato dopo la quota si rilancia al più 24 volte (mezza giornata a mezz'ora l'una, che è
-/// il blocco minimo quando l'ora del ritorno non si sa): l'ora annunciata può essere corta, ma un errore che resta per
-/// sempre non deve farlo girare all'infinito. Era 3: il 07/11 un blocco di credito API durato una giornata esauriva i
-/// tentativi in un'ora e mezza e la domanda del proprietario veniva lasciata (ogni rilancio fallito costa una chiamata respinta,
-/// niente di più). Il limite vero è `HOLD_MAX_MS`.
-const HELD_MAX_RETRY: u32 = 24;
+/// How many times a held message of the owner is resent: half a day (`HOLD_MAX_MS`, the real limit) at the shortest
+/// estimated wait (`ACCESS_WAIT_MS`). The announced time can fall short, but an error that stays must not resend forever.
+/// It was 3: on 07/11 a day-long credit block used them up in ninety minutes and the question was dropped.
+const HELD_MAX_RETRY: u32 = 72;
 
 /// Un cron fermato da un guasto che passa (rete, riavvio di Topics, tetto del turno) riparte dopo una pausa che cresce:
 /// 5, 15, 45 minuti, quindi al più tre riprese (una sola per il tetto: rifarebbe le stesse due ore). Poi si arrende e dice
@@ -505,17 +503,21 @@ pub async fn send_explicit(home: &std::path::Path, db: &Db, channel: &str, chat:
 /// background job, whose turn is `bg_jobs.turn_id` (until 16/12 the job id was read as a turn id: job 7 looked at turn
 /// 7, whatever turn had started it).
 pub fn origin_walled(db: &Db, origin: &str) -> bool {
-    let mut parts = origin.split(':');
-    let (Some(prefix), Some(Ok(id))) = (parts.next(), parts.next().map(str::parse::<i64>)) else { return false };
     let c = db.lock().unwrap();
-    let turn = match prefix {
+    let Some(turn) = origin_turn(&c, origin) else { return false };
+    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
+    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+}
+
+/// The turn a queued message comes from, if its origin names one.
+pub fn origin_turn(c: &rusqlite::Connection, origin: &str) -> Option<i64> {
+    let mut parts = origin.split(':');
+    let (prefix, id) = (parts.next()?, parts.next()?.parse::<i64>().ok()?);
+    match prefix {
         "turno" | "invio" | "ripresa" | "segue" | "rimando" | "manda" | "conferma" => Some(id),
         "bg" => c.query_row("SELECT turn_id FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).ok(),
         _ => None,
-    };
-    let Some(turn) = turn else { return false };
-    let meta: Option<Option<String>> = c.query_row("SELECT meta FROM turns WHERE id = ?1", [turn], |r| r.get(0)).ok();
-    meta.flatten().and_then(|m| serde_json::from_str::<Meta>(&m).ok()).is_some_and(|m| m.walled)
+    }
 }
 
 /// Il turno è di un ospite murato e lavora ancora (la riga si chiude a `done` o `failed` a fine turno).
@@ -1505,6 +1507,11 @@ impl TurnQueue {
         let ours = self.ours.lock().unwrap().of(&m.channel);
         match crate::route::route(&self.rules, &ours, m, self.from_ours(&ours, m)) {
             crate::route::Route::Mine => {}
+            crate::route::Route::Unclaimed => {
+                note(&self.db, "preso_senza_tag", &format!("{}:{} {}", send_key(&m.channel, &m.account), m.chat, m.msg_id.as_deref().unwrap_or("?")));
+                // counts as named: `take` reads the group rules again, and the tag is the only thing that was missing
+                return self.take(&Inbound { mentioned: true, ..m.clone() });
+            }
             crate::route::Route::FromOurBot => {
                 crate::store::note_max(&self.db, "fermato:da_un_nostro_bot", &format!("{}:{}:{} {}", m.channel, m.account, m.chat, m.user), 700);
                 return false;
@@ -1522,11 +1529,10 @@ impl TurnQueue {
     /// essere caduto senza che lo shard lo dica, o il messaggio non gli è arrivato. Se arriva dopo, la rete `#agenti`
     /// di `take` lo ferma.
     ///
-    /// Cosa NON copre (limite noto, non costruito): (1) cede solo chi sarebbe stato ammesso, quindi dove Jarvis non è
-    /// ammesso senza tag (`route` risponde `Mine` e `take` scarta) un messaggio senza tag che il proprietario del canale
-    /// non prende resta senza risposta, e nessuno lo riprende; (2) «bot caduto» (`Identities::alive`) è lo stato dello
-    /// shard Discord: un collegamento morto con gli heartbeat che falliscono ma lo shard ancora «connesso» non si vede,
-    /// il messaggio viene ceduto a un bot sordo e lo riprende solo la ripresa dopo `yield_grace`, se vale il punto (1).
+    /// What this does NOT cover (known limit, not built): «bot down» (`Identities::alive`) is the state of the Discord
+    /// shard. A dead link whose heartbeats fail while the shard still says «connected» is not seen: where this agent is
+    /// admitted without the tag it takes the yielded message back after `yield_grace`; where the tag is needed the message
+    /// stays unanswered (`route::Unclaimed` takes it only if no other connected bot of ours would).
     fn take_if_left(self: &Arc<Self>, m: Inbound, to: String) {
         let Some(id) = m.msg_id.clone() else { return };
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
@@ -1637,7 +1643,9 @@ impl TurnQueue {
             note_text.is_some()
         };
         let prompt = with_quote(&m.text, m.quoted_text.as_deref());
-        self.submit(Submit {
+        let (heard_at, walled, owner) = (now_ms(), a.walled, a.owner);
+        let conv = crate::engine::conv_key(&key, owner, m.chat_type).to_string();
+        let turn_id = self.submit(Submit {
             key,
             channel: &channel,
             chat: &m.chat,
@@ -1668,6 +1676,10 @@ impl TurnQueue {
                 ..Default::default()
             },
         });
+        if let Some(d) = self.outbox.diary.get() {
+            let author = m.user_name.as_deref().filter(|n| !n.trim().is_empty()).unwrap_or(&m.user);
+            d.heard(crate::retro::diary::Heard { turn_id, conv: &conv, channel: &channel, chat: &m.chat, thread: m.thread.as_deref(), author, text: &m.text, quote: m.quoted_text.as_deref(), walled, t: heard_at });
+        }
         true
     }
 
@@ -1776,7 +1788,8 @@ impl TurnQueue {
     }
 
     /// Anche i turni senza messaggio in ingresso: i cron con agente.
-    pub fn submit(self: &Arc<Self>, m: Submit) {
+    /// Returns the id of the turn.
+    pub fn submit(self: &Arc<Self>, m: Submit) -> i64 {
         let meta = serde_json::to_string(&m.meta).unwrap();
         let id = {
             let c = self.db.lock().unwrap();
@@ -1809,6 +1822,7 @@ impl TurnQueue {
             self.steer(&r);
         }
         self.schedule(r);
+        id
     }
 
     /// The message joins the turn in flight on Topics at its next round, instead of waiting for its end in the queue
@@ -2641,8 +2655,8 @@ impl TurnQueue {
         let settles = indicators && r.meta.owner && !r.meta.walled && self.cfg.cmd.is_empty();
         let watch = !own && settles;
         // il testo in volo si mostra solo dove il testo finale partirà comunque: nei gruppi a invio esplicito resta privato.
-        // Nel canale principale di un server niente avanzamento: il messaggio che cresce resterebbe nel canale, mentre la
-        // risposta passa dalla coda e apre il suo thread (04/12, #zeno-growth: la risposta di Visione era cresciuta lì)
+        // No growing message in the main channel of a server: where the answer lands (the channel, or a thread for long
+        // work) is decided by the queue when the final text is queued (04/12, #zeno-growth: it had grown in the channel)
         let in_channel = crate::threads::opens_thread(&self.db, &r.channel, &r.chat, thread.as_deref());
         let stream = watch && !r.meta.explicit_send_only && !in_channel;
         if watch {
@@ -3221,7 +3235,8 @@ impl TurnQueue {
     /// nuovo: uno in corso l'ha già), se no fra mezz'ora.
     pub(crate) async fn quota_block(&self, path: &str, why: &str, now: i64) -> crate::quota::Block {
         let mut until = crate::quota::reset_at(why, chrono::DateTime::from_timestamp_millis(now).unwrap_or_default()).map(|t| t.timestamp_millis());
-        if until.is_none() && crate::quota::active(&self.db, path, now).is_none() {
+        // the hub knows when a quota window returns, not when a person restores the access
+        if until.is_none() && !crate::quota::is_access_error(why) && crate::quota::active(&self.db, path, now).is_none() {
             let url = self.pace_url.lock().unwrap().clone();
             until = tokio::task::spawn_blocking(move || crate::quota::pace_rows(&url)).await.ok().flatten().and_then(|rows| crate::quota::reset_from_pace(&rows, now));
         }

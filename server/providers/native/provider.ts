@@ -56,7 +56,7 @@ import type {
   ProviderDiagnostic,
   StreamHandler,
 } from "../types";
-import { recordTurnEnd } from "../turn-end-registry";
+import { recordTurnEnd, recordUnlessDeposited } from "../turn-end-registry";
 import { languageDirective, languageReminder, resolveClaudeEffort } from "../../lib/topics-agent-prompt";
 import { resolveClaudeModel, resolveClaudeMaxTokens } from "../../services/app-settings";
 import {
@@ -73,6 +73,7 @@ import { topicsHome } from "../../services/daemon-state";
 import { issueSessionTokenFile } from "../../lib/session-token";
 import {
   nativeDetachedEnabled,
+  nativeTurnsInServer,
   runDetachedTurn,
   reattachDetachedTurn,
   abortDetachedTurn,
@@ -89,7 +90,7 @@ import {
 import type { TurnSpec } from "./turn-spec";
 import { TurnHostStartError } from "./turn-host-binary";
 import { hostGuards } from "./host-guards";
-import { runChatReply } from "./chat-reply-turn";
+import { pingFromHost, runHostedCompletion } from "./hosted-calls";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -288,6 +289,11 @@ interface NativeSession {
    */
   turn?: Promise<{ runId?: string }>;
   model?: string;
+  /**
+   * The shared context of the last turn that brought one. Kept so that a send
+   * without it (`/compact` from the context ceiling) keeps the same prefix.
+   */
+  stableContext?: string;
   /** Quando questa sessione è stata toccata l'ultima volta. Serve allo sfratto. */
   lastUsedAt: number;
   /** Measured chars-per-token. On the SESSION and not on the turn: the turn
@@ -672,6 +678,8 @@ export class NativeProvider implements AIProvider {
        * still starts with the command (see `ProviderPayload.slashContext`).
        */
       slashContext?: string;
+      /** Context shared by every chat on the project: it goes in the system prompt (see `ProviderPayload.stableContext`). */
+      stableContext?: string;
       /** The turn's name: it rides on every end recorded here, so a late end is never taken for the next turn's. */
       turnId?: string;
       /** The message continues work already started (a resume, a nudge): an agent's compaction ceiling skips this turn. */
@@ -781,6 +789,7 @@ export class NativeProvider implements AIProvider {
     // A new turn ends the old keep-alive, whatever way this one ends.
     endKeepAlive(session);
     if (options?.model) session.model = options.model;
+    if (options?.stableContext !== undefined) session.stableContext = options.stableContext;
     const turn = this.driveTurn(sessionKey, session, handler, options, abort);
     session.turn = turn;
     return turn;
@@ -980,10 +989,13 @@ export class NativeProvider implements AIProvider {
         // registry-backed coordinator is different: it intentionally has no
         // workspace and only its five board tools, so adding that ordinary
         // note would falsely advertise web/file capabilities.
-        system: nativeSystemPrompt({
-          base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
-          delegate: !!topics && !subagentPolicy?.noDelegation,
-        }),
+        system: [
+          nativeSystemPrompt({
+            base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
+            delegate: !!topics && !subagentPolicy?.noDelegation,
+          }),
+          session.stableContext,
+        ].filter(Boolean).join("\n\n"),
         reminder: languageReminder(),
         history: session.history,
         // Passed by REFERENCE: every turn restarts from what the previous
@@ -1050,7 +1062,7 @@ export class NativeProvider implements AIProvider {
       };
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
-      if (nativeDetachedEnabled()) {
+      if (!nativeTurnsInServer()) {
         const spec: TurnSpec = {
           v: 1,
           sessionKey,
@@ -1097,7 +1109,7 @@ export class NativeProvider implements AIProvider {
           detachedJournalLost = true;
           this.sessions.delete(sessionKey);
         }
-        recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
+        recordUnlessDeposited(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
         return {};
       }
       const out = await runAgentTurn(turnOpts, handler);
@@ -1108,7 +1120,7 @@ export class NativeProvider implements AIProvider {
       // Il perché della fine si deposita dove il resto del server lo cerca:
       // è lo stesso registro che usano le CLI, e senza questo un turno
       // dispacciato non saprebbe dire com'è finito.
-      recordTurnEnd(sessionKey, { ...out.turnEnd, turnId: options?.turnId });
+      recordUnlessDeposited(sessionKey, { ...out.turnEnd, turnId: options?.turnId });
       // L'uso NON si deposita qui: ci ha già pensato `onRoundUsage`, giro per
       // giro. Sommare anche `out.usage` — che di quei giri è la somma —
       // conterebbe ogni token due volte.
@@ -1344,9 +1356,7 @@ export class NativeProvider implements AIProvider {
       priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
     };
     const workspace = this.config.defaultWorkspace ?? "";
-    // An answer to a person runs in the turn host; judges and titles stay here.
-    const inHost = options?.purpose === "chat-reply" && nativeDetachedEnabled();
-    const out = inHost ? await runChatReply({ history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
+    const out = !nativeTurnsInServer() ? await runHostedCompletion({ purpose: options?.purpose, history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
@@ -1440,7 +1450,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = await pingPromptCache(opts, token, session.workspace);
+        const u = !nativeTurnsInServer() ? await pingFromHost(opts, session.workspace) : await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(
@@ -1566,9 +1576,16 @@ function readTopicAutonomy(sessionKey: string): string | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
     const { getDatabase } = require("../../db");
     const row = getDatabase()
-      .prepare("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1")
-      .get(sessionKey) as { autonomy_level?: string | null } | undefined;
-    return row?.autonomy_level ?? null;
+      .prepare("SELECT autonomy_level, permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
+      .get(sessionKey) as { autonomy_level?: string | null; permission_policy?: string | null; project_path?: string | null } | undefined;
+    if (!row) return null;
+    // The permission policy (topic, project, app default) sits above the level.
+    // «Approva per me» has no reviewer channel in this engine: it keeps the
+    // topic's own level, which already carries the engine's fixed refusals.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded at the first call, like the database
+    const { effectivePolicyForTopic, legacyAutonomyForPolicy } = require("../../lib/permission-policy");
+    // The stored level can lag the policy (a leftover «yolo» under a stricter default): the policy decides.
+    return legacyAutonomyForPolicy(effectivePolicyForTopic(getDatabase(), row));
   } catch {
     return null;
   }

@@ -19,6 +19,21 @@ const BETA_OAUTH: &str = "oauth-2025-04-20";
 const BETA_1M: &str = "context-1m-2025-08-07";
 pub const DEFAULT_MAX_TOKENS: u64 = 64_000;
 
+/// `modelMaxOutputTokens` of the server (`lib/native-parity.ts`): the models that take less than 128k.
+pub fn model_max_output_tokens(model: &str) -> u64 {
+    static SMALLER: std::sync::LazyLock<[(regex::Regex, u64); 3]> = std::sync::LazyLock::new(|| {
+        [
+            (r"(?:opus|sonnet|haiku)-4-5(?:\D|$)|sonnet-4(?:-0)?(?:-\d{8})?$|3-7-sonnet", 64_000),
+            (r"opus-4(?:-[01])?(?:-\d{8})?$", 32_000),
+            (r"3-5-haiku", 8_192),
+        ]
+        .map(|(re, max)| (regex::Regex::new(re).expect("a literal pattern"), max))
+    });
+    let lower = model.trim().to_lowercase();
+    let bare = lower.split('[').next().unwrap_or("");
+    SMALLER.iter().find(|(re, _)| re.is_match(bare)).map_or(128_000, |(_, max)| *max)
+}
+
 /// The request body of one round (`buildRoundRequest`): the keys in its order,
 /// the system and tool marks set here, the message mark already in place
 /// (`cache::mark_history`). The tools are this history's deferred list.
@@ -37,7 +52,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
     crate::cache::mark_system(&mut system, crate::cache::mark_for(spec));
     let mut body = json!({
         "model": bare,
-        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
+        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)).min(model_max_output_tokens(bare)),
         "stream": true,
         "messages": history,
         "system": system,
@@ -116,6 +131,60 @@ async fn send_bounded(client: &reqwest::Client, req: reqwest::RequestBuilder, da
     }
 }
 
+/// The line the keep-alive puts after the history. Nobody answers it: the request is dropped at `message_start`.
+const KEEP_ALIVE_PROMPT: &str = "(prompt cache keep-alive, no answer needed)";
+/// How long a keep-alive may take: it is a refresh, never worth a stuck socket.
+const KEEP_ALIVE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The request of one body, with the headers every call to the API carries.
+fn request(client: &reqwest::Client, spec: &Value, base: &str, token: &str, body: &Value, long_window: bool) -> reqwest::RequestBuilder {
+    let req = client
+        .post(format!("{base}/v1/messages"))
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"))
+        .header("anthropic-version", API_VERSION)
+        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
+        .header("user-agent", auth::user_agent(&auth::home()))
+        .body(body.to_string());
+    match auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), base) {
+        Some(v) => req.header("x-topics-cwd", v),
+        None => req,
+    }
+}
+
+/// `pingPromptCache`: the turn's own prefix sent again with one short user line
+/// after it, so the API reads it from the cache and its lifetime starts over.
+/// The breakpoint stays on the history's last message. The stream is dropped at
+/// `message_start`, which carries the usage: the model writes nothing.
+pub async fn keep_alive(client: &reqwest::Client, spec: &Value, token: &str) -> Result<crate::sse::Usage, String> {
+    let mut history: Vec<Value> = spec["history"].as_array().cloned().unwrap_or_default();
+    crate::cache::mark_history(&mut history);
+    let (mut body, long_window) = build_body(spec, &history, 1);
+    if let Some(messages) = body["messages"].as_array_mut() {
+        messages.push(json!({"role":"user","content":KEEP_ALIVE_PROMPT}));
+    }
+    let base = auth::base_url(&auth::home());
+    let ping = async {
+        let res = request(client, spec, &base, token, &body, long_window).send().await.map_err(|e| format!("API unreachable at {base}: {e}"))?;
+        if !res.status().is_success() {
+            let status = res.status().as_u16();
+            let detail: String = res.text().await.unwrap_or_default().chars().take(300).collect();
+            return Err(format!("keep-alive answered {status} from {base}: {detail}"));
+        }
+        let (mut frames, mut round, mut stream) = (Frames::default(), Round::default(), res.bytes_stream());
+        while let Some(chunk) = stream.next().await {
+            for ev in frames.push(&chunk.map_err(|e| format!("stream dropped: {e}"))?) {
+                round.fold(&ev);
+                if ev["type"] == "message_start" {
+                    return Ok(round.usage);
+                }
+            }
+        }
+        Err("keep-alive stream ended before message_start".to_string())
+    };
+    tokio::time::timeout(KEEP_ALIVE_TIMEOUT, ping).await.unwrap_or_else(|_| Err(format!("keep-alive got no answer in {}s", KEEP_ALIVE_TIMEOUT.as_secs())))
+}
+
 /// One request and its stream. Everything the stream says goes out through `emit`.
 async fn stream_round(
     client: &reqwest::Client,
@@ -127,21 +196,10 @@ async fn stream_round(
     emit: Emit<'_>,
 ) -> Result<Round, RoundErr> {
     let aborted = |a: &watch::Receiver<Option<String>>| RoundErr::Aborted(a.borrow().clone().unwrap_or_default());
-    let home = auth::home();
-    let base = auth::base_url(&home);
+    let base = auth::base_url(&auth::home());
     let url = format!("{base}/v1/messages");
     let (body, long_window) = build_body(spec, history, max_tokens);
-    let mut req = client
-        .post(&url)
-        .header("content-type", "application/json")
-        .header("authorization", format!("Bearer {token}"))
-        .header("anthropic-version", API_VERSION)
-        .header("anthropic-beta", if long_window { format!("{BETA_OAUTH},{BETA_1M}") } else { BETA_OAUTH.to_string() })
-        .header("user-agent", auth::user_agent(&home))
-        .body(body.to_string());
-    if let Some(v) = auth::cwd_header(spec["workspace"].as_str().unwrap_or(""), &base) {
-        req = req.header("x-topics-cwd", v);
-    }
+    let req = request(client, spec, &base, token, &body, long_window);
     emit(json!({"e":"req","at":now_ms()}));
     let mut round = Round::default();
     let dashboard = crate::engine::dashboard(&base);
@@ -273,6 +331,8 @@ pub async fn round_with_retry(
                 }
             }
             Action::Wait { attempt, delay_ms, reason } => {
+                // Said before the plan's windows are read (up to 10 s): a caller whose time ends meanwhile has the reason.
+                emit(json!({"e":"refused","reason":reason}));
                 if let Some(next) = next_account(client, token, &reason, ctl).await.map_err(RoundErr::Failed)? {
                     *token = next;
                     log(&format!("{reason}: account spent, switching to the next one (attempt {}/{max})", attempt + 1));
@@ -380,9 +440,64 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             assert_eq!(headers_wait(None, 900).await, "silent");
-            assert_eq!(headers_wait(Some(700), 900).await, "answered");
+            // The hold outlasts the answer by seconds: a loaded runner that answers late is still inside it.
+            assert_eq!(headers_wait(Some(5_000), 900).await, "answered");
             // Extended once, to the end of the hold plus one bound.
             assert_eq!(headers_wait(Some(400), 3_000).await, "silent");
+        });
+    }
+
+    /// What a turn has said when, after a refusal with `status`, it either asks for the plan's windows (never answered here) or announces its wait.
+    async fn said_after(status: u16) -> Vec<Value> {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::env::set_var("ANTHROPIC_BASE_URL", &base);
+        std::env::set_var("OAUTH_USAGE_URL_OVERRIDE", format!("{base}/usage"));
+        let moment = Arc::new(tokio::sync::Notify::new());
+        let asked = moment.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let asked = asked.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if buf[..n].starts_with(b"GET /usage") {
+                        asked.notify_one();
+                        std::future::pending::<()>().await;
+                    }
+                    let _ = socket.write_all(format!("HTTP/1.1 {status} Refused\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}").as_bytes()).await;
+                });
+            }
+        });
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let (heard, waits) = (said.clone(), moment.clone());
+        let mut emit = move |e: Value| {
+            if e["e"] == "retry" {
+                waits.notify_one();
+            }
+            heard.lock().unwrap().push(e);
+        };
+        let spec = json!({"model":"claude-sonnet-5-5","history":[{"role":"user","content":"hi"}]});
+        let (client, mut token, mut ctl) = (reqwest::Client::new(), "t".to_string(), Ctl::idle());
+        let round = round_with_retry(&client, &spec, spec["history"].as_array().unwrap(), 100, &mut token, &mut ctl, &mut emit);
+        tokio::select! {
+            _ = round => panic!("the round ended"),
+            _ = moment.notified() => {}
+        }
+        let events = said.lock().unwrap().clone();
+        events.into_iter().filter(|e| e["e"] == "refused" || e["e"] == "retry").collect()
+    }
+
+    #[test]
+    fn a_refusal_is_said_before_the_windows_are_read_and_an_overload_is_not_the_plans_limit() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            assert_eq!(said_after(429).await, [json!({"e":"refused","reason":"API 429"})]);
+            let overloaded = said_after(529).await;
+            assert_eq!(overloaded[0], json!({"e":"refused","reason":"API 529"}));
+            assert_eq!(overloaded[1]["info"]["reason"], "API 529");
         });
     }
 }

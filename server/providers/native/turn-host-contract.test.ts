@@ -442,6 +442,9 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(retries[0]!.delayMs).toBeGreaterThanOrEqual(375);
     expect(retries[0]!.delayMs).toBeLessThanOrEqual(500);
     expect(retries[1]!.delayMs).toBeGreaterThanOrEqual(750);
+    // An overload is not the plan's limit: it is said as itself, and nobody reads the windows.
+    expect(ev.filter((e) => e.e === "refused").map((e) => e.reason)).toEqual(["API 529", "API 529"]);
+    expect(ev.map((e) => e.e)).not.toContain("plan_usage");
     expect(textOf2(ev)).toBe("after the retry");
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -729,7 +732,8 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(doc.claudeAiOauth.expiresAt).toBeGreaterThanOrEqual(t0 + 28_800_000);
     expect(doc.claudeAiOauth.expiresAt).toBeLessThan(Date.now() + 28_800_000 + 1_000);
     expect(doc.otherApp).toEqual({ keep: true });
-    expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
+    // Windows has no mode bits: the folder of the profile is what keeps it private.
+    if (process.platform !== "win32") expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
     expect(existsSync(`${credentialPath(h.home)}.lock`)).toBe(false);
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -1006,6 +1010,10 @@ describe("turn host pool protocol, a spent account", () => {
     const ev = await finishTurn(h);
     expect(sent("acct-minute")).toEqual([FIRST, FIRST]);
     expect(effects(ev).map((e) => e.e)).toEqual(["plan_usage", "retry"]);
+    // The refusal is said before the windows are read, and the windows still reach the server.
+    expect(ev.filter((e) => ["refused", "plan_usage", "retry"].includes(e.e as string)).map((e) => e.e)).toEqual(["refused", "plan_usage", "retry"]);
+    expect(ev.find((e) => e.e === "refused")!.reason).toBe("API 429");
+    expect((ev.find((e) => e.e === "plan_usage")!.u as { fiveHour: { utilization: number } }).fiveHour.utilization).toBe(60);
     const info = ev.find((e) => e.e === "retry")!.info as { delayMs: number; reason: string };
     expect(info.reason).toBe("API 429");
     expect(info.delayMs).toBeGreaterThanOrEqual(375);
@@ -1198,6 +1206,8 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
       "cap-prose": [{ text: "first part", cutBelow: ALWAYS }, { text: " and the rest" }],
       "cap-loop": ["a", "b", "c", "d", "e"].map((text) => ({ text, cutBelow: ALWAYS })),
       "cap-ceiling": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-user": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-prose-tool": [{ text: "first part", cutBelow: ALWAYS }, { text: " then a look.", tools: echo }, { text: " done" }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -1245,6 +1255,16 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
     expect(caps).toEqual([1024, 1024]);
     expect(history.slice(1)).toEqual([text("assistant", "first part"), text("user", RESUME), text("assistant", " and the rest")]);
     expect(done).toMatchObject({ result: "first part and the rest", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("cut inside prose, then a tool round: the final text keeps the piece said before the call", async () => {
+    const { done } = await run("cap-prose-tool");
+    expect(done).toMatchObject({ result: "first part then a look. done", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("a user cap above the model's ceiling is lowered to it before the request", async () => {
+    const { caps } = await run("cap-user", { model: "claude-opus-4-1", maxTokens: 100_000 });
+    expect(caps.at(-1)).toBe(32_000);
   }, 40_000);
 
   test("the resumes are three a turn, and a cap already at the model's ceiling is not raised: the turn ends max_tokens", async () => {
@@ -1442,7 +1462,7 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-term": [
         { tools: [bash("trap 'echo cleaned up; exit 0' TERM; echo ready; sleep 30 & wait", { timeout: 600 })] },
-        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while :; do sleep 0.2; done", { timeout: 600 })] },
+        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while [ -e pid.txt ] && kill -0 $PPID 2>/dev/null; do sleep 0.2; done", { timeout: 600 })] },
         { text: "ran" },
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
@@ -1493,8 +1513,10 @@ describe("turn host pool protocol, bash", () => {
     h.send(`t1\t${fullSpec("topic:bash03", "bash-cwd", ws)}`);
     const ev = await finishTurn(h);
     const r = resultsOf(ev);
-    expect(r[0]!.r).toBe(join(ws, "sub"));
-    expect(r[1]!.r).toBe(ws);
+    // Git Bash spells the folder its own way (`/tmp/...`): there the last names are compared.
+    const place = (p: unknown) => (process.platform === "win32" ? String(p).split(/[\\/]/).slice(String(p).endsWith("sub") ? -2 : -1).join("/") : p);
+    expect(place(r[0]!.r)).toBe(place(join(ws, "sub")));
+    expect(place(r[1]!.r)).toBe(place(ws));
   }, 40_000);
 
   test("a cwd that does not exist is named and nothing runs; one outside the workspace is refused", async () => {
@@ -1780,7 +1802,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     servers.push(server);
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
-  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+  const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -1879,7 +1901,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("the wait for a server that is down ends where the environment says", async () => {
-    const h = startHost({ fakeApi: fake, env: { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "400" } });
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "400" } });
     h.send(`t1\t${mcpSpec("mcp-gone", "http://127.0.0.1:1")}`);
     const ev = await finishTurn(h);
     expect(String(resultsOf(ev)[0]!.r)).toStartWith("server unreachable for MCP call: ");
@@ -1960,7 +1982,8 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     const entries = hooks.map((hk) => {
       const file = join(dir, "scripts", hk.name);
       writeFileSync(file, `#!/bin/bash\n${hk.script}\n`, { mode: 0o755 });
-      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), cmd: file };
+      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), // The line goes through a shell: there a backslash is an escape.
+        cmd: file.replaceAll("\\", "/") };
     });
     writeFileSync(join(dir, "hooks.json"), JSON.stringify({ hooks: entries }));
   };
@@ -2313,7 +2336,7 @@ describe("turn host pool protocol, delegation counter", () => {
 
   test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
     const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
-    const nudge = delegationNudgeText(25, 150);
+    const nudge = delegationNudgeText(25);
     expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
     const end = ev.at(-1)!;
     expect(end.delegation).toEqual({ inline: 25, next: 50 });

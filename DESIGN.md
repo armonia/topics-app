@@ -118,6 +118,10 @@ Piatta: bordi sottili e piani di grigio. Ombra solo su menu, popover e modali.
 
 Raggio 8 px per pannelli e card, 6 px per bottoni e campi, 4 px per chip piccoli.
 
+Un progetto della barra laterale ha lo stesso raggio chiuso e aperto (8 px): aprirlo non
+ne cambia la forma. Lo controllano `tests/unit/project-island-radius.test.ts` e
+`tests/e2e/sidebar-project-island.spec.ts`.
+
 ## Components
 
 Righe dense di lista, card della board, chip di stato, tab, tendine, modali, la tray della
@@ -339,3 +343,59 @@ barra dei menu.
   scorrimento lento col bordo sfumato, ma qui solo al passaggio e una volta sola, non a ciclo.
 - 23/12 (dalla regia) «Search (Ctrl+K)» e «New (Ctrl+N)» con l'app in italiano → ogni nome che si legge o si sente passa
   dalle traduzioni, anche `title` e `aria-label`; il cancello `check:ui-language` ferma quelli scritti a mano.
+- 23/12 «i progetti aperti in sidebar cambiano border radius e non dovrebbero» → un elemento che cambia
+  stato (aperto, attivo, al passaggio) tiene la sua forma: raggio, altezza e rientro non cambiano mai.
+- 23/12 «sembra che qualcosa si animi e altre scattano quando apro e chiudo» → un gesto è un solo
+  movimento: tutto ciò che cambia per quel gesto usa la stessa durata e la stessa curva, o niente si anima.
+- 23/12 «mettere board come tastino e non come tab, direttamente sulla tab parent progetto» → la Board di
+  un progetto è un tastino coi contatori dentro la riga del progetto, non una riga sotto.
+- 23/12 «mi da fastidio la scrollbar che va sopra le card» → una barra di scorrimento vive nel margine
+  del contenitore, mai sopra il contenuto, e quando compare non sposta niente.
+- 23/12 «la distanza fra tab non mi sembra coerente, figlio-figlio ok e padre-figlio diversa» → un solo
+  passo verticale fra righe vicine, a ogni livello.
+- 23/12 «viene tagliato il bg della parte superiore [...] floating con bg blur squadrato allo scroll, che
+  se non è scrollato non si deve neanche notare», «stesso discorso per la bottom bar» → testata e piede
+  della colonna galleggiano sul contenuto che ci passa sotto; il fondo sfocato, ad angoli vivi, c'è solo
+  quando sotto c'è davvero qualcosa.
+- 23/12 «il menu utente è confusionario: ci sono le notifiche sulla faccia che non si capisce perché sono
+  lì [...] vedo codex 100% ma non è importante, c'è già la tray [...] sessioni a lavoro non segue il design
+  system. e l'icona del computer non penso sia neanche utile» → un fatto si mostra in un posto solo: le
+  notifiche nella campanella, le quote nella tray, e la barra utente porta solo ciò che riguarda l'utente.
+- 23/12 «dovremmo mettere nella top bar sidebar anche avanti e indietro» → la navigazione fra tab e
+  pagine ha una cronologia, con due tasti nella testata della colonna.
+- 23/12 «se faccio aggiorna su una chat vuota mi sposta l'input sotto e poi me lo riposiziona [...]
+  dovrebbe essere tutto istantaneo e cachato» → il primo fotogramma dopo un ricarico è già quello
+  definitivo; ciò che lo decide si legge dal dispositivo, mai dal server.
+- 23/12 «sto facendo un prompt lungo ma lo spazio che mi mostra per leggerlo è molto piccolo» → il campo
+  di scrittura cresce col testo fino a circa metà del pannello prima di scorrere.
+- 23/12 «una nuova tab faccia fare qualsiasi cosa [...] autocomplete intelligente sul contesto,
+  eventualmente se è in dubbio dando più opzioni per l'invio» → un solo campo per tutto; la tab diventa
+  del tipo giusto dopo l'invio.
+- 23/12 «la tab che si vede sulla finestra sia un breadcrumb fatto bene» → il titolo dice dove sei
+  (progetto, poi oggetto) e ogni pezzo si clicca.
+- 23/12 «se da una finestra clicchi su una tab di un'altra finestra poi metteva in focus quella» → un
+  oggetto vive in una finestra sola; chiamarlo da un'altra porta davanti la sua.
+- 23/12 «meno confusione, livelli e foglie possibili» → ogni voce ha un posto solo; prima di aggiungerne
+  una si cerca quella che c'è.
+- 23/12 «i drop down menu a volte escono a larghezze strane [...] rivediamo tutti i dialoghi di sistema
+  [...] con fonti uniche» → un menu ha una larghezza presa da una scala sola, uguale a ogni suo livello,
+  e non cambia quando arrivano i dati; menu, popover e dialoghi vengono da una primitiva sola.
+  Una voce che arriva dopo l'apertura si aggiunge solo in fondo: ciò che è già disegnato non si
+  sposta. Una voce che non si può usare non c'è, oppure dice il perché.
+  Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
+  Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
+- 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
+  indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
+  con «indietro» sempre visibile, Esc e freccia sinistra.
+- 23/12 «non mi piace la riga di stato finale dei messaggi [...] mettendoci anche delle icone [...] extra
+  all'hover [...] siamo basati sulla percentuale sull'abbonamento e non sui soldi» → a riposo poche cose
+  con icona, il resto al passaggio; il consumo di un abbonamento è in % della quota, mai in dollari.
+- 23/12 «mostrare sempre bene, sfruttando tutto lo spazio possibile, il titolo del topic [...] la AI deve
+  dare un nome adatto [...] doppio clic [...] la finestra per la rinomina è molto brutta» → il titolo usa
+  tutto lo spazio che c'è, il nome riassume il lavoro, e si rinomina sul posto, senza finestre.
+- 23/12 «scorrere facilmente il messaggio che ho inviato precedente [...] fissato in alto [...] navigarli
+  sulla destra col mouse [...] sessioni da migliaia di prompt» → i propri messaggi si raggiungono sempre,
+  da mouse e tastiera, senza che la chat perda spazio e con la stessa resa a dieci e a diecimila.
+- 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
+  quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
+  puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.

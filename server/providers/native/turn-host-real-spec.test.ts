@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopOwnAiBridges } from "../../../scripts/stray-ai-bridges";
+import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeTool } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import type { StreamHandler } from "../types";
 import type { TurnSpec } from "./turn-spec";
@@ -27,7 +27,7 @@ const home = scratch("home");
 const project = scratch("project");
 const TOKEN = "d".repeat(64);
 const ENV: Record<string, string | undefined> = {
-  TOPICS_AI_BRIDGE_SOCKET: join(tmpdir(), `real-spec-${process.pid}.sock`),
+  TOPICS_AI_BRIDGE_SOCKET: testBridgeSocket("real-spec"),
   TOPICS_DATA_DIR: dataDir, TOPICS_HOME: join(home, ".topics"), HOME: home,
   TOPICS_AI_BRIDGE: "1", TOPICS_CREDENTIALS_KEYCHAIN: "0", NO_TLS: "1",
   PORT: undefined, TOPICS_NATIVE_DETACHED: undefined, ANTHROPIC_BASE_URL: undefined,
@@ -40,7 +40,8 @@ setEnv(ENV);
 
 const { __resetAiBridgeClientForTests, getAiBridgeClient } = await import("../../lib/ai-bridge-client");
 const { NativeProvider } = await import("./provider");
-const { closeDatabase, initDatabase } = await import("../../db");
+const { closeDatabase, getDatabase, initDatabase } = await import("../../db");
+const { insertChatTools } = await import("../../lib/chat-tools");
 const { insertSubagent } = await import("../../lib/subagent-store");
 const { createMcpRouter } = await import("../../routes/mcp");
 
@@ -95,6 +96,7 @@ beforeAll(async () => {
   fake = await startFakeAnthropic({
     "real-bare": [{ tools: planAndPage(page) }, { tools: [GOAL] }, { text: "ALL-DONE" }],
     "real-project": everything, "real-card": everythingAnd(TASK), "real-child": everything, "real-scheduled": everything,
+    "real-no-tools": [{ tools: [{ name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
     "real-limited": [{ tools: [...inProject, { name: "bash", input: { command: "echo OUT-OF-PROFILE" } }, GOAL] }, { text: "ALL-DONE" }],
   });
   undoFake = installFakeAnthropic(home, fake.baseUrl);
@@ -189,7 +191,7 @@ describe("the spec of a real native turn, on the turn host", () => {
 
   test("a chat with a project: the whole tool list, its Topics context and its delegation counter", async () => {
     const r = await run(addTopic("project", { projectPath: project }), "real-project");
-    expect(toolNames(r.spec)).toEqual(expect.arrayContaining([...EVERY_TOOL, "bash", "run_command", "spawn_agent"]));
+    expect(toolNames(r.spec)).toEqual(expect.arrayContaining([...EVERY_TOOL, "bash", process.platform === "win32" ? "run_script" : "run_command", "spawn_agent"]));
     expect(toolNames(r.spec).filter((n) => r.spec.topicsTools!.includes(n)).length).toBeGreaterThan(MANY_TOPICS_TOOLS);
     expect(r.spec.delegation).toBeDefined();
     expect(r.spec.policy).toBeNull();
@@ -208,6 +210,27 @@ describe("the spec of a real native turn, on the turn host", () => {
     expect(r.spec.policy).toEqual({ allowed: null, noDelegation: false });
     expect(r.offered).toContain("spawn_agent");
     expectWorked(r, EVERY_TOOL);
+  }, 40_000);
+
+  test("a chat born with a short tool list (CHAT-FORK-06): the host offers only those, and no way to delegate", async () => {
+    const session = addTopic("limited-chat", { projectPath: project });
+    const tools = ["read_file", "grep", "glob", "get_goal", "spawn_agent"];
+    insertChatTools(getDatabase(), session, tools, new Date().toISOString());
+    const r = await run(session, "real-limited");
+    expect(r.spec.policy).toEqual({ allowed: tools, noDelegation: true });
+    expect(r.offered.filter((n) => n !== "tool_search").sort()).toEqual(["get_goal", "glob", "grep", "read_file"]);
+    expect(r.results.filter((x) => x.name === "bash").map((x) => x.isError)).toEqual([true]);
+  }, 40_000);
+
+  test("a chat born with an empty tool list (CHAT-FORK-06): the host offers nothing, refuses what is called anyway, and the turn ends", async () => {
+    const session = addTopic("no-tools", { projectPath: project });
+    insertChatTools(getDatabase(), session, [], new Date().toISOString());
+    const r = await run(session, "real-no-tools");
+    expect(r.spec.policy).toEqual({ allowed: [], noDelegation: true });
+    expect(r.offered).toEqual([]);
+    expect(r.results.map((x) => [x.name, x.isError])).toEqual([["bash", true], ["get_goal", true]]);
+    expect(r.results[0]!.text).not.toContain("OUT-OF-PROFILE\n");
+    expect([r.ending, r.ended]).toEqual([["done"], true]);
   }, 40_000);
 
   test("a sub-agent of a sub-agent with a short tool list: only those are offered, a call outside them is refused and the turn goes on", async () => {

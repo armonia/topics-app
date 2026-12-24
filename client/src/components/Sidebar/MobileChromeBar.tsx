@@ -8,9 +8,6 @@ import { STATUS_ICON } from '@/lib/statusVisual';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { useT } from '@/hooks/useT';
 import { iniziali, useProfileIdentity } from './useProfileIdentity';
-import { useHubLive } from '@/state/hubLive';
-import { profileDoor } from './hotQuota';
-import { SEGNALE_ATTESA } from './chromeSignals';
 import { TopicsLoadDot } from './TopicsLoadDot';
 import { useInboxBadge } from './Inbox';
 
@@ -385,9 +382,7 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
   const tr = useT();
   const { nome, avatarUrl } = useProfileIdentity();
   const sigla = nome ? iniziali(nome) : '';
-  // THE HOTTEST QUOTA, as on the desktop card: only from 80%, and only the
-  // figure, since the slot is a fifth of the phone (hub-smistamento).
-  const door = profileDoor(nome, useHubLive().pace?.data, tr);
+  const title = nome ? tr('sidebar.profileDoorTitleNamed', { nome }) : tr('sidebar.profileDoorTitle');
   // The bell moved into the Profile pane with the home's top row, so its count
   // rides on this door, like an iOS tab bar badge: the same reading and the
   // same NotificationBadge as InboxBell, never a second count.
@@ -399,8 +394,8 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
       onClick={onClick}
       testId="mobile-chrome-profile"
       forma={forma}
-      titolo={door.title}
-      accessibleName={inbox.badge.count > 0 ? `${inbox.label} · ${door.title}` : undefined}
+      titolo={title}
+      accessibleName={inbox.badge.count > 0 ? `${inbox.label} · ${title}` : undefined}
     >
       <span className="flex min-w-0 items-center gap-1">
         {/* The face and the load dot share one box: the dot is a badge on its
@@ -436,11 +431,6 @@ function PortaProfilo({ onClick, forma, loadAlarm }: { onClick: () => void; form
           testId="mobile-chrome-profile-count"
         />
         </span>
-        {door.chip && (
-          <span data-testid="mobile-chrome-hot-quota" className={`flex h-5 flex-shrink-0 items-center rounded-xs bg-amber-500/15 px-1 text-mini font-semibold tabular-nums ${SEGNALE_ATTESA}`}>
-            {door.chip}
-          </span>
-        )}
       </span>
     </BottoneFila>
   );

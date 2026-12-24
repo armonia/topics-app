@@ -5,6 +5,7 @@ import { type CheckRun } from "./review-checks";
 import { type LandingAuditCandidate } from "./landing-candidates";
 import type { ParkedChildrenDecision } from "../../shared/board";
 import { type LabelSource, type TaskFile } from "../../shared/task-labels";
+import type { WorkHoldReason } from "../../shared/work-measure";
 import { type Neighbour } from "../../shared/task-similarity";
 import type { TaskComment, BoardSettings, TaskWeight, GlobalDispatchCap, GlobalCapPatch, TaskActionOrigin } from "../../shared/board";
 import type { Task, CreateTaskInput, UpdateTaskPatch, ListTasksInput } from "./task-shapes";
@@ -180,7 +181,7 @@ export interface TaskService {
    * problem (the identical text repeated); here the text changes on every run,
    * which is exactly why they piled up.
    */
-  addComment(args: { taskId: string; author: string; content: string; mentions?: string[]; media?: string[]; projectId?: string; questionOptions?: string[]; kind?: "comment" | "review-note" | "service" | "delivery"; once?: boolean; replaces?: string | string[]; messageId?: string | null; origin?: TaskActionOrigin; quiet?: boolean }): TaskComment;
+  addComment(args: { taskId: string; author: string; content: string; mentions?: string[]; media?: string[]; projectId?: string; questionOptions?: string[]; kind?: "comment" | "review-note" | "service" | "delivery"; once?: boolean; replaces?: string | string[]; messageId?: string | null; origin?: TaskActionOrigin; quiet?: boolean; agentNote?: boolean }): TaskComment;
   /**
    * Checks again the claims of the agent deliveries still in review, touched
    * since `sinceIso`, that carry no delivery note. A note waiting on git dies
@@ -755,12 +756,30 @@ export interface TaskService {
    * Chiamato dal background probe trigger dopo ogni sonda HTTP.
    */
   setUrlProbeStatus(args: { taskId: string; status: 'live' | 'dead' | 'unknown'; checkedAt: string }): Task;
-  /** Accumulate agent effort on the task (dispatcher, at each turn end). */
-  recordAgentUsage(args: { taskId: string; addMs: number; addTokens: number; addCacheReadTokens?: number }): Task;
+  /**
+   * THE WORK CLOCK (`tasks/work-clock.ts`). `startWork` opens a stretch when the
+   * agent starts, writes the estimate on the very first one, and ends a hold;
+   * `reason` says why it goes on. Null = nothing a board has to redraw.
+   */
+  startWork(args: { taskId: string; reason?: "next-turn" | "answered" | "load" }): Task | null;
+  /** Moves the open stretch into `agent_ms`, at most once a minute. `wentOn`: the run is elsewhere and says it kept working. The card comes back only when the stretch was thrown away. */
+  bookWork(args: { taskId: string; wentOn?: boolean }): Task | null;
+  /** The run is open but waits: the clock stops until `startWork`. Null when it was not running. */
+  holdWork(args: { taskId: string; reason: WorkHoldReason }): Task | null;
+  /** The turn or the run is over. `lastAliveAt` (ms): the last sign of life of a run whose end is only seen now. */
+  stopWork(args: { taskId: string; lastAliveAt?: number }): Task | null;
+  /**
+   * Stops every clock no run owns: after a restart, or a run that ended by a road
+   * that did not say so. A card in progress left on a question keeps its wait: it
+   * counts nothing, and whoever takes the turn up again has to know of it.
+   */
+  stopForgottenWork(running: (taskId: string) => boolean): Task[];
+  /** The clock alone, for the readout that asks every few seconds; null when it is neither running nor held. */
+  workClockOf(taskId: string): { bookedMs: number; since: string | null; held: boolean } | null;
   /**
    * Alza il conto dei token a un totale ASSOLUTO, senza mai abbassarlo.
    *
-   * `recordAgentUsage` somma un delta per turno, e un delta si perde: il turno
+   * Un delta per turno si perde: il turno
    * che nessuno ha scritto — perché il run è stato sepolto a metà — non lo
    * scrive più nessuno, e il turno dopo riparte da una lettura più avanti.
    * Misurato su un task vero: 884 token in tabella contro 188.936 nel
@@ -769,8 +788,7 @@ export interface TaskService {
    * Qui il chiamante porta il TOTALE che sa calcolare, e il pavimento `MAX`
    * fa il resto: un turno saltato lo recupera il turno dopo (il totale lo
    * contiene già), e una lettura che regredisce non può sottrarre. Il tempo
-   * resta additivo e resta su `recordAgentUsage`: il wall-clock è per-turno e
-   * non si ricava da una lettura di sessione.
+   * non si ricava da una lettura di sessione: lo tiene l'orologio (`startWork`).
    */
   raiseAgentUsage(args: {
     taskId: string; tokens: number; cacheReadTokens: number;

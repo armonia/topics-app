@@ -14,6 +14,7 @@
  *
  * `tasks.ts` re-exports all four, so every existing import keeps working.
  */
+import type { CardWorkFields } from "../../shared/work-measure";
 import type { WaitOnPerson } from "../../shared/waits-on-person";
 import type { ChannelKind, ChannelPlace } from "../../shared/channel-origin";
 import type { CheckRun } from "./review-checks";
@@ -28,7 +29,7 @@ import type {
   DispatchMemoryQueueCard,
 } from "../../shared/board";
 
-export interface Task {
+export interface Task extends CardWorkFields {
   id: string;
   projectId: string;
   text: string;
@@ -187,9 +188,8 @@ export interface Task {
   /** When the current claim started (dispatcher CAS) - the live "it is taking
    *  this long" ticker anchors here while a turn runs. */
   inProgressAt?: string;
-  /** Cumulative agent effort: wall-clock ms + tokens across every turn.
-   *  agentTokens = input+output+cacheWrite (dedup); cache READS ride separately
-   *  — they dominate real consumption but aren't "work" tokens. */
+  /** Agent effort over every turn: work ms (`workedMs`) and tokens. agentTokens = input+output+cacheWrite
+   *  (dedup); cache READS ride separately, they dominate consumption but aren't "work". */
   agentMs: number;
   agentTokens: number;
   agentCacheReadTokens: number;

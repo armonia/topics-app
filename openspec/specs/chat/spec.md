@@ -6324,6 +6324,16 @@ dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con 
 bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
 messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 
+Un bersaglio in più SHALL essere ammesso, per il SOLO TERM: l'orfano lasciato da
+un test di Topics, se valgono TUTTE: il padre è 1; è dello stesso utente; il
+programma o lo script che esegue (non un altro argomento), a percorso
+normalizzato, sta sotto `/tmp/topics-tt-*` (`/private/tmp` equivale); quella
+cartella non esiste più oppure nessun processo di test vivo la usa. Il preload
+dei test SHALL lasciare il suo pid in `.owner-pid`; una cartella senza quel
+segno conta come usata finché un `bun test` è vivo. Il rifiuto SHALL dire quale
+condizione è mancata. Ogni altro segnale verso un processo non dell'agente resta
+rifiutato.
+
 #### Scenario: la lista dell'incidente dell'11/12
 - **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
 - **WHEN** il `bash` nativo lo esegue
@@ -6343,6 +6353,16 @@ messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: l'orfano di un test sparito
+- **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** riesce e il processo termina
+
+#### Scenario: l'orfano di un test non basta da solo
+- **GIVEN** lo stesso orfano con `kill -9`, oppure un processo col padre vivo, oppure uno che cita `topics-tt-` solo come argomento, oppure uno la cui cartella è usata da un test vivo
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** fallisce, il processo è vivo e il messaggio dice la condizione mancata
 
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
@@ -7029,7 +7049,7 @@ Un handler WS che lancia, un frame malformato, il reload della history che falli
 
 ### Requirement: CHAT-TASK-CARD-01 — A chat sees the board cards it uses, and hears how they end
 
-A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title, its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
+A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, `review_task`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title (also when the call names the card by its 8-character short id), its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A wake SHALL need something the chat was not told yet (a delivery, a commit the card comes back with, a red check, a question for a person, a failed or conflicting land, done, failed): queued lands, rounds of CI and merge queue of a card approved for its land, and server restarts SHALL wake nobody, because what was told is stored. A card sent back with no decision to land it, or reopened after done, SHALL wake again when it returns, even with the same delivery. An outcome that did not reach the chat (route failed, restart while it waited) SHALL NOT count as told. A failed or conflicting land SHALL wake also when it sends the card back to work, and SHALL be named in the first line. The report line SHALL skip the comments written by the chat being woken. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
 
 #### Scenario: A card goes from todo to review under the reader
 - **GIVEN** a chat whose transcript holds its `create_task` call
@@ -7040,6 +7060,11 @@ A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`,
 - **GIVEN** a card opened by a chat
 - **WHEN** it is taken to review and the same frame arrives again
 - **THEN** the chat SHALL receive exactly one message
+
+#### Scenario: An approved card goes round
+- **GIVEN** a chat already told of a delivery, and the card queued for its land
+- **WHEN** the land is queued again, the card leaves review and comes back with that delivery, or the server restarts
+- **THEN** the chat SHALL receive nothing, and SHALL be woken again by a new delivery, a red check, a question or a failed land
 
 ### Requirement: REASONING-TRANSLATE-01 — Il ragionamento si legge nella lingua della chat, e quando non si può tradurre resta l'originale
 

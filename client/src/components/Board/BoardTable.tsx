@@ -5,6 +5,7 @@
  * same grid template, so the cells line up across groups. A click on a row
  * opens the task drawer, like a card does.
  */
+import '../../lib/i18n-board-words';
 import { ArrowDown, ArrowUp, ClipboardList, Copy, GitBranch, GitPullRequest, Link as LinkIcon, MessageSquare, SquareKanban, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { WorkflowColumn } from '../../../../shared/workflow';

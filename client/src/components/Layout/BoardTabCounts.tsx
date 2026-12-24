@@ -4,14 +4,15 @@
  * The three numbers (`boardWorkCounts` in `lib/boardTabCounts`): what needs
  * you (the lit cards of the attention state, `useBoardAttention`, ATTN-16),
  * what works and what waits on something that is not you. The tab, the
- * sidebar's Board tile and a project's Board sub-tab read the same hooks. The
+ * sidebar's Board tile and a project's board chip read the same hooks. The
  * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
  * are one per split group, so a fetch per reader would mean N fetches.
  */
 import { useEffect, useMemo } from 'react';
 import { boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
 import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
-import { estimatesByProject, summarizeRunning, type RunningSummary } from '../../../../shared/task-countdown';
+import { summarizeRunning, type RunningSummary } from '../../../../shared/work-measure';
+import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
 import { rollupAttention, useLitAttentionRows } from '../../state/attention';
 import { boardLitCards } from '../../state/attentionRollups';
@@ -108,7 +109,7 @@ const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
 /**
  * The three numbers of a board (`boardWorkCounts`): needs you (`lit`, the
  * caller's rollup of the attention state), working, pending. The tab, the
- * global tile and a project's sub-tab read this one hook, so the same board
+ * global tile and a project's board chip read this one hook, so the same board
  * cannot say two numbers in two places. Remembered on this device, so a
  * reload does not blink the trail away before the feed arrives.
  */
@@ -132,17 +133,18 @@ export function useBoardWorkCounts(projectPath: string | undefined, lit: number)
 
 /**
  * What the cards in progress of this board say about time (the soonest to
- * finish, how many are late), from the same feed and the same history of
- * closed cards the cards' own countdown reads. The tab's tooltip words it.
+ * finish, how many are late), from the same feed and the same measure the
+ * cards' own countdown reads. The tab's tooltip words it.
  */
 export function useBoardRunning(projectPath?: string): RunningSummary {
   const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
+  const now = useSharedNow();
   return useMemo(() => {
-    if (projectPath && !ownId) return summarizeRunning([], new Map());
+    if (projectPath && !ownId) return summarizeRunning([], now);
     const inBoard = (id: string) => !projectId || (typeof projectId === 'string' ? id === projectId : projectId.includes(id));
     const running = tasks.filter((t) => t.status === 'in_progress' && !t.parentTaskId && inBoard(t.projectId));
-    return summarizeRunning(running, estimatesByProject(tasks));
-  }, [tasks, projectId, ownId, projectPath]);
+    return summarizeRunning(running, now);
+  }, [tasks, projectId, ownId, projectPath, now]);
 }

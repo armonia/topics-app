@@ -43,6 +43,7 @@ import type { PaneType } from '../../types';
 import { shortcut } from '../../lib/shortcutLabel';
 import { homeCommands } from './paletteHomeCommands';
 import { Spinner } from './Spinner';
+import { readableAnswers } from '../../../../shared/open-questions';
 
 export interface CommandAction {
   id: string;
@@ -233,7 +234,7 @@ export function CommandPalette({
             .filter((r: SearchResult) => r.topicId)
             .map((r: SearchResult) => {
               const roleLabel = r.role === 'user' ? 'You' : 'Assistant';
-              const truncated = r.content.slice(0, 80).replace(/\n/g, ' ');
+              const truncated = readableAnswers(r.content).slice(0, 80).replace(/\n/g, ' ');
               const dateStr = r.timestamp ? new Date(r.timestamp).toLocaleDateString() : '';
               return {
                 id: `msg-${r.sessionKey}-${r.timestamp}`,

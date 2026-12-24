@@ -169,6 +169,7 @@ export async function purgeQuarantine(
   days: number,
   now: number = Date.now(),
   fsRm: (path: string) => Promise<void> = (p) => rm(p, { recursive: true, force: true }),
+  heldNow?: (path: string) => Promise<string | null>,
 ): Promise<number> {
   const base = join(root, QUARANTINE_DIR);
   let purged = 0;
@@ -177,6 +178,8 @@ export async function purgeQuarantine(
     const rel = relative(base, q.path).split(sep);
     if (rel.length !== 3 || rel.some((p) => !p || p === "..")) continue;
     try { if (!lstatSync(q.path).isDirectory()) continue; } catch { continue; }
+    // Moved while a process worked in it: the process followed the folder here.
+    if (await heldNow?.(q.path)) continue;
     await fsRm(q.path);
     purged++;
     // Empty day and slug folders go too; a non-empty one stays (rmdir refuses).

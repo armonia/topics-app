@@ -5,15 +5,18 @@
 // This file translates the four NodeDeps calls into those of the sessions API.
 
 import type { CloudAccountRotation } from "./accounts";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
-import { CloudQuotaError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
+import { createAccountLoad } from "./account-load";
+import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
+import { deliveryBundle } from "./delivery-bundle";
 import { isPermissionAsk } from "./events";
+import { watchPush, type PushWatch } from "./push-refusal";
 import { decideCloudPermission } from "./permission-policy";
 import { runBounded } from "../../lib/bounded-spawn";
 import { runGit } from "../../lib/run-git";
@@ -161,22 +164,33 @@ export interface CloudNodeDeps {
   bridge?: CloudBridge;
   /** All the vdm accounts, in priority order: a launch tries them in turn (`accounts.ts`). Absent = the one login. */
   rotation?: CloudAccountRotation;
+  /** Of these accounts, the ones this card may launch on now, best first (`usage/cloud-pace.ts`). Unset = as given. */
+  chooseAccounts?: (taskId: string, accounts: string[], loadOf: (account: string) => { live: number; young: number }) => string[];
+  /** Why no account may take a card of this repository now, as the queue's brake says it. */
+  waitReason?: (slug: string | null) => string | null;
 }
 
-interface CloudRun {
+interface CloudRun extends PushWatch {
   taskId: string;
   account?: string;
+  startedAt?: number;
   originUrl: string;
   branch: string;
   cursor?: string;
   /** The lane "lures" the first report and does not write it: the first one stays empty on purpose. */
   reported: boolean;
   done: boolean;
+  /** What the session left open in the background; a command wins, being the longer silence. */
+  backgroundOpen?: "agent" | "command";
+  /** A turn ended well while that was at work: an update, not the delivery. */
+  heldResult?: boolean;
   failed: boolean;
   resultText: string;
   resultId?: string;
   /** Closed actions the session asked the Mac bridge for, not yet run. */
   bridgeAsks?: BridgeRequest[];
+  /** True while a session taken up after a restart is read again from its first event. */
+  replaying?: boolean;
   /** Bridge lines for the thread (audit, results), written on the next report. */
   bridgeNotes?: NodeRunComment[];
   /** Branches the session itself says it pushed, in the order it pushed them. */
@@ -194,37 +208,13 @@ interface CloudRun {
 }
 
 /** `account`: the login folder that created the session; every later call goes through it. */
-interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string }
-
-function prompt(body: CreateRunBody, branch: string, revision: string, bridgeSection = ""): string {
-  return [
-    ...(bridgeSection ? [bridgeSection, "", "---", ""] : []),
-    body.text,
-    body.description?.trim() ? `\n${body.description.trim()}` : "",
-    "",
-    "---",
-    `Lavora su un ramo nuovo \`${branch}\`, creato da \`${revision}\`. Committa il lavoro e fai push di quel ramo su origin.`,
-    // The cloud harness may force its own name or a suffix on a session's branch (ff0bb951): that one
-    // wins. What counts is that it reaches origin, because work left only in the VM is lost (b5ab4b4c).
-    "Se la tua sessione ti impone un altro nome di ramo, o un suffisso, usa quello. In ogni caso, prima di chiudere, fai push del ramo con `git push -u origin HEAD`: il lavoro che resta solo nella sessione si perde.",
-    "Non aprire pull request e non toccare altri rami.",
-    // The cloud box has no settings file of ours, so the attribution is switched off by instruction: a trailer
-    // would be copied into the squash message on main (the repo copies commit messages).
-    "Nei messaggi di commit non aggiungere mai righe `Co-Authored-By` né «Generated with Claude Code»: se la tua configurazione le aggiunge, toglile prima del commit.", // allow-italian: prompt text the cloud agent reads
-    ...(body.gitIdentity?.name || body.gitIdentity?.email
-      ? [
-          // Passed by the origin from its own git configuration: nothing is written in this code.
-          `Prima di committare imposta l'identità git: \`git config user.name ${JSON.stringify(body.gitIdentity.name)}\` e \`git config user.email ${JSON.stringify(body.gitIdentity.email)}\` (oppure GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME e GIT_COMMITTER_EMAIL con gli stessi valori). Ogni commit deve avere quell'autore, mai un altro.`, // allow-italian: prompt text the cloud agent reads
-        ]
-      : []),
-    "Chiudi con un riassunto breve: cosa hai cambiato e come l'hai verificato.",
-  ].join("\n");
-}
+interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
-/** What a session writes when GitHub refuses its push. */
-const PUSH_DENIED = /\b403\b|permission to .* denied|push .*(rifiut|denied|refused)/i;
-
+/** Times the usual silence allowed while a background command is open: 45 minutes instead of 15. */
+const COMMAND_SILENCE = 3;
+/** How every answer of the bridge to a session begins. */
+const BRIDGE_ANSWER = "Mac bridge:";
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
 };
@@ -253,8 +243,23 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     if (sid in all) { delete all[sid]; savePersisted(all); }
   }
 
+  const load = createAccountLoad({ now, persisted: loadPersisted, runs });
+
   function newRun(p: PersistedRun): CloudRun {
-    return { ...p, reported: false, done: false, failed: false, resultText: "", pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
+    return { ...p, reported: false, done: false, failed: false, resultText: "", pushCalls: new Set(), pushDenied: false, pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
+  }
+
+  /**
+   * A session of a previous process: after a restart the lane goes back to READING the run its card
+   * names, and never asks to create it again. Without this the reader found nothing in memory and
+   * answered «working» for ever: 24/12, a restart at 00:46Z left 18 finished sessions uncollected.
+   */
+  function resume(sid: string): CloudRun | undefined {
+    const p = loadPersisted()[sid];
+    if (!p) return undefined;
+    const run: CloudRun = { ...newRun(p), replaying: true };
+    runs.set(sid, run);
+    return run;
   }
 
   /** `undefined` = origin did not answer (retry), `null` = the branch is not there. */
@@ -297,47 +302,24 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     try { await deps.api.stopSession(sid, pin); } catch { /* already closed */ }
   }
 
-  /**
-   * The bundle of the delivered branch, against a commit the checkout ALREADY has: the base is the
-   * merge-base between the branch tip and the checkout's HEAD, not origin's HEAD at launch
-   * (a checkout behind origin would not have it, and the plumbing would refuse).
-   * Temporary bare repo with the checkout's objects borrowed: the checkout is left untouched.
-   */
-  async function prepareBundle(run: CloudRun, branch: string): Promise<{ base: string; result: BundleResult }> {
-    const repo = deps.repoPathOfTask(run.taskId);
-    if (!repo) throw new Error("questo progetto non ha un checkout su questa macchina");
-    const dir = await mkdtemp(join(tmpdir(), "topics-cloud-bundle-"));
-    try {
-      const must = async (args: string[], cwd: string, what: string) => {
-        const r = await git(args, cwd);
-        if (r.code !== 0) throw new Error(`${what}: ${r.stderr.trim() || `exit ${r.code}`}`);
-        return r.stdout.trim();
-      };
-      const objects = await must(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, "checkout illeggibile");
-      const localHead = await must(["rev-parse", "HEAD"], repo, "HEAD del checkout");
-      await must(["init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
-      await writeFile(join(dir, "objects/info/alternates"), join(objects, "objects") + "\n");
-      await must(["fetch", "-q", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], dir, `fetch del ramo ${branch}`);
-      const base = await must(["merge-base", `refs/heads/${branch}`, localHead], dir, "il ramo non ha storia in comune col checkout");
-      const tip = await must(["rev-parse", `refs/heads/${branch}`], dir, "punta del ramo");
-      if (tip === base) return { base, result: { empty: true } };
-      const file = join(dir, "out.bundle");
-      await must(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], dir, "bundle");
-      return { base, result: { empty: false, bytes: new Uint8Array(await readFile(file)) } };
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  }
-
   function apply(run: CloudRun, ev: CloudEvent) {
+    watchPush(run, ev);
     if (deps.bridge && ev.type === "assistant" && !ev.parent_tool_use_id) {
       const blocks = ((ev.message as { content?: unknown } | undefined)?.content ?? []) as Array<{ type?: string; text?: string }>;
       for (const b of Array.isArray(blocks) ? blocks : []) {
         if (b.type === "text" && typeof b.text === "string") (run.bridgeAsks ??= []).push(...parseBridgeRequests(b.text));
       }
     }
-    if (ev.type === "result") {
-      run.done = true;
+    // Read again from the start: a request the previous process already answered is not run twice.
+    if (run.replaying && ev.type === "user" && JSON.stringify(ev.message ?? "").includes(BRIDGE_ANSWER)) run.bridgeAsks?.shift();
+    if (ev.type === "system" && ev.subtype === "background_tasks_changed" && Array.isArray(ev.tasks)) {
+      const open = new Set((ev.tasks as Array<{ task_type?: string }>).map((t) => t?.task_type));
+      run.backgroundOpen = open.has("local_bash") ? "command" : open.has("local_agent") ? "agent" : undefined;
+    } else if (ev.type === "result") {
+      // The turn ends each time the session waits for its background work, whose end wakes it
+      // again. Taking the first end as the delivery collected half a job (24/12/2026, four cards).
+      run.heldResult = ev.subtype === "success" && !!run.backgroundOpen;
+      run.done = !run.heldResult;
       run.failed = ev.subtype !== "success";
       run.resultText = typeof ev.result === "string" ? ev.result : run.resultText;
       run.resultId = typeof ev.uuid === "string" ? ev.uuid : run.resultId;
@@ -491,8 +473,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       if (res.status === 200) c.media = [res.media];
       (run.bridgeNotes ??= []).push(c);
       const answer = res.status === 200
-        ? `Mac bridge: the screenshot of ${req.url} is attached to the card's thread.`
-        : `Mac bridge: refused (${res.status}: ${res.note}).`;
+        ? `${BRIDGE_ANSWER} the screenshot of ${req.url} is attached to the card's thread.`
+        : `${BRIDGE_ANSWER} refused (${res.status}: ${res.note}).`;
       try { await deps.api.sendMessage(sid, answer, run.account); } catch { /* the thread already has the outcome */ }
     }
   }
@@ -501,6 +483,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     ({ id, author: "system", kind: "service", createdAt: new Date().toISOString(), content });
 
   const client = {
+    loadOf: load.of,
+    /** Until when this account does not reach the repository, or null: the brake counts it out, as the launch does. */
+    repoRefusedUntil: (account: string, slug: string): number | null => repoRefusals.live(account, slug),
     /** Sessions this server started that are not finished: what the tray counts as live. */
     liveCount(): number { return [...runs.values()].filter((r) => !r.done && !r.finished && !r.refused).length; },
     /** Live sessions per launching account (the cloud row's per-account line). */
@@ -560,7 +545,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       const bridged = deps.bridge?.launch(body) ?? { section: "", notes: [] };
       const session = (environment: string) => ({
         title: body.text.slice(0, 60),
-        prompt: prompt(body, branch, revision, bridged.section),
+        prompt: sessionPrompt(body, branch, revision, bridged.section),
         source: { repo: slug ?? body.originUrl, revision },
         extraSources: companionSources(`${body.text}\n${body.description ?? ""}`, slug),
         deliveryBranch: branch,
@@ -568,19 +553,28 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         effort: body.effort ?? undefined,
         environmentId: environment,
       });
-      // Several accounts: the best one with quota, linked to GitHub and not just refused; each refusal
-      // moves to the next. Only when every account refused does the card see an error.
+      // Several accounts: chosen at every launch among those with quota, linked to GitHub and not just refused;
+      // each refusal moves to the next. Only when every account refused does the card see an error.
       const candidates = deps.rotation?.order() ?? [];
       if (candidates.length > 0) {
+        await deps.rotation!.refresh?.();
+        const open = deps.rotation!.order(); // after the fresh readings: a spent account is out
         let last: unknown = null;
         // An account that already refused this repository is not asked again until its refusal expires.
-        const skipped = slug ? candidates.filter((a) => repoRefusals.live(a, slug) !== null) : [];
-        for (const account of candidates) {
-          if (skipped.includes(account)) continue;
+        const skipped = slug ? open.filter((a) => repoRefusals.live(a, slug) !== null) : [];
+        const tried = new Set<string>();
+        // Chosen over ALL the accounts, as the brake does (the spent ones price a session too), then narrowed.
+        const ranked = () => deps.chooseAccounts?.(body.originTaskId, deps.rotation!.rows(() => 0).map((r) => r.account), load.of) ?? open;
+        for (;;) {
+          // Chosen and reserved with no await in between: two launches never both take an account's last room.
+          const account = ranked().find((a) => open.includes(a) && !skipped.includes(a) && !tried.has(a));
+          if (!account) break;
+          tried.add(account);
+          const release = load.reserve(account);
           try {
             const env = await deps.api.defaultEnvironmentId(account);
             const id = await deps.api.createSession(session(env.id), account);
-            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account };
+            const p: PersistedRun = { taskId: body.originTaskId, originUrl: body.originUrl, branch, account, startedAt: now() };
             const fresh = newRun(p);
             fresh.bridgeNotes = bridged.notes.map((content, i) => note(`bridge-pack-${id}-${i}`, content));
             runs.set(id, fresh);
@@ -596,17 +590,22 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
             } else if (isQuotaRefusal(err)) deps.rotation!.block(account, "quota", why);
             else if (err instanceof CloudSetupError) deps.rotation!.block(account, "refused", why);
             else throw err; // a network error is not the account's answer
+          } finally {
+            release();
           }
         }
-        if (last === null && slug && skipped.length > 0) {
+        // Accounts nobody asked are held, not refused: the card waits for them instead of leaving the cloud.
+        const waits = open.length === 0 || open.some((a) => !skipped.includes(a) && !tried.has(a));
+        if (!waits && last === null && slug && skipped.length > 0) {
           // Every account is known to refuse this repository: the same answer as a fresh refusal, without asking.
           throw Object.assign(new Error(repoRefusedMessage(slug, skipped.join(", "))), { reason: "cloud_repo" });
         }
         if (last instanceof CloudRepoAccessError && slug) {
           const words = repoRefusedMessage(slug, last.account);
           announce(`repo:${last.account ?? "?"}:${slug}`, "Il cloud di Claude non raggiunge un repository", words);
-          throw Object.assign(new Error(words), { reason: last.reason });
+          if (!waits) throw Object.assign(new Error(words), { reason: last.reason });
         }
+        if (waits) throw new CloudWaitError(deps.waitReason?.(slug) ?? "nessun account cloud può prendere questa card adesso"); // allow-italian: the text a person reads
         if (isQuotaRefusal(last) || last instanceof CloudRepoAccessError || last instanceof CloudSetupError) {
           const why = last instanceof Error ? last.message : String(last);
           if (isQuotaRefusal(last)) cloudSlots.quotaRefused(why);
@@ -657,7 +656,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     },
 
     async readRunInner(input: { runId: string }): Promise<NodeRunReport> {
-      const run = runs.get(input.runId);
+      const run = runs.get(input.runId) ?? resume(input.runId);
       if (!run) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments: [], ...EMPTY };
       const first = !run.reported;
       run.reported = true;
@@ -673,6 +672,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (page.data.length) run.lastEventAt = now();
         if (!page.has_more) break;
       }
+      run.replaying = false;
+      // A finished session needs no answer, and a message would start it again.
+      if (run.done) run.bridgeAsks = [];
       const link = `https://claude.ai/code/${input.runId}`;
       const comments: NodeRunComment[] = [];
       await runBridgeAsks(input.runId, run);
@@ -691,13 +693,17 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A paused VM or a polling that no longer sees anything: the card is stalled, never delivered.
       // An open question is not silence: the session is waiting for a person, it is not stalled.
       const waitingOnPerson = [...run.asks.values()].some((a) => !a.answered);
-      if (!run.done && !waitingOnPerson && now() - run.lastEventAt > stallMs) {
-        const minutes = Math.round(stallMs / 60_000);
+      // A command is silent while it runs (14m59s measured), and a dev server never ends: a longer cap.
+      const silenceMs = run.backgroundOpen === "command" ? stallMs * COMMAND_SILENCE : stallMs;
+      // Work that never reports back: what the session said last is its delivery, not a stall.
+      if (run.heldResult && !waitingOnPerson && now() - run.lastEventAt > silenceMs) run.done = true;
+      if (!run.done && !waitingOnPerson && now() - run.lastEventAt > silenceMs) {
+        const minutes = Math.round(silenceMs / 60_000);
         await stop(input.runId);
         comments.push(note(`stall-${input.runId}`, `La sessione cloud non manda eventi da ${minutes} minuti: l'ho fermata. Guardala su ${link}`));
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_session_stalled", comments, reason: `la sessione cloud è rimasta muta per ${minutes} minuti`, ...EMPTY };
       }
-      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, ...EMPTY };
+      if (!run.done) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments, aliveAt: run.lastEventAt, ...EMPTY };
       deps.bridge?.end?.(run.taskId);
 
       if (run.failed) {
@@ -741,13 +747,14 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       if (!branch && unreachable) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_origin_unreachable", comments, reason: `origin non risponde, e il ramo \`${run.branch}\` non si è potuto cercare`, ...EMPTY };
       }
-      // The session says GitHub refused its push (403): the work stays in the VM and no branch name
+      // GitHub refused the session's push (403): the work stays in the VM and no branch name
       // can fix it. The account cannot write to this repository, so remember it: the next launch
       // rotates to another account, or leaves the cloud when none can push (21/12/2026, ~10 cards a day).
-      if (!branch && ambiguous.length === 0 && PUSH_DENIED.test(run.resultText)) {
+      if (!branch && ambiguous.length === 0 && run.pushDenied) {
         const slug = await resolveGithubSlug(run.originUrl);
-        if (slug) repoRefusals.refuse(run.account ?? currentAccount, slug);
-        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account non può scrivere su questo repository`, ...EMPTY };
+        const account = run.account ?? currentAccount;
+        if (slug) repoRefusals.refuse(account, slug);
+        return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_push_denied", comments, reason: `GitHub ha rifiutato il push della sessione (403) e il lavoro è rimasto solo nella sessione: l'account${account ? ` ${account}` : ""} non può scrivere su questo repository`, ...EMPTY };
       }
       if (!branch) {
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_no_branch", comments, reason: ambiguous.length
@@ -755,7 +762,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           : `la sessione non ha spinto il ramo \`${run.branch}\` su origin`, ...EMPTY };
       }
       try {
-        run.bundle = await prepareBundle(run, branch);
+        run.bundle = await deliveryBundle({ repo: deps.repoPathOfTask(run.taskId), originUrl: run.originUrl, branch, git });
         run.finished = true;
         runs.set(input.runId, run); // only for fetchBundle, which comes right after
       } catch (err) {

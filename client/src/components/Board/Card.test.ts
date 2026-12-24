@@ -332,7 +332,8 @@ describe('la review: faccia, menu e campo', () => {
  */
 describe('la review: parola dell\'agente nel corpo', () => {
   test('il corpo usa la parola dell\'agente quando l\'ultima voce è di sistema', () => {
-    expect(src).toContain('const bodyWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const lastWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const bodyWord = lastWord && delivered ? { ...lastWord, content: delivered.change } : lastWord;');
     expect(src).toContain('<ChatMarkdown components={{}}>{questionToProse(bodyWord.content)}</ChatMarkdown>');
   });
 

@@ -19,6 +19,7 @@ import { type DispatchWork } from "../../shared/provider-hold";
 import type { StopCause } from "../lib/abort-cause";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { MeasureBeforeReviewOpts } from "./node-delivery-meter";
+import type { WorkHoldReason } from "../../shared/work-measure";
 
 interface SessionActivity { name: string; input?: unknown; since: number }
 
@@ -134,6 +135,10 @@ export interface DispatcherDeps {
   memoryHistory?: () => DispatchMemoryHistoryPoint[];
   /** Cached process owners; this callback must not start another probe. */
   memoryConsumers?: () => Array<{ label: string; gb: number }>;
+  /** Sub-agents working on this machine, chat children included. Absent = none. */
+  liveLocalSubagents?: () => number;
+  /** Local sub-agents admitted in the last two minutes, not in the memory reading yet (SUBAGENT-15). */
+  recentSubagents?: () => number;
   /** Whether the selected agent runtime is the CLI process runtime. */
   isCliRuntime?: () => boolean;
   /**
@@ -168,7 +173,7 @@ export interface DispatcherDeps {
   /** The card's whole session now, at its peak, and how many readings it rests on, in GB (`card-live-weight.ts`); null = never read or the reading expired. */
   cardLiveGB?: (taskId: string) => { nowGB: number; peakGB: number; samples: number } | null;
   /** The highest session memory the card showed, even after its last reading expired, in GB. */
-  cardLastPeakGB?: (taskId: string) => number | null;
+  cardLastPeakGB?: (taskId: string, minReadings?: number) => number | null;
   /** Where the card weight votes survive a restart; absent = memory only. */
   cardWeightStore?: import("./dispatch-card-weight").CardWeightStore;
   /** The recorded peak of the card's completed check rounds, in GB; null = no round measured (the admission then keeps a floor). */
@@ -615,6 +620,12 @@ export interface TaskDispatcher {
   taskForSession(sessionKey: string): string | null;
   /** The sessions of the cards in flight: their topics are board agents' (rule 2 of the attention state). */
   sessionsInFlight(): string[];
+  /**
+   * A command of this card was frozen, or let go: its work clock stops while any
+   * `source` holds it. Nothing on a card with no run in flight.
+   */
+  holdWork(taskId: string, source: string, reason: WorkHoldReason): void;
+  releaseWork(taskId: string, source: string): void;
   /** Try to fill free slots on one board: claim + launch the oldest eligible todo(s). */
   tick(projectId: string): Promise<void>;
   /** Human moved a task INTO todo → schedule a debounced tick (shows `queued`). */

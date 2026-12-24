@@ -147,8 +147,9 @@ describe("the snapshot of a new socket", () => {
     resetAttentionStore({ keepRows: true });
     configure();
     frames.length = 0; pushes.length = 0; rows.length = 0;
-    recomposeAttentionOnBoot({ liveProcess: () => true });
-    expect(frames.length).toBeGreaterThan(0);
+    // The unchanged chat is not said again; the card that came into review is.
+    recomposeAttentionOnBoot({ liveProcess: () => true, cards: () => [{ taskId: "r", status: "review", since: "2026-10-03T09:00:00.000Z" }] });
+    expect(frames.map((f) => f.row?.subject)).toEqual(["task:r"]);
     expect(frames.every((f) => f.live === false && !f.announce)).toBe(true);
     expect(getAttention("topic:f")).toMatchObject({ state: "finished", epoch: 1, lit: true });
     expect(pushes).toHaveLength(0);

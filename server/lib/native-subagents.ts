@@ -21,9 +21,8 @@
  * and then retires; a native one is already `retired` when its turn ends: it
  * holds no slot, and `send_to_agent` sends it the next turn.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getDatabase } from "../db";
+import { childPolicyPin, effectivePolicyForTopic, legacyAutonomyForPolicy } from "./permission-policy";
 import type { StoredMessage, Topic } from "../types";
 import type { SubAgentOutcome } from "./subagent-result";
 import { cancelled, type TurnEndInfo } from "../providers/stop-reason";
@@ -38,6 +37,7 @@ import { engineToolsOfProfile } from "./subagent-tool-policy";
 import { sleep } from "./unref-sleep";
 import { recordChildTurnUsage, spendCapVerdict } from "./native-subagent-spend";
 import { newestClaudeId } from "../providers/native/model-catalog";
+import { nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject } from "./subagent-place";
 
 type ChatRoute = (req: Request, url: URL, pathname: string, method: string) => Response | null | Promise<Response | null>;
 
@@ -101,7 +101,7 @@ export function nativeSubagentsAvailable(): boolean {
   try { return deps.engineReady(); } catch { return false; }
 }
 
-export { engineToolsOfProfile };
+export { engineToolsOfProfile, nativeChildPlace, outsideCwdPreamble, placeableUnderKnownProject };
 
 /**
  * What a child takes from its profile and its model on the engine: the
@@ -137,98 +137,6 @@ export function engineModelOf(model: string | null): string | null {
   const id = ENGINE_ALIASES[m[1]!]!();
   // Only Opus and Sonnet run the long window on the engine today.
   return m[2] && (m[1] === "opus" || m[1] === "sonnet") ? `${id}[1m]` : id;
-}
-
-/**
- * A folder a native child may call home: a project Topics knows, a folder
- * inside one, or a git worktree checked out from one. The first two are
- * already inside the file routes; a worktree is the same repository in another
- * checkout. Anything else (`~/Projects`, `~`, `/tmp`) stays out, and its child
- * on the CLI: that is the fence `nativeChildPlace` keeps.
- *
- * Before this only an exact project path passed, and the agents' children went
- * to the CLI in their worktrees: a third of the week's spawns (08/11), all in
- * repositories Topics knew.
- */
-export function placeableUnderKnownProject(
-  dir: string,
-  isProject: (path: string) => boolean,
-  gitCommonDir: (dir: string) => string | null = readGitCommonDir,
-): boolean {
-  if (!isAbsolute(dir)) return false;
-  const abs = resolve(dir);
-  for (let cur = abs; ;) {
-    if (isProject(cur)) return true;
-    const up = dirname(cur);
-    if (up === cur) break;
-    cur = up;
-  }
-  const common = gitCommonDir(abs);
-  return !!common && basename(common) === ".git" && isProject(dirname(common));
-}
-
-/**
- * The repository's shared `.git` of a checkout (absolute), or null. Read from
- * the files git itself writes, no process: a worktree's `.git` is a file that
- * names its folder under the repository (`gitdir: …/.git/worktrees/<name>`),
- * and that folder's `commondir` names the shared `.git`. A spawn of `git` here
- * would block the server on every `spawn_agent`.
- */
-function readGitCommonDir(dir: string): string | null {
-  try {
-    for (let cur = dir; ;) {
-      const dotGit = join(cur, ".git");
-      if (existsSync(dotGit)) {
-        if (statSync(dotGit).isDirectory()) return dotGit;
-        const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"));
-        if (!m) return null;
-        const gitDir = resolve(cur, m[1]!.trim());
-        const common = join(gitDir, "commondir");
-        return existsSync(common) ? resolve(gitDir, readFileSync(common, "utf8").trim()) : gitDir;
-      }
-      const up = dirname(cur);
-      if (up === cur) return null;
-      cur = up;
-    }
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Where a native child lives: its chat's project (and worktree). The engine
- * works in the chat's project, not in any folder, and a `projectPath` widens
- * the file routes to that folder: so a `cwd` that is not a known project, a
- * folder inside one or a worktree of one (`knownProject`, built on
- * `placeableUnderKnownProject`) never becomes a native child's project.
- *
- * Such a child still runs on the engine (15/11: 58 children in two weeks went
- * to a Claude CLI nobody asked for, ~300 MB each, only because the parent
- * named a folder like `~/Projects` or a docs subfolder): it stands where its
- * parent stands, or in no project, and `outsideCwd` tells it which folder the
- * parent meant, to be reached with absolute paths.
- */
-export function nativeChildPlace(input: {
-  explicitCwd: string | null;
-  parentTopic: Pick<Topic, "projectPath" | "worktreeId"> | null;
-  parentCwd: string | null;
-  knownProject: (path: string) => boolean;
-}): { ok: true; projectPath: string | null; worktreeId: string | null; outsideCwd?: string } {
-  const { explicitCwd, parentTopic, parentCwd, knownProject } = input;
-  const parentPlace = parentTopic
-    ? { projectPath: parentTopic.projectPath ?? null, worktreeId: parentTopic.worktreeId ?? null }
-    : parentCwd && knownProject(parentCwd) ? { projectPath: parentCwd, worktreeId: null } : { projectPath: null, worktreeId: null };
-  if (explicitCwd) {
-    if (explicitCwd === parentTopic?.projectPath || knownProject(explicitCwd)) return { ok: true, projectPath: explicitCwd, worktreeId: null };
-    return { ok: true, ...parentPlace, outsideCwd: explicitCwd };
-  }
-  if (!parentTopic && parentCwd && !knownProject(parentCwd)) return { ok: true, ...parentPlace, outsideCwd: parentCwd };
-  return { ok: true, ...parentPlace };
-}
-
-/** The line a child placed outside its folder reads before its task. */
-export function outsideCwdPreamble(cwd: string): string {
-  return `Your parent asked you to work in ${cwd}. That folder is not a Topics project, so it is not your workspace: reach it with absolute paths, and \`cd ${cwd}\` at the start of each bash command.\n\n`;
 }
 
 export type ChildRuntime =
@@ -345,13 +253,19 @@ export function spawnNativeChild(s: NativeSpawn): { sessionKey: string; topic: T
     subagentOf: s.parentSessionKey,
     model: s.model,
     effort: s.effort,
-    ...(parent?.autonomyLevel ? { autonomyLevel: parent.autonomyLevel } : {}),
     ...(s.worktreeId ? { worktreeId: s.worktreeId } : {}),
     // The child stands where the parent stands (SUBAGENT-17); a worktree child
     // keeps the project for the sidebar and works in its checkout.
     ...(s.projectPath ? { projectPath: s.projectPath } : {}),
     ...(parent?.standalone ? { standalone: true } : {}),
   } as Topic;
+  // A child never outranks its creator: it is pinned to the parent's policy when that is tighter than its own default.
+  if (parent) {
+    const db = getDatabase();
+    const pin = childPolicyPin(db, { permission_policy: parent.permissionPolicy ?? null, project_path: parent.projectPath ?? null }, topic.projectPath ?? null);
+    if (pin) topic.permissionPolicy = pin;
+    topic.autonomyLevel = legacyAutonomyForPolicy(pin ?? effectivePolicyForTopic(db, { permission_policy: null, project_path: topic.projectPath ?? null }));
+  }
   deps.saveTopic(topic, true);
   if (s.migrate) {
     moveSubagentToEngine(getDatabase(), s.id, { sessionKey: topic.sessionKey, tools: s.tools, model: s.model });
@@ -424,6 +338,12 @@ export async function sendToNativeChild(row: SubagentRow, input: string): Promis
   // The unarchive's own door: the flag alone left the retirement fact, and the
   // next boot's reconcile archived the child again under its live turn.
   if (topic?.archived) {
+    // No stop or sweep archives a chat holding a project, so this one was removed
+    // by the person: a resume does not put the project back.
+    if (holdsProject(topic)) {
+      topic.listed = false;
+      deps.saveTopic(topic, false);
+    }
     if (deps.reopen) deps.reopen(topic);
     else deps.saveTopic({ ...topic, archived: false, updatedAt: new Date().toISOString() }, false);
   }
@@ -520,7 +440,8 @@ async function stopTree(tree: LiveTree): Promise<void> {
  * every Stop is, and its result goes out once, as `stopped` by the parent. A
  * stopped child yields no other result (SUBAGENT-11), and neither does the
  * tree below it. `archive` takes the chat out of view, as the CLI closed its
- * pane; `send_to_agent` reopens it.
+ * pane; `send_to_agent` reopens it. A chat holding a project stays: only the
+ * person takes a project out of the sidebar (TOPIC-LISTED-01).
  */
 export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean }): Promise<void> {
   if (!deps || !row.sessionKey) return;
@@ -529,7 +450,7 @@ export async function stopNativeChild(row: SubagentRow, opts: { archive: boolean
   await stopTree(tree);
   if (opts.archive) {
     const topic = deps.getTopicBySessionKey(row.sessionKey);
-    if (topic && !topic.archived) {
+    if (topic && !topic.archived && !holdsProject(topic)) {
       if (deps.archive) deps.archive(topic);
       else deps.saveTopic({ ...topic, archived: true, updatedAt: new Date().toISOString() }, false);
     }
@@ -789,7 +710,7 @@ function closeTurn(id: string, completed: boolean): void {
   }
   setChildPhase(id, "finished");
   const topic = retiredNow && completed ? deps?.getTopicBySessionKey(row.sessionKey) : null;
-  if (deps && topic && !topic.archived && !isSubagentEngaged(db, id)) {
+  if (deps && topic && !topic.archived && !holdsProject(topic) && !isSubagentEngaged(db, id)) {
     // The state above is already `retired`, so no later tick would come back
     // for the archive: a busy refusal is retried on its own.
     // A retry reads the topic again, so a late one never writes back a stale copy.
@@ -799,11 +720,17 @@ function closeTurn(id: string, completed: boolean): void {
     writeWhenFree(`archive of child ${id}`, () => {
       const now = first ? topic : d.getTopicBySessionKey(sessionKey);
       first = false;
-      if (!now || now.archived || isSubagentEngaged(getDatabase(), id)) return;
+      // No row any more: moved out from under its parent while this waited, it is the person's.
+      if (!now || now.archived || holdsProject(now) || !getSubagent(getDatabase(), id) || isSubagentEngaged(getDatabase(), id)) return;
       if (d.archive) d.archive(now);
       else d.saveTopic({ ...now, archived: true, updatedAt: new Date().toISOString() }, false);
     });
   }
+}
+
+/** A listed chat in a project is that project's row in the sidebar (TOPIC-LISTED-01). */
+function holdsProject(topic: Topic): boolean {
+  return !!topic.listed && !!topic.projectPath;
 }
 
 /**
@@ -832,7 +759,7 @@ export function archiveEndedChildChats(now = Date.now()): number {
     if (driving.has(row.id) || adopting.has(row.id) || openTurn.has(row.id) || reportChains.has(row.id)) continue;
     if (d.isBusy(sessionKey) || unreportedTurnWithin(row.id, now)) continue;
     const topic = d.getTopicBySessionKey(sessionKey);
-    if (!topic || topic.archived) continue;
+    if (!topic || topic.archived || holdsProject(topic)) continue;
     const endedAt = row.endedAt ? Date.parse(row.endedAt) : NaN;
     const pastWindow = Number.isFinite(endedAt) && now - endedAt > SUBAGENT_RESUME_WINDOW_MS;
     const parentArchived = d.getTopicBySessionKey(row.parentSessionKey)?.archived === true;

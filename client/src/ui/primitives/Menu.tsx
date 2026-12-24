@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
+import { MENU_WIDTH, POPOVER_MARGIN, menuWidthCss } from '../../lib/popoverStyles';
 import { FOCUS_RING } from '../shell/pressable';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusFirstItem, handleMenuKeys } from './overlay';
 
@@ -31,8 +32,6 @@ function MenuHeaderBody({ header }: { header: MenuHeaderModel }) {
   );
 }
 
-/** The widest a menu gets; a menu opened at a point is kept that far from the right edge. */
-const MENU_MAX_WIDTH = 288;
 
 /**
  * A list of actions over a transparent veil that closes it. With `x` and `y`
@@ -81,10 +80,13 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
         ref={focusFirstItem}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        style={atPoint ? { left: `min(${x}px, calc(100vw - ${MENU_MAX_WIDTH + 8}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` } : undefined}
+        style={{
+          width: menuWidthCss('menu'),
+          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH.menu + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
+        }}
         className={clsx(
           FLOAT_SURFACE, LAYER_FLOAT,
-          'min-w-47.5 max-w-[min(288px,calc(100vw-16px))] overflow-y-auto py-1 outline-none',
+          'overflow-y-auto py-1 outline-none',
           atPoint ? 'fixed' : clsx('absolute max-h-[min(420px,60dvh)]', side === 'above' ? 'bottom-full mb-1' : 'top-full mt-1', align === 'right' ? 'right-0' : 'left-0'),
           className,
         )}
