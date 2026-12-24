@@ -8,6 +8,14 @@ description = "Other computers, processes and memory of the Topics server."
 
 [dependencies]
 base64 = "0.22"
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
+hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+unicode-normalization = "0.1"
+url = "2"
 getrandom = "0.3"
 hmac = "0.12"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
@@ -21,4 +29,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
