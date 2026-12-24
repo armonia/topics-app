@@ -16,7 +16,7 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_files::paths;
 
-use super::util::{ext_lower, join_text, mtime_ms, names};
+use super::util::{js_round, ext_lower, join_text, mtime_ms, names};
 
 pub const SIX_HOURS: Duration = Duration::from_secs(6 * 60 * 60);
 /// The first round runs this long after start.
@@ -358,7 +358,7 @@ pub fn run_media_cleanup(db: &Connection, p: &MediaCleanupPaths, now: i64, trash
     }
     let verdicts = preview_cleanup(db, p, &rule, now as f64).map_err(|e| e.to_string())?;
     let report = apply_cleanup(&verdicts, &p.media_dir, &cleanup_log_file(&p.data_dir), trash, now).map_err(|e| e.to_string())?;
-    eprintln!("[media-cleanup] {} moved to the Trash, {:.0} MB freed, {} kept after a failure", report.count, report.freed_bytes as f64 / 1_048_576.0, report.failed);
+    eprintln!("[media-cleanup] {} moved to the Trash, {} MB freed, {} kept after a failure", report.count, js_round(report.freed_bytes as f64 / 1_048_576.0), report.failed);
     Ok(Some(report))
 }
 
