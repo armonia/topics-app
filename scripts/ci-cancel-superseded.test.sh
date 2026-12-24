@@ -136,18 +136,22 @@ ok "MAX_PR_CALLS=1: one open-PR lookup, the heads after it are kept" \
 # Dequeued: only CI's merge group runs of that PR; never its pull_request runs (the PR is open),
 # never the sweeper's own run on the same ref, never a group already on main (merged).
 ok "pr 3830 dequeued: its CI merge group run (3), not its PR runs (9, 10, 11) nor the sweeper (13)" \
-  "$(run "$tmp/night.json" pr_dequeued 3830)" "3"
-ok "pr 3820 dequeued: both of its merge groups" "$(run "$tmp/night.json" pr_dequeued 3820)" "1 2"
-ok "pr 3819 dequeued because it merged: its group (4, on main) is kept" "$(run "$tmp/night.json" pr_dequeued 3819)" ""
-ok "pr 382 dequeued: no prefix match on #3820's groups" "$(run "$tmp/night.json" pr_dequeued 382)" ""
-ok "dequeued, runs unreadable: nothing cancelled" "$(run "$(with '.runsfail = true' noruns)" pr_dequeued 3830)" ""
+  "$(run "$tmp/night.json" pr_dequeued 3830 2026-12-17T23:00:00Z)" "3"
+ok "pr 3820 dequeued: both of its merge groups" "$(run "$tmp/night.json" pr_dequeued 3820 2026-12-17T23:00:00Z)" "1 2"
+ok "pr 3819 dequeued because it merged: its group (4, on main) is kept" "$(run "$tmp/night.json" pr_dequeued 3819 2026-12-17T23:00:00Z)" ""
+ok "pr 382 dequeued: no prefix match on #3820's groups" "$(run "$tmp/night.json" pr_dequeued 382 2026-12-17T23:00:00Z)" ""
+ok "pr 3830 dequeued and back at once: the group created after the exit is kept" "$(run "$tmp/night.json" pr_dequeued 3830 2026-12-17T00:00:00Z)" ""
+ok "dequeued without a time: nothing cancelled" "$(run "$tmp/night.json" pr_dequeued 3830)" ""
+ok "mutation: the time of the exit ignored -> the new group is cancelled" \
+  "$(mutant 's/ and .created_at < $at$//' "$tmp/night.json" pr_dequeued 3830 2026-12-17T00:00:00Z)" "3"
+ok "dequeued, runs unreadable: nothing cancelled" "$(run "$(with '.runsfail = true' noruns)" pr_dequeued 3830 2026-12-17T23:00:00Z)" ""
 
 # THE COMPARISON WITH MAIN FAILS: no merge group is cancelled on that guess (rules 2, dequeued, close).
 with '.comparefail = true' nocompare >/dev/null
 ok "compare unreadable, sweep: only the superseded group and the closed PRs' runs" "$(run "$tmp/nocompare.json" sweep)" "1 6 7 8 15"
-ok "compare unreadable, dequeued: nothing" "$(run "$tmp/nocompare.json" pr_dequeued 3830)" ""
+ok "compare unreadable, dequeued: nothing" "$(run "$tmp/nocompare.json" pr_dequeued 3830 2026-12-17T23:00:00Z)" ""
 ok "compare unreadable, closed: no merge group" "$(run "$tmp/nocompare.json" pr_closed 3820 sss "$R" claude/v 2026-12-17T07:30:00Z)" ""
-ok "compare answers without a status: nothing" "$(run "$(with '.comparegarbage = true' badcompare)" pr_dequeued 3836)" ""
+ok "compare answers without a status: nothing" "$(run "$(with '.comparegarbage = true' badcompare)" pr_dequeued 3836 2026-12-17T23:00:00Z)" ""
 ok "refs unreadable: rule 2 cancels nothing" "$(run "$(with '.refsfail = true' norefs)" sweep)" "1 6 7 8 15"
 ok "runs unreadable: nothing cancelled" "$(run "$tmp/noruns.json" sweep)" ""
 ok "DRY_RUN: nothing cancelled, every run named" "$(DRY_RUN=1 run "$tmp/night.json" sweep)$(grep -c 'would cancel' "$tmp/out")" "6"
@@ -156,7 +160,7 @@ ok "DRY_RUN: nothing cancelled, every run named" "$(DRY_RUN=1 run "$tmp/night.js
 ok "mutation: a group cancelled whatever main says -> the merged group 4 is cancelled" \
   "$(mutant 's/^    1) cancel "\$1" "\$3" ;;/    *) cancel "$1" "$3" ;;/' "$tmp/night.json" sweep | grep -cw 4)" "1"
 ok "mutation: an unknown comparison read as 'not on main' -> dequeued cancels on a failed API" \
-  "$(mutant 's/out=$(gh_api GET "\/compare\/$1...$BASE" 2>\/dev\/null) || return 2/out=$(gh_api GET "\/compare\/$1...$BASE" 2>\/dev\/null) || return 1/' "$tmp/nocompare.json" pr_dequeued 3830)" "3"
+  "$(mutant 's/out=$(gh_api GET "\/compare\/$1...$BASE" 2>\/dev\/null) || return 2/out=$(gh_api GET "\/compare\/$1...$BASE" 2>\/dev\/null) || return 1/' "$tmp/nocompare.json" pr_dequeued 3830 2026-12-17T23:00:00Z)" "3"
 ok "mutation: no event filter on a closed PR's runs -> the push run 18 is cancelled" \
   "$(mutant 's/select(.event == "pull_request")/./' "$tmp/night.json" pr_closed 3857 x1 "$R" claude/x 2026-12-17T07:30:00Z)" "6 18"
 ok "mutation: runs created after the close counted -> the pr-overlap run 17 is cancelled" \

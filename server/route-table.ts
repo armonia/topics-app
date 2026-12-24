@@ -19,6 +19,7 @@ export const API_ROUTER_ORDER = [
   "orchestratorSessionsRouter",
   "voiceRouter",
   "mediaRouter",
+  "diskSpaceRouter",
   "branchesRouter",
   "projectsRouter",
   "worktreesRouter",

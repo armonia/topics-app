@@ -1206,6 +1206,8 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
       "cap-prose": [{ text: "first part", cutBelow: ALWAYS }, { text: " and the rest" }],
       "cap-loop": ["a", "b", "c", "d", "e"].map((text) => ({ text, cutBelow: ALWAYS })),
       "cap-ceiling": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-user": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-prose-tool": [{ text: "first part", cutBelow: ALWAYS }, { text: " then a look.", tools: echo }, { text: " done" }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -1253,6 +1255,16 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
     expect(caps).toEqual([1024, 1024]);
     expect(history.slice(1)).toEqual([text("assistant", "first part"), text("user", RESUME), text("assistant", " and the rest")]);
     expect(done).toMatchObject({ result: "first part and the rest", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("cut inside prose, then a tool round: the final text keeps the piece said before the call", async () => {
+    const { done } = await run("cap-prose-tool");
+    expect(done).toMatchObject({ result: "first part then a look. done", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("a user cap above the model's ceiling is lowered to it before the request", async () => {
+    const { caps } = await run("cap-user", { model: "claude-opus-4-1", maxTokens: 100_000 });
+    expect(caps.at(-1)).toBe(32_000);
   }, 40_000);
 
   test("the resumes are three a turn, and a cap already at the model's ceiling is not raised: the turn ends max_tokens", async () => {
@@ -1450,7 +1462,7 @@ describe("turn host pool protocol, bash", () => {
       ],
       "bash-term": [
         { tools: [bash("trap 'echo cleaned up; exit 0' TERM; echo ready; sleep 30 & wait", { timeout: 600 })] },
-        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while :; do sleep 0.2; done", { timeout: 600 })] },
+        { tools: [bash("trap '' TERM; echo $$ > pid.txt; while [ -e pid.txt ] && kill -0 $PPID 2>/dev/null; do sleep 0.2; done", { timeout: 600 })] },
         { text: "ran" },
       ],
       "bash-stop": [{ tools: [bash("echo $$ > pid.txt; exec sleep 60")] }, { text: "never" }],
@@ -2324,7 +2336,7 @@ describe("turn host pool protocol, delegation counter", () => {
 
   test("past the threshold with a large context the nudge follows the results and precedes the reminder; end carries the moved threshold", async () => {
     const ev = await run("deleg-nudge", { delegation: { inline: 24, next: 25 }, reminder: "REMINDER" });
-    const nudge = delegationNudgeText(25, 150);
+    const nudge = delegationNudgeText(25);
     expect(lastUserTexts("deleg-nudge")).toEqual(["tool_result", nudge, "REMINDER"]);
     const end = ev.at(-1)!;
     expect(end.delegation).toEqual({ inline: 25, next: 50 });

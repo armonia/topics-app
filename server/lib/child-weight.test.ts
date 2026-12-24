@@ -6,7 +6,8 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { childEstimate, weightOf } from "./child-weight";
+import { weightOf } from "./child-weight";
+import { childEstimate } from "./subagent-store";
 import { createTranscriptUsageReader } from "../services/transcript-usage";
 
 const usage = (over: Partial<{ billableTokens: number; cacheReadTokens: number; costUsd: number }> = {}) => ({

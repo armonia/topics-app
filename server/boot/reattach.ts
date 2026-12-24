@@ -10,6 +10,7 @@ import { wireHoldToResume } from "../lib/provider-hold-broadcast";
 import { resolveStateDir } from "../lib/data-dir";
 import { existsSync } from "fs";
 import { startCardOutcomeWake } from "../services/card-outcome-wake";
+import { createToldStore } from "../lib/card-outcome-news";
 import { endReattachLeg } from "../lib/closed-outside";
 import { getDefaultProviderName, tryGetProvider, sessionHasPendingSend } from "../providers";
 import { sessionHasBackgroundWork, sessionsWithBackgroundWork } from "../providers/background-probes";
@@ -629,6 +630,7 @@ export function bootReattach(scope: AfterGovernor) {
       sessionKeyOfTopic: (id) => ctx.getTopicById(id)?.sessionKey ?? null,
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("card-outcome-wake"),
+      told: createToldStore(ctx.db),
       log: (m) => console.log(`[card-outcome] ${m}`),
     })));
 

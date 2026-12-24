@@ -4,7 +4,8 @@ Where the column of text leaves room beside it, a rail SHALL show one tick per
 message of the person, 6 px from the edge so the scroll bar stays free, and never
 over the text. Over 60 messages, or fewer in a low pane, a tick SHALL stand for an
 even group of them. It SHALL be absent with fewer than three messages, without
-room, and on a phone.
+room, and on a phone. At rest a tick SHALL have a contrast of at least 3:1 with
+the ground of the chat, in the light and in the dark theme.
 
 Under the pointer a tick and its neighbours SHALL grow and a preview SHALL show
 number, time and two lines. A click SHALL go to the message, or open the list on

@@ -41,6 +41,22 @@ export function promptExcerpt(content: string): string {
 }
 
 /**
+ * `promptExcerpt` remembered per message: a message that arrives costs its own
+ * excerpt, not the ones of the whole chat again. By id and content, because a
+ * prompt being edited keeps its id.
+ */
+export function excerptMemo(excerpt: (content: string) => string = promptExcerpt): (id: string, content: string) => string {
+  const known = new Map<string, { content: string; text: string }>();
+  return (id, content) => {
+    const hit = known.get(id);
+    if (hit?.content === content) return hit.text;
+    const text = excerpt(content);
+    known.set(id, { content, text });
+    return text;
+  };
+}
+
+/**
  * The whole list, one entry per number from 1: the rows this page holds are the
  * truth for the tail (a prompt just sent, a branch just switched), the server's
  * list for what is above them. The number of the first loaded row already says

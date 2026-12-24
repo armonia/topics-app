@@ -163,14 +163,8 @@ test.describe("reload on a phone while the link is down", () => {
         const box = (await notice.boundingBox())!;
         if (rows) {
           expect(box.y + box.height, "over the field, never on it").toBeLessThanOrEqual(field.y + 0.5);
-          expect(Math.abs((await lastY()) - read), "the conversation is not moved either").toBeLessThanOrEqual(1);
-          // What the notice covers can still be read: the end scrolls above it.
-          await page.locator("[data-virtuoso-scroller]:visible").first().hover();
-          await expect.poll(async () => {
-            await page.mouse.wheel(0, 400);
-            const b = (await page.locator(last).last().boundingBox())!;
-            return b.y + b.height;
-          }, { message: "the last line, above the notice" }).toBeLessThanOrEqual(box.y);
+          const b = (await page.locator(last).last().boundingBox())!;
+          expect(b.y + b.height, "the last line whole above the notice, with no gesture").toBeLessThanOrEqual(box.y + 0.5);
         } else {
           expect(box.y, "under the centred field").toBeGreaterThan(field.y + field.height);
         }
@@ -179,9 +173,103 @@ test.describe("reload on a phone while the link is down", () => {
         await expect(notice).toHaveCount(0, { timeout: 20_000 });
         await nextFrames(page, 20);
         expect((await page.locator(`${SCREEN.field}:visible`).boundingBox())!.y).toBe(field.y);
+        if (rows) expect(Math.abs((await lastY()) - read), "the conversation is back where it was").toBeLessThanOrEqual(1);
       } finally {
         await deleteTopic(request, chat.id).catch(() => {});
       }
     });
   }
 });
+
+/**
+ * WHO READS THE END SEES THE LAST LINE, WHO READS FURTHER UP IS NOT MOVED. The
+ * usage notice stays for hours: until the reader touched the screen it covered
+ * the end of the last answer.
+ */
+for (const width of [375, 390]) {
+  test.describe(`a notice over a chat being read (${width})`, () => {
+    test.use({ viewport: { width, height: 740 } });
+    const LAST = '[data-testid="virtuoso-item-list"] > :last-child';
+    const BAND = '[data-testid="mobile-transport-band"]';
+    const usage = (request: APIRequestContext, data: object) => request.post("/api/test/plan-usage", { data });
+    const SHOWN = { fiveHour: { utilization: 55, resetsAtMs: Date.now() + 3 * 3_600_000 } };
+    /** The three sizes the band takes: the card as it is, one line taller, and a second card on it. */
+    const SIZES: Array<[string, (page: Page) => Promise<unknown>]> = [
+      ["one card", async () => {}],
+      ["a taller card", (page) => page.locator(`${BAND} > *`).first().evaluate((e) => { (e as HTMLElement).style.minHeight = `${e.getBoundingClientRect().height + 20}px`; })],
+      ["two cards", (page) => page.locator(BAND).evaluate((e) => { const twin = e.firstElementChild!.cloneNode(true) as HTMLElement; twin.dataset.twin = ""; twin.style.minHeight = ""; e.append(twin); })],
+    ];
+
+    async function openPhone(page: Page, request: APIRequestContext, name: string) {
+      await usage(request, { clear: true });
+      const chat = await newChat(request, name, 40);
+      await openChat(page, request, chat.id, false);
+      await page.keyboard.press("Escape");
+      const drawer = page.locator('[aria-label="Topics sidebar"][data-drawer="open"]');
+      if (await drawer.count()) await drawer.locator('[role="treeitem"]').filter({ hasText: name }).first().click();
+      await expect(drawer).toHaveCount(0);
+      await expect(page.locator(BAND)).toHaveText("");
+      await nextFrames(page, 40);
+      return chat;
+    }
+    const boxOf = async (page: Page, sel: string) => (await page.locator(sel).last().boundingBox())!;
+
+    test("the end stays in view above it, and the field where it is", async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-RELOADNOTICE-01" });
+      const chat = await openPhone(page, request, "Moving house");
+      try {
+        const field = await boxOf(page, `${SCREEN.field}:visible`);
+        const rest = await boxOf(page, LAST);
+        const still = async (label: string) => {
+          await nextFrames(page, 20);
+          const last = await boxOf(page, LAST);
+          expect(last.y + last.height, `${label}: the last line above the notice, with no gesture`).toBeLessThanOrEqual((await boxOf(page, BAND)).y + 0.5);
+          expect((await boxOf(page, `${SCREEN.field}:visible`)).y, `${label}: the field`).toBe(field.y);
+        };
+        await usage(request, SHOWN);
+        await expect(page.getByTestId("plan-usage-notice")).toBeVisible();
+        for (const [label, grow] of SIZES) { await grow(page); await still(label); }
+
+        await page.locator(`${BAND} [data-twin]`).evaluateAll((all) => all.forEach((e) => e.remove()));
+        await usage(request, { clear: true });
+        await expect(page.locator(BAND)).toHaveText("");
+        await nextFrames(page, 20);
+        expect(Math.abs((await boxOf(page, LAST)).y - rest.y), "the text is back").toBeLessThanOrEqual(1);
+        expect((await boxOf(page, `${SCREEN.field}:visible`)).y).toBe(field.y);
+
+        await usage(request, SHOWN);
+        await expect(page.getByTestId("plan-usage-notice")).toBeVisible();
+        await page.getByTestId("chat-message-input").fill("one more thing");
+        await page.locator(AREA).getByRole("button", { name: /^(Invia|Send)/ }).first().click();
+        await expect(page.locator('[data-testid="virtuoso-item-list"]').getByText("one more thing")).toBeVisible();
+        await still("a new message");
+      } finally {
+        await usage(request, { clear: true });
+        await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+
+    test("further up nothing moves while it comes, grows and goes", async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-RELOADNOTICE-01" });
+      const chat = await openPhone(page, request, "Garden plans");
+      try {
+        const row = page.locator('[data-testid="virtuoso-item-list"]').getByText("row 26:", { exact: false });
+        await page.locator("[data-virtuoso-scroller]:visible").first().hover();
+        await expect.poll(async () => { await page.mouse.wheel(0, -150); await nextFrames(page, 15); return (await row.count()) ? (await row.boundingBox())!.y : -1; }).toBeGreaterThan(150);
+        let y = -1;
+        await expect.poll(async () => { const was = y; await nextFrames(page, 15); y = (await row.boundingBox())!.y; return y === was; }, { message: "the scroll is over" }).toBe(true);
+        const same = async (label: string) => { await nextFrames(page, 20); expect(Math.abs((await row.boundingBox())!.y - y), label).toBeLessThanOrEqual(1); };
+        await usage(request, SHOWN);
+        await expect(page.getByTestId("plan-usage-notice")).toBeVisible();
+        for (const [label, grow] of SIZES) { await grow(page); await same(label); }
+        await page.locator(`${BAND} [data-twin]`).evaluateAll((all) => all.forEach((e) => e.remove()));
+        await usage(request, { clear: true });
+        await expect(page.locator(BAND)).toHaveText("");
+        await same("gone");
+      } finally {
+        await usage(request, { clear: true });
+        await deleteTopic(request, chat.id).catch(() => {});
+      }
+    });
+  });
+}

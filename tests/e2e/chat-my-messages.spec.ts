@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic, patchTopic } from "./helpers/api-fixtures";
+import { AA_GRAFICA, contrastRatio, effectiveBgOf } from "./helpers/contrast";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { askOf, longChat } from "./helpers/long-chat";
 import { E2E_HOME } from "./helpers/test-server";
@@ -231,6 +232,22 @@ test("the rail previews a message, goes to it, and never lies over the text", as
   await page.mouse.move(box.x + 8, box.y + 20);
   await page.mouse.wheel(0, -2000);
   await expect.poll(async () => Number(await rail.getAttribute("aria-valuenow"))).toBeLessThan(20);
+  await deleteTopic(request, chat.id).catch(() => {});
+});
+
+test("a tick at rest can be seen, in the light and in the dark theme", async ({ page, request }) => {
+  const chat = await longChat(request, "Orari del magazzino", 40);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await openChat(page, chat.name);
+    await page.mouse.move(400, 400);
+    const tick = '[data-testid="my-prompt-rail"] [data-tick="3"]';
+    const opacity = Number(await page.locator(tick).evaluate((e) => getComputedStyle(e).opacity));
+    const ground = await effectiveBgOf(page, '[data-testid="my-prompt-rail"]');
+    const paint = await effectiveBgOf(page, tick);
+    const seen = paint.map((c, i) => c * opacity + ground[i]! * (1 - opacity)) as [number, number, number];
+    expect(contrastRatio(seen, ground), colorScheme).toBeGreaterThanOrEqual(AA_GRAFICA);
+  }
   await deleteTopic(request, chat.id).catch(() => {});
 });
 

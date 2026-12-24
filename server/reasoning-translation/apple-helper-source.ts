@@ -54,6 +54,14 @@ func detect(_ text: String) -> (String, Double) {
     return (dominant.rawValue, p)
 }
 
+// The loop below sees the end of stdin only between two requests: a translation stuck in the
+// framework kept this process at 120% CPU for hours after the server had died (24/12/2026).
+let parent = getppid()
+if parent == 1 { _exit(0) }
+let parentGone = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .global())
+parentGone.setEventHandler { _exit(0) }
+parentGone.resume()
+
 if #available(macOS 26.0, *) {
     let engine = Engine()
     while let line = readLine() {

@@ -3,7 +3,7 @@
  * @covers CHAT-MYPROMPTS-03
  */
 import { describe, expect, it } from "bun:test";
-import { bandAt, bandPrompts, mergePrompts, RAIL_MAX_TICKS, railBands, railPitch, PROMPT_EXCERPT_CHARS, promptExcerpt, promptText, type PromptEntry } from "./prompt-index";
+import { bandAt, bandPrompts, excerptMemo, mergePrompts, RAIL_MAX_TICKS, railBands, railPitch, PROMPT_EXCERPT_CHARS, promptExcerpt, promptText, type PromptEntry } from "./prompt-index";
 
 const entry = (n: number, id = `s${n}`): PromptEntry => ({ id, n, at: n, text: `t${n}` });
 
@@ -17,6 +17,23 @@ describe("promptExcerpt", () => {
   });
   it("a prompt of attachments alone says their names", () => {
     expect(promptText("[Attached file: /tmp/up/a.png]\n[Attached file: /tmp/up/b.pdf]")).toBe("a.png, b.pdf");
+  });
+});
+
+describe("excerptMemo", () => {
+  it("one more message in a chat of 500 costs one excerpt", () => {
+    let calls = 0;
+    const excerpt = excerptMemo((c) => { calls++; return promptExcerpt(c); });
+    const chat = Array.from({ length: 500 }, (_, i) => ({ id: `u${i}`, content: `question ${i}` }));
+    for (const m of chat) excerpt(m.id, m.content);
+    expect(calls).toBe(500);
+    for (const m of [...chat, { id: "u500", content: "one more" }]) excerpt(m.id, m.content);
+    expect(calls).toBe(501);
+  });
+  it("an edited prompt is read again", () => {
+    const excerpt = excerptMemo();
+    expect(excerpt("u1", "before")).toBe("before");
+    expect(excerpt("u1", "after")).toBe("after");
   });
 });
 

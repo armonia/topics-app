@@ -9,15 +9,17 @@
  * A centred composer (an empty chat) has the notices below it, where they were:
  * above it they would cover the greeting. Unless there is no room for them.
  */
-import { useEffect, useLayoutEffect, type RefObject } from 'react';
-import { CHAT_NOTICE_ROOM_PROPERTY, NOTICE_LIFT_PROPERTY, NOTICE_RESERVE_PROPERTY } from '../../lib/selectionStyles';
+import { useLayoutEffect, type RefObject } from 'react';
+import { NOTICE_LIFT_PROPERTY, NOTICE_RESERVE_PROPERTY } from '../../lib/selectionStyles';
+import type { ComposerResizeHandler } from './useComposerDock';
 
 /** Two notices, one on the other: the most the band shows. */
 const NOTICES_MAX_PX = 150;
 
 /** Returns whether the notices cover the end of the transcript. */
-export function useNoticeOverComposer({ paneRootRef, inFront, inputAreaHeight, composerOffset }: {
-  paneRootRef: RefObject<HTMLDivElement | null>;
+export function useNoticeOverComposer({ composerResizeRef, inFront, inputAreaHeight, composerOffset }: {
+  /** The list's re-pin, the one a growing composer calls. */
+  composerResizeRef: RefObject<ComposerResizeHandler | null>;
   /** On a phone, and the pane in front. */
   inFront: boolean;
   inputAreaHeight: number;
@@ -37,24 +39,26 @@ export function useNoticeOverComposer({ paneRootRef, inFront, inputAreaHeight, c
   useLayoutEffect(() => {
     if (inFront) document.documentElement.style.setProperty(NOTICE_LIFT_PROPERTY, `${above ? Math.round(inputAreaHeight + composerOffset) : 0}px`);
   }, [inFront, above, inputAreaHeight, composerOffset]);
-  // The room to scroll the covered lines above the notice, only once the reader
-  // scrolls: there from the start, every pin to the end would count it and move
-  // the conversation by the notice's height as it comes and goes.
-  useEffect(() => {
-    const pane = paneRootRef.current;
-    if (!above || !pane) return;
-    const arm = () => {
-      const shown = parseFloat(document.documentElement.style.getPropertyValue('--mobile-transport-h')) > 0;
-      if (shown) pane.style.setProperty(CHAT_NOTICE_ROOM_PROPERTY, 'var(--mobile-transport-h, 0px)');
-      else pane.style.removeProperty(CHAT_NOTICE_ROOM_PROPERTY);
+  // The list's foot is as much taller as the notice (`CHAT_NOTICE_PROPERTY`),
+  // so it is followed like a composer that grows: who reads the end keeps the
+  // last line in view, who reads further up is not moved. The band writes its
+  // height on the document, and this runs right after, before the paint.
+  useLayoutEffect(() => {
+    if (!above) return;
+    const root = document.documentElement;
+    const read = () => parseFloat(root.style.getPropertyValue('--mobile-transport-h')) || 0;
+    let height = 0;
+    const follow = () => {
+      const now = read();
+      if (now === height) return;
+      const grew = now > height;
+      height = now;
+      composerResizeRef.current?.(grew);
     };
-    pane.addEventListener('wheel', arm, { passive: true });
-    pane.addEventListener('touchstart', arm, { passive: true });
-    return () => {
-      pane.removeEventListener('wheel', arm);
-      pane.removeEventListener('touchstart', arm);
-      pane.style.removeProperty(CHAT_NOTICE_ROOM_PROPERTY);
-    };
-  }, [above, paneRootRef]);
+    follow();
+    const observer = new MutationObserver(follow);
+    observer.observe(root, { attributes: true, attributeFilter: ['style'] });
+    return () => observer.disconnect();
+  }, [above, composerResizeRef]);
   return above;
 }

@@ -296,6 +296,51 @@ non sono coperte.
 - Conferma di Topics: la domanda girata in chat (`conferma:<id>`) si accoda senza chiave; un riavvio mentre il turno la
   aspetta la rimanda, e in chat compare due volte. Il «sì» arrivato nel mezzo non trova più la conferma in memoria.
 
+## Retrospettive dei lavori finiti
+
+Per ogni lavoro finito il servizio può far fare una retrospettiva su una **copia** (fork) della chat di Topics da cui è nato. L'originale viene solo letto; la copia si vede in Topics come una chat normale e a fine turno si archivia, senza cancellarla. Spenta di default: senza `retrospectives` in `config.json`, con `enabled: false` o con `chats` vuoto non si scrive, non si chiede e non si copia niente.
+
+```json
+"retrospectives": {
+  "enabled": true,
+  "chats": ["discord:<id chat>", "whatsapp:<jid>"],
+  "quietHours": 48,
+  "maxPerDay": 5,
+  "keepDays": 14,
+  "splitHour": 4,
+  "model": "",
+  "name": "Retrospettiva: {chat}, {date}",
+  "decisionMarker": "DA DECIDERE:"
+}
+```
+
+| Campo | Cosa fa | Default |
+|---|---|---|
+| `chats` | chat ammesse, `<chat>` o `<canale>:<chat>`; vuoto = nessuna, `*` = tutte | vuoto |
+| `quietHours` | ore senza messaggi prima di guardare un lavoro finito | 48 |
+| `maxPerDay` | retrospettive al giorno in tutto il servizio | 5 |
+| `keepDays` | giorni in cui restano le righe del diario (`job_diary`) | 14 |
+| `splitHour` | ora locale da cui la giornata prima viene divisa in lavori | 4 |
+| `model` | modello che divide la giornata; vuoto = quello di `engine.json`. La retrospettiva gira sul modello della chat | vuoto |
+| `tools` | gli unici strumenti della copia, coi nomi del motore nativo; i sotto-agenti restano fuori anche se elencati. Di base la copia legge soltanto: con una shell o con le skill può far partire un agente senza limiti passando per una coda di lavori | `read_file`, `grep`, `glob`, `todo_write`, `list_tasks`, `get_task` |
+| `name` | nome della copia, con `{chat}` e `{date}` | sopra |
+| `instruction` | cosa si chiede alla copia dopo l'elenco dei lavori; `{marker}` è `decisionMarker` | testo generico |
+| `decisionMarker` | una riga della risposta che comincia così chiede una decisione: la copia resta aperta. Vuoto = si archivia sempre | sopra |
+| `splitPrompt` | come si divide una giornata; la forma del JSON di risposta non si cambia | testo in `src/retro/config.rs` |
+
+La configurazione si legge all'avvio. I pezzi, in `src/retro/`:
+
+- **Diario** (`diary.rs`): le righe delle chat ammesse, perché i testi dei turni chiusi e degli invii riusciti si svuotano. Le risposte sono tagliate a 500 caratteri.
+- **Lavori**: un thread è un lavoro, e gli appartengono anche la domanda scritta nel canale e la risposta breve rimasta lì, se quel turno ha avviato un lavoro che ha aperto il thread. Le righe scritte fuori da un thread, anche in un canale che ha thread, si dividono una volta al giorno (`split.rs`): una risposta con id inventati o messaggi non assegnati si richiede una volta, poi quella giornata resta senza lavori e il registro dice perché (`retro_divisione_scartata`).
+- **Quando** (`due.rs`): lavoro finito o abbandonato, nessun lavoro in background, nessuna promessa aperta, `quietHours` di silenzio. Un thread chiuso con ✅ salta solo l'attesa. I lavori fuori dai thread ne hanno una al giorno per conversazione, per tutti quelli pronti. Un lavoro che riprende torna aperto, e il giro dopo riceve l'esito di prima.
+- **Il giro** (`run.rs`): uno alla volta, ogni passo su disco prima del successivo (`retro_runs`, che tiene il `session_key` della copia per misurarne il consumo). Una chat al lavoro (409) si ritenta al giro dopo.
+
+**Il blocco degli invii** (`quiet.rs`): le sessioni in `quiet_sessions` possono usare solo i comandi di lettura di un elenco esplicito; tutto il resto esce 77, anche dai comandi compatibili e da quelli che verranno. Il controllo guarda `TOPICS_SESSION_KEY`, che solo il motore nativo di Topics mette nella shell dell'agente: le chat su altri motori non si copiano. In più la copia nasce con pochi strumenti (`tools`, CHAT-FORK-06): quelli predefiniti leggono soltanto, quindi la copia non ha nemmeno una shell da cui lanciare i comandi. Il blocco qui sopra serve a chi aggiunge `bash`. La chat che divide la giornata nasce senza nessuno strumento. Se Topics non conferma l'elenco, la chat si archivia e la domanda non parte: la retrospettiva finisce `failed` con una riga nel registro (`retro_fallita`) e le altre proseguono; la divisione si ritenta più tardi.
+
+**Cosa resta aperto**: con l'elenco predefinito la copia legge i file, anche quelli con dati riservati, e ciò che legge può finire nella sua risposta, che resta in Topics. Il resto vale solo per chi aggiunge strumenti. Con `bash` i due blocchi fermano gli errori, non chi li vuole aggirare: da una shell si può togliere la variabile, scrivere nel database, usare a mano le API di altri servizi o quelle di Topics (aprire una chat senza limite, creare una card), mettere un lavoro in una coda che lancia un agente, passare da un'altra macchina. `skill` può portare alle stesse code; `write_file` ed `edit_file` possono scrivere un file che un altro programma esegue. A questo si oppone solo l'istruzione: guardare indietro, non riprendere i lavori aperti, non cambiare niente altrove.
+
+**Restano fuori** i messaggi degli ospiti nel muro, che girano fuori da Topics: una riga per chat nel registro (`retro_ospite_escluso`).
+
 ## `send-to`: invio da un adattatore (lavori a orario di Topics)
 
 `jarvis-channels send-to <canale> <chat> [--thread T] [--key K] [--fuori-turno] [testo]` (testo da stdin se manca).
