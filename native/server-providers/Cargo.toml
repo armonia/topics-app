@@ -14,7 +14,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
 tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
 # What the server's own hosts of the providers call (`host/`).

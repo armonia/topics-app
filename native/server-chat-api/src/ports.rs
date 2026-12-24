@@ -749,6 +749,23 @@ pub trait ChatRows: Send + Sync + 'static {
     fn broadcast(&self, frame: serde_json::Value);
 }
 
+/// The permission policy in force for a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionPolicy {
+    /// «Approva per me»: the reviewer answers in the person's place.
+    pub reviewing: bool,
+    pub free: bool,
+}
+
+/// The reviewer's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reviewed {
+    Allow,
+    Deny(String),
+    /// The person decides, told this.
+    Flag(String),
+}
+
 /// What `permission.ts` needs besides [`ChatRows`].
 pub trait PermissionPorts: ChatRows {
     // Who and what the session is.
@@ -758,6 +775,17 @@ pub trait PermissionPorts: ChatRows {
     /// `ctx.isStreaming(sk)?.messageId`.
     fn streaming_message_id(&self, session_key: &str) -> Option<String>;
     fn session_is_free(&self, autonomy_level: Option<&str>) -> bool;
+    /// `sessionPolicy`: how this chat asks. `None` when nothing is stored: then
+    /// its autonomy level alone decides, through `session_is_free`.
+    fn permission_policy(&self, session_key: &str) -> Option<SessionPolicy>;
+    /// `fixedRefusal`: why a fixed rule refuses this request, asked before any consent.
+    fn fixed_refusal(&self, session_key: &str, tool_name: &str, input: &serde_json::Value, free: bool, reviewed: bool) -> Option<String>;
+    /// `reviewPermission`, on the model of the reviewer.
+    fn review_permission(&self, session_key: &str, tool_name: &str, input: &serde_json::Value) -> impl std::future::Future<Output = Reviewed> + Send;
+    /// `readDispatchBinding(…).dispatched`.
+    fn is_card_session(&self, session_key: &str) -> bool;
+    /// «Consenti sempre in questo progetto»: the project of this chat.
+    fn add_project_tool_grant(&self, session_key: &str, pattern: &str) -> bool;
     /// `isVerifiedPerson`: must be false when in doubt.
     fn is_verified_person(&self, request: &RequestInfo) -> impl std::future::Future<Output = bool> + Send;
     fn person_only_body(&self, what: &str) -> serde_json::Value;
@@ -797,7 +825,7 @@ pub trait PermissionPorts: ChatRows {
     // The permission rendez-vous (`permission-bridge.ts`), grants and painting.
     fn take_buffered_decision(&self, session_key: &str, tool_use_id: &str) -> Option<String>;
     /// `decideGrantForTool(tool) === "allow"`.
-    fn grant_allows(&self, tool_name: &str) -> bool;
+    fn grant_allows(&self, session_key: &str, tool_name: &str) -> bool;
     fn begin_permission(&self, session_key: &str, tool_use_id: &str, label: &str) -> bool;
     fn cancel_permission(&self, session_key: &str, tool_use_id: &str, reason: &str);
     fn permission_age_ms(&self, session_key: &str, tool_use_id: &str) -> Option<i64>;

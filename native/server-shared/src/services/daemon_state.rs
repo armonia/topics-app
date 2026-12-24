@@ -314,7 +314,10 @@ pub fn acquire_lock_with(home: &str, seams: &LockSeams<'_>) -> Result<LockFile, 
                 write_file_atomic(Path::new(&path), body.as_bytes(), Some(0o600))?;
                 return Ok(lock);
             }
-            let alive = (seams.pid_alive)(pid);
+            // Below 1 a pid names a process group, which `kill(pid, 0)` answers as
+            // alive: no server ever wrote one, so such a lock is stale. (Bun keeps
+            // it and never starts again.)
+            let alive = pid >= 1.0 && (seams.pid_alive)(pid);
             if alive && !lock_predates_boot(&existing.acquired_at) {
                 return Err(LockError::Live(Some(pid)));
             }
