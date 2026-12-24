@@ -5,19 +5,31 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use topics_server_chat::api::TurnSource;
-use topics_server_chat::external::chat_turn_origin::{self, ChatTurnInput};
-use topics_server_chat_api::api::TurnMessage;
+use topics_server_chat::resume::question_outlives_asker;
+use topics_server_chat_around::answer_relay::AnswerRelay;
+use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
+use topics_server_shared::server::subagent_store;
+use topics_server_chat::external::chat_turn_origin::{self, ChatOrigin, ChatTurnInput};
+use topics_server_chat_api::api::{next_of, TurnMessage};
 use topics_server_chat_api::ports::{HttpReply, IntakePort, ProviderInfo, ResolveError, SubagentOfChat, TurnLedger};
 use topics_server_chat_around::crashed_turn_notice::{self, CrashedTurnRow};
+use topics_server_chat_around::channel_recall::{ChannelRecall, RecallTarget};
+use topics_server_chat_around::control_tools;
 use topics_server_chat_around::user_row_marks;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{params, OptionalExtension};
-use topics_server_prompt::{adapt_envelope, AdaptOptions, ContextEnvelope};
+use topics_server_prompt::{adapt_envelope, AdaptOptions, CeilingOutcome, ContextEnvelope};
+use topics_server_providers::registry::resolve::{resolve_topic_provider, RegistryLookup, ResolveError as RouteError, TopicChoice};
+use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, ContextStrategy, Provider};
 use topics_server_shared::server::{quiet_mode, resend_count};
+use topics_server_system_around::security::ports::Orgs;
 
+use super::{around, background};
 use super::ports::{lock, skipped, Ports};
 use super::stream::Columns;
+use crate::wire::chat_api::approvals::relay;
 
 pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
     ProviderInfo {
@@ -25,11 +37,25 @@ pub(super) fn info(provider: &Arc<dyn Provider>) -> ProviderInfo {
         connected: provider.connected(),
         streaming: provider.capabilities().contains(&Capability::Streaming),
         can_reattach: provider.reattaches(),
-        // `Provider` carries no adoption of a woken turn.
+        // `Provider` carries no adoption of a woken turn (`adopt_woken_turn` of
+        // the CLI engine has no observer either): a wake is refused as gone.
         can_adopt_woken: false,
         default_model: provider.default_model(),
-        // Asked only when `use_ws` is false: the answer is read from the call.
-        has_stream_http: true,
+        // `streamHTTP` exists on these two adapters alone, as in Bun.
+        has_stream_http: passthrough(provider.name()),
+    }
+}
+
+/// `isPassthroughProvider`: the SDK adapters, which run no tools of their own.
+pub(super) fn passthrough(provider: &str) -> bool {
+    matches!(provider, "claude" | "openai")
+}
+
+struct ActingPerson(Option<String>);
+
+impl Orgs for ActingPerson {
+    fn acting_person_id(&self, _device_id: Option<&str>) -> Option<String> {
+        self.0.clone()
     }
 }
 
@@ -63,9 +89,15 @@ impl IntakePort for Ports {
         !self.guest
     }
 
-    fn author_for_sender(&self, _sender: &Value) -> Result<Value, String> {
-        skipped("server-system-around::security::identities::author_for_sender");
-        Err("not wired: server-system-around::author_for_sender".into())
+    /// `authorForSender`: the channel's person, created on the first message.
+    fn author_for_sender(&self, sender: &Value) -> Result<Value, String> {
+        let sender = topics_server_system_around::security::identities::parse_sender(sender).ok_or("not a sender")?;
+        let device = self.device.as_deref();
+        let person = self.db("acting person", |db| Ok(topics_server_shared::server::orgs::acting_person_id(db, device))).flatten();
+        self.db("channel sender", |db| {
+            Ok(topics_server_system_around::security::identities::author_for_sender(db, &ActingPerson(person), &sender, now_ms()).map_err(|e| e.to_string()))
+        })
+        .ok_or("the sender was not resolved")?
     }
 
     fn author_from_identity(&self, _identity: &Value) -> Option<Value> {
@@ -150,32 +182,32 @@ impl IntakePort for Ports {
         topic["projectPath"].as_str().filter(|p| !p.is_empty()).map(str::to_string)
     }
 
-    fn auto_bind_project(&self, _topic: &Value) {
-        skipped("server-projects::auto_bind_project");
+    fn auto_bind_project(&self, topic: &Value) {
+        around::auto_bind(self, topic);
     }
 
-    fn detect_localhost_auto_nav(&self, _content: &str, _topic: Option<&Value>) {
-        skipped("server-browser-api::detect_localhost_auto_nav");
+    fn detect_localhost_auto_nav(&self, content: &str, topic: Option<&Value>) {
+        self.localhost_auto_nav(content, topic);
     }
 
-    fn forget_browser_navigation(&self, _topic_id: &str) {}
-
-    fn scaffold_project(&self, _name: &str) -> Result<(String, bool), String> {
-        Err("not wired: server-projects::scaffold_project".into())
+    fn forget_browser_navigation(&self, topic_id: &str) {
+        lock(&super::router_state(&self.app).navigated).remove(topic_id);
     }
 
-    fn bind_topic_to_project(&self, _topic_id: &str, _dir: &str) {
-        skipped("server-projects::bind_topic_to_project");
+    fn scaffold_project(&self, name: &str) -> Result<(String, bool), String> {
+        around::scaffold(self, name, None)
     }
 
-    fn resolve_project_ref(&self, _arg: &str) -> Option<String> {
-        skipped("server-projects::resolve_project_ref");
-        None
+    fn bind_topic_to_project(&self, topic_id: &str, dir: &str) {
+        around::bind(self, topic_id, dir);
+    }
+
+    fn resolve_project_ref(&self, arg: &str) -> Option<String> {
+        around::resolve_ref(self, arg, true)
     }
 
     fn workspace_projects(&self) -> Vec<String> {
-        skipped("server-projects::workspace_projects");
-        Vec::new()
+        around::workspace_projects(self)
     }
 
     fn broadcast_all(&self, frame: Value) {
@@ -187,44 +219,43 @@ impl IntakePort for Ports {
     }
 
     fn classify_turn_end(&self, frame: &Value) -> Value {
-        skipped("server-attention::classify_turn_end");
-        frame.clone()
+        around::verdict(frame)
     }
 
-    fn attention_turn_started(&self, _topic_id: &str, _dispatched: bool, _archived: bool) {
-        skipped("server-attention::turn_started");
+    fn attention_turn_started(&self, topic_id: &str, dispatched: bool, archived: bool) {
+        around::turn_started(&self.app, topic_id, dispatched, archived);
     }
 
-    fn attention_turn_ended(&self, _topic_id: &str, _end: Value) {
-        skipped("server-attention::turn_ended");
+    fn attention_turn_ended(&self, topic_id: &str, end: Value) {
+        around::turn_ended(&self.app, topic_id, &end);
     }
 
-    fn background_of(&self, _provider: &str, _key: &str) -> Option<Value> {
-        None
+    fn background_of(&self, _provider: &str, key: &str) -> Option<Value> {
+        background::of_process(self, key)
     }
 
-    fn command_wake_state(&self, _key: &str, _own_wake: Option<&str>) -> String {
-        "none".into()
+    fn command_wake_state(&self, key: &str, own_wake: Option<&str>) -> String {
+        background::command_wake(self, key, own_wake).into()
     }
 
-    fn subagent_wake_state(&self, _key: &str) -> String {
-        "none".into()
+    fn subagent_wake_state(&self, key: &str) -> String {
+        background::subagent_wake(self, key).into()
     }
 
-    fn external_waits(&self, _key: &str) -> Value {
-        json!([])
+    fn external_waits(&self, key: &str) -> Value {
+        background::external(self, key)
     }
 
-    fn with_command_task(&self, tasks: Value, _state: &str, _at: &str) -> Value {
-        tasks
+    fn with_command_task(&self, tasks: Value, state: &str, at: &str) -> Value {
+        background::add_command(&tasks, state, at)
     }
 
-    fn with_subagent_task(&self, tasks: Value, _state: &str, _at: &str) -> Value {
-        tasks
+    fn with_subagent_task(&self, tasks: Value, state: &str, at: &str) -> Value {
+        background::add_subagent(&tasks, state, at)
     }
 
-    fn with_external_waits(&self, tasks: Value, _waits: &Value) -> Value {
-        tasks
+    fn with_external_waits(&self, tasks: Value, waits: &Value) -> Value {
+        background::add_external(&tasks, waits)
     }
 
     fn append_local_message(&self, key: &str, role: &str, content: &Value, author: Option<&Value>, blocks: Option<&Value>, client_message_id: Option<&str>) -> Result<Value, String> {
@@ -329,12 +360,18 @@ impl IntakePort for Ports {
         Ok(open)
     }
 
-    fn has_pending_ask(&self, _key: &str) -> bool {
-        false
+    fn has_pending_ask(&self, key: &str) -> bool {
+        match self.app.services.find::<AskUserBridge>() {
+            Some(bridge) => bridge.has_pending_ask(key),
+            None => {
+                skipped("server-shared::AskUserBridge (an asked question looks unasked)");
+                false
+            }
+        }
     }
 
-    fn asker_still_there(&self, pending_ask: bool, _call: &Value) -> bool {
-        pending_ask
+    fn asker_still_there(&self, pending_ask: bool, call: &Value) -> bool {
+        question_outlives_asker::asker_still_there(pending_ask, Some(call))
     }
 
     fn is_streaming(&self, key: &str) -> Option<Value> {
@@ -390,44 +427,76 @@ impl IntakePort for Ports {
             channel_sender: flag("channelSender"),
             body: &body,
         });
-        json!(format!("{origin:?}"))
+        // The gate reads `kind` and `source`, as the TypeScript object.
+        match origin {
+            ChatOrigin::Person => json!({ "kind": "person" }),
+            ChatOrigin::Automation(source) => json!({ "kind": "automation", "source": source }),
+        }
     }
 
-    fn turn_gate_allowed(&self, _origin: &Value, _project_id: &str) -> bool {
-        skipped("server-chat::turn_gate::QuotaBrake");
-        true
+    fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool {
+        around::gate_allows(self, origin, project_id)
     }
 
-    fn hold_until_resumed(&self, project_id: &str, _hold_key: &str, session_key: &str, _payload: String) {
-        eprintln!("[solo] not wired: server-chat::HeldTurns, the turn of {session_key} (project {project_id}) is not held");
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String) {
+        around::hold(&self.app, project_id, hold_key, session_key, payload);
     }
 
     fn quiet_skip(&self) -> bool {
         quiet_mode::quiet_skip("chat turn", &topics_server_shared::api::process_env())
     }
 
-    fn saving_intercept(&self, _key: &str, _text: &str, _body: &Value, _author: Option<&Value>) -> Option<Value> {
-        None
+    fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> {
+        let Some(hold) = self.app.services.find::<SavingHold>() else {
+            skipped("server-chat-around::SavingHold (no message is held in a saving phase)");
+            return None;
+        };
+        let (verdict, release) = around::blocking(|| hold.intercept(key, text, body, author));
+        if let Some(release) = release {
+            tokio::spawn(async move { hold.deliver(release).await });
+        }
+        match verdict {
+            Intercept::Nothing => None,
+            Intercept::Held { until } => Some(json!({ "held": true, "until": until })),
+            Intercept::Pass { stored_row } => Some(json!({ "pass": true, "storedRow": stored_row })),
+            Intercept::Released => Some(json!({ "released": true })),
+        }
     }
 
     fn has_answer_relay(&self) -> bool {
-        false
+        self.app.services.find::<AnswerRelay>().is_some()
     }
 
-    fn relay_claim(&self, _key: &str, _tool_call_id: &str) -> Option<Value> {
-        None
+    fn relay_claim(&self, key: &str, tool_call_id: &str) -> Option<Value> {
+        self.app.services.find::<AnswerRelay>()?.claim(key, tool_call_id).map(|carry| relay::carry_value(&carry))
     }
 
-    fn relay_take_owed(&self, _key: &str) -> Option<Value> {
-        None
+    fn relay_take_owed(&self, key: &str) -> Option<Value> {
+        self.app.services.find::<AnswerRelay>()?.take_owed(key).map(|carry| relay::carry_value(&carry))
     }
 
-    fn relay_not_carried(&self, _carry: &Value) {}
+    fn relay_not_carried(&self, carry: &Value) {
+        if let (Some(relay), Some(carry)) = (self.app.services.find::<AnswerRelay>(), relay::carry_of(carry)) {
+            around::blocking(|| relay.not_carried(&carry));
+        }
+    }
 
-    fn relay_heard(&self, _carry: &Value) {}
+    fn relay_heard(&self, carry: &Value) {
+        if let (Some(relay), Some(carry)) = (self.app.services.find::<AnswerRelay>(), relay::carry_of(carry)) {
+            around::blocking(|| relay.heard(&carry));
+        }
+    }
 
-    fn register_recall(&self, _key: &str, _place: Value) {
-        skipped("server-chat-around::channel_recall");
+    fn register_recall(&self, key: &str, place: Value) {
+        let Some(recall) = self.app.services.find::<ChannelRecall>() else { return skipped("server-chat-around::ChannelRecall") };
+        let text = |name: &str| place[name].as_str().map(str::to_string);
+        let (Some(platform), Some(channel)) = (text("platform"), text("channel")) else { return };
+        let (key, target) = (key.to_string(), RecallTarget { platform, channel, thread: text("thread") });
+        tokio::spawn(async move {
+            if let Err(error) = recall.register(&key, &target, now_ms()).await {
+                eprintln!("[recall] {key}: {error}");
+            }
+        });
     }
 
     fn steer_state(&self, key: &str, id: &str) -> Option<Value> {
@@ -496,31 +565,34 @@ impl IntakePort for Ports {
         topics_server_chat::turn::turn_steer::last_user_text(messages.as_array().map_or(&[][..], Vec::as_slice))
     }
 
-    fn subagent_of(&self, _key: &str) -> Option<SubagentOfChat> {
-        None
+    fn subagent_of(&self, key: &str) -> Option<SubagentOfChat> {
+        self.db("sub-agent of a chat", |db| {
+            Ok(subagent_store::get_subagent_by_session_key(db, key)
+                .map(|row| SubagentOfChat { adopted: subagent_store::is_adopted_subagent(db, &row.id), id: row.id, runtime: row.runtime }))
+        })
+        .flatten()
     }
 
     fn checkpoints_enabled(&self) -> bool {
-        skipped("server-worktrees::checkpoints");
-        false
+        around::checkpoints_enabled(self)
     }
 
-    async fn capture_checkpoint(&self, _project_path: &str, _key: &str, _label: &str) -> Result<(), String> {
-        Err("not wired: server-worktrees::capture_checkpoint".into())
+    async fn capture_checkpoint(&self, project_path: &str, key: &str, label: &str) -> Result<(), String> {
+        around::checkpoint(&self.app, project_path, key, label, "before")?.await.map_err(|e| e.to_string())?
     }
 
     fn resolve_provider(&self, topic: Option<&Value>) -> Result<ProviderInfo, ResolveError> {
         let registry = self.registry().map_err(ResolveError::Other)?;
-        let text = |name: &str| topic.and_then(|t| t[name].as_str()).filter(|v| !v.is_empty());
-        if topic.is_some_and(|t| t["topicsRouting"] == true) {
-            return Err(ResolveError::Other("not wired: server-providers::RoutingRules (a chat routed through Topics)".into()));
-        }
-        let name = text("provider").map(|p| if p == "claude-code-team" { "claude-code" } else { p });
-        let provider = match name {
-            Some(name) => registry.get(Some(name)),
-            None => registry.default_provider(),
-        }
-        .map_err(ResolveError::Other)?;
+        let text = |name: &str| topic.and_then(|t| t[name].as_str()).map(str::to_string);
+        let choice = topic.map(|t| TopicChoice { provider: text("provider"), model: text("model"), topics_routing: t["topicsRouting"].as_bool() });
+        let snapshots = self.app.services.find::<SnapshotManager>();
+        let lookup = RegistryLookup { registry: &registry, snapshot: || snapshots.as_ref().map_or(Value::Null, |s| s.snapshot()) };
+        let provider = resolve_topic_provider(choice.as_ref(), &lookup, &crate::wire::providers::ChatRouting).map_err(|error| match error {
+            RouteError::TopicsRoutingIncompatible { provider, reason } => {
+                ResolveError::RoutingIncompatible { message: reason, code: "topics_routing_incompatible".into(), provider: Some(provider) }
+            }
+            RouteError::Unavailable(message) => ResolveError::Other(message),
+        })?;
         lock(&self.live).provider = Some(provider.clone());
         Ok(info(&provider))
     }
@@ -570,20 +642,36 @@ impl IntakePort for Ports {
     async fn stream_http(&self, provider: &str, messages: &Value, _key: &str) -> Result<HttpReply, (bool, String)> {
         let provider = self.provider_named(provider).ok_or((false, "not wired: server-providers::Registry".to_string()))?;
         let messages: Vec<ChatMessage> = serde_json::from_str(&messages.to_string()).map_err(|e| (false, e.to_string()))?;
-        match provider.stream_http(messages).await {
-            Some(Ok(stream)) => {
-                let content_type = stream.headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map(|h| h.1.to_string()).unwrap_or_default();
-                let status = stream.status;
+        let asked = async {
+            let Some(answer) = provider.stream_http(messages).await else {
+                // `info` offers this only for the providers that have it.
+                return Err("the provider has no streamHTTP".to_string());
+            };
+            let mut stream = answer.map_err(|e| e.to_string())?;
+            let content_type = stream.headers.iter().find(|h| h.0.eq_ignore_ascii_case("content-type")).map(|h| h.1.to_string()).unwrap_or_default();
+            let status = stream.status;
+            let mut text = String::new();
+            // An error or a JSON answer is read here; a stream stays for the consumer.
+            if !(200..300).contains(&status) || content_type.contains("application/json") {
+                let mut bytes = Vec::new();
+                while let Some(chunk) = next_of(&mut stream.body).await {
+                    bytes.extend(chunk.map_err(|e| e.to_string())?);
+                }
+                text = String::from_utf8_lossy(&bytes).into_owned();
+            } else {
                 lock(&self.live).http = Some(stream);
-                Ok(HttpReply { status, content_type, text: String::new() })
             }
-            Some(Err(error)) => Err((false, error.to_string())),
-            None => Err((false, "not wired: server-providers::stream_http".to_string())),
+            Ok(HttpReply { status, content_type, text })
+        };
+        match tokio::time::timeout(Duration::from_secs(300), asked).await {
+            Ok(answer) => answer.map_err(|e| (false, e)),
+            Err(_) => Err((true, "Request timeout (5 min)".to_string())),
         }
     }
 
-    fn consume_gateway(&self, _key: &str, _partial_id: &str) {
-        eprintln!("[solo] not wired: server-chat-around::gateway_sse_consumer");
+    /// The body is consumed once the fallback has answered: `turn` builds the pipe.
+    fn consume_gateway(&self, _key: &str, partial_id: &str) {
+        lock(&self.live).gateway = Some(partial_id.to_string());
     }
 
     fn provider_survives_restart(&self, provider: &str) -> bool {
@@ -594,8 +682,8 @@ impl IntakePort for Ports {
         provider_reattaches || !board_card
     }
 
-    fn record_usage(&self, _session_key: &str, _topic_id: Option<&str>, _model: &str, _input: f64, _output: f64) {
-        skipped("server-usage::record_usage");
+    fn record_usage(&self, session_key: &str, topic_id: Option<&str>, model: &str, input: f64, output: f64) {
+        around::record_usage(&self.app, session_key, topic_id, model, input, output);
     }
 
     fn provider_strategy(&self, provider: &str) -> Value {
@@ -609,13 +697,8 @@ impl IntakePort for Ports {
     async fn enforce_context_ceiling(&self, key: &str, topic_id: Option<&str>, provider: &str) -> Value {
         let Some(provider) = self.provider_named(provider) else { return json!({ "action": "none" }) };
         match crate::wire::prompt::enforce_ceiling(&self.app, provider, key, topic_id).await {
-            Ok(outcome) => {
-                let shown = format!("{outcome:?}");
-                if shown.starts_with("Nudge") {
-                    skipped("server-prompt::delegation_nudge (used tokens of the outcome)");
-                }
-                json!({ "action": "none" })
-            }
+            Ok(CeilingOutcome::Nudge { used }) => json!({ "action": "nudge", "used": used }),
+            Ok(_) => json!({ "action": "none" }),
             Err(error) => {
                 eprintln!("[chat] context ceiling of {key}: {error}");
                 json!({ "action": "none" })
@@ -623,13 +706,12 @@ impl IntakePort for Ports {
         }
     }
 
-    fn delegation_nudge(&self, _used: &Value) -> String {
-        String::new()
+    fn delegation_nudge(&self, used: &Value) -> String {
+        used.as_f64().map(topics_server_prompt::agents::delegation_nudge).unwrap_or_default()
     }
 
-    async fn recall_memory(&self, _content: &str, _working_dir: Option<&str>) -> Option<String> {
-        skipped("server-native-agent::recall_memory");
-        None
+    async fn recall_memory(&self, content: &str, working_dir: Option<&str>) -> Option<String> {
+        around::recall(&self.app, content, working_dir).await
     }
 
     fn push_snapshot(&self, envelope: &Value) {
@@ -685,13 +767,14 @@ impl IntakePort for Ports {
 
     fn rekey_inline_sent(&self, _key: &str, _from: &str, _to: &str) {}
 
-    fn is_passthrough_provider(&self, _provider: &str) -> bool {
-        skipped("server-chat-around::control_tools (no tools are offered to SDK providers)");
-        false
+    fn is_passthrough_provider(&self, provider: &str) -> bool {
+        passthrough(provider)
     }
 
+    /// The browser tools need a browser service this turn does not have.
     fn passthrough_tools(&self, _with_browser: bool) -> Vec<Value> {
-        Vec::new()
+        skipped("server-browser::dispatch_browser_tool_call (the SDK providers get no browser tools)");
+        control_tools::control_tools()
     }
 
     fn has_browser_service(&self) -> bool {

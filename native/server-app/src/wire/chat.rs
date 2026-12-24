@@ -9,8 +9,9 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(crate) mod git;
+pub(crate) mod hub_ports;
 mod keepers;
-mod ports;
+pub(crate) mod ports;
 mod resume;
 pub(crate) mod route;
 mod stale;
@@ -19,10 +20,11 @@ mod sweeps;
 mod turns;
 
 pub(crate) use turns::Headless;
-pub(crate) use state::{announce_turn, set_turn, TurnEnds};
+pub(crate) use state::TurnEnds;
 
 pub fn install(app: &Arc<App>) {
     state::install(app);
+    hub_ports::install(app);
     app.services.put(Arc::new(Headless::new(app)));
 }
 

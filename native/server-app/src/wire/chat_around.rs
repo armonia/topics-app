@@ -13,11 +13,15 @@ mod browser;
 mod goals;
 mod outbound;
 mod person_key;
+mod turn_services;
+pub(crate) mod wakes;
 pub(crate) mod http;
 pub(crate) mod person;
 
 pub fn install(app: &Arc<App>) {
     person_key::install(app);
+    turn_services::install(app);
+    wakes::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -29,7 +33,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// What Bun arms at boot for this area. The subagent watch and the stall
-/// detector are armed by turns, and the answer relay needs the chat route.
+/// detector are armed by turns, and the answer relay needs the chat route. The
+/// sub-agent wake and the goal loop's boot check-ins start here (`wakes`).
 pub fn start(app: &Arc<App>) {
     backfill::start(app);
+    turn_services::start(app);
+    wakes::start(app);
 }
