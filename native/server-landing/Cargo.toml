@@ -7,6 +7,9 @@ license = "MIT"
 description = "Merging a delivery into main: queue, merge queue, verdicts and protections."
 
 [dependencies]
+# The local hour a person reads, and the times GitHub writes.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fast-glob = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

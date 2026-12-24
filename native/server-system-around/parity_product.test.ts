@@ -15,11 +15,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
+import { execFileSync } from "node:child_process";
 import { startDriver, type Ports } from "./driver_product";
+import { createWaitingStore } from "../../server/attention/waiting-items";
+import { validateOutbound } from "../../shared/ws-outbound";
+import { normalizeViewSpec } from "../../shared/views";
+import { doorToDoorTimeline, trainsTable } from "../../tests/e2e/fixtures/trip-views";
+import { staysCompare } from "../../tests/e2e/fixtures/sitges-compare";
 import * as brief from "../../server/lib/brief-sections";
 import * as warn from "../../server/lib/browser-bridge-warn";
 import * as httpLog from "../../server/lib/http-log";
-import { readRouteFault } from "../../server/lib/route-fault";
+import { applyRouteFault, currentRouteFault, readRouteFault, setRouteFault } from "../../server/lib/route-fault";
 import { readMutedProjects } from "../../server/lib/muted-projects";
 import { tabCloseArchives } from "../../server/lib/tab-close-policy";
 import { NOT_ARCHIVED_SQL } from "../../server/lib/archived-scope";
@@ -32,7 +38,7 @@ import { blankPaneFailure, settledUrl } from "../../server/lib/pane-nav-outcome"
 import { makeOpenPaneFlow } from "../../server/routes/browser-open-pane-flow";
 import { maybeOpenPaneForPageOp } from "../../server/routes/browser-auto-open";
 import { makeFocusPaneFlow } from "../../server/routes/browser-bridge-focus";
-import { announceLoginRequest, resetDetachedLogins, routeLoginDone } from "../../server/routes/browser-login-request";
+import { announceLoginDone, announceLoginRequest, DETACHED_LOGIN_TTL_MS, resetDetachedLogins, routeLoginDone } from "../../server/routes/browser-login-request";
 import { createHubLive } from "../../server/lib/hub-live";
 import * as planService from "../../server/services/plan";
 import { createPlanRouter } from "../../server/routes/plan";
@@ -847,18 +853,19 @@ describe("projects", () => {
   });
 });
 
+const viewPorts: Ports = {
+  escapeHtml: (s) => escapeHtml(s),
+  rankMetrics: (o) => rankMetrics(o),
+  metricLabelsInOrder: (o) => metricLabelsInOrder(o),
+  rankColumns: (s) => rankColumns(s),
+  groupStepsByDay: (s) => groupStepsByDay(s),
+  cellText: (v, c, l) => cellText(v, c, l),
+  formatPrice: (a, c, l) => formatPrice(a, c, l),
+  formatPriceNote: (p, l) => formatPriceNote(p, l),
+  word: (language, key) => (language === "en" ? VIEWS_EN : VIEWS_IT)[key] ?? VIEWS_IT[key] ?? null,
+};
+
 describe("standalone view", () => {
-  const viewPorts: Ports = {
-    escapeHtml: (s) => escapeHtml(s),
-    rankMetrics: (o) => rankMetrics(o),
-    metricLabelsInOrder: (o) => metricLabelsInOrder(o),
-    rankColumns: (s) => rankColumns(s),
-    groupStepsByDay: (s) => groupStepsByDay(s),
-    cellText: (v, c, l) => cellText(v, c, l),
-    formatPrice: (a, c, l) => formatPrice(a, c, l),
-    formatPriceNote: (p, l) => formatPriceNote(p, l),
-    word: (language, key) => (language === "en" ? VIEWS_EN : VIEWS_IT)[key] ?? VIEWS_IT[key] ?? null,
-  };
   const link = { url: 'https://x/?a=1&b="2"', label: "<l>" };
   const price = { amount: 1234.5, currency: "EUR", note: "a night" };
   const specs: any[] = [
@@ -894,6 +901,709 @@ describe("standalone view", () => {
           const fragment = view.renderViewFragment(spec, { language, imageUrl, pageUrl });
           await same("view", { spec, language, pageUrl }, [fragment, view.documentOf(spec.title, language, fragment), view.renderViewAppShell(language), view.viewResourceUri("x")], viewPorts);
         }
+      }
+    }
+  });
+});
+
+// ---- the cases of Bun's own tests, on both sides ----
+
+describe("cases of the Bun tests: small helpers", () => {
+  test("brief sections, muted projects, HTTP line", async () => {
+    const raw = { sections: [{ command: "" }, 3, { command: "a" }, { name: "b", command: "b", timeoutSec: 5 }] };
+    await same("parseSections", { raw }, brief.parseSections(raw));
+    for (const [i, value] of [{ mutedProjects: [] }, { mutedProjects: { "/a": true } }, { mutedProjects: ["/w/alfa", null, 42, "", "/w/beta"] }, { fontSize: 13 }].entries()) {
+      const file = join(root, `muted-${i}.db`);
+      const db = new Database(file);
+      db.run("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)");
+      db.query("INSERT INTO ui_state VALUES ('settings', ?)").run(JSON.stringify(value));
+      db.query("INSERT INTO ui_state VALUES ('sidebar-state', ?)").run(JSON.stringify({ mutedProjects: ["/w/no"] }));
+      await same("settings", { db: file }, [readMutedProjects(db), tabCloseArchives(db)]);
+      db.close();
+    }
+    for (const path of ["/api/browsers/ctx-1/viewers", "/api/browsers/ctx-1", "/api/topics/streaming", "/api/claude-hooks/pre-tool-use", "/api/history/x", "/api/chat"]) {
+      for (const [status, ms] of [[200, httpLog.SLOW_MS], [200, httpLog.SLOW_MS + 1], [404, 5], [409, 3], [500, 900]]) {
+        await same("httpLog", { path, method: "POST", status, ms, now: NOW }, httpLog.httpLogLine(new Date(NOW), "POST", path, status!, ms!));
+      }
+    }
+  });
+
+  test("the bridge's error line, the crafted reasons", async () => {
+    const texts = [
+      "first line\r\nPAGE-DATA second line\n" + "x".repeat(10), "y".repeat(700), "\n  \nthe real reason\nPAGE-DATA", "\x1b[31mred\x1b[0m text\x1b]0;title\x07",
+      "first\u2028PAGE-DATA\u2029more", "y".repeat(499) + "\u{1F600}z", "", "\x1b]0;title\x1b\\after", "x\x1b_", "a\x1b_Gf=1;AAAA\x1b\\b", "a\x1bPq#0\x1b\\b",
+      "a\x9d0;t\x9cb", "a\x9b31mb", "a\x1b(Bb\x1b7", "reason\x1b", "x\x1b]0;never closed", "first\x85PAGE-DATA", "first\rPAGE-DATA", "first\vPAGE-DATA",
+      "first\fPAGE-DATA", "\x9dmojibake\nthe real reason", "\u200b\nreal", "a\u202eb\u2066c", ("\x1b" + ";".repeat(10_000)).repeat(20),
+    ];
+    const cases: Array<[object, unknown]> = [];
+    for (const t of texts) cases.push([{ text: t }, t], [{ error: true, message: t, name: "Error" }, new Error(t)]);
+    cases.push(
+      [{ error: true, message: "\n", name: "TypeError" }, new TypeError("\n")],
+      [{ error: true, message: "", name: "42" }, Object.assign(new Error(""), { name: 42 })],
+      [{ error: true, message: "7", name: "Error" }, Object.assign(new Error("x"), { message: 7 })],
+      [{ error: true, message: null, name: "TypeError" }, Object.assign(new TypeError("x"), { message: undefined })],
+      [{ error: true, message: null, name: "Error" }, Object.assign(new Error("x"), { message: null })],
+      [{ text: "Symbol(page)" }, Symbol("page")], [{ text: "null" }, null], [{ text: "undefined" }, undefined],
+    );
+    const realWarn = console.warn;
+    for (const [rust, value] of cases) {
+      let line = "";
+      console.warn = (l: string) => { line = l; };
+      warn.warnBridgeServerError("tool", "ctx", 500, value);
+      console.warn = realWarn;
+      const [text, warning] = await driver.out("bridge", { reason: rust, now: NOW });
+      expect(text).toBe(warn.bridgeErrorText(value));
+      expect(warning.slice(warning.indexOf(" tool "))).toBe(line.slice(line.indexOf(" tool ")));
+    }
+  });
+
+  test("the route fault armed hot delays only the hit path", async () => {
+    setRouteFault(null);
+    await driver.out("routeFaultHot", { fault: null, path: "/" });
+    for (const [fault, path] of [[{ delayMs: 60, pathPrefix: "/api/topics" }, "/api/topics/x"], [{ delayMs: 60, pathPrefix: "/api/topics" }, "/api/other"], [null, "/api/topics"], [{ delayMs: 5, pathPrefix: "/api/all-boards" }, "/api/all-boards/tasks"]] as const) {
+      const before = currentRouteFault() !== null;
+      setRouteFault(fault);
+      const started = performance.now();
+      await applyRouteFault(path, currentRouteFault());
+      const waited = performance.now() - started;
+      const rust = await driver.out("routeFaultHot", { fault, path });
+      expect([rust.before, rust.prefix]).toEqual([before, currentRouteFault()?.pathPrefix ?? null]);
+      const delayed = !!fault && path.startsWith(fault.pathPrefix);
+      for (const ms of [waited, rust.waited]) expect(ms >= (fault?.delayMs ?? 0) - 2).toBe(delayed || !fault);
+    }
+    setRouteFault(null);
+  });
+});
+
+describe("cases of the Bun tests: panes", () => {
+  const RAW = "/workspace/link/app";
+  const CANON = "/workspace/real/app";
+  const rawId = canonical.projectPaneId(RAW);
+  const canonId = canonical.projectPaneId(CANON);
+  const other = canonical.projectPaneId("/home/x/other");
+  const rawOnly = (): any => ({
+    panes: {
+      [rawId]: { id: rawId, type: "project", title: "app", projectPath: RAW, stableKey: rawId, openedSeq: 7 },
+      "terminal:t1": { id: "terminal:t1", type: "terminal", title: "sh", terminalSessionId: "s1" },
+      [other]: { id: other, type: "project", title: "other", projectPath: "/home/x/other" },
+    },
+    groups: { "group:default": { id: "group:default", paneIds: ["terminal:t1", rawId, other], splitRatio: 0.5, splitAxis: "horizontal" } },
+    groupOrder: ["group:default"],
+    focusedPaneId: rawId,
+    closedStack: [{ id: "browser:b1", pane: { id: "browser:b1", type: "browser", title: "b" }, projectPath: RAW, level: "project", tabOrderSnapshot: [rawId, "browser:b1"] }],
+    tombstones: { "browser:b1": { at: 5, seq: 3 } },
+    lastSeq: 9,
+  });
+  const canon = { [RAW]: CANON };
+  const run = async (value: unknown, map: Record<string, string> = canon) => {
+    const bun = canonical.canonicalPaneSnapshot(value, (p) => map[p] ?? p, 1000);
+    await same("canonical", { value, canon: map, now: 1000 }, { value: bun.value, pairs: bun.pairs, renames: canonical.projectPanesKeyRenames(bun.pairs) }, { projectPanesKey });
+    return bun.value;
+  };
+
+  test("canonical snapshot", async () => {
+    const first = await run(rawOnly());
+    await run(first);
+    const both = rawOnly();
+    both.panes[canonId] = { id: canonId, type: "project", title: "app (real)", projectPath: CANON };
+    both.groups["group:split"] = { id: "group:split", paneIds: [canonId], splitRatio: 0.5, splitAxis: "vertical" };
+    both.groupOrder = ["group:default", "group:split"];
+    await run(both);
+    await run(rawOnly(), {});
+    for (const v of [null, "x", { groups: {} }, { panes: { "project:%E0%A4%A": { id: "project:%E0%A4%A" } } }]) await run(v);
+    const pairs = [{ raw: RAW, canon: CANON }, { raw: RAW, canon: CANON }];
+    await same("renames", { pairs }, canonical.projectPanesKeyRenames(pairs), { projectPanesKey });
+    await same("cascade", { prev: rawOnly(), next: first, already: ["browser:b1"] }, computeCascade({ prev: rawOnly(), next: first, alreadyRetired: new Set(["browser:b1"]) }));
+  });
+
+  test("retirement cascade", async () => {
+    const snap = (o: object) => ({ panes: {}, tombstones: {}, closedStack: [], ...o });
+    const t = { id: "p1", topicId: "t" };
+    const cases: Array<[unknown, unknown, string[]?]> = [
+      [snap({ panes: { p1: { id: "p1", topicId: "topic-a" } } }), snap({ tombstones: { p1: { at: 1700, seq: 9 } } })],
+      [snap({ panes: { p1: { id: "p1", terminalSessionId: "s1" } } }), snap({ tombstones: { p1: 1234 } })],
+      [null, snap({ tombstones: { p1: { at: 10, seq: 1 } }, closedStack: [{ id: "p1", closedAt: 10, pane: { id: "p1" }, topicId: "t9", terminal: { sessionId: "sess-9" } }] })],
+      [snap({ panes: { vecchia: { id: "vecchia", topicId: "t-old" } } }), snap({ tombstones: { vecchia: { at: 5, seq: 1 } }, closedStack: [{ id: "altra" }] })],
+      [snap({ panes: { util: { id: "util" } } }), snap({ tombstones: { util: { at: 3, seq: 1 } } })],
+      [snap({ panes: { p1: t } }), snap({})],
+      [null, snap({ panes: { p1: t }, tombstones: { p1: { at: 9, seq: 1 } } })],
+      [null, snap({ tombstones: { p1: { at: 1, seq: 1 } } }), ["p1"]],
+      [snap({ panes: { p1: t } }), snap({ tombstones: { p1: { seq: 3 } } })],
+      [null, "dark"],
+      [null, null],
+      [null, snap({ panes: { p1: t } }), ["p1"]],
+      [snap({ panes: { p1: t } }), snap({ tombstones: { p1: { at: 99, seq: 4 } } })],
+      [null, snap({}), ["p1"]],
+      [null, snap({ panes: { p1: { id: "p1" } }, tombstones: { p1: { at: 1, seq: 1 } } }), ["p1"]],
+    ];
+    for (const [prev, next, already = []] of cases) await same("cascade", { prev, next, already }, computeCascade({ prev, next, alreadyRetired: new Set(already) }));
+  });
+});
+
+describe("cases of the Bun tests: browser pane", () => {
+  test("where the pane landed", async () => {
+    const REF = "/api/media?path=%2Ftmp%2Fspec.pdf";
+    for (const [requested, reached] of [["http://127.0.0.1:8899/x.pdf", "about:blank"], [REF, ""], ["https://example.com", "https://example.com/"], [REF, `http://127.0.0.1:13333${REF}`], ["https://a.test/", "https://b.test/landed"], [REF, "http://127.0.0.1:13333/api/media?path=%2Ftmp%2Fother.pdf"]]) {
+      await same("nav", { requested, reached }, [settledUrl(requested!, reached!), blankPaneFailure(requested!, reached!)]);
+    }
+  });
+
+  test("what the opening leaves, page by page and surface by surface", async () => {
+    const shot = join(root, "shot.jpg");
+    writeFileSync(shot, "jpg");
+    const home = join(root, "shown-home");
+    process.env.TOPICS_HOME = home;
+    const cases: Array<[Record<string, unknown>, string | null]> = [
+      [{ url: `/api/media?path=${encodeURIComponent("/m/a b.png")}` }, null],
+      [{ url: "https://example.com/" }, null],
+      [{ url: "https://nope.invalid/", navigationFatal: false }, "about:blank"],
+      [{ url: "/api/media?path=%2Fm%2Fpage.html" }, null],
+      [{ url: "http://127.0.0.1:5173/a" }, null],
+      [{ url: "http://127.0.0.1:5173/b" }, null],
+      [{ url: "https://example.com/private" }, "https://example.com/login"],
+      [{ url: "https://example.com/", surface: "agent" }, null],
+      [{ url: "https://example.com/", surface: "card" }, null],
+      [{ url: "https://example.com/", surface: "terminal" }, null],
+    ];
+    for (const [extra, reached] of cases) {
+      const options = { contextId: "ctx", projectPath: null, ...extra } as { url: string; contextId: string; surface?: string; navigationFatal?: boolean; projectPath: null };
+      const ports = (log: unknown[]): Ports => ({
+        announce: (u) => void log.push(u),
+        broadcast: (m) => void log.push(m),
+        waitForAttachedPane: () => true,
+        dispatch: (tool, args: { url?: string }) => (log.push(tool), { result: tool === "browser_screenshot" ? { path: shot } : { url: reached ?? args.url, title: "T" } }),
+        portWarning: () => null,
+        isMediaRef: (u) => isMediaRef(u),
+      });
+      const bunLog: unknown[] = [];
+      const bunPorts = ports(bunLog);
+      const res = await makeOpenPaneFlow({
+        json: (body, status = 200) => Response.json(body, { status }),
+        broadcastToAll: (m) => void bunPorts.broadcast!(m),
+        waitForAttachedPane: async () => true,
+        paneWaitMs: 10,
+        portOwnershipWarning: async () => undefined,
+        dispatch: (async (tool: string, args: unknown) => (bunPorts.dispatch!(tool, args) as { result: unknown }).result) as never,
+      })({ ...options, service: {} as never, announce: (u) => void bunPorts.announce!(u) } as never);
+      const rustLog: unknown[] = [];
+      const rust = await driver.out("openPane", { options, home, now: Date.now() }, ports(rustLog));
+      const stamp = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/opened\/\d+-/g, "opened/N-"));
+      expect(stamp(rust)).toEqual(stamp({ status: res.status, body: await res.json() }));
+      expect(rustLog).toEqual(bunLog);
+    }
+    delete process.env.TOPICS_HOME;
+  });
+
+  test("auto-open: agent chats stay headless", async () => {
+    const attempts = new Map<string, number>();
+    const base = { id: "t1", projectPath: "/tmp", browserState: { url: "https://example.com/last" } };
+    for (const [i, extra] of [{ mcpPolicy: "bridge-only" }, { parentId: "jarvis-canali" }, {}].entries()) {
+      const topic = { ...base, ...extra };
+      const contextId = `agent-${i}`;
+      let bun = 0;
+      await maybeOpenPaneForPageOp(
+        { paneAttachedTo: () => false, openPaneFlow: async () => (bun++, new Response("{}")), markNavigated: () => {}, isTaskTopic: () => false, attempts, now: () => 1 },
+        { toolName: "browser_screenshot", topic: topic as never, contextId, hasOverride: false, service: { getUrl: () => null } as never, announce: () => {} },
+      );
+      let rust = 0;
+      await driver.out("autoOpen", { toolName: "browser_screenshot", topic, contextId, hasOverride: false, now: 1, home: root }, {
+        isTaskTopic: () => false, isAgentOwned: (t) => isAgentOwnedTopic(t), paneAttachedTo: () => false, liveUrl: () => null, markNavigated: () => void rust++,
+        announce: () => {}, waitForAttachedPane: () => true, dispatch: () => ({ result: {} }), portWarning: () => null, isMediaRef: () => false, broadcast: () => {},
+      });
+      expect(rust).toBe(bun);
+    }
+  });
+
+  test("one detached window per topic, back to main when the wait ends", async () => {
+    resetDetachedLogins();
+    await driver.out("loginReset");
+    const bunLog: unknown[] = [];
+    const rustLog: unknown[] = [];
+    const topicOf = (key: string) => (key === "sess-jarvis" ? "jarvis" : null);
+    const ports: Ports = { broadcast: (m) => void rustLog.push(m), topicBySessionKey: topicOf, recordNotice: () => {} };
+    const deps = (now: number) => ({ broadcastToAll: (m: unknown) => void bunLog.push(m), getTopicBySessionKey: (k: string) => (topicOf(k) ? { id: topicOf(k)! } : null), now: () => now });
+    let now = Date.now();
+    const request = async (args: any) => {
+      announceLoginRequest(deps(now), args);
+      await driver.out("loginRequest", { ...args, now }, ports);
+    };
+    const done = async (args: any) => same("loginDoneDirect", { ...args, now }, announceLoginDone(deps(now), args), ports);
+    const jarvis = (contextId: string) => ({ contextId, url: "https://x.test/login", detached: true, sessionKey: "sess-jarvis" });
+    for (const reason of ["logged_in", "timeout"]) {
+      await request(jarvis("login-1"));
+      await request(jarvis("login-1"));
+      await request(jarvis("login-2"));
+      await done({ contextId: "login-2", reason, sessionKey: "sess-jarvis" });
+      await done({ contextId: "login-1", reason, sessionKey: "sess-jarvis" });
+      await request({ contextId: "login-3", url: "u", detached: true, topicId: "fresh-" + reason });
+    }
+    await request({ contextId: "a", url: "u", detached: false, topicId: "t1" });
+    await done({ contextId: "a", reason: "logged_in", topicId: "t1" });
+    await request({ contextId: "b", url: "u", detached: true, topicId: "t1" });
+    await done({ contextId: "other", reason: "logged_in", topicId: "t1" });
+    await request({ contextId: "b2", url: "u", detached: true, topicId: "t2" });
+    now += DETACHED_LOGIN_TTL_MS + 1;
+    await request({ contextId: "c", url: "u", detached: true, topicId: "t1" });
+    await done({ contextId: "b2", reason: "timeout", topicId: "t2" });
+    expect(rustLog).toEqual(plain(bunLog));
+  });
+});
+
+describe("cases of the Bun tests: live hub", () => {
+  type Answer = { status: number; body: string; throw?: string };
+  const agent = (lastActivity: number, tokens: number) => ({
+    kind: "sessione", provider: "claude", model: "Opus", depth: 0, title: "[claude] raw", work: "Seguito T8", startedAt: 1_793_000_040_000, lastActivity,
+    use: { tokens, hourTokens: tokens, pct: 0.158 }, open: { url: "claude://claude.ai/epitaxy/x", via: "Claude Code desktop" }, cwd: "/secret",
+  });
+  const projectRow = (lastActivity: number, tokens: number) => ({
+    name: "acme-web", state: "attivo", total: 12, claude: 4, codex: 8, muse: 0, what: "Sito Acme", dir: "~/moves",
+    lastSeen: { at: lastActivity, provider: "codex", cwd: "/secret" }, dirMissing: false,
+    agents: { count: 1, models: [{ provider: "claude", model: "Opus", n: 1 }], opus: 1, opusMs: 3_600_000, list: [agent(lastActivity, tokens)] },
+  });
+  const initial = (): Record<string, unknown> => ({
+    pace: [{ provider: "claude", pct: 40 }], mac: { cpu: 10 }, services: [], attesa: { items: [] }, alerts: { firing: [] }, gates: { classes: {} },
+    "automations/summary": { broken: 0 }, live: { projects: [{ name: "acme-web", total: 12, agents: { count: 1 }, lastSeen: { at: 1 } }] },
+    forecast: { at: 1_000, headline: { title: "x" }, providers: [{ id: "claude", status: "corto", level: 2, runsOutAt: 3_601_000, right: "r", sub: "3 account", ends: {} }] },
+    pc: { pc: "chiuso", perche: "da 1 min" },
+  });
+
+  /** Two readers, one per side, over the same fake hub; each logs its own reads and frames. */
+  async function world(base: string | null = "http://hub", waiting?: [ReturnType<typeof createWaitingStore>, ReturnType<typeof createWaitingStore>]) {
+    const state = { answers: initial(), down: false, clock: 1_000, attesaLater: null as unknown };
+    const logs = [[], []] as [any[], any[]];
+    const attesaReads = [0, 0];
+    const get = (side: 0 | 1, url: string): Answer => {
+      logs[side].push(["get", url]);
+      if (state.down) return { status: 0, body: "", throw: "ECONNREFUSED" };
+      const path = url.slice("http://hub/api/".length);
+      let value = state.answers[path];
+      if (path === "attesa" && state.attesaLater && ++attesaReads[side]! > 1) value = state.attesaLater;
+      return { status: 200, body: value === undefined ? "" : JSON.stringify(value) };
+    };
+    const bun = createHubLive({
+      base: () => base,
+      broadcast: (f) => void logs[0].push(["frame", f]),
+      hasClients: () => true,
+      now: () => state.clock,
+      waiting: waiting?.[0],
+      fetchImpl: (async (url: string) => {
+        const r = get(0, url);
+        if (r.throw) throw new Error(r.throw);
+        return new Response(r.body, { status: r.status });
+      }) as never,
+    });
+    const theirs = waiting?.[1];
+    const ports: Ports = {
+      base: () => base, get: (url) => get(1, url), broadcast: (f) => void logs[1].push(["frame", f]), now: () => state.clock,
+      waiting: (items) => {
+        if (!theirs) return null;
+        if (Array.isArray(items)) theirs.ingestHubItems(items);
+        theirs.syncCards();
+        return theirs.list();
+      },
+    };
+    await driver.out("hubNew", { topics: HUB_LIVE_TOPICS }, ports);
+    // An unreadable body is an error on both sides, but each engine words it its own way.
+    const worded = (v: unknown) => JSON.parse(JSON.stringify(v ?? null).replace(/"hub not reachable: (?!ECONNREFUSED)[^"]*(\\"[^"]*)*"/g, '"hub not reachable: <parse>"'));
+    // The waiting inbox mints a random id per store.
+    const frames = (side: 0 | 1) =>
+      worded(logs[side].filter((e) => e[0] === "frame").map((e) => e[1])).map((f: unknown) => JSON.parse(JSON.stringify(f).replace(/"id":"[0-9a-f]{8}"/g, '"id":"ID"')));
+    const gets = (side: 0 | 1) => logs[side].filter((e) => e[0] === "get").map((e) => e[1]).sort();
+    const check = () => {
+      expect(frames(1)).toEqual(frames(0));
+      expect(gets(1)).toEqual(gets(0));
+      for (const f of frames(1)) expect(validateOutbound(f).ok).toBe(true);
+    };
+    return {
+      state, check, frames, gets,
+      async tick() { await bun.tick(); await driver.out("hubTick", {}, ports); check(); },
+      async refresh() { await bun.refresh(); await driver.out("hubRefresh", {}, ports); check(); },
+      async snapshot() { const mine = await bun.snapshot(); expect(worded(await driver.out("hubSnapshot", {}, ports))).toEqual(worded(mine)); check(); },
+      async together(ops: Array<"tick" | "refresh" | "snapshot">, during?: () => void) {
+        const running = ops.map((op) => bun[op]());
+        during?.();
+        await Promise.all(running);
+        await driver.out("hubConcurrent", { ops }, ports);
+        check();
+      },
+    };
+  }
+
+  test("frames, silence, errors, down, slow topics, snapshot", async () => {
+    const w = await world();
+    await w.snapshot();
+    await w.snapshot();
+    await w.tick();
+    w.state.answers.mac = { cpu: 90 };
+    await w.tick();
+    w.state.down = true;
+    await w.tick();
+    await w.tick();
+    w.state.clock += 20_000;
+    await w.snapshot();
+    w.state.down = false;
+    await w.tick();
+    w.state.answers.mac = undefined;
+    await w.tick();
+    w.state.answers = initial();
+    w.state.answers.forecast = { at: 9_000, providers: [{ id: "claude", status: "corto", level: 2, runsOutAt: 3_009_000, right: "r", sub: "3 account" }] };
+    for (let i = 0; i < 8; i++) await w.tick();
+    w.state.down = true;
+    await w.tick();
+    w.state.down = false;
+    w.state.clock += 15_000;
+    await w.snapshot();
+    expect(w.frames(0).length).toBeGreaterThan(30);
+  });
+
+  test("projects coarsened, links dropped, agents outside Topics", async () => {
+    const w = await world();
+    const t0 = 1_793_000_040_000;
+    const tabbed = (via: string | null) => ({ provider: "claude", ...(via ? { open: { via } } : {}) });
+    for (const projects of [
+      [projectRow(t0 + 1_000, 785_799)],
+      [projectRow(t0 + 20_000, 786_100)],
+      [{ name: "acme-web", state: "frenato", why: "budget", brake: "Muse → 20:07", total: 12 }],
+      [{ name: "x", agents: { count: 1, list: [{ open: { url: "javascript:alert(1)", via: "x" } }] } }],
+      [{ name: "a", agents: { count: 3, list: [tabbed("tab Topics"), tabbed(null), tabbed("Claude Code desktop")] } }, { name: "b", agents: { count: 1, list: [{ kind: "codex" }] } }],
+    ]) {
+      w.state.answers.live = { projects };
+      await w.tick();
+    }
+  });
+
+  test("concurrent reads are shared, a refresh reads anew", async () => {
+    const shared = await world();
+    await shared.together(["tick", "tick", "tick"]);
+    expect(shared.gets(1).length).toBe(HUB_LIVE_TOPICS.length);
+    await shared.together(["tick", "snapshot"]);
+    const fresh = await world();
+    fresh.state.attesaLater = { items: [{ id: "a" }] };
+    await fresh.together(["tick", "refresh"]);
+    expect(fresh.gets(1).length).toBe(2 * HUB_LIVE_TOPICS.length);
+    await fresh.snapshot();
+    const after = await world();
+    await after.together(["refresh", "tick"]);
+  });
+
+  test("no hub means no read", async () => {
+    const w = await world(null);
+    await w.tick();
+    await w.snapshot();
+    expect(w.gets(1)).toEqual([]);
+  });
+
+  test("the waiting inbox drops an item whose card left review", async () => {
+    let card = { status: "review", waits: true };
+    const stores = [0, 1].map(() => createWaitingStore({ cardOf: () => card, now: () => 5_000 } as never)) as [ReturnType<typeof createWaitingStore>, ReturnType<typeof createWaitingStore>];
+    for (const s of stores) s.open({ tipo: "vista", title: "look", link: "#task=card-abc-123" });
+    const w = await world("http://hub", stores);
+    const items = () => w.frames(1).filter((f: any) => f.topic === "attesa").at(-1).data.items.length;
+    await w.tick();
+    expect(items()).toBe(1);
+    card = { status: "done", waits: false };
+    await w.tick();
+    expect(items()).toBe(0);
+  });
+});
+
+describe("cases of the Bun tests: plan and projects", () => {
+  const T0 = NOW;
+  const iso = (daysAgo: number) => new Date(T0 - daysAgo * 86_400_000).toISOString();
+  function bench() {
+    const db = planDb();
+    db.run("ALTER TABLE projects ADD COLUMN parent_id TEXT");
+    db.run("ALTER TABLE projects ADD COLUMN merge_mode TEXT NOT NULL DEFAULT 'accorpa'");
+    let n = 0;
+    const set = (id: string, cols: Record<string, unknown>) => {
+      db.run("PRAGMA foreign_keys = OFF");
+      for (const [k, v] of Object.entries(cols)) db.query(`UPDATE tasks SET ${k} = ? WHERE id = ?`).run(v as never, id);
+      db.run("PRAGMA foreign_keys = ON");
+    };
+    const task = (id: string, o: Record<string, unknown> = {}) => {
+      const r: Record<string, unknown> = { id, project_id: "p1", text: `card ${id}`, status: "todo", created_at: iso(1), updated_at: iso(1), ...o };
+      db.query(`INSERT INTO tasks (${Object.keys(r).join(",")}) VALUES (${Object.keys(r).map(() => "?").join(",")})`).run(...(Object.values(r) as never[]));
+    };
+    const comment = (taskId: string, content: string, author = "agent:claude") =>
+      db.query("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?,?,?,?,?)").run(`c${n++}`, taskId, author, content, iso(0));
+    const project = (id: string, name: string | null, path: string | null) => db.query("INSERT INTO projects (id, name, path) VALUES (?,?,?)").run(id, name, path);
+    const area = (projectId = "p1") => (planService.createArea(db, { projectId, name: "A" }) as any).id as string;
+    const milestone = (areaId: string) => (planService.createMilestone(db, { areaId, title: "M" }) as any).id as string;
+    /** Both sides read the same rows. */
+    const tree = async (ownerNames: string[] = [], knownDirs: string[] = []) => {
+      const file = toFile(db);
+      for (const includeDone of [false, true]) {
+        const bun = planService.buildPlan(db, { now: T0, ownerNames, knownDirs, includeDone });
+        await same("buildPlan", { db: file, now: T0, ownerNames, knownDirs, includeDone }, bun, planPorts(db));
+      }
+    };
+    return { db, set, task, comment, project, area, milestone, tree };
+  }
+
+  test("counts, sub-cards, order, folders and names", async () => {
+    let b = bench();
+    let m = b.milestone(b.area());
+    b.task("t1", { status: "done" }); b.task("t2", { status: "in_progress" }); b.task("t3");
+    planService.linkTask(b.db, "t1", m); planService.linkTask(b.db, "t2", m);
+    await b.tree();
+
+    b = bench();
+    m = b.milestone(b.area());
+    for (const id of ["mom", "kid", "grandkid", "orphan", "gone"]) b.task(id);
+    b.set("kid", { parent_task_id: "mom" }); b.set("grandkid", { parent_task_id: "kid" });
+    b.set("orphan", { parent_task_id: "gone" }); b.set("gone", { archived: 1 });
+    planService.linkTask(b.db, "mom", m);
+    await b.tree();
+
+    b = bench();
+    b.task("a1", { project_id: "zeta" }); b.task("b1", { project_id: "alfa" }); b.task("c1", { project_id: "chiuso", status: "done" });
+    for (const i of [1, 2, 3]) b.task(`big${i}`, { project_id: "big" });
+    b.task("s1", { project_id: "small" }); b.task("s2", { project_id: "small", status: "done" });
+    b.area("small");
+    await b.tree();
+    b.task("w1", { project_id: "waiter", status: "review" });
+    await b.tree();
+
+    b = bench();
+    b.project("px", "quadra", "/Users/me/Projects/quadra");
+    b.project("x1", "same", null); b.project("x2", "same", null);
+    b.project("mother", "Sito", "/w/sito"); b.project("child", "Nuvola", "/w/nuvola");
+    b.db.run("UPDATE projects SET parent_id = 'mother' WHERE id = 'child'");
+    b.task("q1", { project_id: "px" }); b.task("v1", { project_id: "virtual" });
+    b.task("a1", { project_id: "x1" }); b.task("b1", { project_id: "x2" });
+    b.task("c1", { project_id: projectIdForPath("/w/nuvola") });
+    b.task("n1", { project_id: "/Users/x/workspace/topics-app" }); b.task("n2", { project_id: "quadra-lh40qh" });
+    b.task("n3", { project_id: "405fbb0d-6fdd-4874-b52d-ce96180f9e2a" });
+    await b.tree();
+  });
+
+  test("milestones, signals, duplicates and sources", async () => {
+    let b = bench();
+    let a = b.area();
+    let m = b.milestone(a);
+    b.task("t1", { status: "done" }); planService.linkTask(b.db, "t1", m);
+    await b.tree();
+    const m2 = b.milestone(a);
+    b.task("t2"); planService.linkTask(b.db, "t2", m); planService.linkTask(b.db, "t2", m2);
+    await b.tree();
+    planService.deleteArea(b.db, a);
+    await b.tree();
+
+    b = bench();
+    b.task("re", { delivery_commit: "abc123" });
+    b.task("a", { text: "Fix the login redirect loop on expired sessions", created_at: iso(3) });
+    b.task("b", { text: "Fix the login redirect loop on expired sessions", created_at: iso(2) });
+    b.task("t1", { delivery_branch: "feat/x" });
+    planService.addSource(b.db, { taskId: "t1", kind: "pr", label: "PR 12", url: "https://x/12" });
+    await b.tree();
+
+    const base = { status: "todo", assigned_topic_id: "x" as string | null, delivery_commit: null as string | null, landing_state: null as string | null, updated_at: iso(1) };
+    const signals: Array<[Record<string, unknown>, string | null]> = [
+      [{ delivery_commit: "c" }, null], [{ status: "backlog", landing_state: "landed" }, null], [{ delivery_commit: "c", status: "done" }, null],
+      [{ delivery_commit: "c", status: "review" }, null], [{ assigned_topic_id: null }, null], [{ assigned_topic_id: null }, "Anna"],
+      [{ updated_at: iso(8) }, null], [{ updated_at: iso(6) }, null],
+    ];
+    for (const [patch, owner] of signals) {
+      const task = { ...base, ...patch };
+      await same("signals", { task, owner, now: T0 }, planService.cardSignals(task as never, owner, T0));
+    }
+    const list = [{ status: "done" }, { status: "todo" }, { status: "todo" }];
+    await same("countCards", { cards: list }, planService.countCards(list));
+    const card = (status: string, stage: string | null = null) => ({ status, stage, dispatchState: null, signals: [] });
+    for (const cards of [[card("review", "ci")], [card("review"), card("review", "ci")], [card("review"), card("todo")], []]) {
+      await same("activity", { cards }, planService.activityOf(cards as never), planPorts(b.db));
+    }
+  });
+
+  test("what waits for the person, activity, grouping parents", async () => {
+    let b = bench();
+    b.task("rev", { project_id: "pa-review", status: "review" });
+    b.task("ci", { project_id: "pb-ci", status: "review" }); b.set("ci", { stage: "ci" });
+    b.task("ask", { project_id: "pc-question", status: "in_progress" }); b.comment("ask", "Prima:\n```question\nPostgres o SQLite?\n- Postgres\n- SQLite\n```");
+    b.task("answered", { project_id: "pd-answered" }); b.comment("answered", "```question\nVa bene?\n- sì\n```"); b.comment("answered", "sì", "user");
+    b.task("human", { project_id: "pe-human", status: "in_progress" }); b.set("human", { human_ask: "Ti piace il colore?" });
+    b.task("closed", { project_id: "pf-closed", status: "done" }); b.comment("closed", "```question\nE questa?\n```");
+    b.task("waits", { project_id: "pw-waits", status: "backlog" }); b.set("waits", { description: "Piano.\naspetta: dora — completo?" });
+    b.task("failed", { project_id: "px-failed", status: "backlog" }); b.set("failed", { dispatch_state: "failed", dispatch_error: "CLI exited 1" });
+    b.task("blocked", { project_id: "px-blocked", status: "backlog" }); b.set("blocked", { dispatch_state: "blocked", dispatch_error: "no worktree" });
+    b.task("waited", { project_id: "pz-waited", status: "backlog" }); b.set("waited", { dispatch_state: "waited_out" });
+    await b.tree();
+    await b.tree(["Dora"]);
+
+    b = bench();
+    const a = b.area();
+    const m1 = b.milestone(a), m2 = b.milestone(a);
+    b.task("w1", { status: "in_progress" }); b.task("w2", { status: "in_progress" }); b.task("t1");
+    b.set("w1", { dispatch_state: "working" }); b.set("w2", { dispatch_state: "starting" });
+    b.task("r1", { status: "review" }); b.task("old", { updated_at: iso(30) });
+    planService.linkTask(b.db, "w1", m1); planService.linkTask(b.db, "t1", m1); planService.linkTask(b.db, "r1", m2);
+    b.task("q1", { project_id: "p2", updated_at: iso(30) });
+    await b.tree();
+
+    b = bench();
+    b.task("box", { status: "backlog" }); b.task("k1"); b.task("k2"); b.task("solo"); b.task("idle", { status: "in_progress" });
+    b.set("k1", { parent_task_id: "box" }); b.set("k2", { parent_task_id: "box" });
+    await b.tree();
+    b.set("box", { dispatch_attempts: 1 });
+    await b.tree();
+    b.set("box", { status: "done" });
+    await b.tree();
+
+    b = bench();
+    const area = b.area();
+    const m = b.milestone(area), other = b.milestone(area);
+    b.task("mom", { status: "backlog" });
+    for (const k of ["k1", "k2", "k3"]) { b.task(k); b.set(k, { parent_task_id: "mom" }); }
+    planService.linkTask(b.db, "k1", m); planService.linkTask(b.db, "k2", m); planService.linkTask(b.db, "k3", other);
+    await b.tree();
+  });
+
+  test("names, the picker's label-only, the registry read", async () => {
+    const ports: Ports = { projectIdForPath: (p) => projectIdForPath(p) };
+    const cases: Array<[any[], string[]]> = [
+      [[{ id: "row1", name: "Zeta rinominato", path: "/x/alfa" }], ["/x/alfa", "/x/beta"]],
+      [[{ id: "x1", name: "n", path: null }, { id: "x2", name: "n", path: null }], []],
+      [[], ["/a/app", "/b/app"]],
+      [[{ id: "r", name: "Uno", path: "/x/uno/" }, { id: "old", name: "Uno", path: "/y/uno", archived: 1 }], ["/x/uno"]],
+      [[{ id: "rowh", name: "Nascosto", path: "/x/.nascosta/h" }, { id: "rowb", name: "Alfa", path: "/x/cartella-b" }], ["/x/cartella-a", "/x/cartella-b"]],
+    ];
+    for (const [registered, dirs] of cases) {
+      await same("projectNames", { registered, dirs }, { entries: [...displayName.buildProjectNames(registered, dirs)], picker: displayName.listPickerProjects(registered, dirs) }, ports);
+    }
+    for (const [path, name] of [["/x/Projects/cartella", "Nome vero"], ["/x/Projects/cartella/", "  "], ["/x/Projects/cartella", null]]) {
+      await same("displayName", { path, name }, displayName.projectDisplayName(path, name));
+    }
+    for (const [i, ddl] of [null, "CREATE TABLE projects (id TEXT, name TEXT, path TEXT)"].entries()) {
+      const file = join(root, `registry-${i}.db`);
+      const db = new Database(file);
+      if (ddl) { db.run(ddl); db.run("INSERT INTO projects VALUES ('a', 'A', '/x/a')"); }
+      else db.run("CREATE TABLE unrelated (x)");
+      await same("registered", { db: file }, displayName.loadRegisteredProjects(db));
+      db.close();
+    }
+  });
+
+  test("family backfill over a real linked worktree", async () => {
+    const base = join(root, "git-family");
+    const main = join(base, "shopcms"), worktree = join(base, "wt", "shopcms", "moduli"), sibling = join(base, "acme-site");
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", args, { cwd, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+    for (const dir of [main, sibling]) {
+      mkdirSync(dir, { recursive: true });
+      git(dir, "init", "-q", "-b", "main");
+      writeFileSync(join(dir, "a.txt"), "a");
+      git(dir, "add", ".");
+      git(dir, "commit", "-q", "-m", "init");
+    }
+    mkdirSync(join(base, "wt", "shopcms"), { recursive: true });
+    git(main, "worktree", "add", "-q", "-b", "moduli", worktree);
+    const make = () => {
+      const db = new Database(":memory:");
+      db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL, color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
+      db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
+      const add = db.query("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES (?,?,?,?,'t','t')");
+      add.run("p-main", "shopcms", "shopcms", main);
+      add.run("p-wt", "moduli", "shopcms-moduli", worktree);
+      add.run("p-site", "acme-site", "acme-site", sibling);
+      return db;
+    };
+    const worktreeRoot = join(base, "root");
+    const gone = "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p-gone', 'gone', 'gone', '" + join(worktreeRoot, "shopcms", "vanished") + "', 't', 't')";
+    const scenarios: Array<{ before?: string; apply?: boolean; rounds?: string[] }> = [
+      { rounds: [""] },
+      { rounds: ["", "UPDATE projects SET parent_id = NULL, merge_mode = 'separa' WHERE id = 'p-wt'"] },
+      { apply: false },
+      { before: gone },
+      { before: "DELETE FROM projects WHERE id = 'p-main'" },
+    ];
+    for (const { before, apply = true, rounds = [] } of scenarios) {
+      const bunDb = make(), rustDb = make();
+      const lookup = {
+        worktreeRoot,
+        worktreeOwner: (p: string) => (rustDb.query("SELECT 1 FROM sqlite_master WHERE name = 'worktrees'").get() ? ((rustDb.query("SELECT project_id FROM worktrees WHERE abs_path = ?").get(p) as { project_id: string } | null)?.project_id ?? null) : null),
+      };
+      const ports: Ports = {
+        familyRows: () => loadFamilyRows(rustDb),
+        slugs: () => Object.fromEntries((rustDb.query("SELECT id, slug FROM projects").all() as any[]).map((r) => [r.id, r.slug])),
+        projectsInsideWorktrees: (rows) => projectsInsideWorktrees(rows, lookup),
+        canonicalProjectFor: (path, rows) => canonicalProjectFor(path, rows, lookup),
+        refusesParent: (family, child, parent) => refuseParent(family, child, parent) !== null,
+        setParent: (child, parent) => void rustDb.query("UPDATE projects SET parent_id = ?, merge_mode = 'accorpa' WHERE id = ? AND parent_id IS NULL AND merge_mode <> 'separa'").run(parent, child),
+      };
+      const dump = (db: Database) => db.query("SELECT id, parent_id, merge_mode FROM projects ORDER BY id").all();
+      const round = async () => {
+        await same("backfill", { apply }, backfillProjectParents(bunDb, { apply, worktreeRoot }), ports);
+        expect(dump(rustDb)).toEqual(dump(bunDb));
+      };
+      if (before) for (const db of [bunDb, rustDb]) db.run(before);
+      await round();
+      for (const change of rounds) {
+        if (change) for (const db of [bunDb, rustDb]) db.run(change);
+        await round();
+      }
+    }
+  });
+
+  test("known directories: markers, broad roots, raw inputs, siblings", async () => {
+    const base = join(root, "known2");
+    const workspace = join(base, "app-data", "workspace");
+    const home = join(base, "home"), project = join(home, "Projects", "app"), real = join(base, "vero");
+    for (const d of [join(workspace, "dashboard"), join(workspace, "husk"), join(workspace, "new"), project, real]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(workspace, "dashboard", "package.json"), "{}");
+    symlinkSync(real, join(base, "link"));
+    const previous = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const round = async () => {
+        const topics = [home, join(base, "link"), join(base, "sparita"), project, project];
+        const terminals = [home, "/", base, project];
+        const ui = [JSON.stringify({ id: `project:${encodeURIComponent(home)}` })];
+        const inputs = new Set<string>();
+        const dirs = knownProjectDirs({
+          db: { query: (sql: string) => ({ all: () => (sql.includes("terminal") ? terminals.map((cwd) => ({ cwd })) : ui.map((value) => ({ value }))) }) },
+          loadTopics: () => ({ topics: {} }), topicProjectPaths: () => topics, worktreeStore: { list: () => [] }, workspaceDir: workspace,
+        }, inputs);
+        for (const probe of [join(home, ".ssh", "known_hosts"), join(project, "src", "a.ts"), join(base, "link")]) {
+          await same("knownDirs", { probe }, { dirs: [...dirs], inputs: [...inputs], inside: isInsideKnownProject(probe, dirs) }, {
+            projectStorePaths: () => [], topicPaths: () => topics, worktreePaths: () => [], terminalCwds: () => terminals, uiStateValues: () => ui,
+            workspaceProjects: () => scanWorkspaceProjects(workspace), homeDir: () => homeDir(), isBroadCwd: (d, h) => isBroadCwd(d, h),
+          });
+        }
+      };
+      await round();
+      writeFileSync(join(workspace, "new", "CLAUDE.md"), "# new");
+      await round();
+    } finally {
+      process.env.HOME = previous;
+    }
+    const allowed = ["/Users/me/proj"];
+    for (const probe of ["/Users/me/proj", "/Users/me/proj/src/a.ts", "/Users/me/proj-segreto", "/Users/me", "/Users/me/proj/", "/Users/me/proj/..cache"]) {
+      await same("inside", { probe, allowed }, isInsideKnownProject(probe, new Set(allowed)));
+    }
+    for (const value of ['{"panes":["project:/home/me/proj","project:%2Fhome%2Fme%2Fp2"]}', '{"panes":["project:C:\\\\Users\\\\me\\\\proj","project:C%3A%5CUsers%5Cme%5Cp2"]}']) {
+      await same("tokens", { value }, projectPathTokensIn(value));
+    }
+  });
+});
+
+describe("cases of the Bun tests: the route table and the view", () => {
+  test("a router that answers with an error stops the walk", async () => {
+    const table = [null, { answer: null }, { answer: "boom" }, { answer: "after" }];
+    await same("dispatchRoutes", { table }, "boom");
+  });
+
+  test("the fixtures of the MCP views, and text that stays text", async () => {
+    const spec = (input: unknown) => {
+      const r = normalizeViewSpec(input as never);
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.spec;
+    };
+    const evil = '<img src=x onerror="alert(1)">';
+    const specs = [trainsTable(), doorToDoorTimeline(), staysCompare("/i"), { view: "table", title: evil, verdict: evil, columns: [evil, "n"], rows: [{ cells: [evil, 1], note: evil }], footnote: evil }].map(spec) as any[];
+    for (const s of specs) {
+      for (const language of ["it", "en"] as const) {
+        const fragment = view.renderViewFragment(s, { language, imageUrl: (src) => `/img/${src}` });
+        await same("view", { spec: s, language }, [fragment, view.documentOf(s.title, language, fragment), view.renderViewAppShell(language), view.viewResourceUri("x")], viewPorts);
       }
     }
   });
