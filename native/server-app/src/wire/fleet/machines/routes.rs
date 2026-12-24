@@ -31,7 +31,7 @@ use topics_server_worktrees::cleanup::SummarySource;
 
 use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
-use super::{routes_delegated, routes_primary};
+use super::{agents, routes_delegated, routes_primary};
 
 pub type St = Extension<Arc<Machines>>;
 
@@ -510,6 +510,7 @@ struct Kept {
 pub struct OverviewMemory {
     history: Mutex<HashMap<String, Vec<Value>>>,
     remotes: Mutex<HashMap<String, Kept>>,
+    parked: agents::ParkedMemory,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -583,6 +584,23 @@ fn local_metrics(m: &Machines) -> Value {
     serde_json::to_value(read_local_metrics(js::now_ms(), &ports::Gauges(m.db.clone()))).unwrap_or(Value::Null)
 }
 
+/// The agents are an extra on the row: a failed read must not take the gauges
+/// down with it.
+async fn agents_by_machine(m: &Arc<Machines>, local_id: Option<String>, machines: &[Machine]) -> HashMap<String, Value> {
+    let machines: Vec<(String, bool)> = machines.iter().map(|row| (text(&row.id).to_string(), !text(&row.base_url).is_empty())).collect();
+    let (open_chats, asked) = agents::live_chats(m.app.upgrade().as_deref());
+    let memory = m.clone();
+    let read = m.db.read(move |db| {
+        let parked_chats = memory.overview.parked.chats(db, &asked);
+        let input = agents::Input { machines, local_id, open_chats, parked_chats, now: js::now_ms(), owner_names: None };
+        agents::read_machine_agents(db, &input)
+    });
+    read.await.unwrap_or_else(|error| {
+        eprintln!("[fleet] agents of the overview not read: {error}");
+        HashMap::new()
+    })
+}
+
 async fn overview(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -> Response {
     if method != Method::GET {
         return by_id(&m, &ctx, method, "overview", &body).await;
@@ -595,7 +613,7 @@ async fn overview(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -> Re
         Err(error) => return internal(error),
     };
     // Which agents run where is read off the board and the open turns.
-    not_wired("tasks::read_machine_agents (the overview rows have no `agents`)");
+    let mut agents = agents_by_machine(&m, local_id.clone(), &machines).await;
     let mut rows = Vec::new();
     for machine in machines {
         let id = text(&machine.id).to_string();
@@ -646,8 +664,11 @@ async fn overview(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -> Re
             "metrics": metrics,
             "history": sample(&m, &id, metrics.as_ref()),
             "provider": server.map(|s| s.facts.clone()),
-            "providerError": provider_error,
         });
+        if let Some(agents) = agents.remove(&id) {
+            row["agents"] = agents;
+        }
+        row["providerError"] = json!(provider_error);
         if !remote.hostname.is_empty() {
             row["reportedHostname"] = json!(remote.hostname);
         }

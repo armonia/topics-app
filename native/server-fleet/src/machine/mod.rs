@@ -3,6 +3,7 @@
 // `re!` compiles each pattern once, loops included.
 #![allow(clippy::regex_creation_in_loops)]
 
+pub mod agent_title;
 pub mod alerts;
 pub mod calendar;
 pub mod capabilities;
