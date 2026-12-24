@@ -24,3 +24,17 @@ pub fn tail(text: &str, units: usize) -> String {
         _ => text.to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cuts_count_utf16_units() {
+        assert_eq!(head("a😀b", 2), "a\u{fffd}");
+        assert_eq!(head("ab", 8), "ab");
+        assert_eq!(tail("😀b", 2), "…\u{fffd}b");
+        assert_eq!(tail("abc", 3), "abc");
+        assert_eq!(js_trim("\u{feff} a\u{85} "), "a\u{85}");
+    }
+}

@@ -5,7 +5,7 @@
 
 use serde::Serialize;
 
-use super::github::{GithubPort, GithubRun, PullRequestRef};
+use super::github::{GithubPort, GithubRun, OpenPullRequest, PullRequestRef};
 use super::js;
 use crate::ports::ci::Got;
 
@@ -16,10 +16,10 @@ pub fn card_tag(task_id: &str) -> String {
 
 /// The card's own open pull request already measuring this exact commit: the run
 /// is keyed by commit, so a round that finds one pushes and opens nothing.
-pub async fn reusable_pull_request(port: &dyn GithubPort, cwd: &str, repo: &str, task_id: &str, sha: &str) -> Got<Option<PullRequestRef>> {
+pub async fn reusable_pull_request(port: &dyn GithubPort, cwd: &str, repo: &str, task_id: &str, sha: &str) -> Got<Option<OpenPullRequest>> {
     let tag = card_tag(task_id);
     let open = port.open_pull_requests(cwd, repo).await?;
-    Ok(open.into_iter().find(|p| p.title.contains(&tag) && p.pr.head_ref_oid.as_deref() == Some(sha)).map(|p| p.pr))
+    Ok(open.into_iter().find(|p| p.title.contains(&tag) && p.pr.head_ref_oid.as_deref() == Some(sha)))
 }
 
 fn is_live(run: &GithubRun) -> bool {
