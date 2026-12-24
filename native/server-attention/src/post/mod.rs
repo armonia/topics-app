@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 pub mod digest;
+pub mod chat_door;
 mod drive;
 #[doc(hidden)]
 pub mod fakes;

@@ -482,6 +482,8 @@ pub struct CliRun {
 
 /// The outside of the mail send: roster, CLI, staging, trace and timers.
 pub trait MailSendPorts: Send + Sync {
+    /// `quietSkip`: true when this server must not act outside itself.
+    fn quiet_skip(&self, what: &str) -> bool;
     /// `pickAccount(readMailConfig(env), requested)`.
     fn pick_account(&self, requested: Option<&str>) -> Result<MailAccount, ConfigError>;
     /// `resolveCliPath(value, variable, { searchDirs })`.
