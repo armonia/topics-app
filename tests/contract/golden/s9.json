@@ -1,0 +1,2587 @@
+{
+ "POST register the project": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": null,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the project": {
+  "request": "GET /api/projects/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": null,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET a project that is not there": {
+  "request": "GET /api/projects/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project not found"
+  }
+ },
+ "PATCH rename the project": {
+  "request": "PATCH /api/projects/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH a project color that is not one": {
+  "request": "PATCH /api/projects/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "color must be #RRGGBB or null"
+  }
+ },
+ "GET the project after the rename": {
+  "request": "GET /api/projects/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH rename a project that is not there": {
+  "request": "PATCH /api/projects/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project not found"
+  }
+ },
+ "POST icon versions": {
+  "request": "POST /api/projects/icon-versions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "versions": {
+    "<scratch>/projects/missing": null,
+    "<scratch>/projects/s9": null
+   }
+  }
+ },
+ "POST icon versions without a list": {
+  "request": "POST /api/projects/icon-versions",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "paths required (array)"
+  }
+ },
+ "POST set the quota limit": {
+  "request": "POST /api/projects/quota-limit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chosen": true,
+   "limit": 20,
+   "unit": "pct",
+   "value": 20
+  }
+ },
+ "GET the quota limit after writing it": {
+  "request": "GET /api/projects/quota-limit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chosen": true,
+   "limit": 20,
+   "unit": "pct",
+   "value": 20
+  }
+ },
+ "POST a quota limit that is not a choice": {
+  "request": "POST /api/projects/quota-limit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "limit must be one of , 5, 10, 20, 30, 40, 50, 75, 100"
+  }
+ },
+ "POST a quota limit without a path": {
+  "request": "POST /api/projects/quota-limit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "path required"
+  }
+ },
+ "GET quota pause, not paused": {
+  "request": "GET /api/projects/contract-quota/quota/pause",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "limit": 10,
+   "measureUnit": "points",
+   "paused": false,
+   "points24h": null,
+   "projectId": "contract-quota",
+   "reason": null
+  }
+ },
+ "POST hold until tomorrow": {
+  "request": "POST /api/projects/contract-quota/quota/hold",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "paused": true
+  }
+ },
+ "GET quota pause after the hold": {
+  "request": "GET /api/projects/contract-quota/quota/pause",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "limit": 10,
+   "measureUnit": "points",
+   "paused": true,
+   "points24h": null,
+   "projectId": "contract-quota",
+   "reason": "hold-until-tomorrow"
+  }
+ },
+ "POST continue after the hold": {
+  "request": "POST /api/projects/contract-quota/quota/continue",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "paused": false
+  }
+ },
+ "GET quota pause after continue": {
+  "request": "GET /api/projects/contract-quota/quota/pause",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "limit": 10,
+   "measureUnit": "points",
+   "paused": false,
+   "points24h": null,
+   "projectId": "contract-quota",
+   "reason": null
+  }
+ },
+ "POST extend the quota": {
+  "request": "POST /api/projects/contract-quota/quota/extend",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chosen": true,
+   "limit": 30,
+   "paused": false,
+   "unit": "pct",
+   "value": 30
+  }
+ },
+ "GET quota pause after extend": {
+  "request": "GET /api/projects/contract-quota/quota/pause",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "limit": 30,
+   "measureUnit": "points",
+   "paused": false,
+   "points24h": null,
+   "projectId": "contract-quota",
+   "reason": null
+  }
+ },
+ "POST extend past a whole week": {
+  "request": "POST /api/projects/contract-quota/quota/extend",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "pct must be a number from 1 to 100"
+  }
+ },
+ "GET session defaults of the project": {
+  "request": "GET /api/projects/<uuid>/session-defaults",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "app": {
+    "effort": null,
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "defaults": {
+    "effort": null,
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "project": {
+    "effort": null,
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   }
+  }
+ },
+ "PUT write session defaults": {
+  "request": "PUT /api/projects/<uuid>/session-defaults",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "app": {
+    "effort": null,
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "defaults": {
+    "effort": "high",
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "project": {
+    "effort": "high",
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   }
+  }
+ },
+ "GET session defaults after the write": {
+  "request": "GET /api/projects/<uuid>/session-defaults",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "app": {
+    "effort": null,
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "defaults": {
+    "effort": "high",
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   },
+   "project": {
+    "effort": "high",
+    "fast": null,
+    "model": null,
+    "provider": null,
+    "subagentModel": null
+   }
+  }
+ },
+ "PUT session defaults that are not valid": {
+  "request": "PUT /api/projects/<uuid>/session-defaults",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "effort must be a string or null"
+  }
+ },
+ "GET session defaults of no project": {
+  "request": "GET /api/projects/<uuid>/session-defaults",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project not found"
+  }
+ },
+ "POST archive the project": {
+  "request": "POST /api/projects/<uuid>/archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": true,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the project archived": {
+  "request": "GET /api/projects/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": true,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST restore the project": {
+  "request": "POST /api/projects/<uuid>/restore",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the project restored": {
+  "request": "GET /api/projects/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": false,
+   "channelChat": null,
+   "color": "#123456",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "icon": null,
+   "id": "<uuid>",
+   "incognito": false,
+   "mergeMode": "accorpa",
+   "name": "Contract S9 renamed",
+   "orgId": "<hex>",
+   "ownerPersonId": "<hex>",
+   "parentId": null,
+   "path": "<scratch>/projects/s9",
+   "publishMode": "github",
+   "slug": "contract-s9",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST archive a project that is not there": {
+  "request": "POST /api/projects/<uuid>/archive",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project not found"
+  }
+ },
+ "POST restore a project that is not there": {
+  "request": "POST /api/projects/<uuid>/restore",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project not found"
+  }
+ },
+ "POST worktree without a project": {
+  "request": "POST /api/worktrees",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "project_id required"
+  }
+ },
+ "POST create a worktree": {
+  "request": "POST /api/worktrees",
+  "status": 202,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absPath": "<scratch>/topics-home/worktrees/contract-s9/contract-wt",
+   "baseRef": "main",
+   "branchName": "topics/contract-wt",
+   "branchRenamed": false,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "errorMessage": null,
+   "id": "<uuid>",
+   "isPushed": false,
+   "mode": "branch",
+   "name": "contract-wt",
+   "projectId": "<uuid>",
+   "sessionRef": null,
+   "source": "topics",
+   "status": "pending",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the worktree": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absPath": "<scratch>/topics-home/worktrees/contract-s9/contract-wt",
+   "baseRef": "main",
+   "branchName": "topics/contract-wt",
+   "branchRenamed": false,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "errorMessage": null,
+   "id": "<uuid>",
+   "isPushed": false,
+   "mode": "branch",
+   "name": "contract-wt",
+   "port": "<port>",
+   "projectId": "<uuid>",
+   "sessionRef": null,
+   "source": "topics",
+   "status": "ready",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET a worktree that is not there": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Worktree not found"
+  }
+ },
+ "PATCH rename the worktree": {
+  "request": "PATCH /api/worktrees/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absPath": "<scratch>/topics-home/worktrees/contract-s9/contract-wt",
+   "baseRef": "main",
+   "branchName": "topics/contract-wt",
+   "branchRenamed": false,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "errorMessage": null,
+   "id": "<uuid>",
+   "isPushed": false,
+   "mode": "branch",
+   "name": "contract-renamed",
+   "projectId": "<uuid>",
+   "sessionRef": null,
+   "source": "topics",
+   "status": "ready",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET the worktree after the rename": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absPath": "<scratch>/topics-home/worktrees/contract-s9/contract-wt",
+   "baseRef": "main",
+   "branchName": "topics/contract-wt",
+   "branchRenamed": false,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "errorMessage": null,
+   "id": "<uuid>",
+   "isPushed": false,
+   "mode": "branch",
+   "name": "contract-renamed",
+   "port": "<port>",
+   "projectId": "<uuid>",
+   "sessionRef": null,
+   "source": "topics",
+   "status": "ready",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH a worktree name that is not one": {
+  "request": "PATCH /api/worktrees/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name must match /^[a-z][a-z0-9-]{0,63}$/"
+  }
+ },
+ "PATCH a worktree patch with nothing to change": {
+  "request": "PATCH /api/worktrees/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "no mutable field provided (only `name` is editable in this phase)"
+  }
+ },
+ "DELETE a project with a worktree cannot go": {
+  "request": "DELETE /api/projects/<uuid>",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Project has 1 worktree(s). Delete them first."
+  }
+ },
+ "POST relocate a relative path": {
+  "request": "POST /api/worktrees/relocate",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "path must be an absolute path"
+  }
+ },
+ "POST preview a folder git does not list": {
+  "request": "POST /api/worktrees/relocate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "check": {
+    "action": "adopt",
+    "from": "<scratch>/projects/missing",
+    "ok": false,
+    "projectId": null,
+    "projectName": null,
+    "refusals": [
+     "missing"
+    ],
+    "rowId": null,
+    "to": null,
+    "warnings": []
+   }
+  }
+ },
+ "POST preview the adoption": {
+  "request": "POST /api/worktrees/relocate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "check": {
+    "action": "adopt",
+    "from": "<scratch>/projects/s9-by-hand",
+    "ok": true,
+    "projectId": "<uuid>",
+    "projectName": "contract-s9",
+    "refusals": [],
+    "rowId": null,
+    "to": null,
+    "warnings": []
+   }
+  }
+ },
+ "POST adopt a worktree made by hand": {
+  "request": "POST /api/worktrees/relocate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "check": {
+    "action": "adopt",
+    "from": "<scratch>/projects/s9-by-hand",
+    "ok": true,
+    "projectId": "<uuid>",
+    "projectName": "contract-s9",
+    "refusals": [],
+    "rowId": null,
+    "to": null,
+    "warnings": []
+   },
+   "ok": true,
+   "rowId": "<uuid>"
+  }
+ },
+ "GET worktrees after the adoption": {
+  "request": "GET /api/worktrees",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "worktrees": [
+    {
+     "absPath": "<scratch>/projects/s9-by-hand",
+     "baseRef": "by-hand",
+     "branchName": "by-hand",
+     "branchRenamed": false,
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "errorMessage": null,
+     "id": "<uuid>",
+     "isPushed": false,
+     "mode": "reuse",
+     "name": "s9-by-hand",
+     "port": "<port>",
+     "projectId": "<uuid>",
+     "sessionRef": null,
+     "source": "topics",
+     "status": "ready",
+     "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    },
+    {
+     "absPath": "<scratch>/topics-home/worktrees/contract-s9/contract-wt",
+     "baseRef": "main",
+     "branchName": "topics/contract-wt",
+     "branchRenamed": false,
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "errorMessage": null,
+     "id": "<uuid>",
+     "isPushed": false,
+     "mode": "branch",
+     "name": "contract-renamed",
+     "port": "<port>",
+     "projectId": "<uuid>",
+     "sessionRef": null,
+     "source": "topics",
+     "status": "ready",
+     "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+    }
+   ]
+  }
+ },
+ "POST register without the token": {
+  "request": "POST /api/worktrees/register",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "invalid hook token"
+  }
+ },
+ "POST register a worktree of another tool": {
+  "request": "POST /api/worktrees/register",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "class": "foreign",
+   "created": true,
+   "id": "<uuid>",
+   "inRoot": false
+  }
+ },
+ "GET the registered worktree": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "absPath": "<scratch>/projects/s9-by-tool",
+   "baseRef": "by-tool",
+   "branchName": "by-tool",
+   "branchRenamed": false,
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "errorMessage": null,
+   "id": "<uuid>",
+   "isPushed": false,
+   "mode": "reuse",
+   "name": "s9-by-tool",
+   "port": "<port>",
+   "projectId": "<uuid>",
+   "sessionRef": null,
+   "source": "claude-code",
+   "status": "ready",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST unregister with the folder still there": {
+  "request": "POST /api/worktrees/unregister",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "the folder is still there: remove it first, or let the GC judge it"
+  }
+ },
+ "POST unregister without the token": {
+  "request": "POST /api/worktrees/unregister",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "invalid hook token"
+  }
+ },
+ "POST unregister a worktree whose folder is gone": {
+  "request": "POST /api/worktrees/unregister",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<uuid>",
+   "removed": true
+  }
+ },
+ "GET the registered worktree after unregister": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Worktree not found"
+  }
+ },
+ "DELETE delete the worktree": {
+  "request": "DELETE /api/worktrees/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET the worktree after its delete": {
+  "request": "GET /api/worktrees/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Worktree not found"
+  }
+ },
+ "DELETE delete a worktree that is not there": {
+  "request": "DELETE /api/worktrees/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Worktree not found"
+  }
+ },
+ "POST one cleanup pass": {
+  "request": "POST /api/worktrees/gc",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "summary"
+  ]
+ },
+ "POST chat of the repository": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "effort": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "projectPath": "string",
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST chat without a folder": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET checkpoints, none": {
+  "request": "GET /api/topics/<uuid>/checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoints": []
+  }
+ },
+ "GET turn checkpoints, none": {
+  "request": "GET /api/topics/<uuid>/turn-checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoints": []
+  }
+ },
+ "POST turn restore with nothing to restore": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/restore",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "blockedBy": "no-checkpoint",
+   "canProceed": false,
+   "error": "Restore refused",
+   "filesRestorable": false,
+   "plan": {
+    "blockers": [
+     {
+      "code": "no-checkpoint"
+     }
+    ],
+    "entries": [],
+    "latestCommit": null,
+    "safe": false,
+    "skipped": [],
+    "targetCommit": ""
+   }
+  }
+ },
+ "POST take a checkpoint": {
+  "request": "POST /api/topics/<uuid>/checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoint": {
+    "description": "Contract point",
+    "gitBranch": "main",
+    "gitHash": "<hex>",
+    "idx": 0,
+    "messageCount": 0,
+    "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "treeCommit": "<hex>"
+   }
+  }
+ },
+ "GET checkpoints after taking one": {
+  "request": "GET /api/topics/<uuid>/checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoints": [
+    {
+     "description": "Contract point",
+     "gitBranch": "main",
+     "gitHash": "<hex>",
+     "idx": 0,
+     "messageCount": 0,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "treeCommit": "<hex>"
+    }
+   ]
+  }
+ },
+ "POST checkpoint of a chat that is not there": {
+  "request": "POST /api/topics/<uuid>/checkpoints",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "POST plan of the checkpoint": {
+  "request": "POST /api/topics/<uuid>/checkpoints/0/plan",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canProceed": true,
+   "checkpoint": {
+    "description": "Contract point",
+    "gitBranch": "main",
+    "gitHash": "<hex>",
+    "idx": 0,
+    "messageCount": 0,
+    "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "treeCommit": "<hex>"
+   },
+   "filesRestorable": true,
+   "plan": {
+    "blockers": [],
+    "entries": [],
+    "latestCommit": "<hex>",
+    "safe": true,
+    "skipped": [],
+    "targetCommit": "<hex>"
+   }
+  }
+ },
+ "POST plan of a checkpoint that is not there": {
+  "request": "POST /api/topics/<uuid>/checkpoints/9/plan",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Checkpoint not found"
+  }
+ },
+ "GET turn checkpoints after the manual one": {
+  "request": "GET /api/topics/<uuid>/turn-checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoints": [
+    {
+     "commit": "<hex>",
+     "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
+     "kind": "manual",
+     "label": "Contract point",
+     "ref": "refs/topics/checkpoints/topic-<id>/0000000000",
+     "seq": 0
+    }
+   ]
+  }
+ },
+ "POST plan of the newest turn checkpoint": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/plan",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canProceed": true,
+   "checkpoint": {
+    "commit": "<hex>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
+    "kind": "manual",
+    "label": "Contract point",
+    "ref": "refs/topics/checkpoints/topic-<id>/0000000000",
+    "seq": 0
+   },
+   "filesRestorable": true,
+   "plan": {
+    "blockers": [],
+    "entries": [],
+    "latestCommit": "<hex>",
+    "safe": true,
+    "skipped": [],
+    "targetCommit": "<hex>"
+   }
+  }
+ },
+ "POST turn plan with a body that is not an object": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/plan",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "body must be a JSON object"
+  }
+ },
+ "POST turn plan of a chat that is not there": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/plan",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "POST restore the newest turn checkpoint": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/restore",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": "main",
+   "canProceed": true,
+   "checkpoint": {
+    "commit": "<hex>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
+    "kind": "manual",
+    "label": "Contract point",
+    "ref": "refs/topics/checkpoints/topic-<id>/0000000000",
+    "seq": 0
+   },
+   "conversationRewound": false,
+   "filesRestorable": true,
+   "ok": true,
+   "plan": {
+    "blockers": [],
+    "entries": [],
+    "latestCommit": "<hex>",
+    "safe": true,
+    "skipped": [],
+    "targetCommit": "<hex>"
+   },
+   "removed": 0,
+   "restored": 0,
+   "skipped": []
+  }
+ },
+ "POST turn restore without a folder": {
+  "request": "POST /api/topics/<uuid>/turn-checkpoints/restore",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_project",
+   "error": "This chat is not bound to a project folder"
+  }
+ },
+ "GET turn checkpoints of a chat that is not there": {
+  "request": "GET /api/topics/<uuid>/turn-checkpoints",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "POST roll back to the checkpoint": {
+  "request": "POST /api/topics/<uuid>/checkpoints/0/rollback",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canProceed": true,
+   "files": {
+    "branch": "main",
+    "conversationRewound": false,
+    "removed": 0,
+    "restored": 0,
+    "skipped": []
+   },
+   "filesRestorable": true,
+   "messageCount": 0,
+   "ok": true,
+   "plan": {
+    "blockers": [],
+    "entries": [],
+    "latestCommit": "<hex>",
+    "safe": true,
+    "skipped": [],
+    "targetCommit": "<hex>"
+   },
+   "removed": 0
+  }
+ },
+ "GET checkpoints after the rollback": {
+  "request": "GET /api/topics/<uuid>/checkpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "checkpoints": [
+    {
+     "description": "Contract point",
+     "gitBranch": "main",
+     "gitHash": "<hex>",
+     "idx": 0,
+     "messageCount": 0,
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "treeCommit": "<hex>"
+    }
+   ]
+  }
+ },
+ "POST roll back to a checkpoint that is not there": {
+  "request": "POST /api/topics/<uuid>/checkpoints/9/rollback",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Checkpoint not found"
+  }
+ },
+ "POST the global coordinator": {
+  "request": "POST /api/orchestrator-sessions/global/ensure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "topic",
+   "topicId"
+  ]
+ },
+ "GET checkpoints refused to the global coordinator": {
+  "request": "GET /api/topics/<uuid>/checkpoints",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "orchestrator_topic_invariant",
+   "error": "the global coordinator cannot access project checkpoints"
+  }
+ },
+ "PUT primary bundle chunk without a channel": {
+  "request": "PUT /api/nodes/primary/incoming",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_channel",
+   "error": "this machine has no primary channel: nobody may hand it the primary"
+  }
+ },
+ "POST primary commit without a channel": {
+  "request": "POST /api/nodes/primary/commit",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_channel",
+   "error": "this machine has no primary channel: nobody may hand it the primary"
+  }
+ },
+ "POST primary pre-copy without a channel": {
+  "request": "POST /api/nodes/primary/have",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_channel",
+   "error": "this machine has no primary channel: nobody may hand it the primary"
+  }
+ },
+ "GET worktrees of this node": {
+  "request": "GET /api/nodes/worktrees",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "summary",
+   "worktreeStandard"
+  ]
+ },
+ "GET worktrees of this node with their folders": {
+  "request": "GET /api/nodes/worktrees",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "entries",
+   "summary",
+   "worktreeStandard"
+  ]
+ },
+ "POST write the worktrees of this node": {
+  "request": "POST /api/nodes/worktrees",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "POST preview a cleanup of this node": {
+  "request": "POST /api/nodes/worktrees/gc",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "dryRun",
+   "plan"
+  ]
+ },
+ "POST cleanup of this node": {
+  "request": "POST /api/nodes/worktrees/gc",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "result"
+  ]
+ },
+ "GET cleanup of this node asked with GET": {
+  "request": "GET /api/nodes/worktrees/gc",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "POST run without its origin card": {
+  "request": "POST /api/nodes/runs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "originTaskId required"
+  }
+ },
+ "POST run of a repository this node has not": {
+  "request": "POST /api/nodes/runs",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_such_repo",
+   "error": "no_such_repo",
+   "originUrl": "https://example.invalid/contract/other.git"
+  }
+ },
+ "POST start a run": {
+  "request": "POST /api/nodes/runs",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "projectId": "string",
+   "runId": "string"
+  }
+ },
+ "POST start the same run again": {
+  "request": "POST /api/nodes/runs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "projectId": "string",
+   "runId": "string"
+  }
+ },
+ "GET the run": {
+  "request": "GET /api/nodes/runs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "aliveAt": null,
+   "archived": false,
+   "baseSha": "<hex>",
+   "comments": [
+    {
+     "author": "system",
+     "content": "Card specchiata da example.invalid/contract/s9 (task contract-card).",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "<uuid>",
+     "kind": "service",
+     "media": []
+    }
+   ],
+   "commitCount": 0,
+   "deliveryBranch": null,
+   "deliveryCommit": null,
+   "dispatchError": null,
+   "dispatchState": null,
+   "reason": null,
+   "requires": null,
+   "runId": "<uuid>",
+   "stat": null,
+   "status": "todo",
+   "usage": {
+    "cacheReadTokens": 0,
+    "costCents": 0,
+    "tokens": 0
+   }
+  }
+ },
+ "GET a run that is not there": {
+  "request": "GET /api/nodes/runs/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "run not found"
+  }
+ },
+ "GET bundle of a run with nothing delivered": {
+  "request": "GET /api/nodes/runs/<uuid>/bundle",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "baseSha": "<hex>",
+   "empty": true
+  }
+ },
+ "GET bundle of a run that is not there": {
+  "request": "GET /api/nodes/runs/<uuid>/bundle",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "run not found"
+  }
+ },
+ "GET media of the run": {
+  "request": "GET /api/nodes/runs/<uuid>/media",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "attached\n"
+ },
+ "GET a file the run did not attach": {
+  "request": "GET /api/nodes/runs/<uuid>/media",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "forbidden",
+   "error": "not attached to this run"
+  }
+ },
+ "GET media of a run that is not there": {
+  "request": "GET /api/nodes/runs/<uuid>/media",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "run not found"
+  }
+ },
+ "DELETE delete the run": {
+  "request": "DELETE /api/nodes/runs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "runId": "<uuid>"
+  }
+ },
+ "GET the run after its delete": {
+  "request": "GET /api/nodes/runs/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "aliveAt": null,
+   "archived": true,
+   "baseSha": "<hex>",
+   "comments": [
+    {
+     "author": "system",
+     "content": "Card specchiata da example.invalid/contract/s9 (task contract-card).",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "<uuid>",
+     "kind": "service",
+     "media": []
+    },
+    {
+     "author": "agent:unknown",
+     "content": "Evidence.",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "<uuid>",
+     "kind": "comment",
+     "media": [
+      "<scratch>/uploads/s9-evidence.txt"
+     ]
+    }
+   ],
+   "commitCount": 0,
+   "deliveryBranch": null,
+   "deliveryCommit": null,
+   "dispatchError": null,
+   "dispatchState": null,
+   "reason": null,
+   "requires": null,
+   "runId": "<uuid>",
+   "stat": null,
+   "status": "todo",
+   "usage": {
+    "cacheReadTokens": 0,
+    "costCents": 0,
+    "tokens": 0
+   }
+  }
+ },
+ "DELETE delete a run that is not there": {
+  "request": "DELETE /api/nodes/runs/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "run not found"
+  }
+ },
+ "POST delegated run from loopback": {
+  "request": "POST /api/nodes/delegated-runs",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "delegated_credential_required",
+   "error": "delegated credential required"
+  }
+ },
+ "GET delegated run read from loopback": {
+  "request": "GET /api/nodes/delegated-runs/<uuid>",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "delegated_credential_required",
+   "error": "delegated credential required"
+  }
+ },
+ "DELETE delegated run deleted from loopback": {
+  "request": "DELETE /api/nodes/delegated-runs/<uuid>",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "delegated_credential_required",
+   "error": "delegated credential required"
+  }
+ },
+ "GET delegated bundle from loopback": {
+  "request": "GET /api/nodes/delegated-runs/<uuid>/bundle",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "delegated_credential_required",
+   "error": "delegated credential required"
+  }
+ },
+ "GET delegated media from loopback": {
+  "request": "GET /api/nodes/delegated-runs/<uuid>/media",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "delegated_credential_required",
+   "error": "delegated credential required"
+  }
+ },
+ "POST a delegated request that is not valid": {
+  "request": "POST /api/nodes/delegated-requests",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "invalid delegated request"
+  }
+ },
+ "POST ask for the catalog": {
+  "request": "POST /api/nodes/delegated-requests",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "requestId": "string"
+  }
+ },
+ "GET claim before the approval": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "pending"
+  }
+ },
+ "GET claim with the wrong secret": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "unauthorized",
+   "error": "claim denied"
+  }
+ },
+ "POST ack with the wrong secret": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/ack",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "unauthorized",
+   "error": "ack denied"
+  }
+ },
+ "POST approve without a checkout": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/approve",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "owner_required",
+   "error": "local owner identity required"
+  }
+ },
+ "POST approve the catalog": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "state": "approved"
+  }
+ },
+ "POST approve twice": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/approve",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_pending",
+   "error": "request is not pending"
+  }
+ },
+ "GET claim the catalog": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<ms>",
+   "models": [
+    "e2e-coding-model"
+   ],
+   "state": "approved"
+  }
+ },
+ "POST ack the catalog": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/ack",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "state": "active"
+  }
+ },
+ "POST a delegated request has no POST of its own": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "POST approve a request that is not there": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/approve",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "request not found"
+  }
+ },
+ "POST ask to run": {
+  "request": "POST /api/nodes/delegated-requests",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "requestId": "string"
+  }
+ },
+ "POST approve the authorization": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "state": "approved"
+  }
+ },
+ "GET claim the authorization": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "set-cookie": "topics_device=<secret>; HttpOnly; SameSite=Lax; Path=/; Max-Age=86399"
+  },
+  "body": {
+   "authorizationId": "<uuid>",
+   "expiresAt": "<ms>",
+   "models": [
+    "e2e-coding-model"
+   ],
+   "state": "approved"
+  }
+ },
+ "DELETE revoke without the right to": {
+  "request": "DELETE /api/nodes/delegated-requests/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "request not found"
+  }
+ },
+ "DELETE revoke by claim": {
+  "request": "DELETE /api/nodes/delegated-requests/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET claim after the revocation": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "revoked"
+  }
+ },
+ "DELETE owner revokes the authorization": {
+  "request": "DELETE /api/nodes/delegated-requests/<uuid>/owner-revoke",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE owner revokes a request that is not there": {
+  "request": "DELETE /api/nodes/delegated-requests/<uuid>/owner-revoke",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "request not found"
+  }
+ },
+ "POST a request to refuse": {
+  "request": "POST /api/nodes/delegated-requests",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "requestId": "string"
+  }
+ },
+ "POST deny the request": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/deny",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "state": "denied"
+  }
+ },
+ "POST deny twice": {
+  "request": "POST /api/nodes/delegated-requests/<uuid>/deny",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_pending",
+   "error": "request is not pending"
+  }
+ },
+ "GET claim after the denial": {
+  "request": "GET /api/nodes/delegated-requests/<uuid>/claim",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "denied"
+  }
+ },
+ "POST a paired node": {
+  "request": "POST /api/test/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machine": {
+    "acknowledgedWarnings": {},
+    "arch": "string",
+    "baseUrl": "string",
+    "createdAt": "string",
+    "daemonVersion": "string",
+    "hostname": "string",
+    "id": "string",
+    "lastHeartbeatAt": "string",
+    "lastSeenAt": "string",
+    "name": "string",
+    "platform": "string",
+    "slots": "null",
+    "status": "string",
+    "updatedAt": "string"
+   },
+   "ok": "boolean"
+  }
+ },
+ "GET the machines": {
+  "request": "GET /api/machines",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "localMachineId",
+   "machines",
+   "primary"
+  ]
+ },
+ "GET the node": {
+  "request": "GET /api/machines/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "acknowledgedWarnings": {},
+   "arch": "",
+   "baseUrl": "http://127.0.0.1:9",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "daemonVersion": "0.0.0",
+   "hostname": "127.0.0.1:9",
+   "id": "<uuid>",
+   "lastHeartbeatAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "lastSeenAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "name": "contract-node",
+   "platform": "",
+   "slots": null,
+   "status": "online",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "GET a machine that is not there": {
+  "request": "GET /api/machines/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Machine not found"
+  }
+ },
+ "PATCH rename the node": {
+  "request": "PATCH /api/machines/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "acknowledgedWarnings": {},
+   "arch": "",
+   "baseUrl": "http://127.0.0.1:9",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "daemonVersion": "0.0.0",
+   "hostname": "127.0.0.1:9",
+   "id": "<uuid>",
+   "lastHeartbeatAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "lastSeenAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "name": "contract-node-renamed",
+   "platform": "",
+   "slots": null,
+   "status": "online",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH a rename to nothing": {
+  "request": "PATCH /api/machines/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name required"
+  }
+ },
+ "PATCH drain the node": {
+  "request": "PATCH /api/machines/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "acknowledgedWarnings": {},
+   "arch": "",
+   "baseUrl": "http://127.0.0.1:9",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "daemonVersion": "0.0.0",
+   "hostname": "127.0.0.1:9",
+   "id": "<uuid>",
+   "lastHeartbeatAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "lastSeenAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "name": "contract-node-renamed",
+   "platform": "",
+   "slots": 0,
+   "status": "online",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "PATCH too many slots": {
+  "request": "PATCH /api/machines/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "slots must be an integer from 0 to 8 (0 = draining, no new cards)"
+  }
+ },
+ "GET the node after the writes": {
+  "request": "GET /api/machines/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "acknowledgedWarnings": {},
+   "arch": "",
+   "baseUrl": "http://127.0.0.1:9",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "daemonVersion": "0.0.0",
+   "hostname": "127.0.0.1:9",
+   "id": "<uuid>",
+   "lastHeartbeatAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "lastSeenAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "name": "contract-node-renamed",
+   "platform": "",
+   "slots": 0,
+   "status": "online",
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
+  }
+ },
+ "POST model token of the node": {
+  "request": "POST /api/machines/<uuid>/model-token",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machineId": "string",
+   "token": "string"
+  }
+ },
+ "DELETE revoke the model token": {
+  "request": "DELETE /api/machines/<uuid>/model-token",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST model token of this machine": {
+  "request": "POST /api/machines/<uuid>/model-token",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Only a paired node can have a model token"
+  }
+ },
+ "POST model token of no machine": {
+  "request": "POST /api/machines/<uuid>/model-token",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Machine not found"
+  }
+ },
+ "DELETE revoke the token of no machine": {
+  "request": "DELETE /api/machines/<uuid>/model-token",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Machine not found"
+  }
+ },
+ "GET worktrees of every machine": {
+  "request": "GET /api/machines/worktrees",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "machines"
+  ]
+ },
+ "POST write the worktrees of every machine": {
+  "request": "POST /api/machines/worktrees",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "PUT policy for a node that has not reported": {
+  "request": "PUT /api/machines/<uuid>/worktree-policy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "reason": "not-reported",
+   "skipped": true
+  }
+ },
+ "PUT a policy that is not one": {
+  "request": "PUT /api/machines/<uuid>/worktree-policy",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "invalid worktree policy",
+   "errors": [
+    {
+     "field": "nothing",
+     "message": "unknown field; expected one of: root, maxPerProject, diskFloorGb, gcForeign, abandonDays, cargoTargetMode"
+    }
+   ]
+  }
+ },
+ "PUT policy of this machine from here": {
+  "request": "PUT /api/machines/<uuid>/worktree-policy",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "local_machine",
+   "error": "this machine's policy is its own settings (PUT /api/app-settings)"
+  }
+ },
+ "PUT policy of no machine": {
+  "request": "PUT /api/machines/<uuid>/worktree-policy",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "machine not found"
+  }
+ },
+ "POST cleanup of a node that has not reported": {
+  "request": "POST /api/machines/<uuid>/worktree-gc",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "reason": "not-reported",
+   "skipped": true
+  }
+ },
+ "POST cleanup of no machine": {
+  "request": "POST /api/machines/<uuid>/worktree-gc",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "machine not found"
+  }
+ },
+ "GET cleanup asked with GET": {
+  "request": "GET /api/machines/<uuid>/worktree-gc",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "DELETE delete the node": {
+  "request": "DELETE /api/machines/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET the node after its delete": {
+  "request": "GET /api/machines/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Machine not found"
+  }
+ },
+ "DELETE delete a machine that is not there": {
+  "request": "DELETE /api/machines/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Machine not found"
+  }
+ },
+ "POST ask a node from loopback": {
+  "request": "POST /api/machines/delegated-requests",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "owner_required",
+   "error": "installation owner required"
+  }
+ },
+ "POST reissue from loopback": {
+  "request": "POST /api/machines/delegated-requests/<uuid>/reissue",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "owner_required",
+   "error": "installation owner required"
+  }
+ },
+ "GET read a request from loopback": {
+  "request": "GET /api/machines/delegated-requests/<uuid>",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "owner_required",
+   "error": "installation owner required"
+  }
+ },
+ "DELETE revoke a request from loopback": {
+  "request": "DELETE /api/machines/delegated-requests/<uuid>",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "owner_required",
+   "error": "installation owner required"
+  }
+ },
+ "POST pair with an address that is not one": {
+  "request": "POST /api/machines/pair",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "baseUrl must be an http(s) URL"
+  }
+ },
+ "POST pair with a node that is not there": {
+  "request": "POST /api/machines/pair",
+  "status": 502,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "unreachable",
+   "error": "pair request: <runtime message>"
+  }
+ },
+ "GET a pairing that is not there": {
+  "request": "GET /api/machines/pair/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "expired"
+  }
+ },
+ "POST pair with a node": {
+  "request": "POST /api/machines/pair",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "string",
+   "expiresInMs": "number",
+   "pairingId": "string"
+  }
+ },
+ "GET pairing still waiting": {
+  "request": "GET /api/machines/pair/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "pending"
+  }
+ },
+ "GET pairings to approve": {
+  "request": "GET /api/auth/pair/pending",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "requests"
+  ]
+ },
+ "POST approve the pairing": {
+  "request": "POST /api/auth/pair/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "deviceId": "<uuid>",
+   "ok": true,
+   "role": "node"
+  }
+ },
+ "GET pairing approved": {
+  "request": "GET /api/machines/pair/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "machine": {
+    "acknowledgedWarnings": {},
+    "arch": "string",
+    "baseUrl": "string",
+    "createdAt": "string",
+    "daemonVersion": "string",
+    "hostname": "string",
+    "id": "string",
+    "lastHeartbeatAt": "string",
+    "lastSeenAt": "string",
+    "name": "string",
+    "platform": "string",
+    "slots": "null",
+    "status": "string",
+    "updatedAt": "string"
+   },
+   "state": "string"
+  }
+ },
+ "GET pairing already collected": {
+  "request": "GET /api/machines/pair/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "expired"
+  }
+ }
+}
