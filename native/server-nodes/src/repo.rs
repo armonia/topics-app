@@ -89,6 +89,15 @@ pub(crate) fn git(cwd: &str, args: &[&str]) -> (i32, String) {
     (code, reader.join().unwrap_or_default())
 }
 
+/// As [`git`] for a command whose complaint is read: the exit code and stderr.
+pub(crate) fn git_full(cwd: &str, args: &[&str]) -> (i32, String) {
+    let out = Command::new("git").arg("-C").arg(cwd).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
+    match out {
+        Ok(out) => (out.status.code().unwrap_or(1), String::from_utf8_lossy(&out.stderr).into_owned()),
+        Err(_) => (1, String::new()),
+    }
+}
+
 /// `host/owner/repo`, lowercased, for any spelling of a remote URL.
 pub(crate) fn normalize_remote_url(raw: &str) -> Option<String> {
     let s = raw.trim();
