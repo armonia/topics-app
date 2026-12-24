@@ -31,11 +31,11 @@
  */
 
 import { killGuardReason } from "./kill-guard";
-import { REASON_PUSH } from "./push-guard";
-import { rmGuardRefusal } from "./rm-guard";
+import { createdByCommand, rmGuardRefusal } from "./rm-guard";
 import { liveCheckoutRefusal } from "../../lib/live-checkout-branch-guard";
 import { isAbsolute, resolve } from "path";
 import { tmpdir } from "os";
+import { lstatSync } from "fs";
 import type { AutonomyLevel } from "../../../shared/types";
 
 export type ToolDecision =
@@ -132,33 +132,13 @@ const DESTRUCTIVE = [
   // Il caso che ha fatto storia altrove: cancellare la home o la radice.
 ];
 
-const MKDIR_CALL = /\bmkdir\b([^;&|\n]*)/g;
-const WORKTREE_ADD_CALL = /\bgit\s+worktree\s+add\s+([^;&|\n]*)/g;
-
 /**
- * Best-effort paths a successful `bash` call just created, absolute and
- * resolved against `cwd`: `mkdir` (any flags, any number of targets) and
- * `git worktree add` (the path argument, skipping its own flags).
- *
- * This is NOT a shell parser — quoting, substitution and `&&` chains inside a
- * single segment can still fool it — so it only WIDENS what `targetAllowed`
- * accepts, never narrows: missing a path here just means that path stays
- * closed to a later `rm`, the safe direction to be wrong in.
+ * The paths a `bash` call sets out to create, absolute and resolved against
+ * `cwd`: `mkdir` and `git worktree add`, read from the parsed command, so the
+ * word `mkdir` in a `grep` or an `echo` names nothing.
  */
 export function pathsCreatedBy(command: string, cwd: string): string[] {
-  const found: string[] = [];
-  for (const m of command.matchAll(MKDIR_CALL)) {
-    for (const arg of m[1]!.trim().split(/\s+/)) {
-      if (!arg || arg.startsWith("-")) continue;
-      found.push(isAbsolute(arg) ? resolve(arg) : resolve(cwd, arg));
-    }
-  }
-  for (const m of command.matchAll(WORKTREE_ADD_CALL)) {
-    const args = m[1]!.trim().split(/\s+/);
-    const path = args.find((a) => !a.startsWith("-"));
-    if (path) found.push(isAbsolute(path) ? resolve(path) : resolve(cwd, path));
-  }
-  return found;
+  return createdByCommand(command, cwd);
 }
 
 /**
@@ -219,7 +199,7 @@ export function decide(
         reason:
           `Comando bloccato (${what}): è un'operazione che non si annulla, e questa ` +
           `conversazione non è in modalità «yolo». Se serve davvero, chiedilo all'utente.` +
-          (what === REASON_PUSH ? "" : ` rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`),
+          (what.startsWith("git ") ? "" : ` rm su /tmp e sulle cartelle temporanee, con un percorso scritto per intero, è invece permesso.`),
       };
     }
   }
@@ -232,23 +212,33 @@ export function levelFor(raw: string | null | undefined): AutonomyLevel {
   return raw === "ask" || raw === "auto-apply" || raw === "yolo" ? raw : DEFAULT_AUTONOMY;
 }
 
+function missing(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /**
- * The turn now owns what a SUCCESSFUL tool call just made, so a later `rm` on
- * that path is cleanup of its own work (RT-07). Called by the loop after each
- * non-error result; a failed write or `mkdir` created nothing to own.
+ * Called BEFORE a tool runs; the returned function, called after a SUCCESSFUL
+ * run, hands the turn what it created, so a later `rm` there is cleanup of its
+ * own work (RT-07). Only a path that did not exist before and exists after
+ * counts: overwriting a file or `mkdir -p` on a folder creates nothing.
  */
-export function recordTurnCreatedPaths(
-  created: Set<string>,
-  tool: string,
-  input: Record<string, unknown>,
-  workspace: string,
-): void {
+export function watchTurnCreations(tool: string, input: Record<string, unknown>, workspace: string): (created: Set<string>) => void {
+  let named: string[] = [];
   if (tool === "write_file" || tool === "edit_file") {
     const raw = String(input.path ?? "");
-    if (raw) created.add(isAbsolute(raw) ? resolve(raw) : resolve(workspace, raw));
+    if (raw) named = [isAbsolute(raw) ? resolve(raw) : resolve(workspace, raw)];
   } else if (tool === "bash") {
     const cwd = input.cwd ? String(input.cwd) : workspace;
     const abs = isAbsolute(cwd) ? resolve(cwd) : resolve(workspace, cwd);
-    for (const p of pathsCreatedBy(String(input.command ?? ""), abs)) created.add(p);
+    named = pathsCreatedBy(String(input.command ?? ""), abs);
   }
+  const absent = named.filter(missing);
+  return (created) => {
+    for (const path of absent) if (!missing(path)) created.add(path);
+  };
 }
