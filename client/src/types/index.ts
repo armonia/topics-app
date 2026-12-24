@@ -160,6 +160,7 @@ export interface UpdateTopicRequest {
   pinnedMessages?: string[];
   projectPath?: string;
   autonomyLevel?: AutonomyLevel;
+  permissionPolicy?: import('../../../shared/types').PermissionPolicy | null;
   provider?: string | null;
   /** Set to a model id to persist as the topic's last-used model; null clears. */
   model?: string | null;

@@ -146,6 +146,8 @@ export interface AppSettings {
   dockCount: string | null; // 'lit' (default, NULL) or 'needs-you'
   finishedSeenAfterHours: number | null; // NULL or 0 = never
   finishedSessionPhrases: string | null; // NULL = defaults, `off` = never
+  /** App-wide default permission policy (`review` | `ask` | `auto-apply` | `yolo`); NULL = `review`. */
+  defaultPermissionPolicy: string | null;
   agentDeletableFolders: string | null; // absolute folders, one per line; NULL = none
   /** JSON: memory history days, backup check command and max age (`server/lib/machine-health-settings.ts`). NULL = all off. */
   machineHealth: string | null;
