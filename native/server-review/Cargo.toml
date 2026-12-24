@@ -15,11 +15,19 @@ preview = []
 evidence = []
 
 [dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+libc = "0.2"
+uuid = { version = "1", features = ["v4"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# JavaScript regular expressions, for the patterns carried over from Bun (group `evidence`).
+regress = "0.12"
+md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util"] }
 topics-server-core = { path = "../server-core" }
+url = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
