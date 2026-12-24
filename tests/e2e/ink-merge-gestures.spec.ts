@@ -52,7 +52,7 @@ test.describe("INK: click to ink on the everyday gestures", () => {
       };
       const trigger = () => page.getByTestId("new-tab-button").first();
 
-      // menu-open, then menu-close: each sample opens the menu and closes it again with Escape.
+      // menu-open, then menu-close: what «+» opens is the new tab now, and its own command closes it.
       await fresh();
       const menuRow = page.getByTestId("new-tab-create-dashboard");
       const menuOpen: InkSample[] = [];
@@ -67,9 +67,9 @@ test.describe("INK: click to ink on the everyday gestures", () => {
         );
         menuClose.push(
           await measureInk(page, {
-            gesture: "keydown",
+            gesture: "pointerdown",
             target: { selector: '[data-testid="new-tab-create-dashboard"]', gone: true },
-            act: () => page.keyboard.press("Escape"),
+            act: () => page.locator('[data-testid^="pane-tab-"][data-active="true"]').filter({ visible: true }).last().getByTestId("pane-tab-close").click(),
           }),
         );
         await expect(menuRow).toHaveCount(0, { timeout: 10_000 });

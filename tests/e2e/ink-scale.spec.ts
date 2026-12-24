@@ -103,12 +103,12 @@ test.describe("INK: click to ink on a seeded workspace", () => {
         await expect(palette).toBeVisible();
         // A blurred veil is filtered again on every keystroke of the card above it.
         await expect(page.getByTestId("command-palette-veil")).toHaveCSS("backdrop-filter", "none");
-        // The query is typed UNTIMED with a trailing "#" that matches nothing, and the
+        // The query is typed UNTIMED with a trailing "q" that matches nothing, and the
         // measured gesture is the single Backspace that makes the row appear. Timing
         // the whole typing measured Playwright's per-key round trips (about 30 keys),
         // not the palette: the filter cost of ONE keystroke is what a person feels.
         const query = `Bulk topic ${600 + i} ${stamp}`;
-        await page.keyboard.type(`${query}#`);
+        await page.keyboard.type(`${query}q`);
         await expect(palette.locator('[data-kind="chat"]')).toHaveCount(0);
         paletteFilter.push(
           await measureInk(page, {
