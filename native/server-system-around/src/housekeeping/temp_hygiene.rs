@@ -88,10 +88,15 @@ fn measure(path: &Path, newest: &mut f64, bytes: &mut u64) {
 pub fn holds_open_file(dir: &Path) -> bool {
     let dir = dir.to_string_lossy();
     let Ok(done) = exec::run(&["lsof", "+D", &dir], exec::Run::default(), Duration::from_secs(30)) else { return true };
-    match done.code {
-        _ if done.timed_out => true,
+    open_verdict(done.code, done.timed_out, &done.stdout)
+}
+
+/// What `lsof`'s end says: anything but a clean "nothing open" reads as open.
+pub fn open_verdict(code: Option<i32>, timed_out: bool, stdout: &str) -> bool {
+    match code {
+        _ if timed_out => true,
         None => true,
-        Some(0) => !done.stdout.trim().is_empty(),
+        Some(0) => !stdout.trim().is_empty(),
         Some(code) => code != 1,
     }
 }
