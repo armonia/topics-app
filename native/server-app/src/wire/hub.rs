@@ -19,19 +19,14 @@ use serde_json::{json, Map, Value};
 use topics_server_attention::api::{is_attention_subject, topic_subject};
 use topics_server_attention::attention::store::{AttentionStore, Focus};
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
-use topics_server_chat::api::{build_stream_catchup_frame, CatchupStream, TurnBodyFlushers, TurnLedger};
+use topics_server_chat::api::TurnLedger;
 use topics_server_chat::ports::{AgentActions, LeanToolCall};
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
-use topics_server_chat_around::media_size::MediaSizer;
-use topics_server_chat_around::ports::{ImageShape, ImageShapes, MediaPaths};
-use topics_server_chat_around::utils::{paths, Roots};
 use topics_server_core::{dirs, Ctx};
 use topics_server_hub::local::{Grantee, LocalHub, Principals, World};
-use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::provider_hold::ProviderHolds;
-use topics_server_shared::services::image_shape;
 use topics_server_shared::shared::lean_tool_call;
 use topics_server_shared::ports::BoardIds;
 use topics_server_shared::server::{principals, project_identity};
@@ -41,6 +36,7 @@ use topics_server_system_around::housekeeping::bundle::BundleReload;
 use topics_server_system_around::integrations::provider_hold::provider_hold_frame;
 use topics_server_system_around::security::{access, ports as security};
 
+use crate::wire::chat::hub_ports::{self, ChatMedia};
 use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
 use crate::App;
 
@@ -138,29 +134,11 @@ impl LeanToolCall for Finished {
 }
 
 /// The pictures a window may be told the size of: the `/api/media` allowlist.
-struct Pictures(Roots);
-
-impl MediaPaths for Pictures {
-    fn is_path_allowed(&self, file: &str) -> bool {
-        paths::is_path_allowed(file, &self.0)
-    }
-}
-
-struct Headers;
-
-impl ImageShapes for Headers {
-    fn shape(&self, file: &str) -> Option<ImageShape> {
-        let shape = image_shape::image_shape(file)?;
-        Some(ImageShape { width: shape.width, height: shape.height, vector: shape.vector, format: shape.format.map(str::to_string) })
-    }
-}
-
 struct AppWorld {
     /// Weak: the app owns the registry that owns the hub.
     app: Weak<App>,
     feed: Mutex<StreamActionFeed>,
     said: Mutex<HashSet<&'static str>>,
-    media: MediaSizer,
 }
 
 impl AppWorld {
@@ -249,45 +227,9 @@ impl World for AppWorld {
         frames
     }
 
-    /// `streamCatchupFrames`: the replay of each running stream whose topic is wanted.
     fn catchup(&self, wanted: &dyn Fn(Option<&str>) -> bool) -> Vec<Value> {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
-        let Some(prompt) = self.neighbour::<PromptService>("server-prompt::PromptService::streams") else { return Vec::new() };
-        let Some(ledger) = self.neighbour::<Mutex<TurnLedger>>("server-chat::TurnLedger::snapshot") else { return Vec::new() };
-        // A stream runs only inside an open turn.
-        let open = lock(&ledger).snapshot().open;
-        let mut frames = Vec::new();
-        for state in open {
-            let key = state.session_key.as_str();
-            let running = prompt.streams().is_streaming(key).map(|s| CatchupStream {
-                content: s.content.clone(),
-                thinking: s.thinking.clone(),
-                is_thinking: s.is_thinking,
-                message_id: s.message_id.clone(),
-                ..CatchupStream::default()
-            });
-            let Some(stream) = running else { continue };
-            let topic = World::topic_id_of_session(self, key);
-            if !wanted(topic.as_deref()) {
-                continue;
-            }
-            if let Some(flushers) = app.services.find::<TurnBodyFlushers>() {
-                flushers.flush(key);
-            }
-            let id = stream.message_id.clone();
-            let row = self.read("row of a running stream", |db| Ok(prompt.thread(db).get_message_by_id(&id)));
-            let partial = match row {
-                Some(Ok(Some(row))) if row.get("partial") == Some(&Value::Bool(true)) => Value::Object(row),
-                // Bun also drops the stream here; `StreamRegistry` has no public way to.
-                Some(Ok(_)) => continue,
-                _ => {
-                    eprintln!("[hub] stream:catchup of {key}: its row cannot be read, the frame is not sent");
-                    continue;
-                }
-            };
-            frames.push(build_stream_catchup_frame(key, topic.as_deref(), &stream, &partial, &Finished));
-        }
-        frames
+        hub_ports::catchup_frames(&app, wanted)
     }
 
     fn tail(&self) -> Vec<Value> {
@@ -342,11 +284,10 @@ impl World for AppWorld {
     }
 
     fn with_media_sizes(&self, message: Value) -> Value {
-        let Some(app) = self.app.upgrade() else { return message };
-        let state = dirs::state_dir(&app.root);
-        let roots = Roots::new(&state, state.join("context-files"), dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None);
-        let uploads = state.join("uploads").to_string_lossy().into_owned();
-        self.media.with_media_sizes(message, &uploads, &Pictures(roots), &Headers)
+        match self.neighbour::<ChatMedia>("server-chat-around::MediaSizer (ChatMedia)") {
+            Some(media) => media.with_media_sizes(message),
+            None => message,
+        }
     }
 
     fn observe_card_frame(&self, _card: &Value) {
@@ -450,7 +391,7 @@ impl DeviceSockets for HubDevices {
 }
 
 pub fn install(app: &Arc<App>) {
-    let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default(), media: MediaSizer::default() };
+    let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default() };
     let hub = Arc::new(LocalHub::new(Arc::new(world)));
     app.services.put(Arc::new(DeviceSocketsPort(Arc::new(HubDevices(hub.clone())))));
     app.services.put(hub);
