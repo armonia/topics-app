@@ -82,7 +82,9 @@ export function goalsFromPlan(tree: PlanTree | null, tasksById: ReadonlyMap<stri
       });
     }
   }
-  return goals;
+  // What moves first: the ones waiting for the person, then the rest, then the empty and the finished.
+  const rank = (g: Goal) => (g.total === 0 ? 1 : g.done >= g.total ? 2 : 0);
+  return goals.sort((a, b) => rank(a) - rank(b) || b.waiting.length - a.waiting.length);
 }
 
 function groupOf(area: { id: string; name: string; position: number }, m: PlanMilestone): GoalGroup {
