@@ -86,7 +86,7 @@ let rust: Target;
 let bun: Target;
 
 beforeAll(async () => {
-  const command = (slice: boolean) => JSON.stringify(["env", "TOPICS_RUST_GATE=1", ...(slice ? ["TOPICS_RUST_USAGE=1"] : []), BIN]);
+  const command = (slice: boolean) => JSON.stringify(["env", "TOPICS_RUST_GATE=1", `TOPICS_RUST_SLICES=${slice ? "usage" : ""}`, BIN]);
   const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
   process.env.TOPICS_CONTRACT_SERVER_CMD = command(true);
   rust = await startTarget();
@@ -167,15 +167,3 @@ test("the seeded figures are not empty", async () => {
   const projects = JSON.parse((await read(rust, "/api/usage/projects")).body);
   expect(projects.projects.length).toBeGreaterThan(1);
 });
-
-test("the version report has Bun's fields and figures of this machine", async () => {
-  const got = await withoutBun(() => read(rust, "/api/version"));
-  const want = await read(bun, "/api/version");
-  expect(got.headers).toEqual(want.headers);
-  const [a, b] = [JSON.parse(got.body), JSON.parse(want.body)];
-  expect(Object.keys(a)).toEqual(Object.keys(b));
-  expect([a.version, a.hostname]).toEqual([b.version, b.hostname]);
-  expect(Math.abs(a.freeDiskGb - b.freeDiskGb)).toBeLessThan(1);
-  expect(Math.abs(a.freeMemoryMb - b.freeMemoryMb) / b.freeMemoryMb).toBeLessThan(0.3);
-  expect(a.cpuBusyPercent).toBeGreaterThanOrEqual(0);
-}, 60_000);

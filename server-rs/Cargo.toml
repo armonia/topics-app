@@ -7,18 +7,25 @@ license = "MIT"
 description = "The Rust server of Topics: the front door now, one slice of Bun at a time after it."
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "multipart"] }
+brotli = "8"
 bytes = "1"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1", "server", "service"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1", features = ["std"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde_json = "1"
 socket2 = "0.6"
 # The access gate (slice S2): host, origin, identity, guest, screen and node.
 topics-gate = { path = "../native/gate" }
+# What every slice builds on, and the slices themselves.
+topics-server-core = { path = "../native/server-core" }
+topics-server-files = { path = "../native/server-files" }
 topics-server-usage = { path = "../native/server-usage" }
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "signal", "process", "time", "sync"] }
