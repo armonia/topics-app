@@ -220,7 +220,7 @@ export interface ThreadSkeletonNode {
   activeBranchIndex: number;
   /** Only with `forPrompts`: the role of the row... */
   role?: "user" | "assistant";
-  /** ...and whether it opens with the gateway's context envelope (a user-role row that is not a prompt). */
+  /** ...and whether its text opens like a machine's (`MACHINE_TEXT_PREFIXES`: a user-role row that is not a prompt). */
   ctxPrefix?: boolean;
 }
 
