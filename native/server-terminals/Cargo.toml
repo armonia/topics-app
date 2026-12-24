@@ -1,0 +1,24 @@
+[package]
+name = "topics-server-terminals"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Terminals of the Topics server (slice S5 of the Rust port): the routes that need no state of Bun, with no transport."
+
+# Read-only on Bun's database and on the PTY bridge: every table and timer keeps its owner.
+
+[dependencies]
+base64 = "0.22"
+md-5 = "0.10"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# `URLSearchParams` of Bun.
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
