@@ -172,14 +172,18 @@ impl terms::ChangeLog for Changes {
 }
 
 fn live_terminals(a: &Value) -> Value {
-    let mut service = terms::LiveTerminals::new(true, true, opt(&a["socket"]).map(str::to_string));
+    let on = |key: &str| a[key].as_bool().unwrap_or(true);
+    let mut service = terms::LiveTerminals::new(on("tmux"), on("terminal"), opt(&a["socket"]).map(str::to_string));
+    service.ttl_ms = a["ttl"].as_i64().unwrap_or(2000);
     let mut runner = Script { answers: from(&a["answers"]), calls: BTreeMap::new() };
     let topics = Topics(a["topics"].clone());
     let mut log = Changes::default();
     let mut out = Vec::new();
     for step in from::<Vec<Value>>(&a["steps"]) {
         let now = step["now"].as_i64().unwrap_or(0);
-        let mut outside = terms::Outside { runner: &mut runner, topics: &topics, log: &mut log, now };
+        let here = Topics(step.get("topics").cloned().unwrap_or_else(|| topics.0.clone()));
+        let pty = tape::Pty { topics: here, answers: step.clone() };
+        let mut outside = terms::Outside { runner: &mut runner, topics: &pty, log: &mut log, now };
         out.push(match s(&step["do"]) {
             "list" => {
                 let rows = service.list(step["force"].as_bool().unwrap_or(false), &mut outside);
@@ -557,7 +561,9 @@ async fn answer(op: &str, a: &Value) -> Value {
         "capture" => {
             let argv: Vec<String> = from(&a["argv"]);
             let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-            json!(probes::capture_with_deadline(&argv, a["ms"].as_u64().unwrap_or(2000), &[("CAPTURE_PROBE", "set")]))
+            let env: BTreeMap<String, String> = from::<Option<_>>(&a["env"]).unwrap_or_else(|| BTreeMap::from([("CAPTURE_PROBE".into(), "set".into())]));
+            let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            json!(probes::capture_with_deadline(&argv, a["ms"].as_u64().unwrap_or(2000), &env))
         }
         "watchdog" => {
             let n = |i: usize| a[i].as_i64().unwrap_or(0);
@@ -696,9 +702,46 @@ async fn answer(op: &str, a: &Value) -> Value {
         "thawReason" => json!(swap_freeze::thaw_reason(&from(a))),
         "oneLine" => json!(swap_freeze::one_line(s(&a[0]), a[1].as_u64().unwrap_or(120) as usize)),
         "freezer" => freezer(a),
+        "guard" => json!(atc::guard_set(&from::<Vec<atc::PsRow>>(&a["rows"]), &from(&a["roles"])).as_slice()),
+        "descendants" => json!(atc::descendant_pids(&from::<Vec<atc::PsRow>>(&a["rows"]), a["pid"].as_i64().unwrap_or(0))),
+        "agentCli" => json!(atc::contains_agent_cli(&from::<Vec<atc::PsRow>>(&a["rows"]), &from::<Vec<i64>>(&a["tree"]))),
+        "groups" => {
+            let mut guard = atc::Pids::default();
+            guard.extend(from::<Vec<i64>>(&a["guard"]));
+            json!(atc::allowed_groups(&from::<Vec<atc::PsRow>>(&a["rows"]), &from::<Vec<i64>>(&a["tree"]), &guard))
+        }
+        "outside" => json!(probes::outside_peers_of(&from::<Vec<probes::Peer>>(&a["rows"]), &from(&a["tree"]))),
+        "attributable" => {
+            let commands: BTreeMap<i64, String> = numbered(&a["commands"]);
+            let services: Vec<probes::LaunchctlService> = from(&a["services"]);
+            json!(probes::attributable_service_pids(&services, &|pid| commands.get(&pid).cloned(), s(&a["installRoot"])))
+        }
+        "reporter" => {
+            let mut reporter = system_load::LoadTopReporter::new(a["server"].as_i64().unwrap_or(0));
+            reporter.threshold = a["threshold"].as_f64().unwrap_or(system_load::LOAD_TOP_THRESHOLD);
+            reporter.interval_ms = a["interval"].as_i64().unwrap_or(system_load::LOAD_TOP_INTERVAL_MS);
+            let sessions: Vec<(String, i64)> = from(&a["sessions"]);
+            let lines: Vec<String> = from::<Vec<Value>>(&a["calls"])
+                .iter()
+                .filter_map(|c| {
+                    let mut ps = || opt(&c["ps"]).map(str::to_string);
+                    reporter.report(c["load"].as_f64().unwrap_or(0.0), c["now"].as_i64().unwrap_or(0), &mut ps, &sessions)
+                })
+                .collect();
+            json!(lines)
+        }
+        "freezerTape" => tape::freezer(a),
+        "watchTape" => tape::watch(a),
+        "childWeightTape" => tape::child_weight(a),
+        "lossesTape" => tape::losses(a),
+        "sweepTape" => tape::sweep(a),
+        "aliveRuns" => tape::alive_runs(a),
         _ => json!({ "unknown": op }),
     }
 }
+
+#[path = "parity_processes/tape.rs"]
+mod tape;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
