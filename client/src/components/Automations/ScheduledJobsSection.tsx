@@ -21,6 +21,7 @@ import { Button, IconButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { BOX, SECTION, SECTION_COUNT, SECTION_REST } from './automationsUi';
+import { ProjectLinksPanel } from './ProjectLinksPanel';
 import { draftOf, emptyDraft, inputOf, isEditable, scheduleOf, type JobDraft, type WhenKind } from './scheduledJobForm';
 import type { ScheduledJobsData } from './useScheduledJobs';
 
@@ -42,6 +43,8 @@ export function ScheduledJobsSection({ data, query, quietWhenNoMatch }: SectionP
   const confirm = useConfirm();
   const [editing, setEditing] = useState<{ id: string | null; draft: JobDraft } | null>(null);
   const jobs = listedJobs(data.jobs ?? [], query);
+  const projects = useBoardProjects();
+  const projectNames = useMemo(() => new Map(projects.map((p) => [p.projectId, p.name])), [projects]);
   const noMatch = jobs.length === 0 && (data.jobs?.length ?? 0) > 0;
 
   const remove = async (job: ScheduledJob) => {
@@ -62,6 +65,7 @@ export function ScheduledJobsSection({ data, query, quietWhenNoMatch }: SectionP
           <span className="ml-auto normal-case tracking-normal" data-testid="sj-new"><Button icon={Plus} onClick={() => setEditing({ id: null, draft: emptyDraft() })}>{tr('sj.new')}</Button></span>
         )}
       </h2>
+      <ProjectLinksPanel query={query} onLinked={() => { void data.reload(); }} />
       {data.failing && <p role="alert" className="m-0 mb-1.5 text-mini text-app-text-secondary" data-testid="sj-failing">{tr('sj.failing')}</p>}
       {data.error && !editing && <p role="alert" className="m-0 mb-1.5 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
       {editing && (
@@ -78,7 +82,7 @@ export function ScheduledJobsSection({ data, query, quietWhenNoMatch }: SectionP
       {jobs.length > 0 && (
         <ul className={`m-0 list-none p-0 ${BOX}`} data-testid="sj-list">
           {jobs.map((job) => (
-            <JobRow key={job.id} job={job} data={data} onEdit={() => setEditing({ id: job.id, draft: draftOf(job) })} onRemove={() => { void remove(job); }} />
+            <JobRow key={job.id} job={job} project={projectNames.get(job.projectId ?? '') ?? null} data={data} onEdit={() => setEditing({ id: job.id, draft: draftOf(job) })} onRemove={() => { void remove(job); }} />
           ))}
         </ul>
       )}
@@ -94,7 +98,7 @@ function useDateWords() {
   }, [locale]);
 }
 
-function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: ScheduledJobsData; onEdit(): void; onRemove(): void }) {
+function JobRow({ job, project, data, onEdit, onRemove }: { job: ScheduledJob; project: string | null; data: ScheduledJobsData; onEdit(): void; onRemove(): void }) {
   const tr = useT();
   const when = useDateWords();
   const [open, setOpen] = useState(false);
@@ -113,7 +117,7 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
           {/* A waiting job wraps: on a phone the cut fell on the words that say it waits. */}
           <div className={`text-mini text-app-text-muted ${job.waitsForSwitchOn ? '' : 'truncate'}`}>
-            {tr(`sj.action.${job.action.kind}`)} · {rule}
+            {project && <><span className="text-app-text-secondary" data-testid="sj-row-project">{project}</span> · </>}{tr(`sj.action.${job.action.kind}`)} · {rule}
             {' · '}{job.waitsForSwitchOn ? <span className={WARNING_TEXT} data-testid="sj-waits">{tr('sj.waits')}</span> : job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>
         </div>

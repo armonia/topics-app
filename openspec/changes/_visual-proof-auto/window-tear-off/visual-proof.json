@@ -1,0 +1,62 @@
+[
+  {
+    "component": "client/src/App.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppDialogs.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/TabSheetBody.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/DoorRow.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ElsewhereGlyph.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "elsewhere-375.jpg",
+      "768": "elsewhere-768.jpg",
+      "1440": "elsewhere-1440.jpg",
+      "3440": "elsewhere-3440.jpg"
+    },
+    "reference": "elsewhere-1440.jpg"
+  }
+]

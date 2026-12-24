@@ -258,7 +258,7 @@ function judgeSource(source: string, state: ShellState): string | null {
  */
 function judgeStdin(state: ShellState): string | null {
   for (const feed of state.stdin) {
-    if (++state.fed.count > MAX_FED_SHELLS) return REASON_UNPARSED;
+    if (++state.fed.count > MAX_FED_SHELLS || feed.tooLong) return REASON_UNPARSED;
     const inner: ShellState = { ...state, stdin: [], source: feed.source, redirectAt: null };
     const script = parse(feed.source);
     if (feed.known && script.errors?.length) return REASON_UNPARSED;

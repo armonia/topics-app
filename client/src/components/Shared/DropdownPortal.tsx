@@ -19,7 +19,7 @@ interface DropdownPortalProps {
  */
 export function DropdownPortal({ open, anchorRef, onClose, children, align = 'right' }: DropdownPortalProps) {
   return (
-    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align={align} minWidth={150}>
+    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align={align}>
       {children}
     </Menu>
   );

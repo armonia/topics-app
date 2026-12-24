@@ -216,7 +216,13 @@ test.describe("Fermare un task senza archiviarlo", () => {
       await longPress(page, sel, { until: page.getByRole("menuitem", { name: "Ferma" }) });
       const menu = page.getByRole("menu");
       await expect(menu.getByTestId("task-session-peek")).toBeVisible();
-      await expect(menu.locator(":scope > [data-testid='task-session-peek']").first()).toBeVisible();
+      // A row of the menu itself: every wrapper between the two is `display: contents`.
+      const between = await menu.getByTestId("task-session-peek").evaluate((el) => {
+        const boxes: string[] = [];
+        for (let up = el.parentElement; up && up.getAttribute("role") !== "menu"; up = up.parentElement) boxes.push(getComputedStyle(up).display);
+        return boxes.filter((display) => display !== "contents");
+      });
+      expect(between).toEqual([]);
     });
   });
 });

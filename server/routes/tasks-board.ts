@@ -14,6 +14,8 @@ import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
+import { createOwnerRoutes } from "./tasks-owners";
+import { approvalIsPersons, isHeld } from "../services/step-owners";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
 import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
@@ -191,6 +193,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
   ctx.approveCardAsPerson = approveCardAsPerson;
   ctx.approvableCards = approvableCards;
 
+  const ownerRoutes = createOwnerRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail, cutLiveTurn, capturaConsegna });
+  /** KANBAN-RECON-03, 04: where the approval is a person's, every door that approves or merges is theirs alone. */
+  const personsApproval = (req: Request, taskId: string): Response | null =>
+    !isPersonByInterface(req, ctx.db) && approvalIsPersons(ctx.db, taskId) ? json(personOnlyBody("approving this card"), 403) : null;
   const boardSettingsRoutes = createBoardSettingsRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail });
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
@@ -302,6 +308,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       // mai dispacciato, e la card tornava in Backlog senza dire perché.
       return svc.release({ taskId: t.id, requeue: false, by: signer, reason, parkState: PARKED_STOPPED });
     };
+
+    // Who does each step, "I'll take it", "give it back": `tasks-owners.ts`.
+    const ownerAnswer = await ownerRoutes(req, pathname, method);
+    if (ownerAnswer !== undefined) return ownerAnswer;
 
     // Night status, workflow, delegated sight-oks and settings: `tasks-board-settings.ts`.
     const settingsAnswer = await boardSettingsRoutes(req, pathname, method);
@@ -712,6 +722,13 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       if (!decision) return json({ error: "decision must be 'approve' or 'reject'", code: "invalid_input" }, 400);
       const archived = refuseArchived(svc.get(bReview.taskId, { projectId: bReview.projectId }), json);
       if (archived) return archived;
+      // A card a person took is not sent back by an agent either: nothing automatic touches it.
+      // The land and publish labels merge under any decision, a "reject" included.
+      const saysLand = isLandActionLabel(body?.comment) || isPublishActionLabel(body?.comment);
+      if (decision === "approve" || saysLand || isHeld(ctx.db, bReview.taskId)) {
+        const refused = personsApproval(req, bReview.taskId);
+        if (refused) return refused;
+      }
       // Carried by every accepted answer: what the card's own CI did not measure.
       let approvalWarning: string | null = null;
       let force: unknown = body?.force;
@@ -1018,6 +1035,8 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // The body may be absent (a bare `POST` stays valid): it only
         // carries `force`.
         const landBody = (await readJSON(req)) as { force?: unknown } | null;
+        const refused = personsApproval(req, bLand.taskId);
+        if (refused) return refused;
         // Same gate as `approve`, for the same reason said backwards:
         // landing is not a weaker acceptance, it is a stronger one. See
         // `checksRedGate`.
@@ -1319,6 +1338,11 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rendez-vous, because both of those are answers to somebody waiting.
         {
           const root = dispatcher ? svc.boundRootOf(bComments.taskId) : null;
+          const label = typeof body?.content === "string" ? body.content : "";
+          if (isLandActionLabel(label) || isPublishActionLabel(label)) {
+            const refused = personsApproval(req, root?.id ?? bComments.taskId);
+            if (refused) return refused;
+          }
           const intercepted = await interceptBoardAction(
             {
               svc, dispatcher, broadcast: broadcastToAll, enqueueLand,
@@ -1464,6 +1488,18 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
         const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
+        if (parsed.ok && parsed.patch.status === "done") {
+          const refused = personsApproval(req, bItem.taskId);
+          if (refused) return refused;
+        }
+        // The card's `approval` choice (KANBAN-RECON-03): only `no` tightens, anything else can take the person away.
+        if (parsed.ok && parsed.patch.autoMergeIntent !== undefined) {
+          const before = svc.get(bItem.taskId, { projectId: bItem.projectId })?.task.autoMergeIntent;
+          if (parsed.patch.autoMergeIntent !== before) {
+            const allowed = parsed.patch.autoMergeIntent === "no" ? isPersonByInterface(req, ctx.db) : await isVerifiedPerson(req, ctx.db);
+            if (!allowed) return json(personOnlyBody("changing who approves the merge"), 403);
+          }
+        }
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         if (isStaleModelChange(parsed.patch.model, () => svc.get(taskId, { projectId })?.task.model, opts)) return json(staleTaskModelError(parsed.patch.model, opts?.taskModelSnapshot?.() ?? null), 400);
         // THE MACHINE MUST EXIST. `machine_id` has a FK to `machines`, so an

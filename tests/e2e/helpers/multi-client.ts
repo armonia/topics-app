@@ -20,6 +20,7 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page, APIRequestCo
 import { expect, test } from "@playwright/test";
 import { goToApp } from "../helpers";
 import { E2E_BASE } from "./test-server";
+import { recordVideoIfAllowed } from "./recording";
 
 const BASE_URL = E2E_BASE;
 // The per-context browser STREAM socket (headless Chromium fan-out). Distinct
@@ -73,7 +74,7 @@ export async function openTwoDevices(
   // A clip run films every page, but a context opened by hand does not inherit
   // `use.video`: the two devices ask for it, unless the caller already did.
   const film = (device: string): BrowserContextOptions => process.env.E2E_VIDEO === "1"
-    ? { recordVideo: { dir: test.info().outputPath(`device-${device}`), size: { width: 1280, height: 800 } } }
+    ? { ...recordVideoIfAllowed({ dir: test.info().outputPath(`device-${device}`), size: { width: 1280, height: 800 } }) }
     : {};
   const ctxA = await browser.newContext({ ...film("a"), ...contextOptions, baseURL: BASE_URL });
   const ctxB = await browser.newContext({ ...film("b"), ...contextOptions, baseURL: BASE_URL });

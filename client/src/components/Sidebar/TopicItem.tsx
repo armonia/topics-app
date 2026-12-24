@@ -17,6 +17,8 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { TopicSubline } from '@/components/Shared/SessionActivity';
 import { useTopicSecondLineShown } from '@/hooks/useTopicSecondLineShown';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useSubjectWork } from '@/state/subjectWork';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
@@ -38,6 +40,8 @@ import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
+import { RenameField } from '@/components/Shared/RenameField';
+import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -178,6 +182,8 @@ export const TopicItem = memo(function TopicItem({
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
   const secondLineShown = useTopicSecondLineShown(topic.id);
+  /** The card this chat works for, or the sub-agent it is: its row says for how long, against what. */
+  const work = useSubjectWork(topic.id);
   const hasSecondLine = !!swapFreeze || secondLineShown;
   // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
   // 'error', blue 'done', or null. The server's attention state, the same one
@@ -217,6 +223,7 @@ export const TopicItem = memo(function TopicItem({
   // The row's own drag never went through here and has not changed: mouse via
   // `draggable` + `handleDragStart`, finger via `useLongPress`/`useTouchDrag`.
   const sortableStyle = { marginLeft };
+  const saveName = useInlineRename(topic.id);
 
   // Tieni premuto = tasto destro. Su touch il menu contestuale non aveva altra
   // porta, e quella che c'era — il «...» con dentro Fissa e Archivia — era un
@@ -354,7 +361,7 @@ export const TopicItem = memo(function TopicItem({
       // solo `handleDragStart`. Trascinare una chat nella
       // griglia diventava impossibile con il mouse, su una macchina che il mouse
       // ce l'ha. Con `hasHover` il dito ha il suo gesto e il mouse il suo.
-      draggable={(hasHover || !isTouch) && !archived}
+      draggable={(hasHover || !isTouch) && !archived && !saveName}
       onDragStart={handleDragStart}
       onDragOver={nestDrop ? handleNestOver : undefined}
       onDragLeave={nestDrop ? () => { if (nestHover) setNestHover(false); } : undefined}
@@ -514,13 +521,22 @@ export const TopicItem = memo(function TopicItem({
         style: onFill ? undefined : { color: topic.color },
       })}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-        <span data-row-name="chat" title={topic.name} className={cn(
+        {saveName ? (
+          // Taller than the line it replaces, by as much as its margins take back.
+          <RenameField
+            value={topic.name}
+            onSave={saveName}
+            onDone={() => endInlineRename(topic.id)}
+            ariaLabel={tr('ctx.renameTopic')}
+            className="-my-0.75 -ml-1 h-5 w-full"
+          />
+        ) : <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
           onFill && cn("font-semibold", ON_FILL_TEXT),
           !onFill && notificationCount > 0 && !isFocused && "font-semibold text-app-text"
         )}>
           {topic.name}
-        </span>
+        </span>}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
@@ -608,7 +624,7 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
         <ServerSign services={servers} onFill={onFill} />
-        {!inProgress && (
+        {work ? <WorkedMinutes work={work} onFill={onFill} /> : !inProgress && (
           <RelativeTime
             at={topic.updatedAt}
             suffix={tr('activity.updatedAgo', { label: '{label}' })}
