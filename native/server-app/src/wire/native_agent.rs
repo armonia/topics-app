@@ -1,24 +1,87 @@
-//! `native/server-native-agent` in the server without Bun. Not wired yet.
+//! `native/server-native-agent` in the server without Bun: the agent's services,
+//! the "topics" provider and the permissions screen.
+//!
+//! In the registry: `NativeAgent` (provider, shared checkout locks, running
+//! commands, provider hold), `McpFleet` and `McpOAuth` for the MCP routes.
+//! It asks for `TurnSteer`, which the chat route owns.
+//!
+//! `/api/agent-permissions*` is answered by `server-agents` and mounted HERE:
+//! whoever wires the rest of that crate must not register these two again.
+//!
+//! Not wired: native sub-agents (`SubagentStore`, `NativeHost`, `RuntimeHost`,
+//! `ChildTranscripts`, `SpendHost`) and the detached turn.
 
 use std::sync::Arc;
 
+use axum::extract::Request as Asked;
+use axum::http::{header, HeaderName};
+use axum::response::Response;
+use axum::routing::get;
 use axum::Router;
-use topics_server_core::Ctx;
+use topics_server_agents::{Env, Request, Routes};
+use topics_server_chat::api::TurnSteer;
+use topics_server_core::{Ctx, Reply, Role};
+use topics_server_native_agent::host::{NativeAgent, NativeProvider};
+use topics_server_native_agent::mcp::{McpFleet, McpOAuth};
 use topics_server_providers::api::Provider;
 use topics_server_providers::registry::config::ProviderConfig;
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
-
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+pub fn install(app: &Arc<App>) {
+    // Weak: the registry holds the agent, which must not hold the app back.
+    let weak = Arc::downgrade(app);
+    let steer = Box::new(move || weak.upgrade()?.services.find::<TurnSteer>().map(|s| (*s).clone()));
+    let agent = NativeAgent::new(app.ctx.db.clone(), app.root.clone(), app.port, steer);
+    app.services.put::<McpFleet>(Arc::new(agent.fleet.clone()));
+    app.services.put::<McpOAuth>(Arc::new(agent.oauth()));
+    app.services.put(agent);
 }
 
+async fn permissions(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
+    let guest = ctx.caller.role == Some(Role::Guest);
+    let (parts, _) = req.into_parts();
+    // Files and SQLite: off the threads that move bytes.
+    let answered = tokio::task::spawn_blocking(move || {
+        let said = |name: HeaderName| parts.headers.get(name).and_then(|v| v.to_str().ok());
+        routes.answer(&Request {
+            method: parts.method.as_str(),
+            path: parts.uri.path(),
+            query: parts.uri.query(),
+            authorization: said(header::AUTHORIZATION),
+            daemon_token: said(HeaderName::from_static("x-daemon-token")),
+            guest,
+            user_agent: said(header::USER_AGENT),
+            body: &[],
+        })
+    })
+    .await;
+    match answered {
+        Ok(Some(reply)) => reply,
+        // Where Bun throws.
+        _ => Reply::error(500, "Internal Server Error"),
+    }
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    let routes = Arc::new(Routes::new(Env::from_process(app.root.clone())));
+    ["/api/agent-permissions", "/api/agent-permissions/stopped"].into_iter().fold(Router::new(), |router, path| {
+        let routes = routes.clone();
+        router.route(path, get(move |ctx: Ctx, req: Asked| permissions(routes, ctx, req)))
+    })
+}
+
+/// The timers of this area (the eviction of idle sessions, the keep-alive) and
+/// the MCP warm-up belong to the provider and start with it, as in Bun.
 pub fn start(_app: &Arc<App>) {}
 
 /// What `wire/providers.rs` asks when it builds one of this area's providers.
-#[allow(dead_code)]
-pub(crate) fn build_provider(_app: &Arc<App>, _config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
-    Err("not wired: wire/native_agent.rs::build_provider".into())
+pub(crate) fn build_provider(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
+    let agent = app.services.find::<NativeAgent>().ok_or("the native agent is not installed")?;
+    let text = |key: &str| config.text(key).map(str::to_string);
+    Ok(Arc::new(NativeProvider::new(agent, text("defaultWorkspace"), text("model"))))
 }
+
+#[cfg(test)]
+#[path = "native_agent/tests.rs"]
+mod tests;
