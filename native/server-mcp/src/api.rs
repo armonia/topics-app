@@ -46,28 +46,6 @@ pub enum TranscriptImport {
     Refused { status: u16, error: String },
 }
 
-pub fn parse_args(_argv: &[String]) -> Result<BridgeArgs, String> {
-    todo!()
-}
-
-/// May this profile call the tool?
-pub fn is_tool_allowed_for_profile(_profile: Option<&str>, _name: &str) -> bool {
-    todo!()
-}
-
-/// `tools/list` of a profile. `platform` as Node names it (`darwin`, `linux`, `win32`).
-pub fn tools_for_profile(_profile: Option<&str>, _platform: &str, _agent_type_description: &str) -> Vec<Value> {
-    todo!()
-}
-
-pub fn parse_lsof(_output: &str) -> Vec<ListeningPort> {
-    todo!()
-}
-
-pub fn parse_ss(_output: &str) -> Vec<ListeningPort> {
-    todo!()
-}
-
-pub fn parse_claude_transcript(_text: &str) -> Vec<StoredMessage> {
-    todo!()
-}
+pub use crate::catalog::{is_tool_allowed_for_profile, tools_for_profile};
+pub use crate::http::{read_daemon_token, ToolError};
+pub use crate::server::{node_platform, parse_args, run_stdio, Bridge, Emit, Progress, Timings};
