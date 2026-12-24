@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -48,6 +48,9 @@ pub struct Pairing {
 }
 
 pub struct Machines {
+    /// Weak: the app holds the registry, the registry holds this. For the
+    /// neighbours asked at the moment of use.
+    pub app: Weak<App>,
     pub db: Db,
     pub events: Events,
     pub state_dir: PathBuf,
@@ -201,7 +204,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         Arc::new(ports::Nodes { transport: transport.clone(), state_dir: state_dir.clone() }),
         Arc::new(ports::Gauges(db.clone())),
         SecurityAlertsRound {
-            board: Arc::new(ports::Alerts),
+            board: Arc::new(ports::Alerts(Arc::downgrade(app))),
             settings: Arc::new(ports::Settings(db.clone())),
             state_path: tooling_dir.join("machines-security-alerts.json"),
             now: Arc::new(js::now_ms),
@@ -225,6 +228,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
     let switch = Switch::new(Arc::new(ports::InstanceList)).map_err(|e| eprintln!("[primary] the switch is not available: {e}")).ok();
     let providers = Arc::new(Providers::new(state_dir.clone(), transport.clone()));
     let machines = Machines {
+        app: Arc::downgrade(app),
         events: app.ctx.events.clone(),
         secrets_dir: secrets_dir(&state_dir),
         data_dir: dirs::data_dir(&app.root),
@@ -266,7 +270,7 @@ fn start_primary(m: &Machines, local_id: &str) {
     let chosen = m.role.is_primary();
     let mut leased = false;
     if !ports::quiet_mode() {
-        let secrets = Arc::new(ports::SecretFiles);
+        let secrets = Arc::new(ports::SecretFiles(m.app.clone()));
         let deps = lease::deps_from_env(&ports::lease_settings(), local_id, secrets);
         let wiring = Wiring {
             role: m.role.clone(),
