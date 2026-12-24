@@ -65,6 +65,9 @@ import { SERVER_VERSION } from "../ws-capabilities";
 import { resolveAgentRuntime } from "../services/app-settings";
 import { createWorktreeGcRunner } from "../services/worktree-gc-runner";
 import { sweepReportDir } from "../services/worktree-idle-sweep";
+import { announceCleanup } from "../services/cleanup-announce";
+import { getAppSettings } from "../services/app-settings";
+import { hasTrash, moveToTrash } from "../lib/trash";
 import { createWorktreeOfTask } from "../services/task-worktree";
 import { ownedWorktreeRoots } from "../services/worktree-root";
 import { hostname as osHostname } from "node:os";
@@ -724,6 +727,10 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   const worktreeGc = createWorktreeGcRunner({
     db: ctx.db,
     reportDir: sweepReportDir(),
+    trash: hasTrash() ? (path) => moveToTrash(path) : undefined,
+    // The e2e server never tells, so it never gets past the first round.
+    announce: process.env.TOPICS_E2E === "1" ? undefined
+      : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, notify: recordSystemNotice }),
     worktreeStore: ctx.worktreeStore,
     worktreeManager: ctx.worktreeManager,
     projectStore: ctx.projectStore,

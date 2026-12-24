@@ -7,15 +7,18 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { readServerSource } from "../../tests/helpers/server-source";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import type { WorktreeGcMode } from "../../shared/worktree-settings";
 import type { AppContext, Worktree } from "../types";
+import { announceCleanup } from "./cleanup-announce";
 import { createCleanupGate, type CleanupRoad } from "./cleanup-gate";
+import { hasTrash, moveToTrashDir } from "../lib/trash";
+import { cleanupMode, FIRST_ROUND_MS, recordServerEnvMode, worktreeGcModeLoosens } from "./worktree-gc-mode";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import type { ProjectStore } from "./project-store";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
@@ -47,7 +50,7 @@ beforeEach(() => {
   mkdirSync(join(root, "worktrees", "proj"), { recursive: true });
   git(root, "init", "-q", "--bare", "-b", "main", "origin.git");
   git(root, "init", "-q", "-b", "main", "repo");
-  writeFileSync(join(repo, ".gitignore"), ".env\nnode_modules/\n");
+  writeFileSync(join(repo, ".gitignore"), ".env\nnode_modules/\nout/\nbuild/\n*.log\n");
   writeFileSync(join(repo, "a.txt"), "a\n");
   git(repo, "add", "-A");
   commit(repo, "base");
@@ -74,6 +77,7 @@ afterEach(() => {
 
 const gate = (over: Partial<Parameters<typeof createCleanupGate>[0]> = {}) =>
   createCleanupGate({ road: "gc", mode: () => "saved", db, readProcesses: async () => [], ...over });
+const own = (rel: string): void => { mkdirSync(dirname(join(wt, rel)), { recursive: true }); writeFileSync(join(wt, rel), "only here"); };
 const ask = (over: Parameters<typeof gate>[0] = {}) => gate(over).unsaved({ path: wt, repo, branch: "topics/own" });
 /** Real git, except for the commands `wrong` picks, which fail. */
 const failing = (wrong: (args: string[]) => boolean): GitRunner => async (cwd, args, opts) =>
@@ -88,6 +92,10 @@ describe("saved in full", () => {
     ["a changed file", "file non salvati: a.txt", () => writeFileSync(join(wt, "a.txt"), "changed\n")],
     ["a file git never saw", "file non salvati: new.txt", () => writeFileSync(join(wt, "new.txt"), "x")],
     ["an ignored file only it has", "file ignorato suo: .env", () => writeFileSync(join(wt, ".env"), "K=1")],
+    ["a video only it has, in an ignored folder with a build name", "file ignorato suo: out/", () => own("out/video-finale.mp4")],
+    ["a document only it has, in build/", "file ignorato suo: build/", () => own("build/appunti.docx")],
+    ["a log only it has", "file ignorato suo: misure.log", () => own("misure.log")],
+    ["a link of the main checkout that points into it", "collegamento", () => { symlinkSync(join(wt, "a.txt"), join(repo, "from-main")); }],
     ["a commit on its local branch only", "commit non pubblicati: 1", () => { commit(wt, "local"); }],
     ["a commit on another local branch only", "commit non pubblicati: 1", () => { git(wt, "switch", "-q", "-c", "other"); commit(wt, "local"); }],
     ["its own branch ahead of the remote while the folder sits on main's commit", "commit non pubblicati: 1", () => { commit(wt, "local"); git(wt, "switch", "-q", "--detach", "main"); }],
@@ -128,6 +136,11 @@ describe("saved in full", () => {
       expect(await ask(over)).toContain(reason);
     });
   }
+
+  test.skipIf(process.platform === "win32")("a process that works elsewhere with a file of the folder open: it stays", async () => {
+    const p = Bun.spawn(["sleep", "30"], { cwd: "/", stdin: Bun.file(join(wt, "a.txt")) });
+    try { expect(await ask({ readProcesses: undefined })).toContain("processo nella cartella: sleep"); } finally { p.kill(); }
+  });
 
   test("a closed card, an archived chat, an agent ended two days ago and Topics' own lock do not hold it", async () => {
     db.run("INSERT INTO topics VALUES ('t', 'wt-1', ?, 1, 'k')", [wt]);
@@ -176,15 +189,15 @@ describe("the timed roads in saved mode", () => {
       ...over,
     });
   }
-  const sessionEnd = () => {
+  const sessionEnd = (readProcesses = async (): Promise<{ command: string; cwd: string }[]> => []) => {
     db.run("INSERT INTO subagents VALUES ('s', ?, 'stopped', 'k', ?)", [wt, new Date(Date.now() - 48 * HOUR).toISOString()]);
-    const g = gate({ road: "session-end", reportDir: reports });
+    const g = gate({ road: "session-end", reportDir: reports, readProcesses });
     return runSessionReapRound({ db, listOnly: g.listOnly, gate: g, roots: [join(root, "worktrees")], probeOpenPaths: () => [], stopInside: async () => { stopped++; }, env: {}, switchDir: join(root, "switch") });
   };
   let stopped = 0;
   beforeEach(() => { stopped = 0; });
 
-  const ROADS: [CleanupRoad, () => Promise<unknown>][] = [["gc", () => runner().runWorktreeGc()], ["session-end", sessionEnd]];
+  const ROADS: [CleanupRoad, () => Promise<unknown>][] = [["gc", () => runner().runWorktreeGc()], ["session-end", () => sessionEnd()]];
   for (const [road, run] of ROADS) {
     test(`${road}: a saved folder goes, its branch stays, and the report is enough to put it back`, async () => {
       const lone = reflogOnly();
@@ -218,6 +231,25 @@ describe("the timed roads in saved mode", () => {
     });
   }
 
+  // The folder is judged saved, then something is written in it while the LAST question is being answered.
+  for (const [road, rel] of [["gc", "relazione.md"], ["gc", "misure.log"], ["session-end", "relazione.md"], ["session-end", "out/video-finale.mp4"]] as const) {
+    test(`${road}: ${rel} written during the last read of the processes keeps the folder`, async () => {
+      let reads = 0;
+      let writeAt = Infinity;
+      const readProcesses = async () => { if (++reads === writeAt) own(rel); return []; };
+      const run = async () => { reads = 0; await (road === "gc" ? runner({ readProcesses }).runWorktreeGc() : sessionEnd(readProcesses)); };
+      await run();
+      expect(existsSync(wt)).toBe(false);
+      writeAt = reads;
+      expect(git(repo, "worktree", "add", "-q", wt, "topics/own").code).toBe(0);
+      db.run("INSERT OR REPLACE INTO worktrees VALUES ('wt-1', ?, 'topics/own', 'branch', NULL)", [wt]);
+      await run();
+      expect(reads).toBe(writeAt);
+      expect(readFileSync(join(wt, rel), "utf8")).toBe("only here");
+      expect(JSON.stringify(readReport(road).kept)).toContain(rel.split("/")[0]!);
+    });
+  }
+
   test("gc: the plan gives the same answer as the pass and leaves no trace", async () => {
     const plan = async () => (await runner().planWorktreeGc())!.entries[0]!.planned;
     expect((await plan())!.action).not.toBe("keep");
@@ -246,10 +278,102 @@ describe("the timed roads in saved mode", () => {
     try { expect(await ask({ reportDir: reports })).toContain("rapporto non scrivibile"); } finally { chmodSync(reports, 0o700); }
   });
 
+  test("with a Trash the whole folder is in it, counted there and not as freed; without one the report says so", async () => {
+    const bin = join(root, "Trash");
+    await runner({ trash: async (path) => moveToTrashDir(path, bin, false) }).runWorktreeGc();
+    expect(existsSync(wt)).toBe(false);
+    expect(readFileSync(join(bin, "wt", "a.txt"), "utf8")).toBe("a\n");
+    const report = readReport("gc");
+    expect(report).toMatchObject({ trash: "used", deletedBytes: 0, removed: [{ path: wt, to: "trash" }] });
+    expect(report.inTrashBytes).toBeGreaterThan(0);
+    expect(git(repo, "worktree", "add", "-q", wt, "topics/own").code).toBe(0);
+    await runner().runWorktreeGc();
+    expect(readReport("gc")).toMatchObject({ trash: "absent", inTrashBytes: 0, removed: [{ path: wt, to: "deleted" }] });
+    expect(hasTrash("linux", { HOME: root }, () => false)).toBe(false);
+    expect([hasTrash("darwin", {}), hasTrash("linux", { HOME: root, DISPLAY: ":0" }, () => false), hasTrash("win32", { HOME: root }, () => true)]).toEqual([true, true, false]);
+  });
+
+  test("a Trash that refuses keeps the folder: it is never deleted instead", async () => {
+    await runner({ trash: async () => ({ ok: false, error: "disk" }) }).runWorktreeGc();
+    expect(existsSync(join(wt, "a.txt"))).toBe(true);
+    expect(JSON.stringify(readReport("gc").kept)).toContain("Cestino: disk");
+  });
+
+  describe("the first round", () => {
+    const notices: { title: string; body: string }[] = [];
+    const at = (ms: number) => { now = Date.now() + ms; };
+    let now = 0;
+    const started = () => {
+      const held = () => cleanupMode(reports, "saved", {}, now);
+      return runner({
+        settings: () => { const m = held(); return { abandonDays: 7, gcForeign: "off", maxPerProject: 50, listOnly: m.mode === "list", savedOnly: true, held: m.held, firstRound: m.firstRound }; },
+        announce: (paths) => announceCleanup(paths, { dir: reports, language: null, notify: (n) => { notices.push(n); }, weigh: async () => new Map([[wt, 2e9]]) }),
+      });
+    };
+    beforeEach(() => { notices.length = 0; at(0); });
+
+    test("lists and tells once, restarts included; the second round removes with no click", async () => {
+      await started().runWorktreeGc();
+      expect(existsSync(wt)).toBe(true);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]!.body).toMatch(/1 cartella va nel Cestino \(fino a 2,0 GB.*worktreeGcMode su list.*disabled/);
+      expect(readReport("gc").held).toContain("primo giro");
+      at(FIRST_ROUND_MS / 2);
+      await started().runWorktreeGc();
+      expect([existsSync(wt), notices.length]).toEqual([true, 1]);
+      at(FIRST_ROUND_MS + 60_000);
+      await started().runWorktreeGc();
+      expect([existsSync(wt), notices.length]).toEqual([false, 1]);
+    });
+
+    test("a notice that cannot be written keeps every later round on the list", async () => {
+      expect(await announceCleanup([wt], { dir: reports, language: "en", notify: () => { throw new Error("db"); }, weigh: async () => new Map() })).toBe(false);
+      at(24 * HOUR);
+      expect(cleanupMode(reports, "saved", {}, now)).toMatchObject({ mode: "list", firstRound: true });
+    });
+  });
+
+  test("a list wins wherever it is written, and the switch-off file stops the GC too", async () => {
+    mkdirSync(reports);
+    writeFileSync(join(reports, "announced.json"), JSON.stringify({ at: new Date(0).toISOString() }));
+    const mode = () => cleanupMode(reports, "remove", {}).mode;
+    expect(mode()).toBe("remove");
+    recordServerEnvMode(reports, { TOPICS_WORKTREE_GC_MODE: " LIST " });
+    expect(mode()).toBe("list");
+    recordServerEnvMode(reports, {});
+    expect(mode()).toBe("remove");
+    writeFileSync(join(reports, "disabled"), "");
+    expect(mode()).toBe("list");
+    const gc = runner({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, listOnly: mode() === "list" }) });
+    await gc.runWorktreeGc();
+    expect(existsSync(wt)).toBe(true);
+    // Stored under an environment that says list, a `remove` would wake up later: it is a loosening all the same.
+    expect(worktreeGcModeLoosens({ worktreeGcMode: "list" }, { worktreeGcMode: "remove" }, { TOPICS_WORKTREE_GC_MODE: "list" })).toBe(true);
+  });
+
+  test("the manager never deletes a file written after its own check, whoever asks for the removal", async () => {
+    // Git's hook point: the last thing the manager runs before `worktree remove` is this question.
+    const rows = new Map([["wt-1", { id: "wt-1", projectId: "p", absPath: wt, branchName: "topics/own", mode: "branch", baseRef: "main" } as unknown as Worktree]]);
+    const store = { get: (id: string) => rows.get(id) ?? null, delete: (id: string) => rows.delete(id), list: () => [...rows.values()], listNamesForProject: () => new Set<string>() } as unknown as WorktreeStore;
+    const manager = createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore: { get: () => ({ path: repo }) } as unknown as ProjectStore, worktreeStore: store }, {});
+    let asked = 0;
+    const last = async () => { if (++asked === 2) own("relazione.md"); return null; };
+    await expect(manager.delete("wt-1", { heldNow: last })).rejects.toThrow("uncommitted");
+    expect(readFileSync(join(wt, "relazione.md"), "utf8")).toBe("only here");
+    rmSync(join(wt, "relazione.md"));
+    // Tool leftovers do not hold it, as before.
+    own("graphify-out/graph.json");
+    expect(await manager.delete("wt-1")).toBe(true);
+    expect(existsSync(wt)).toBe(false);
+  });
+
   test("the server hands every timed road a gate", () => {
     const boot = readServerSource();
     expect(boot).toContain("listOnly: nativeChatGate.listOnly, gate: nativeChatGate,");
     expect(boot).toContain("listOnly: sessionEndGate.listOnly, gate: sessionEndGate,");
-    expect(boot).toContain("reportDir: sweepReportDir(),");
+    expect(boot).toContain("reportDir: sweepReportDir(),\n    trash: hasTrash() ?");
+    expect(boot).toContain("announceCleanup(paths, { dir: sweepReportDir()");
+    expect(boot).toContain("mode: () => cleanupMode(sweepReportDir()).mode,");
+    expect(boot).toContain("recordServerEnvMode(sweepReportDir())");
   });
 });

@@ -32,6 +32,7 @@ import { worktreeRepoOf } from "../lib/worktree-discard";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import { salvageCheckout } from "./worktree-gc-salvage";
 import type { CleanupGate } from "./cleanup-gate";
+import { isKeptByStatus } from "./worktree-gc-saved";
 import { lastNativeChatClaim, withNativeChatLock } from "./native-chat-lock";
 
 // 12 hours of quiet: on 17/12 a 3-day window with 20 removals per hour left 136 checkouts (~20 GB).
@@ -83,7 +84,7 @@ export async function reasonToKeep(git: GitRunner, path: string, since: number, 
   if (await changedSince(path, since)) return "recent";
   const st = await git(path, ["status", "--porcelain", "--ignored"]);
   if (st.code !== 0) return "status-failed";
-  const dirty = st.stdout.split("\n").filter((l) => l.trim() && !/(^|\/)node_modules\/?$/.test(l.slice(3).trim()));
+  const dirty = st.stdout.split("\n").filter(isKeptByStatus);
   if (dirty.length > 0) return "dirty";
   // A branch deleted on the remote still shows in the local remote refs: refresh them (once per
   // repo per run) before judging, and keep the checkout when the remote cannot be reached.
@@ -127,6 +128,7 @@ export async function sweepNativeChatCheckouts(opts: NativeChatSweepOptions): Pr
       if (lastNativeChatClaim(name) >= runStart) return "claimed";
       if (isLive(name)) return "live";
       // No --force: git itself refuses a tree that became dirty meanwhile.
+      if (opts.gate) return (await opts.gate.remove({ path, repo, branch })) || null;
       const rm = await git(repo, ["worktree", "remove", path]);
       return rm.code === 0 ? null : "remove-refused";
     });

@@ -226,8 +226,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       policy: NO_WAIT,
       apply: true,
       listOnly: deps.listOnly,
-      unsaved: deps.gate?.unsaved,
-      savedOnly: deps.gate?.savedOnly,
+      gate: deps.gate,
       // The first decision does not need lsof: the sweep asks it LAST, right before the removal.
       openPaths: [],
       activeCardFor,

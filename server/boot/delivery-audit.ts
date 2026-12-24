@@ -21,7 +21,8 @@ import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finish
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
 import { createCleanupGate, type CleanupRoad } from "../services/cleanup-gate";
-import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
+import { cleanupMode, recordServerEnvMode } from "../services/worktree-gc-mode";
+import { hasTrash, moveToTrash } from "../lib/trash";
 import { sweepReportDir } from "../services/worktree-idle-sweep";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
@@ -78,7 +79,10 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
   // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
-  const cleanupGate = (road: CleanupRoad) => createCleanupGate({ road, mode: resolveWorktreeGcMode, db: ctx.db, reportDir: sweepReportDir() });
+  const cleanupGate = (road: CleanupRoad) => createCleanupGate({
+    road, mode: () => cleanupMode(sweepReportDir()).mode, held: () => cleanupMode(sweepReportDir()).held, db: ctx.db, reportDir: sweepReportDir(),
+    trash: hasTrash() ? (path) => moveToTrash(path) : undefined,
+  });
   const nativeChatGate = cleanupGate("native-chat");
   const sessionEndGate = cleanupGate("session-end");
   const nativeChatSweep = createNativeChatSweeper({
@@ -91,6 +95,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // The GC removes folders, frees checkouts and archives branches of the worktrees the DB names, which a
   // copy of the DB shares with the real primary on the same machine: quiet mode arms neither pass.
   const sweepWorktreesOn = !quietSkip("worktree GC and native-chat checkout sweep");
+  // The nightly command runs in another environment: a `list` written only in this one must hold it too.
+  if (sweepWorktreesOn) try { recordServerEnvMode(sweepReportDir()); } catch (err) { console.warn("[worktree-gc] the server's mode could not be written for the nightly command", err); }
   const worktreeGcBoot = sweepWorktreesOn ? setTimeout(gcRound, bootTimerDelay(worktreeGc.bootDelayMs)) : undefined;
 
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;

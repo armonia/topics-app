@@ -24,6 +24,10 @@ export interface GcSettings {
   listOnly?: boolean;
   /** Remove only what is saved in full (`worktree-gc-saved.ts`); neither this nor `listOnly` = the whole plan. */
   savedOnly?: boolean;
+  /** Why the round may only list although nobody chose `list` (switched off, first round). */
+  held?: string | null;
+  /** Nobody has been told about the cleanup yet: this round lists and tells. */
+  firstRound?: boolean;
 }
 
 /** A row as the passes see it. */
@@ -135,11 +139,15 @@ export function foreignPass(ctx: PassesCtx): Promise<number> {
   return removeMergedForeign(ctx.rows(), ctx.removeForeign);
 }
 
+const goes = (e: GcPlan["entries"][number]): boolean => e.planned && e.action === "judge"
+  ? e.planned.action !== "keep" && e.planned.action !== "error"
+  : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
+
+/** The folders a plan would take away. */
+export const plannedToGo = (plan: GcPlan): string[] => plan.entries.filter((e) => goes(e) && e.action !== "close-row").map((e) => e.absPath);
+
 /** A list-only pass: the plan, logged, in the shape of a pass that kept everything. */
 export function listOnlySummary(plan: GcPlan): WorktreeGcSummary & { listOnly: true } {
-  const goes = (e: GcPlan["entries"][number]) => e.planned && e.action === "judge"
-    ? e.planned.action !== "keep" && e.planned.action !== "error"
-    : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
   const keptReasons: Record<string, number> = {};
   for (const e of plan.entries) {
     const reason = goes(e) ? "solo elenco: si toglierebbe" : normalizeKeepReason(e.planned?.reason || e.reason);

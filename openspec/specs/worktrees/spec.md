@@ -353,12 +353,29 @@ anything else, and clearing a `list`, which falls back to `saved`. Toward `list`
 In `saved` every road SHALL ask one rule (`worktree-gc-saved.ts`, through `cleanup-gate.ts`),
 before anything is written or stopped for the folder and again right before it goes. The
 folder SHALL stay when any of these holds, or when a read fails: a changed or untracked file,
-tool leftovers included; an ignored file only it has; a submodule; a commit of its HEAD or of
+tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
+a name that looks regenerable; a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
-a local branch included; a process inside, a running agent or one that can still be resumed,
+a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
 `.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
+
+The files SHALL be read again last of all, after the processes and right before the folder
+goes. No automatic removal SHALL pass `--force` to git, nor delete by hand a folder git
+refused for modified or untracked files; only a person's explicit discard does.
+
+The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
+SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
+never as freed. Where nobody could empty it (a headless Linux) git removes the folder and the
+report SHALL say there is no Trash.
+
+On every installation the first round of `saved` SHALL only list, and tell once in the app's
+notices, restarts included, how many folders, how much space and how to switch it off; from
+the next GC round it removes without a click. A notice that could not be written keeps
+everything. `list` SHALL win wherever it is written: the setting, the environment of whoever
+runs, the server's environment for the nightly command. The switch-off file
+(`~/.topics/worktree-sweep/disabled`) SHALL hold every road.
 
 Before a folder goes its path, repository, branch and commit SHALL be on disk
 (`~/.topics/worktree-sweep/removals.jsonl`); when that line cannot be written the folder
@@ -402,6 +419,18 @@ server down with it.
 - **GIVEN** `worktree_gc_mode` unset and a clean folder whose commits are all on its remote, no card, no agent, nobody inside
 - **THEN** the folder SHALL go, its branch SHALL stay, and the command in the report SHALL put it back on the same commit
 - **AND** with one commit on its local branch only, the folder SHALL stay whole, no ref SHALL be written, and the report SHALL read `commit non pubblicati: 1`
+
+#### Scenario: a file nobody else has, in a folder that looks regenerable
+- **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
+- **THEN** the folder SHALL stay and the report SHALL name the first of them
+
+#### Scenario: a file written while the last question is being answered
+- **GIVEN** a folder judged saved, and a file written in it during the last read of the processes
+- **THEN** the folder SHALL stay with the file in it
+
+#### Scenario: the first round
+- **GIVEN** nobody chose a mode and nobody has been told
+- **THEN** the round SHALL remove nothing and leave one notice; a restart SHALL NOT add another; the next GC round SHALL remove
 
 #### Scenario: an agent clears the person's list
 - **GIVEN** `worktree_gc_mode` set to `list` and an unsigned request that sets it to null, `saved` or `remove`

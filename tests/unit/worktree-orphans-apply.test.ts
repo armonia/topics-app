@@ -57,6 +57,8 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
     git(repo, "commit", "-q", "--allow-empty", "-m", "init");
     git(repo, "remote", "add", "origin", join(base, "o.git"));
     expect(git(repo, "push", "-q", "-u", "origin", "main").code).toBe(0);
+    mkdirSync(join(base, "sweep"));
+    writeFileSync(join(base, "sweep", "announced.json"), JSON.stringify({ at: new Date(0).toISOString() }));
     lone = [quietCheckout(side, "by-hand"), quietCheckout(idle, "topics/idle")];
   });
   afterEach(() => rmSync(base, { recursive: true, force: true }));
@@ -80,7 +82,7 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
       cwd: repo, stdout: "pipe", stderr: "pipe",
       env: gitEnv({
         HOME: join(base, "home"), TOPICS_HOME: join(base, "home", ".topics"), PATH: `${join(base, "bin")}:${process.env.PATH}`,
-        TOPICS_WORKTREES_DIR: join(base, "worktrees"), TOPICS_WORKTREE_SWEEP_DIR: join(base, "sweep"), TOPICS_WORKTREE_GC_MODE: "", ...env,
+        TOPICS_WORKTREES_DIR: join(base, "worktrees"), TOPICS_WORKTREE_SWEEP_DIR: join(base, "sweep"), TOPICS_WORKTREE_GC_MODE: "", XDG_CURRENT_DESKTOP: "test", ...env,
       }),
     });
     const out = new TextDecoder().decode(r.stdout) + new TextDecoder().decode(r.stderr);
@@ -95,11 +97,18 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
     return lone.filter((sha) => git(repo, "cat-file", "-e", sha).code !== 0);
   }
 
+  const state = (name: string, text: string) => writeFileSync(join(base, "sweep", name), text);
   const UNREADABLE: [string, () => void, Record<string, string>?][] = [
     ["list", () => database("list")],
     ["a value nobody knows", () => database("junk")],
     ["not text", () => database(new Uint8Array([1, 2]))],
     ["no such column, whatever the environment says", () => database("no column"), { TOPICS_WORKTREE_GC_MODE: "remove" }],
+    ["remove, but the server's environment says list", () => { database("remove"); state("server-env.json", '{"mode":"list"}'); }],
+    ["remove, but the server's environment cannot be read", () => { database("remove"); state("server-env.json", "{"); }],
+    ["remove, but this environment says list", () => database("remove"), { TOPICS_WORKTREE_GC_MODE: "list" }],
+    ["remove, but the switch-off file is there", () => { database("remove"); state("disabled", ""); }],
+    ["the default, and nobody has been told yet", () => { database(null); rmSync(join(base, "sweep", "announced.json")); }],
+    ["the default, told a moment ago", () => { database(null); state("announced.json", JSON.stringify({ at: new Date().toISOString() })); }],
     ["no database, whatever the environment says", () => {}, { TOPICS_WORKTREE_GC_MODE: "remove" }],
   ];
   for (const [name, prepare, env] of UNREADABLE) {
@@ -123,6 +132,11 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
       const report = JSON.parse(readFileSync(join(base, "sweep", "cleanup-last-nightly.json"), "utf8"));
       expect(report.removed.map((r: { path: string }) => r.path).sort()).toEqual([side, idle].sort());
       for (const r of report.removed) expect(r.archiveRefs.length, r.path).toBeGreaterThan(0);
+      // Whole, in the Trash, and counted there instead of as freed.
+      expect(existsSync(join(base, "bin-trash", "side")) && existsSync(join(base, "bin-trash", "idle"))).toBe(true);
+      expect(report).toMatchObject({ trash: "used", deletedBytes: 0 });
+      expect(report.inTrashBytes).toBeGreaterThan(0);
+      expect(git(repo, "worktree", "list").out.split("\n")).toHaveLength(1);
     });
 
     test(`${name}: a branch the remote does not have keeps both folders, and no ref is written`, () => {

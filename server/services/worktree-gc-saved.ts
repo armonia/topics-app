@@ -6,7 +6,9 @@
  * It is stricter than the sweep's own contract on purpose: nobody chose this removal. A commit that
  * sits on a local branch only is NOT saved here, even though the branch would outlive the folder.
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { captureWithDeadline } from "../lib/bounded-capture";
 import { isInsideDir } from "../lib/path-containment";
 import { readProcessCwds, type ProcessRead } from "../lib/process-cwds";
 import { SUBAGENT_RESUME_WINDOW_MS } from "../lib/subagent-store";
@@ -27,6 +29,8 @@ export interface SavedSources {
   now?: () => number;
   /** The tips the remotes hold now; share one per process (`createRemoteTips`). */
   remoteTips?: RemoteTips;
+  /** The links of a main checkout; share one per process (`createLinksOf`). */
+  linksOf?: LinksOf;
 }
 
 const LS_REMOTE_TIMEOUT_MS = 30_000;
@@ -64,11 +68,56 @@ export function createRemoteTips(git: GitRunner = defaultRunGit, now: () => numb
   };
 }
 
+const FIND_TIMEOUT_MS = 60_000;
+
+/** Every symbolic link of a checkout with the paths it stands for, or null when they could not all be read. */
+export type LinksOf = (repo: string) => Promise<Array<{ link: string; targets: string[] }> | null>;
+
+export function createLinksOf(now: () => number = Date.now): LinksOf {
+  const memo = new Map<string, { at: number; answer: ReturnType<LinksOf> }>();
+  const ask: LinksOf = async (repo) => {
+    const r = await captureWithDeadline(["/usr/bin/find", repo, "-name", ".git", "-prune", "-o", "-type", "l", "-print0"], FIND_TIMEOUT_MS);
+    if (!r || r.exitCode !== 0) return null;
+    return r.text.split("\0").filter(Boolean).map((link) => {
+      const targets: string[] = [];
+      try { targets.push(resolve(dirname(link), readlinkSync(link))); } catch { /* gone meanwhile */ }
+      try { targets.push(realpathSync(link)); } catch { /* it leads nowhere */ }
+      return { link, targets };
+    });
+  };
+  return (repo) => {
+    const known = memo.get(repo);
+    if (known && now() - known.at < TIPS_TTL_MS) return known.answer;
+    const answer = ask(repo);
+    memo.set(repo, { at: now(), answer });
+    return answer;
+  };
+}
+
+/** A line of `git status --porcelain --ignored` that is not `node_modules`: the only ignored thing nobody can miss. */
+export const isKeptByStatus = (line: string): boolean => line.trim() !== "" && !/(^|\/)node_modules\/?$/.test(line.slice(3).trim());
+
+/**
+ * The first file git does not hold: changed, never added, or ignored. Asked of git by presence, never by name: `out/`,
+ * `build/` and `*.log` are regenerable only until a person puts a video in there. Tool leftovers count too.
+ */
+export async function fileOnlyInFolder(path: string, git: GitRunner): Promise<string | null> {
+  const status = await git(path, ["--no-optional-locks", "status", "--porcelain=v1", "--ignored", "--untracked-files=all", "--ignore-submodules=none"]);
+  if (status.code !== 0) return "git non risponde";
+  const lines = status.stdout.split("\n").filter(isKeptByStatus);
+  const changed = lines.find((l) => !l.startsWith("!! "));
+  if (changed) return `file non salvati: ${changed.slice(3)}`;
+  return lines[0] ? `file ignorato suo: ${lines[0].slice(3)}` : null;
+}
+
 function namesOf(path: string): string[] {
   const names = [path, canonicalPath(path)];
   try { names.push(realpathSync.native(path)); } catch { /* the first two are all there is */ }
   return [...new Set(names)];
 }
+
+/** Who holds what: the directory a process works in, and every file it has open from anywhere. */
+export const readOpenPaths = (): Promise<ProcessRead> => readProcessCwds({ files: true });
 
 /** An open card, an agent that runs or can be resumed, or an open chat. A table that cannot be read throws. */
 function usedBy(f: CleanupFolder, names: string[], branches: string[], db: SavedDb, now: number): string | null {
@@ -128,21 +177,24 @@ export async function notFullySaved(f: CleanupFolder, src: SavedSources): Promis
     const user = usedBy(f, names, branches, src.db, (src.now ?? Date.now)());
     if (user) return user;
 
-    // Everything git reports, tool leftovers included: telling junk from work is a judgement, and nobody is here to make it.
-    const status = await git(f.path, ["--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"]);
-    if (status.code !== 0) return "git non risponde";
-    const changed = status.stdout.split("\n").find((l) => l.trim());
-    if (changed) return `file non salvati: ${changed.slice(3)}`;
+    const early = await fileOnlyInFolder(f.path, git);
+    if (early) return early;
     const only = await onlyInFolder(f.path, f.repo, git);
     if (only) return only;
     const local = await unpublished(f, head.stdout.trim(), branches, git, src.remoteTips ?? createRemoteTips(git));
     if (local) return local;
 
-    // Last: it is the answer that ages fastest.
-    const processes = await (src.readProcesses ?? readProcessCwds)();
+    const links = await (src.linksOf ?? createLinksOf(src.now))(f.repo);
+    if (!links) return "collegamenti del checkout principale illeggibili";
+    const link = links.find((l) => l.targets.some((t) => names.some((n) => isInsideDir(t, n))));
+    if (link) return `collegamento del checkout principale: ${link.link}`;
+
+    const processes = await (src.readProcesses ?? readOpenPaths)();
     if ("unread" in processes) return `processi non leggibili: ${processes.unread}`;
     const inside = processes.find((p) => names.some((n) => isInsideDir(p.cwd, n)));
-    return inside ? `processo nella cartella: ${inside.command || "senza nome"}` : null;
+    if (inside) return `processo nella cartella: ${inside.command || "senza nome"}`;
+    // The files again, last of all: the questions above take seconds, and somebody may have written meanwhile.
+    return await fileOnlyInFolder(f.path, git);
   } catch (err) {
     return `lettura fallita: ${(err as Error)?.message ?? err}`;
   }
