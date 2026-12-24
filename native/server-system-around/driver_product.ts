@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const BINARY = process.platform === "win32" ? "parity_product.exe" : "parity_product";
-export const DRIVER = process.env.TOPICS_PRODUCT_DRIVER ?? join(import.meta.dir, "target/release", BINARY);
+export const DRIVER = process.env.TOPICS_PRODUCT_DRIVER ?? join(import.meta.dir, "target/debug", BINARY);
 
 export type Ports = Record<string, (...args: any[]) => unknown>;
 export interface Reply { out?: any; err?: string }
 
 export function startDriver(env: Record<string, string | undefined> = process.env) {
-  if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-system-around/Cargo.toml`);
+  if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-system-around/Cargo.toml`);
   const child = spawn(DRIVER, [], { env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
   let ports: Ports = {};
   let done: ((reply: Reply) => void) | null = null;

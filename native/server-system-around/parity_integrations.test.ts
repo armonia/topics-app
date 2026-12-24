@@ -3,7 +3,7 @@
  * same scripted fakes, outputs and recorded calls compared. Every external
  * service is a local fake.
  *
- *   cargo build --release --manifest-path native/server-system-around/Cargo.toml
+ *   cargo build --manifest-path native/server-system-around/Cargo.toml
  *   bun test ./native/server-system-around/parity_integrations.test.ts
  *
  * @covers RUSTSRV-01
