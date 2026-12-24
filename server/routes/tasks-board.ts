@@ -14,6 +14,7 @@ import { titoloMigliore } from "../services/task-title";
 import { isLandedWork, NOTE_ARCHIVED_BY_HUMAN, NOTE_STOPPED_BY_HUMAN, NOTE_UNQUEUED_BY_HUMAN, PARKED_STOPPED, pressedADeadQuickReply, type TaskStatus } from "../../shared/board";
 import { findDuplicateGroups } from "../../shared/task-similarity";
 import { landedOnMain } from "./tasks-ci-phase";
+import { createOwnerRoutes } from "./tasks-owners";
 import { parseTaskPatch, unapplicableFieldsBody, type FieldRead } from "./task-patch";
 import { answerRoutedAsk, pendingRoutedAsk, routedAskIsConfirmation, DEAD_QUESTION_LINE, type AskRoutingDeps } from "../services/board-ask-routing";
 import { PERSON } from "../services/turn-gate";
@@ -191,6 +192,7 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
   ctx.approveCardAsPerson = approveCardAsPerson;
   ctx.approvableCards = approvableCards;
 
+  const ownerRoutes = createOwnerRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail, cutLiveTurn, capturaConsegna });
   const boardSettingsRoutes = createBoardSettingsRoutes({ ctx, dispatcher, opts, matchRoute, json, readJSON, broadcastToAll, svc, fail });
 
   return async function boardRoutes(req: Request, pathname: string, method: string): Promise<Response | null> {
@@ -302,6 +304,10 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
       // mai dispacciato, e la card tornava in Backlog senza dire perché.
       return svc.release({ taskId: t.id, requeue: false, by: signer, reason, parkState: PARKED_STOPPED });
     };
+
+    // Who does each step, "I'll take it", "give it back": `tasks-owners.ts`.
+    const ownerAnswer = await ownerRoutes(req, pathname, method);
+    if (ownerAnswer !== undefined) return ownerAnswer;
 
     // Night status, workflow, delegated sight-oks and settings: `tasks-board-settings.ts`.
     const settingsAnswer = await boardSettingsRoutes(req, pathname, method);
@@ -1464,6 +1470,14 @@ export function createBoardRoutes(deps: BoardRouteDeps) {
         // rotta non sa applicare: `archived` archiviava zero card rispondendo
         // 200, ed è indistinguibile dall'aver funzionato. Vedi task-patch.ts.
         const parsed = parseTaskPatch(body, "human", acceptPreview, resolveReservedAskClasses());
+        // The card's `approval` choice (KANBAN-RECON-03): only `no` tightens, anything else can take the person away.
+        if (parsed.ok && parsed.patch.autoMergeIntent !== undefined) {
+          const before = svc.get(bItem.taskId, { projectId: bItem.projectId })?.task.autoMergeIntent;
+          if (parsed.patch.autoMergeIntent !== before) {
+            const allowed = parsed.patch.autoMergeIntent === "no" ? isPersonByInterface(req, ctx.db) : await isVerifiedPerson(req, ctx.db);
+            if (!allowed) return json(personOnlyBody("changing who approves the merge"), 403);
+          }
+        }
         if (!parsed.ok) return json(unapplicableFieldsBody(parsed.errors), 400);
         if (isStaleModelChange(parsed.patch.model, () => svc.get(taskId, { projectId })?.task.model, opts)) return json(staleTaskModelError(parsed.patch.model, opts?.taskModelSnapshot?.() ?? null), 400);
         // THE MACHINE MUST EXIST. `machine_id` has a FK to `machines`, so an

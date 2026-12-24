@@ -20,6 +20,8 @@ import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_S
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { isNodeChildRun } from "../node-child-run";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
+import { agentBarSql, agentBarred } from "../step-owners";
+import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
 import { reportClosesItself } from "../../schedule/recurring-report";
 import { waitNote, waitedOutNote } from "../../../shared/person-copy";
 
@@ -31,7 +33,7 @@ import { waitNote, waitedOutNote } from "../../../shared/person-copy";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "agentBarred" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -589,8 +591,8 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       // route (server/routes/task-patch.ts keeps it out of AGENT_FIELDS), and
       // validated again here for any other caller.
       if (patch.autoMergeIntent !== undefined) {
-        if (!["board", "yes", "no"].includes(patch.autoMergeIntent)) {
-          throw new TaskServiceError("invalid_input", `autoMergeIntent ammette uno di: board, yes, no, ricevuto "${patch.autoMergeIntent}"`);
+        if (!AUTO_MERGE_INTENT_VALUES.includes(patch.autoMergeIntent)) {
+          throw new TaskServiceError("invalid_input", `autoMergeIntent ammette uno di: board, yes, no, ai_ask, ricevuto "${patch.autoMergeIntent}"`);
         }
         put("auto_merge_intent", patch.autoMergeIntent);
       }
@@ -1003,6 +1005,10 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
       return rowToTask(getTaskRow(taskId));
     },
 
+agentBarred(taskId): boolean {
+      return agentBarred(db, taskId);
+    },
+
 hasHeavyInFlight(): boolean {
       return heavyInFlight();
     },
@@ -1018,7 +1024,8 @@ overflowToMachine({ taskId, machineId, localMachineId, resume }): Task | null {
             AND (machine_id IS NULL OR machine_id = ?)
             AND delegated_start_capability_id IS NULL
             AND (claude_task_id IS NULL OR claude_task_id NOT LIKE 'node-run:%')
-            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0`;
+            AND COALESCE(delivery_uncommitted_files, 0) = 0 AND COALESCE(prior_uncommitted_files, 0) = 0
+            ${agentBarSql(db)}`;
       let res: { changes: number };
       let from = "todo";
       if (resume) {
@@ -1139,7 +1146,7 @@ claim({ taskId, cap, maxAttempts, agentId, scope, machineIdle, noCheckExemption,
           WHERE id = ? AND status = 'todo' AND assigned_topic_id IS NULL AND dispatch_attempts < ?
             AND (dispatch_deferred_until IS NULL OR dispatch_deferred_until <= ?)
             -- A scheduled run outside Topics does this card's work: an agent on top would do it twice.
-            AND scheduled_by IS NULL ${mailWaitHoldSql(db)}
+            AND scheduled_by IS NULL ${mailWaitHoldSql(db)} ${agentBarSql(db)}
             AND (blocked_by_task_id IS NULL OR EXISTS (
                   SELECT 1 FROM tasks bk
                    WHERE bk.id = tasks.blocked_by_task_id

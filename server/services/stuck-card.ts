@@ -144,6 +144,7 @@ export function diagnoseStuckCard(card: Task, ctx: StuckContext): StuckVerdict |
 
 /** The slice of the task service the sweep needs. */
 export interface StuckSweepSvc {
+  agentBarred?(taskId: string): boolean;
   list(input: { scope: "all"; status?: "todo" | "in_progress" }): Task[];
   get(taskId: string): { task: Task; comments: Array<{ kind?: string | null; content: string }> } | null;
   addComment(args: { taskId: string; author: string; content: string; kind: "service" }): unknown;
@@ -164,6 +165,8 @@ export function sweepStuckCards(deps: StuckSweepDeps): Array<{ id: string; reque
   const spoke: Array<{ id: string; requeued: boolean }> = [];
   const cards = [...deps.svc.list({ scope: "all", status: "todo" }), ...deps.svc.list({ scope: "all", status: "in_progress" })];
   for (const card of cards) {
+    // A card a person holds, or whose work is a person's, is not stuck: it is theirs.
+    if (deps.svc.agentBarred?.(card.id)) continue;
     const verdict = diagnoseStuckCard(card, deps);
     if (!verdict) continue;
     const thread = deps.svc.get(card.id);

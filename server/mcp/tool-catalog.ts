@@ -444,6 +444,21 @@ export const TOOLS = [
   },
   ...MAIL_TOOLS,
   {
+    name: "hand_card_to_person",
+    description:
+      "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "Task id from list_tasks (the 8-character short id works)." },
+        quote: { type: "string", description: "The person's own words, verbatim." },
+        step: { type: "string", enum: ["work", "review", "approval", "conflict"], description: "Only when they named one step." },
+      },
+      required: ["task_id", "quote"],
+    },
+    annotations: MODIFICA,
+  },
+  {
     name: "label_task",
     description:
       "Set the labels on a task. Two families, and they do different things. KIND — `bugfix` `feature` `chore` `misura` — is how the board is filtered and read; set whichever fits. The CLOSER family decides WHO CLOSES the card and you do not get to declare it: the server derives it from the files YOUR commits touched — `visibile` (touches client/src outside tests), `decisione` (only docs/openspec/*.md, or no code at all), `invisibile` (code nobody sees: server, shared, scripts, tests). You may set `visibile` or `decisione` — both are RAISING YOUR HAND, handing the card to a person. `invisibile` is refused (403): marking your own work invisible would be signing your own release. Replaces the whole set, so send every label you want kept.",
