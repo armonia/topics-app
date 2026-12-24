@@ -91,7 +91,7 @@ export function PaneContextMenu({ browser, onOpenInNewTab }: PaneContextMenuProp
   };
 
   return (
-    <ContextMenuPortal open x={target.x} y={target.y} onClose={close} minWidth={220}>
+    <ContextMenuPortal open x={target.x} y={target.y} onClose={close}>
       {items.map((key, i) => {
         const row = rows[key];
         // I divisori nascono dal CONTENUTO, non da un elenco a mano: «copia» è la
