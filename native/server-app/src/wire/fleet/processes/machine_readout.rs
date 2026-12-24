@@ -81,7 +81,7 @@ impl Readouts {
     }
 
     async fn answer(&self, wanted: Option<String>) -> Value {
-        // The machines area installs the store; its absence is said, not faked.
+        // The machines area installs the store; without it (the area did not start) that is said.
         let store = self.app.services.find::<MachineStore>();
         let local = match &store {
             Some(store) => store.upsert_local().await.ok(),
@@ -89,7 +89,7 @@ impl Readouts {
         };
         if let Some(wanted) = wanted.filter(|w| !w.is_empty() && local.as_ref().is_none_or(|l| l.id.as_str() != Some(w))) {
             let unknown = |error: &str| json!({ "machine": { "id": wanted, "name": wanted, "local": false }, "readout": null, "error": error });
-            let Some(store) = store else { return unknown("not wired: machines::MachineStore") };
+            let Some(store) = store else { return unknown("machines_unavailable") };
             let Some(row) = store.get(&wanted).await.ok().flatten() else { return unknown("unknown_machine") };
             let id = row.id.as_str().unwrap_or(&wanted).to_string();
             let base_url = row.base_url.as_str().unwrap_or_default();
