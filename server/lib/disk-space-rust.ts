@@ -24,7 +24,7 @@ const CARGO_LOCK = /^\.cargo-[a-z-]*lock$/;
 const stem = (name: string) => name.replace(/\.(d|rlib|rmeta|a|so|dylib|dSYM|exe|pdb)$/, "");
 
 /** The locks of `debug` and the time it was last built, or null when it is not certain to be Cargo's alone. */
-async function readDebug(debug: string): Promise<{ locks: string[]; lastBuilt: number } | null> {
+async function readBuilt(debug: string): Promise<{ locks: string[]; lastBuilt: number } | null> {
   try {
     if (await realpath(debug) !== debug || !onlyOurs(await lstat(debug))) return null;
     if (!(await readFile(join(dirname(debug), "CACHEDIR.TAG"), "utf8")).includes("created by cargo")) return null;
@@ -61,7 +61,7 @@ function lockCall(): typeof flock {
 async function hold(debug: string, quietMs: number, now: number): Promise<Hold | LeftAlone> {
   const take = lockCall();
   if (!take) return "use-unknown";
-  const before = await readDebug(debug);
+  const before = await readBuilt(debug);
   if (!before) return "shown-only";
   const open: number[] = [];
   const release = () => { for (const fd of open.splice(0)) closeSync(fd); };
@@ -72,7 +72,7 @@ async function hold(debug: string, quietMs: number, now: number): Promise<Hold |
       if (!take(fd)) { release(); return "in-use"; }
     }
   } catch { release(); return "use-unknown"; }
-  const held = await readDebug(debug);
+  const held = await readBuilt(debug);
   if (!held || held.locks.join() !== before.locks.join()) { release(); return "in-use"; }
   if (now - held.lastBuilt < quietMs) { release(); return "used-recently"; }
   return { files: held.locks, release };
@@ -92,7 +92,7 @@ export async function rustTarget(named: string, manifest: string): Promise<Clear
   try {
     const target = await realpath(named);
     const dir = join(target, "debug");
-    if (!(await readDebug(dir))) return null;
+    if (!(await readBuilt(dir))) return null;
     return {
       dir,
       env: {},
