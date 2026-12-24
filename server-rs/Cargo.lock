@@ -3538,6 +3538,9 @@ name = "topics-server-mcp"
  "topics-server-files",
 name = "topics-server-metering"
  "hmac",
+name = "topics-server-hub"
+ "flate2",
+ "sha1",
 ]
 
 [[package]]
@@ -3575,6 +3578,7 @@ dependencies = [
  "topics-server-browser-api",
  "topics-server-mcp",
  "topics-server-metering",
+ "topics-server-hub",
  "tower",
  "url",
 ]
