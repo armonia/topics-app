@@ -189,6 +189,8 @@ barra dei menu.
 - «Finita quando» nella scheda del task (01/12 «Sì, unisci» sulle foto prima e dopo, #2127): la riga
   è la prima dei dettagli, sopra la descrizione e mai ripiegata, si scrive toccandola; in review sta
   anche sopra i bottoni che decidono. Sulle card chiuse o archiviate, se è vuota, non c'è.
+- La domanda in chat e il ragionamento grigio (ok il 24/12 sul confronto a 1440, f1f1a0ce); sul telefono
+  il fondo dell'elenco sfuma finché ci sono opzioni da scorrere.
 
 ## Feedback di Attilio
 

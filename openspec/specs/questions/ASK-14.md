@@ -24,3 +24,9 @@ strumento SHALL mostrare un nome tradotto, mai quello grezzo.
 - **THEN** «Altro» e la sua casella SHALL essere raggiungibili, senza scorrimento orizzontale
 - **AND** l'elenco SHALL finire sopra «Altro», che non ha un fondo proprio
 - **AND** il nome «Altro» e la casella SHALL stare sulla stessa riga
+
+#### Scenario: altre opzioni da scorrere a 375 px
+- **GIVEN** un elenco di opzioni più alto dello spazio che ha
+- **WHEN** la chat è larga 375 px
+- **THEN** il fondo dell'elenco SHALL sfumare
+- **AND** la sfumatura SHALL sparire quando si è in fondo
