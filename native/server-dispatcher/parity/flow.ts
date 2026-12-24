@@ -27,6 +27,7 @@ import { BOARD_HOLD_KEY, clearPlanUsage, clearProviderHold, holdUntilLabel, reco
 import { classifyTurnError, consumesAttempt, describeTurnEnd, needsHuman, shouldResume, type TurnEndInfo } from "../../../server/providers/stop-reason";
 import { isDeliverySheetPath } from "../../../shared/media-kind";
 import { commentAsksHuman } from "../../../server/services/tasks";
+import { daySpendSentence } from "../../../server/services/dispatch-block-signal";
 import { formatFanoutComment } from "../../../shared/task-attempt";
 import type { Driver } from "../driver";
 
@@ -202,10 +203,16 @@ function bunWorld(s: Scenario) {
     cardsByIds: (ids: string[]) => clone(ids.map((id) => cards.get(id)).filter(Boolean)),
     memoryWaiterIds: () => [],
     boardsWithQueuedTodos: () => [],
-    getSpendCaps: () => ({ perTaskCents: 0, perDayCents: 0 }),
+    getSpendCaps: () => clone(script.caps ?? { perTaskCents: 0, perDayCents: 0 }),
     claimNudge: (args: Row) => args.text,
     projectPaused: () => false,
-    framingMark: () => null,
+    framingMark: (id: string) => {
+      const list = script.frames?.[id];
+      if (!list?.length) return null;
+      return clone(list.length > 1 ? list.shift() : list[0]);
+    },
+    agentSpend: () => clone(script.spend ?? { cents24h: 0, centsTotal: 0, unpricedCostTokens24h: 0, unpricedCostTokensTotal: 0 }),
+    agentSpendClearsAt: () => null,
   };
 
   const deps: Row = {
@@ -311,6 +318,7 @@ function bunWorld(s: Scenario) {
       return clone(next);
     };
   }
+  if (script.floor) deps.resourceBlock = () => clone(script.floor);
   if (script.catchAllPath) {
     deps.catchAllProjectPath = script.catchAllPath;
     deps.catchAllTaskDir = (id: string) => `/catch/${id}`;
@@ -441,7 +449,7 @@ const ISO = /^20[2-9]\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 function normalize(value: any, key: string, started: number): any {
   if (typeof value === "number") {
     if (value > 1.6e12 && value < 3e12) return `+${Math.round((value - started) / 10_000) * 10}s`;
-    if (key === "agentMs" || key === "addMs" || key === "baseMs") return value < 5000 ? "a moment" : value;
+    if (key === "agentMs" || key === "addMs") return value < 5000 ? "a moment" : value;
     return value;
   }
   if (typeof value === "string") return ISO.test(value) && value !== "2026-01-01T00:00:00.000Z" ? "an instant" : value;
@@ -472,6 +480,12 @@ function settleTexts(out: Row, s: Scenario): Row {
       call[1].reason = formatFanoutComment(JSON.parse(call[1].reason.slice("§fanout§".length)));
     }
   }
+  const spoken = (v: any): any => {
+    if (typeof v === "string") return v.startsWith("§spend§") ? daySpendSentence(v.slice("§spend§".length)) : v;
+    if (Array.isArray(v)) return v.map(spoken);
+    return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, spoken(x)])) : v;
+  };
+  out = spoken(out) as Row;
   s.strip?.(out);
   return out;
 }
