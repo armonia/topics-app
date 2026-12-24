@@ -1,7 +1,67 @@
-//! Foreign functions used by the launch part. Its owner fills this trait and adds
-//! `impl LaunchPorts for crate::fake::Fake` at the bottom (under `#[cfg(any(test, feature = "fake"))]`).
+//! Foreign functions used by the launch part: `providers/stop-reason.ts`,
+//! `shared/task-coding-models.ts`, `lib/human-hold.ts` and the dependencies of
+//! `DispatcherDeps` that `ports.rs` does not declare.
 
-pub trait LaunchPorts: Send + Sync {}
+use serde_json::Value;
+
+use crate::ports::{PortFuture, PortResult};
+
+pub trait LaunchPorts: Send + Sync {
+    /// `classifyTurnError(err)`: a `TurnEndInfo`.
+    fn classify_turn_error(&self, message: &str) -> Value;
+    fn reused_session_routing(&self, value: Option<&str>, session: &Value, stored: Option<bool>) -> bool;
+    /// `reusedSessionRouteConflict`: `switch-on`, `switch-off`, `engine`, `direct`.
+    fn reused_session_route_conflict(&self, value: Option<&str>, session: Option<&Value>, stored: Option<bool>) -> Option<String>;
+    fn task_model_matches_session(&self, value: Option<&str>, session: Option<&Value>, stored: Option<bool>) -> bool;
+    /// `deps.topicModelSelection` is there.
+    fn has_topic_model_selection(&self) -> bool;
+    /// `deps.abortTurn` is there.
+    fn has_abort_turn(&self) -> bool;
+    /// `isHumanHold(sessionKey)`: a person is being asked right now.
+    fn is_human_hold(&self, session_key: &str) -> bool;
+    /// `deps.resumeProbe` is there.
+    fn has_resume_probe(&self) -> bool;
+    /// `ResumeFacts` as JSON; `None` = the checks could not run.
+    fn resume_probe(&self, project_store_id: &str, worktree_id: &str, branch: &str, base_branch: &str) -> PortFuture<PortResult<Option<Value>>>;
+    /// `deps.reviveWorktree` is there.
+    fn has_revive_worktree(&self) -> bool;
+}
 
 #[cfg(any(test, feature = "fake"))]
-impl LaunchPorts for crate::fake::Fake {}
+mod fake_impl {
+    use super::*;
+    use crate::fake::Fake;
+
+    impl LaunchPorts for Fake {
+        fn classify_turn_error(&self, message: &str) -> Value {
+            serde_json::json!({ "end": "error", "cause": "provider-error", "detail": message })
+        }
+        fn reused_session_routing(&self, _value: Option<&str>, session: &Value, stored: Option<bool>) -> bool {
+            stored.or_else(|| session.get("topicsRouting").and_then(Value::as_bool)).unwrap_or(false)
+        }
+        fn reused_session_route_conflict(&self, _value: Option<&str>, _session: Option<&Value>, _stored: Option<bool>) -> Option<String> {
+            None
+        }
+        fn task_model_matches_session(&self, _value: Option<&str>, session: Option<&Value>, _stored: Option<bool>) -> bool {
+            session.is_some()
+        }
+        fn has_topic_model_selection(&self) -> bool {
+            false
+        }
+        fn has_abort_turn(&self) -> bool {
+            false
+        }
+        fn is_human_hold(&self, _session_key: &str) -> bool {
+            false
+        }
+        fn has_resume_probe(&self) -> bool {
+            false
+        }
+        fn resume_probe(&self, _project_store_id: &str, _worktree_id: &str, _branch: &str, _base_branch: &str) -> PortFuture<PortResult<Option<Value>>> {
+            Box::pin(async { Ok(None) })
+        }
+        fn has_revive_worktree(&self) -> bool {
+            false
+        }
+    }
+}
