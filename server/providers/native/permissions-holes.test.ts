@@ -7,7 +7,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decide, watchTurnCreations } from "./permissions";
+import { decide, levelFor, watchTurnCreations } from "./permissions";
 
 // Outside the temp folders, so it counts as somebody's project.
 const base = realpathSync(mkdtempSync(join(process.cwd(), ".guard-holes-")));
@@ -164,6 +164,49 @@ describe("4. git spellings of the operations already refused", () => {
   });
 });
 
+describe("5. globs, the turn's own folder and the levels", () => {
+  const own = join(base, "turn");
+  mkdirSync(join(own, "sub"), { recursive: true });
+  symlinkSync(project, join(own, "out"));
+  writeFileSync(join(tmp, "plain.txt"), "x");
+
+  test("a glob over a temp folder answers for what the command moved into it", () => {
+    for (const command of [
+      `mv src/keep.txt ${tmp}/ && rm -f ${tmp}/k*`,
+      `mv src/keep.txt ${tmp}/kept && rm -f ${tmp}/k*`,
+      `mv src/* ${tmp}/ && rm -f ${tmp}/k*`,
+      `ln -s ${project} ${tmp}/pl && rm -rf ${tmp}/pl/s*`,
+    ]) expect(allows(command), command).toBe(false);
+    for (const command of [
+      `rm -f ${tmp}/zzz*`,
+      `mv src/keep.txt ${tmp}/ && rm -f ${tmp}/zzz*`,
+      `mv src/keep.txt ${base}/elsewhere && rm -f ${tmp}/k*`,
+      `mv ${tmp}/plain.txt ${tmp}/moved && rm -f ${tmp}/mov*`,
+      `ln -s ${project}/src ${tmp}/lk && rm -f ${tmp}/l*`,
+    ]) expect(allows(command), command).toBe(true);
+  });
+  test("the turn's temp folder is its own, wherever its links lead is not", () => {
+    const inTurn = (command: string) => decide("bash", { command }, "auto-apply", { cwd: project, tempDir: own }).allow;
+    expect(inTurn(`rm -rf ${own}/sub`)).toBe(true);
+    expect(inTurn(`rm -rf ${own}/out/src`)).toBe(false);
+    expect(inTurn(`rm -rf ${project}/src`)).toBe(false);
+  });
+  test("a path named by the turn is its own only when the call made it", () => {
+    expect([...turn("write_file", {})]).toEqual([]);
+    const full = join(project, "abs.txt");
+    expect([...turn("edit_file", { path: full }, () => writeFileSync(full, ""))]).toEqual([full]);
+    rmSync(full);
+    const sub = join(project, "src", "made");
+    expect([...turn("bash", { command: "mkdir made", cwd: "src" }, () => mkdirSync(sub))]).toEqual([sub]);
+    rmSync(sub, { recursive: true });
+  });
+  test("chmod and the autonomy levels read as before", () => {
+    expect(allows("chmod  -R  777 src")).toBe(false);
+    expect([levelFor("ask"), levelFor("yolo"), levelFor("auto-apply"), levelFor("nonsense")]).toEqual(["ask", "yolo", "auto-apply", "auto-apply"]);
+    const asked = decide("bash", { command: "ls" }, "ask");
+    expect(asked.allow ? "" : asked.reason).toContain("non modificare");
+  });
+});
 describe("ordinary commands", () => {
   // Refused before these rules too: text that only names a refused command, and two cleanups the guard cannot prove.
   const refusedBefore = [
