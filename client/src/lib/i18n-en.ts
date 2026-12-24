@@ -3816,6 +3816,9 @@ const EN = {
   'objectMenu.showMore': 'Show more',
   'objectMenu.copied': 'Copied',
   'objectMenu.copyFailed': 'Copy failed',
+  'turnQueue.ceiling': 'Waiting for a free place: too many turns are running on this Mac.',
+  'turnQueue.load': 'Waiting: this Mac is overloaded.',
+  'turnQueue.group': 'Waiting its turn: chats restart a few at a time.',
 } satisfies Dict;
 
 export default EN;

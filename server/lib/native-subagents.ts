@@ -21,6 +21,7 @@
  * and then retires; a native one is already `retired` when its turn ends: it
  * holds no slot, and `send_to_agent` sends it the next turn.
  */
+import { turnSlots } from "../services/turn-slots";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { getDatabase } from "../db";
@@ -487,6 +488,7 @@ function markStopped(row: SubagentRow): string | null {
   const db = getDatabase();
   setSubagentState(db, row.id, "stopped");
   stopWatchingChild(row.id);
+  if (row.sessionKey) turnSlots().cancel(row.sessionKey);
   adopting.delete(row.id);
   const open = openTurn.get(row.id)?.turnId;
   // A turn a restart cut, still waiting for the resume, has no end to come:
@@ -662,6 +664,14 @@ async function runDrivenTurn(id: string, text: string, opts: { refusalIsResult: 
     // A chat whose children already spent its ceiling starts no other one.
     const pre = spendCapVerdict(db, sessionKey);
     if (pre.over) throw new Error(pre.detail);
+    // Above the machine ceiling the turn waits, and the parent is told now: it
+    // must not hold its own place while the child waits for one.
+    if (turnSlots().wouldWait(sessionKey)) {
+      answered({ ok: true });
+      opts = { refusalIsResult: true };
+      await turnSlots().admit(sessionKey, "subagent");
+      if (stopTurns.has(id)) throw new Error("stopped before its turn started");
+    }
     const url = new URL("http://localhost/api/chat");
     const resp = await d.route(
       internalRequest(url, {

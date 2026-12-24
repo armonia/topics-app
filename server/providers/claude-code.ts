@@ -1734,6 +1734,8 @@ export class ClaudeCodeProvider implements AIProvider {
     );
 
     const env = applyAiMemoryOptOut(buildSafeEnv(), workspace);
+    // Inherited by everything the CLI starts: a detached process stays on this chat's account (lib/detached-processes.ts).
+    env.TOPICS_SESSION_KEY = sessionKey;
 
     // La QUOTA DI CORE, e solo per gli agenti dispatchati.
     //

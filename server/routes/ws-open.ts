@@ -3,6 +3,7 @@
  */
 import { providerHold, planUsage } from "../lib/provider-hold";
 import { providerHoldFrame } from "../lib/provider-hold-broadcast";
+import { turnQueueFrame } from "../services/turn-slots";
 import { swapFreezeViews } from "../lib/swap-freeze-hold";
 import { handleTerminalWebSocket } from "../routes/terminal";
 import { sendBrowserWsMessage } from "../../shared/browser-ws-messages";
@@ -302,6 +303,8 @@ export function createWsOpen(scope: Pick<AfterHttp, "browserService" | "browserW
       // learns here which turns ended while it was away, and its queue drains
       // on this, not on a streaming flag the reconnect reset.
       inviaIniziale({ type: "turn:snapshot", ...turnLedger.snapshot() });
+      // And which automatic turns wait for a place under the machine ceiling.
+      inviaIniziale(turnQueueFrame());
       // The feed only says CHANGES, so a window that connects mid-turn would stay
       // on `think` until the next one: tell it what each open turn is doing now.
       // To this socket alone. `inviaIniziale` asks a guest for the grant on the

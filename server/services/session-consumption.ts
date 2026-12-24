@@ -23,6 +23,7 @@
 import {
   attachRemoteJobs, attributeProcesses, jobOwners, type AttrRow, type AttrHead, type JobOwnerCandidate, type RemoteJob,
 } from "../lib/session-attribution";
+import { createDetachedTracker } from "../lib/detached-processes";
 import { RATE_WINDOW_MS, createRateTracker } from "../lib/session-rate";
 import type { CardLoadSample } from "../lib/card-live-weight";
 import { topicSessionKey } from "./agent-census";
@@ -99,6 +100,8 @@ export interface ConsumptionDeps {
   projectName: (src: { boardId?: string; path?: string | null }) => string | null;
   /** The name of a machine that is not this one; null for this machine. */
   remoteMachineName: (machineId: string | null) => string | null;
+  /** The session key in the environment of each pid; absent = read from the OS. */
+  sessionKeysOf?: (pids: number[]) => Promise<Map<number, string>>;
 }
 
 /** What the paired machine reports of the work the Mac sent it. */
@@ -137,6 +140,7 @@ export interface SessionConsumptionService {
 
 export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumptionService {
   const tracker = createRateTracker();
+  const detached = createDetachedTracker(deps.sessionKeysOf);
   let cache: { at: number; answer: ConsumptionAnswer; remoteKey: string } | null = null;
   let inFlight: { key: string; p: Promise<ConsumptionAnswer> } | null = null;
   let lastCardLoads: CardLoadSample[] = [];
@@ -193,6 +197,11 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
       });
     }
     for (const c of deps.cliPids()) { heads.push({ unit: unitOf(c.sessionKey), pid: c.pid }); touch(c.sessionKey, {}); }
+    // Last, so a registered pid keeps its unit: what a chat left detached is still that chat's work.
+    for (const d of table ? await detached.heads(table.rows) : []) {
+      heads.push({ unit: unitOf(d.owner), pid: d.pid });
+      touch(d.owner, { command: true });
+    }
 
     // Tokens first: the rate needs the output counter observed at every read, active or not.
     const tokensOf = new Map<string, ConsumptionTokens | null>();
@@ -218,6 +227,7 @@ export function createSessionConsumption(deps: ConsumptionDeps): SessionConsumpt
         rows: table.rows, roots: table.roots, heads, unowned: deps.unownedScripts(), units: liveKeys, responsibleOf: table.responsibleOf,
       })
       : null;
+    if (table && attribution) detached.remember(table.rows, attribution.units.values());
     const cores = Math.max(1, table?.cores ?? 1);
 
     const topics = deps.topicsBySessionKey([...new Set(live.flatMap((c) => (c.topicKey ? [c.topicKey] : [])))]);

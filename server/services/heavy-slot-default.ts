@@ -12,6 +12,7 @@ import { createHeavySlotBroker, type HeavySlotBroker } from "./heavy-slot";
 import { acquireHeavySlot, resolveHeavyBase } from "../../scripts/heavy-slot-client";
 import { availableMemGB } from "./dispatch-capacity";
 import { machineCpuPct } from "../lib/machine-cpu";
+import { loadPerCore } from "../lib/machine-load";
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
@@ -28,7 +29,7 @@ export function createDefaultHeavySlotBroker(): HeavySlotBroker {
       mem ??= os.freemem() / 1e9;
       let cpu: number | null = null;
       try { cpu = machineCpuPct(null); } catch { /* not measured */ }
-      return { availableMemGB: mem, cpuPct: cpu };
+      return { availableMemGB: mem, cpuPct: cpu, loadPerCore: loadPerCore() };
     },
   });
 }

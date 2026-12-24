@@ -3306,6 +3306,9 @@ const IT: Dict = {
   'objectMenu.showMore': 'Mostra altri',
   'objectMenu.copied': 'Copiato',
   'objectMenu.copyFailed': 'Copia non riuscita',
+  'turnQueue.ceiling': 'In fila: su questo Mac ci sono già troppi turni attivi.',
+  'turnQueue.load': 'In fila: il Mac è sovraccarico.',
+  'turnQueue.group': 'In fila: le chat ripartono poche alla volta.',
 };
 
 

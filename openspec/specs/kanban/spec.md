@@ -5568,7 +5568,7 @@ The composer of a landed card SHALL read as a plain note, not promise a turn to 
 
 ### Requirement: KANBAN-114 - Heavy commands wait in one machine-wide line
 
-Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second, never on how many agents exist; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
+Topics SHALL serve one line for heavy commands (tests, typechecks, builds, renders) that every harness on the machine can ask before running one. A request SHALL be admitted when a place is free and the machine has room, measured on available memory first and CPU second (the load per core counting like the CPU percentage), never on how many agents exist; there SHALL be one place every two cores, at least two; with nothing running the first request SHALL be admitted unless memory is critically low. A place held by a process SHALL live as long as that process does, and SHALL be freed when it dies. The client SHALL fail open: with Topics off, in error, or past the wait limit, the command runs.
 
 #### Scenario: a full line
 - **WHEN** every place is held and another command asks

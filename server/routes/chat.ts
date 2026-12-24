@@ -47,6 +47,7 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-origin";
 import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { awaitTurnSlot } from "./chat-turn-slot";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -385,6 +386,14 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
    */
   const carries = new WeakMap<Request, Carry>();
   async function chatRouter(req: Request, url: URL, pathname: string, method: string): Promise<Response | null> {
+    if (method === "POST" && pathname === "/api/chat") {
+      const queuedAnswer = await awaitTurnSlot({
+        db: ctx.db as never, agentAuthOk,
+        resolveSessionKey: (raw) => (typeof raw === "string" && raw ? resolveFullIdSessionKey(ctx, raw) : null),
+        resend: resendHeldChat,
+      }, req);
+      if (queuedAnswer) return queuedAnswer;
+    }
     try {
       return await routeChat(req, url, pathname, method);
     } finally {

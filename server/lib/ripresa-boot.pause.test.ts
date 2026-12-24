@@ -11,6 +11,7 @@ import { insertRestartNotification } from "./boot-partial-sweep";
 import { RESEND_COUNTS_DDL } from "../db/test-schema";
 import { heldCount, resetHeldForTests } from "../services/turn-gate";
 import { resetTurnEndRegistry } from "../providers/turn-end-registry";
+import { createTurnSlots, setTurnSlots, turnSlotsConfig } from "../services/turn-slots";
 import {
   PAUSED_PROJECT_ID, PAUSED_TOPIC_ID, pauseFixtureProject, pausedProjectDb, resumeFixtureProject,
 } from "../../tests/helpers/paused-project";
@@ -100,5 +101,46 @@ describe("boot resume vs a paused project", () => {
     await quietly(() => riprendiTurniInterrotti(ctxOf(), route));
     expect(calls).toHaveLength(1);
     expect(heldCount(PAUSED_PROJECT_ID)).toBe(0);
+  });
+});
+
+describe("boot resume above the machine ceiling", () => {
+  /** One turn already running on a ceiling of one: the resume has to wait for it. */
+  function fullMachine() {
+    const open = new Set(["topic:busy"]);
+    const slots = createTurnSlots(
+      { openSessions: () => open, loadPerCore: () => 0 },
+      { ...turnSlotsConfig(12, {}), ceiling: 1, pollMs: 10 },
+    );
+    setTurnSlots(slots);
+    return { open, slots };
+  }
+
+  async function duringTheWait(then: () => void): Promise<boolean> {
+    const { open, slots } = fullMachine();
+    let released = false;
+    try {
+      return await quietly(async () => {
+        const sweep = riprendiTurniInterrotti({ ...ctxOf(), resendStarted: () => { released = true; } }, route);
+        await until(() => slots.queued().length > 0);
+        expect(calls).toHaveLength(0);
+        then();
+        open.clear();
+        await sweep;
+        return released;
+      });
+    } finally { setTurnSlots(null); }
+  }
+
+  test("it waits in line with the chat free to write in, then goes", async () => {
+    expect(await duringTheWait(() => {})).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a message written while it waited replaces it: nothing is resent", async () => {
+    await duringTheWait(() => {
+      db.run("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order, branch_index) VALUES ('typed',?,'user','never mind',0,?,9,0)", [SK, nowIso()]);
+    });
+    expect(calls).toHaveLength(0);
   });
 });

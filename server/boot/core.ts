@@ -1,6 +1,7 @@
 /**
  * Process-wide context: the app context, the turn ledger and the HTTP/WS client sets every later stage reads.
  */
+import { wireTurnSlots } from "./turn-slots";
 import { join } from "path";
 import type { ServerWebSocket } from "bun";
 import type { WSData } from "../types";
@@ -92,6 +93,7 @@ export function bootCore(scope: BaseScope) {
 
   // Always built by `createAppContext`; optional on the type only for test contexts.
   const turnLedger = ctx.turnLedger!;
+  wireTurnSlots(turnLedger, (message) => ctx.broadcastToAll(message));
 
 
   // Da dove `browser_upload` può leggere. Prima da nessun posto in particolare:

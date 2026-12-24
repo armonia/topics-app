@@ -1553,6 +1553,19 @@ const turnSnapshotSchema = z.looseObject({
 });
 
 /**
+ * The automatic turns waiting for a place under the machine ceiling
+ * (server/services/turn-slots.ts). Always the whole list.
+ */
+const turnQueueSchema = z.looseObject({
+  type: z.literal('turn:queue'),
+  queued: z.array(z.looseObject({
+    sessionKey: z.string(),
+    reason: z.enum(['ceiling', 'load', 'group']),
+    since: z.number(),
+  })),
+});
+
+/**
  * A session's named background work changed (a task listed or gone, a Monitor
  * recognised): windows refetch `GET /api/topics/streaming` now rather than at
  * the next 15 s poll. It carries no list: the route stays the one source.
@@ -1588,6 +1601,7 @@ const OUTBOUND_SCHEMAS = {
   // Turn ledger
   'turn:state': turnStateSchema,
   'turn:snapshot': turnSnapshotSchema,
+  'turn:queue': turnQueueSchema,
   // Stream
   'stream:end': streamEndSchema,
   'stream:action': streamActionSchema,
@@ -1846,6 +1860,7 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'topic:switch:complete': 'global',
   'topic:updated': 'global',
   'topics:reordered': 'global',
+  'turn:queue': 'global',
   'turn:snapshot': 'global',
   'turn:state': 'global',
   'typing': 'topic',
