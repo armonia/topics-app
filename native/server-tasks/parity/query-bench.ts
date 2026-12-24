@@ -31,6 +31,10 @@ let calls: unknown[] = [];
 
 const restore: Array<() => void> = [];
 
+/** For the stubs another area installs on top of these. */
+export const currentAnswers = () => answers as Answers & Record<string, unknown>;
+export const recordCall = (call: unknown) => void calls.push(call);
+
 async function stub(path: string, replace: (real: Record<string, unknown>) => Record<string, unknown>) {
   const real = { ...(await import(path)) } as Record<string, unknown>;
   mock.module(path, () => ({ ...real, ...replace(real) }));
@@ -203,7 +207,12 @@ export async function bench(seed: (db: Database) => void) {
       let ids = 0;
       let now = NOW;
       let svc: TaskService | null = null;
-      const service = () => (svc ??= createTaskService(pair.bun, { now: () => now, uuid: () => `id-${++ids}` }));
+      const service = () => (svc ??= createTaskService(pair.bun, {
+        now: () => now,
+        uuid: () => `id-${++ids}`,
+        repoRootFor: () => ((answers as { branch?: string }).branch ? "/repo" : null),
+        branchAheadOf: () => (answers as { branch?: string }).branch ?? null,
+      }));
       return {
         pair,
         at(time: string) {
@@ -214,6 +223,8 @@ export async function bench(seed: (db: Database) => void) {
           answers = opts;
           calls = [];
           const bun = outcomeOf(() => run(service()));
+          // A constraint of the database carries SQLite's own code in Bun.
+          if (bun.err?.code.startsWith("SQLITE_")) bun.err.code = "database";
           const got = await rust.ask({ fn, args, db: pair.rustPath, now, answers: opts as Record<string, unknown> });
           const { calls: rustCalls = [], ...outcome } = got;
           expect(clockless(JSON.stringify(outcome))).toBe(clockless(JSON.stringify(bun)));
