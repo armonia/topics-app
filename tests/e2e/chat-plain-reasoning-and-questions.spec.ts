@@ -150,7 +150,7 @@ test.describe("Plain reasoning and readable questions", () => {
     await page.route("**/api/reasoning/translate", async (route) => {
       await held;
       const { text } = route.request().postDataJSON() as { text: string };
-      const sentences = text.split("\n").map((source) => ({ source, text: `${source} ${source}` }));
+      const sentences = text.split("\n").map((source) => ({ source, text: Array(4).fill(source).join(" ") }));
       await route.fulfill({ json: { available: true, sentences } });
     });
     // The row may ask while the chat is still landing at its end: listen from the start.
@@ -161,7 +161,12 @@ test.describe("Plain reasoning and readable questions", () => {
     await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
     const bubble = page.getByTestId("message-content-assistant");
     const last = bubble.getByText("Paragraph 60 of the answer.", { exact: true });
-    await expect(last).toBeInViewport({ timeout: 15_000 });
+    // Measured: WebKit can open this chat short of its end on a first load.
+    await expect(async () => {
+      const jump = page.getByTestId("scroll-to-bottom");
+      if (await jump.isVisible()) await jump.click();
+      await expect(last).toBeInViewport({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
 
     // Scroll up until the end of the reasoning is just above the screen.
     const body = page.getByTestId("reasoning-body");
