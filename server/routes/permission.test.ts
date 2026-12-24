@@ -34,7 +34,7 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
    * ciò che «passa a libero» va a scrivere, ed è l'unico modo di provare che
    * scrive sulla chat GIUSTA e su nessun'altra.
    */
-  const topics = new Map<string, { id: string; sessionKey: string; autonomyLevel: string }>();
+  const topics = new Map<string, { id: string; sessionKey: string; autonomyLevel: string; permissionPolicy?: string | null }>();
   const topicFor = (key: string) => {
     let t = topics.get(key);
     if (!t) {
@@ -91,8 +91,9 @@ function makeHarness(row: Row = undefined, options: { rawGlobalSessions?: Iterab
     },
     broadcastToAll: (msg: { type: string } & Record<string, unknown>) => { broadcasts.push(msg); },
     getTopicBySessionKey: (key: string) => topicFor(key),
-    saveSingleTopic: (t: { id: string; sessionKey: string; autonomyLevel: string }) => {
-      topics.set(t.sessionKey, { id: t.id, sessionKey: t.sessionKey, autonomyLevel: t.autonomyLevel });
+    resolveTopicCwd: () => null,
+    saveSingleTopic: (t: { id: string; sessionKey: string; autonomyLevel: string; permissionPolicy?: string | null }) => {
+      topics.set(t.sessionKey, { id: t.id, sessionKey: t.sessionKey, autonomyLevel: t.autonomyLevel, permissionPolicy: t.permissionPolicy });
     },
     updateToolCallFields: (sessionKey: string, toolCallId: string, fields: Record<string, unknown>) => {
       toolCallWrites.push({ sessionKey, toolCallId, fields });
@@ -428,13 +429,13 @@ describe("POST /api/sessions/:sessionKey/permission", () => {
     const h = makeHarness({ tool_calls: callRow("tu_np") });
     const sk = "p:unpainted";
     try {
-      await h.call("POST", `/api/sessions/${sk}/permission`, { toolName: "Bash", toolUseId: "tu_np", input: { command: "ls" }, legMs: 100 });
+      await h.call("POST", `/api/sessions/${sk}/permission`, { toolName: "Bash", toolUseId: "tu_np", input: { command: "bun test" }, legMs: 100 });
       expect(h.toolCallWrites).toHaveLength(1);
       expect(h.toolCallWrites[0]).toMatchObject({ sessionKey: sk, toolCallId: "tu_np" });
       expect(h.toolCallWrites[0].fields.status).toBe("awaiting_permission");
       const frame = h.broadcasts.find((b) => b.type === "stream:tool_permission_required")!;
       expect(frame).toMatchObject({ sessionKey: sk, toolCallId: "tu_np", topicId: `topic-of-${sk}` });
-      expect((frame.request as { input: unknown }).input).toEqual({ command: "ls" });
+      expect((frame.request as { input: unknown }).input).toEqual({ command: "bun test" });
     } finally { cancelPermission(sk, "tu_np"); }
   });
 });
@@ -681,7 +682,9 @@ describe("«Passa a libero»: consente ORA e libera la sessione", () => {
     expect(h.topicFor(sk).autonomyLevel).toBe("yolo");
 
     // Quello che fa il selettore di autonomia nel composer (PATCH del topic).
+    // The route pins the policy together with the level, so the effective policy follows.
     h.topicFor(sk).autonomyLevel = "auto-apply";
+    h.topicFor(sk).permissionPolicy = "auto-apply";
 
     try {
       const resp = (await h.call("POST", `/api/sessions/${sk}/permission`, {
