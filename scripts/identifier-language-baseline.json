@@ -629,10 +629,6 @@
       "revocaLink",
       "togli"
     ],
-    "client/src/components/Shared/CommandPalette.tsx": [
-      "descBits",
-      "projLabel"
-    ],
     "client/src/components/Shared/MorphText.test.tsx": [
       "sorgente"
     ],
@@ -5471,10 +5467,6 @@
     ],
     "shared/ws-handshake.ts": [
       "formatZodIssues"
-    ],
-    "tests/e2e/add-menu.spec.ts": [
-      "kbds",
-      "sovrapposti"
     ],
     "tests/e2e/banner-action-subtask.spec.ts": [
       "EPICA",
