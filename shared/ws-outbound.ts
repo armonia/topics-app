@@ -853,6 +853,8 @@ const personKeyChangedSchema = z.looseObject({
 const personKeyEnrollRequestedSchema = z.looseObject({
   type: z.literal('person-key:enroll-requested'),
   fingerprint: z.string(),
+  /** Absent for the Mac's key (the phone approves); `passkey` for the phone's passkey (the Mac approves). */
+  kind: z.optional(z.literal('passkey')),
 });
 
 const machineUpdatedSchema = z.looseObject({

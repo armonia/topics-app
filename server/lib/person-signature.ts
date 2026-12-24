@@ -11,8 +11,7 @@
  * A request is the person's when it carries no agent credential AND comes
  * through one of the channels an agent does not hold:
  *   - the server itself (`internalRequest`: the digest replies, the board's own calls);
- *   - a paired device of the owner (its cookie, not a screen, a node or a guest);
- *   - the app, with a valid signature;
+ *   - the app, with a valid signature, or the phone's PWA with a passkey;
  *   - anyone, while no key is registered, but only off macOS and unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`
  *     (`noKeyRefuses` says why macOS has no such regime).
  *
@@ -23,12 +22,10 @@ import { createHash, verify, type KeyObject } from "node:crypto";
 import type { Database } from "bun:sqlite";
 import { topicsHome } from "../services/daemon-state";
 import { isInternalRequest } from "./abort-cause";
-import { readSessionCookie } from "./device-auth";
-import { resolveIdentity } from "./identity";
 import { codeChannelConfigured, consumePersonKeyCode } from "./person-key-code";
 import { announceEnrollRequest, consumePersonKeyApproval, mayAnnounceEnrollRequest } from "./person-key-approval";
-import { currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
-import { PASSKEY_HEADER, passkeyAssertionIsValid } from "./person-passkey";
+import { RootFileNotWritten, currentPersonKey, keyFingerprint, observePersonKey, personKeyStore, rootAnchorPath, toPublicKey } from "./person-key-store";
+import { PASSKEY_HEADER, passkeyAssertionIsValid, readPasskeys } from "./person-passkey";
 import { leggiRelayUrl } from "../services/relay-config";
 import { resolveRequestSigner } from "./request-signer";
 
@@ -96,15 +93,6 @@ async function signatureIsValid(req: Request, key: KeyObject, now: number): Prom
   return consumeNonce(nonce, now);
 }
 
-/** A request from a device the owner paired: its cookie names a live device that is not a screen, a node or a guest. */
-export function isPairedOwnerDevice(req: Request, db: Database | null | undefined): boolean {
-  if (!db || !readSessionCookie(req.headers.get("cookie"))) return false;
-  try {
-    const identity = resolveIdentity(db, req.headers.get("cookie"), false);
-    return !!identity.device && !identity.confined && !identity.screen && !identity.node;
-  } catch { return false; }
-}
-
 /** A passkey assertion on this request (the PWA on a phone): same payload, same nonce store as the Mac key. */
 async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
   const header = req.headers.get(PASSKEY_HEADER)?.trim();
@@ -120,8 +108,8 @@ async function passkeyIsValid(req: Request, now: number): Promise<boolean> {
 
 async function decide(req: Request, db: Database | null | undefined, home: string, now: number): Promise<boolean> {
   if (resolveRequestSigner(req, db, home).kind !== "human") return false;
-  // Behind the root anchor a cookie proves nothing (the devices table is the user's to write): the phone signs.
-  if (isInternalRequest(req) || (rootAnchorPath() === null && isPairedOwnerDevice(req, db))) return true;
+  // A paired device's cookie is not a signature, on any system.
+  if (isInternalRequest(req)) return true;
   if (await passkeyIsValid(req, now)) return true;
   const registered = await currentPersonKey(home);
   if (!registered) return !noKeyRefuses();
@@ -208,9 +196,10 @@ function replaceSignatureIsValid(current: KeyObject, next: string, header: unkno
 /**
  * Registers the app's public key. The same key again is a no-op. A different key needs the current key's
  * signature over `enroll\n<new key>\n<ts>\n<nonce>` (a gesture, once) or the person's approval of its
- * fingerprint: from the paired phone behind the root anchor (macOS, `person-key-approval.ts`), from a code on
- * the owner's verified channel elsewhere. The first key needs the same, so a process that deleted the file
- * cannot enrol its own. Behind the anchor, with no approval, the phone is told and the answer is 403.
+ * fingerprint: behind the root anchor (macOS) signed with the phone's passkey (`person-key-approval.ts`), from
+ * a code on the owner's verified channel elsewhere. Off macOS the first key needs the code too, so a process
+ * that deleted the file cannot enrol its own. Behind the anchor, with a passkey and no approval, the phone is
+ * told and the answer is 403. With no passkey nobody could approve: the administrator prompt is the gesture.
  */
 export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown, code?: unknown, now: number = Date.now()): Promise<EnrollOutcome> {
   if (typeof publicKey !== "string" || !toPublicKey(publicKey)) return { ok: false, status: 400, error: "publicKey must be 32 (Ed25519) or 64 (P-256) raw bytes in base64" };
@@ -221,12 +210,14 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
   const current = await currentPersonKey(home);
   if (current && current.raw === next) return { ok: true, replaced: false };
   const signed = !!current && replaceSignatureIsValid(current.key, next, replaceSignature, now);
-  if (!signed) {
+  // Behind the anchor only a passkey can approve: with none, the key goes straight to the administrator prompt.
+  const promptAlone = anchored && !signed && readPasskeys().length === 0;
+  if (!signed && !promptAlone) {
     if (anchored) {
       const fingerprint = keyFingerprint(next);
       if (!consumePersonKeyApproval(fingerprint, now)) {
         if (mayAnnounceEnrollRequest(now)) announceEnrollRequest(fingerprint);
-        return { ok: false, status: 403, error: `the key ${fingerprint} needs the approval of the person on the paired phone` };
+        return { ok: false, status: 403, error: `the key ${fingerprint} needs the approval of the person, signed with the passkey of the phone` };
       }
     } else {
       const needsCode = !!current || codeChannelConfigured();
@@ -238,7 +229,13 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
     }
   }
   // The root anchor writes only if the person confirms the administrator prompt: an agent cannot.
-  try { await personKeyStore(home).write(next, !!current); } catch { return { ok: false, status: anchored ? 403 : 409, error: anchored ? "the key was not installed: it needs the person at the administrator prompt" : "a key was registered a moment ago: retry" }; }
+  // A refused prompt with nobody to ask answers 409: the app stops instead of asking again, one prompt per gesture.
+  try { await personKeyStore(home).write(next, !!current); } catch (error) {
+    const why = !anchored ? "a key was registered a moment ago: retry"
+      : error instanceof RootFileNotWritten ? error.message
+      : "the key was not installed: it needs the person at the administrator prompt";
+    return { ok: false, status: anchored && !promptAlone ? 403 : 409, error: why };
+  }
   observePersonKey(next);
   return { ok: true, replaced: !!current };
 }

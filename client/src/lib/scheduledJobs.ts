@@ -83,7 +83,7 @@ async function call<T>(path: string, init?: GestureInit): Promise<T> {
 
 export const scheduledJobsApi = {
   list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
-  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
+  create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', personGesture: true, body: JSON.stringify(input) }),
   update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(input) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   runNow: (id: string) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST' }),
