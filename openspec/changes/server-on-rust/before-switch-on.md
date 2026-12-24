@@ -51,3 +51,11 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - In tutti e due i server: riportando indietro l'orologio una licenza scaduta torna valida, e il token del profilo pubblico non è confrontato a tempo costante.
 - Una mail interrotta a metà invio non va rimandata da una copia con `TOPICS_QUIET=1`: corretto in Bun (#5445), da non riprodurre in Rust. Va chiuso prima di provare il server su una copia del database vero.
 - Non provati: portachiavi vero, permessi su Windows, tutto macOS.
+
+## Guardia sulle cancellazioni, dalla verifica ostile del 24/12
+
+- In Rust ferma tutto ciò che ferma Bun: 315.000 comandi, nessuno più permissivo.
+- In tutti e due i server passano 59 modi di perdere file, molti ordinari (`find -delete`, `git clean -d -f`, `mkdir -p` su una cartella esistente che poi si può cancellare). La cura è in una card a parte; le 29 prove ignorate di `native/server-native-agent/tests/guard_holes.rs` vanno riaccese quando arriva in Rust.
+- Il controllo sul checkout di produzione non è ancora collegato: senza, ogni comando che contiene «git» viene rifiutato.
+- `native/turn-host/src/rm_guard.rs` è una seconda guardia, non verificata.
+- Un comando con 1 MB di heredoc supera i 60 secondi.
