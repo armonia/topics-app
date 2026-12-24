@@ -16,7 +16,9 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE } from "./helpers/test-server";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -82,14 +84,14 @@ test.describe("the column with twenty pieces of work", () => {
   });
 
   /** `working` = the feed carries the twenty cards; `clocks` = their clocks run. */
-  async function open(page: Page, request: APIRequestContext, o: { working: boolean; clocks?: boolean; openedBy?: string }): Promise<Locator> {
+  async function open(page: Page, request: APIRequestContext, o: { working: boolean; clocks?: boolean; openedBy?: string; minutes?: Record<number, number> }): Promise<Locator> {
     await page.unroute(/\/api\/all-boards\/tasks(\?|$)/);
     await page.route(/\/api\/all-boards\/tasks(\?|$)/, async (route) => {
       const body = (await (await route.fetch()).json()) as { tasks: Array<Record<string, unknown>> };
       const model = body.tasks.find((t) => t.id === cardId);
       const now = Date.now();
       const cards = o.working && model ? WORKS.map((w, i) => ({
-        ...model, id: `${cardId.slice(0, -2)}${String(i).padStart(2, "0")}`, text: w.name, status: "in_progress", assignedTopicId: topics[i], ...(o.openedBy ? { openerTopicId: o.openedBy } : {}), agentMs: w.min * MIN,
+        ...model, id: `${cardId.slice(0, -2)}${String(i).padStart(2, "0")}`, text: w.name, status: "in_progress", assignedTopicId: topics[i], ...(o.openedBy ? { openerTopicId: o.openedBy } : {}), agentMs: (o.minutes?.[i] ?? w.min) * MIN,
         ...(w.failed ? { status: "todo", dispatchState: "failed", assignedTopicId: null, topicId: topics[i] } : w.still ? { workHeld: { since: new Date(now - 12 * MIN).toISOString(), reason: w.still } } : o.clocks === false ? {} : { workSince: new Date(now).toISOString() }),
         ...(w.first ? { estimate: { firstMs: w.first * MIN, reviseAtMs: w.revised ? w.first * 0.7 * MIN : null, revisedMs: w.revised ? w.revised * MIN : null } } : {}),
       })) : [];
@@ -99,8 +101,8 @@ test.describe("the column with twenty pieces of work", () => {
     await goToApp(page);
     const sidebar = page.locator('[aria-label="Topics sidebar"]');
     await expect(sidebar.locator(`[data-order-id="${topics[0]}"]`)).toBeVisible({ timeout: 20_000 });
-    // Every work with an estimate draws its line; the one without has its time and nothing else.
-    if (o.working) await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first).length, { timeout: 20_000 });
+    // Every work with an estimate draws its line, but for the two that wait: they say what for.
+    if (o.working) await expect(sidebar.getByTestId("work-line")).toHaveCount(WORKS.filter((w) => w.first && !w.still).length, { timeout: 20_000 });
     return sidebar;
   }
 
@@ -138,7 +140,10 @@ test.describe("the column with twenty pieces of work", () => {
     await expect(row(plain).getByTestId("row-work-time")).toHaveText("14 min");
     await expect(row(3).getByTestId("work-line")).toHaveAttribute("data-over", "true");
     await expect(row(3).locator('[data-part="late"]')).toBeVisible();
-    await expect(row(4).getByTestId("work-line")).toHaveAttribute("data-state", "still");
+    // A wait is read in words, with no pointer: the phone has none.
+    await expect(row(4).getByTestId("work-line")).toHaveCount(0);
+    await expect(row(4).getByTestId("topic-held")).toHaveText("Fermo su una domanda da 12 min");
+    await expect(row(14).getByTestId("topic-held")).toHaveText("Fermo per carico da 12 min");
     const failed = WORKS.findIndex((w) => w.failed);
     await expect(row(failed).getByTestId("work-line")).toHaveAttribute("data-state", "failed");
     expect(await inkOf(row(failed).locator('[data-part="now"]')), "the dot of a failed work is red").toBe("red");
@@ -165,14 +170,74 @@ test.describe("the column with twenty pieces of work", () => {
     await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat.png` });
   });
 
+  test("the cards under a chat at 375, with a finger", async ({ browser, request }) => {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+    try {
+      const sidebar = await open(await context.newPage(), request, { working: true, openedBy: topics[0] });
+      await sidebar.locator(`[data-order-id="${topics[0]}"]`).getByTestId("topic-cards-chip").tap();
+      const rows = sidebar.getByTestId("topic-card-row");
+      await expect(rows.first().getByTestId("work-line")).toBeVisible();
+      await rows.first().scrollIntoViewIfNeeded();
+      const seen = await rows.evaluateAll((els) => els.map((el) => {
+        const box = (e: Element) => e.getBoundingClientRect();
+        const row = box(el); const name = box(el.querySelector(".truncate")!); const time = box(el.querySelector('[data-testid="row-work-time"]')!); const line = el.querySelector('[data-testid="work-line"]');
+        return { height: Math.round(row.height), nameOverTime: name.right > time.left + 0.5, lineOut: !!line && (box(line).bottom > row.bottom || box(line).top < name.bottom - 4) };
+      }));
+      expect(seen).toEqual(seen.map(() => ({ height: 44, nameOverTime: false, lineOut: false })));
+      await sidebar.screenshot({ path: `${SHOTS}/column-cards-under-chat-375-touch.png` });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("work of days keeps its figure whole beside the name", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const sidebar = await open(page, request, { working: true, minutes: { 5: 12 * 1440 + 23 * 60, 6: 28 * 60, 7: 23 * 60 + 59 } });
+    for (const [i, text] of [[5, "12 g 23 h"], [6, "1 g 4 h"], [7, "23 h 59"]] as const) {
+      const row = sidebar.locator(`[data-order-id="${topics[i]}"]`);
+      await expect(row.getByTestId("row-work-time")).toHaveText(text);
+      const fit = await row.evaluate((el) => {
+        const time = el.querySelector('[data-testid="row-work-time"]')!;
+        const ink = document.createRange(); ink.selectNodeContents(time);
+        const name = el.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
+        const card = el.querySelector(".row-card")!.getBoundingClientRect();
+        return { afterName: ink.getBoundingClientRect().left >= name.right, inRow: ink.getBoundingClientRect().right <= card.right };
+      });
+      expect(fit, text).toEqual({ afterName: true, inRow: true });
+    }
+    await sidebar.screenshot({ path: `${SHOTS}/column-days.png` });
+  });
+
+  test("on a row filled by its attention the line takes the row's ink, in the dark too", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const ws = await interceptWebSocket(page, /\/ws(?:\?|$)/);
+    const sidebar = await open(page, request, { working: true });
+    const row = sidebar.locator(`[data-order-id="${topics[3]}"] .row-card`);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      // Staged at each try: the real server knows of no such end and takes a staged one back.
+      await expect(async () => {
+        await stageAttention(ws, attentionUpdated(`topic:${topics[3]}`, { state: "done" }));
+        await expect(row).toHaveAttribute("data-attention-fill", "done", { timeout: 1_000 });
+        const [late, name] = await row.evaluate((el) => [getComputedStyle(el.querySelector('[data-part="late"]')!).backgroundColor, getComputedStyle(el.querySelector("[data-row-name]")!).color]);
+        expect(late, `${colorScheme}: the late stretch`).toBe(name);
+        await sidebar.screenshot({ path: `${SHOTS}/column-filled-${colorScheme}.png` });
+      }).toPass({ timeout: 15_000 });
+    }
+  });
+
   test("a sub-agent's row under its chat has its own line", async ({ page, request }) => {
     const child = await createTopic(request, "Revisore dei testi", { parentId: topics[7] });
     try {
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.route(/\/api\/live-work(\?|$)/, (route) => route.fulfill({ json: { agents: [{
-        kind: "agent", id: child.id, name: "Revisore dei testi", runtime: "topics", state: "working", preview: null, parentTopicId: topics[7],
+      let waiting = false;
+      const agent = (id: string, parentTopicId: string, state: string) => ({
+        kind: "agent", id, name: "Revisore dei testi", runtime: "topics", state, preview: "", parentTopicId,
         startedAt: new Date(Date.now() - 4 * MIN - 5_000).toISOString(), estimate: { firstMs: 12 * MIN, reviseAtMs: null, revisedMs: null },
-      }] } }));
+      });
+      await page.route(/\/api\/live-work(\?|$)/, (route) => route.fulfill({ json: { agents: waiting
+        ? [agent(child.id, topics[7], "awaiting"), agent("grandchild", child.id, "working")]
+        : [agent(child.id, topics[7], "working")] } }));
       const sidebar = await open(page, request, { working: false });
       await sidebar.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
       const row = sidebar.locator(".row-card", { hasText: "Revisore dei testi" });
@@ -181,6 +246,14 @@ test.describe("the column with twenty pieces of work", () => {
       await expect(line).toHaveAttribute("aria-label", /^4 min di 12 min, ancora ~8 min$/);
       await expect(row.getByTestId("row-work-time")).toHaveText("4 min");
       await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent.png` });
+
+      // Its turn closed, it waits on work of its own: the words come back in place of the line.
+      waiting = true;
+      const again = await open(page, request, { working: false });
+      if (!(await row.isVisible())) await again.locator(`[data-order-id="${topics[7]}"]`).getByTestId("subagents-accordion").click();
+      await expect(row.getByTestId("topic-waiting-on")).toHaveText("1 sottoagente al lavoro");
+      await expect(row.getByTestId("work-line")).toHaveCount(0);
+      await sidebar.screenshot({ path: `${SHOTS}/column-sub-agent-waiting.png` });
     } finally {
       await deleteTopic(request, child.id).catch(() => {});
     }
@@ -222,7 +295,7 @@ test.describe("the column with twenty pieces of work", () => {
     const moving = await cost(page, running, WINDOW);
     console.log(`[sidebar-work-line] in ${WINDOW} ms\n  no work  ${JSON.stringify(without)}\n  stopped  ${JSON.stringify(still)}\n  running  ${JSON.stringify(moving)}`);
     expect(still.animations + moving.animations).toBe(0);
-    // Stopped: a held row counts its minutes of wait in its label, two rows, at most once a minute.
+    // Stopped: a held row counts its minutes of wait in its label, two rows of the twenty, at most once a minute.
     expect(still.changes).toBeLessThanOrEqual(8);
     // Running: two ticks of ten seconds, a handful of positions and labels per row.
     expect(moving.changes).toBeGreaterThan(0);

@@ -17,10 +17,12 @@
 import { useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn } from '../../state/signals';
+import { useSessionActivity, useSubjectLastActivity, useProjectWorkStart, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
-import { useSharedNow } from '../../state/useSharedNow';
+import { minutesText } from '../../lib/etaText';
+import type { MeterWork } from '../../lib/meterReading';
+import { useSharedNow, useSharedNowSelect } from '../../state/useSharedNow';
 import { useSubjectWork } from '../../state/subjectWork';
 import { WorkMeter } from '../Board/WorkMeter';
 import { deriveSubjectTime, formatElapsedShort, formatElapsedCompact, WORK_ELAPSED_AFTER_MS } from '../../state/workLongevity';
@@ -67,10 +69,19 @@ interface SessionActivityProps {
   className?: string;
 }
 
+/**
+ * A wait is said in words, never by a line alone: a hollow dot has no reason on
+ * it, and a hover does not exist on a phone. A line with nothing to say in its
+ * place stays.
+ */
+const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefined, waitingOn: WaitingOn | null = null) =>
+  (work.state === 'still' && !!(activity || waitingOn)) || (!!activity && !activity.working && activity.tier === 'input');
+
 /** A terminal's row of the column: its line against the estimate when it has one, else what it is doing. */
 export function TerminalStatusLine({ subjectId, onFill }: { subjectId: string; onFill?: boolean }) {
   const work = useSubjectWork(subjectId);
-  if (work?.clock.plan) return <WorkMeter size="column" work={work} onFill={onFill} />;
+  const activity = useSessionActivity(subjectId);
+  if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} onFill={onFill} />;
   return <SessionActivity subjectId={subjectId} onFill={onFill} timeElsewhere={!!work} />;
 }
 
@@ -204,12 +215,27 @@ export function TopicSubline({ topicId, onFill, className = '' }: {
   // A board agent's chat has no attention wait (rule 2): its agents at work say it.
   const agents = useAgentsAtWorkBreakdown(topicId);
   const waitingOn = useTopicWaitingOn(topicId) ?? (agents.atWork > 0 ? 'subagent' : null);
-  // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
   const work = useSubjectWork(topicId);
-  if (work?.clock.plan) return <WorkMeter size="column" work={work} onFill={onFill} className={className} />;
+  // The clock is stopped and says what for. When it asks the person, the session's own words below say it first.
+  if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} onFill={onFill} className={className} />;
+  // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
+  if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} onFill={onFill} className={className} />;
   if (activity) return <SessionActivityText subjectId={topicId} onFill={onFill} className={className} timeElsewhere={!!work} />;
   if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} onFill={onFill} className={className} />;
   return <TopicPreviewLine topicId={topicId} onFill={onFill} className={className} />;
+}
+
+/** What a stopped clock waits for, and since when. */
+function HeldLine({ held, onFill, className = '' }: { held: NonNullable<MeterWork['held']>; onFill?: boolean; className?: string }) {
+  const tr = useT();
+  const since = Date.parse(held.since);
+  const minutes = useSharedNowSelect((now) => Math.max(0, Math.floor((now - since) / 60_000)), true);
+  const text = tr(`topic.heldLine.${held.reason}`, { time: minutesText(tr, minutes) });
+  return (
+    <span className={`truncate-tight text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} ${className}`} title={text} data-testid="topic-held" data-reason={held.reason}>
+      {text}
+    </span>
+  );
 }
 
 /** What the closed turn waits on: the agents at work by number, when there are any, never «waiting» for work that runs. */
