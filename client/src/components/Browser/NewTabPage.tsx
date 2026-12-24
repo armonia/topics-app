@@ -33,7 +33,7 @@ import {
   type NewTabCandidate,
 } from '../../lib/newtabClassify';
 import '../../lib/newTabLauncher';
-import { launchNewTab, type NewTabSeat, type NewTabTarget, type PastedImage } from '../../lib/newTabLaunch';
+import { launchNewTab, type NewTabSeat, type NewTabTarget } from '../../lib/newTabLaunch';
 import { ApiError, filesApi } from '../../lib/api';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
@@ -49,7 +49,7 @@ import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
 import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
 import { isComposingKey } from '../../lib/isComposingKey';
 import {
-  dropDraft, forgetLeft, isEditable, keepImages, keepProject, keepText, keptImages, keptProject, keptText, leftForPage, noteCleared, picturesOf, takeCleared,
+  dropDraft, forgetLeft, isEditable, keepImages, keepProject, keepText, keptImages, keptProject, keptText, leftForPage, noteCleared, picturesOf, takeCleared, type PastedImage,
 } from '../../lib/newTabDraft';
 import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
@@ -207,7 +207,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     closeTabSheet();
     void once(() => launchNewTab(target, seat));
   };
-  const navigate = (url: string) => { closeTabSheet(); setText(''); onNavigate(url); };
+  const navigate = (url: string) => { closeTabSheet(); setText(''); dropDraft(seatId); onNavigate(url); };
   const emit = (name: string, detail: Record<string, unknown>) => window.dispatchEvent(new CustomEvent(name, { detail }));
   /** Goes to something already open or already there: this tab has no more to do. */
   const goTo = (go: () => void) => { go(); launch({ kind: 'close' }); };

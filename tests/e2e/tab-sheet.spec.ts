@@ -560,7 +560,7 @@ test.describe("TABSHEET-04: the topic's window and the phone title open the same
       await goToApp(page);
       // The phone opens on the list: the browser is chosen from it.
       const drawer = page.locator('[data-sidebar][data-drawer="open"]');
-      const row = drawer.getByText("Browser", { exact: true }).first();
+      const row = drawer.getByText("tabsheet.test", { exact: true }).first();
       await expect(row).toBeVisible({ timeout: 30_000 });
       await row.click();
       const title = page.getByTestId("mobile-pane-title");

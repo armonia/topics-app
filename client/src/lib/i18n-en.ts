@@ -33,6 +33,8 @@ const EN = {
   ...FIND_EN,
   // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'newTab.title': 'New tab',
+  'newTab.chatFailed': 'The chat did not open. Your text is still here: try again.',
+  'browser.newTab.topSites': 'Your sites',
   'newTab.placeholder': 'Type, search, paste',
   'newTab.project.pick': 'Project: {name}. Change',
   'newTab.project.none': 'No project',

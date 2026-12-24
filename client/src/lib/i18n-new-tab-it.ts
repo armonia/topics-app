@@ -76,7 +76,6 @@ const NEW_TAB_IT: Dict = {
   'newTab.image': 'Immagine allegata',
   'newTab.image.remove': 'Togli l’immagine',
   'newTab.imageFailed': 'L’immagine non è stata caricata. Il testo è ancora qui: riprova.',
-  'newTab.chatFailed': 'La chat non si è aperta. Il testo è ancora qui: riprova.',
   'newTab.fileFailed': 'Il file non si è creato',
   'newTab.failed': 'Non è riuscito. Il testo è ancora qui: riprova.',
   'newTab.words.history': 'cronologia, storia, chiuse',
