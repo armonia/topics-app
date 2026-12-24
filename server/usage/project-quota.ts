@@ -109,7 +109,11 @@ export function projectQuota(db: Database, o: ProjectQuotaOptions = {}): Project
     };
   }).sort((a, b) => (b.points7d ?? b.weighted7d) - (a.points7d ?? a.weighted7d));
 
-  return withLimits(db, { quotaHistory, projects: rows });
+  // Every chat's points, not only each project's top ones: the consumption tree reads one per row.
+  const chatPoints24h = quotaHistory
+    ? Object.fromEntries([...byProject.values()].flatMap((e) => [...e.chats].map(([chatId, b]) => [chatId, round1(b.p24)] as const)))
+    : {};
+  return withLimits(db, { quotaHistory, projects: rows, chatPoints24h });
 }
 
 /**

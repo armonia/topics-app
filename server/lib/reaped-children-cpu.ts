@@ -86,3 +86,45 @@ export function createReapedCpu(read: (pid: number) => number | null = readChild
     return seconds;
   };
 }
+
+interface SeenByPid { ppid: number; own: number; children: number }
+
+/**
+ * CPU seconds spent since the previous reading by processes that are gone, keyed
+ * by the live pid that reaped them: the reaper is whose work it was.
+ */
+export function createReapedByPid(read: (pid: number) => number | null = readChildCpuSeconds) {
+  let prev = new Map<number, SeenByPid>();
+  return {
+    reset() { prev = new Map(); },
+    observe(rows: readonly Omit<ReapRow, "command">[]): Map<number, number> {
+      const now = new Map<number, SeenByPid>();
+      for (const r of rows) {
+        const children = read(r.pid);
+        if (children != null) now.set(r.pid, { ppid: r.ppid, own: r.cpuSeconds, children });
+      }
+      // What the vanished ones had already been counted for, billed to their nearest surviving ancestor.
+      const already = new Map<number, number>();
+      // The same process as before: its counters only grow (a recycled pid starts again; an `exec` keeps them).
+      const alive = (pid: number) => {
+        const n = now.get(pid), p = prev.get(pid);
+        return !!n && !!p && n.own >= p.own && n.children >= p.children;
+      };
+      for (const [pid, p] of prev) {
+        if (alive(pid)) continue;
+        let up = p.ppid;
+        for (let i = 0; i < 64 && prev.has(up) && !alive(up); i++) up = prev.get(up)!.ppid;
+        already.set(up, (already.get(up) ?? 0) + p.own + p.children);
+      }
+      const out = new Map<number, number>();
+      for (const [pid, n] of now) {
+        const p = prev.get(pid);
+        if (!p || !alive(pid)) continue;
+        const seconds = n.children - p.children - (already.get(pid) ?? 0);
+        if (seconds > 0) out.set(pid, seconds);
+      }
+      prev = now;
+      return out;
+    },
+  };
+}

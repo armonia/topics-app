@@ -11,6 +11,8 @@ import { listNativeCommands } from "../lib/native-command-registry";
 import { detachedSessionPids, fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
 import { listTerminalOwners } from "../routes/terminal";
 import { listSessionOwnedProcesses, listUnownedScriptPids } from "../routes/processes";
+import { createDetachedLineage } from "../lib/detached-lineage";
+import { runningSubagents } from "../lib/subagent-store";
 import { createTaskService } from "./tasks";
 import { projectIdForPath } from "../../shared/board";
 import { projectLabel } from "../../shared/project-label";
@@ -38,6 +40,15 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
 
   return {
     now: () => Date.now(),
+    lineage: createDetachedLineage(),
+    subagents() {
+      try {
+        return runningSubagents(ctx.db).map((s) => ({
+          key: s.sessionKey ?? s.id, parentKey: s.parentSessionKey, name: s.name, startedAt: Date.parse(s.createdAt) || null,
+          machine: s.remoteMachineId ? ctx.machineStore.get(s.remoteMachineId)?.name ?? s.remoteMachineId : null,
+        }));
+      } catch { return []; }
+    },
     async table() {
       const fleet = await getFleetUsage();
       const t = lastFleetTable();
@@ -82,13 +93,13 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
       } catch { return null; }
     },
     topicsBySessionKey(keys) {
-      const out = new Map<string, { id: string; name: string; projectPath: string | null; model: string | null }>();
+      const out = new Map<string, { id: string; name: string; projectPath: string | null; model: string | null; icon: string | null }>();
       if (keys.length === 0) return out;
       try {
         const holes = keys.map(() => "?").join(",");
-        const rows = ctx.db.prepare(`SELECT id, name, session_key, project_path, model FROM topics WHERE session_key IN (${holes})`)
-          .all(...keys) as Array<{ id: string; name: string; session_key: string; project_path: string | null; model: string | null }>;
-        for (const r of rows) out.set(r.session_key, { id: r.id, name: r.name, projectPath: r.project_path, model: r.model });
+        const rows = ctx.db.prepare(`SELECT id, name, session_key, project_path, model, icon FROM topics WHERE session_key IN (${holes})`)
+          .all(...keys) as Array<{ id: string; name: string; session_key: string; project_path: string | null; model: string | null; icon: string | null }>;
+        for (const r of rows) out.set(r.session_key, { id: r.id, name: r.name, projectPath: r.project_path, model: r.model, icon: r.icon });
       } catch { /* a topic that cannot be read is a session without a name: its key stands in */ }
       return out;
     },

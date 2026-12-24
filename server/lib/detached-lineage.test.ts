@@ -1,4 +1,4 @@
-/** @covers TURN-CEILING-02 */
+/** @covers TURN-CEILING-02, USAGE-37 */
 import { describe, expect, test } from "bun:test";
 import { createDetachedLineage, readEnvSessionKey, sessionKeyInEnv } from "./detached-lineage";
 
