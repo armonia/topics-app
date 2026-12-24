@@ -9,14 +9,13 @@ pub mod activity;
 pub mod agents;
 pub mod card_actions;
 pub mod dashboard;
+pub mod dispatch;
 pub mod js;
-pub mod machine;
 pub mod people;
 pub mod projects;
 pub mod slice;
 pub mod sql;
 pub mod transcripts;
-pub mod version;
 
-pub use rusqlite;
-pub use slice::{Env, Reply, Route, Usage};
+pub use dispatch::{Env, Reply, Route, Usage};
+pub use slice::UsageSlice;

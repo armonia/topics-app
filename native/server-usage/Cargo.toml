@@ -5,20 +5,17 @@ edition = "2021"
 publish = false
 license = "MIT"
 
-# Machine, usage and dashboards of the Topics server (slice S7 of the Rust port),
-# with no transport: `src/slice.rs` is the one place a server hooks into.
+# Usage and dashboards of the Topics server (slice S7 of the Rust port). The
+# answers have no transport; `src/slice.rs` is the one place that knows axum.
 
 [dependencies]
+axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+tokio = { version = "1", features = ["rt"] }
 url = "2"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [profile.release]
 opt-level = 3
