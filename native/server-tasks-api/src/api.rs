@@ -126,6 +126,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/boards/{projectId}/night-status"),
     ("GET", "/api/boards/{projectId}/workflow"),
     ("PUT", "/api/boards/{projectId}/workflow"),
+    ("GET", "/api/boards/{projectId}/reconciler"),
+    ("PUT", "/api/boards/{projectId}/reconciler"),
     ("GET", "/api/boards/{projectId}/delegated-sight-oks"),
     ("GET", "/api/boards/{projectId}/settings"),
     ("PATCH", "/api/boards/{projectId}/settings"),

@@ -146,11 +146,8 @@ impl Engine {
         self.notify_memory_queue();
         let live = self.core.live_turns.borrow().get(task_id).map(|l| (l.turn_started_at, l.model.clone()));
         self.end_live_turn(task_id);
-        // The tokens are always written, the time only when there is a start to measure from.
+        // The tokens are always written, even with no live turn in hand.
         self.book_usage_floor(task_id, &slot.session_key, live.as_ref().and_then(|l| l.1.as_deref()));
-        if let Some((started, _)) = &live {
-            self.record_turn_ms(task_id, *started);
-        }
         self.log(&format!("liveness: sessione {} morta con il turno ancora aperto → recupero il task {task_id}", slot.session_key)); // allow-italian: operator log line
         // Only a card still at work is told it will be resumed.
         let found = self.ports.get(task_id, None)?;
@@ -214,6 +211,7 @@ impl Engine {
             "Questa card risulta al lavoro ma non ha nessun turno vivo (turno riciclato o finito senza consegna)" // allow-italian: note on the card
         };
         // The remote runs are polled before the sweep, and only on the primary.
+        self.keep_work();
         if self.ports.is_active() {
             self.remote_lane().poll().await;
         }

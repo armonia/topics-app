@@ -281,6 +281,19 @@ impl Handle {
         self.call(move |e| e.on_human_hold_change(&key, held, &source));
     }
 
+    /// A command of this card was frozen: its work clock stops while any
+    /// `source` (`cpu:<pid>`, `swap:<pid>`) holds it.
+    pub fn work_frozen(&self, task_id: &str, source: &str) {
+        let (id, source) = (task_id.to_string(), source.to_string());
+        self.call(move |e| e.hold_work(&id, &source, "load"));
+    }
+
+    /// The command was let go.
+    pub fn work_thawed(&self, task_id: &str, source: &str) {
+        let (id, source) = (task_id.to_string(), source.to_string());
+        self.call(move |e| e.release_work(&id, &source));
+    }
+
     /// `onProjectResumed`: a person pressed "Continua" on a paused project.
     pub fn project_resumed(&self, project_id: &str) {
         let id = project_id.to_string();

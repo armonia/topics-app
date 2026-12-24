@@ -138,7 +138,7 @@ impl Db {
         tokio::task::spawn_blocking(move || db.write_blocking(change)).await.map_err(|e| DbError::Stopped(e.to_string()))?
     }
 
-    fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
+    pub fn write_blocking<T>(&self, change: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, DbError> {
         let inner = &*self.inner;
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         let mut writer = lock(&inner.writer);

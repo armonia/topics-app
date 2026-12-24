@@ -50,7 +50,14 @@ pub fn reap_after_land(ports: &dyn Ports, task_id: &str, outcome: &str) -> Resul
         }))?;
         return Ok(());
     }
-    if truthy(&ports.delete_task_worktree(json!(task_id)).unwrap_or(json!(false))) {
+    let removed = ports.delete_task_worktree(json!(task_id));
+    if let Err(refused) = &removed {
+        ports.svc_add_comment(json!({
+            "taskId": task_id, "author": "system",
+            "content": format!("⚠️ Worktree NON ripulito: {}. La cartella e il branch sono rimasti.", refused.message), // allow-italian: thread line
+        }))?;
+    }
+    if truthy(&removed.unwrap_or(json!(false))) {
         ports.svc_add_comment(json!({ "taskId": task_id, "author": "system", "kind": "service", "content": "Worktree e branch del task ripuliti." }))?; // allow-italian
     }
     Ok(())
