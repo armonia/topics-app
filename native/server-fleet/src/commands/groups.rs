@@ -412,6 +412,7 @@ impl ProcessGroups {
 
     /// Everything `closeCommandProcessGroup` does before its first wait: the
     /// entry is marked, the hooks told and TERM sent. `Ok` is already settled.
+    #[allow(clippy::result_large_err)] // `Err` hands the row back, not a failure.
     fn begin(&self, expected: &CommandProcessGroup, hooks: &dyn GroupHooks) -> Result<bool, CommandProcessGroup> {
         if cfg!(windows) {
             return Ok(false);
