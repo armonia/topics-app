@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
-import { cardOwners, isHeld } from "../services/step-owners";
+import { cardOwners, isHeld, markConflictResolvedByAi } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -101,6 +101,12 @@ async function settle(): Promise<void> {
   await sweep(); await Bun.sleep(150);
 }
 
+/** Whose turn the card says it is, as the client computes it. */
+const turnNow = (id: string) => {
+  const t = svc.get(id)!.task;
+  const reviewCleared = !!t.checks?.some((r) => r.cmd.startsWith("scheduled-review:") && r.ok);
+  return turnOf({ ...t, reviewCleared, autoMergeIntent: t.autoMergeIntent });
+};
 const reviewed = (id: string, sha: string) => !!svc.get(id)!.task.checks?.some((r) => r.cmd === `scheduled-review:${sha.slice(0, 8)}` && r.ok);
 const put = (id: string, step: string, owner: string | null, headers: Record<string, string> = PERSON) =>
   call(router, "PUT", `/api/boards/pX/tasks/${id}/step-owners`, { step, owner }, headers);
@@ -209,6 +215,43 @@ describe("KANBAN-RECON-03: who does each step", () => {
     await settle();
     expect(merges).toEqual([]);
     expect(svc.get(id)!.task.status).toBe("review");
+    expect(turnNow(id)).toMatchObject({ who: "person", step: "review", reason: "approval_reserved" });
+  }, 30_000);
+
+  test("a reviewed delivery that is not technical: the card says a person looks at it", async () => {
+    const { id } = await card();
+    deliver(id);
+    db.run("DELETE FROM task_labels WHERE task_id = ?", [id]);
+    writeWorkflowRules(db, "*", { scheduledReviewMinutes: 10 }, new Date().toISOString());
+    await put(id, "review", "ai");
+    // With the board's review on, the reviewer's verdict stands in for the label: it lands alone.
+    await settle();
+    expect(merges).toEqual([id]);
+    const other = await card();
+    deliver(other.id);
+    db.run("DELETE FROM task_labels WHERE task_id = ?", [other.id]);
+    db.run("DELETE FROM board_workflow_rules");
+    await put(other.id, "review", "ai");
+    await settle();
+    await settle();
+    expect(merges).toEqual([id]);
+    expect(turnNow(other.id)).toMatchObject({ who: "person", step: "approval", reason: "approval_reserved" });
+  }, 30_000);
+
+  test("conflict = ai_ask: after the AI resolved it the card says it is your turn, and the wait ends with your yes", async () => {
+    const { id } = await card();
+    await put(id, "conflict", "ai_ask");
+    markConflictResolvedByAi(db, id);
+    deliver(id);
+    await settle();
+    expect(merges).toEqual([]);
+    expect(turnNow(id)).toMatchObject({ who: "person", step: "conflict", reason: "conflict_then_ask" });
+    expect(turnNow(id)!.since).toBeTruthy();
+    // The yes, from the card: the conflict is the AI's alone from now on, and it lands.
+    await put(id, "conflict", "ai");
+    expect(turnNow(id)).toMatchObject({ who: "ai", step: "approval", reason: "merging" });
+    await settle();
+    expect(merges).toEqual([id]);
   }, 30_000);
 
   test("the card's choice wins over the board's, and going back follows the board again", async () => {

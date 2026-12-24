@@ -63,7 +63,7 @@ describe("the migration", () => {
     const db = new Database(":memory:");
     db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no')))");
     db.run("INSERT INTO tasks VALUES ('a', 'yes'), ('b', 'no'), ('c', 'board')");
-    const sql = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261223180000-card-step-owners.sql"), "utf8");
+    const sql = readFileSync(join(import.meta.dir, "../../server/db/migrations/20261224040000-card-step-owners.sql"), "utf8");
     db.exec(sql);
     expect(db.query("SELECT id, auto_merge_intent AS v FROM tasks ORDER BY id").all()).toEqual([{ id: "a", v: "yes" }, { id: "b", v: "no" }, { id: "c", v: "board" }]);
     db.run("UPDATE tasks SET auto_merge_intent = 'ai_ask' WHERE id = 'c'");

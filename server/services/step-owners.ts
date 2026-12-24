@@ -53,7 +53,7 @@ export function readOwnership(db: Database, rows: readonly CardRow[], boardAutoM
     boards.set(b.project_id, { ...boards.get(b.project_id), [b.step]: b.owner });
   }
   for (const r of rows) {
-    out.set(r.id, { board: boards.get(r.project_id) ?? {}, card: {}, boardAutoMerge: boardAutoMerge(r.project_id), hold: null, changed: {}, reviewOkCommit: null, conflictCommit: null });
+    out.set(r.id, { board: boards.get(r.project_id) ?? {}, card: {}, boardAutoMerge: boardAutoMerge(r.project_id), hold: null, changed: {}, reviewOkCommit: null, conflictCommit: null, conflictByAi: false, personLookCommit: null });
   }
   for (const c of db.query(`SELECT card_id, step, owner FROM card_step_owners WHERE card_id ${IN}`).all(ids) as { card_id: string; step: Step; owner: StepOwner }[]) {
     out.get(c.card_id)!.card[c.step] = c.owner;
@@ -64,6 +64,8 @@ export function readOwnership(db: Database, rows: readonly CardRow[], boardAutoM
   for (const l of db.query(`SELECT card_id, step, quote, at FROM card_step_log WHERE card_id ${IN} ORDER BY rowid`).all(ids) as { card_id: string; step: string; quote: string | null; at: string }[]) {
     if ((STEPS as readonly string[]).includes(l.step)) out.get(l.card_id)!.changed[l.step as Step] = { at: l.at, quote: l.quote };
     else if (l.step === "conflict_waiting") out.get(l.card_id)!.conflictCommit = l.quote;
+    else if (l.step === "conflict_by_ai") out.get(l.card_id)!.conflictByAi = true;
+    else if (l.step === "person_look") out.get(l.card_id)!.personLookCommit = l.quote;
   }
   for (const k of db.query(`SELECT card_id, commit_sha FROM card_review_oks WHERE card_id ${IN}`).all(ids) as { card_id: string; commit_sha: string }[]) {
     out.get(k.card_id)!.reviewOkCommit = k.commit_sha;
@@ -180,13 +182,23 @@ export function markConflictResolvedByAi(db: Database, cardId: string): void {
   log(db, cardId, "conflict_by_ai", "ai_ask", { actor: "system" });
 }
 
-/** `conflict = person`: this delivered commit does not merge, and the card says it is theirs. */
-export function markConflictForPerson(db: Database, cardId: string, commit: string | null): boolean {
+/** A line about one delivered commit, written once. Returns false when it was already there. */
+function markCommit(db: Database, cardId: string, step: "conflict_waiting" | "person_look", commit: string | null): boolean {
   if (!commit || !hasStepOwnerTables(db)) return false;
-  if (db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?").get(cardId, commit)) return false;
-  log(db, cardId, "conflict_waiting", "person", { actor: "system", quote: commit });
+  if (db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = ? AND quote = ?").get(cardId, step, commit)) return false;
+  log(db, cardId, step, "person", { actor: "system", quote: commit });
   db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [new Date().toISOString(), cardId]);
   return true;
+}
+
+/** The automatic land leaves this delivered commit to a person: the card says so. */
+export function markPersonLook(db: Database, cardId: string, commit: string | null): boolean {
+  return markCommit(db, cardId, "person_look", commit);
+}
+
+/** `conflict = person`: this delivered commit does not merge, and the card says it is theirs. */
+export function markConflictForPerson(db: Database, cardId: string, commit: string | null): boolean {
+  return markCommit(db, cardId, "conflict_waiting", commit);
 }
 
 /** What the automatic land reads of a card's owners. */
