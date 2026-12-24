@@ -28,28 +28,49 @@ tengono lo stato in memoria, contengono dispatcher e migrazioni.
 
 ## Le stime
 
-Le card sono una **stima, non una misura**: una card ogni circa 4.000 righe
-TypeScript della fetta, più una per i casi di contratto. S1 e S2 sono codice
-nuovo più che traduzione. S3 è la prima traduzione: il rapporto vero si misura lì
-e le stime successive si correggono. Le righe di `core` sono stimate a parte.
+**Misurato su S3** (24/12), la prima traduzione:
 
-| ordine | fetta | righe proprie | rotte (già a contratto) | card stimate |
-| --- | --- | --- | --- | --- |
-| S1 | Porta d'ingresso: ascolto, proxy HTTP e WebSocket, bundle | 3.810 | 0 (0) | 2 |
-| S2 | Cancello di accesso | 2.371 | 0 (0) | 2 |
-| S3 | File e git | 3.414 | 56 (20) | 2 |
-| S4 | Hub WebSocket dell'app | 3.442 | 0 (0) | 2 |
-| S5 | Terminali | 4.278 | 34 (4) | 2 |
-| S6 | Persona e impostazioni | 10.380 | 121 (37) | 4 |
-| S7 | Macchina, consumi, cruscotti | 5.991 | 50 (23) | 3 |
-| S8 | Agenti, contesto, memoria, MCP, voce | 6.892 | 76 (32) | 3 |
-| S9 | Progetti, worktree, nodi | 6.266 | 69 (13) | 3 |
-| S10 | Pane browser | 13.574 | 34 (7) | 5 |
-| S11 | Chat, messaggi, provider | 69.080 | 94 (19) | 19 |
-| S12 | Board, dispatcher, lavori a tempo, migrazioni; Bun esce | 102.669 | 78 (15) | 27 |
-| core | Condiviso, assorbito dalle fette che lo usano | 126.223 | 0 | 32 |
+| cosa | misura |
+| --- | --- |
+| TypeScript tradotto | 4.461 righe lette, 2.773 di codice: 2.672 righe proprie di S3, il resto moduli di `core` |
+| Rust scritto | 3.068 righe, 2.676 di codice (rapporto 0,69 sulle righe, 0,96 sul codice) |
+| casi di contratto | 36 rotte scoperte, 58 su 58 coperte; circa 8 minuti |
+| libreria, parità con Bun, CI | circa 20 minuti, compilazioni comprese |
+| in tutto | circa 30 minuti di un agente, una card |
 
-Totale stimato: circa 106 card.
+Non misurato: l'aggancio al server Rust (rotte servite dal front, spegnimento da
+impostazione, `load.ts`, contratto via HTTP sul server Rust), che aspetta lo
+scheletro di S1.
+
+La regola di prima era una card ogni circa 4.000 righe più una per i casi di
+contratto. Su S3 contratto e traduzione sono stati in **una** card da 4.461
+righe. La regola corretta:
+
+- una card ogni circa 4.500 righe proprie, contratto compreso;
+- più una card per fetta per l'aggancio e la barra comune (**stima, non misura**);
+- `core`: solo le righe, senza aggancio.
+
+Il rapporto vale per codice come quello di S3: richieste senza stato in memoria,
+senza timer e con pochissime tabelle. Per S11 e S12, che hanno tutte e tre le
+cose, è probabilmente ottimista: da rimisurare sulla prima card di S11.
+
+| ordine | fetta | righe proprie | rotte (già a contratto) | card: prima | card: ora |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Porta d'ingresso: ascolto, proxy HTTP e WebSocket, bundle | 3.810 | 0 (0) | 2 | 2 |
+| S2 | Cancello di accesso | 2.371 | 0 (0) | 2 | 2 |
+| S3 | File e git | 3.429 | 58 (58) | 2 | 2: libreria fatta, aggancio da fare |
+| S4 | Hub WebSocket dell'app | 3.446 | 0 (0) | 2 | 2 |
+| S5 | Terminali | 4.307 | 34 (4) | 2 | 2 |
+| S6 | Persona e impostazioni | 10.380 | 121 (37) | 4 | 4 |
+| S7 | Macchina, consumi, cruscotti | 5.999 | 50 (23) | 3 | 3 |
+| S8 | Agenti, contesto, memoria, MCP, voce | 6.892 | 76 (32) | 3 | 3 |
+| S9 | Progetti, worktree, nodi | 6.266 | 69 (13) | 3 | 3 |
+| S10 | Pane browser | 13.574 | 34 (7) | 5 | 5 |
+| S11 | Chat, messaggi, provider | 69.468 | 94 (19) | 19 | 17 |
+| S12 | Board, dispatcher, lavori a tempo, migrazioni; Bun esce | 103.294 | 78 (15) | 27 | 24 |
+| core | Condiviso, assorbito dalle fette che lo usano | 127.245 | 0 | 32 | 29 |
+
+Totale stimato: circa 98 card (erano 106).
 
 Il port di S1 aspetta l'unione della PR #5282.
 
@@ -78,10 +99,26 @@ Il port di S1 aspetta l'unione della PR #5282.
 - [ ] Tabella di verità del cancello eseguita identica sui due.
 
 ### S3. File e git
-- [ ] 56 rotte su 56 a contratto, compresi percorsi fuori progetto, symlink e
-      percorsi Windows.
-- [ ] Git riusa il crate di `native/`; nessun sottoprocesso in più di oggi.
-- [ ] `git status` e albero file non più lenti di Bun sullo stesso repository.
+- [x] 58 rotte su 58 a contratto (le 56 della card più le due di `disk-space`),
+      compresi percorsi fuori progetto, symlink e percorsi Windows.
+- [x] Git riusa il crate di `native/`; nessun sottoprocesso in più di oggi
+      (159 casi: Bun 90, Rust 85, nessun caso con più processi in Rust).
+- [x] `git status` e albero file non più lenti di Bun sullo stesso repository,
+      misurati a livello di libreria (12.469 file, mediana: status 49 contro
+      54 ms, albero 28 contro 28 ms; `bun run rust-port:files-bench`).
+- [ ] La libreria `native/server-files` è servita dal server Rust, spenta di
+      default, e si torna a Bun da impostazione (aspetta lo scheletro di S1).
+      Restano in Bun: `ai-commit-message`, `branches`, `open`, `readable-view`,
+      `tool-phrase`, `disk-space`, `media-cleanup` e i file di contesto, che
+      leggono il database o chiamano un modello.
+
+Difetti di Bun trovati dal contratto, riprodotti tali e quali in Rust (la
+parità viene prima; vanno corretti in entrambi, registrando di nuovo):
+
+- `GET /api/git/log` su una sottocartella risponde `[]`: il pathspec è relativo
+  alla cartella, quindi cerca `src/src`.
+- Il log divide i campi su `|`: un titolo di commit con `|` sposta autore e data
+  (`log`, `commit-files`).
 
 ### S4. Hub WebSocket
 - [ ] I socket dell'app li tiene Rust; Bun pubblica i frame su un canale interno.
