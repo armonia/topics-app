@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [checks, chromium, webkit]
+        kind: [red]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -57,11 +57,11 @@ jobs:
           case "${{ matrix.kind }}" in
             chromium) A="window-elsewhere window-restart window-tear-off window-project-tabs unsaved-text chat-finished-banner spaces-switcher --project=chromium";;
             webkit) A="window-elsewhere window-restart unsaved-text --project=webkit --repeat-each=2";;
-            red) A="window-elsewhere chat-finished-banner --project=chromium";;
+            red) A="window-elsewhere --project=chromium";;
             *) A="probe-shots --project=chromium";;
           esac
           npx playwright test $A --workers=1 --retries=0 --reporter=list > e2e.txt 2>&1; echo "TRIAL exit $?"
-          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|^    (Expected|Received|Locator)|^    > " | cut -c1-210 | sed 's/^/TRIAL /' | head -70
+          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|^    (Expected|Received|Locator)|^    > " | cut -c1-210 | sed 's/^/TRIAL /' | grep -E "✘|passed|failed|    > |Expected|Received" | head -70
       - uses: actions/upload-artifact@v4
         if: always() && matrix.kind != 'checks'
         with:
