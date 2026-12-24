@@ -3492,7 +3492,7 @@
   },
   "body": {
    "archived": "boolean",
-   "channelChat": "null",
+   "channelChats": [],
    "color": "null",
    "createdAt": "string",
    "icon": "null",
