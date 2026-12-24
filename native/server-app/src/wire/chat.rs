@@ -10,6 +10,7 @@ use crate::App;
 mod ports;
 mod resume;
 pub(crate) mod route;
+mod stale;
 mod state;
 
 pub(crate) use state::{announce_turn, set_turn, TurnEnds};
@@ -31,4 +32,5 @@ pub fn start(app: &Arc<App>) {
         Err(error) => eprintln!("[ripresa] boot sweep failed: {error}"),
     }
     resume.start();
+    stale::start(app.clone(), tokio::runtime::Handle::current());
 }
