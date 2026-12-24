@@ -7,6 +7,7 @@ use topics_server_core::rusqlite::ToSql;
 
 use super::core::*;
 use crate::api::{Result, Task, TaskComment, TaskService};
+use crate::pure::task_countdown::EstimatePlan;
 use crate::pure::board::{self, parse_question_block, question_asks_human, SubtaskWork, DISPATCH_CHIP_QUEUED};
 use crate::pure::board_parking::{derive_subtask_work, is_unattributed_subtask, WorkRow};
 use crate::pure::js_text;
@@ -610,6 +611,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
     let blocked_by = truthy_text(r, "blocked_by_task_id");
     let human_ask = truthy_text(r, "human_ask");
     let count = |key: &str| int(r, key).unwrap_or(0);
+    let in_progress = text(r, "status").as_deref() == Some("in_progress");
     let amount = |key: &str| int(r, key);
     let mut task = Task {
         id: id.clone(),
@@ -661,6 +663,15 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
             .unwrap_or_default(),
         plan_first: truthy(r, "plan_first"),
         agent_ms: count("agent_ms"),
+        work_since: truthy_text(r, "work_since").filter(|_| in_progress),
+        work_held: truthy_text(r, "work_held_at")
+            .filter(|_| in_progress)
+            .map(|since| json!({ "since": since, "reason": raw(r, "work_hold_reason") })),
+        estimate: int(r, "estimate_first_ms").filter(|ms| *ms != 0).map(|first| EstimatePlan {
+            first_ms: first as f64,
+            revise_at_ms: int(r, "estimate_revise_at_ms").map(|v| v as f64),
+            revised_ms: int(r, "estimate_revised_ms").map(|v| v as f64),
+        }),
         agent_tokens: count("agent_tokens"),
         agent_cache_read_tokens: count("agent_cache_read_tokens"),
         agent_cost_cents: real(r, "agent_cost_cents").unwrap_or(0.0),

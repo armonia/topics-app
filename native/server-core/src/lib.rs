@@ -9,6 +9,7 @@ mod bun;
 mod caller;
 mod db;
 pub mod dirs;
+pub mod estimate;
 mod events;
 pub mod js;
 mod reply;

@@ -48,8 +48,6 @@ const SCENARIOS: Scenario[] = [
   s("unknown card", [card("c1")], [anchor("ghost"), book("ghost")], { script: usage([reading(1)]) }),
   s("forget anchors again on the card's totals", [card("c1", { agentTokens: 5 })], [anchor("c1"), book("c1"), { op: "forget", id: "c1" }, book("c1"), book("c1")],
     { script: usage([reading(100), reading(400), reading(400), reading(700)]) }),
-  s("turn time", [card("c1", { agentMs: 1000 })], [{ op: "recordMs", id: "c1", ago: 90_000 }]),
-  s("turn time of a card that is gone", [card("c1")], [{ op: "recordMs", id: "ghost", ago: 1 }]),
   s("live turn: start, a tool, end", [card("c1", { agentTokens: 10, agentMs: 500 })], [{ op: "startLive", id: "c1", session: A, model: PRICED }, { op: "endLive", id: "c1" }, { op: "endLive", id: "c1" }],
     { script: { ...usage([reading(100), reading(300)]), activity: { [A]: { name: "Bash", input: { command: "  bun   test\n" }, since: 5 } } } }),
   ...[["Edit", { file_path: "/a/b.ts" }], ["Grep", { pattern: "x".repeat(300) }], ["Task", { prompt: "do" }], ["mcp", { other: "v" }], ["mcp", "plain"], ["mcp", { n: 1 }], ["", { command: "x" }]].map(([name, input], i) =>

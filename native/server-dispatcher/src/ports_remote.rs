@@ -124,6 +124,8 @@ bridged! {
         fn ports(&self) -> Arc<dyn RemoteNodePorts>;
         /// The same host seen by the empty-run rules (`remote_node_empty`).
         fn empty_run_host(&self) -> Arc<dyn EmptyRunHost>;
+        /// The work clock of a card that runs elsewhere, from what its run reports.
+        fn keep_remote_clock(&self, task_id: &str, report: &Value);
         /// The bar before review: `null` green, a string the red, `false` not
         /// measured (another measure runs). `on_slot` starts the ceiling.
         fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>>;
@@ -135,6 +137,8 @@ bridged! {
         fn empty_run_host(&self) -> Arc<dyn EmptyRunHost> {
             Arc::new(self.clone())
         }
+        // The recorded bench of the lane predates the clock: nothing is asked of it.
+        fn keep_remote_clock(&self, _task_id: &str, _report: &Value) {}
         fn measure_delivery_red(&self, task_id: &str, wait_ceiling_ms: i64, on_slot: Box<dyn FnOnce() + Send>) -> PortFuture<PortResult<Value>> {
             let answer = self.ask("measure_delivery_red", vec![json!(task_id), json!(wait_ceiling_ms)]);
             if answer.get("queued").is_none() {

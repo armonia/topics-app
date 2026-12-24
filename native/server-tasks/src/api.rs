@@ -5,6 +5,7 @@
 //! written as `null`.
 
 use serde::{Deserialize, Serialize};
+use crate::pure::task_countdown::EstimatePlan;
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
@@ -128,6 +129,15 @@ pub struct Task {
     pub preview_rejected: Vec<String>,
     pub plan_first: bool,
     pub agent_ms: i64,
+    /// Start of the open stretch of the work clock; absent while it is stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_since: Option<String>,
+    /// `{ since, reason }`: the run is open and waits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_held: Option<Value>,
+    /// What the card left with; absent = no first estimate, and none is made up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<EstimatePlan>,
     pub agent_tokens: i64,
     pub agent_cache_read_tokens: i64,
     pub agent_cost_cents: f64,
@@ -684,8 +694,31 @@ impl TaskService<'_> {
     pub fn bind_topic(&self, task_id:&str, topic_id:&str, fresh_session:bool, own_chat:bool) -> Result<Task> {
         crate::service::worktree::bind_topic(self, task_id, topic_id, fresh_session, own_chat)
     }
-    pub fn record_agent_usage(&self, args:&Value) -> Result<Task> {
-        crate::service::worktree::record_agent_usage(self, args)
+    /// The agent started: opens a stretch of the work clock, writes the
+    /// estimate on the very first one and ends a hold. `None` = nothing to redraw.
+    pub fn start_work(&self, task_id: &str, reason: &str) -> Result<Option<Task>> {
+        crate::service::work_clock::start_work(self, task_id, reason)
+    }
+    /// Books the open stretch, at most once a minute; the card comes back only
+    /// when the stretch was thrown away. `went_on`: the run is elsewhere and says it kept working.
+    pub fn book_work(&self, task_id: &str, went_on: bool) -> Result<Option<Task>> {
+        crate::service::work_clock::book_work(self, task_id, went_on)
+    }
+    /// The run waits (`question`, `permission`, `load`): the clock stops until `start_work`.
+    pub fn hold_work(&self, task_id: &str, reason: &str) -> Result<Option<Task>> {
+        crate::service::work_clock::hold_work(self, task_id, reason)
+    }
+    /// The turn or the run is over. `last_alive_at` (ms): last sign of life of a run whose end is only seen now.
+    pub fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> Result<Option<Task>> {
+        crate::service::work_clock::stop_work(self, task_id, last_alive_at)
+    }
+    /// Stops every clock no run owns.
+    pub fn stop_forgotten_work(&self, running: &dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
+        crate::service::work_clock::stop_forgotten_work(self, running)
+    }
+    /// `{ bookedMs, since, sinceMs, held }` while the clock runs or is held.
+    pub fn work_clock_of(&self, task_id: &str) -> Result<Option<Value>> {
+        crate::service::work_clock::work_clock_of(self, task_id)
     }
     pub fn raise_agent_usage(&self, args:&Value) -> Result<Task> {
         crate::service::worktree::raise_agent_usage(self, args)

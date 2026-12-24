@@ -214,8 +214,34 @@ impl TaskStore for DispatcherHost {
         self.changed(move |svc| svc.raise_agent_usage(&args))
     }
 
-    fn record_agent_usage(&self, args: Value) -> PortResult<Value> {
-        self.changed(move |svc| svc.record_agent_usage(&args))
+    fn start_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>> {
+        let (task, reason) = (task_id.to_string(), reason.to_string());
+        self.changed_opt(move |svc| svc.start_work(&task, &reason))
+    }
+
+    fn book_work(&self, task_id: &str, went_on: bool) -> PortResult<Option<Value>> {
+        let task = task_id.to_string();
+        self.changed_opt(move |svc| svc.book_work(&task, went_on))
+    }
+
+    fn hold_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>> {
+        let (task, reason) = (task_id.to_string(), reason.to_string());
+        self.changed_opt(move |svc| svc.hold_work(&task, &reason))
+    }
+
+    fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>> {
+        let task = task_id.to_string();
+        self.changed_opt(move |svc| svc.stop_work(&task, last_alive_at))
+    }
+
+    fn stop_forgotten_work(&self, running: &[String]) -> PortResult<Vec<Value>> {
+        let running = running.to_vec();
+        let cards = self.change(move |svc| svc.stop_forgotten_work(&|id| running.iter().any(|r| r == id)))?;
+        cards.into_iter().map(task).collect()
+    }
+
+    fn work_clock_of(&self, task_id: &str) -> PortResult<Option<Value>> {
+        self.read_card(|svc| svc.work_clock_of(task_id))
     }
 
     fn review_decision(&self, args: Value) -> PortResult<Value> {

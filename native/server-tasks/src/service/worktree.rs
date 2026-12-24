@@ -101,17 +101,6 @@ fn task_id_of(args: &Value) -> &str {
     args["taskId"].as_str().unwrap_or_default()
 }
 
-pub(crate) fn record_agent_usage(svc: &TaskService, args: &Value) -> Result<Task> {
-    let task_id = task_id_of(args);
-    get_task_row(svc, task_id)?.ok_or_else(|| not_found(task_id))?;
-    run(
-        svc.db,
-        "UPDATE tasks SET agent_ms = agent_ms + ?, agent_tokens = agent_tokens + ?, agent_cache_read_tokens = agent_cache_read_tokens + ?, updated_at = ? WHERE id = ?",
-        &[&whole(args, "addMs"), &whole(args, "addTokens"), &whole(args, "addCacheReadTokens"), &svc.ports.now(), &task_id],
-    )?;
-    task_by_id(svc, task_id)
-}
-
 pub(crate) fn raise_agent_usage(svc: &TaskService, args: &Value) -> Result<Task> {
     let task_id = task_id_of(args);
     get_task_row(svc, task_id)?.ok_or_else(|| not_found(task_id))?;
@@ -152,6 +141,9 @@ pub(crate) fn node_run_briefed_at(svc: &TaskService, task_id: &str) -> Result<Op
 pub(crate) fn set_node_run(svc: &TaskService, task_id: &str, run_id: Option<&str>, briefed_at: Option<&str>) -> Result<()> {
     let open = run_id.is_some_and(|r| !r.is_empty());
     let briefed = briefed_at.filter(|_| open);
+    if !open {
+        crate::service::work_clock::stop_work(svc, task_id, None)?;
+    }
     run(svc.db, "UPDATE tasks SET node_run_id = ?, node_run_open = ?, node_run_briefed_at = ? WHERE id = ?", &[&run_id, &(open as i64), &briefed, &task_id])?;
     Ok(())
 }
@@ -161,6 +153,7 @@ pub(crate) fn node_run_is_open(svc: &TaskService, task_id: &str) -> Result<bool>
 }
 
 pub(crate) fn close_node_run(svc: &TaskService, task_id: &str) -> Result<()> {
+    crate::service::work_clock::stop_work(svc, task_id, None)?;
     run(svc.db, "UPDATE tasks SET node_run_open = 0 WHERE id = ?", &[&task_id])?;
     Ok(())
 }

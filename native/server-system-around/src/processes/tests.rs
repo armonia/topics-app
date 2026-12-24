@@ -79,9 +79,6 @@ impl UsagePort for Usage {
     fn read_transcript(&self, _: &str) -> (SessionUsage, Option<ContextSize>) {
         (SessionUsage::default(), None)
     }
-    fn estimate_basis(&self, _: &[f64]) -> Option<Value> {
-        None
-    }
 }
 
 #[test]
