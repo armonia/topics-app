@@ -13,6 +13,8 @@ hkdf = "0.12"
 hmac = "0.12"
 p256 = { version = "0.13", features = ["ecdsa", "ecdh"] }
 getrandom = "0.3"
+# The `TextDecoder` of RFC 2047 words.
+encoding_rs = "0.8"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -26,6 +28,9 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 url = "2"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros", "net", "io-util", "process"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
