@@ -152,7 +152,7 @@ fn component_of(entry: &Value) -> PortResult<Option<&str>> {
     Ok(entry.get("component").and_then(Value::as_str))
 }
 
-fn find_entry<'e>(entries: &'e [Value], wanted: impl Fn(&str) -> bool) -> PortResult<Option<&'e Value>> {
+fn find_entry(entries: &[Value], wanted: impl Fn(&str) -> bool) -> PortResult<Option<&Value>> {
     for entry in entries {
         if component_of(entry)?.is_some_and(&wanted) {
             return Ok(Some(entry));
