@@ -208,6 +208,13 @@ struct PersistedRun {
     started_at: Option<i64>,
 }
 
+/// What the session left open in the background; a command wins, being the longer silence.
+#[derive(Clone, Copy, PartialEq)]
+enum Background {
+    Agent,
+    Command,
+}
+
 struct Ask {
     id: String,
     tool: String,
@@ -220,6 +227,11 @@ struct CloudRun {
     /// The lane swallows the first report: it stays empty on purpose.
     reported: bool,
     done: bool,
+    background_open: Option<Background>,
+    /// A turn ended well while that was at work: an update, not the delivery.
+    held_result: bool,
+    /// True while a session taken up after a restart is read again from its first event.
+    replaying: bool,
     failed: bool,
     result_text: String,
     result_id: Option<String>,
@@ -248,6 +260,9 @@ impl CloudRun {
             cursor: None,
             reported: false,
             done: false,
+            background_open: None,
+            held_result: false,
+            replaying: false,
             failed: false,
             result_text: String::new(),
             result_id: None,
@@ -282,9 +297,26 @@ impl CloudRun {
             let said = blocks(ev).iter().filter(|b| text(b, "type") == Some("text")).filter_map(|b| text(b, "text"));
             self.bridge_asks.extend(said.flat_map(parse_bridge_requests));
         }
+        // Read again from the start: a request the previous process already answered is not run twice.
+        if self.replaying && kind == "user" && !self.bridge_asks.is_empty() && ev.get("message").is_some_and(|m| m.to_string().contains(BRIDGE_ANSWER)) {
+            self.bridge_asks.remove(0);
+        }
         match kind {
+            "system" if subtype == Some("background_tasks_changed") && ev.get("tasks").is_some_and(Value::is_array) => {
+                let open = |kind: &str| ev["tasks"].as_array().into_iter().flatten().any(|t| text(t, "task_type") == Some(kind));
+                self.background_open = if open("local_bash") {
+                    Some(Background::Command)
+                } else if open("local_agent") {
+                    Some(Background::Agent)
+                } else {
+                    None
+                };
+            }
             "result" => {
-                self.done = true;
+                // The turn ends each time the session waits for its background work, whose end
+                // wakes it again: the first end is not the delivery.
+                self.held_result = subtype == Some("success") && self.background_open.is_some();
+                self.done = !self.held_result;
                 self.failed = subtype != Some("success");
                 if let Some(result) = text(ev, "result") {
                     self.result_text = result.to_owned();
@@ -338,8 +370,8 @@ struct Account {
     probe_repo: Option<String>,
 }
 
-struct Shared {
-    deps: CloudNodeDeps,
+pub(super) struct Shared {
+    pub(super) deps: CloudNodeDeps,
     runs: Arc<Mutex<HashMap<String, Run>>>,
     account: Arc<Mutex<Account>>,
     refusals: Arc<RepoRefusals>,
@@ -359,6 +391,10 @@ pub struct CloudNode {
 }
 
 const ORIGIN_RETRIES: u32 = 10;
+/// Times the usual silence allowed while a background command is open: 45 minutes instead of 15.
+const COMMAND_SILENCE: i64 = 3;
+/// How every answer of the bridge to a session begins.
+const BRIDGE_ANSWER: &str = "Mac bridge:";
 /// An origin that does not answer must not stop the round of all remote cards.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 const ACCOUNT_EVERY_MS: i64 = 60_000;
@@ -381,24 +417,6 @@ fn repo_refused_message(slug: &str, account: Option<&str>) -> String {
     format!(
         "L'app GitHub di Claude non ha accesso al repository {slug}{whose}: il cloud non può clonarlo. Dai all'app l'accesso al repository (impostazioni GitHub) o cambia account."
     )
-}
-
-/// A folder only this user reads, as `mkdtemp` makes it: it will hold the card's code.
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)
-}
-
-/// The temporary repository of a bundle, gone however the work ends.
-struct TempDir(PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 impl Shared {
@@ -459,7 +477,7 @@ impl Shared {
         }
     }
 
-    async fn git(&self, args: &[&str], cwd: Option<&Path>) -> super::commands::GitOutput {
+    pub(super) async fn git(&self, args: &[&str], cwd: Option<&Path>) -> super::commands::GitOutput {
         self.deps.git.run(args, cwd, GIT_TIMEOUT).await
     }
 
@@ -520,45 +538,6 @@ impl Shared {
         self.forget(sid)?;
         let _ = self.deps.api.stop_session(sid, pin.as_deref()).await;
         Ok(())
-    }
-
-    /// The bundle of the delivered branch against a commit the checkout ALREADY
-    /// has: the merge-base with its HEAD. Built in a temporary bare repository
-    /// that borrows the checkout's objects, so the checkout is left untouched.
-    async fn prepare_bundle(&self, task_id: &str, origin_url: &str, branch: &str) -> Result<(String, BundleResult), String> {
-        let repo = (self.deps.repo_path_of_task)(task_id).ok_or("questo progetto non ha un checkout su questa macchina")?;
-        let dir = self.deps.temp_dir.join(format!("topics-cloud-bundle-{}", js::head(&Uuid::new_v4().simple().to_string(), 12)));
-        private_dir(&dir).map_err(|e| e.to_string())?;
-        let dir = TempDir(dir);
-        let work = dir.0.as_path();
-        let must = |args: Vec<String>, cwd: PathBuf, what: String| async move {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let r = self.git(&args, Some(&cwd)).await;
-            if r.code == 0 {
-                return Ok(js::trim(&r.stdout).to_owned());
-            }
-            let why = js::trim(&r.stderr);
-            Err(format!("{what}: {}", if why.is_empty() { format!("exit {}", r.code) } else { why.to_owned() }))
-        };
-        let list = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
-        let tip_ref = format!("refs/heads/{branch}");
-        let dir_text = work.to_string_lossy().into_owned();
-
-        let objects = must(list(&["rev-parse", "--path-format=absolute", "--git-common-dir"]), repo.clone(), "checkout illeggibile".into()).await?;
-        let local_head = must(list(&["rev-parse", "HEAD"]), repo, "HEAD del checkout".into()).await?;
-        must(list(&["init", "--bare", "-q", &dir_text]), self.deps.temp_dir.clone(), "repo temporaneo".into()).await?;
-        let alternates = format!("{}\n", Path::new(&objects).join("objects").display());
-        std::fs::write(work.join("objects").join("info").join("alternates"), alternates).map_err(|e| e.to_string())?;
-        must(list(&["fetch", "-q", origin_url, &format!("+{tip_ref}:{tip_ref}")]), work.into(), format!("fetch del ramo {branch}")).await?;
-        let base = must(list(&["merge-base", &tip_ref, &local_head]), work.into(), "il ramo non ha storia in comune col checkout".into()).await?;
-        let tip = must(list(&["rev-parse", &tip_ref]), work.into(), "punta del ramo".into()).await?;
-        if tip == base {
-            return Ok((base, BundleResult::Empty));
-        }
-        let file = work.join("out.bundle");
-        must(list(&["bundle", "create", &file.to_string_lossy(), &tip_ref, &format!("^{base}")]), work.into(), "bundle".into()).await?;
-        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
-        Ok((base, BundleResult::Bytes(bytes)))
     }
 
     fn announce(&self, key: String, title: &str, body: String) {
@@ -708,9 +687,9 @@ impl Shared {
             }
             lock(run).bridge_notes.push(comment);
             let answer = if done {
-                format!("Mac bridge: the screenshot of {} is attached to the card's thread.", req.url)
+                format!("{BRIDGE_ANSWER} the screenshot of {} is attached to the card's thread.", req.url)
             } else {
-                format!("Mac bridge: refused ({}: {}).", res.status, res.note)
+                format!("{BRIDGE_ANSWER} refused ({}: {}).", res.status, res.note)
             };
             // The thread already has the outcome.
             let _ = self.deps.api.send_message(sid, &answer, pin.as_deref()).await;
@@ -841,8 +820,17 @@ impl Shared {
         Ok(sid)
     }
 
+    /// A session of a previous process: after a restart the lane goes back to READING the run its
+    /// card names, and never asks to create it again.
+    fn resume(&self, sid: &str) -> Option<Run> {
+        let saved = persisted_run(&self.persisted(), sid)?;
+        let mut run = CloudRun::new(saved, self.now());
+        run.replaying = true;
+        Some(lock(&self.runs).entry(sid.to_owned()).or_insert_with(|| Arc::new(Mutex::new(run))).clone())
+    }
+
     async fn read(&self, sid: &str) -> Result<RunReport, CloudError> {
-        let Some(run) = self.run(sid) else { return Ok(RunReport::working(Vec::new())) };
+        let Some(run) = self.run(sid).or_else(|| self.resume(sid)) else { return Ok(RunReport::working(Vec::new())) };
         let (first, refused, pin) = {
             let mut run = lock(&run);
             (!std::mem::replace(&mut run.reported, true), run.refused.clone(), run.base.account.clone())
@@ -873,6 +861,14 @@ impl Shared {
                 break;
             }
         }
+        {
+            let mut run = lock(&run);
+            run.replaying = false;
+            // A finished session needs no answer, and a message would start it again.
+            if run.done {
+                run.bridge_asks.clear();
+            }
+        }
         let link = format!("https://claude.ai/code/{sid}");
         let mut comments = Vec::new();
         self.run_bridge_asks(sid, &run).await;
@@ -895,17 +891,24 @@ impl Shared {
             return Ok(RunReport::working(comments));
         }
 
-        let (done, waiting, last_event_at) = {
-            let run = lock(&run);
-            (run.done, run.asks.iter().any(|a| !a.answered), run.last_event_at)
+        let (done, waiting, last_event_at, silence_ms) = {
+            let mut run = lock(&run);
+            let waiting = run.asks.iter().any(|a| !a.answered);
+            // A command is silent while it runs, and a dev server never ends: a longer cap.
+            let stall_ms = self.deps.stall_ms.unwrap_or(15 * 60_000);
+            let silence_ms = if run.background_open == Some(Background::Command) { stall_ms * COMMAND_SILENCE } else { stall_ms };
+            // Work that never reports back: what the session said last is its delivery, not a stall.
+            if run.held_result && !waiting && self.now() - run.last_event_at > silence_ms {
+                run.done = true;
+            }
+            (run.done, waiting, run.last_event_at, silence_ms)
         };
         if !done {
             // An open question is not silence: the session is waiting, it is not stalled.
-            let stall_ms = self.deps.stall_ms.unwrap_or(15 * 60_000);
-            if waiting || self.now() - last_event_at <= stall_ms {
+            if waiting || self.now() - last_event_at <= silence_ms {
                 return Ok(RunReport { alive_at: Some(last_event_at), ..RunReport::working(comments) });
             }
-            let minutes = js::minutes(stall_ms);
+            let minutes = js::minutes(silence_ms);
             self.stop(sid).await?;
             comments.push(self.note(format!("stall-{sid}"), format!("La sessione cloud non manda eventi da {minutes} minuti: l'ho fermata. Guardala su {link}")));
             return Ok(RunReport::needs_input("cloud_session_stalled", comments, format!("la sessione cloud è rimasta muta per {minutes} minuti")));
@@ -987,7 +990,7 @@ impl Shared {
             };
             return Ok(RunReport::needs_input("cloud_no_branch", comments, why));
         };
-        match self.prepare_bundle(&base.task_id, &base.origin_url, &branch).await {
+        match self.delivery_bundle(&base.task_id, &base.origin_url, &branch).await {
             Err(why) => {
                 let why = format!("il ramo `{branch}` è su origin ma non si è potuto preparare qui ({why})");
                 Ok(RunReport::needs_input("cloud_bundle_failed", comments, why))

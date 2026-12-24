@@ -24,15 +24,10 @@ enum Reattach {
     Skip,
 }
 
-/// The node never answered. A node that answered with any status did.
-fn node_did_not_answer(err: &NodeError) -> bool {
-    if err.node {
-        return err.status.is_none() && err.reason.as_deref() == Some("unreachable");
-    }
-    err.message
-        .strip_prefix("no answer in ")
-        .and_then(|rest| rest.strip_suffix(" ms"))
-        .is_some_and(|ms| !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()))
+/// Only «not found» says the run is gone. No route, a 429, a 500 or an unreadable
+/// login say nothing about it.
+fn run_is_gone(err: &NodeError) -> bool {
+    matches!(err.status, Some(404 | 410))
 }
 
 /// A tip recorded that is not the one a review sent back.
@@ -263,8 +258,8 @@ impl RemoteNodeLane {
         let report = match with_timeout(self.ports.read_run(&call), MIRROR_CANCEL_TIMEOUT_MS).await {
             Ok(report) => report,
             Err(err) => {
-                // Not answering is not «gone»: the tunnel may still be coming back.
-                if node_did_not_answer(&err) {
+                // Any error but «not found» keeps the run: the tunnel may still be coming back.
+                if !run_is_gone(&err) {
                     let now = self.host.now_ms();
                     let known = self.unanswered_since.borrow().get(&id).copied();
                     let since = known.unwrap_or(now);
@@ -335,5 +330,21 @@ impl RemoteNodeLane {
         };
         self.put_node(&id, &node);
         Reattach::Reattached
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 429, a 500, an unreadable login or silence keep the card's run.
+    #[test]
+    fn only_not_found_says_the_run_is_gone() {
+        let with = |status| NodeError { node: true, status, ..Default::default() };
+        assert!(run_is_gone(&with(Some(404))));
+        assert!(run_is_gone(&with(Some(410))));
+        for status in [Some(400), Some(401), Some(429), Some(500), Some(503), None] {
+            assert!(!run_is_gone(&with(status)), "{status:?}");
+        }
     }
 }
