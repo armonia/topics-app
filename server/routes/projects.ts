@@ -55,6 +55,7 @@ import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView,
 import { listProviders } from "../providers";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { worldRefusal } from "../lib/permission-widening";
+import { channelsPatch } from "../lib/project-channels-patch";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -600,14 +601,9 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
           const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChats?: string[]; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
-          // The single channel is gone: a window from before the list would save into nothing and look done.
-          if (body.channelChat !== undefined) return errorResponse(409, "A project holds a list of channels now. Reload Topics to change them.");
-          if (body.channelChats !== undefined) {
-            if (!Array.isArray(body.channelChats) || !body.channelChats.every((chat: unknown) => typeof chat === "string" && /^[\w.:@-]{1,64}$/.test(chat))) {
-              return errorResponse(400, "channelChats must be a list of chat ids");
-            }
-            patch.channelChats = body.channelChats;
-          }
+          const channels = channelsPatch(body);
+          if ("error" in channels) return errorResponse(channels.status, channels.error);
+          Object.assign(patch, channels);
           if (body.publishMode !== undefined) {
             if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
               return errorResponse(400, "publishMode must be github, publish-script or none");
