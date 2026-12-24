@@ -11,11 +11,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use topics_server_landing::api::{LandingPhase, LandingTicket};
 use topics_server_landing::github::approval_merge_group::{failed_tests_of, read_approval_ci};
-use topics_server_landing::github::approval_merge_group_gate::ApprovalCiGate;
+use topics_server_landing::github::approval_merge_group_gate::{ApprovalCiGate, ApprovalCiVerdict};
 use topics_server_landing::github::approve_delivery_guard::{
-    approve_delivery_guard, earlier_branches_of, BranchPull, DeliveryFacts, DeliveryProbes, GitProbes, PriorWorkQuery,
+    approve_delivery_guard, earlier_branches_of, gh_pulls_of_branch, BranchPull, DeliveryFacts, DeliveryProbes, GitProbes, PriorWorkQuery,
 };
-use topics_server_landing::github::land_gate::{pass_queue_gate, Refusal};
+use topics_server_landing::github::land_gate::{gate_then_load_before_land, pass_queue_gate, QueueGate, Refusal};
+use topics_server_landing::github::land_merge_queue::{fresh_queue_mode, github_merge_queue_mode};
 use topics_server_landing::github::land_stall::{bar_not_queued_why, clock, land_hand_to_person, LandStall};
 use topics_server_landing::github::land_via_pull_request::{land_via_pull_request, requeue_note, GitMain, LandInput, LandPorts, MainCheckout, OriginMain, Pace};
 use topics_server_landing::github::landing_last_look::last_look;
@@ -554,6 +555,44 @@ fn answer(input: &Value) -> Value {
             let prover = NodeProver::new(ports, Arc::new(LocalRunner), lending, PathBuf::from(text("root")), limits);
             let tip = prover.prove(ProofRequest { task_id: "0123456789", project_id: "p", branch: "topics/card" });
             json!({ "tip": tip, "calls": script.calls() })
+        }
+        "gateLoad" => {
+            let (red, queued): (bool, Value) = (read(input, "checksRed"), read(input, "queue"));
+            let checks = |_: &str, _: &str, force: bool| {
+                script.say(json!(["checks", force]));
+                (red && !force).then(|| Refusal { status: 409, body: json!({ "error": "checks" }) })
+            };
+            let queue = |_: &str, _: &str, force: bool| {
+                script.say(json!(["queue", force]));
+                ApprovalCiVerdict {
+                    refusal: read::<bool>(&queued, "refused").then(|| Refusal { status: 409, body: json!({ "error": "queue" }) }),
+                    warning: read(&queued, "warning"),
+                    queue_red_forced: read(&queued, "forced"),
+                }
+            };
+            let queue: QueueGate<'_> = if queued.is_null() { None } else { Some(&queue) };
+            let answer = match gate_then_load_before_land(&*script, &checks, queue, "p", "t", read(input, "force")) {
+                Ok((card, passed)) => json!({ "task": card.0, "force": passed.force, "warning": passed.warning }),
+                Err(r) => json!({ "response": r }),
+            };
+            let calls: Vec<Value> = script.calls.lock().unwrap().clone();
+            json!({ "answer": answer, "calls": calls })
+        }
+        "cardQueueMode" => {
+            let github = Script::new(json!({ "repo": [read::<Value>(input, "repo")] }));
+            let file = Arc::new(MemoryFile(Mutex::new(read(input, "file"))));
+            let queue = MergeQueue::new(script.clone(), file);
+            let path = maybe("path");
+            let mode = if read(input, "fresh") {
+                fresh_queue_mode(path.as_deref(), &*github, &queue)
+            } else {
+                github_merge_queue_mode(path.as_deref(), &*github, |cwd, repo| queue.mode(cwd, repo))
+            };
+            json!(mode)
+        }
+        "branchPulls" => {
+            let pulls = gh_pulls_of_branch(&*script, "/r", "o/r", &text("branch"));
+            json!({ "pulls": pulls, "calls": script.calls() })
         }
         other => panic!("no such operation: {other}"),
     }
