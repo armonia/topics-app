@@ -107,6 +107,8 @@ import { createProjectSingletonPaneId, isProjectSingletonPaneType } from '../../
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
 import { takesTheTitle } from '../titleTab';
+import { isInProject } from '../../../state/projectRoots';
+import { ADOPT_TABS_EVENT, type AdoptTabsDetail } from './adoptWorktreeTabs';
 
 // --- Module-local helpers (mirrors of ProjectWindow.tsx helpers) ---
 
@@ -321,7 +323,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // project's only topic left a permanent ghost pane — the chat-sync
       // transient-empty guard (useProjectChatSync) skips the removal pass
       // when topicIds is empty, so nothing ever cleaned it up.
-      if (t && (t.projectPath !== projectPath || t.archived)) continue;
+      if (t && (!isInProject(t.projectPath, projectPath) || t.archived)) continue;
       // Sub-agents live in the sidebar under their parent, never as a restored tab.
       if (t?.subagentOf) continue;
       const id = createPaneId('chat', topicId);
@@ -462,6 +464,21 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   });
 
 
+  // Tabs of a worktree window that moved here (`adoptWorktreeTabs`); orphan-sync places them.
+  useEffect(() => {
+    const onAdopt = (e: Event) => {
+      const detail = (e as CustomEvent<AdoptTabsDetail>).detail;
+      if (detail?.projectPath !== projectPath) return;
+      setPanes(prev => {
+        const ids = new Set(prev.map(p => p.id));
+        const add = detail.panes.filter(p => !ids.has(p.id));
+        return add.length ? [...prev, ...add] : prev;
+      });
+    };
+    window.addEventListener(ADOPT_TABS_EVENT, onAdopt);
+    return () => window.removeEventListener(ADOPT_TABS_EVENT, onAdopt);
+  }, [projectPath]);
+
   // --- Sync groups with panes (orphan-sync, immutable, no mutations) ---
   // La regola sta in `reconcileGroupsWithPanes` (puro, testato); qui resta solo
   // il ponte verso lo stato: leggere il fuoco dalla ref e parcheggiare la chat
@@ -571,7 +588,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // every project's external-focus effect picks up newly-focused topics
       // (e.g. after promoteDraft on a standalone draft) and adds them as
       // chat panes — duplicating the same chat across every open project.
-      if (topic.projectPath !== projectPath) return;
+      if (!isInProject(topic.projectPath, projectPath)) return;
       const paneId = createPaneId('chat', topicId);
       setPanes(prev => {
         if (prev.some(p => p.id === paneId)) return prev;
@@ -600,7 +617,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     if (
       focusedPanelId &&
       topics[focusedPanelId] &&
-      topics[focusedPanelId].projectPath === projectPath &&
+      isInProject(topics[focusedPanelId].projectPath, projectPath) &&
       focusedPanelId !== lastFocusedPanelRef.current
     ) {
       lastFocusedPanelRef.current = focusedPanelId;
@@ -644,7 +661,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   useEffect(() => {
     if (!pendingFocusTopicId) return;
     const t = topics[pendingFocusTopicId];
-    if (!t || t.projectPath !== projectPath) {
+    if (!t || !isInProject(t.projectPath, projectPath)) {
       // Cross-project: not for us. Consume to break the App-level loop.
       onPendingFocusConsumed?.();
       return;
@@ -1034,7 +1051,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   useEffect(() => {
     const handler = (e: Event) => {
       const record = (e as CustomEvent<ClosedTabRecord>).detail;
-      if (!record || record.projectPath !== projectPath) return; // not ours
+      if (!record || !isInProject(record.projectPath, projectPath)) return; // not ours
       e.preventDefault(); // claim — dispatcher removes the record from the stack
       void restoreClosedRecord(record);
     };
