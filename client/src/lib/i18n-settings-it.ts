@@ -160,6 +160,8 @@ const SETTINGS_IT: Dict = {
   'settings.machines.pace.overNote': 'Ambra: questo account spende più in fretta di quanto può fino al rinnovo. Le card normali nuove aspettano; quelle urgenti e dei clienti passano.',
   'settings.machines.pace.spent': '{account}: esaurito',
   'settings.machines.slots.measured': '{used} posti su {n} in uso (misurati)',
+  'settings.machines.slots.limited': '{used} posti su {n} in uso (limite scelto)',
+  'settings.machines.slots.noLimit': 'tutti',
   'settings.machines.slots.paused': 'In pausa: nessuna card nuova',
   'settings.machines.pair.address': 'Indirizzo del nodo',
   'settings.machines.pair.addressPlaceholder': 'https://nodo.local:3333',
