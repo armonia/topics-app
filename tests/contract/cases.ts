@@ -18,6 +18,8 @@ export interface Case {
   headers?: Record<string, string>;
   /** The server lists in the order of the filesystem: compared sorted. */
   unordered?: boolean;
+  /** A multipart body, instead of `body`. */
+  form?: () => FormData;
   /** Keeps a figure of the answer for later paths, e.g. the id of what was created. */
   keep?: (body: any) => void;
 }
@@ -47,7 +49,7 @@ export function writeFixtureRepo(target: Target): string {
 }
 
 /** Routes whose nested fields come and go with what the machine is doing: only the top-level keys are compared. */
-export const SWEEP_KEYS_ONLY = new Set(["/api/system/status", "/api/system/health"]);
+export const SWEEP_KEYS_ONLY = new Set(["/api/system/status", "/api/system/health", "/api/disk-space"]);
 
 /** Shape fields that depend on the programs installed on the machine (`maskInstalled`). */
 export const SWEEP_INSTALLED: Record<string, string[]> = {
@@ -74,9 +76,9 @@ function writeServedFiles(target: Target): void {
   writeFileSync(join(downloads, "page.html"), "<script>1</script>\n");
 }
 
-export function scenarios(target: Target, repo: string): Case[] {
+/** What one case keeps for the ones after it, e.g. the id of what it created. */
+export function memory() {
   const kept: Record<string, string> = {};
-  const q = encodeURIComponent(repo);
   const keep = (name: string, pick: (body: any) => string) => (body: any) => { kept[name] = pick(body); };
   /** A path with the ids of this run; built when the case runs, after the case that kept them. */
   const later = (c: Omit<Case, "path" | "body"> & { path: () => string; body?: () => unknown }): Case => ({
@@ -84,6 +86,12 @@ export function scenarios(target: Target, repo: string): Case[] {
     get path() { return c.path(); },
     get body() { return c.body?.(); },
   });
+  return { kept, keep, later };
+}
+
+export function scenarios(target: Target, repo: string): Case[] {
+  const { kept, keep, later } = memory();
+  const q = encodeURIComponent(repo);
   const topic = () => kept.topic!;
   const session = () => encodeURIComponent(kept.session!);
   const card = () => kept.card!;

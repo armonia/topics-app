@@ -1,0 +1,105 @@
+//! Cases brought over from the Bun tests of these files.
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use super::fake::Fake;
+use super::{dispatch, projects, ui_state, Body, Request};
+
+fn db() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE topics (id TEXT PRIMARY KEY, parent_id TEXT, project_path TEXT, archived INTEGER, updated_at TEXT);
+         CREATE TABLE claude_code_sessions (session_key TEXT, claude_session_id TEXT);
+         CREATE TABLE tasks (assigned_topic_id TEXT);",
+    )
+    .unwrap();
+    db
+}
+
+fn topic(id: &str) -> Value {
+    json!({ "id": id, "name": "A", "sessionKey": format!("topic:{id}"), "archived": false, "links": [], "autonomyLevel": "auto-apply" })
+}
+
+fn call(fake: &Fake, db: &Connection, method: &str, path: &str, body: &str) -> (u16, Value) {
+    let req = Request { method: method.into(), path: path.into(), body: body.into(), ..Default::default() };
+    let answer = dispatch(fake, db, &req).unwrap().expect("a route of these files");
+    let Body::Json(body) = answer.body else { panic!("raw body") };
+    (answer.status, body)
+}
+
+#[test]
+fn delete_wants_a_boolean_and_an_empty_body_archives() {
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": topic("a") } })), db());
+    for bad in ["{", "null", "[]", "1", "{\"archive\":true}", "{\"archived\":\"yes\"}"] {
+        assert_eq!(call(&fake, &db, "DELETE", "/api/topics/a", bad).0, 400, "{bad}");
+    }
+    assert!(fake.effects().is_empty());
+    assert_eq!(call(&fake, &db, "DELETE", "/api/topics/a", "").1["archived"], true);
+    assert_eq!(call(&fake, &db, "DELETE", "/api/topics/a", "{\"archived\":false}").1["archived"], false);
+}
+
+#[test]
+fn patch_refuses_cycles_the_archive_flag_and_a_looser_autonomy() {
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": topic("a"), "b": topic("b") } })), db());
+    db.execute("INSERT INTO topics (id, parent_id) VALUES ('b', 'a')", []).unwrap();
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"parentId\":\"b\"}").0, 400);
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"archived\":true}").1["code"], "wrong_route");
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"autonomyLevel\":\"yolo\"}").0, 403);
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"autonomyLevel\":\"ask\"}").0, 200);
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"autonomyLevel\":\"x\"}").1["code"], "invalid_autonomy_level");
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"effort\":\"huge\"}").0, 400);
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/zz", "{}").0, 404);
+}
+
+#[test]
+fn a_limited_chat_and_a_board_agent_keep_their_engine_and_model() {
+    let mut limited = topic("a");
+    limited["tools"] = json!(["read"]);
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": limited, "b": topic("b") } })), db());
+    db.execute("INSERT INTO tasks VALUES ('b')", []).unwrap();
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/a", "{\"provider\":\"codex\"}").1["code"], "limited_chat");
+    assert_eq!(call(&fake, &db, "PATCH", "/api/topics/b", "{\"model\":\"m\"}").1["code"], "agent_topic_model_locked");
+}
+
+#[test]
+fn create_is_one_call_with_its_first_message() {
+    let (fake, db) = (Fake::new(json!({})), db());
+    assert_eq!(call(&fake, &db, "POST", "/api/topics", "{}").0, 400);
+    let (status, body) = call(&fake, &db, "POST", "/api/topics", r#"{"name":"New chat","initialMessage":"  hi\u0001 ","effort":"HIGH"}"#);
+    assert_eq!((status, body["sessionKey"].as_str(), body["effort"].as_str()), (201, Some("topic:00000000"), Some("high")));
+    assert!(fake.effects().iter().any(|e| e["initialMessage"] == json!(["topic:00000000", "hi"])));
+}
+
+#[test]
+fn other_files_routes_are_not_answered() {
+    let (fake, db) = (Fake::new(json!({})), db());
+    let req = Request { method: "POST".into(), path: "/api/chat".into(), ..Default::default() };
+    assert!(dispatch(&fake, &db, &req).unwrap().is_none());
+}
+
+#[test]
+fn the_purge_tombstones_the_pane_and_keeps_the_undo_record() {
+    let mut value = json!({ "panes": { "t": {}, "browser:t": {} }, "groups": { "g": { "paneIds": ["t", "x"] } },
+        "closedStack": [{ "pane": { "id": "t" } }], "activeChatTopicId": "t" });
+    assert!(ui_state::remove_topic_from_ui_state_value(&mut value, "t", 7));
+    assert_eq!(value["groups"]["g"]["paneIds"], json!(["x"]));
+    assert_eq!(value["tombstones"], json!({ "t": 7, "browser:t": 7 }));
+    assert_eq!(value["closedStack"].as_array().unwrap().len(), 1);
+    assert!(ui_state::retract_topic_tombstone_from_ui_state_value(&mut value, "t"));
+    assert_eq!(value["tombstones"], json!({}));
+}
+
+#[test]
+fn an_adopted_worktree_is_named_after_its_admin_folder() {
+    assert_eq!(projects::worktree_stem(Some("12-Fix Bug"), "/x/y"), "fix-bug");
+    assert_eq!(projects::worktree_stem(None, "/x/123"), "adopted");
+}
+
+#[test]
+fn a_dev_server_address_is_followed_unless_it_is_the_server_itself() {
+    let nav = super::detect_localhost_auto_nav;
+    assert_eq!(nav("see localhost:5173 now", 3333).as_deref(), Some("http://localhost:5173"));
+    assert_eq!(nav("https://localhost:8080/x", 3333).as_deref(), Some("https://localhost:8080"));
+    assert_eq!(nav("localhost:3333 and localhost:123456", 3333), None);
+}
