@@ -11,6 +11,8 @@ export function normalizeString(value: string, scratch: string[]): string {
   let out = value;
   for (const path of scratch) out = out.split(path).join("<scratch>");
   // A session key is `topic:` plus eight hex digits, which can all be figures: matched by its form, not by its letters.
+  // What one run of one server names after its clock: an upload, and the commit git reports.
+  out = out.replace(/\b1\d{12}(?=-)/g, "<ms>").replace(/\[([\w./-]+) [0-9a-f]{7,40}\]/g, "[$1 <hex>]");
   return out.replace(UUID, "<uuid>").replace(/\btopic:[0-9a-f]{8}\b/g, "topic:<id>").replace(ISO, timeForm).replace(HEX, (run) => (/\d/.test(run) && /[a-f]/.test(run) ? "<hex>" : run));
 }
 
