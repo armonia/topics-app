@@ -349,6 +349,13 @@ here or on a node through the worktree policy, SHALL need the person's signature
 `list` is free. Every one of these passes SHALL first put under a ref the commits only the
 folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 
+The same saving SHALL hold for every other automatic removal, inside `worktreeManager.delete`
+so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
+are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
+be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
+land, else in the log). It SHALL be done before any process inside is stopped. Only a
+person's explicit discard skips it.
+
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
 kept worktrees were invisible — no line, no why, and growing on the disk.
 
@@ -373,6 +380,10 @@ server down with it.
 - **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
 - **WHEN** `scripts/worktree-orphans.ts --apply` runs
 - **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
+
+#### Scenario: the end of a piece of work
+- **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
+- **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
@@ -430,13 +441,16 @@ is on `main` or because its tip is archived, and an open card (review, or idle p
 the abandonment threshold) SHALL keep it. The note SHALL name the branch the folder
 was on; a stored branch that no longer exists SHALL NOT be stamped.
 
-A folder may also be the only one to remember some commits: its HEAD reflog, the
-autostash of a stopped rebase, its private refs (`refs/worktree`, `refs/bisect`). Right
+A folder may also be the only one to remember some commits: its detached HEAD, its HEAD
+reflog, the autostash of a stopped rebase, its private refs (`refs/worktree`,
+`refs/bisect`). The HEAD of the folder itself, or of another worktree, SHALL NOT count as
+keeping a commit; the main checkout's does. Right
 before the removal, inside the manager's queue, the sweep SHALL pin those no ref reaches
 under ONE ref `refs/topics/archive/salvage/<row>/<commit>`, so that `git gc --prune=now`
 keeps them, and then the folder SHALL go. When they cannot be read or the ref cannot be
 written the folder SHALL stay and the plan SHALL say so. A submodule keeps its own
-repository in the worktree's private folder: a folder that ever initialised one SHALL stay.
+repository in the worktree's private folder: a folder that ever initialised one SHALL stay,
+and so SHALL one with an ignored file only it has, on every automatic removal.
 
 A free-checkout that fails SHALL fall back to keeping the worktree.
 

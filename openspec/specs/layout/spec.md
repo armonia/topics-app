@@ -4720,7 +4720,8 @@ i contatori per stato della tab Board del progetto. Il nome ha la precedenza: se
 i contatori non ci stanno tutti, il tastino SHALL mostrare il glifo e il più
 urgente (aspetta te, poi in lavorazione, poi in attesa) e aprire una tendina con
 il dettaglio di tutti e «Apri Board»; se ci stanno, un clic apre la kanban
-filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+filtrata su quel progetto. La tendina SHALL stare dentro la colonna della barra
+laterale: una voce lunga va a capo. Un numero non SHALL mai essere tagliato, i comandi
 della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
 SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno

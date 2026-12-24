@@ -81,7 +81,7 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
     if (control.indexOf(patch.defaultPermissionPolicy ?? "review") > control.indexOf(before.defaultPermissionPolicy ?? "review")) return true;
   }
   // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
-  if ("worktreeGcMode" in patch && resolveWorktreeGcMode(before) === "list" && resolveWorktreeGcMode(after) === "remove") return true;
+  if ("worktreeGcMode" in patch && resolveWorktreeGcMode() === "list" && resolveWorktreeGcMode(after) === "remove") return true;
   return false;
 }
 
