@@ -323,6 +323,8 @@ impl Nodes {
 
     // ---- delegated requests, the node side ----
 
+    // SECURITY (as in Bun): anyone the gate lets reach this route may open
+    // requests, with no cap here, and each one raises a prompt on the owner's screens.
     fn open_request(&self, call: &Call) -> Routed {
         let body = call.json().unwrap_or(Value::Null);
         let purpose = body["purpose"].as_str().filter(|p| matches!(*p, "catalog" | "authorization")).map(str::to_string);
