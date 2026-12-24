@@ -471,7 +471,7 @@ fn a_hand_picked_recipient_is_found_by_number_and_without_turns_keeps_the_old_ow
     // un numero mai visto: come prima di T1, giro del proprietario, non un errore
     let o = run(&h, &["agent", "--session-key", "agent:main:main", "--channel", "whatsapp", "--to", "+39000", "-m", "ricorda"]);
     assert_eq!(out(&o).trim(), "nota fatta", "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(posted_to(&seen), ["sk-cli", "sk-cli"]);
+    assert_eq!(posted_to(&seen), ["sk-owner", "sk-owner"]);
 }
 
 #[test]
