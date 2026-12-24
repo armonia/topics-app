@@ -218,7 +218,8 @@ bridged! {
 
 /// Forwards every port call as `(name, arguments)`. The answer is `{ "ok": v }`,
 /// `{ "err": { message, .. } }`, `{ "absent": true }` (an optional dependency not
-/// wired) or `{ "hang": true }` (a promise that never settles).
+/// wired) or `{ "hang": true }` (a promise that never settles); `"later": true`
+/// makes a future wait a turn before it answers.
 #[derive(Clone)]
 pub struct Bridge(Arc<dyn Fn(&str, Vec<Value>) -> Value + Send + Sync>);
 
@@ -277,6 +278,10 @@ impl<T: DeserializeOwned> FromAnswer for NodeResult<T> {
 impl<R: FromAnswer + Send + 'static> FromAnswer for PortFuture<R> {
     fn from_answer(answer: Value) -> Self {
         Box::pin(async move {
+            // `later`: settles on a later turn of the loop, as real I/O does.
+            if answer.get("later").is_some() {
+                tokio::task::yield_now().await;
+            }
             if answer.get("hang").is_some() {
                 std::future::pending::<()>().await;
             }

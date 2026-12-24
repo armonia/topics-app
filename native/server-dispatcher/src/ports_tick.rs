@@ -71,6 +71,9 @@ impl TickPorts for crate::fake::Fake {
         Vec::new()
     }
     fn publish_dispatch_block(&self, floor: Option<&str>, day_spend: Option<&str>, pressure: Option<&str>) -> Option<String> {
+        if let Some(note) = self.rule("publishDispatchBlock", serde_json::json!([floor, day_spend, pressure])) {
+            return note.as_str().map(str::to_string);
+        }
         floor.or(day_spend).or(pressure).map(str::to_string)
     }
     fn is_node_child_run(&self, task: &Value) -> bool {

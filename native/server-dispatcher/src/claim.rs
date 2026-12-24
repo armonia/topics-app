@@ -4,13 +4,9 @@
 //! the compare-and-set that makes two agents on one card impossible), then the
 //! launch.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::rc::Rc;
-use std::task::{Context, Waker};
 
 use serde_json::{json, Value};
-use tokio::task::spawn_local;
 
 use crate::admission::fixed1;
 use crate::api::Task;
@@ -23,15 +19,6 @@ use crate::types::{text, TaskExt};
 
 #[derive(Default)]
 pub struct ClaimState {}
-
-/// `void promise` as JavaScript runs it: up to its first await right now (the
-/// launch takes its in-flight slot there), the rest in the background.
-fn start_now(future: impl Future<Output = ()> + 'static) {
-    let mut future: Pin<Box<dyn Future<Output = ()>>> = Box::pin(future);
-    if future.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
-        spawn_local(future);
-    }
-}
 
 /// Why the CAS refused a remote card.
 fn remote_decline_reason(task: &Task, delegated: bool) -> String {
@@ -453,8 +440,7 @@ impl Engine {
                     let line = format!("Fan-out {}\u{2192}{fan_out}: tetto di concorrenza {}.", pass.want_fan_out, topics_server_core::js::number(pass.effective_cap)); // allow-italian: card thread text
                     self.comment(&id, json!({ "content": line }));
                 }
-                let (engine, id) = (self.clone(), id.clone());
-                start_now(async move { engine.launch_fan_out(&id, fan_out, launch, resolved).await });
+                self.launch_fan_out(&id, fan_out, launch, resolved).run_on();
                 continue;
             }
             if pass.fan_out_blocked && self.core.fan_out_blocked_noted.borrow_mut().insert(project_id.to_string()) {
@@ -465,8 +451,7 @@ impl Engine {
             if let (Some(object), Value::Object(rest)) = (with_worktree.as_object_mut(), launch) {
                 object.extend(rest);
             }
-            let (engine, id) = (self.clone(), id.clone());
-            start_now(async move { engine.launch(&id, with_worktree, resolved).await });
+            self.launch(&id, with_worktree, resolved).run_on();
         }
         self.prune_overflow_clocks(project_id, pass.overflow_round.no);
     }

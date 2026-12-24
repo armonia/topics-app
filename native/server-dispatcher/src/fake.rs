@@ -45,6 +45,14 @@ pub struct FakeState {
     pub calls: Vec<Value>,
 }
 
+/// Answers of the rules and hosts behind the ports, given from outside: the
+/// parity driver asks Bun's own functions. `None` from the hook keeps the
+/// simple default of the fake.
+#[derive(Default)]
+pub struct FakeRules(pub Mutex<Option<Rule>>);
+
+pub type Rule = Arc<dyn Fn(&str, Value) -> Option<Value> + Send + Sync>;
+
 pub struct Fake {
     state: Mutex<FakeState>,
     bag: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
@@ -73,6 +81,14 @@ fn set(card: &mut Value, key: &str, value: Value) {
 pub(crate) fn thrown(value: &Value) -> PortError {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
     PortError { message: text("message").unwrap_or_default(), code: text("code"), name: text("name") }
+}
+
+/// `{ "throw": message }` from a rule is a port that fails.
+fn unless_thrown(answer: Value) -> PortResult<Value> {
+    match answer.get("throw").and_then(Value::as_str) {
+        Some(message) => Err(PortError::new(message)),
+        None => Ok(answer),
+    }
 }
 
 fn not_found(id: &str) -> PortError {
@@ -119,6 +135,20 @@ impl FakeState {
 impl Fake {
     fn machine(&self) -> Arc<crate::ports_tick::FakeMachine> {
         self.other::<crate::ports_tick::FakeMachine>()
+    }
+
+    /// `args` is the JSON array of the arguments.
+    pub fn rule(&self, name: &str, args: Value) -> Option<Value> {
+        let rule = lock(&self.other::<FakeRules>().0).clone();
+        rule.and_then(|rule| rule(name, args))
+    }
+
+    fn ready<T: Send + 'static>(value: T) -> PortFuture<PortResult<T>> {
+        // A turn of the loop first: JavaScript never resumes an await in place.
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            Ok(value)
+        })
     }
 
     pub fn new() -> Arc<Fake> {
@@ -415,7 +445,9 @@ impl TaskStore for Fake {
         self.state().edit(arg(&args, "taskId"), |c| set(c, "status", status.into()))
     }
     fn settle_landed(&self, args: Value) -> PortResult<Option<Value>> {
-        self.state().edit(arg(&args, "taskId"), |c| set(c, "status", "done".into())).map(Some)
+        // `false`: the store refuses to close this card and returns it as it is.
+        let closes = unless_thrown(self.rule("settleLanded", json!([args])).unwrap_or_default())?.as_bool() != Some(false);
+        self.state().edit(arg(&args, "taskId"), |c| if closes { set(c, "status", "done".into()) }).map(Some)
     }
     fn mark_interrupted(&self, args: Value) -> PortResult<u32> {
         self.note("markInterrupted", args.clone());
@@ -426,15 +458,21 @@ impl TaskStore for Fake {
         if !spend.is_null() {
             return Ok(spend);
         }
+        if let Some(spend) = self.rule("agentSpend", json!([])) {
+            return unless_thrown(spend);
+        }
         Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
     }
-    fn agent_spend_clears_at(&self, _cap_cents: f64) -> PortResult<Option<i64>> {
-        Ok(None)
+    fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
+        Ok(self.rule("agentSpendClearsAt", json!([cap_cents])).and_then(|v| v.as_i64()))
     }
     fn get_spend_caps(&self) -> PortResult<Value> {
         let caps = self.script("caps");
         if !caps.is_null() {
             return Ok(caps);
+        }
+        if let Some(caps) = self.rule("getSpendCaps", json!([])) {
+            return unless_thrown(caps);
         }
         Ok(json!({ "perTaskCents": 0, "perDayCents": 0 }))
     }
@@ -503,8 +541,8 @@ impl TaskStore for Fake {
     fn memory_waiter_ids(&self) -> PortResult<Vec<String>> {
         Ok(Vec::new())
     }
-    fn project_paused(&self, _project_id: Option<&str>) -> PortResult<bool> {
-        Ok(false)
+    fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool> {
+        Ok(self.rule("projectPaused", json!([project_id])).and_then(|v| v.as_bool()) == Some(true))
     }
     fn sweep_machine_waited_out(&self, _eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         Ok(Vec::new())
@@ -544,10 +582,13 @@ impl HostPorts for Fake {
     fn retry_backoff_ms(&self) -> Option<u64> {
         self.script("retryBackoffMs").as_u64()
     }
-    fn resource_block(&self, _hold: Value) -> Option<Value> {
+    fn resource_block(&self, hold: Value) -> Option<Value> {
         let floor = self.script("floor");
         if !floor.is_null() {
             return Some(floor);
+        }
+        if let Some(verdict) = self.rule("resourceBlock", json!([hold])) {
+            return Some(verdict).filter(|v| !v.is_null());
         }
         self.machine().readings().floor.clone()
     }
@@ -810,6 +851,69 @@ impl HostPorts for Fake {
         let id = format!("wt-{}", state.worktrees_created);
         Some(Box::pin(async move { Ok(id) }))
     }
+    fn budget_sample(&self) -> Option<Value> {
+        self.rule("budgetSample", json!([])).filter(|v| !v.is_null())
+    }
+    fn agent_cost_samples(&self) -> Option<Vec<f64>> {
+        let samples = self.rule("agentCostSamples", json!([]))?;
+        samples.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect())
+    }
+    fn human_sessions_live(&self) -> Option<u32> {
+        self.rule("humanSessionsLive", json!([]))?.as_u64().map(|n| n as u32)
+    }
+    fn has_delivery_landed(&self) -> bool {
+        self.rule("hasDeliveryLanded", json!([])).and_then(|v| v.as_bool()) == Some(true)
+    }
+    fn delivery_landed(&self, repo_path: &str, commit: &str) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        let answer = unless_thrown(self.rule("deliveryLanded", json!([repo_path, commit]))?);
+        Some(Box::pin(async move {
+            tokio::task::yield_now().await;
+            answer.map(|v| v.as_bool())
+        }))
+    }
+    fn main_is_red(&self, repo_path: &str) -> Option<PortFuture<PortResult<bool>>> {
+        let answer = self.rule("mainIsRed", json!([repo_path]))?.as_bool()?;
+        Some(Self::ready(answer))
+    }
+    fn reopened_by_main_red(&self, comments: &[Value]) -> bool {
+        self.rule("reopenedByMainRed", json!([comments])).and_then(|v| v.as_bool()) == Some(true)
+    }
+    fn stop_card_processes(&self, card_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        self.rule("stopCardProcesses", json!([card_id]))?;
+        Some(Self::ready(()))
+    }
+    fn local_capabilities(&self) -> Option<Value> {
+        self.rule("localCapabilities", json!([])).filter(|v| !v.is_null())
+    }
+    fn mac_bridge_covers(&self, task: &Value, roots: &[String]) -> Option<bool> {
+        self.rule("macBridgeCovers", json!([task, roots]))?.as_bool()
+    }
+    fn cloud_credit(&self) -> Option<bool> {
+        self.rule("cloudCredit", json!([]))?.as_bool()
+    }
+    fn cloud_quota(&self) -> Option<Value> {
+        self.rule("cloudQuota", json!([])).filter(|v| !v.is_null())
+    }
+    fn cloud_paced(&self, task: &Value) -> Option<bool> {
+        self.rule("cloudPaced", json!([task]))?.as_bool()
+    }
+    fn cloud_pace_reason(&self, task: &Value) -> Option<String> {
+        self.rule("cloudPaceReason", json!([task]))?.as_str().map(str::to_string)
+    }
+    fn cloud_refuses_project(&self, project_id: &str) -> Option<Value> {
+        self.rule("cloudRefusesProject", json!([project_id])).filter(|v| !v.is_null())
+    }
+    fn github_origin_of(&self, project_id: &str) -> Option<PortFuture<PortResult<bool>>> {
+        let answer = self.rule("githubOriginOf", json!([project_id]))?.as_bool()?;
+        Some(Self::ready(answer))
+    }
+    fn repo_path_of_task(&self, task_id: &str) -> Option<String> {
+        self.rule("repoPathOfTask", json!([task_id]))?.as_str().map(str::to_string)
+    }
+    fn classify_local_files(&self, text: &str, description: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        let answer = self.rule("classifyLocalFiles", json!([text, description]))?;
+        answer.get("verdict").map(|verdict| Self::ready(verdict.as_bool()))
+    }
     fn live_client_turn(&self) -> bool {
         let mut state = self.state();
         state.client_chat_reads += 1;
@@ -867,11 +971,14 @@ impl CorePorts for Fake {
         if self.scripted("night") {
             return self.script("night");
         }
+        if let Some(decision) = self.rule("decideNight", json!([input])) {
+            return decision;
+        }
         let action = if input.get("enabled").and_then(Value::as_bool) == Some(true) { "dispatch" } else { "off" };
         json!({ "action": action, "reason": null })
     }
-    fn deadline_from(&self, _from_ms: i64, _until_hhmm: &str) -> Option<i64> {
-        None
+    fn deadline_from(&self, from_ms: i64, until_hhmm: &str) -> Option<i64> {
+        self.rule("deadlineFrom", json!([from_ms, until_hhmm]))?.as_i64()
     }
     fn publish_block(&self, _machine_id: &str, _project_id: &str, _now_ms: i64) {}
     fn set_held_resume_block(&self, task_id: &str, block: Option<Value>) {
