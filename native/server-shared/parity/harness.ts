@@ -17,19 +17,25 @@ export function startDriver(env: Record<string, string> = {}) {
     env: { ...process.env, ...env },
     stdio: ["pipe", "pipe", "inherit"],
   });
-  const waiting: Array<(line: string) => void> = [];
+  const waiting: Array<{ done: (line: string) => void; fail: (e: Error) => void }> = [];
   // Split on "\n" alone: readline also breaks on U+2028 and U+2029, which JSON carries raw.
   let rest = "";
   child.stdout!.setEncoding("utf8");
   child.stdout!.on("data", (chunk: string) => {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop()!;
-    for (const line of lines) waiting.shift()?.(line);
+    for (const line of lines) waiting.shift()?.done(line);
+  });
+  let dead = false;
+  child.on("exit", (code) => {
+    dead = true;
+    for (const w of waiting.splice(0)) w.fail(new Error(`driver exited (${code})`));
   });
   return {
     call(fn: string, ...args: unknown[]): Promise<Answer> {
-      return new Promise((done) => {
-        waiting.push((line) => done(JSON.parse(line)));
+      return new Promise((done, fail) => {
+        if (dead) return fail(new Error("driver exited"));
+        waiting.push({ done: (line) => done(JSON.parse(line)), fail });
         child.stdin!.write(JSON.stringify({ fn, args }) + "\n");
       });
     },

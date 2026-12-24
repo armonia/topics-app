@@ -10,8 +10,11 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
+use topics_server_core::Db;
 
 use crate::ports::OutboundGatePort;
+use crate::server::ask_user_bridge::{Answers, AskUserBridge, AskUserBridgeOptions, AskWaitError};
+use crate::services::agent_census::board_task_for_session;
 use crate::shared::relay_http::{js_trim, parse_json};
 
 /// The word that sends.
@@ -284,14 +287,21 @@ fn schema_for(request: &ConfirmRequest) -> Value {
 }
 
 /// `confirmOutbound`: one leg. `pending` asks the caller back with `hold`.
-/// `Err` is what Bun would have thrown; nothing was granted.
-pub async fn confirm_outbound(port: &impl OutboundGatePort, request: &ConfirmRequest) -> Result<ConfirmOutcome, String> {
+/// `Err` is what Bun would have thrown; nothing was granted. `asks` is the
+/// server's rendez-vous (its owner runs the timers), `db` its database.
+pub async fn confirm_outbound(
+    port: &impl OutboundGatePort,
+    asks: &AskUserBridge,
+    db: &Db,
+    request: &ConfirmRequest,
+) -> Result<ConfirmOutcome, String> {
     if port.unattended(&request.session_key) {
         return refused(UNATTENDED_REASON);
     }
     // A board that cannot answer leaves the session, a narrower surface.
-    let hold_key = match port.board_task_for_session(&request.session_key) {
-        Ok(Some(task)) => format!("card:{task}"),
+    let session = request.session_key.clone();
+    let hold_key = match db.read(move |db| board_task_for_session(db, &session)).await {
+        Ok(Some(task)) => format!("card:{}", task.task_id),
         _ => format!("session:{}", request.session_key),
     };
     let lease = request.leg_ms + HOLD_GRACE_MS;
@@ -300,7 +310,7 @@ pub async fn confirm_outbound(port: &impl OutboundGatePort, request: &ConfirmReq
     };
     let token = hold.token.clone();
     let mut release = Release { key: &hold_key, token: &token, armed: true };
-    let outcome = confirm_held(port, request, &hold_key, &mut hold).await?;
+    let outcome = confirm_held(port, asks, request, &hold_key, &mut hold).await?;
     Ok(match outcome {
         Held::Pending => {
             release.armed = false;
@@ -334,8 +344,23 @@ fn end_my_question(port: &impl OutboundGatePort, hold_key: &str, hold: &mut Card
     }
 }
 
+/// One leg of the rendez-vous, as a future.
+async fn wait_for_answer(asks: &AskUserBridge, session_key: &str, timeout_ms: f64, tool_call_id: Option<&str>) -> Result<Answers, AskWaitError> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let options = AskUserBridgeOptions {
+        timeout_ms: Some(timeout_ms as i64),
+        tool_call_id: tool_call_id.map(str::to_string),
+        ..AskUserBridgeOptions::default()
+    };
+    asks.wait_for_answer(session_key, options, move |answered| {
+        let _ = send.send(answered);
+    });
+    receive.await.unwrap_or_else(|_| Err(AskWaitError { code: "cancelled", message: "ask_user_question: cancelled".to_string() }))
+}
+
 async fn confirm_held(
     port: &impl OutboundGatePort,
+    asks: &AskUserBridge,
     request: &ConfirmRequest,
     hold_key: &str,
     hold: &mut CardHold,
@@ -378,12 +403,12 @@ async fn confirm_held(
     };
     if !asked && target.is_none() {
         if request.hold.as_deref().is_some_and(|h| !h.is_empty()) {
-            port.cancel_ask(&request.session_key, "nowhere to ask");
+            asks.cancel_ask(&request.session_key, Some("nowhere to ask"));
         }
         return Ok(Held::Refused("there is no card thread and no visible tool row to ask on: nobody could confirm".into()));
     }
 
-    port.begin_ask(&request.session_key);
+    asks.begin_ask(&request.session_key, None, None);
     if let Some(target) = &target {
         hold.tool_call_id = Some(target.tool_call_id.clone());
         keep(hold_key, hold);
@@ -394,7 +419,7 @@ async fn confirm_held(
 
     let timeout = (request.leg_ms - (port.clock() - leg_started)).max(1.0);
     let tool_call_id = target.as_ref().map(|t| t.tool_call_id.as_str());
-    match port.wait_for_answer(&request.session_key, timeout, tool_call_id).await {
+    match wait_for_answer(asks, &request.session_key, timeout, tool_call_id).await {
         Ok(answers) => {
             end_my_question(port, hold_key, hold, CONFIRM_ANSWERED_ELSEWHERE_LINE);
             // The board answers under the key, the chat panel under the text.
@@ -407,7 +432,7 @@ async fn confirm_held(
             }
             Ok(Held::Granted)
         }
-        Err(failure) if failure.timeout => Ok(Held::Pending),
+        Err(failure) if failure.code == "timeout" => Ok(Held::Pending),
         Err(failure) => {
             end_my_question(port, hold_key, hold, CONFIRM_ENDED_LINE);
             Ok(Held::Refused(failure.message))

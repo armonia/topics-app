@@ -10,8 +10,6 @@ pub trait TaskSlug {
 
 /// What `derive_tool_detail` needs.
 pub trait ToolDetailDeps {
-    /// `isPlanFile` of `shared/plan-file.ts` (crate module `shared::plan_file`, another group).
-    fn is_plan_file(&self, file_path: &str) -> bool;
     /// `batchEditUnifiedDiff` of `shared/multi-edit-diff.ts` (card `worktree`).
     /// `Err` is the message it throws on a `null` edit.
     fn batch_edit_unified_diff(&self, edits: &[Value]) -> Result<String, String>;
