@@ -52,6 +52,7 @@ const CONSUMPTION_IT: Dict = {
   'consumption.branch': 'Cosa sta usando',
   'consumption.held': 'Ordine fermo mentre leggi',
   'consumption.over': 'Le righe superano il totale misurato di {n}: questa lettura non torna',
+  'consumption.memoryOver': 'Memoria: le righe superano il totale di {n}, perché contano per intero anche quella compressa o condivisa',
   'consumption.unreadable': 'Su questo sistema i processi non si leggono',
   'consumption.open': 'Apri',
   'consumption.openTitle': 'Apri {title}',

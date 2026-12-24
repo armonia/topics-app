@@ -49,6 +49,23 @@ const blank = (id: string, kind: TreeKind, extra: Partial<TreeNode> = {}): TreeN
   quotaPct: null, elsewhere: null, count: null, open: null, children: [], ...extra,
 });
 
+const add = (values: Array<number | null>): number | null =>
+  values.reduce<number | null>((sum, v) => (v === null ? sum : (sum ?? 0) + v), null);
+
+/** Under this share of the total the two memory readings agree. */
+const MEMORY_SLACK = 0.01;
+
+/**
+ * How many MB the rows of the machine go past its memory in use, or null when
+ * they fit. A process counts its compressed pages at full size, the machine the
+ * room they take (measured 25/12: 12.5 GB of them held in 5.5).
+ */
+export function memoryPastTotal(root: Pick<TreeNode, 'kind' | 'memMB' | 'children'> | null): number | null {
+  if (root?.kind !== 'machine' || root.memMB === null) return null;
+  const past = (add(root.children.map((c) => c.memMB)) ?? 0) - root.memMB;
+  return past > root.memMB * MEMORY_SLACK ? past : null;
+}
+
 /**
  * The server's tree with the two rows the view always has. The sessions at work
  * on another machine are one row that counts for nothing here, and the commands
@@ -68,7 +85,9 @@ function withFixedRows(root: ConsumptionNode): TreeNode {
     return [c];
   });
   if (far.length) children.push(blank('far', 'far', { count: far.length, children: far }));
-  return { ...root, children: root.children.map((c) => (c === topics ? { ...c, children } : c)) };
+  // Rows past the total leave nothing to subtract: what nobody claims was not measured, and 0 would say it is none.
+  const past = memoryPastTotal(root) !== null;
+  return { ...root, children: root.children.map((c) => (c === topics ? { ...c, children } : past && c.kind === 'unattributed' ? { ...c, memMB: null } : c)) };
 }
 
 const weight = (n: TreeNode) => (n.cpuPct ?? 0) * 1e9 + (n.memMB ?? 0);
@@ -149,9 +168,6 @@ export interface TreeRow {
   position: number;
   siblings: number;
 }
-
-const add = (values: Array<number | null>): number | null =>
-  values.reduce<number | null>((sum, v) => (v === null ? sum : (sum ?? 0) + v), null);
 
 function gather(parent: TreeNode, nodes: TreeNode[]): TreeNode {
   return blank(`${parent.id}:light`, 'light', {

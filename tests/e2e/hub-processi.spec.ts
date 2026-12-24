@@ -89,6 +89,8 @@ test.describe("processes: sessions at the centre", () => {
     await open(page);
     const sessions = page.getByTestId("consumption-tree");
     await expect(sessions.locator(`[data-row="card:${card!.taskId}"]`)).toHaveCount(1, { timeout: 45_000 });
+    // Beside the machine at 1440 the list still has room for its bars.
+    await expect(sessions.locator('[data-row="machine"]').getByTestId("consumption-bar")).toBeVisible();
     // The tree first in reading order, the machine beside it.
     const [sBox, mBox] = await Promise.all([sessions.boundingBox(), page.getByTestId("machine-processes-mac").boundingBox()]);
     expect(sBox!.x).toBeLessThan(mBox!.x);

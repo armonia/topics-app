@@ -186,15 +186,31 @@
 }
 
 /* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
- * the bars first, then time and quota, and on a phone the state goes under the name and the memory leaves too. */
+ * the bars first (under 40rem of the LIST, not of the window), then time and quota, and on a phone the state goes
+ * under the name and the memory leaves too. */
 @utility consumption-grid {
   display: grid;
   align-items: center;
   column-gap: 0.5rem;
   grid-template-columns: minmax(0, 1fr) 8.25rem 6.25rem 6.25rem 3.75rem 2.875rem;
-  @container consumption (width < 48rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 3rem 3.5rem 2.5rem; }
+  @container consumption (width < 48rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 5.125rem 3.5rem 2.5rem; }
+  @container consumption (width < 40rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 3rem 3.5rem 2.5rem; }
   @container consumption (width < 36rem) { grid-template-columns: minmax(0, 1fr) 6.75rem 3.5rem 3.75rem; }
   @container consumption (width < 28rem) { grid-template-columns: minmax(0, 1fr) 3.375rem; }
+}
+@utility consumption-bar {
+  width: 2.75rem;
+  @container consumption (width < 48rem) { width: 1.75rem; }
+  @container consumption (width < 40rem) { display: none; }
+}
+/* The commands of a row take the place of its state, never of a number. On a phone the state is under the name: they
+ * stand at the end of the name instead. Absolute inside a grid: the column is their box, and no cell moves for them. */
+@utility consumption-actions {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  grid-column: 2 / 3;
+  @container consumption (width < 28rem) { grid-column: 1 / 2; left: auto; right: 0; padding-left: 0.5rem; }
 }
 /* Measured, and nobody to give it to: hatched, never a plain bar. */
 @utility consumption-unknown {
