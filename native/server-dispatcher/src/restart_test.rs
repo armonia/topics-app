@@ -234,3 +234,35 @@ fn an_adopted_turn_whose_process_dies_is_buried_after_two_sweeps() {
         assert_eq!(dead, 1);
     });
 }
+
+#[test]
+fn claimed_running_and_pending_together_each_start_once_after_the_restart() {
+    let fake = Fake::new();
+    fake.add_card("running", "p", json!({}));
+    with_engine(fake.clone(), |engine, fake| async move {
+        engine.tick("p").await;
+        settle().await;
+        add_at_work(&fake, "pending", "working");
+        engine.core.shared.borrow_mut().draining = Some("deploy".into());
+        engine.resume("pending", "one more thing", ResumeOpts::default()).await;
+        fake.add_card("claimed", "p", json!({ "status": "in_progress", "dispatchState": "starting", "dispatchAttempts": 1 }));
+        assert_eq!(turns(&fake).len(), 1);
+    });
+    let first = turns(&fake);
+    with_engine(fake, |engine, fake| async move {
+        engine.reconcile(true).await;
+        settle().await;
+        engine.reconcile(false).await;
+        engine.tick("p").await;
+        settle().await;
+        let after = sorted(turns(&fake).split_off(first.len()));
+        let mut distinct = after.clone();
+        distinct.dedup();
+        assert_eq!((after.len(), distinct.len()), (3, 3), "{after:?}");
+        assert!(after.contains(&first[0]) && after.contains(&SESSION.to_string()));
+        for id in ["running", "pending", "claimed"] {
+            assert_eq!(fake.card(id)["status"], "in_progress", "{id}");
+            assert_eq!(fake.card(id)["dispatchAttempts"], 1, "{id}");
+        }
+    });
+}
