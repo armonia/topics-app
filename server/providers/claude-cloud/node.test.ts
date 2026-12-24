@@ -3,7 +3,7 @@
  * @covers KANBAN-77
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CloudApi, CloudSetupError, setCloudApiBase, type CloudEvent, type FetchLike } from "./api";
@@ -11,6 +11,8 @@ import { cloudModelFor, companionSources, createCloudNodeClient, resolveGithubSl
 import { NODE_STALL_MS, NODE_STALL_OBSERVE_MS, observeRun } from "../../services/node-run-stall";
 import { createNodeBranchPlanter } from "../../services/node-branch-plant";
 import { CLAUDE_NEWEST } from "../../../shared/claude-model-id";
+import { runGit } from "../../lib/run-git";
+import { gitEnv } from "../../../tests/setup/bun-test-preload";
 
 const sh = (args: string[], cwd?: string) => {
   const r = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
@@ -141,6 +143,69 @@ describe("nodo cloud", () => {
     expect(planted).toMatchObject({ planted: true, commit: tip });
     expect(sh(["show", `${r1.deliveryBranch}:b.txt`], checkout)).toBe("fatto nel cloud");
   });
+
+  test("preparing the bundle pulls no tag and runs neither the user's hooks nor git maintenance", async () => {
+    const cloud = fakeCloud();
+    // What the throwaway repo holds right after its fetch: it is deleted once the bundle is read.
+    let fetchedRefs: string[] = [];
+    const git: GitRun = async (args, cwd) => {
+      // An explicit `env` is what carries the variables set below to the child: Bun does not by itself.
+      const r = await runGit(cwd ?? process.cwd(), args, { timeoutMs: 60_000, env: { GIT_TERMINAL_PROMPT: "0" } });
+      if (args.includes("fetch")) fetchedRefs = sh(["for-each-ref", "--format=%(refname)"], cwd).split("\n");
+      return r;
+    };
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, git });
+    const { runId } = await node.createRun({ body: { ...body, originTaskId: "7a95c0de0000", originUrl: origin } });
+    // The first report never looks at the session: the next one delivers.
+    await node.readRun({ runId });
+    const tags = Array.from({ length: 60 }, (_, i) => `refs/tags/bulk-${i}`);
+    const updateTags = (lines: string[]) => {
+      const r = Bun.spawnSync(["git", "-c", "core.hooksPath=/dev/null", "update-ref", "--stdin"], { cwd: origin, stdin: Buffer.from(lines.join("")), env: gitEnv() });
+      if (r.exitCode !== 0) throw new Error(`update-ref: ${r.stderr}`);
+    };
+    const hooks = join(root, "user-hooks");
+    const calls = join(root, "hook-calls.log");
+    const trace = join(root, "git-trace.log");
+    const config = join(root, "user.gitconfig");
+    const { GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TRACE2_EVENT } = process.env;
+    const saved = { GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TRACE2_EVENT };
+    const forwardSlashes = (path: string) => path.replaceAll("\\", "/");
+    try {
+      updateTags(tags.map((t) => `create ${t} ${sh(["rev-parse", "main"], origin)}\n`));
+      const tip = cloud.work();
+      cloud.events.push({ type: "result", subtype: "success", uuid: "r1", result: "done" });
+      mkdirSync(hooks, { recursive: true });
+      writeFileSync(join(hooks, "reference-transaction"), `#!/bin/sh\necho "$1" >> "${forwardSlashes(calls)}"\n`, { mode: 0o755 });
+      writeFileSync(config, `[core]\n\thooksPath = ${forwardSlashes(hooks)}\n`);
+      process.env.GIT_CONFIG_GLOBAL = config;
+      // The test preload forces its own `core.hooksPath` through these, over any config file.
+      process.env.GIT_CONFIG_COUNT = "0";
+      process.env.GIT_TRACE2_EVENT = trace;
+
+      const report = await node.readRun({ runId });
+      const bundle = await node.fetchBundle({ runId });
+
+      expect(report.deliveryCommit).toBe(tip);
+      expect(report.baseSha).toBe(sh(["rev-parse", "HEAD"], checkout));
+      expect({
+        hookCalls: existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0,
+        refsFetched: fetchedRefs.length,
+        maintenanceRan: readFileSync(trace, "utf8").includes('"maintenance"'),
+      }).toEqual({ hookCalls: 0, refsFetched: 1, maintenanceRan: false });
+      if (bundle.empty) throw new Error("empty bundle");
+      const file = join(root, "delivered.bundle");
+      writeFileSync(file, bundle.bytes);
+      sh(["bundle", "verify", file], checkout);
+      expect(sh(["bundle", "list-heads", file], checkout)).toBe(`${tip} refs/heads/${report.deliveryBranch}`);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      updateTags(tags.map((t) => `delete ${t}\n`));
+    }
+    // Without the fix every tag spawns the hook: slow enough on a busy machine to hide the assertion.
+  }, 120_000);
 
   test("il prompt vieta i trailer Co-Authored-By nei commit", async () => {
     const cloud = fakeCloud();
@@ -300,17 +365,34 @@ describe("nodo cloud", () => {
     expect(r.reason).toContain(cloud.branch());
   });
 
-  test("push rifiutato con 403: ramo col suffisso mai arrivato, l'account viene ricordato come rifiutato", async () => {
+  const refusedPush = async (events: Array<Record<string, unknown>>, summary: string) => {
     const cloud = fakeCloud();
     const git: GitRun = async () => ({ code: 0, stdout: "", stderr: "" });
     const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, git });
     const { runId } = await node.createRun({ body: { ...body, originUrl: "https://github.com/o/closed" } });
     await node.readRun({ runId });
-    cloud.events.push({ type: "result", subtype: "success", uuid: "r403", result: `Il push dà 403 sul ramo ${cloud.branch()}-o4u4u3` });
-    const r = await node.readRun({ runId });
-    expect(r.deliveryBranch).toBeNull();
-    expect(r.dispatchError).toBe("cloud_push_denied");
+    for (const ev of events) cloud.events.push(ev as never);
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r403", result: summary });
+    return { node, report: await node.readRun({ runId }) };
+  };
+
+  test("a push GitHub refuses with 403 is remembered against the account", async () => {
+    const { node, report } = await refusedPush([
+      { type: "assistant", uuid: "a1", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "git push -u origin HEAD 2>&1 | tail -5" } }] } },
+      { type: "user", uuid: "u1", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "fatal: unable to access 'https://github.com/o/closed/': The requested URL returned error: 403" }] } },
+    ], "done, the work is only here");
+    expect(report.deliveryBranch).toBeNull();
+    expect(report.dispatchError).toBe("cloud_push_denied");
     expect(node.repoRefusal("o/closed")).not.toBeNull();
+  });
+
+  test("a summary that only cites a 403 does not take the account off the repository", async () => {
+    const { node, report } = await refusedPush([
+      { type: "assistant", uuid: "a2", message: { content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "bun test" } }] } },
+      { type: "user", uuid: "u2", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "remote: Permission to o/closed denied (a fixture)" }] } },
+    ], "the route now answers 403 to a guest; I did not push");
+    expect(report.dispatchError).toBe("cloud_no_branch");
+    expect(node.repoRefusal("o/closed")).toBeNull();
   });
 
   test("sessione in errore anche dopo aver spinto: review senza ramo, col motivo", async () => {
