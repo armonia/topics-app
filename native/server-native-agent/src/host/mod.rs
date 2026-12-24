@@ -1,0 +1,196 @@
+//! The agent in a running server: the ports of the crate over the real
+//! services of the others, and the "topics" provider on top. Turns run in the
+//! turn host under the AI broker (`session::detached`).
+
+pub mod access;
+pub mod adapter;
+pub mod broker;
+pub mod engine;
+pub mod facts;
+pub mod redaction;
+pub mod session;
+pub mod tools;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+use topics_server_chat::api::{StrayAnswers, TurnSteer};
+use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
+use topics_server_core::Db;
+
+use self::tools::{Address, Checkouts, Commands};
+use crate::access::Access;
+use crate::mcp::{McpFleet, McpOAuth};
+use crate::session::detached::{process_env, Detached};
+use crate::session::host_binary::{Lookup, TurnHost};
+use crate::session::provider::{KeepAlive, ProviderDeps};
+use crate::session::{NativeProvider, ProviderConfig};
+use crate::wiring::{tool_deps, GuardPorts, ToolPorts};
+
+/// What this area reads from its neighbours, each time it needs it: they may
+/// not be there yet when the agent is built.
+pub trait Neighbours: Send + Sync {
+    /// The broker client of the Claude Code area.
+    fn broker(&self) -> Option<topics_server_claude_code::bridge::AiBridgeClient>;
+    /// The chat route's steering queue.
+    fn steer(&self) -> Option<TurnSteer>;
+    /// The chat route's writer of answers nobody followed.
+    fn stray_answers(&self) -> Option<StrayAnswers>;
+}
+
+/// `quietSkip`: under quiet mode, unless `TOPICS_QUIET_KEEP` names it.
+pub fn quiet(what: &str) -> bool {
+    let on = std::env::var("TOPICS_QUIET").is_ok_and(|v| matches!(v.trim().to_lowercase().as_str(), "1" | "true" | "yes"));
+    let lower = what.to_lowercase();
+    let kept = std::env::var("TOPICS_QUIET_KEEP")
+        .is_ok_and(|raw| raw.split(',').map(|f| f.trim().to_lowercase()).any(|f| !f.is_empty() && lower.contains(&f)));
+    on && !kept
+}
+
+/// The services of the native agent, one per server.
+pub struct NativeAgent {
+    pub db: Db,
+    pub address: Address,
+    pub access: Arc<Access>,
+    pub fleet: &'static McpFleet,
+    /// Shared with the sweep of the chat checkouts.
+    pub locks: Arc<NativeChatLocks>,
+    pub holds: Arc<access::Holds>,
+    /// The commands running now, for the swap freezer.
+    pub commands: Arc<Commands>,
+    pub services: Arc<dyn Neighbours>,
+    turn_host: Arc<TurnHost>,
+    production: OnceLock<Option<String>>,
+    providers: Mutex<Vec<NativeProvider>>,
+}
+
+impl NativeAgent {
+    /// `root` is the checkout the server runs from, `port` the one it answers on.
+    pub fn new(db: Db, root: PathBuf, port: u16, services: Arc<dyn Neighbours>) -> Arc<Self> {
+        let holds = Arc::new(access::Holds::default());
+        let access = Arc::new(Access::new(
+            crate::access::Env::process(),
+            crate::access::AccessPorts {
+                files: Arc::new(access::Files),
+                security: Arc::new(access::Security),
+                holds: holds.clone(),
+                models: Arc::new(access::Models),
+            },
+        ));
+        let fleet = crate::mcp::install(Arc::new(access::Inheritance), Arc::new(access::ChildEnv));
+        Arc::new_cyclic(|weak: &Weak<Self>| {
+            let agent = weak.clone();
+            // The live sessions are what the sweep of the chat checkouts must leave alone.
+            let locks: Arc<NativeChatLocks> = Arc::default();
+            locks.set_live_source(Some(Box::new(move || agent.upgrade().map_or_else(Vec::new, |a| a.live_checkouts()))));
+            Self {
+                db,
+                turn_host: Arc::new(TurnHost::new(Lookup::here(root.clone()))),
+                address: Address { root, port },
+                access,
+                fleet,
+                locks,
+                holds,
+                commands: Arc::default(),
+                services,
+                production: OnceLock::new(),
+                providers: Mutex::default(),
+            }
+        })
+    }
+
+    /// The scratch folders of the chats with a turn running.
+    fn live_checkouts(&self) -> Vec<String> {
+        let providers = crate::lock(&self.providers).clone();
+        let db = &self.db;
+        let keys: Vec<String> = db
+            .read_blocking(|c| c.prepare("SELECT session_key FROM topics WHERE session_key IS NOT NULL")?.query_map([], |r| r.get(0))?.collect())
+            .unwrap_or_default();
+        keys.into_iter().filter(|k| providers.iter().any(|p| p.is_turn_process_alive(k))).map(|k| tools::scratch_id(&k)).collect()
+    }
+
+    pub fn oauth(&self) -> McpOAuth {
+        self.fleet.oauth().clone()
+    }
+
+    pub fn checkouts(&self) -> Checkouts {
+        Checkouts { db: self.db.clone(), locks: self.locks.clone() }
+    }
+
+    pub fn production_root(&self) -> Option<String> {
+        self.production.get_or_init(|| facts::production_root(&self.address.root)).clone()
+    }
+
+    /// The turn host of the in-server road: the broker and the binary.
+    fn detached(self: &Arc<Self>, host: Arc<session::Sessions>) -> Detached {
+        let services = self.services.clone();
+        let broker = Arc::new(broker::Bridge(Box::new(move || services.broker())));
+        Detached::new(broker, self.turn_host.clone(), host, self.holds.clone(), self.commands.clone(), Arc::new(process_env))
+    }
+
+    /// A "topics" provider on the real services, its guards joined to its tools.
+    pub fn provider(self: &Arc<Self>, config: ProviderConfig) -> NativeProvider {
+        let host = Arc::new(session::Sessions(self.clone()));
+        let detached = self.detached(host.clone());
+        let ports = ToolPorts {
+            topics: Arc::new(tools::Topics {
+                address: self.address.clone(),
+                // The profiles of `~/.claude/agents` are not read here: the head of Bun's text alone.
+                describe: Box::new(|_| {
+                    "Optional profile to start the sub-agent from: its system prompt, tools, model and effort, read from ~/.claude/agents and the project's .claude/agents.".into()
+                }),
+            }),
+            heavy: Arc::new(tools::Heavy { address: self.address.clone() }),
+            commands: self.commands.clone(),
+            memo: self.holds.clone(),
+            server: Arc::new(self.address.clone()),
+            processes: Arc::new(tools::Tree),
+        };
+        let guards = GuardPorts {
+            facts: Arc::new(session::Facts(self.clone())),
+            protected: Arc::new(tools::Protected),
+            live: Some(Arc::new(tools::LiveGuard)),
+        };
+        let engine = Arc::new(engine::Host { holds: self.holds.clone() });
+        let tools = tool_deps(ports, guards, detached.clone());
+        // The free functions of the tools (`execute_tool`) work on these too.
+        crate::tools::wire(tools.clone());
+        let provider = NativeProvider::new(
+            config,
+            ProviderDeps {
+                host,
+                engine_host: engine.clone(),
+                threads: Some(Arc::new(engine::Threads(self.db.clone()))),
+                images: engine,
+                access: self.access.clone(),
+                fleet: Arc::new(self.fleet),
+                tools,
+                detached,
+                db: self.db.clone(),
+                keep_alive: KeepAlive::default(),
+            },
+        );
+        let mut all = crate::lock(&self.providers);
+        all.retain(NativeProvider::connected);
+        all.push(provider.clone());
+        provider
+    }
+
+    /// The live "topics" provider, for `/compact` and the like.
+    pub fn current(&self) -> Option<NativeProvider> {
+        crate::lock(&self.providers).last().cloned()
+    }
+
+    /// `bootTurnHost`, before anything that can start a turn.
+    pub fn boot_turn_host(&self) {
+        let env = process_env();
+        if !crate::session::detached::native_detached_enabled(&env) {
+            if !crate::session::detached::native_turns_in_server(&env) {
+                eprintln!("[turn-host] NATIVE TURNS CANNOT START, every one will fail in its chat. {}", crate::session::host_binary::BROKER_OFF_MESSAGE);
+            }
+            return;
+        }
+        let turn_host = self.turn_host.clone();
+        tokio::spawn(async move { turn_host.boot(&env, false).await });
+    }
+}
