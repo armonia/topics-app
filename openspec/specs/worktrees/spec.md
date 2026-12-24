@@ -391,7 +391,10 @@ The same saving SHALL hold for every other automatic removal, inside `worktreeMa
 so that no caller can skip it: after a land, a losing attempt, a dispatcher clean-up. Those
 are the normal end of a piece of work, so `list` does not stop them. When the commits cannot
 be saved, folder, row and branch SHALL stay and the reason SHALL be told (on the card after a
-land, else in the log). It SHALL be done before any process inside is stopped. Only a
+land, else in the log). After a land and for a losing attempt the folder SHALL go whole to the
+system's Trash, because what git ignores in it is on no branch; where there is no Trash, or it
+refuses, the card SHALL close all the same, folder, row, branch and lock SHALL stay, and the
+card SHALL say why. It SHALL be done before any process inside is stopped. Only a
 person's explicit discard skips it.
 
 Every worktree KEPT SHALL carry a normalized reason. Without it, thirty-eight
@@ -447,6 +450,10 @@ server down with it.
 #### Scenario: the end of a piece of work
 - **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
 - **THEN** the folder SHALL go and the commit SHALL survive `git gc --prune=now`; when no ref can be written the folder SHALL stay with the reason
+
+#### Scenario: a file git ignores, at the end of a card
+- **GIVEN** a folder with an ignored `out/video.mp4` only it has, and a land or a losing attempt
+- **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

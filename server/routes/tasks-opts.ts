@@ -1,6 +1,7 @@
 /**
  * The options the tasks router is built with (host wiring and test seams).
  */
+import type { MoveToTrash } from "../lib/trash";
 import type { AIProvider } from "../providers";
 import type { ProvidersSnapshot } from "../../shared/types";
 import { type CheckRun } from "../../shared/board";
@@ -345,6 +346,8 @@ export interface TasksRouterOpts {
    * keeping it is how 30+ stale worktrees accumulated.
    */
   deleteTaskWorktree?: (taskId: string) => Promise<boolean>;
+  /** Where the folder of a losing attempt goes: the system's Trash. Null or absent: the folder stays, and the card says so. */
+  folderTrash?: MoveToTrash | null;
   /**
    * Tear down the task's live preview server (booted at review-time by the
    * preview manager). Called on land, approve→done and archive so a merged/closed
