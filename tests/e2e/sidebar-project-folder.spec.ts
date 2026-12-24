@@ -100,7 +100,7 @@ test.describe("Project folder in the sidebar", () => {
     await expect(member(page, name!)).toBeVisible({ timeout: 15_000 });
   });
 
-  test("TOPIC-FOLDER-01: a pinned folder stays open across a reload", async ({ page }) => {
+  test("TOPIC-FOLDER-01b: a pinned folder stays open across a reload", async ({ page }) => {
     const key = `project:${pathOf(FOLDER)}`;
     await resetPaneStore(page.request, []);
     await setPins(page, [key]);
@@ -122,7 +122,7 @@ test.describe("Project folder in the sidebar", () => {
     }
   });
 
-  test("TOPIC-FOLDER-01: a chat waiting inside the folder is among the waiting rows, listed and pinned", async ({ page, request }) => {
+  test("TOPIC-FOLDER-01c: a chat waiting inside the folder is among the waiting rows, listed and pinned", async ({ page, request }) => {
     const [kid] = KIDS;
     const chat = await createTopic(request, `waits-${STAMP}`, { projectPath: pathOf(kid!) });
     const topics = (await (await request.get(`${E2E_BASE}/api/topics`)).json()) as { topics: Record<string, { sessionKey: string }> };
@@ -160,7 +160,7 @@ test.describe("Project folder in the sidebar", () => {
     }
   });
 
-  test("TOPIC-FOLDER-02: dropping on a project that only has a worktree merges nothing", async ({ page, request }) => {
+  test("TOPIC-FOLDER-02b: dropping on a project that only has a worktree merges nothing", async ({ page, request }) => {
     const repo = `${ROOT}/e2e-folder-repo`;
     const tree = `${ROOT}/e2e-folder-tree`;
     const mover = `${ROOT}/e2e-folder-mover`;
