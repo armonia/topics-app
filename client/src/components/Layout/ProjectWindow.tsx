@@ -368,7 +368,7 @@ export function ProjectWindowPane({
     groups,
     focusedGroupId,
     applyChatReconciliation: layout.applyChatReconciliation,
-    reopenChatPane: layout.reopenChatPane,
+    reopenChatPane: layout.reopenChatPane, pendingFocusTopicId,
     gateRefs: loaded.gateRefs,
     markChatSyncDone: loaded.markChatSyncDone,
   });

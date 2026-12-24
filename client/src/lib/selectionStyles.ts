@@ -1086,6 +1086,20 @@ export const ROW_ACTION_GLYPH = 16;
  * PRIMA del cerchio, mai dopo.
  */
 export const ROW_CARD = 'row-card';
+/**
+ * A ROW WITH QUESTIONS GIVES ITS NAME THE ROOM. Under 300px (the column at its
+ * usual width) the name, the questions' chip and the other chips do not fit
+ * together: the questions stay whole and the others step back. Asked of the
+ * row's own width, so a deeper row or a dragged column answers by itself.
+ */
+export const ROW_WIDTH_SCOPE = '@container/row';
+export const WIDE_ROW_ONLY = 'hidden @min-[300px]/row:contents';
+export const NARROW_ROW_ONLY = 'contents @min-[300px]/row:hidden';
+/** What a grid tile of the pinned shows only once it has room for it beside its icon, and what stands in for it before. */
+export const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
+export const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
+/** The chips of such a row as one group: narrow, half the row's step between them and around them, and those 12px are two letters of the name. */
+export const ROW_CHIPS_BESIDE_QUESTIONS = 'flex flex-shrink-0 items-center gap-1 -mx-1 @min-[300px]/row:mx-0 @min-[300px]/row:gap-2';
 export const ROW_TRAIL = 'row-trail';
 export const ROW_ACTIONS = 'row-actions';
 

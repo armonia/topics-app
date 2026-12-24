@@ -26,6 +26,8 @@ import { BellRing, FolderTree } from 'lucide-react';
 import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
+import { openChatWithQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useChildRow, useTopicAtWork } from '../../state/childWork';
 import { loaderArcClass, type LoaderState } from './loaderState';
 import { useTopicLoaderState } from '../../state/agentActionHooks';
@@ -71,12 +73,16 @@ interface TabSlotProps {
   attention: number;
   /** Tooltip of the attention number (a project names its children). */
   attentionTitle?: string;
+  /** The chats whose questions this tab says: its own, or those a project out of sight holds. */
+  askingChats?: readonly string[];
   onFill: boolean;
   closable: boolean;
   onClose: (paneId: string) => void;
   /** The composer's stop for this chat (`useChat.stopSession` via the layout). */
   onStop?: () => void;
 }
+
+const NO_CHATS: readonly string[] = [];
 
 /**
  * The tab's last zone. Picks the per-type source of "working" (hooks cannot
@@ -172,7 +178,7 @@ function BoardSlot(props: TabSlotProps) {
 
 function SlotView({
   paneId, type, label, freeze, attention, attentionTitle, onFill, closable, onClose, onStop,
-  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount, counts, ringState = 'working',
+  working, agents = 0, canStop = false, waiting = false, glyph, attentionTestId, workingTestId, workingCount, counts, ringState = 'working', askingChats = NO_CHATS,
 }: TabSlotProps & {
   working: boolean;
   /** A board's per-state numbers: they take the signal's place, and the slot grows to hold them. */
@@ -195,6 +201,8 @@ function SlotView({
   const pendingStatus = usePanePendingStatus(paneId);
   const signal = tabSlotSignal({ frozen: !!freeze, working, attention: counts ? 0 : attention, agents });
   const showCounts = !!counts && signal.kind !== 'freeze';
+  const asks = sumQuestions(useQuestionsByChat(), askingChats);
+  const showQuestions = asks.chats.length > 0 && signal.kind !== 'freeze';
   const command = tabSlotCommand({ canStop, closable, isProject: type === 'project' });
   const display = signal.kind === 'working' || signal.kind === 'attention'
     ? (signal.count > 99 ? '99+' : String(signal.count))
@@ -203,8 +211,12 @@ function SlotView({
   return (
     // Divs, not spans, for every box around the signal: a text locator on the
     // tab ("the span that reads 3") must find the number and nothing else.
-    <div className="tab-slot" data-testid="pane-tab-slot" data-signal={showCounts ? 'counts' : signal.kind} data-command={command ?? undefined} data-wide={showCounts ? '' : undefined}>
+    <div className="tab-slot" data-testid="pane-tab-slot" data-signal={showCounts ? 'counts' : signal.kind} data-command={command ?? undefined} data-wide={showCounts || showQuestions ? '' : undefined}>
       <div className="tab-slot-signal">
+        {/* A chat's own tab brings its deck in sight on the same press; a project's has to say which chat. */}
+        {showQuestions && (
+          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0] })} />
+        )}
         {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}
         {signal.kind === 'working' && signal.count === 0 && signal.agents === 0 && (
@@ -262,7 +274,7 @@ function SlotView({
             </span>
           </div>
         )}
-        {waiting && signal.kind === 'none' && (
+        {waiting && asks.blocking === 0 && signal.kind === 'none' && (
           <BellRing size={SLOT_PX - 4} className={onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-secondary'} aria-label={tr('sidebar.state.needsYou')} data-testid="pane-tab-waiting" />
         )}
         {signal.kind === 'attention' && (

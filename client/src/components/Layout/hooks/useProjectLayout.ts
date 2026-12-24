@@ -1960,7 +1960,12 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
         activePaneId: paneId,
         type: 'chat',
       };
-      setGroups(prev => [...prev, newGroup]);
+      // As the window mounts there is no group yet, and the orphan sync of this
+      // same commit places every restored chat in one: a second group would
+      // lose to it as a duplicate, and leave another chat in front.
+      setGroups(prev => prev.some(g => g.paneIds.includes(paneId))
+        ? prev.map(g => (g.paneIds.includes(paneId) ? { ...g, activePaneId: paneId } : g))
+        : [...prev, newGroup]);
       setRows(prev => {
         if (prev.length === 0) {
           return [{ groupIds: [newGroupId], widths: [1] }];

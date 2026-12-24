@@ -41,12 +41,15 @@ export const TIER_INPUT_BG = 'bg-amber-500';
  *  red macOS uses for the same news, at the same weight as the blue. */
 export const TIER_ERROR_BG = 'bg-[#ff3b30]';
 
+/* `--fill-plate` is the ground of a chip on the fill, always away from the ink:
+   lighter under the black, darker under the white. One plate for every tier took
+   the white ink of the blue and the red down to 2:1. */
 export const AWAITING_INPUT_SURFACE =
-  `${TIER_INPUT_BG} text-black animate-awaiting-attention`;
+  `${TIER_INPUT_BG} text-black [--fill-plate:rgb(255_255_255/0.3)] animate-awaiting-attention`;
 export const DONE_UNSEEN_SURFACE =
-  `${TIER_DONE_BG} text-white animate-awaiting-pulse`;
+  `${TIER_DONE_BG} text-white [--fill-plate:rgb(0_0_0/0.5)] animate-awaiting-pulse`;
 export const ERROR_UNSEEN_SURFACE =
-  `${TIER_ERROR_BG} text-white animate-awaiting-pulse`;
+  `${TIER_ERROR_BG} text-white [--fill-plate:rgb(0_0_0/0.5)] animate-awaiting-pulse`;
 
 /** The fill class for an attention tier: 'needs-you' → loud amber, 'error' → red, 'done' → calm blue. */
 export function attentionSurface(tier: AttentionTier): string {
@@ -65,3 +68,5 @@ export function attentionSurface(tier: AttentionTier): string {
  */
 export const ON_FILL_TEXT = 'text-inherit';
 export const ON_FILL_TEXT_SOFT = 'text-inherit opacity-70';
+/** A chip on a fill: the row's full ink on the fill's own plate. Never dimmed: its 11px strokes are mostly antialiasing, and the pulse whitens them too. */
+export const ON_FILL_CHIP = 'text-inherit bg-[var(--fill-plate)]';

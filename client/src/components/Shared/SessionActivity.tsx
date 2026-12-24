@@ -312,7 +312,9 @@ function FinishedAgoText({ at }: { at: number }) {
   const tr = useT();
   const label = formatElapsedShort(Math.max(0, now - at));
   if (!label) return null;
-  return <span className="shrink-0 whitespace-pre" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
+  // `leading-3`, the preview's own line box: the inherited 20px made the line
+  // taller than the row holds, and the name above lost the top of its letters.
+  return <span className="shrink-0 whitespace-pre leading-3" data-testid="finished-ago">{` · ${tr('topic.finishedAgo', { time: label })}`}</span>;
 }
 
 /**

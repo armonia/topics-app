@@ -27,7 +27,7 @@
  * non devono riferirsi a niente di questo modulo, per questo l'aritmetica è
  * ripetuta dentro entrambe invece di stare in un aiutante condiviso.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export interface ContrastReading {
   /** Rapporto WCAG 2.1 fra il colore del testo e lo sfondo compositato. */
@@ -168,3 +168,56 @@ export function contrastRatio(a: [number, number, number], b: [number, number, n
  */
 export const AA_TESTO = 4.5;
 export const AA_GRAFICA = 3;
+
+/**
+ * The contrast of an element's ink AS PAINTED, against the ground right under
+ * it. Unlike `contrastOf` it also composes `opacity`, its own and its
+ * ancestors': a chip dimmed as a group declares a good colour and paints a grey.
+ */
+export async function paintedContrast(leaf: Locator): Promise<number> {
+  const { ink, ground } = await leaf.evaluate((el) => {
+    type Rgb = [number, number, number];
+    const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
+    const mix = (under: Rgb, over: Rgb, a: number) => under.map((c, i) => over[i]! * a + c * (1 - a)) as Rgb;
+    const lay = (under: Rgb, css: string): Rgb => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return mix(under, [r!, g!, b!], a! / 255);
+    };
+    const chain: Element[] = [];
+    for (let node: Element | null = el; node; node = node.parentElement) chain.unshift(node);
+    const paint = (i: number, under: Rgb, withInk: boolean): Rgb => {
+      if (i === chain.length) return withInk ? lay(under, getComputedStyle(el).color) : under;
+      const cs = getComputedStyle(chain[i]!);
+      return mix(under, paint(i + 1, lay(under, cs.backgroundColor), withInk), Number(cs.opacity));
+    };
+    return { ink: paint(0, [255, 255, 255], true), ground: paint(0, [255, 255, 255], false) };
+  });
+  return contrastRatio(ink, ground);
+}
+
+/** The two breathers of `index.css`, held at the top of their keyframes. */
+const PULSE_PEAK = `.animate-awaiting-attention::after { animation: none !important; opacity: 0.22 !important }
+.animate-awaiting-pulse::after { animation: none !important; opacity: 0.14 !important }`;
+
+/**
+ * The contrast that reaches the screen: the pixel farthest from the ground, in
+ * the drawing itself. A hairline of 11px is mostly antialiasing, so a dimmed
+ * ink can pass on paper and still be a smudge. Read at the PEAK of the fills'
+ * pulse, a white veil over the text as well, which is the worst it gets; the ground is the most frequent color of the box.
+ */
+export async function drawnContrast(leaf: Locator): Promise<number> {
+  const png = (await leaf.screenshot({ animations: "disabled", style: PULSE_PEAK })).toString("base64");
+  const shades = await leaf.page().evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const ctx = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    const { data: px } = ctx.getImageData(0, 0, image.width, image.height);
+    const seen = new Map<string, number>();
+    for (let i = 0; i < px.length; i += 4) { const key = `${px[i]},${px[i + 1]},${px[i + 2]}`; seen.set(key, (seen.get(key) ?? 0) + 1); }
+    return [...seen].sort((a, b) => b[1] - a[1]).map(([key]) => key.split(",").map(Number) as [number, number, number]);
+  }, png);
+  return Math.max(...shades.map((c) => contrastRatio(c, shades[0]!)));
+}
