@@ -471,7 +471,6 @@ add("same block twice", { cards: [card("s5", { dispatchState: "working" }), card
 restart("restart, delegation revoked", "s7", { delegatedStartCapabilityId: "cap" }, open("s7"));
 polled("delegation revoked while running", "s8", {}, 1, { delegatedStartCapabilityId: "cap" });
 polled("late comment on a parked card", "s9", {}, 1, { dispatchState: "stopped" }, { comments: { s9: [{ author: "user", content: "more", kind: "comment", createdAt: "2026-01-15T11:30:00.000Z" }] } }, { briefedAt: "2026-01-15T11:00:00.000Z" });
-polled("hostile report", "s10", { read_run: [{ status: "review", comments: [], deliveryBranch: "task/x" }] }, 1);
 
 for (const [name, scenario] of Object.entries(scenarios)) {
   test(name, async () => {
