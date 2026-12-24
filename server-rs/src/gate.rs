@@ -133,6 +133,20 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
     }
     // A refusal with nothing for Bun to do is answered here, so that a stranger never reaches
     // Bun. A known device goes on: Bun writes its effects and stamps its node answers.
+    // Without Bun nobody stands behind to write the effects and then refuse
+    // (`applyFrontVerdict`): both happen here. `/ws` does both itself
+    // (`solo_hub.rs`).
+    let settled = app.solo.as_ref().filter(|_| pathname != "/ws");
+    if let Some(solo) = settled {
+        if let Some(device) = &outcome.effects.mark_node {
+            println!("[auth] device {device} called the node routes as a Topics server: it is a node credential from now on");
+        }
+        let effects = json!({ "touch": outcome.effects.touch_last_seen, "markNode": outcome.effects.mark_node });
+        crate::solo_hub::apply_effects(&solo.ctx, &effects).await;
+        if outcome.refusal.is_some() {
+            return refused(&outcome);
+        }
+    }
     let known = outcome.identity.as_ref().is_some_and(|id| id.device_id.is_some());
     if outcome.refusal.is_some() && !known && outcome.effects == Default::default() {
         return refused(&outcome);
@@ -140,7 +154,7 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
     let Some(verdict) = verdict(&method, &pathname, &gate.db_path, &outcome) else { return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
     let judged = Judged {
         caller: topics_server_core::Caller::new(outcome.identity.as_ref(), caller.addr.ip(), caller.via == Via::Tunnel),
-        local: outcome.refusal.is_none() && outcome.effects == Default::default(),
+        local: settled.is_some() || (outcome.refusal.is_none() && outcome.effects == Default::default()),
     };
     req.extensions_mut().insert(judged);
     req.extensions_mut().insert(Verdict(verdict));

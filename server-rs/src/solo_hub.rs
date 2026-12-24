@@ -96,7 +96,7 @@ fn principals(value: &Value) -> Option<Principals> {
 
 /// What the gate leaves to the one who writes the database (`applyFrontVerdict`):
 /// a device seen again, a credential that is a node's from now on.
-async fn apply_effects(ctx: &Ctx, verdict: &Value) {
+pub(crate) async fn apply_effects(ctx: &Ctx, verdict: &Value) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     for (key, sql) in [
         ("touch", "UPDATE devices SET last_seen_at = ?1 WHERE id = ?2"),
@@ -105,7 +105,7 @@ async fn apply_effects(ctx: &Ctx, verdict: &Value) {
         let Some(device) = verdict[key].as_str().map(str::to_string) else { continue };
         // Best effort, as Bun's `bestEffortWrite`.
         if let Err(error) = ctx.db.write(move |db| db.execute(sql, params![now, device])).await {
-            eprintln!("[solo] /ws: {key} not written: {error}");
+            eprintln!("[solo] {key} not written: {error}");
         }
     }
 }

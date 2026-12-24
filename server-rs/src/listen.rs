@@ -75,8 +75,26 @@ async fn listen_patiently(addr: SocketAddr) -> Result<TcpListener, Error> {
             other => return other.map_err(|e| format!("cannot listen on {addr}: {e}").into()),
         }
     }
-    listen_on(addr).map_err(|e| format!("cannot listen on {addr}: {e}").into())
+    listen_on(addr).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AddrInUse => Box::new(PortInUse { port: addr.port(), message: format!("cannot listen on {addr}: {e}") }) as Error,
+        _ => format!("cannot listen on {addr}: {e}").into(),
+    })
 }
+
+/// A port somebody else still holds after the retries.
+#[derive(Debug)]
+pub struct PortInUse {
+    pub port: u16,
+    message: String,
+}
+
+impl std::fmt::Display for PortInUse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for PortInUse {}
 
 pub async fn bind(config: &Config) -> Result<Listeners, Error> {
     let tls = acceptor(config)?;
@@ -101,15 +119,19 @@ pub async fn serve(listeners: Listeners, app: Arc<App>, upstream: Upstream) -> R
     let router = slices::router(app.clone());
     let scheme = if app.config.tls.is_some() { "https" } else { "http" };
     eprintln!("[front] listening on {scheme}://{}:{} (Bun behind on 127.0.0.1:{})", app.config.host, listeners.port, upstream.port);
-    for door in listeners.doors {
-        tokio::spawn(accept(door, router.clone()));
-    }
+    let port = listeners.port;
+    accept_all(listeners, router);
     // Whoever started us waits for this line.
     if app.config.upstream_port.is_some() {
-        println!("ready {}", listeners.port);
+        println!("ready {port}");
         let _ = std::io::stdout().flush();
     }
     upstream.supervise().await
+}
+
+/// Accepts on every listener. Aborting the tasks closes the listeners.
+pub fn accept_all(listeners: Listeners, router: Router) -> Vec<tokio::task::JoinHandle<()>> {
+    listeners.doors.into_iter().map(|door| tokio::spawn(accept(door, router.clone()))).collect()
 }
 
 async fn accept(door: Door, router: Router) {
