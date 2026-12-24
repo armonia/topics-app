@@ -8,13 +8,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../../tests/unit/_tasks-ddl";
-import type { AppContext, ProjectStore, Worktree, WorktreeStore } from "../types";
+import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL } from "../db/test-schema";
+import type { AppContext, Worktree } from "../types";
+import type { ProjectStore } from "./project-store";
 import { squashRepo, type SquashedPr, type SquashRepo } from "./merged-pr.harness";
 import { createTaskService } from "./tasks";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
 import { createWorktreeManager } from "./worktree-manager";
 import { toPlanPayload } from "./worktree-plan-payload";
+import type { WorktreeStore } from "./worktree-store";
 
 describe("the leftover branches of squash-merged pull requests", () => {
   let fx: SquashRepo, db: Database, pr: SquashedPr, rows: Map<string, Worktree>, wt: string;
@@ -182,7 +184,8 @@ describe("the leftover branches of squash-merged pull requests", () => {
   ] as const) {
     test(`the closed card's folder holds ${what}: still recoverable after two passes`, async () => {
       mount();
-      db.run("INSERT INTO tasks (id, project_id, text, status, delivery_branch, worktree_id, created_at, updated_at) VALUES ('t1', 'proj-1', 'card', 'done', ?, 'wt-1', '2026-12-01', '2026-12-01')", [pr.branch]);
+      db.run("INSERT INTO topics (id, worktree_id) VALUES ('tp-1', 'wt-1')");
+      db.run("INSERT INTO tasks (id, project_id, text, status, delivery_branch, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'proj-1', 'card', 'done', ?, 'tp-1', '2026-12-01', '2026-12-01')", [pr.branch]);
       leave();
       await sweep();
       await sweep();

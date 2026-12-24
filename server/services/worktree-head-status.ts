@@ -22,7 +22,7 @@
 import { existsSync } from "node:fs";
 import type { GitRunner } from "./own-commits";
 import { commitIsIn } from "./own-commits";
-import { branchExistsInRepo, branchStatusFromRepo, publishedMainRef } from "./branch-status";
+import { branchStatusFromRepo, publishedMainRef } from "./branch-status";
 import { alreadyArchived } from "./worktree-archive";
 
 export interface HeadStatusRow {

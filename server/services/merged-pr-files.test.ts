@@ -94,7 +94,7 @@ describe("merged pull request rule", () => {
     const named: string[][] = [];
     const sweep = createLeftoverBranchSweep({ index: fx.indexOf(pr, [pr.branch, "topics/held", "topics/checked-out", "topics/patient"]), log: () => {} });
     const removed = await sweep([{ repoPath: fx.repo, held: new Set(["topics/held"]), onDiffers: (b, d) => named.push([b, ...d.files]) }]);
-    expect(removed).toEqual([pr.branch]);
+    expect(removed.map((r) => r.branch)).toEqual([pr.branch]);
     expect(fx.branchExists(pr.branch)).toBe(false);
     for (const b of ["topics/held", "topics/checked-out", "topics/patient"]) expect(fx.branchExists(b)).toBe(true);
     expect(named).toEqual([["topics/patient", "b.txt"]]);
@@ -114,7 +114,7 @@ describe("merged pull request rule", () => {
     for (let i = 0; i < 1500; i += 1) writeFileSync(join(fx.repo, ".git", "refs", "heads", "topics", `aaa-${i}`), `${pr.tip}\n`);
     // A new sweep has no memory, as after a restart: one pass is enough.
     const sweep = createLeftoverBranchSweep({ index: fx.indexOf(pr, [...differing, pr.branch]), log: () => {} });
-    expect(await sweep([{ repoPath: fx.repo, held: new Set() }])).toEqual([pr.branch]);
+    expect((await sweep([{ repoPath: fx.repo, held: new Set() }])).map((r) => r.branch)).toEqual([pr.branch]);
     expect(fx.branchExists("topics/aaa-1499")).toBe(true);
   }, 60_000);
 
@@ -128,7 +128,7 @@ describe("merged pull request rule", () => {
     for (const b of differing) fx.git("update-ref", `refs/heads/${b}`, patient);
     const index = fx.indexOf(pr, [...differing, pr.branch]);
     // A new sweep each time: nothing survives but what the pass wrote down.
-    const pass = () => createLeftoverBranchSweep({ index, log: () => {} })([{ repoPath: fx.repo, held: new Set() }]);
+    const pass = () => createLeftoverBranchSweep({ index, log: () => {} })([{ repoPath: fx.repo, held: new Set() }]).then((gone) => gone.map((r) => r.branch));
     expect(await pass()).toEqual([]);
     expect(await pass()).toEqual([pr.branch]);
   }, 60_000);
