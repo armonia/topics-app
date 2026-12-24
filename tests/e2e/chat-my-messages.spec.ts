@@ -273,8 +273,8 @@ test.describe("on a phone", () => {
     await openChat(page, chat.name);
     await wheel(page, -400);
     await expect(shownLine(page)).toHaveCount(1);
-    const box = (await page.getByTestId("my-prompt-prev").boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(43);
+    // Polled: while the wheel is still scrolling the line can be away for a frame.
+    await expect.poll(async () => (await page.getByTestId("my-prompt-prev").boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(43);
     await page.getByTestId("my-prompt-list-open").click();
     const sheet = (await page.getByTestId("my-prompt-list").boundingBox())!;
     expect(sheet.width).toBeGreaterThan(330);
