@@ -81,6 +81,9 @@ pub struct ToolImage {
     pub media_type: String,
     /// Base64.
     pub data: String,
+    /// Names the image when it cannot be sent and becomes a text note: its path or its tool.
+    #[serde(default)]
+    pub label: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
