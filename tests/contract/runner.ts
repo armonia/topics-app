@@ -7,10 +7,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Target } from "./target";
 import type { Case } from "./cases";
+import { withoutAdditions } from "./additions";
 import { headersOf, normalize, normalizeString, shapeOf, sortLists } from "./normalize";
 
 export const record = process.env.TOPICS_CONTRACT_RECORD === "1";
 if (record && process.env.TOPICS_CONTRACT_SERVER_CMD) throw new Error("the golden is recorded against Bun: unset TOPICS_CONTRACT_SERVER_CMD");
+
+/** A port must give exactly the recorded answer; Bun may answer with more fields (see additions.ts). */
+const strict = !!process.env.TOPICS_CONTRACT_SERVER_CMD || process.env.TOPICS_CONTRACT_STRICT === "1";
 
 export async function answer(target: Target, repo: string, c: Case): Promise<unknown> {
   const abort = new AbortController();
@@ -46,13 +50,15 @@ export function openGolden(file: string) {
   const golden: Record<string, unknown> = !record && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const recorded: Record<string, unknown> = {};
   return {
-    check(name: string, got: unknown): void {
+    check(name: string, got: unknown, match: Case["match"]): void {
       if (record) {
         recorded[name] = got;
         return;
       }
       expect(golden[name], `no golden for "${name}": record it against Bun`).toBeDefined();
-      expect(got).toEqual(golden[name] as object);
+      const added: string[] = [];
+      expect(strict ? got : withoutAdditions(got, golden[name], match, added)).toEqual(golden[name] as object);
+      if (added.length) console.log(`[contract] ${name}: fields the golden does not have yet: ${added.join(", ")}`);
     },
     save(): void {
       if (record) writeFileSync(file, `${JSON.stringify(recorded, null, 1)}\n`);
