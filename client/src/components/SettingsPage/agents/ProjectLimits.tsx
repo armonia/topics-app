@@ -24,14 +24,12 @@ const pctLimit = (row: ProjectQuotaRow): number | null => (row.limitUnit === 'cu
 export function ProjectLimits() {
   const tr = useT();
   const { quota } = useProjectQuota();
-  const { settings, error, patch } = useAppSettingsPatch();
+  const { settings, error, settle } = useAppSettingsPatch();
   const [week, setWeek] = useState(false);
-  const [draft, setDraft] = useState<number | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const saved = settings?.quotaDefaultUnit === 'currency' ? PROPOSED : settings?.quotaDefaultLimit ?? PROPOSED;
-  const proposed = draft ?? saved;
+  const proposed = settings?.quotaDefaultUnit === 'currency' ? PROPOSED : settings?.quotaDefaultLimit ?? PROPOSED;
   const used = (r: ProjectQuotaRow) => (week ? r.points7d : r.measured24h !== null && r.limitUnit !== 'currency' ? r.measured24h : r.points24h);
   const all = [...(quota?.projects ?? [])].sort((a, b) => (used(b) ?? 0) - (used(a) ?? 0));
   const rows = all.filter((r) => (used(r) ?? 0) >= SHOWN_FROM || r.limitValue !== null);
@@ -57,8 +55,7 @@ export function ProjectLimits() {
       setBusy(false);
     }
   };
-  // The line moves under the finger at once; the server hears of it when it rests.
-  const propose = (n: number) => { setDraft(n); void patch({ quotaDefaultLimit: n, quotaDefaultUnit: 'pct' }); };
+  const propose = (n: number) => settle({ quotaDefaultLimit: n, quotaDefaultUnit: 'pct' });
 
   const say = (n: number | null) => (n === null ? '-' : `${n < 10 ? Math.round(n * 10) / 10 : Math.round(n)}%`);
   const limitOptions = (row: ProjectQuotaRow) => {

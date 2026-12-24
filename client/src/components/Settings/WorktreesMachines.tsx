@@ -29,7 +29,7 @@ export function WorktreesMachines() {
   if (!lines || lines.length === 0) return null;
   return (
     <div className={`space-y-1 ${page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}`} data-testid="worktrees-machines">
-      <span className="text-compact text-app-text">{t('worktrees.machines')}</span>
+      <span className={`${page ? 'text-prose' : 'text-compact'} text-app-text`}>{t('worktrees.machines')}</span>
       <ul className="space-y-1">
         {lines.map((line) => <MachineLine key={line.machineId} line={line} />)}
       </ul>
@@ -39,16 +39,17 @@ export function WorktreesMachines() {
 
 function MachineLine({ line }: { line: MachineWorktreeLine }) {
   const t = useT();
+  const page = usePageRows();
   const s = line.summary;
   const facts = line.supported === false
     ? [t('worktrees.machines.oldNode')]
     : !s
       ? [t('worktrees.machines.notReported')]
       : [
-        t('worktrees.count', { n: String(s.count) }),
+        !page ? t('worktrees.count', { n: String(s.count) }) : s.count === 1 ? t('worktrees.page.countOne') : t('worktrees.page.count', { n: s.count }),
         s.bytes === null ? null : formatSize(s.bytes),
         s.rootFreeGb === null ? null : t('worktrees.machines.free', { n: String(s.rootFreeGb) }),
-        t('worktrees.machines.foreign', { n: String(s.foreign) }),
+        !page ? t('worktrees.machines.foreign', { n: String(s.foreign) }) : s.foreign > 0 ? t('worktrees.page.outside', { n: s.foreign }) : null,
       ].filter((f): f is string => !!f);
   return (
     <li className="flex min-w-0 items-start gap-2 py-1" data-testid="worktrees-machine-line" data-machine={line.machineId}>

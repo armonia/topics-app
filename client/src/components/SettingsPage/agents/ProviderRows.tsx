@@ -30,13 +30,11 @@ import { buildModelCatalog, signInCommand, type CatalogRow } from '../../Shared/
 import { QuotaBar } from '../../Shared/QuotaBar';
 import { CLAUDE_INK } from '../../Shared/brandInk';
 import { PressArea } from '../../../ui/primitives/Bare';
+import { FreeModelsRow } from './FreeModelsRow';
+import { COLUMNS, LINE } from './providerGrid';
 
 type Providers = ReturnType<typeof useProvidersState>;
 type Accounts = ReturnType<typeof useAccountQuotas>;
-
-/** One set of columns for the heading and for every row, so the bars line up down the whole list. */
-const COLUMNS = '@3xl:grid @3xl:grid-cols-[--spacing(40)_minmax(0,1fr)_--spacing(4)] @3xl:items-center @3xl:gap-x-4';
-const LINE = 'grid grid-cols-2 items-center gap-x-4 gap-y-1 @3xl:grid-cols-[--spacing(38)_minmax(0,1fr)_minmax(0,1fr)_--spacing(36)]';
 
 const DOT = { ok: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-red-500', quiet: 'bg-app-text-tertiary' } as const;
 const STATUS_TONE = { ready: 'ok', loading: 'quiet', error: 'bad', unavailable: 'warn' } as const satisfies Record<ProviderCard['status'], keyof typeof DOT>;
@@ -134,6 +132,7 @@ export function ProviderRows({ providers, accounts, plan, now, onSignIn }: {
           </div>
         );
       })}
+      <FreeModelsRow />
     </div>
   );
 }

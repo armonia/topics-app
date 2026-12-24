@@ -208,7 +208,7 @@ export function SettingsPane() {
                   )}
                   <h1 className="text-title font-semibold text-app-text">{tr(`settingsPage.section.${s}`)}</h1>
                 </div>
-                <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
+                <PageRowsContext.Provider value={{ lit: setting ? lit : null, target: setting, arrival }}>
                   <div className="flex flex-col gap-7">
                     {s === 'appearance' && <AppearanceSettings />}
                     {s === 'sidebar' && <SidebarSettings />}
