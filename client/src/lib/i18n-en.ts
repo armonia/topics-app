@@ -2726,6 +2726,8 @@ const EN = {
   'perf.ptyBridge.reason.notConnected': 'not started yet',
   'perf.ptyBridge.reason.disconnected': 'connection closed',
   'perf.ptyBridge.setting': 'Rust terminal bridge',
+  'perf.rustFront.setting': 'Rust front server',
+  'perf.rustFront.hint': 'Experimental. A Rust server answers in place of Bun, which keeps working behind it. Uses more memory. Applies from the next server start.',
   'perf.ptyBridge.state': 'Responding: {name}. Reason: {reason}. {next}',
   'perf.ptyBridge.since': 'started {date}',
   'perf.ptyBridge.nextStart': 'Changes apply the next time the bridge starts.',
