@@ -1032,6 +1032,16 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **WHEN** an agent or a guest answers it on `POST /api/usage/weekly-budgets/:project/continue`, `raise` or `leave`, also from this computer
 - **THEN** the answer SHALL be refused and the cap SHALL stay as it was
 
+#### Scenario: The person answers with their click, with or without a registered key
+- **GIVEN** no person key registered, also on macOS
+- **WHEN** the person presses one of the three answers in the app
+- **THEN** the answer SHALL be taken; with a key registered it SHALL be taken only signed, and a `person_only` refusal SHALL be said as a missing signature, with what to do, never as an unreachable server
+
+#### Scenario: The hub's cap is not raised through the bridge
+- **GIVEN** the hub's `project-settings`, which holds the weekly caps
+- **WHEN** an agent or a guest writes it through `POST /api/hub/project-settings`
+- **THEN** the answer SHALL be refused and the hub SHALL receive nothing; the person's write SHALL pass under the same rule as the three answers
+
 ### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
 
 While the usage hub's budgets file carries a `risparmio` switch not yet expired, a message the app's composer sends (`origin: "composer"` on `POST /api/chat`) from a chat whose folder belongs to a project of low priority SHALL NOT start a turn: it SHALL be stored, with its request kept in a file that survives a restart, and the chat SHALL show a panel of two buttons («Procedi» primary, «Lascia per dopo il reset» secondary, each with its description, one click answers) with no technical tool line, no free-text box and no «agent is waiting» label, and the composer SHALL NOT treat it as a question to answer: a word typed meanwhile takes the normal chat route. «Procedi» SHALL send the held messages, in order, as they were typed, and unlock the chat until the phase ends; «Lascia per dopo il reset» SHALL keep them and send them by themselves when the phase ends, or on the next «Procedi». Typing «procedi», «sì», «ok» or «vai» while something is held SHALL count as «Procedi». Wakes, scheduled jobs, channel messages, messages from agents and the resume after a restart SHALL never be held, because they never carry the composer's mark. The file SHALL be read with a cache that follows its modification time and SHALL NEVER stop a message when it is missing, unreadable or of another shape. Each chat SHALL have at most one timer for the end of the phase.

@@ -124,7 +124,10 @@ async function expectWordsWholeOrHidden(week: Locator): Promise<void> {
 
 /** A write through the server's bridge: it reads the hub back and pushes the change to every window. */
 async function setBudget(request: APIRequestContext, budgetPct: number): Promise<void> {
-  const res = await request.post(`${E2E_BASE}/api/hub/project-settings`, { data: { name: "acme-web", budgetPct } });
+  const res = await request.post(`${E2E_BASE}/api/hub/project-settings`, {
+    data: { name: "acme-web", budgetPct },
+    headers: { "X-Topics-Action-Origin": "interface" }, // the cap is the person's to write
+  });
   expect(res.ok()).toBe(true);
 }
 
