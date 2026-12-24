@@ -15,7 +15,6 @@ import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { Button } from '../../ui/primitives/Button';
 import { EmptyState } from '../../ui/primitives/EmptyState';
 import { SettingGroup } from '../../ui/settings/SettingList';
-import { FOCUS_RING } from '../../ui/shell/pressable';
 import { ApiKeys, Archived, Band, Brake, Decide, ExpiringCredits, HoldRow, Rules } from '../Accounts/AccountSections';
 import { ProxyHealthLine } from '../Accounts/AccountInsights';
 import { useAccountQuotas } from '../Accounts/useAccountQuotas';
@@ -38,6 +37,7 @@ import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
 import { SettingSpot } from './SettingSpot';
 import { useNow } from './useNow';
+import { PressArea } from '../../ui/primitives/Bare';
 
 const COMMAND_MINUTES = [10, 30, 60, 120, 0] as const;
 /** What the server does when nobody chose (`DEFAULT_COMMAND_MAX_MINUTES`). */
@@ -68,9 +68,9 @@ export function AgentSettings() {
     <>
       <nav aria-label={tr('settingsPage.agents.jump')} className="sticky top-0 z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
         {JUMPS.map((id) => (
-          <button key={id} type="button" onClick={() => jump(id)} className={`h-7 flex-none rounded-md px-2.5 text-compact text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11 ${FOCUS_RING}`}>
+          <PressArea key={id} onClick={() => jump(id)} className={`h-7 flex-none rounded-md px-2.5 text-compact text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11`}>
             {tr(`settingsPage.agents.jump.${id}`)}
-          </button>
+          </PressArea>
         ))}
       </nav>
 
@@ -134,12 +134,12 @@ export function AgentSettings() {
         <SettingSpot id="consumption">
           <SettingGroup title={tr('settingsPage.item.consumption')}>
             <div className="px-3 py-2.5 text-compact"><TopSessionsSection emptyText={tr('settingsPage.agents.consumption.empty')} /></div>
-            <button
-              type="button" data-testid="settings-open-dashboard" onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'dashboard' } }))}
-              className={`flex min-h-11 w-full items-center px-3.5 text-left text-prose text-app-text hover:bg-app-hover ${FOCUS_RING}`}
+            <PressArea
+              data-testid="settings-open-dashboard" onClick={() => window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'dashboard' } }))}
+              className={`flex min-h-11 w-full items-center px-3.5 text-left text-prose text-app-text hover:bg-app-hover`}
             >
               {tr('settingsPage.agents.consumption.pane')}
-            </button>
+            </PressArea>
           </SettingGroup>
         </SettingSpot>
       </Part>

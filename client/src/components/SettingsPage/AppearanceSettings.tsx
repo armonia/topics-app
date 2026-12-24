@@ -21,6 +21,7 @@ import { Changed } from './Changed';
 import { useSettingsPageState } from './settingsPageContext';
 import { SettingSpot } from './SettingSpot';
 import { usePreviewRows, usePreviewWords, useThemeOnScreen } from './usePreview';
+import { PREVIEW_CLOSE } from '../../ui/settings/previewLook';
 
 const FONT = { min: 12, max: 18, step: 1 };
 /** The window «whole window» draws: a common laptop, so the chat width reads against something. */
@@ -109,7 +110,7 @@ function Reading({ settings, onSettingChange, theme, isMobile }: {
           <div className="@container h-full overflow-hidden rounded-t-lg shadow-lg">
             <AppPreview
               theme={theme} rows={rows} words={words} column={!isMobile} title={false}
-              scale={view === 'far' && !isMobile ? `calc(100cqw * 10 / ${WINDOW_WIDTH})` : '10px'}
+              scale={view === 'far' && !isMobile ? `calc(100cqw * 10 / ${WINDOW_WIDTH})` : PREVIEW_CLOSE}
               fontSize={settings.fontSize} compact={settings.messageDensity === 'compact'} chatWidth={settings.chatMaxWidth}
             />
           </div>

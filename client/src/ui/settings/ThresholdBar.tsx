@@ -16,7 +16,7 @@ export interface ThresholdRow {
   trailing: ReactNode;
 }
 
-const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_3rem_7.5rem] items-center gap-x-3 @2xl:grid-cols-[9rem_minmax(0,1fr)_3rem_8.5rem] @2xl:gap-x-4';
+const COLUMNS = 'grid grid-cols-[minmax(0,1fr)_--spacing(12)_--spacing(30)] items-center gap-x-3 @2xl:grid-cols-[--spacing(36)_minmax(0,1fr)_--spacing(12)_--spacing(34)] @2xl:gap-x-4';
 
 /**
  * A LIMIT CHOSEN ON TOP OF WHAT IT LIMITS: one bar per thing measured, and one

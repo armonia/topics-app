@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowUp, Archive, Bot, Folder, Kanban, MessageSquare, SquareTerminal, Workflow } from 'lucide-react';
 import clsx from 'clsx';
+import { inPicture, PREVIEW_BUSY, PREVIEW_PALETTE, PREVIEW_PRIMARY, PREVIEW_SCALE, type PreviewTheme } from './previewLook';
 
 /**
  * THE APP'S WINDOW, IN SCALE. One drawing for every place a choice about the
@@ -11,7 +12,7 @@ import clsx from 'clsx';
  * in whatever card holds it. The colours are fixed, not tokens: a picture of the
  * dark theme has to stay dark while the page is light.
  */
-export type PreviewTheme = 'light' | 'dark';
+export type { PreviewTheme };
 
 export interface PreviewRow {
   kind: 'project' | 'chat' | 'terminal' | 'archived';
@@ -37,18 +38,6 @@ export interface PreviewWords {
   done: string;
 }
 
-interface Palette {
-  chrome: string; page: string; project: string; tab: string; current: string; text: string; soft: string; line: string; bubble: string;
-}
-
-const PALETTE: Record<PreviewTheme, Palette> = {
-  light: { chrome: '#ebecee', page: '#ffffff', project: '#d0d1d4', tab: '#f3f4f5', current: '#ffffff', text: '#1f2023', soft: '#5a5c61', line: '#d9dadd', bubble: '#e4e5e8' },
-  dark: { chrome: '#0b0c0e', page: '#1c1d1f', project: '#2d2f33', tab: '#1b1d20', current: '#36383d', text: '#eceef1', soft: '#a3a8b1', line: '#3a3c41', bubble: '#33353a' },
-};
-
-const PRIMARY = '#0066ff';
-const BUSY = '#f59e0b';
-
 const ROW_ICON = { project: Folder, chat: MessageSquare, terminal: SquareTerminal, archived: Archive } as const;
 
 function Glyph({ icon: Icon, size = 1.4 }: { icon: typeof Folder; size?: number }) {
@@ -63,15 +52,15 @@ export function PreviewColumn({ theme, rows, words, board = true, width = '24em'
   board?: boolean;
   width?: string;
 }) {
-  const p = PALETTE[theme];
+  const p = PREVIEW_PALETTE[theme];
   const doors = [{ icon: Workflow, label: words.automations }, { icon: Bot, label: words.agents }, ...(board ? [{ icon: Kanban, label: words.board }] : [])];
   return (
-    <div className="flex h-full flex-none flex-col gap-[0.4em] overflow-hidden p-[0.6em]" style={{ width, background: p.chrome, color: p.text }}>
-      <div className="flex justify-around py-[0.6em]" style={{ color: p.soft }}>
+    <div className="flex h-full flex-none flex-col gap-4 overflow-hidden p-6" style={{ ...PREVIEW_SCALE, width, background: p.chrome, color: p.text }}>
+      <div className="flex justify-around py-6" style={{ color: p.soft }}>
         {doors.map((d) => (
-          <span key={d.label} className="flex flex-col items-center gap-[0.3em]">
+          <span key={d.label} className="flex flex-col items-center gap-3">
             <Glyph icon={d.icon} />
-            <span className="text-[1.1em] leading-tight">{d.label}</span>
+            <span className="text-[length:--spacing(11)] leading-tight">{d.label}</span>
           </span>
         ))}
       </div>
@@ -82,17 +71,17 @@ export function PreviewColumn({ theme, rows, words, board = true, width = '24em'
           <div
             key={`${r.kind}-${r.label}`}
             data-preview-row={r.kind}
-            className={clsx('flex h-[3.2em] flex-none items-center gap-[0.8em] rounded-[0.7em] px-[0.8em]', !project && 'ml-[0.4em]')}
+            className={clsx('flex h-32 flex-none items-center gap-8 rounded-[--spacing(7)] px-8', !project && 'ml-4')}
             style={{ background, color: project || r.current ? p.text : p.soft }}
           >
             <Glyph icon={ROW_ICON[r.kind]} />
             <span className={clsx('min-w-0 flex-1', (project || r.current) && 'font-medium')}>
-              <span className="block truncate text-[1.3em] leading-tight">{r.label}</span>
+              <span className="block truncate text-[length:--spacing(13)] leading-tight">{r.label}</span>
             </span>
             {board && r.count !== undefined && (
-              <span className="flex items-center gap-[0.4em]" style={{ color: p.soft }}><Glyph icon={Kanban} size={1.1} /><span className="text-[1.1em]">{r.count}</span></span>
+              <span className="flex items-center gap-4" style={{ color: p.soft }}><Glyph icon={Kanban} size={1.1} /><span className="text-[length:--spacing(11)]">{r.count}</span></span>
             )}
-            {r.dot && <span className="h-[0.7em] w-[0.7em] flex-none rounded-full" style={{ background: r.dot === 'busy' ? BUSY : PRIMARY }} />}
+            {r.dot && <span className="h-7 w-7 flex-none rounded-full" style={{ background: r.dot === 'busy' ? PREVIEW_BUSY : PREVIEW_PRIMARY }} />}
           </div>
         );
       })}
@@ -111,34 +100,34 @@ function PreviewChat({ theme, words, fontSize, compact, chatWidth, title, topTab
   title: boolean;
   topTabs?: string[];
 }) {
-  const p = PALETTE[theme];
-  const text = { fontSize: `${fontSize / 10}em` };
+  const p = PREVIEW_PALETTE[theme];
+  const text = { fontSize: inPicture(fontSize) };
   const gap = compact ? '0.8em' : '1.7em';
   const bubble = (words_: string) => (
     <div className="flex justify-end">
-      <div className="max-w-[85%] rounded-[1em]" style={{ background: p.bubble, padding: compact ? '0.5em 1.1em' : '0.9em 1.4em' }}><span className="block leading-normal" style={text}>{words_}</span></div>
+      <div className="max-w-[85%] rounded-[--spacing(10)]" style={{ background: p.bubble, padding: compact ? '0.5em 1.1em' : '0.9em 1.4em' }}><span className="block leading-normal" style={text}>{words_}</span></div>
     </div>
   );
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col" style={{ background: p.page, color: p.text }}>
+    <div className="flex h-full min-w-0 flex-1 flex-col" style={{ ...PREVIEW_SCALE, background: p.page, color: p.text }}>
       {topTabs && (
-        <div className="flex flex-none gap-[0.5em] p-[0.6em]" style={{ background: p.chrome }}>
+        <div className="flex flex-none gap-5 p-6" style={{ background: p.chrome }}>
           {topTabs.map((t, i) => (
-            <span key={t} className="flex h-[2.8em] min-w-0 items-center rounded-[0.7em] px-[1em]" style={{ background: i === 0 ? p.current : p.tab, color: i === 0 ? p.text : p.soft }}>
-              <span className="truncate text-[1.2em]">{t}</span>
+            <span key={t} className="flex h-28 min-w-0 items-center rounded-[--spacing(7)] px-10" style={{ background: i === 0 ? p.current : p.tab, color: i === 0 ? p.text : p.soft }}>
+              <span className="truncate text-[length:--spacing(12)]">{t}</span>
             </span>
           ))}
         </div>
       )}
-      {title && !topTabs && <div className="flex-none px-[2em] pt-[1.4em] font-medium"><span className="text-[1.3em]">{words.title}</span></div>}
-      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col px-[2em] py-[2em]" style={{ maxWidth: chatWidth > 0 ? `${chatWidth / 10}em` : undefined, gap }}>
+      {title && !topTabs && <div className="flex-none px-20 pt-14 font-medium"><span className="text-[length:--spacing(13)]">{words.title}</span></div>}
+      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col px-20 py-20" style={{ maxWidth: chatWidth > 0 ? inPicture(chatWidth) : undefined, gap }}>
         {bubble(words.ask)}
         {words.answers.map((a) => <p key={a} className="leading-normal"><span style={text}>{a}</span></p>)}
         {bubble(words.reply)}
         <p className="leading-normal"><span style={text}>{words.done}</span></p>
-        <div className="mt-auto flex h-[4.4em] flex-none items-center rounded-[1.4em] border px-[1.4em]" style={{ borderColor: p.line, color: p.soft }}>
-          <span className="flex-1 text-[1.3em]">{words.message}</span>
-          <span className="flex h-[2.6em] w-[2.6em] items-center justify-center rounded-full text-white" style={{ background: PRIMARY }}><Glyph icon={ArrowUp} /></span>
+        <div className="mt-auto flex h-44 flex-none items-center rounded-[--spacing(14)] border px-14" style={{ borderColor: p.line, color: p.soft }}>
+          <span className="flex-1 text-[length:--spacing(13)]">{words.message}</span>
+          <span className="flex h-26 w-26 items-center justify-center rounded-full text-white" style={{ background: PREVIEW_PRIMARY }}><Glyph icon={ArrowUp} /></span>
         </div>
       </div>
     </div>

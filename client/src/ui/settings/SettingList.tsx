@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import clsx from 'clsx';
 import { Undo2 } from 'lucide-react';
-import { FOCUS_RING } from '../shell/pressable';
+import { PressArea } from '../primitives/Bare';
 
 /**
  * A titled group of settings, and the list inside it: ONE bordered surface with
@@ -82,18 +82,16 @@ export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
 /** The value a setting was born with: pressing it puts that value back. */
 export function ChangedMark({ value, label, onReset }: { value: string; label: string; onReset: () => void }) {
   return (
-    <button
-      type="button"
+    <PressArea
       aria-label={label}
       data-tip={label}
       onClick={onReset}
       className={clsx(
         'inline-flex h-6 items-center gap-1 rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:h-11 coarse:px-3',
-        FOCUS_RING,
       )}
     >
       <Undo2 size={11} aria-hidden="true" className="text-primary" />
       {value}
-    </button>
+    </PressArea>
   );
 }

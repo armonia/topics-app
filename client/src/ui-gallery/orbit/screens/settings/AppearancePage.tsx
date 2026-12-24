@@ -7,7 +7,7 @@ import type { Theme } from '../../../app/store/state';
 import type { ScreenCtx } from '../../../app/kit';
 import { Select, Toggle } from '../../../../ui/primitives/Field';
 import { ChoiceCard, ChoiceGroup } from '../../../../ui/settings/Appearance';
-import { DensityThumb, ThemeThumb } from '../../../../ui/settings/Thumbs';
+import { DensityThumb, ThemeThumb } from '../../../settingsThumbs';
 import { Block, SettingRow } from '../../../../ui/settings/Block';
 import { SettingsFrame } from './frame';
 
