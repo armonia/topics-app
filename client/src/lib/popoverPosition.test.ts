@@ -165,10 +165,19 @@ describe('placeAtPoint (context menu at the pointer)', () => {
   test('flips on both axes in the bottom-right corner', () => {
     expect(placeAtPoint({ x: 990, y: 790 }, size, vp)).toEqual({ left: 790, top: 490 });
   });
-  test('clamps inside the margin when the flipped side does not fit either', () => {
-    // 150px from the top, 300px tall, 400px of window: neither side fits, the
-    // flipped top (-150) is clamped onto the margin and the menu stays whole.
-    expect(placeAtPoint({ x: 100, y: 150 }, size, { ...vp, viewportHeight: 400 }).top).toBe(8);
+  test('slides up by what is missing when the other side does not hold it either', () => {
+    // 150px from the top, 300px tall, 400px of window: 58px are missing below
+    // and above there are only 150. It ends on the bottom margin, not at y=8.
+    expect(placeAtPoint({ x: 100, y: 150 }, size, { ...vp, viewportHeight: 400 }).top).toBe(92);
+  });
+  test('a project menu 10px too tall for the room below rises 10px, not to the top', () => {
+    const at = { x: 40, y: 232 };
+    const win = { viewportWidth: 1440, viewportHeight: 900 };
+    expect(placeAtPoint(at, { width: 320, height: 660 }, win).top).toBe(232);
+    expect(placeAtPoint(at, { width: 320, height: 670 }, win).top).toBe(222);
+  });
+  test('the same on the other axis: a phone has no room on either side', () => {
+    expect(placeAtPoint({ x: 100, y: 100 }, { width: 320, height: 300 }, { viewportWidth: 375, viewportHeight: 812 }).left).toBe(47);
   });
   test('a menu taller than the viewport sits on the margin', () => {
     expect(placeAtPoint({ x: 100, y: 50 }, { width: 200, height: 900 }, vp).top).toBe(8);

@@ -37,8 +37,6 @@ export function NotificationsLevel({ preferences, defaultOpen = false }: {
       icon={Bell}
       label={tr('settings.section.notifications')}
       testId="topics-menu-notifications"
-      minWidth={288}
-      maxWidth={340}
       defaultOpen={defaultOpen}
       tail={
         <span data-testid="topics-menu-notifications-tail" className="flex-shrink-0 text-mini text-app-text-tertiary">

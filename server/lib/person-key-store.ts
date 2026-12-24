@@ -32,14 +32,33 @@ function personKeyPath(home: string = topicsHome()): string {
 
 const P256_KEY_PREFIX = Buffer.from("3059301306072a8648ce3d020106082a8648ce3d030107034200", "hex");
 
+// The Ed25519 points of order 1, 2, 4 and 8, with the two non-canonical spellings of them (y >= p); the list
+// libsodium refuses. The top bit of the last byte is the sign of x, so each entry covers two encodings.
+const SMALL_ORDER_POINTS = new Set([
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+]);
+
+/** Against such a key one fixed signature verifies any message: it proves nothing about who signed. */
+function hasSmallOrder(raw: Buffer): boolean {
+  const y = Buffer.from(raw);
+  y[31]! &= 0x7f;
+  return SMALL_ORDER_POINTS.has(y.toString("hex"));
+}
+
 /**
  * The raw key as a verifying key: 32 bytes are Ed25519, 64 bytes (x then y) are P-256 as the Secure
- * Enclave exports them. Null for anything else.
+ * Enclave exports them. Null for anything else, an Ed25519 key of small order included.
  */
 export function toPublicKey(rawBase64: string): KeyObject | null {
   try {
     const raw = Buffer.from(rawBase64.trim(), "base64");
-    if (raw.length === 32) return createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
+    if (raw.length === 32) return hasSmallOrder(raw) ? null : createPublicKey({ key: Buffer.concat([ED25519_KEY_PREFIX, raw]), format: "der", type: "spki" });
     if (raw.length === 64) return createPublicKey({ key: Buffer.concat([P256_KEY_PREFIX, Buffer.from([4]), raw]), format: "der", type: "spki" });
     return null;
   } catch { return null; }
