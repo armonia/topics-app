@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// The two Gemini sessions of a call: the one that talks and the "mouth" that says the quick lines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Line {
     Main,
     Mouth,
