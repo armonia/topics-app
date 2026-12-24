@@ -266,12 +266,14 @@ cmd_switch() {
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
   if [ "$cur" != "$sha" ]; then
-    warm_indexes "$sha"
     [ -n "$cur" ] && point previous "$cur"
     point current "$sha"
   fi
   say "current -> ${sha:0:10} (era ${cur:0:10})"
   [ "${RELEASE_NO_RESTART:-0}" = 1 ] && return 0
+  # Here and not where `current` moves: an older release.sh may have moved it already, and
+  # that release still has to boot.
+  warm_indexes "$sha"
   if restart_on "$sha"; then
     echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
     mirror_when_live "$sha"

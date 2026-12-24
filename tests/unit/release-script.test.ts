@@ -117,25 +117,45 @@ describe("release.sh switch: a pending index on a large table", () => {
   }
   const log = (s: ReturnType<typeof sandbox>) => readFileSync(s.env.RELEASE_LOG!, "utf8");
 
-  it("reads the database before moving `current`", () => {
-    const s = staged(60_000, false);
-    expect(s.run("switch", s.head).status).toBe(0);
-    const text = log(s);
+  /** `switch` through the restart path, against a server that still waits for its agents. */
+  async function restarting(s: ReturnType<typeof sandbox>) {
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 111, commit: "a".repeat(40) });
+    Object.assign(s.env, { RELEASE_NO_RESTART: "0", RELEASE_BOOT_S: "1", RELEASE_MIRROR_WAIT_S: "0" });
+    return s.run("switch", s.head);
+  }
+  const warmedBeforeRestart = (text: string) => {
     expect(text).toContain("index on messages pending: read");
-    expect(text.indexOf("index on messages pending")).toBeLessThan(text.indexOf("current -> "));
+    expect(text.indexOf("index on messages pending")).toBeLessThan(text.indexOf("IN ATTESA DI RIAVVIO"));
+  };
+
+  it("reads the database before asking the server to restart", async () => {
+    const s = staged(60_000, false);
+    expect((await restarting(s)).status).toBe(0);
+    warmedBeforeRestart(log(s));
   });
 
-  it("reads nothing for a small table or an applied migration", () => {
+  it("reads it even when an older release.sh already moved `current`", async () => {
+    const s = staged(60_000, false);
+    // First pass, as the old script did it: `current` moves and nothing is read.
+    s.link("current", s.head);
+    // Second pass, this script.
+    expect((await restarting(s)).status).toBe(0);
+    warmedBeforeRestart(log(s));
+  });
+
+  it("reads nothing for a small table or an applied migration", async () => {
     for (const s of [staged(10, false), staged(60_000, true)]) {
-      expect(s.run("switch", s.head).status).toBe(0);
+      expect((await restarting(s)).status).toBe(0);
       expect(log(s)).not.toContain("pending: read");
     }
   });
 
-  it("a reader that fails does not stop the release", () => {
+  it("a reader that fails does not stop the release", async () => {
     const s = staged(60_000, false);
     writeFileSync(join(s.repo, "data", "topics.db"), "not a database");
-    expect(s.run("switch", s.head).status).toBe(0);
+    const r = await restarting(s);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`pending ${s.head}`);
     expect(s.target("current")).toBe(s.head);
     expect(log(s)).toContain("il rilascio prosegue");
   });
