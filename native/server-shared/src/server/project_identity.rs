@@ -48,8 +48,8 @@ impl<'a> ProjectIdentityResolver<'a> {
             self.catalogue_loaded = true;
             let db = self.db;
             let mut statement = db.prepare("SELECT id, path FROM projects")?;
-            let rows = statement.query_map([], row)?.collect::<Result<Vec<_>, _>>()?;
-            for (id, path) in rows {
+            for found in statement.query_map([], row)? {
+                let (id, path) = found?;
                 self.remember(id, &path);
             }
             return Ok(self.catalog.get(project_id).cloned());

@@ -166,6 +166,181 @@ impl keep_awake::Helper for Fake {
     fn stop(&mut self) {}
 }
 
+thread_local! {
+    static BUDGETS: saving::Budgets = saving::Budgets::default();
+}
+
+/// Steps of `[op, ...]` against one cache; the walk answers how many walks ran.
+fn tree_cache(a: &Value) -> Value {
+    let cache = file_tree::FileTreeCache::<u64>::default();
+    let walks = Cell::new(0u64);
+    let out: Vec<Value> = a["steps"].as_array().into_iter().flatten().filter_map(|s| {
+        let root = text(&s[1]);
+        match text(&s[0]) {
+            "watch" => cache.set_watched(root, s[2] == json!(true)),
+            "invalidate" => cache.invalidate(root),
+            _ => {
+                let (depth, now, mode) = (int(&s[2]) as u32, int(&s[3]), text(&s[4]));
+                let got = cache.get(root, depth, || {
+                    walks.set(walks.get() + 1);
+                    if mode == "invalidated" { cache.invalidate(root); }
+                    if mode == "fail" { Err("unreadable".into()) } else { Ok(walks.get()) }
+                }, || now);
+                return Some(match got {
+                    Ok(tree) => json!([*tree, walks.get()]),
+                    Err(e) => json!([e, walks.get()]),
+                });
+            }
+        }
+        None
+    }).collect();
+    json!(out)
+}
+
+/// One stale cache over a source the steps configure: `key -> {mode, delay}`.
+fn stale(a: &Value) -> Value {
+    use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else { return Value::Null };
+    let clock = Arc::new(AtomicI64::new(0));
+    let loads = Arc::new(AtomicU64::new(0));
+    let source: Arc<Mutex<HashMap<String, (String, u64)>>> = Arc::default();
+    let (now, count, modes) = (clock.clone(), loads.clone(), source.clone());
+    let fallback = a["fallback"].as_str().map(str::to_owned);
+    let out = runtime.block_on(async {
+        let cache = Arc::new(state::StaleCache::new(state::StaleOptions {
+            load: Arc::new(move |key: &String| {
+                let (mode, delay) = modes.lock().unwrap_or_else(|p| p.into_inner()).get(key).cloned().unwrap_or_default();
+                let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::sleep(Duration::from_millis(delay));
+                if mode == "fail" { Err("x".into()) } else { Ok(format!("{key}#{n}")) }
+            }),
+            ttl_ms: int(&a["ttlMs"]),
+            timeout: Duration::from_millis(int(&a["timeoutMs"]) as u64),
+            first_wait: Duration::from_millis(int(&a["firstWaitMs"]) as u64),
+            fallback: fallback.map(|f| Arc::new(move |_: &String| f.clone()) as Arc<dyn Fn(&String) -> String + Send + Sync>),
+            now: Arc::new(move || now.load(Ordering::SeqCst)),
+        }));
+        let show = |read: Result<state::StaleRead<String>, String>| match read {
+            Ok(r) => json!({ "value": r.value, "stale": r.stale, "ageMs": r.age_ms }),
+            Err(e) => json!({ "error": e }),
+        };
+        let mut out = Vec::new();
+        for s in a["steps"].as_array().into_iter().flatten() {
+            match text(&s[0]) {
+                "clock" => clock.store(int(&s[1]), Ordering::SeqCst),
+                "source" => {
+                    source.lock().unwrap_or_else(|p| p.into_inner()).insert(text(&s[1]).into(), (text(&s[2]).into(), int(&s[3]) as u64));
+                }
+                "sleep" => tokio::time::sleep(Duration::from_millis(int(&s[1]) as u64)).await,
+                "delete" => cache.delete(&text(&s[1]).to_owned()),
+                "loads" => out.push(json!(loads.load(Ordering::SeqCst))),
+                "many" => {
+                    let readers: Vec<_> = (0..int(&s[2])).map(|_| {
+                        let (cache, key) = (cache.clone(), text(&s[1]).to_owned());
+                        tokio::spawn(async move { cache.get(&key).await })
+                    }).collect();
+                    let mut reads = Vec::new();
+                    for r in readers {
+                        reads.push(match r.await { Ok(read) => show(read), Err(_) => Value::Null });
+                    }
+                    out.push(json!(reads));
+                }
+                _ => out.push(show(cache.get(&text(&s[1]).to_owned()).await)),
+            }
+        }
+        out
+    });
+    runtime.shutdown_background();
+    json!(out)
+}
+
+/// Stands for the git watcher and the protected-data rule of other cards.
+#[derive(Default)]
+struct WatchHost {
+    home: String,
+    frames: std::sync::Mutex<Vec<String>>,
+}
+
+impl ports::ProjectWatchHost for WatchHost {
+    fn reaches_protected_app_data(&self, path: &str) -> bool {
+        !self.home.is_empty() && Path::new(&self.home).join("Library").starts_with(path)
+    }
+    fn invalidate_git_cache(&self, _path: &str) -> u64 {
+        1
+    }
+    fn set_git_status_watcher(&self, _path: &str, _active: bool) {}
+    fn refresh_git_status(&self, _path: &str, _generation: u64) {}
+    fn broadcast(&self, frame: Value) {
+        if frame["type"] == "files:changed" {
+            self.frames.lock().unwrap_or_else(|p| p.into_inner()).push(text(&frame["projectPath"]).into());
+        }
+    }
+}
+
+fn watchers(a: &Value) -> Value {
+    let host = std::sync::Arc::new(WatchHost { home: text(&a["home"]).into(), ..Default::default() });
+    let watchers = watcher::ProjectWatchers::new(host.clone(), |_, _| {});
+    let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    let mut out = Vec::new();
+    for s in a["steps"].as_array().into_iter().flatten() {
+        let target = text(&s[1]);
+        match text(&s[0]) {
+            "watch" => watchers.watch(target),
+            "unwatch" => watchers.unwatch(target),
+            "remove" => { let _ = std::fs::remove_dir_all(target); }
+            "setError" => watchers.set_error_for_tests(target, text(&s[2]), text(&s[3])),
+            "lastError" => out.push(match watchers.last_error() {
+                Some(mut e) if s[1] == json!("path") => e["projectPath"].take(),
+                other => json!(other),
+            }),
+            "paths" => out.push(json!(watchers.watched_paths())),
+            "write" => {
+                let before = host.frames.lock().unwrap_or_else(|p| p.into_inner()).len();
+                let _ = std::fs::write(target, "x");
+                let expected = s[2] == json!(true);
+                for _ in 0..100 {
+                    pause(50);
+                    if expected && host.frames.lock().unwrap_or_else(|p| p.into_inner()).len() > before { break; }
+                    if !expected { pause(600); break; }
+                }
+                pause(400);
+                let mut seen: Vec<String> = host.frames.lock().unwrap_or_else(|p| p.into_inner())[before..].to_vec();
+                seen.sort();
+                seen.dedup();
+                out.push(json!(seen));
+            }
+            _ => {}
+        }
+    }
+    for path in watchers.watched_paths() {
+        watchers.unwatch(&path);
+    }
+    json!(out)
+}
+
+/// The dev reload over a real folder: after each step, the revs broadcast and the current one.
+fn bundle_watch(a: &Value) -> Value {
+    let sent: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let seen = sent.clone();
+    let mut watch = bundle::watch_bundle(path(&a["publicDir"]), &path(&a["stateDir"]), std::time::Duration::from_millis(200), move |frame| {
+        seen.lock().unwrap_or_else(|p| p.into_inner()).push(format!("{} {}", text(&frame["type"]), text(&frame["rev"])));
+    });
+    let mut out = vec![json!({ "rev": watch.as_ref().and_then(|w| w.rev()) })];
+    for s in a["steps"].as_array().into_iter().flatten() {
+        match text(&s[0]) {
+            "write" => { let _ = std::fs::write(path(&a["publicDir"]).join(text(&s[1])), text(&s[2])); }
+            "stop" => watch = None,
+            _ => {
+                std::thread::sleep(std::time::Duration::from_millis(int(&s[1]) as u64));
+                out.push(json!({ "sent": *sent.lock().unwrap_or_else(|p| p.into_inner()), "rev": watch.as_ref().and_then(|w| w.rev()) }));
+            }
+        }
+    }
+    json!(out)
+}
+
 fn rename_json(r: &ports::KeyRename) -> Value {
     json!({ "from": r.from, "to": r.to })
 }
@@ -357,7 +532,7 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let (count, up) = (started.clone(), alive.clone());
             let mut awake = keep_awake::KeepAwake::new(
-                keep_awake::helper_command("linux", 7),
+                keep_awake::helper_command(a["platform"].as_str().unwrap_or("linux"), 7),
                 Box::new(move |_| {
                     count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     up.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -366,9 +541,13 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             );
             json!(a["steps"].as_array().into_iter().flatten().map(|s| {
                 if s["die"] == json!(true) { alive.store(false, std::sync::atomic::Ordering::SeqCst); }
-                let line = awake.tick(s["enabled"] == json!(true), s["dueSoon"] == json!(true), || {
-                    if s["working"].is_null() { Err("boom".into()) } else { Ok(s["working"] == json!(true)) }
-                });
+                let line = if s["release"] == json!(true) {
+                    awake.release()
+                } else {
+                    awake.tick(s["enabled"] == json!(true), s["dueSoon"] == json!(true), || {
+                        if s["working"].is_null() { Err("boom".into()) } else { Ok(s["working"] == json!(true)) }
+                    })
+                };
                 json!({ "line": line, "held": awake.held(), "started": started.load(std::sync::atomic::Ordering::SeqCst) })
             }).collect::<Vec<_>>())
         }
@@ -413,6 +592,57 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             json!(fired)
         }
         "noisy" => json!(watcher::is_noisy(text(&a["path"]))),
+        "openVerdict" => json!(temp_hygiene::open_verdict(a["code"].as_i64().map(|c| c as i32), a["timedOut"] == json!(true), text(&a["stdout"]))),
+        "applyCleanup" => {
+            let root = path(&a["trashRoot"]);
+            let verdicts: Vec<media_cleanup::Verdict> = a["verdicts"].as_array().into_iter().flatten().map(|v| media_cleanup::Verdict {
+                path: text(&v["path"]).into(),
+                size: v["size"].as_u64().unwrap_or(0),
+                reason: "old-proof",
+                is_dir: false,
+            }).collect();
+            json!(media_cleanup::apply_cleanup(&verdicts, &path(&a["root"]), &path(&a["logFile"]), |p| trash::move_to_trash_dir(p, &root, true).ok, int(&a["now"])).map_err(err)?)
+        }
+        "savingCached" => {
+            let file = path(&a["file"]);
+            BUDGETS.with(|b| {
+                let doc = b.read(&file);
+                json!({ "until": saving::saving_until(doc.as_ref(), int(&a["now"])), "verdict": saving::saving_verdict(a["folder"].as_str(), int(&a["now"]), doc.as_ref()) })
+            })
+        }
+        "touchReload" => {
+            state::touch_reload_deferred(&path(&a["home"]));
+            Value::Null
+        }
+        "clearReload" => {
+            state::clear_reload_deferred(&path(&a["home"]));
+            Value::Null
+        }
+        "sampler" => {
+            let mut sampler = loop_health::LagSampler::new(int(&a["start"]), int(&a["tickMs"]), num(&a["thresholdMs"]));
+            let mut lines = Vec::new();
+            for t in a["ticks"].as_array().into_iter().flatten() {
+                let traces: Vec<loop_health::StallTrace> = from(&t["traces"])?;
+                if let Some(stall) = sampler.tick(int(&t["at"]), from(&t["sample"])?, &traces, text(&a["root"])) {
+                    lines.push(stall.line);
+                    lines.extend(stall.profile);
+                }
+            }
+            json!(lines)
+        }
+        "census" => {
+            let mut done = Vec::new();
+            let lines: Vec<String> = a["ticks"].as_array().into_iter().flatten().filter_map(|t| {
+                loop_health::heap_census_tick(&mut done, t["footprint"].as_f64(), int(&t["at"]), || {
+                    if t["broken"] == json!(true) { Err("no heap".into()) } else { serde_json::from_value(a["stats"].clone()).map_err(|e| e.to_string()) }
+                })
+            }).collect();
+            json!(lines)
+        }
+        "treeCache" => tree_cache(a),
+        "stale" => stale(a),
+        "watcher" => watchers(a),
+        "bundleWatch" => bundle_watch(a),
         _ => return Err(format!("no op {op}")),
     })
 }
