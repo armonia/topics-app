@@ -11,8 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, watch, Notify};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{js, Db};
 
@@ -23,13 +22,12 @@ use super::ports::CodexHost;
 use super::util::trim;
 use super::{bin, models, session};
 use crate::api::*;
+use crate::core::exec_turn::{spawn_collected, ChildHandle, Collected, Signal, Turns};
 use crate::core::procs::random_uuid;
 
 /// The table this provider alone writes.
 pub const OWNED_TABLES: &[&str] = &["codex_sessions"];
-pub const KILL_GRACE: Duration = Duration::from_secs(3);
-/// `PROVIDER_TURN_TIMEOUT_MS`, the cap of a one-shot.
-const TURN_TIMEOUT_MS: u64 = 30 * 60 * 1000;
+pub use crate::core::exec_turn::KILL_GRACE;
 
 const ENV_ALLOWLIST: [&str; 28] = [
     "PATH", "HOME", "TERM", "LANG", "LC_ALL", "LC_CTYPE",
@@ -79,38 +77,8 @@ pub fn resolve_invocation(stored: Option<&str>, rollout_exists: bool, fork: Opti
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Signal {
-    Interrupt,
-    Terminate,
-    Kill,
-}
-
-/// A live child: it is owned by the task that reads it.
-struct Running {
-    signals: mpsc::UnboundedSender<Signal>,
-    exited: watch::Sender<bool>,
-    /// Its close has been handled.
-    closed: watch::Sender<bool>,
-}
-
-impl Running {
-    fn signal(&self, signal: Signal) {
-        let _ = self.signals.send(signal);
-    }
-}
-
-#[derive(Default)]
-struct Ticket {
-    cancelled: AtomicBool,
-    wake: Notify,
-}
-
 #[derive(Default)]
 struct Sessions {
-    children: HashMap<String, Arc<Running>>,
-    /// Sends waiting for the session's previous child, so a Stop reaches them.
-    waiting: HashMap<String, Arc<Ticket>>,
     states: HashMap<String, Arc<Mutex<TurnState>>>,
 }
 
@@ -121,6 +89,8 @@ struct Inner {
     data_dir: PathBuf,
     started: AtomicBool,
     sessions: Mutex<Sessions>,
+    /// The child of each session and the sends parked behind it.
+    turns: Arc<Turns>,
     /// Makes "no child yet, spawn one" one step, against a second send and a Stop.
     spawning: tokio::sync::Mutex<()>,
 }
@@ -145,9 +115,10 @@ struct TurnRequest {
 }
 
 struct Spawned {
-    child: Child,
-    running: Arc<Running>,
-    signals: mpsc::UnboundedReceiver<Signal>,
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
+    child: ChildHandle,
 }
 
 /// The message Bun puts on a spawn failure.
@@ -156,27 +127,6 @@ fn spawn_error(bin: &str, error: &std::io::Error) -> String {
         std::io::ErrorKind::NotFound => format!("ENOENT: no such file or directory, posix_spawn '{bin}'"),
         std::io::ErrorKind::PermissionDenied => format!("EACCES: permission denied, posix_spawn '{bin}'"),
         _ => error.to_string(),
-    }
-}
-
-fn send_signal(child: &mut Child, signal: Signal) {
-    #[cfg(unix)]
-    {
-        // `id` is gone once the child is reaped, so the pid cannot be another's.
-        if let Some(pid) = child.id().and_then(|p| libc::pid_t::try_from(p).ok()) {
-            let number = match signal {
-                Signal::Interrupt => libc::SIGINT,
-                Signal::Terminate => libc::SIGTERM,
-                Signal::Kill => libc::SIGKILL,
-            };
-            // SAFETY: a plain syscall on our own, not yet reaped, child.
-            unsafe { libc::kill(pid, number) };
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = signal;
-        let _ = child.start_kill();
     }
 }
 
@@ -240,12 +190,12 @@ fn error(handler: &Handler, error: String) {
 impl CodexProvider {
     /// `data_dir` is Bun's `DATA_DIR`; `db` must own [`OWNED_TABLES`].
     pub fn new(config: CodexConfig, host: Arc<dyn CodexHost>, db: Db, data_dir: PathBuf) -> Self {
-        Self(Arc::new(Inner { config, host, db, data_dir, started: AtomicBool::new(false), sessions: Mutex::default(), spawning: tokio::sync::Mutex::new(()) }))
+        Self(Arc::new(Inner { config, host, db, data_dir, started: AtomicBool::new(false), sessions: Mutex::default(), turns: Arc::default(), spawning: tokio::sync::Mutex::new(()) }))
     }
 
     /// Is this session's `codex exec` running here?
     pub fn owns_session(&self, session_key: &str) -> bool {
-        lock(&self.0.sessions).children.contains_key(session_key)
+        self.0.turns.child(session_key).is_some()
     }
 
     pub async fn fork_point(&self, session_key: &str) -> Result<Option<(String, String)>, ProviderError> {
@@ -324,64 +274,13 @@ impl Inner {
         let _ = self.db.write(move |c| c.execute("DELETE FROM codex_sessions WHERE session_key = ?", [session_key])).await;
     }
 
-    fn child(&self, session_key: &str) -> Option<Arc<Running>> {
-        lock(&self.sessions).children.get(session_key).cloned()
-    }
-
-    /// SIGKILL after the grace, if the session still holds this child.
-    fn kill_later(self: &Arc<Self>, session_key: String, running: Arc<Running>) {
-        let inner = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(KILL_GRACE).await;
-            if inner.child(&session_key).is_some_and(|c| Arc::ptr_eq(&c, &running)) {
-                running.signal(Signal::Kill);
+    fn interrupt(&self, session_key: &str) {
+        let state = lock(&self.sessions).states.get(session_key).cloned();
+        self.turns.abort_turn(session_key, || {
+            if let Some(state) = state {
+                lock(&state).aborted = true;
             }
         });
-    }
-
-    fn cancel_waiting(&self, session_key: &str) {
-        let ticket = lock(&self.sessions).waiting.get(session_key).cloned();
-        if let Some(ticket) = ticket {
-            ticket.cancelled.store(true, Ordering::SeqCst);
-            ticket.wake.notify_one();
-        }
-    }
-
-    fn interrupt(self: &Arc<Self>, session_key: &str) {
-        self.cancel_waiting(session_key);
-        let (child, state) = {
-            let sessions = lock(&self.sessions);
-            (sessions.children.get(session_key).cloned(), sessions.states.get(session_key).cloned())
-        };
-        let Some(child) = child else { return };
-        if let Some(state) = state {
-            lock(&state).aborted = true;
-        }
-        child.signal(Signal::Interrupt);
-        self.kill_later(session_key.to_string(), child);
-    }
-
-    /// Waits for the previous child of the session; `false` when a Stop arrived
-    /// meanwhile and the send must write nothing.
-    async fn wait_for_previous(&self, session_key: &str) -> bool {
-        if self.child(session_key).is_none() {
-            return true;
-        }
-        let ticket = Arc::new(Ticket::default());
-        lock(&self.sessions).waiting.insert(session_key.to_string(), ticket.clone());
-        while !ticket.cancelled.load(Ordering::SeqCst) {
-            let Some(child) = self.child(session_key) else { break };
-            let mut closed = child.closed.subscribe();
-            tokio::select! {
-                _ = closed.wait_for(|c| *c) => {}
-                () = ticket.wake.notified() => {}
-            }
-        }
-        let mut sessions = lock(&self.sessions);
-        if sessions.waiting.get(session_key).is_some_and(|t| Arc::ptr_eq(t, &ticket)) {
-            sessions.waiting.remove(session_key);
-        }
-        !ticket.cancelled.load(Ordering::SeqCst)
     }
 
     /// Spawns the child and registers it as the session's turn.
@@ -393,41 +292,40 @@ impl Inner {
             forking: matches!(request.mode, Invocation::Fork(_)),
             ..Default::default()
         }));
-        let spawned = command(&request.bin, &request.args, &request.workspace, &request.env).spawn().map(|child| {
+        let spawned = command(&request.bin, &request.args, &request.workspace, &request.env).spawn().map(|mut child| {
             if let Some(pid) = child.id() {
                 // A card's CLI steps aside for the person.
                 self.host.demote_agent_cli(&request.session_key, &request.workspace, pid);
             }
-            let (signals, received) = mpsc::unbounded_channel();
-            let running = Arc::new(Running { signals, exited: watch::Sender::new(false), closed: watch::Sender::new(false) });
-            let mut sessions = lock(&self.sessions);
-            sessions.children.insert(request.session_key.clone(), running.clone());
-            sessions.states.insert(request.session_key.clone(), state.clone());
-            Spawned { child, running, signals: received }
+            let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+            let child = ChildHandle::new(child);
+            lock(&self.sessions).states.insert(request.session_key.clone(), state.clone());
+            self.turns.insert(&request.session_key, child.clone());
+            Spawned { stdin, stdout, stderr, child }
         });
         (spawned, state)
     }
 
     /// Reads one child to its end. `None`: it was killed by a signal.
     async fn supervise(self: &Arc<Self>, request: &TurnRequest, spawned: Spawned, full_text: &mut String, stderr: &mut Vec<u8>) -> Option<i32> {
-        let Spawned { mut child, running, mut signals } = spawned;
+        let Spawned { stdin, stdout, stderr: errors, child } = spawned;
         let session_key = request.session_key.as_str();
         let handler = &request.handler;
 
         let runtime = tokio::runtime::Handle::current();
         let on_expired: Box<dyn FnOnce() + Send> = {
-            let (inner, running, handler, session_key) = (self.clone(), running.clone(), handler.clone(), session_key.to_string());
+            let (inner, running, handler, session_key) = (self.clone(), child.clone(), handler.clone(), session_key.to_string());
             Box::new(move || {
-                running.signal(Signal::Terminate);
+                running.kill(Signal::Terminate);
                 error(&handler, "Codex turn timed out after 30 minutes".into());
                 let _guard = runtime.enter();
-                inner.kill_later(session_key, running);
+                inner.turns.kill_after_grace(&session_key, running);
             })
         };
         let deadline = self.host.arm_turn_timeout(session_key, on_expired);
         let note = || deadline.note_activity();
 
-        if let Some(mut stdin) = child.stdin.take() {
+        if let Some(mut stdin) = stdin {
             let prompt = request.prompt.clone();
             // An early exit of the CLI is reported by its close.
             tokio::spawn(async move {
@@ -435,7 +333,6 @@ impl Inner {
                 let _ = stdin.shutdown().await;
             });
         }
-        let (stdout, errors) = (child.stdout.take(), child.stderr.take());
         let lines = async {
             let Some(stdout) = stdout else { return };
             let mut reader = Lines::new(stdout);
@@ -454,17 +351,7 @@ impl Inner {
                 stderr.drain(..over);
             }
         };
-        let exit = async {
-            let status = loop {
-                tokio::select! {
-                    status = child.wait() => break status,
-                    Some(signal) = signals.recv() => send_signal(&mut child, signal),
-                }
-            };
-            let _ = running.exited.send(true);
-            status.ok().and_then(|s| s.code())
-        };
-        let (code, (), ()) = tokio::join!(exit, lines, tail);
+        let (code, (), ()) = tokio::join!(async { child.exited().await.code }, lines, tail);
         code
     }
 
@@ -516,16 +403,16 @@ impl Inner {
 
     /// One turn, with at most one fresh retry of a resume or fork that died.
     async fn run(self: Arc<Self>, mut request: TurnRequest, mut spawned: Result<Spawned, std::io::Error>, mut state: Arc<Mutex<TurnState>>) {
-        let mut previous: Option<Arc<Running>> = None;
+        let mut previous: Option<ChildHandle> = None;
         loop {
             // A waiting send wakes only once the retry, if any, is registered.
             if let Some(previous) = previous.take() {
-                let _ = previous.closed.send(true);
+                previous.close();
             }
             let (mut full_text, mut stderr) = (String::new(), Vec::new());
             let (code, running) = match spawned {
                 Ok(child) => {
-                    let running = child.running.clone();
+                    let running = child.child.clone();
                     (self.supervise(&request, child, &mut full_text, &mut stderr).await, Some(running))
                 }
                 Err(e) => {
@@ -534,10 +421,8 @@ impl Inner {
                 }
             };
             if let Some(running) = &running {
+                self.turns.remove(&request.session_key, running);
                 let mut sessions = lock(&self.sessions);
-                if sessions.children.get(&request.session_key).is_some_and(|c| Arc::ptr_eq(c, running)) {
-                    sessions.children.remove(&request.session_key);
-                }
                 if sessions.states.get(&request.session_key).is_some_and(|s| Arc::ptr_eq(s, &state)) {
                     sessions.states.remove(&request.session_key);
                 }
@@ -585,7 +470,7 @@ impl Inner {
                 error(&request.handler, format!("Codex exited with code {code}"));
             }
             if let Some(previous) = previous {
-                let _ = previous.closed.send(true);
+                previous.close();
             }
             return;
         }
@@ -605,11 +490,11 @@ impl Inner {
         // One `codex exec` per thread at a time: two would write one rollout.
         let not_sent = SendOutcome { run_id: None, not_sent: Some(true) };
         let guard = loop {
-            if !self.wait_for_previous(session_key).await {
+            if self.turns.wait_for_previous_turn(session_key).await {
                 return not_sent;
             }
             let guard = self.spawning.lock().await;
-            if self.child(session_key).is_none() {
+            if self.turns.child(session_key).is_none() {
                 break guard;
             }
         };
@@ -699,44 +584,27 @@ impl Inner {
     /// A one-shot child in a process group of its own: the CLI may be a wrapper,
     /// and the deadline must close both and their pipes.
     async fn oneshot(&self, bin: &str, argv: &[String], workspace: &str, prompt: &str, timeout_ms: Option<u64>) -> Result<CompletionResult, ProviderError> {
-        let mut command = command(bin, argv, workspace, &self.safe_env());
-        #[cfg(unix)]
-        command.process_group(0);
-        let mut child = command.spawn().map_err(|e| ProviderError(spawn_error(bin, &e)))?;
-        let pid = child.id();
-        if let Some(mut stdin) = child.stdin.take() {
+        let limit = timeout_ms.map(Duration::from_millis);
+        let mut child = spawn_collected(bin, argv, Path::new(workspace), self.safe_env(), limit).map_err(|e| ProviderError(spawn_error(bin, &e)))?;
+        if let Some(mut stdin) = child.stdin() {
             let prompt = prompt.to_string();
             tokio::spawn(async move {
                 let _ = stdin.write_all(prompt.as_bytes()).await;
                 let _ = stdin.shutdown().await;
             });
         }
-        let limit = Duration::from_millis(timeout_ms.unwrap_or(TURN_TIMEOUT_MS).clamp(1, TURN_TIMEOUT_MS));
-        let output = child.wait_with_output();
-        tokio::pin!(output);
-        let output = match tokio::time::timeout(limit, &mut output).await {
-            Ok(output) => output,
-            Err(_) => {
-                #[cfg(unix)]
-                if let Some(group) = pid.and_then(|p| libc::pid_t::try_from(p).ok()).filter(|p| *p > 0) {
-                    // SAFETY: a plain syscall on the group this call created.
-                    unsafe { libc::kill(-group, libc::SIGKILL) };
-                }
-                // Elsewhere dropping the child leaves it; `taskkill` is the integration's.
-                let _ = tokio::time::timeout(KILL_GRACE, &mut output).await;
-                return Err(ProviderError("Codex completion timed out".into()));
-            }
-        };
-        let output = output.map_err(|e| ProviderError(e.to_string()))?;
-        if output.status.code() != Some(0) {
-            let code = output.status.code().map_or_else(|| "null".to_string(), |c| c.to_string());
-            let stderr = String::from_utf8_lossy(&output.stderr);
+        let Collected { stdout, stderr, timed_out, code } = child.collect().await;
+        if timed_out {
+            return Err(ProviderError("Codex completion timed out".into()));
+        }
+        if code != Some(0) {
+            let code = code.map_or_else(|| "null".to_string(), |c| c.to_string());
             if !stderr.is_empty() {
                 eprintln!("[codex] complete exit {code}: {}", super::util::head_utf16(&stderr, 500));
             }
             return Ok(CompletionResult { content: format!("Error: Codex exited with code {code}"), error: Some(format!("exit {code}")), usage: None });
         }
-        Ok(parse_oneshot(&String::from_utf8_lossy(&output.stdout)))
+        Ok(parse_oneshot(&stdout))
     }
 
     fn has_login(&self) -> bool {
@@ -781,19 +649,7 @@ impl Provider for CodexProvider {
 
     async fn stop(&self) {
         self.0.started.store(false, Ordering::SeqCst);
-        let children: Vec<Arc<Running>> = lock(&self.0.sessions).children.drain().map(|(_, c)| c).collect();
-        let exits = children.into_iter().map(|child| async move {
-            child.signal(Signal::Terminate);
-            let mut exited = child.exited.subscribe();
-            let gone = async {
-                if tokio::time::timeout(KILL_GRACE, exited.wait_for(|e| *e)).await.is_err() {
-                    child.signal(Signal::Kill);
-                }
-                let _ = exited.wait_for(|e| *e).await;
-            };
-            let _ = tokio::time::timeout(KILL_GRACE + Duration::from_millis(500), gone).await;
-        });
-        futures_util::future::join_all(exits).await;
+        self.0.turns.stop_all().await;
     }
 
     async fn send_chat(&self, session_key: &str, message: &str, handler: Handler, options: SendOptions) -> Result<SendOutcome, ProviderError> {
@@ -826,12 +682,12 @@ impl Provider for CodexProvider {
     }
 
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
-        Some(self.0.child(session_key).is_some_and(|c| !*c.exited.borrow()))
+        Some(self.0.turns.child(session_key).is_some_and(|c| c.is_alive()))
     }
 
     async fn abort(&self, session_key: &str, _run_id: Option<&str>, _reason: AbortReason) -> Result<(), ProviderError> {
         // Outside the lock: the send holding it may be the one waiting.
-        self.0.cancel_waiting(session_key);
+        self.0.turns.cancel_waiting(session_key);
         let _guard = self.0.spawning.lock().await;
         self.0.interrupt(session_key);
         Ok(())

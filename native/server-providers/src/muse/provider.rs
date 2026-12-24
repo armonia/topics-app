@@ -4,29 +4,26 @@ use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::process::{ChildStderr, ChildStdout, Command};
 use tokio_util::sync::CancellationToken;
 
 use super::mcp_config::{self, TempDir};
-use super::ports::{MuseHost, TurnDeadline};
+use super::ports::{MuseHost, MuseTurnDeadline};
 use super::store::MuseStore;
 use super::wire::{self, TurnState};
 use super::{args, js, models, Env};
 use crate::api::*;
+use crate::core::exec_turn::{spawn_collected, ChildHandle, Signal, Turns};
 use crate::core::procs::random_uuid;
 
-/// SIGINT or SIGTERM first, SIGKILL after this.
-pub const KILL_GRACE: Duration = Duration::from_secs(3);
-/// `PROVIDER_TURN_TIMEOUT_MS`, the ceiling of a one-shot.
-const TURN_TIMEOUT_MS: u64 = 30 * 60 * 1000;
+pub use crate::core::exec_turn::KILL_GRACE;
 const STEP_TIMEOUT_MS: i64 = 5 * 60 * 1000;
 const STEP_CHECK_MS: i64 = 15_000;
 
@@ -38,45 +35,10 @@ pub struct MuseConfig {
     pub default_workspace: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum Signal {
-    Interrupt,
-    Terminate,
-    Kill,
-}
-
-fn send(child: &mut Child, signal: Signal) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id().and_then(|p| libc::pid_t::try_from(p).ok()) {
-        let number = match signal {
-            Signal::Interrupt => libc::SIGINT,
-            Signal::Terminate => libc::SIGTERM,
-            Signal::Kill => libc::SIGKILL,
-        };
-        // SAFETY: the pid is of a child this task has not reaped yet.
-        unsafe { libc::kill(pid, number) };
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = signal;
-        let _ = child.start_kill();
-    }
-}
-
-/// The child that owns a session's turn.
-#[derive(Clone)]
-struct Active {
-    id: u64,
-    signals: mpsc::UnboundedSender<Signal>,
-    exited: Arc<AtomicBool>,
-    aborted: Arc<AtomicBool>,
-    /// Cancelled once the child is closed and no longer the session's.
-    closed: CancellationToken,
-}
-
 #[derive(Default)]
 struct Sessions {
-    active: HashMap<String, Active>,
+    /// Has the session's current child been stopped by a person?
+    aborted: HashMap<String, Arc<AtomicBool>>,
     /// A send being set up, so a Stop reaches it before its child exists.
     waiting: HashMap<String, CancellationToken>,
     setup: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
@@ -88,7 +50,7 @@ struct Inner {
     store: Arc<dyn MuseStore>,
     env: Env,
     started: AtomicBool,
-    next: AtomicU64,
+    turns: Arc<Turns>,
     sessions: Mutex<Sessions>,
 }
 
@@ -137,7 +99,7 @@ fn prompt_file(prompt: &str) -> std::io::Result<(TempDir, String)> {
 
 impl MuseProvider {
     pub fn new(config: MuseConfig, host: Arc<dyn MuseHost>, store: Arc<dyn MuseStore>, env: Env) -> Self {
-        Self(Arc::new(Inner { config, host, store, env, started: AtomicBool::new(false), next: AtomicU64::new(0), sessions: Mutex::default() }))
+        Self(Arc::new(Inner { config, host, store, env, started: AtomicBool::new(false), turns: Arc::default(), sessions: Mutex::default() }))
     }
 
     fn sessions(&self) -> MutexGuard<'_, Sessions> {
@@ -146,7 +108,7 @@ impl MuseProvider {
 
     /// Is a child of ours running a turn of this session?
     pub fn owns_session(&self, session_key: &str) -> bool {
-        self.sessions().active.contains_key(session_key)
+        self.0.turns.child(session_key).is_some()
     }
 
     /// Label, description and generation from the CLI's cache.
@@ -246,25 +208,22 @@ impl MuseProvider {
             command.env("XDG_CONFIG_HOME", &dir.0);
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = match command.spawn() {
+        let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => return self.never_spawned(turn, &error).await,
         };
         if let Some(pid) = child.id() {
             self.0.host.demote_agent_cli(&turn.session_key, &turn.workspace, pid).await;
         }
-        let (signals, inbox) = mpsc::unbounded_channel();
-        let active = Active {
-            id: self.0.next.fetch_add(1, Ordering::Relaxed),
-            signals,
-            exited: Arc::default(),
-            aborted: Arc::default(),
-            closed: CancellationToken::new(),
-        };
-        self.sessions().active.insert(turn.session_key.clone(), active.clone());
+        drop(child.stdin.take());
+        let pipes = (child.stdout.take(), child.stderr.take());
+        let handle = ChildHandle::new(child);
+        let aborted = Arc::<AtomicBool>::default();
+        self.sessions().aborted.insert(turn.session_key.clone(), aborted.clone());
+        self.0.turns.insert(&turn.session_key, handle.clone());
         self.0.store.save_session_id(&turn.session_key, &turn.session_id).await;
         let provider = self.clone();
-        tokio::spawn(async move { provider.follow(turn, child, active, inbox, (prompt_dir, staged)).await });
+        tokio::spawn(async move { provider.follow(turn, handle, aborted, pipes, (prompt_dir, staged)).await });
     }
 
     /// A Bun defect, kept: a spawn that fails is reported twice (the `error`
@@ -282,7 +241,7 @@ impl MuseProvider {
     }
 
     /// Reads the child until it closes, then decides how the turn ended.
-    async fn follow(self, turn: Spawn, mut child: Child, active: Active, mut inbox: mpsc::UnboundedReceiver<Signal>, temps: (TempDir, Option<TempDir>)) {
+    async fn follow(self, turn: Spawn, handle: ChildHandle, stopped: Arc<AtomicBool>, pipes: (Option<ChildStdout>, Option<ChildStderr>), temps: (TempDir, Option<TempDir>)) {
         let started_at = Instant::now();
         let mut state = TurnState { model: turn.model.clone().filter(|m| !m.is_empty()), ..Default::default() };
         let mut full_text = String::new();
@@ -290,13 +249,12 @@ impl MuseProvider {
         let mut warned = false;
         let mut killed_by_us = false;
         let mut kill_at: Option<tokio::time::Instant> = None;
-        drop(child.stdin.take());
-        let mut stdout = child.stdout.take().map(BufReader::new);
-        let mut stderr = child.stderr.take();
+        let mut stdout = pipes.0.map(BufReader::new);
+        let mut stderr = pipes.1;
         let mut line: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 4096];
         let mut code: Option<Option<i32>> = None;
-        let deadline: Box<dyn TurnDeadline> = self.0.host.arm_turn_deadline(&turn.session_key);
+        let deadline: Box<dyn MuseTurnDeadline> = self.0.host.arm_turn_deadline(&turn.session_key);
         let cap = env_ms(&self.0.env, "MUSE_STEP_TIMEOUT_MS", STEP_TIMEOUT_MS);
         let every = Duration::from_millis(env_ms(&self.0.env, "MUSE_STEP_CHECK_MS", STEP_CHECK_MS) as u64);
         let mut step_watch = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
@@ -345,16 +303,14 @@ impl MuseProvider {
                         _ => stderr = None,
                     }
                 }
-                status = child.wait(), if code.is_none() => {
-                    active.exited.store(true, Ordering::SeqCst);
-                    code = Some(status.ok().and_then(|s| s.code()));
+                exit = handle.exited(), if code.is_none() => {
+                    code = Some(exit.code);
                     kill_at = None;
                 }
-                Some(signal) = inbox.recv(), if code.is_none() => send(&mut child, signal),
                 () = deadline.expired(), if armed => {
                     armed = false;
                     killed_by_us = true;
-                    send(&mut child, Signal::Terminate);
+                    handle.kill(Signal::Terminate);
                     turn.handler.event(StreamEvent::Error { error: "Muse turn timed out after 30 minutes".into() });
                     kill_at = Some(tokio::time::Instant::now() + KILL_GRACE);
                 }
@@ -366,14 +322,14 @@ impl MuseProvider {
                         watching = false;
                         killed_by_us = true;
                         let minutes = (cap as f64 / 60000.0 + 0.5).floor();
-                        send(&mut child, Signal::Terminate);
+                        handle.kill(Signal::Terminate);
                         turn.handler.event(StreamEvent::Error { error: format!("Muse step \"{name}\" stalled for over {minutes} minutes") });
                         kill_at = Some(tokio::time::Instant::now() + KILL_GRACE);
                     }
                 }
                 () = async { match kill_at { Some(at) => tokio::time::sleep_until(at).await, None => std::future::pending().await } }, if code.is_none() => {
                     kill_at = None;
-                    send(&mut child, Signal::Kill);
+                    handle.kill(Signal::Kill);
                 }
             }
         }
@@ -382,10 +338,10 @@ impl MuseProvider {
         let code = code.flatten();
         // Already reported: a fresh retry would hang the same way.
         if killed_by_us {
-            self.release(&turn.session_key, active.id);
-            return active.closed.cancel();
+            self.0.turns.remove(&turn.session_key, &handle);
+            return handle.close();
         }
-        let aborted = active.aborted.load(Ordering::SeqCst);
+        let aborted = stopped.load(Ordering::SeqCst);
         let terminal_failed = state.terminal.as_ref().filter(|t| t.status != "completed");
 
         // A resume that dies would die forever: forget the id and retry once,
@@ -395,18 +351,18 @@ impl MuseProvider {
             self.0.store.forget_session_id(&turn.session_key).await;
             let retry = Spawn { session_id: random_uuid(), resume: false, ..turn };
             // A Stop that arrives meanwhile is for the retry too.
-            if !active.aborted.load(Ordering::SeqCst) {
+            if !stopped.load(Ordering::SeqCst) {
                 let session_key = retry.session_key.clone();
                 self.run(retry).await;
                 // Only when the retry never spawned.
-                self.release(&session_key, active.id);
+                self.0.turns.remove(&session_key, &handle);
             } else {
-                self.release(&retry.session_key, active.id);
+                self.0.turns.remove(&retry.session_key, &handle);
                 retry.handler.event(StreamEvent::Aborted { message: None });
             }
-            return active.closed.cancel();
+            return handle.close();
         }
-        self.release(&turn.session_key, active.id);
+        self.0.turns.remove(&turn.session_key, &handle);
 
         // No usage on the wire: duration only.
         let mut done = DoneMessage { duration_ms: Some(started_at.elapsed().as_millis() as f64), ..Default::default() };
@@ -439,42 +395,24 @@ impl MuseProvider {
             StreamEvent::Error { error: format!("Muse exited with code {code}") }
         };
         turn.handler.event(event);
-        active.closed.cancel();
-    }
-
-    /// Forgets the child, unless a newer one took the session.
-    fn release(&self, session_key: &str, id: u64) {
-        let mut sessions = self.sessions();
-        if sessions.active.get(session_key).is_some_and(|a| a.id == id) {
-            sessions.active.remove(session_key);
-        }
+        handle.close();
     }
 
     /// Marks the running turn aborted, SIGINT, SIGKILL after the grace.
     fn stop_turn(&self, session_key: &str) {
-        let sessions = self.sessions();
-        if let Some(waiting) = sessions.waiting.get(session_key) {
-            waiting.cancel();
-        }
-        let Some(active) = sessions.active.get(session_key).cloned() else { return };
-        drop(sessions);
-        active.aborted.store(true, Ordering::SeqCst);
-        let _ = active.signals.send(Signal::Interrupt);
-        tokio::spawn(async move {
-            tokio::select! {
-                () = active.closed.cancelled() => {}
-                () = tokio::time::sleep(KILL_GRACE) => { let _ = active.signals.send(Signal::Kill); }
+        let aborted = {
+            let sessions = self.sessions();
+            if let Some(waiting) = sessions.waiting.get(session_key) {
+                waiting.cancel();
+            }
+            sessions.aborted.get(session_key).cloned()
+        };
+        self.0.turns.abort_turn(session_key, || {
+            if let Some(aborted) = aborted {
+                aborted.store(true, Ordering::SeqCst);
             }
         });
     }
-}
-
-async fn drain(stream: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
-    let mut bytes = Vec::new();
-    if let Some(mut stream) = stream {
-        let _ = stream.read_to_end(&mut bytes).await;
-    }
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 const CAPABILITIES: &[Capability] = &[Capability::Streaming, Capability::CodingTasks, Capability::Tools, Capability::Sessions, Capability::Abort, Capability::History];
@@ -504,21 +442,12 @@ impl Provider for MuseProvider {
 
     async fn stop(&self) {
         self.0.started.store(false, Ordering::SeqCst);
-        let children: Vec<Active> = self.sessions().active.drain().map(|(_, a)| a).collect();
-        for child in &children {
-            let _ = child.signals.send(Signal::Terminate);
-        }
-        for child in &children {
-            if tokio::time::timeout(KILL_GRACE, child.closed.cancelled()).await.is_err() {
-                let _ = child.signals.send(Signal::Kill);
-                let _ = tokio::time::timeout(Duration::from_millis(500), child.closed.cancelled()).await;
-            }
-        }
+        self.0.turns.stop_all().await;
         eprintln!("[muse] Provider stopped");
     }
 
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
-        Some(self.sessions().active.get(session_key).is_some_and(|a| !a.exited.load(Ordering::SeqCst)))
+        Some(self.0.turns.child(session_key).is_some_and(|c| c.is_alive()))
     }
 
     /// One `muse exec` per session: a send waits for the previous child to
@@ -532,13 +461,9 @@ impl Provider for MuseProvider {
             sessions.setup.entry(session_key.to_string()).or_default().clone()
         };
         let _one_at_a_time = setup.lock().await;
-        loop {
-            let closed = self.sessions().active.get(session_key).map(|a| a.closed.clone());
-            let Some(closed) = closed else { break };
-            tokio::select! {
-                () = closed.cancelled() => tokio::task::yield_now().await,
-                () = ticket.cancelled() => return Ok(stopped),
-            }
+        // A Stop while queued cancelled our ticket; one while waiting for the child, the wait's.
+        if !ticket.is_cancelled() && self.0.turns.wait_for_previous_turn(session_key).await {
+            return Ok(stopped);
         }
         if ticket.is_cancelled() {
             return Ok(stopped);
@@ -578,41 +503,12 @@ impl Provider for MuseProvider {
         let (_dir, file) = prompt_file(&prompt.join("\n\n")).map_err(said)?;
         let model = options.model.or_else(|| self.0.config.model.clone());
         let argv = args::build_single_shot(model.as_deref(), self.0.host.reasoning_effort(None).as_deref(), &file);
-        let mut command = Command::new(&bin);
-        command.args(&argv).current_dir(&workspace).env_clear().envs(wire::safe_env(&self.0.env));
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
-        let mut child = command.spawn().map_err(|e| ProviderError(spawn_error(&bin, &e).0))?;
-        let pid = child.id();
-        // Held open, as Bun holds it, until the child is gone.
-        let stdin = child.stdin.take();
-        let limit = Duration::from_millis(options.timeout_ms.unwrap_or(TURN_TIMEOUT_MS).clamp(1, TURN_TIMEOUT_MS));
-        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-        let whole = async { tokio::join!(drain(stdout), drain(stderr), child.wait()) };
-        tokio::pin!(whole);
-        let (finished, timed_out) = tokio::select! {
-            done = &mut whole => (Some(done), false),
-            () = tokio::time::sleep(limit) => (None, true),
-        };
-        let (stdout, stderr, status) = match finished {
-            Some(done) => done,
-            None => {
-                #[cfg(unix)]
-                if let Some(pid) = pid.and_then(|p| libc::pid_t::try_from(p).ok()) {
-                    // SAFETY: a negative pid is the group this provider created.
-                    unsafe { libc::kill(-pid, libc::SIGKILL) };
-                }
-                #[cfg(not(unix))]
-                let _ = pid;
-                whole.await
-            }
-        };
-        drop(stdin);
+        let limit = options.timeout_ms.map(Duration::from_millis);
+        let child = spawn_collected(&bin, &argv, std::path::Path::new(&workspace), wire::safe_env(&self.0.env), limit).map_err(|e| ProviderError(spawn_error(&bin, &e).0))?;
+        let crate::core::exec_turn::Collected { stdout, stderr, timed_out, code } = child.collect().await;
         if timed_out {
             return Err(ProviderError("Muse completion timed out".into()));
         }
-        let code = status.ok().and_then(|s| s.code());
         if code != Some(0) {
             let code = code.map_or("null".into(), |c| c.to_string());
             if !stderr.is_empty() {

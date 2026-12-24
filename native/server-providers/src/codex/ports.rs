@@ -33,13 +33,7 @@ pub struct ForkOrigin {
     pub parent_at: Option<String>,
 }
 
-/// `utils/executable.ts`.
-#[derive(Debug, Clone, Default)]
-pub struct BinaryProbe {
-    pub available: bool,
-    pub path: Option<String>,
-    pub version: Option<String>,
-}
+pub use crate::core::BinaryProbe;
 
 /// A hold of `lib/provider-hold.ts`.
 #[derive(Debug, Clone)]
@@ -63,7 +57,7 @@ pub struct QuotaReading {
 }
 
 /// The running clock of `armProviderTurnTimeout`; dropping it disarms it.
-pub trait TurnDeadline: Send + Sync {
+pub trait CodexTurnDeadline: Send + Sync {
     fn note_activity(&self);
 }
 
@@ -88,14 +82,14 @@ pub trait CodexHost: Send + Sync {
     fn reasoning_effort(&self, topic_override: Option<&str>) -> Option<String>;
     /// `applyJobQuota`: may add to the environment; returns the quota applied.
     fn apply_job_quota(&self, session_key: &str, env: &mut Vec<(String, String)>) -> Option<u32>;
-    /// `demoteAgentCli`.
+    /// `demoteAgentCli` (`registry::small::demote_agent_cli`).
     fn demote_agent_cli(&self, session_key: &str, workspace: &str, pid: u32);
     /// `armProviderTurnTimeout` with `isHumanHold`: `on_expired` is called once.
-    fn arm_turn_timeout(&self, session_key: &str, on_expired: Box<dyn FnOnce() + Send>) -> Box<dyn TurnDeadline>;
+    fn arm_turn_timeout(&self, session_key: &str, on_expired: Box<dyn FnOnce() + Send>) -> Box<dyn CodexTurnDeadline>;
     fn is_spawned_child_session(&self, session_key: &str) -> bool;
-    /// `detectUserInputRequest`.
+    /// `detectUserInputRequest` (`openai::ask_user::detect_user_input_request`).
     fn detect_user_input(&self, name: &str, input: Option<&Map<String, Value>>) -> Option<UserInputSchema>;
-    /// `freshSessionPreamble`.
+    /// `freshSessionPreamble` (`openai::handoff::fresh_session_preamble`).
     fn fresh_session_preamble(&self, session_key: &str, history: &[ChatMessage]) -> String;
     /// `contextTokensFromUsage`.
     fn context_tokens(&self, usage: &ProviderUsage) -> f64;

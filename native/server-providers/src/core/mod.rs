@@ -1,6 +1,7 @@
 //! What every provider shares: how a turn ended, the small in-memory
 //! registries and the history shape strict APIs accept.
 
+pub mod exec_turn;
 pub mod history;
 pub mod procs;
 pub mod stop_reason;
@@ -9,6 +10,14 @@ pub mod turn_end;
 use serde_json::{json, Value};
 
 use crate::api::{ChatMessage, StopCause, TurnEndInfo};
+
+/// `utils/executable.ts`: what probing a CLI binary answers.
+#[derive(Debug, Clone, Default)]
+pub struct BinaryProbe {
+    pub available: bool,
+    pub path: Option<String>,
+    pub version: Option<String>,
+}
 
 /// The parity driver's operations of this group (`core.*`).
 pub async fn drive(op: &str, input: Value) -> Result<Value, String> {
