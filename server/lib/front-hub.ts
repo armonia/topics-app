@@ -42,16 +42,10 @@ export interface ChannelSink {
   send(record: string): unknown;
 }
 
-let enabled = false;
 let channel: ChannelSink | null = null;
 const mirrors = new Map<string, MirrorSocket>();
 /** Frames waiting for the end of the tick: equal ones in a row go out once. */
 let pending: Array<{ payload: string; compress: boolean; ids: string[] }> = [];
-
-/** Read once at boot, like the other switches of the front. */
-export function enableFrontHub(on: boolean): void {
-  enabled = on;
-}
 
 function flush(): void {
   const batch = pending;
@@ -134,10 +128,9 @@ export function upgradeOrAdmit(...[req, pathname, server, identity, remote]: Par
   return new Response(JSON.stringify(data), { headers: { "content-type": "application/json", [ADMIT_HEADER]: "admit" } });
 }
 
-/** The front opens the channel. `null` for any other request. */
+/** The front opens the channel, when slice `hub` is switched on there. `null` for any other request. */
 export function answerFrontHub(req: Request, askedByFront: boolean, server: { upgrade(req: Request, options: { data: FrontHubChannelData }): boolean }): { response: Response | undefined } | null {
   if (!askedByFront) return null;
-  if (!enabled) return { response: new Response("The hub is off", { status: 404 }) };
   if (server.upgrade(req, { data: { frontHubChannel: true } })) return { response: undefined };
   return { response: new Response("WebSocket upgrade failed", { status: 400 }) };
 }

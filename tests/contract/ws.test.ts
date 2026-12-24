@@ -144,7 +144,7 @@ describe("app socket", () => {
 });
 
 /** The run asks for the app sockets in Rust: green on Bun's own sockets would prove nothing. */
-test.skipIf(!process.env.TOPICS_CONTRACT_SERVER_CMD?.includes("TOPICS_RUST_HUB=1"))("the app sockets are the front's when asked", () => {
+test.skipIf(!process.env.TOPICS_CONTRACT_SERVER_CMD?.match(/TOPICS_RUST_SLICES=(hub|all)/))("the app sockets are the front's when asked", () => {
   expect(target.log()).toContain("[hub] the app sockets are held here");
 });
 

@@ -90,6 +90,19 @@ export function answerFrontGate(req: Request, info: () => FrontGateInfo): Respon
   return askedByFront(req, "/__front/gate") ? Response.json(info()) : null;
 }
 
+/** A socket frame a slice of the front wants every client to get: Bun holds the sockets. `null` for any other request. */
+export function answerFrontPublish(req: Request, publish: (frame: object) => void): Promise<Response> | null {
+  if (req.method !== "POST" || !askedByFront(req, "/__front/publish")) return null;
+  return req.json().then(
+    (frame: unknown) => {
+      if (!frame || typeof frame !== "object" || Array.isArray(frame)) return new Response("Bad Request", { status: 400 });
+      publish(frame);
+      return new Response(null, { status: 204 });
+    },
+    () => new Response("Bad Request", { status: 400 }),
+  );
+}
+
 function holds(presented: string): boolean {
   if (!secret) return false;
   const a = Buffer.from(presented);
