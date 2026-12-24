@@ -131,12 +131,21 @@ mod fake {
 
     impl AdmissionPorts for Fake {
         fn active_frozen_count(&self) -> u32 {
+            if let Some(n) = self.rule("activeFrozenCount", json!([])).and_then(|v| v.as_u64()) {
+                return n as u32;
+            }
             self.admission().knobs().frozen
         }
         fn cap_in_resources_mode(&self, cap: &Value) -> bool {
+            if let Some(mode) = self.rule("capInResourcesMode", json!([cap])).and_then(|v| v.as_bool()) {
+                return mode;
+            }
             cap.get("mode").and_then(Value::as_str) == Some("resources")
         }
         fn effective_dispatch_cap(&self, cap: &Value, recommended: Option<f64>) -> f64 {
+            if let Some(n) = self.rule("effectiveDispatchCap", json!([cap, recommended])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             let max = cap.get("max").and_then(Value::as_f64).unwrap_or(3.0);
             match (cap.get("auto").and_then(Value::as_bool), recommended) {
                 (Some(true), Some(recommended)) => recommended.min(max),
@@ -147,21 +156,39 @@ mod fake {
             if is_cli { 0.42 } else { 1.0 }
         }
         fn budget_share(&self, _cap: &Value) -> f64 {
+            if let Some(n) = self.rule("budgetShare", json!([_cap])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             0.7
         }
         fn estimated_agent_cost(&self, _samples: &[f64]) -> f64 {
+            if let Some(n) = self.rule("estimatedAgentCost", json!([_samples])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             1.0
         }
         fn reserved_core_units(&self, launches: &[i64], _cost: &Value, _now_ms: i64) -> f64 {
+            if let Some(n) = self.rule("reservedCoreUnits", json!([launches, _cost, _now_ms])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             launches.len() as f64
         }
         fn budget_admission_verdict(&self, _sample: &Value, _share: f64, _cost: &Value, _gate: &str) -> Value {
+            if let Some(verdict) = self.rule("admissionVerdict", json!([_sample, _share, _cost, _gate])) {
+                return verdict;
+            }
             self.admission().knobs().budget_verdict.clone().unwrap_or_else(|| json!({ "admit": true, "state": "admitting", "blockedBy": null }))
         }
         fn usable_mem_gb(&self, _sample: &Value, _share: f64) -> f64 {
+            if let Some(n) = self.rule("usableMemGB", json!([_sample, _share])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             16.0
         }
         fn machine_budget_message(&self, verdict: &Value, _cores: f64, _share: f64, _mem: &Value) -> String {
+            if let Some(line) = self.rule("machineBudgetMessage", json!([verdict, _cores, _share, _mem])).and_then(|v| v.as_str().map(str::to_string)) {
+                return line;
+            }
             format!("budget: {}", verdict.get("blockedBy").and_then(Value::as_str).unwrap_or(""))
         }
         fn build_admission_preview(&self, probes: &dyn PreviewProbes) -> Option<Value> {
@@ -172,9 +199,13 @@ mod fake {
             self.state().logs.push(line.to_string());
         }
         fn set_memory_wait(&self, wait: Option<(f64, f64)>) {
+            self.rule("setMemoryWait", json!([wait]));
             self.admission().knobs().memory_wait = wait;
         }
         fn card_price_gb(&self, _project_id: Option<&str>, dispatch_weight: Option<&str>) -> f64 {
+            if let Some(n) = self.rule("cardPriceGB", json!([_project_id, dispatch_weight])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             let knobs = self.admission().knobs().clone();
             match (dispatch_weight, knobs.light_price_gb) {
                 (Some("light"), Some(light)) => light,
@@ -182,10 +213,16 @@ mod fake {
             }
         }
         fn card_reservation_per_card(&self, launches: &[(String, i64)], _now_ms: i64) -> Vec<(String, f64)> {
+            if let Some(rows) = self.rule("reservationPerCard", json!([launches, _now_ms])).and_then(|v| serde_json::from_value(v).ok()) {
+                return rows;
+            }
             let price = self.admission().knobs().card_price_gb;
             launches.iter().map(|(id, _)| (id.clone(), price)).collect()
         }
         fn card_reserved_mem_gb(&self, launches: &[(String, i64)], _now_ms: i64) -> f64 {
+            if let Some(n) = self.rule("reservedMemGB", json!([launches, _now_ms])).and_then(|v| v.as_f64()) {
+                return n;
+            }
             self.admission().knobs().card_price_gb * launches.len() as f64
         }
         fn sample_card_weights(&self, _tree_gb: Option<f64>, _cards: &[(String, String)]) {}
