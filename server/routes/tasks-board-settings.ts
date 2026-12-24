@@ -11,6 +11,7 @@ import type { TasksRouterOpts } from "./tasks-opts";
 import { canonicalBoardIdForPath } from "../lib/board-alias";
 import { projectIdForPath, type TaskService } from "../services/tasks";
 import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
+import { createLedger } from "../services/reconciler/ledger";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
@@ -125,6 +126,22 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
           return json(view());
         } catch (e) { return fail(e); }
       }
+    }
+
+    // THE CARD RECONCILER, per board (KANBAN-RECON-01): off by default, `shadow`
+    // reads and records beside today's code. `on` is refused: nothing here can act yet.
+    const bReconciler = matchRoute(pathname, "/api/boards/:projectId/reconciler");
+    if (bReconciler && (method === "GET" || method === "PUT")) {
+      try {
+        const ledger = createLedger(ctx.db);
+        const board = bReconciler.projectId;
+        if (method === "PUT") {
+          const mode = ((await readJSON(req)) as { mode?: unknown } | null)?.mode;
+          if (mode !== "off" && mode !== "shadow") return json({ error: "mode must be off or shadow", code: "invalid_input" }, 400);
+          ledger.setMode(board, mode, Date.now());
+        }
+        return json({ mode: ledger.modeOf(board), cards: ledger.cards(board), divergences: ledger.divergences(board) });
+      } catch (e) { return fail(e); }
     }
 
     // Every close given by an independent reviewer, for a person to reread.

@@ -57,8 +57,8 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
     return to;
   }
 
-  function answer(actor: MoveActor, topicId: string, to: ChatDestination): Response {
-    const res = moveChat(deps, actor, topicId, to);
+  function answer(actor: MoveActor, topicId: string, to: ChatDestination, mayWiden = false): Response {
+    const res = moveChat(deps, actor, topicId, to, { mayWiden });
     if (!res.ok) return json({ error: res.error, code: res.code }, res.status);
     return json({ ok: true, topic: res.topic, undo: res.undo, changed: res.changed });
   }
@@ -80,7 +80,7 @@ export function createChatMoveRoutes(ctx: AppContext): RouteHandler {
           // No valid agent token and no person's signature: an agent's bare curl. It used to move any chat as a person.
           return json({ error: "a person's move comes from the interface; an agent uses its credential", code: "person_only" }, 403);
         }
-        return answer(actor, decodeURIComponent(byTopic.id), to);
+        return answer(actor, decodeURIComponent(byTopic.id), to, actor.kind === "person" && (await isVerifiedPerson(req, db)));
       }
       const bySession = matchRoute(pathname, "/api/sessions/:sessionKey/move-chat");
       if (bySession) {

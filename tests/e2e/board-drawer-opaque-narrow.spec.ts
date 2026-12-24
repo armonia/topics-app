@@ -20,11 +20,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "drawer-opaque-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-drawer-opaque`);
 const WIDTHS = [375, 525] as const;
 const HEIGHT = 446;
 
@@ -62,6 +64,7 @@ test.describe("Board drawer: opaque ground in a narrow window", () => {
   let taskId = "";
 
   test.beforeAll(async ({ request }) => {
+    await ensureBoardProject(request, BOARD_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text: title, status: "todo", description: "Card sotto la scheda: non deve trasparire." },
     });
@@ -69,6 +72,7 @@ test.describe("Board drawer: opaque ground in a narrow window", () => {
     taskId = ((await res.json()) as { id: string }).id;
     // Neighbours, so there is something under the drawer to show through.
     for (let i = 0; i < 4; i++) {
+      await ensureBoardProject(request, BOARD_ID);
       await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text: `${title} vicina ${i}`, status: "todo" } });
     }
   });
