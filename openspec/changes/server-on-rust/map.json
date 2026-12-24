@@ -35,9 +35,9 @@
   {
    "id": "S3",
    "title": "Files and git",
-   "files": 14,
-   "lines": 3414,
-   "routes": 56,
+   "files": 15,
+   "lines": 3429,
+   "routes": 58,
    "contracted": 20,
    "scheduled": 0,
    "tablesWritten": 4,
@@ -53,7 +53,7 @@
    "id": "S4",
    "title": "App WebSocket hub",
    "files": 12,
-   "lines": 3442,
+   "lines": 3446,
    "routes": 0,
    "contracted": 0,
    "scheduled": 0,
@@ -68,9 +68,9 @@
    "id": "S5",
    "title": "Terminals",
    "files": 20,
-   "lines": 4295,
+   "lines": 4307,
    "routes": 34,
-   "contracted": 4,
+   "contracted": 34,
    "scheduled": 2,
    "tablesWritten": 1,
    "contestedTables": [
@@ -87,7 +87,7 @@
    "files": 36,
    "lines": 10380,
    "routes": 121,
-   "contracted": 37,
+   "contracted": 121,
    "scheduled": 2,
    "tablesWritten": 12,
    "contestedTables": [
@@ -108,9 +108,9 @@
    "id": "S7",
    "title": "Machine, usage and dashboards",
    "files": 38,
-   "lines": 5991,
+   "lines": 5999,
    "routes": 50,
-   "contracted": 23,
+   "contracted": 50,
    "scheduled": 1,
    "tablesWritten": 1,
    "contestedTables": [
@@ -127,7 +127,7 @@
    "files": 41,
    "lines": 6892,
    "routes": 76,
-   "contracted": 32,
+   "contracted": 76,
    "scheduled": 2,
    "tablesWritten": 1,
    "contestedTables": [],
@@ -142,7 +142,7 @@
    "files": 28,
    "lines": 6266,
    "routes": 69,
-   "contracted": 13,
+   "contracted": 69,
    "scheduled": 0,
    "tablesWritten": 8,
    "contestedTables": [
@@ -163,7 +163,7 @@
    "files": 52,
    "lines": 13574,
    "routes": 34,
-   "contracted": 7,
+   "contracted": 34,
    "scheduled": 3,
    "tablesWritten": 0,
    "contestedTables": [],
@@ -175,10 +175,10 @@
   {
    "id": "S11",
    "title": "Chats, messages and model providers",
-   "files": 290,
-   "lines": 69160,
+   "files": 293,
+   "lines": 69468,
    "routes": 94,
-   "contracted": 19,
+   "contracted": 94,
    "scheduled": 5,
    "tablesWritten": 12,
    "contestedTables": [
@@ -196,11 +196,11 @@
   {
    "id": "S12",
    "title": "Board, dispatcher, scheduled work, migrations: Bun leaves",
-   "files": 476,
-   "lines": 102724,
+   "files": 479,
+   "lines": 103294,
    "routes": 78,
-   "contracted": 15,
-   "scheduled": 53,
+   "contracted": 78,
+   "scheduled": 54,
    "tablesWritten": 44,
    "contestedTables": [
     "app_settings",
@@ -228,12 +228,12 @@
   {
    "id": "core",
    "title": "Shared by two or more slices",
-   "files": 653,
-   "lines": 126525,
+   "files": 658,
+   "lines": 127245,
    "routes": 0,
    "contracted": 0,
    "scheduled": 21,
-   "tablesWritten": 59,
+   "tablesWritten": 61,
    "contestedTables": [
     "active_branches",
     "agent_start_capabilities",
@@ -433,11 +433,11 @@
   },
   "server/boot/dispatch-prep.ts": {
    "slice": "S12",
-   "lines": 758
+   "lines": 768
   },
   "server/boot/dispatcher.ts": {
    "slice": "S12",
-   "lines": 674
+   "lines": 691
   },
   "server/boot/external-limit-resume.ts": {
    "slice": "S12",
@@ -465,7 +465,7 @@
   },
   "server/boot/http.ts": {
    "slice": "S12",
-   "lines": 169
+   "lines": 170
   },
   "server/boot/late.ts": {
    "slice": "S12",
@@ -489,11 +489,11 @@
   },
   "server/boot/post-listen.ts": {
    "slice": "S12",
-   "lines": 254
+   "lines": 255
   },
   "server/boot/preview-delivery.ts": {
    "slice": "S12",
-   "lines": 597
+   "lines": 598
   },
   "server/boot/production-release-wiring.ts": {
    "slice": "S12",
@@ -509,7 +509,7 @@
   },
   "server/boot/reattach.ts": {
    "slice": "S12",
-   "lines": 734
+   "lines": 736
   },
   "server/boot/relay.ts": {
    "slice": "S12",
@@ -525,7 +525,7 @@
   },
   "server/boot/routers-first.ts": {
    "slice": "S12",
-   "lines": 527
+   "lines": 539
   },
   "server/boot/routers-second.ts": {
    "slice": "S12",
@@ -1017,7 +1017,7 @@
   },
   "server/lib/bounded-spawn.ts": {
    "slice": "core",
-   "lines": 328
+   "lines": 340
   },
   "server/lib/bridge-create-ack.ts": {
    "slice": "core",
@@ -1079,6 +1079,10 @@
    "slice": "core",
    "lines": 145
   },
+  "server/lib/card-outcome-news.ts": {
+   "slice": "core",
+   "lines": 114
+  },
   "server/lib/card-outcome-registry.ts": {
    "slice": "core",
    "lines": 104
@@ -1106,6 +1110,10 @@
   "server/lib/chat-move.ts": {
    "slice": "S11",
    "lines": 202
+  },
+  "server/lib/chat-tools.ts": {
+   "slice": "core",
+   "lines": 59
   },
   "server/lib/chat-turn-origin.ts": {
    "slice": "S11",
@@ -1331,6 +1339,10 @@
    "slice": "core",
    "lines": 153
   },
+  "server/lib/disk-space-entries.ts": {
+   "slice": "S12",
+   "lines": 150
+  },
   "server/lib/dom-resource-rewrite.ts": {
    "slice": "core",
    "lines": 131
@@ -1386,6 +1398,10 @@
   "server/lib/file-manager.ts": {
    "slice": "S3",
    "lines": 84
+  },
+  "server/lib/file-mtimes.ts": {
+   "slice": "core",
+   "lines": 17
   },
   "server/lib/file-tail.ts": {
    "slice": "core",
@@ -1537,7 +1553,7 @@
   },
   "server/lib/hub-live.ts": {
    "slice": "S12",
-   "lines": 322
+   "lines": 324
   },
   "server/lib/human-hold-events.ts": {
    "slice": "core",
@@ -1641,7 +1657,7 @@
   },
   "server/lib/load-top.ts": {
    "slice": "S12",
-   "lines": 119
+   "lines": 111
   },
   "server/lib/log-cursor.ts": {
    "slice": "core",
@@ -1801,7 +1817,7 @@
   },
   "server/lib/native-parity.ts": {
    "slice": "core",
-   "lines": 436
+   "lines": 452
   },
   "server/lib/native-subagent-spend.ts": {
    "slice": "core",
@@ -1809,7 +1825,7 @@
   },
   "server/lib/native-subagents.ts": {
    "slice": "core",
-   "lines": 1236
+   "lines": 1248
   },
   "server/lib/ndjson-lines.ts": {
    "slice": "S11",
@@ -1818,6 +1834,10 @@
   "server/lib/no-line-loss.ts": {
    "slice": "S7",
    "lines": 30
+  },
+  "server/lib/node-card.ts": {
+   "slice": "S12",
+   "lines": 17
   },
   "server/lib/node-run-create-gate.ts": {
    "slice": "S12",
@@ -2097,7 +2117,7 @@
   },
   "server/lib/project-listing.ts": {
    "slice": "S11",
-   "lines": 47
+   "lines": 65
   },
   "server/lib/project-ref.ts": {
    "slice": "S11",
@@ -2377,7 +2397,7 @@
   },
   "server/lib/stream-catchup-frame.ts": {
    "slice": "core",
-   "lines": 173
+   "lines": 196
   },
   "server/lib/strip-ctrl.ts": {
    "slice": "core",
@@ -2465,7 +2485,7 @@
   },
   "server/lib/subagent-tool-policy.ts": {
    "slice": "core",
-   "lines": 120
+   "lines": 136
   },
   "server/lib/subagent-wait-events.ts": {
    "slice": "core",
@@ -2869,7 +2889,7 @@
   },
   "server/mcp/board-tools.ts": {
    "slice": "S11",
-   "lines": 573
+   "lines": 580
   },
   "server/mcp/bridge-shared.ts": {
    "slice": "S11",
@@ -2913,11 +2933,11 @@
   },
   "server/mcp/goal-tools.ts": {
    "slice": "S11",
-   "lines": 147
+   "lines": 148
   },
   "server/mcp/human-prompt-tools.ts": {
    "slice": "S11",
-   "lines": 309
+   "lines": 339
   },
   "server/mcp/login-notice.ts": {
    "slice": "S11",
@@ -3095,9 +3115,13 @@
    "slice": "S11",
    "lines": 19
   },
+  "server/providers/claude-cloud/account-load.ts": {
+   "slice": "S11",
+   "lines": 35
+  },
   "server/providers/claude-cloud/accounts.ts": {
    "slice": "S11",
-   "lines": 122
+   "lines": 181
   },
   "server/providers/claude-cloud/api.ts": {
    "slice": "S11",
@@ -3129,7 +3153,7 @@
   },
   "server/providers/claude-cloud/node.ts": {
    "slice": "S11",
-   "lines": 793
+   "lines": 794
   },
   "server/providers/claude-cloud/permission-policy.ts": {
    "slice": "S11",
@@ -3139,9 +3163,17 @@
    "slice": "S11",
    "lines": 103
   },
+  "server/providers/claude-cloud/push-refusal.ts": {
+   "slice": "S11",
+   "lines": 32
+  },
   "server/providers/claude-cloud/repo-refusals.ts": {
    "slice": "S11",
    "lines": 36
+  },
+  "server/providers/claude-cloud/session-prompt.ts": {
+   "slice": "S11",
+   "lines": 27
   },
   "server/providers/claude-cloud/session.ts": {
    "slice": "S11",
@@ -3149,7 +3181,7 @@
   },
   "server/providers/claude-cloud/slots.ts": {
    "slice": "S11",
-   "lines": 142
+   "lines": 151
   },
   "server/providers/claude-code-session.ts": {
    "slice": "S11",
@@ -3341,7 +3373,7 @@
   },
   "server/providers/native/agent-loop.ts": {
    "slice": "S11",
-   "lines": 1535
+   "lines": 1538
   },
   "server/providers/native/auth.ts": {
    "slice": "S11",
@@ -3573,7 +3605,7 @@
   },
   "server/providers/usage-fallback.ts": {
    "slice": "S11",
-   "lines": 91
+   "lines": 93
   },
   "server/pty-bridge-platform.mjs": {
    "slice": "core",
@@ -3625,7 +3657,7 @@
   },
   "server/route-table.ts": {
    "slice": "core",
-   "lines": 140
+   "lines": 141
   },
   "server/routes/access-gate.ts": {
    "slice": "S2",
@@ -3765,7 +3797,7 @@
   },
   "server/routes/chat-stream-setup.ts": {
    "slice": "S11",
-   "lines": 542
+   "lines": 546
   },
   "server/routes/chat-timers.ts": {
    "slice": "S11",
@@ -3781,7 +3813,7 @@
   },
   "server/routes/chat.ts": {
    "slice": "S11",
-   "lines": 1035
+   "lines": 1043
   },
   "server/routes/checkpoints.ts": {
    "slice": "S9",
@@ -3851,6 +3883,10 @@
    "slice": "S8",
    "lines": 150
   },
+  "server/routes/disk-space.ts": {
+   "slice": "S3",
+   "lines": 15
+  },
   "server/routes/dispatch-defaults.ts": {
    "slice": "S12",
    "lines": 33
@@ -3873,7 +3909,7 @@
   },
   "server/routes/fork.ts": {
    "slice": "S11",
-   "lines": 185
+   "lines": 199
   },
   "server/routes/free-router.ts": {
    "slice": "S8",
@@ -3897,7 +3933,7 @@
   },
   "server/routes/history.ts": {
    "slice": "S11",
-   "lines": 593
+   "lines": 596
   },
   "server/routes/historyCleanupPolicy.ts": {
    "slice": "S11",
@@ -4009,7 +4045,7 @@
   },
   "server/routes/person-key.ts": {
    "slice": "S11",
-   "lines": 75
+   "lines": 77
   },
   "server/routes/plan.ts": {
    "slice": "S12",
@@ -4093,7 +4129,7 @@
   },
   "server/routes/reattachMerge.ts": {
    "slice": "S11",
-   "lines": 196
+   "lines": 212
   },
   "server/routes/regenerate-evidence.ts": {
    "slice": "S11",
@@ -4161,7 +4197,7 @@
   },
   "server/routes/tasks-board.ts": {
    "slice": "S12",
-   "lines": 1625
+   "lines": 1628
   },
   "server/routes/tasks-card-refs.ts": {
    "slice": "S12",
@@ -4229,7 +4265,7 @@
   },
   "server/routes/tasks-opts.ts": {
    "slice": "core",
-   "lines": 428
+   "lines": 430
   },
   "server/routes/tasks-reap.ts": {
    "slice": "S12",
@@ -4301,7 +4337,7 @@
   },
   "server/routes/terminal.ts": {
    "slice": "S5",
-   "lines": 1340
+   "lines": 1352
   },
   "server/routes/tool-sources.ts": {
    "slice": "S8",
@@ -4325,7 +4361,7 @@
   },
   "server/routes/topics-projects.ts": {
    "slice": "S11",
-   "lines": 372
+   "lines": 375
   },
   "server/routes/topics-session-control.ts": {
    "slice": "S11",
@@ -4341,11 +4377,11 @@
   },
   "server/routes/topics-update.ts": {
    "slice": "S11",
-   "lines": 373
+   "lines": 381
   },
   "server/routes/topics.ts": {
    "slice": "S11",
-   "lines": 1508
+   "lines": 1526
   },
   "server/routes/transcript-import.ts": {
    "slice": "S11",
@@ -4357,7 +4393,7 @@
   },
   "server/routes/usage.ts": {
    "slice": "S7",
-   "lines": 309
+   "lines": 317
   },
   "server/routes/views.ts": {
    "slice": "S6",
@@ -4507,6 +4543,14 @@
    "slice": "core",
    "lines": 794
   },
+  "server/services/approval-merge-group-gate.ts": {
+   "slice": "S12",
+   "lines": 65
+  },
+  "server/services/approval-merge-group.ts": {
+   "slice": "S12",
+   "lines": 228
+  },
   "server/services/approve-delivery-guard.ts": {
    "slice": "S12",
    "lines": 341
@@ -4533,7 +4577,7 @@
   },
   "server/services/board-actions.ts": {
    "slice": "S12",
-   "lines": 175
+   "lines": 173
   },
   "server/services/board-ask-routing.ts": {
    "slice": "core",
@@ -4597,7 +4641,7 @@
   },
   "server/services/card-outcome-wake.ts": {
    "slice": "core",
-   "lines": 273
+   "lines": 341
   },
   "server/services/card-own-branches.ts": {
    "slice": "S12",
@@ -4605,7 +4649,7 @@
   },
   "server/services/card-pull-request.ts": {
    "slice": "S12",
-   "lines": 181
+   "lines": 187
   },
   "server/services/card-spend-cap.ts": {
    "slice": "S12",
@@ -4754,6 +4798,10 @@
   "server/services/discord-presence.ts": {
    "slice": "core",
    "lines": 365
+  },
+  "server/services/disk-space-service.ts": {
+   "slice": "S12",
+   "lines": 157
   },
   "server/services/dispatch-admission-parity-helpers.ts": {
    "slice": "core",
@@ -4957,7 +5005,7 @@
   },
   "server/services/land-gate.ts": {
    "slice": "S12",
-   "lines": 24
+   "lines": 44
   },
   "server/services/land-merge-queue.ts": {
    "slice": "S12",
@@ -5001,7 +5049,7 @@
   },
   "server/services/landing-path.ts": {
    "slice": "S12",
-   "lines": 153
+   "lines": 162
   },
   "server/services/landing-queue.ts": {
    "slice": "S12",
@@ -5085,7 +5133,7 @@
   },
   "server/services/merge-queue-ejection.ts": {
    "slice": "S12",
-   "lines": 207
+   "lines": 242
   },
   "server/services/merge-queue-graphql.ts": {
    "slice": "S12",
@@ -5489,7 +5537,7 @@
   },
   "server/services/task-automerge.ts": {
    "slice": "S12",
-   "lines": 2442
+   "lines": 2445
   },
   "server/services/task-delivery-capture.ts": {
    "slice": "S12",
@@ -5589,7 +5637,7 @@
   },
   "server/services/task-dispatcher-remote-node.ts": {
    "slice": "S12",
-   "lines": 2505
+   "lines": 2520
   },
   "server/services/task-dispatcher-resume.ts": {
    "slice": "S12",
@@ -5765,7 +5813,7 @@
   },
   "server/services/temp-hygiene-service.ts": {
    "slice": "S12",
-   "lines": 147
+   "lines": 158
   },
   "server/services/tool-phrase-fallback.ts": {
    "slice": "S3",
@@ -6097,10 +6145,10 @@
   },
   "server/types.ts": {
    "slice": "S11",
-   "lines": 762
+   "lines": 770
   },
   "server/usage/account-weeks.ts": {
-   "slice": "S12",
+   "slice": "core",
    "lines": 52
   },
   "server/usage/active-quota-account.ts": {
@@ -6116,8 +6164,8 @@
    "lines": 119
   },
   "server/usage/cloud-pace.ts": {
-   "slice": "S12",
-   "lines": 133
+   "slice": "core",
+   "lines": 304
   },
   "server/usage/context-window.ts": {
    "slice": "core",
@@ -6221,7 +6269,7 @@
   },
   "server/utils.ts": {
    "slice": "core",
-   "lines": 1569
+   "lines": 1576
   },
   "server/utils/executable.ts": {
    "slice": "S11",
@@ -6297,7 +6345,7 @@
   },
   "shared/ask-images.ts": {
    "slice": "core",
-   "lines": 54
+   "lines": 64
   },
   "shared/attention.ts": {
    "slice": "core",
@@ -6941,7 +6989,7 @@
   },
   "shared/top-sessions.ts": {
    "slice": "core",
-   "lines": 29
+   "lines": 31
   },
   "shared/topic-changes.ts": {
    "slice": "core",
@@ -6953,7 +7001,7 @@
   },
   "shared/types.ts": {
    "slice": "core",
-   "lines": 1851
+   "lines": 1856
   },
   "shared/usage-shapes.ts": {
    "slice": "core",
@@ -7013,7 +7061,7 @@
   },
   "shared/ws-outbound.ts": {
    "slice": "S4",
-   "lines": 1883
+   "lines": 1887
   }
  },
  "routes": [
@@ -7026,7 +7074,7 @@
    ],
    "kind": "exact",
    "path": "/api/topics",
-   "at": "server/routes/topics.ts:472"
+   "at": "server/routes/topics.ts:473"
   },
   {
    "contract": true,
@@ -7037,7 +7085,7 @@
    ],
    "kind": "exact",
    "path": "/api/topics/streaming",
-   "at": "server/routes/topics.ts:511"
+   "at": "server/routes/topics.ts:512"
   },
   {
    "contract": true,
@@ -7048,10 +7096,10 @@
    ],
    "kind": "exact",
    "path": "/api/topics/previews",
-   "at": "server/routes/topics.ts:588"
+   "at": "server/routes/topics.ts:589"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7059,7 +7107,7 @@
    ],
    "kind": "prefix",
    "path": "/api/slash-commands/",
-   "at": "server/routes/topics.ts:604"
+   "at": "server/routes/topics.ts:605"
   },
   {
    "contract": true,
@@ -7070,16 +7118,16 @@
    ],
    "kind": "exact",
    "path": "/api/slash-commands",
-   "at": "server/routes/topics.ts:612"
+   "at": "server/routes/topics.ts:613"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/topics\\/([^/]+)\\/resumable-sessions$/",
-   "at": "server/routes/topics.ts:642"
+   "at": "server/routes/topics.ts:643"
   },
   {
    "contract": true,
@@ -7090,10 +7138,10 @@
    ],
    "kind": "exact",
    "path": "/api/topics",
-   "at": "server/routes/topics.ts:655"
+   "at": "server/routes/topics.ts:656"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7101,10 +7149,10 @@
    ],
    "kind": "exact",
    "path": "/api/topics/adopt-claude",
-   "at": "server/routes/topics.ts:761"
+   "at": "server/routes/topics.ts:779"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7112,10 +7160,10 @@
    ],
    "kind": "exact",
    "path": "/api/topics/bulk-archive",
-   "at": "server/routes/topics.ts:975"
+   "at": "server/routes/topics.ts:993"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7123,10 +7171,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/link",
-   "at": "server/routes/topics.ts:1073"
+   "at": "server/routes/topics.ts:1091"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7134,10 +7182,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/link/:targetId",
-   "at": "server/routes/topics.ts:1096"
+   "at": "server/routes/topics.ts:1114"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7145,7 +7193,7 @@
    ],
    "kind": "exact",
    "path": "/api/topics/reorder",
-   "at": "server/routes/topics.ts:1113"
+   "at": "server/routes/topics.ts:1131"
   },
   {
    "contract": true,
@@ -7156,10 +7204,10 @@
    ],
    "kind": "exact",
    "path": "/api/unread",
-   "at": "server/routes/topics.ts:1134"
+   "at": "server/routes/topics.ts:1152"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7167,10 +7215,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/move-to-project",
-   "at": "server/routes/topics.ts:1168"
+   "at": "server/routes/topics.ts:1186"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7178,7 +7226,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/system-message",
-   "at": "server/routes/topics.ts:1220"
+   "at": "server/routes/topics.ts:1238"
   },
   {
    "contract": true,
@@ -7189,7 +7237,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id",
-   "at": "server/routes/topics.ts:1242"
+   "at": "server/routes/topics.ts:1260"
   },
   {
    "contract": true,
@@ -7200,10 +7248,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/messages",
-   "at": "server/routes/topics.ts:1256"
+   "at": "server/routes/topics.ts:1274"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7211,10 +7259,10 @@
    ],
    "kind": "regex",
    "path": "/^\\/api\\/topics\\/([^/]+)\\/resumable-sessions$/",
-   "at": "server/routes/topics.ts:1274"
+   "at": "server/routes/topics.ts:1292"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7222,10 +7270,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/messages/:messageId",
-   "at": "server/routes/topics.ts:1285"
+   "at": "server/routes/topics.ts:1303"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7233,10 +7281,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/changes",
-   "at": "server/routes/topics.ts:1299"
+   "at": "server/routes/topics.ts:1317"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7244,10 +7292,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/changes/diff",
-   "at": "server/routes/topics.ts:1315"
+   "at": "server/routes/topics.ts:1333"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7255,7 +7303,7 @@
    ],
    "kind": "exact",
    "path": "/api/search",
-   "at": "server/routes/topics.ts:1343"
+   "at": "server/routes/topics.ts:1361"
   },
   {
    "contract": true,
@@ -7266,19 +7314,19 @@
    ],
    "kind": "exact",
    "path": "/api/test/seed-message",
-   "at": "server/routes/topics.ts:1368"
+   "at": "server/routes/topics.ts:1386"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
    "kind": "pattern",
    "path": "/api/topics/:id/preview",
-   "at": "server/routes/topics.ts:1458"
+   "at": "server/routes/topics.ts:1476"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7289,7 +7337,7 @@
    "at": "server/routes/autoname.ts:25"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7300,16 +7348,16 @@
    "at": "server/routes/transcript-import.ts:13"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
    "kind": "pattern",
    "path": "/api/messages/:messageId/tool/:toolCallId/detail",
-   "at": "server/routes/history.ts:524"
+   "at": "server/routes/history.ts:527"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7317,10 +7365,10 @@
    ],
    "kind": "exact",
    "path": "/api/history-find",
-   "at": "server/routes/history.ts:570"
+   "at": "server/routes/history.ts:573"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7331,7 +7379,7 @@
    "at": "server/routes/edit.ts:252"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7342,7 +7390,7 @@
    "at": "server/routes/edit.ts:333"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7350,10 +7398,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/side-question",
-   "at": "server/routes/fork.ts:61"
+   "at": "server/routes/fork.ts:62"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7361,10 +7409,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/fork",
-   "at": "server/routes/fork.ts:79"
+   "at": "server/routes/fork.ts:80"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7372,16 +7420,16 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/side-question",
-   "at": "server/routes/fork.ts:79"
+   "at": "server/routes/fork.ts:80"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
    "kind": "pattern",
    "path": "/api/topics/:id/side-question",
-   "at": "server/routes/fork.ts:96"
+   "at": "server/routes/fork.ts:97"
   },
   {
    "contract": true,
@@ -7392,10 +7440,10 @@
    ],
    "kind": "exact",
    "path": "/api/chat/steer",
-   "at": "server/routes/chat.ts:404"
+   "at": "server/routes/chat.ts:405"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7403,10 +7451,10 @@
    ],
    "kind": "exact",
    "path": "/api/chat",
-   "at": "server/routes/chat.ts:410"
+   "at": "server/routes/chat.ts:411"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7417,7 +7465,7 @@
    "at": "server/routes/permission.ts:163"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7428,7 +7476,7 @@
    "at": "server/routes/permission.ts:356"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7450,7 +7498,7 @@
    "at": "server/routes/permission.ts:687"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7461,7 +7509,7 @@
    "at": "server/routes/permission.ts:690"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7472,7 +7520,7 @@
    "at": "server/routes/permission.ts:702"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7483,7 +7531,7 @@
    "at": "server/routes/outbound.ts:352"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7494,7 +7542,7 @@
    "at": "server/routes/outbound.ts:508"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
@@ -7503,7 +7551,7 @@
    "at": "server/routes/browser-bridge.ts:321"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
@@ -7512,7 +7560,7 @@
    "at": "server/routes/browser-bridge.ts:333"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7523,7 +7571,7 @@
    "at": "server/routes/browser-bridge.ts:365"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7534,7 +7582,7 @@
    "at": "server/routes/browser-bridge.ts:365"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7545,7 +7593,7 @@
    "at": "server/routes/browser-bridge.ts:542"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7556,7 +7604,7 @@
    "at": "server/routes/browser-bridge.ts:542"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7567,7 +7615,7 @@
    "at": "server/routes/browser-bridge.ts:577"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7578,7 +7626,7 @@
    "at": "server/routes/browser-bridge.ts:577"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7589,7 +7637,7 @@
    "at": "server/routes/browser-bridge.ts:634"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7600,7 +7648,7 @@
    "at": "server/routes/browser-bridge.ts:634"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7611,7 +7659,7 @@
    "at": "server/routes/browser-bridge.ts:739"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7622,7 +7670,7 @@
    "at": "server/routes/browser-bridge.ts:739"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7633,7 +7681,7 @@
    "at": "server/routes/browser-bridge.ts:772"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7652,7 +7700,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id",
-   "at": "server/routes/topics-update.ts:53"
+   "at": "server/routes/topics-update.ts:54"
   },
   {
    "contract": true,
@@ -7663,10 +7711,10 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id",
-   "at": "server/routes/topics-update.ts:294"
+   "at": "server/routes/topics-update.ts:302"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7677,7 +7725,7 @@
    "at": "server/routes/chat-move.ts:69"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7688,7 +7736,7 @@
    "at": "server/routes/chat-move.ts:86"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7700,7 +7748,7 @@
    "at": "server/routes/chat-move.ts:97"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
@@ -7709,7 +7757,7 @@
    "at": "server/routes/person-key.ts:40"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": null,
@@ -7740,7 +7788,7 @@
    "at": "server/routes/person-key.ts:67"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7751,7 +7799,7 @@
    "at": "server/routes/topics-session-control.ts:53"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7762,7 +7810,7 @@
    "at": "server/routes/topics-session-control.ts:53"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7773,7 +7821,7 @@
    "at": "server/routes/topics-session-control.ts:53"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7784,7 +7832,7 @@
    "at": "server/routes/topics-session-control.ts:53"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7806,7 +7854,7 @@
    "at": "server/routes/topics-tool-response.ts:39"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7817,7 +7865,7 @@
    "at": "server/routes/topics-tool-response.ts:57"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7850,7 +7898,7 @@
    "at": "server/routes/topics-commands.ts:235"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7861,7 +7909,7 @@
    "at": "server/routes/topics-commands.ts:240"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7872,7 +7920,7 @@
    "at": "server/routes/topics-commands.ts:248"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "topicsRouter",
    "slice": "S11",
    "methods": [
@@ -7883,7 +7931,7 @@
    "at": "server/routes/topics-commands.ts:259"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "orchestratorSessionsRouter",
    "slice": "S11",
    "methods": null,
@@ -7903,7 +7951,7 @@
    "at": "server/routes/voice.ts:44"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "voiceRouter",
    "slice": "S8",
    "methods": [
@@ -7914,7 +7962,7 @@
    "at": "server/routes/voice.ts:61"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "voiceRouter",
    "slice": "S8",
    "methods": [
@@ -7925,7 +7973,7 @@
    "at": "server/routes/voice.ts:89"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "voiceRouter",
    "slice": "S8",
    "methods": [
@@ -7936,7 +7984,7 @@
    "at": "server/routes/voice.ts:103"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "voiceRouter",
    "slice": "S8",
    "methods": [
@@ -7947,7 +7995,7 @@
    "at": "server/routes/voice.ts:139"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "voiceRouter",
    "slice": "S8",
    "methods": [
@@ -8038,6 +8086,28 @@
   },
   {
    "contract": false,
+   "router": "diskSpaceRouter",
+   "slice": "S3",
+   "methods": [
+    "GET"
+   ],
+   "kind": "exact",
+   "path": "/api/disk-space",
+   "at": "server/routes/disk-space.ts:7"
+  },
+  {
+   "contract": false,
+   "router": "diskSpaceRouter",
+   "slice": "S3",
+   "methods": [
+    "POST"
+   ],
+   "kind": "exact",
+   "path": "/api/disk-space/measure",
+   "at": "server/routes/disk-space.ts:8"
+  },
+  {
+   "contract": false,
    "router": "branchesRouter",
    "slice": "S3",
    "methods": [
@@ -8081,7 +8151,7 @@
    "at": "server/routes/projects.ts:226"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8114,7 +8184,7 @@
    "at": "server/routes/projects.ts:410"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8125,7 +8195,7 @@
    "at": "server/routes/projects.ts:418"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8136,7 +8206,7 @@
    "at": "server/routes/projects.ts:441"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8147,7 +8217,7 @@
    "at": "server/routes/projects.ts:452"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8158,7 +8228,7 @@
    "at": "server/routes/projects.ts:466"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8180,7 +8250,7 @@
    "at": "server/routes/projects.ts:493"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8192,7 +8262,7 @@
    "at": "server/routes/projects.ts:567"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8205,7 +8275,7 @@
    "at": "server/routes/projects.ts:582"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8216,7 +8286,7 @@
    "at": "server/routes/projects.ts:751"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "projectsRouter",
    "slice": "S9",
    "methods": [
@@ -8260,7 +8330,7 @@
    "at": "server/routes/worktrees.ts:179"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": [
@@ -8282,7 +8352,7 @@
    "at": "server/routes/worktrees.ts:216"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8291,7 +8361,7 @@
    "at": "server/routes/worktrees.ts:224"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8300,7 +8370,7 @@
    "at": "server/routes/worktrees.ts:229"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": [
@@ -8311,7 +8381,7 @@
    "at": "server/routes/worktrees.ts:245"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": [
@@ -8322,7 +8392,7 @@
    "at": "server/routes/worktrees.ts:255"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "worktreesRouter",
    "slice": "S9",
    "methods": [
@@ -8335,7 +8405,7 @@
    "at": "server/routes/worktrees.ts:319"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machineWorktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8344,7 +8414,7 @@
    "at": "server/routes/machine-worktrees.ts:58"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machineWorktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8353,7 +8423,7 @@
    "at": "server/routes/machine-worktrees.ts:58"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machineWorktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8362,7 +8432,7 @@
    "at": "server/routes/machine-worktrees.ts:58"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8384,7 +8454,7 @@
    "at": "server/routes/machines.ts:256"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8395,7 +8465,7 @@
    "at": "server/routes/machines.ts:266"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8418,7 +8488,7 @@
    "at": "server/routes/machines.ts:409"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8429,7 +8499,7 @@
    "at": "server/routes/machines.ts:426"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8440,7 +8510,7 @@
    "at": "server/routes/machines.ts:451"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8452,7 +8522,7 @@
    "at": "server/routes/machines.ts:492"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "machinesRouter",
    "slice": "S9",
    "methods": [
@@ -8465,7 +8535,7 @@
    "at": "server/routes/machines.ts:514"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodePrimaryRouter",
    "slice": "S9",
    "methods": null,
@@ -8474,7 +8544,7 @@
    "at": "server/routes/nodes-primary.ts:92"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodePrimaryRouter",
    "slice": "S9",
    "methods": null,
@@ -8483,7 +8553,7 @@
    "at": "server/routes/nodes-primary.ts:92"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodePrimaryRouter",
    "slice": "S9",
    "methods": null,
@@ -8492,7 +8562,7 @@
    "at": "server/routes/nodes-primary.ts:92"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodeWorktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8501,7 +8571,7 @@
    "at": "server/routes/nodes-worktrees.ts:99"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodeWorktreesRouter",
    "slice": "S9",
    "methods": null,
@@ -8510,7 +8580,7 @@
    "at": "server/routes/nodes-worktrees.ts:109"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": null,
@@ -8519,7 +8589,7 @@
    "at": "server/routes/nodes.ts:321"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": null,
@@ -8539,7 +8609,7 @@
    "at": "server/routes/nodes.ts:334"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8561,7 +8631,7 @@
    "at": "server/routes/nodes.ts:370"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8572,7 +8642,7 @@
    "at": "server/routes/nodes.ts:383"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8584,7 +8654,7 @@
    "at": "server/routes/nodes.ts:388"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8595,7 +8665,7 @@
    "at": "server/routes/nodes.ts:431"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8606,7 +8676,7 @@
    "at": "server/routes/nodes.ts:500"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8617,7 +8687,7 @@
    "at": "server/routes/nodes.ts:509"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8628,7 +8698,7 @@
    "at": "server/routes/nodes.ts:544"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8639,7 +8709,7 @@
    "at": "server/routes/nodes.ts:559"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8650,7 +8720,7 @@
    "at": "server/routes/nodes.ts:623"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8661,7 +8731,7 @@
    "at": "server/routes/nodes.ts:779"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8672,7 +8742,7 @@
    "at": "server/routes/nodes.ts:813"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8683,7 +8753,7 @@
    "at": "server/routes/nodes.ts:851"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8694,7 +8764,7 @@
    "at": "server/routes/nodes.ts:854"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -8706,7 +8776,7 @@
    "at": "server/routes/nodes.ts:860"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "nodesRouter",
    "slice": "S9",
    "methods": [
@@ -9246,7 +9316,7 @@
    "at": "server/routes/browser.ts:115"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": null,
@@ -9266,7 +9336,7 @@
    "at": "server/routes/browser.ts:143"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9288,7 +9358,7 @@
    "at": "server/routes/browser.ts:186"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9299,7 +9369,7 @@
    "at": "server/routes/browser.ts:200"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9310,7 +9380,7 @@
    "at": "server/routes/browser.ts:216"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9321,7 +9391,7 @@
    "at": "server/routes/browser.ts:221"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9332,7 +9402,7 @@
    "at": "server/routes/browser.ts:250"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9343,7 +9413,7 @@
    "at": "server/routes/browser.ts:274"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9354,7 +9424,7 @@
    "at": "server/routes/browser.ts:291"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9365,7 +9435,7 @@
    "at": "server/routes/browser.ts:310"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9376,7 +9446,7 @@
    "at": "server/routes/browser.ts:326"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9387,7 +9457,7 @@
    "at": "server/routes/browser.ts:346"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9398,7 +9468,7 @@
    "at": "server/routes/browser.ts:369"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9409,7 +9479,7 @@
    "at": "server/routes/browser.ts:385"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9420,7 +9490,7 @@
    "at": "server/routes/browser.ts:399"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9431,7 +9501,7 @@
    "at": "server/routes/browser.ts:417"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9442,7 +9512,7 @@
    "at": "server/routes/browser.ts:433"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9453,7 +9523,7 @@
    "at": "server/routes/browser.ts:449"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9464,7 +9534,7 @@
    "at": "server/routes/browser.ts:467"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9475,7 +9545,7 @@
    "at": "server/routes/browser.ts:482"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9486,7 +9556,7 @@
    "at": "server/routes/browser.ts:507"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9497,7 +9567,7 @@
    "at": "server/routes/browser.ts:519"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9508,7 +9578,7 @@
    "at": "server/routes/browser.ts:543"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9519,7 +9589,7 @@
    "at": "server/routes/browser.ts:567"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9530,7 +9600,7 @@
    "at": "server/routes/browser.ts:682"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9541,7 +9611,7 @@
    "at": "server/routes/browser.ts:694"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9552,7 +9622,7 @@
    "at": "server/routes/browser.ts:706"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "browserRouter",
    "slice": "S10",
    "methods": [
@@ -9563,7 +9633,7 @@
    "at": "server/routes/browser.ts:712"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "cronRouter",
    "slice": "S12",
    "methods": [
@@ -9585,7 +9655,7 @@
    "at": "server/routes/cron.ts:118"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "cronRouter",
    "slice": "S12",
    "methods": [
@@ -9596,7 +9666,7 @@
    "at": "server/routes/cron.ts:122"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "cronRouter",
    "slice": "S12",
    "methods": [
@@ -9607,7 +9677,7 @@
    "at": "server/routes/cron.ts:131"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "cronRouter",
    "slice": "S12",
    "methods": [
@@ -9618,7 +9688,7 @@
    "at": "server/routes/cron.ts:144"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "cronRouter",
    "slice": "S12",
    "methods": [
@@ -9662,7 +9732,7 @@
    "at": "server/routes/context.ts:76"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "contextRouter",
    "slice": "S8",
    "methods": [
@@ -9673,22 +9743,22 @@
    "at": "server/routes/context.ts:151"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "exact",
    "path": "/api/terminal",
-   "at": "server/routes/terminal.ts:241"
+   "at": "server/routes/terminal.ts:242"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/[^/]+\\/agents(\\/|$)/",
-   "at": "server/routes/terminal.ts:241"
+   "at": "server/routes/terminal.ts:242"
   },
   {
    "contract": true,
@@ -9699,10 +9769,10 @@
    ],
    "kind": "exact",
    "path": "/api/terminal/sessions",
-   "at": "server/routes/terminal.ts:267"
+   "at": "server/routes/terminal.ts:268"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9710,10 +9780,10 @@
    ],
    "kind": "exact",
    "path": "/api/terminal/sessions",
-   "at": "server/routes/terminal.ts:319"
+   "at": "server/routes/terminal.ts:320"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9721,10 +9791,10 @@
    ],
    "kind": "exact",
    "path": "/api/terminal/create",
-   "at": "server/routes/terminal.ts:319"
+   "at": "server/routes/terminal.ts:320"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9732,10 +9802,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/buffer",
-   "at": "server/routes/terminal.ts:418"
+   "at": "server/routes/terminal.ts:419"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9743,10 +9813,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/screen",
-   "at": "server/routes/terminal.ts:437"
+   "at": "server/routes/terminal.ts:438"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9754,10 +9824,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/send",
-   "at": "server/routes/terminal.ts:465"
+   "at": "server/routes/terminal.ts:466"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9765,10 +9835,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/resize",
-   "at": "server/routes/terminal.ts:488"
+   "at": "server/routes/terminal.ts:489"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9776,10 +9846,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/:id/resize",
-   "at": "server/routes/terminal.ts:488"
+   "at": "server/routes/terminal.ts:489"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9787,10 +9857,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id",
-   "at": "server/routes/terminal.ts:505"
+   "at": "server/routes/terminal.ts:506"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9798,10 +9868,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/:id",
-   "at": "server/routes/terminal.ts:505"
+   "at": "server/routes/terminal.ts:506"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9809,7 +9879,7 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id",
-   "at": "server/routes/terminal.ts:522"
+   "at": "server/routes/terminal.ts:523"
   },
   {
    "contract": true,
@@ -9820,10 +9890,10 @@
    ],
    "kind": "exact",
    "path": "/api/terminal/sessions/dormant",
-   "at": "server/routes/terminal.ts:552"
+   "at": "server/routes/terminal.ts:553"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9831,10 +9901,10 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/revive",
-   "at": "server/routes/terminal.ts:568"
+   "at": "server/routes/terminal.ts:569"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9842,64 +9912,64 @@
    ],
    "kind": "pattern",
    "path": "/api/terminal/sessions/:id/reload",
-   "at": "server/routes/terminal.ts:634"
+   "at": "server/routes/terminal.ts:635"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/spawn",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/send",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/read",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/stop",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": null,
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/wait",
-   "at": "server/routes/terminal.ts:721"
+   "at": "server/routes/terminal.ts:722"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9907,10 +9977,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/spawn",
-   "at": "server/routes/terminal.ts:732"
+   "at": "server/routes/terminal.ts:744"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9918,10 +9988,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents",
-   "at": "server/routes/terminal.ts:984"
+   "at": "server/routes/terminal.ts:996"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9929,10 +9999,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/send",
-   "at": "server/routes/terminal.ts:1017"
+   "at": "server/routes/terminal.ts:1029"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9940,10 +10010,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/read",
-   "at": "server/routes/terminal.ts:1137"
+   "at": "server/routes/terminal.ts:1149"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9951,10 +10021,10 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/wait",
-   "at": "server/routes/terminal.ts:1186"
+   "at": "server/routes/terminal.ts:1198"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "terminalRouter",
    "slice": "S5",
    "methods": [
@@ -9962,7 +10032,7 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/agents/:agentId/stop",
-   "at": "server/routes/terminal.ts:1200"
+   "at": "server/routes/terminal.ts:1212"
   },
   {
    "contract": true,
@@ -9976,7 +10046,7 @@
    "at": "server/routes/status.ts:237"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "statusRouter",
    "slice": "S7",
    "methods": [
@@ -10057,7 +10127,7 @@
    "at": "server/routes/memory.ts:97"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryRouter",
    "slice": "S8",
    "methods": [
@@ -10068,7 +10138,7 @@
    "at": "server/routes/memory.ts:108"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryRouter",
    "slice": "S8",
    "methods": [
@@ -10079,7 +10149,7 @@
    "at": "server/routes/memory.ts:126"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryRouter",
    "slice": "S8",
    "methods": [
@@ -10090,7 +10160,7 @@
    "at": "server/routes/memory.ts:138"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryRouter",
    "slice": "S8",
    "methods": [
@@ -10113,7 +10183,7 @@
    "at": "server/routes/mcp.ts:89"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": null,
@@ -10133,7 +10203,7 @@
    "at": "server/routes/mcp.ts:110"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10144,7 +10214,7 @@
    "at": "server/routes/mcp.ts:134"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10155,7 +10225,7 @@
    "at": "server/routes/mcp.ts:154"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10177,7 +10247,7 @@
    "at": "server/routes/mcp.ts:191"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10188,7 +10258,7 @@
    "at": "server/routes/mcp.ts:206"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10199,7 +10269,7 @@
    "at": "server/routes/mcp.ts:221"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10210,7 +10280,7 @@
    "at": "server/routes/mcp.ts:233"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mcpRouter",
    "slice": "S8",
    "methods": [
@@ -10221,7 +10291,7 @@
    "at": "server/routes/mcp.ts:251"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "sessionEnvironmentRouter",
    "slice": "S5",
    "methods": [
@@ -10265,7 +10335,7 @@
    "at": "server/routes/live-terminals.ts:31"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "liveTerminalsRouter",
    "slice": "S5",
    "methods": [
@@ -10277,7 +10347,7 @@
    "at": "server/routes/live-terminals.ts:37"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "liveTerminalsRouter",
    "slice": "S5",
    "methods": [
@@ -10288,7 +10358,7 @@
    "at": "server/routes/live-terminals.ts:41"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "liveTerminalsRouter",
    "slice": "S5",
    "methods": [
@@ -10299,7 +10369,7 @@
    "at": "server/routes/live-terminals.ts:47"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": null,
@@ -10308,7 +10378,7 @@
    "at": "server/routes/checkpoints.ts:115"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10319,7 +10389,7 @@
    "at": "server/routes/checkpoints.ts:130"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10330,7 +10400,7 @@
    "at": "server/routes/checkpoints.ts:139"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10341,7 +10411,7 @@
    "at": "server/routes/checkpoints.ts:207"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10352,7 +10422,7 @@
    "at": "server/routes/checkpoints.ts:220"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10363,7 +10433,7 @@
    "at": "server/routes/checkpoints.ts:282"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10374,7 +10444,7 @@
    "at": "server/routes/checkpoints.ts:340"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "checkpointsRouter",
    "slice": "S9",
    "methods": [
@@ -10396,7 +10466,7 @@
    "at": "server/routes/goals.ts:91"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10407,7 +10477,7 @@
    "at": "server/routes/goals.ts:95"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10420,7 +10490,7 @@
    "at": "server/routes/goals.ts:101"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10433,7 +10503,7 @@
    "at": "server/routes/goals.ts:101"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10444,7 +10514,7 @@
    "at": "server/routes/goals.ts:125"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10455,7 +10525,7 @@
    "at": "server/routes/goals.ts:132"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10466,7 +10536,7 @@
    "at": "server/routes/goals.ts:147"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10477,7 +10547,7 @@
    "at": "server/routes/goals.ts:169"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10488,7 +10558,7 @@
    "at": "server/routes/goals.ts:196"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10501,7 +10571,7 @@
    "at": "server/routes/goals.ts:224"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10512,7 +10582,7 @@
    "at": "server/routes/goals.ts:276"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10523,7 +10593,7 @@
    "at": "server/routes/goals.ts:294"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "goalsRouter",
    "slice": "S11",
    "methods": [
@@ -10545,7 +10615,7 @@
    "at": "server/routes/open.ts:27"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "contextPreviewRouter",
    "slice": "S8",
    "methods": [
@@ -10556,7 +10626,7 @@
    "at": "server/routes/context-preview.ts:47"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "contextPreviewRouter",
    "slice": "S8",
    "methods": [
@@ -10567,7 +10637,7 @@
    "at": "server/routes/context-preview.ts:99"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "contextPreviewRouter",
    "slice": "S8",
    "methods": [
@@ -10633,7 +10703,7 @@
    "at": "server/routes/auth.ts:596"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10655,7 +10725,7 @@
    "at": "server/routes/auth.ts:668"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10666,7 +10736,7 @@
    "at": "server/routes/auth.ts:698"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10677,7 +10747,7 @@
    "at": "server/routes/auth.ts:748"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": null,
@@ -10742,7 +10812,7 @@
    "at": "server/routes/auth.ts:1051"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10753,7 +10823,7 @@
    "at": "server/routes/auth.ts:1109"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10764,7 +10834,7 @@
    "at": "server/routes/auth.ts:1163"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10775,7 +10845,7 @@
    "at": "server/routes/auth.ts:1211"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10786,7 +10856,7 @@
    "at": "server/routes/auth.ts:1254"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10826,7 +10896,7 @@
    "at": "server/routes/auth.ts:1610"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "authRouter",
    "slice": "S6",
    "methods": [
@@ -10876,7 +10946,7 @@
    "at": "server/routes/account.ts:71"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "accountRouter",
    "slice": "S6",
    "methods": [
@@ -10887,7 +10957,7 @@
    "at": "server/routes/account.ts:76"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "accountRouter",
    "slice": "S6",
    "methods": [
@@ -10898,7 +10968,7 @@
    "at": "server/routes/account.ts:81"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "accountRouter",
    "slice": "S6",
    "methods": [
@@ -10909,7 +10979,7 @@
    "at": "server/routes/account.ts:96"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "accountRouter",
    "slice": "S6",
    "methods": [
@@ -10943,7 +11013,7 @@
    "at": "server/routes/people.ts:382"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -10952,7 +11022,7 @@
    "at": "server/routes/people.ts:388"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -10961,7 +11031,7 @@
    "at": "server/routes/people.ts:415"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -10970,7 +11040,7 @@
    "at": "server/routes/people.ts:415"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": [
@@ -10981,7 +11051,7 @@
    "at": "server/routes/people.ts:432"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": [
@@ -10992,7 +11062,7 @@
    "at": "server/routes/people.ts:457"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -11001,7 +11071,7 @@
    "at": "server/routes/people.ts:462"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -11010,7 +11080,7 @@
    "at": "server/routes/people.ts:515"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -11019,7 +11089,7 @@
    "at": "server/routes/people.ts:515"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": [
@@ -11030,7 +11100,7 @@
    "at": "server/routes/people.ts:535"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": null,
@@ -11039,7 +11109,7 @@
    "at": "server/routes/people.ts:543"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "peopleRouter",
    "slice": "S6",
    "methods": [
@@ -11076,7 +11146,7 @@
    "at": "server/routes/billing.ts:74"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "billingRouter",
    "slice": "S6",
    "methods": [
@@ -11100,7 +11170,7 @@
    "at": "server/routes/billing.ts:74"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "billingRouter",
    "slice": "S6",
    "methods": [
@@ -11111,7 +11181,7 @@
    "at": "server/routes/billing.ts:81"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "billingRouter",
    "slice": "S6",
    "methods": [
@@ -11122,7 +11192,7 @@
    "at": "server/routes/billing.ts:86"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "billingRouter",
    "slice": "S6",
    "methods": [
@@ -11210,7 +11280,7 @@
    "at": "server/routes/usage.ts:137"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "usageRouter",
    "slice": "S7",
    "methods": [
@@ -11218,7 +11288,7 @@
    ],
    "kind": "exact",
    "path": "/api/usage/top-sessions/send",
-   "at": "server/routes/usage.ts:149"
+   "at": "server/routes/usage.ts:157"
   },
   {
    "contract": true,
@@ -11229,10 +11299,10 @@
    ],
    "kind": "exact",
    "path": "/api/usage/projects",
-   "at": "server/routes/usage.ts:159"
+   "at": "server/routes/usage.ts:167"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "usageRouter",
    "slice": "S7",
    "methods": [
@@ -11240,7 +11310,7 @@
    ],
    "kind": "exact",
    "path": "/api/usage/people/merge",
-   "at": "server/routes/usage.ts:182"
+   "at": "server/routes/usage.ts:190"
   },
   {
    "contract": true,
@@ -11251,10 +11321,10 @@
    ],
    "kind": "exact",
    "path": "/api/usage/people",
-   "at": "server/routes/usage.ts:201"
+   "at": "server/routes/usage.ts:209"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "usageRouter",
    "slice": "S7",
    "methods": [
@@ -11262,10 +11332,10 @@
    ],
    "kind": "prefix",
    "path": "/api/usage/people/",
-   "at": "server/routes/usage.ts:201"
+   "at": "server/routes/usage.ts:209"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "usageRouter",
    "slice": "S7",
    "methods": [
@@ -11273,7 +11343,7 @@
    ],
    "kind": "exact",
    "path": "/api/usage/records",
-   "at": "server/routes/usage.ts:219"
+   "at": "server/routes/usage.ts:227"
   },
   {
    "contract": true,
@@ -11284,7 +11354,7 @@
    ],
    "kind": "exact",
    "path": "/api/usage/projects/quota",
-   "at": "server/routes/usage.ts:245"
+   "at": "server/routes/usage.ts:253"
   },
   {
    "contract": true,
@@ -11309,7 +11379,7 @@
    "at": "server/routes/digest.ts:14"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "digestRouter",
    "slice": "S7",
    "methods": [
@@ -11320,7 +11390,7 @@
    "at": "server/routes/digest.ts:15"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "digestRouter",
    "slice": "S7",
    "methods": [
@@ -11375,7 +11445,7 @@
    "at": "server/routes/profile.ts:115"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": [
@@ -11386,7 +11456,7 @@
    "at": "server/routes/processes.ts:360"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11395,7 +11465,7 @@
    "at": "server/routes/processes.ts:386"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11415,7 +11485,7 @@
    "at": "server/routes/processes.ts:488"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11424,7 +11494,7 @@
    "at": "server/routes/processes.ts:511"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11433,7 +11503,7 @@
    "at": "server/routes/processes.ts:520"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11442,7 +11512,7 @@
    "at": "server/routes/processes.ts:529"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11451,7 +11521,7 @@
    "at": "server/routes/processes.ts:548"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11460,7 +11530,7 @@
    "at": "server/routes/processes.ts:558"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11469,7 +11539,7 @@
    "at": "server/routes/processes.ts:586"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "processesRouter",
    "slice": "S7",
    "methods": null,
@@ -11537,7 +11607,7 @@
    "at": "server/routes/tasks.ts:414"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11551,7 +11621,7 @@
    "at": "server/routes/tasks.ts:414"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11565,7 +11635,7 @@
    "at": "server/routes/tasks.ts:414"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11579,7 +11649,7 @@
    "at": "server/routes/tasks.ts:414"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11593,7 +11663,7 @@
    "at": "server/routes/tasks.ts:414"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11604,7 +11674,7 @@
    "at": "server/routes/tasks.ts:450"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11615,7 +11685,7 @@
    "at": "server/routes/tasks.ts:465"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11626,7 +11696,7 @@
    "at": "server/routes/tasks.ts:515"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11648,7 +11718,7 @@
    "at": "server/routes/tasks.ts:543"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11670,7 +11740,7 @@
    "at": "server/routes/tasks.ts:588"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11681,7 +11751,7 @@
    "at": "server/routes/tasks.ts:629"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11692,7 +11762,7 @@
    "at": "server/routes/tasks.ts:643"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11703,7 +11773,7 @@
    "at": "server/routes/tasks.ts:680"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11715,7 +11785,7 @@
    "at": "server/routes/tasks.ts:761"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11726,7 +11796,7 @@
    "at": "server/routes/tasks.ts:788"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11761,7 +11831,7 @@
    "at": "server/routes/tasks.ts:975"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11773,7 +11843,7 @@
    "at": "server/routes/tasks.ts:1021"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11784,7 +11854,7 @@
    "at": "server/routes/tasks.ts:1146"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11796,7 +11866,7 @@
    "at": "server/routes/tasks.ts:1184"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11808,7 +11878,7 @@
    "at": "server/routes/tasks.ts:1216"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11819,7 +11889,7 @@
    "at": "server/routes/tasks.ts:1357"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11831,7 +11901,7 @@
    "at": "server/routes/tasks.ts:1427"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11842,7 +11912,7 @@
    "at": "server/routes/tasks.ts:1455"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11853,7 +11923,7 @@
    "at": "server/routes/tasks.ts:1496"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11864,7 +11934,7 @@
    "at": "server/routes/tasks.ts:1514"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11875,7 +11945,7 @@
    "at": "server/routes/tasks.ts:1520"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": null,
@@ -11884,7 +11954,7 @@
    "at": "server/routes/tasks.ts:1536"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11895,7 +11965,7 @@
    "at": "server/routes/tasks.ts:1544"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11907,7 +11977,7 @@
    "at": "server/routes/tasks.ts:1587"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11916,19 +11986,19 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/scheduled-cards",
-   "at": "server/routes/tasks-board.ts:218"
+   "at": "server/routes/tasks-board.ts:207"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": null,
    "kind": "pattern",
    "path": "/api/boards/:projectId/scheduled-cards/:scheduleId",
-   "at": "server/routes/tasks-board.ts:233"
+   "at": "server/routes/tasks-board.ts:222"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11936,7 +12006,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/intake/suggest",
-   "at": "server/routes/tasks-board.ts:326"
+   "at": "server/routes/tasks-board.ts:315"
   },
   {
    "contract": true,
@@ -11948,10 +12018,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks",
-   "at": "server/routes/tasks-board.ts:352"
+   "at": "server/routes/tasks-board.ts:341"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11959,10 +12029,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/restore",
-   "at": "server/routes/tasks-board.ts:548"
+   "at": "server/routes/tasks-board.ts:537"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11970,10 +12040,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/start-anyway",
-   "at": "server/routes/tasks-board.ts:561"
+   "at": "server/routes/tasks-board.ts:550"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11981,10 +12051,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/stop",
-   "at": "server/routes/tasks-board.ts:605"
+   "at": "server/routes/tasks-board.ts:594"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -11992,10 +12062,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/move",
-   "at": "server/routes/tasks-board.ts:628"
+   "at": "server/routes/tasks-board.ts:617"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12003,10 +12073,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/merge",
-   "at": "server/routes/tasks-board.ts:656"
+   "at": "server/routes/tasks-board.ts:645"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12014,10 +12084,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/duplicates",
-   "at": "server/routes/tasks-board.ts:685"
+   "at": "server/routes/tasks-board.ts:674"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12025,10 +12095,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/review",
-   "at": "server/routes/tasks-board.ts:711"
+   "at": "server/routes/tasks-board.ts:700"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12036,10 +12106,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/land",
-   "at": "server/routes/tasks-board.ts:1004"
+   "at": "server/routes/tasks-board.ts:1005"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12047,10 +12117,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/land",
-   "at": "server/routes/tasks-board.ts:1040"
+   "at": "server/routes/tasks-board.ts:1043"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12058,10 +12128,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/deploy",
-   "at": "server/routes/tasks-board.ts:1065"
+   "at": "server/routes/tasks-board.ts:1068"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12069,10 +12139,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/preview",
-   "at": "server/routes/tasks-board.ts:1098"
+   "at": "server/routes/tasks-board.ts:1101"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12080,7 +12150,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/retitle",
-   "at": "server/routes/tasks-board.ts:1133"
+   "at": "server/routes/tasks-board.ts:1136"
   },
   {
    "contract": true,
@@ -12091,10 +12161,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/comments",
-   "at": "server/routes/tasks-board.ts:1160"
+   "at": "server/routes/tasks-board.ts:1163"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12104,10 +12174,10 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId",
-   "at": "server/routes/tasks-board.ts:1427"
+   "at": "server/routes/tasks-board.ts:1430"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12118,7 +12188,7 @@
    "at": "server/routes/tasks-board-settings.ts:71"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12130,7 +12200,7 @@
    "at": "server/routes/tasks-board-settings.ts:81"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "tasksRouter",
    "slice": "S12",
    "methods": [
@@ -12164,7 +12234,7 @@
    "at": "server/routes/plan.ts:31"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12175,7 +12245,7 @@
    "at": "server/routes/plan.ts:37"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12186,7 +12256,7 @@
    "at": "server/routes/plan.ts:39"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12197,7 +12267,7 @@
    "at": "server/routes/plan.ts:40"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12208,7 +12278,7 @@
    "at": "server/routes/plan.ts:42"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12219,7 +12289,7 @@
    "at": "server/routes/plan.ts:44"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12230,7 +12300,7 @@
    "at": "server/routes/plan.ts:45"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12241,7 +12311,7 @@
    "at": "server/routes/plan.ts:48"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12252,7 +12322,7 @@
    "at": "server/routes/plan.ts:49"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12263,7 +12333,7 @@
    "at": "server/routes/plan.ts:51"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "planRouter",
    "slice": "S12",
    "methods": [
@@ -12296,7 +12366,7 @@
    "at": "server/routes/push.ts:23"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "pushRouter",
    "slice": "S6",
    "methods": [
@@ -12307,7 +12377,7 @@
    "at": "server/routes/push.ts:56"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "pushRouter",
    "slice": "S6",
    "methods": [
@@ -12318,7 +12388,7 @@
    "at": "server/routes/push.ts:124"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "pushRouter",
    "slice": "S6",
    "methods": [
@@ -12340,7 +12410,7 @@
    "at": "server/routes/notifications.ts:31"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "notificationsRouter",
    "slice": "S6",
    "methods": [
@@ -12351,7 +12421,7 @@
    "at": "server/routes/notifications.ts:37"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "notificationsRouter",
    "slice": "S6",
    "methods": [
@@ -12362,7 +12432,7 @@
    "at": "server/routes/attention.ts:41"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "clientTraceRouter",
    "slice": "S6",
    "methods": null,
@@ -12391,7 +12461,7 @@
    "at": "server/routes/ui-state.ts:431"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "uiStateRouter",
    "slice": "S6",
    "methods": [
@@ -12424,7 +12494,7 @@
    "at": "server/routes/providers.ts:68"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12435,7 +12505,7 @@
    "at": "server/routes/providers.ts:74"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": null,
@@ -12444,7 +12514,7 @@
    "at": "server/routes/providers.ts:86"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12455,7 +12525,7 @@
    "at": "server/routes/providers.ts:118"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12477,7 +12547,7 @@
    "at": "server/routes/providers.ts:201"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12497,7 +12567,7 @@
    "at": "server/routes/providers.ts:243"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12508,7 +12578,7 @@
    "at": "server/routes/direct-endpoints.ts:78"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12519,7 +12589,7 @@
    "at": "server/routes/direct-endpoints.ts:96"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12530,7 +12600,7 @@
    "at": "server/routes/direct-endpoints.ts:108"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "providersRouter",
    "slice": "S8",
    "methods": [
@@ -12541,7 +12611,7 @@
    "at": "server/routes/direct-endpoints.ts:140"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "appSettingsRouter",
    "slice": "S6",
    "methods": [
@@ -12552,7 +12622,7 @@
    "at": "server/routes/app-settings.ts:452"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "appSettingsRouter",
    "slice": "S6",
    "methods": [
@@ -12586,7 +12656,7 @@
    "at": "server/routes/app-settings.ts:475"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "reasoningTranslationRouter",
    "slice": "S8",
    "methods": [
@@ -12642,7 +12712,7 @@
    "at": "server/routes/calendar.ts:29"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "calendarRouter",
    "slice": "S6",
    "methods": [
@@ -12664,7 +12734,7 @@
    "at": "server/routes/connections.ts:80"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "connectionsRouter",
    "slice": "S6",
    "methods": [
@@ -12686,7 +12756,7 @@
    "at": "server/routes/connections.ts:95"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "connectionsRouter",
    "slice": "S6",
    "methods": [
@@ -12697,7 +12767,7 @@
    "at": "server/routes/connections.ts:99"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "connectionsRouter",
    "slice": "S6",
    "methods": [
@@ -12709,7 +12779,7 @@
    "at": "server/routes/connections.ts:106"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "connectionsRouter",
    "slice": "S6",
    "methods": [
@@ -12731,7 +12801,7 @@
    "at": "server/routes/heavy-slot.ts:24"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "heavySlotRouter",
    "slice": "S7",
    "methods": null,
@@ -12740,7 +12810,7 @@
    "at": "server/routes/heavy-slot.ts:31"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "heavySlotRouter",
    "slice": "S7",
    "methods": null,
@@ -12749,7 +12819,7 @@
    "at": "server/routes/heavy-slot.ts:42"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "heavySlotRouter",
    "slice": "S7",
    "methods": null,
@@ -12758,7 +12828,7 @@
    "at": "server/routes/heavy-slot.ts:43"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "scheduledJobsRouter",
    "slice": "S12",
    "methods": null,
@@ -12767,7 +12837,7 @@
    "at": "server/routes/scheduled-jobs.ts:48"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "mailRulesRouter",
    "slice": "S7",
    "methods": null,
@@ -12787,7 +12857,7 @@
    "at": "server/routes/topics-check.ts:23"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "agentChannelsRouter",
    "slice": "S8",
    "methods": [
@@ -12875,7 +12945,7 @@
    "at": "server/routes/agent-config.ts:338"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "agentPermissionsRouter",
    "slice": "S8",
    "methods": null,
@@ -12884,7 +12954,7 @@
    "at": "server/routes/agent-permissions.ts:23"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "agentPermissionsRouter",
    "slice": "S8",
    "methods": null,
@@ -12917,7 +12987,7 @@
    "at": "server/routes/memory-stores.ts:70"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -12928,7 +12998,7 @@
    "at": "server/routes/memory-stores.ts:71"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -12939,7 +13009,7 @@
    "at": "server/routes/memory-stores.ts:82"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -12961,7 +13031,7 @@
    "at": "server/routes/memory-stores.ts:91"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -13016,7 +13086,7 @@
    "at": "server/routes/memory-stores.ts:137"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -13038,7 +13108,7 @@
    "at": "server/routes/memory-stores.ts:146"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "memoryStoresRouter",
    "slice": "S8",
    "methods": [
@@ -13050,7 +13120,7 @@
    "at": "server/routes/memory-stores.ts:164"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "systemHealthRouter",
    "slice": "S7",
    "methods": null,
@@ -13059,7 +13129,7 @@
    "at": "server/routes/system-health.ts:97"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "systemHealthRouter",
    "slice": "S7",
    "methods": null,
@@ -13068,7 +13138,7 @@
    "at": "server/routes/system-health.ts:108"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "systemHealthRouter",
    "slice": "S7",
    "methods": null,
@@ -13088,7 +13158,7 @@
    "at": "server/routes/harness-startup.ts:250"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "harnessStartupRouter",
    "slice": "S8",
    "methods": [
@@ -13110,7 +13180,7 @@
    "at": "server/routes/tool-sources.ts:253"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "toolSourcesRouter",
    "slice": "S8",
    "methods": [
@@ -13144,7 +13214,7 @@
    "at": "server/routes/tabs.ts:27"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "viewsRouter",
    "slice": "S6",
    "methods": [
@@ -13166,7 +13236,7 @@
    "at": "server/routes/views.ts:137"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "viewsRouter",
    "slice": "S6",
    "methods": [
@@ -13177,7 +13247,7 @@
    "at": "server/routes/views.ts:150"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "viewsRouter",
    "slice": "S6",
    "methods": [
@@ -13188,7 +13258,7 @@
    "at": "server/routes/views.ts:156"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "claudeHooksRouter",
    "slice": "S8",
    "methods": [
@@ -13210,7 +13280,7 @@
    "at": "server/routes/claude-hooks.ts:200"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "claudeHooksRouter",
    "slice": "S8",
    "methods": [
@@ -13221,7 +13291,7 @@
    "at": "server/routes/claude-hooks.ts:224"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13232,7 +13302,7 @@
    "at": "server/routes/e2e.ts:206"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13243,7 +13313,7 @@
    "at": "server/routes/e2e.ts:219"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13254,7 +13324,7 @@
    "at": "server/routes/e2e.ts:236"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13265,7 +13335,7 @@
    "at": "server/routes/e2e.ts:254"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13276,7 +13346,7 @@
    "at": "server/routes/e2e.ts:266"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13287,7 +13357,7 @@
    "at": "server/routes/e2e.ts:325"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13298,7 +13368,7 @@
    "at": "server/routes/e2e.ts:347"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13309,7 +13379,7 @@
    "at": "server/routes/e2e.ts:364"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13320,7 +13390,7 @@
    "at": "server/routes/e2e.ts:380"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13331,7 +13401,7 @@
    "at": "server/routes/e2e.ts:410"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13342,7 +13412,7 @@
    "at": "server/routes/e2e.ts:451"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13353,7 +13423,7 @@
    "at": "server/routes/e2e.ts:464"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13364,7 +13434,7 @@
    "at": "server/routes/e2e.ts:501"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13375,7 +13445,7 @@
    "at": "server/routes/e2e.ts:518"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13386,7 +13456,7 @@
    "at": "server/routes/e2e.ts:542"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13397,7 +13467,7 @@
    "at": "server/routes/e2e.ts:553"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13408,7 +13478,7 @@
    "at": "server/routes/e2e.ts:564"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13419,7 +13489,7 @@
    "at": "server/routes/e2e.ts:582"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13430,7 +13500,7 @@
    "at": "server/routes/e2e.ts:594"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13441,7 +13511,7 @@
    "at": "server/routes/e2e.ts:608"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13452,7 +13522,7 @@
    "at": "server/routes/e2e.ts:624"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13463,7 +13533,7 @@
    "at": "server/routes/e2e.ts:641"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13474,7 +13544,7 @@
    "at": "server/routes/e2e.ts:655"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13485,7 +13555,7 @@
    "at": "server/routes/e2e.ts:672"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13496,7 +13566,7 @@
    "at": "server/routes/e2e.ts:695"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13507,7 +13577,7 @@
    "at": "server/routes/e2e.ts:719"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13518,7 +13588,7 @@
    "at": "server/routes/e2e.ts:741"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13529,7 +13599,7 @@
    "at": "server/routes/e2e.ts:771"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13540,7 +13610,7 @@
    "at": "server/routes/e2e.ts:806"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13551,7 +13621,7 @@
    "at": "server/routes/e2e.ts:857"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13562,7 +13632,7 @@
    "at": "server/routes/e2e.ts:894"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13573,7 +13643,7 @@
    "at": "server/routes/e2e.ts:921"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13584,7 +13654,7 @@
    "at": "server/routes/e2e.ts:929"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13595,7 +13665,7 @@
    "at": "server/routes/e2e.ts:955"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13606,7 +13676,7 @@
    "at": "server/routes/e2e.ts:998"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13617,7 +13687,7 @@
    "at": "server/routes/e2e.ts:1017"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13628,7 +13698,7 @@
    "at": "server/routes/e2e.ts:1047"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "e2eRouter",
    "slice": "S6",
    "methods": [
@@ -13661,7 +13731,7 @@
    "at": "server/routes/hub.ts:171"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "hubRouter",
    "slice": "S7",
    "methods": [
@@ -13672,7 +13742,7 @@
    "at": "server/routes/hub.ts:175"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "hubRouter",
    "slice": "S7",
    "methods": [
@@ -13683,7 +13753,7 @@
    "at": "server/routes/hub.ts:176"
   },
   {
-   "contract": false,
+   "contract": true,
    "router": "hubRouter",
    "slice": "S7",
    "methods": [
@@ -14142,6 +14212,7 @@
    "server/routes/tasks-review-sweep.ts",
    "server/routes/tasks-shared.ts",
    "server/routes/tasks.ts",
+   "server/services/approval-merge-group-gate.ts",
    "server/services/board-actions.ts",
    "server/services/card-spend-cap.ts",
    "server/services/land-stall.ts",
@@ -14353,12 +14424,12 @@
   },
   {
    "file": "server/boot/reattach.ts",
-   "line": 401,
+   "line": 402,
    "slice": "S12"
   },
   {
    "file": "server/boot/reattach.ts",
-   "line": 646,
+   "line": 648,
    "slice": "S12"
   },
   {
@@ -14368,12 +14439,12 @@
   },
   {
    "file": "server/boot/routers-first.ts",
-   "line": 233,
+   "line": 245,
    "slice": "S12"
   },
   {
    "file": "server/boot/routers-first.ts",
-   "line": 508,
+   "line": 520,
    "slice": "S12"
   },
   {
@@ -14453,7 +14524,7 @@
   },
   {
    "file": "server/lib/hub-live.ts",
-   "line": 313,
+   "line": 315,
    "slice": "S12"
   },
   {
@@ -14463,12 +14534,12 @@
   },
   {
    "file": "server/lib/native-subagents.ts",
-   "line": 607,
+   "line": 614,
    "slice": "core"
   },
   {
    "file": "server/lib/native-subagents.ts",
-   "line": 942,
+   "line": 954,
    "slice": "core"
   },
   {
@@ -14598,7 +14669,7 @@
   },
   {
    "file": "server/routes/terminal.ts",
-   "line": 182,
+   "line": 183,
    "slice": "S5"
   },
   {
@@ -14625,6 +14696,11 @@
    "file": "server/services/discord-presence.ts",
    "line": 305,
    "slice": "core"
+  },
+  {
+   "file": "server/services/disk-space-service.ts",
+   "line": 148,
+   "slice": "S12"
   },
   {
    "file": "server/services/media-cleanup-service.ts",
@@ -14668,7 +14744,7 @@
   },
   {
    "file": "server/services/temp-hygiene-service.ts",
-   "line": 145,
+   "line": 156,
    "slice": "S12"
   },
   {
@@ -14841,6 +14917,12 @@
    ],
    "readers": []
   },
+  "card_outcome_told": {
+   "writers": [
+    "server/lib/card-outcome-news.ts"
+   ],
+   "readers": []
+  },
   "channel_recalls": {
    "writers": [
     "server/lib/channel-recall.ts"
@@ -14864,6 +14946,12 @@
    ],
    "readers": []
   },
+  "chat_tool_limits": {
+   "writers": [
+    "server/lib/chat-tools.ts"
+   ],
+   "readers": []
+  },
   "claude_code_sessions": {
    "writers": [
     "server/boot/reattach.ts",
@@ -14876,6 +14964,7 @@
     "server/lib/primary-switch.ts",
     "server/lib/transcript-keeper.ts",
     "server/routes/chat.ts",
+    "server/routes/usage.ts",
     "server/services/dispatch-usage.ts",
     "server/services/worktree-task-idle.ts",
     "server/usage/project-calls.ts"

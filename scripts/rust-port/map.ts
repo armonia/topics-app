@@ -167,8 +167,10 @@ for (const goldenFile of goldenFiles.filter((f) => existsSync(f))) {
   for (const { request } of Object.values<{ request: string }>(JSON.parse(readFileSync(goldenFile, "utf8")))) {
     const [method, path] = request.split(" ") as [string, string];
     for (const router of API_ROUTER_ORDER) {
-      const claim = claims.find((c) => c.router === router && (!c.methods || c.methods.includes(method)) && claimMatches(c, path));
-      if (claim) { underContract.add(claim); break; }
+      // Every rule of the answering router that takes this request: a guard on a prefix comes before the
+      // route it protects, and counting the first match alone left 36 recorded routes out of the column.
+      const taken = claims.filter((c) => c.router === router && (!c.methods || c.methods.includes(method)) && claimMatches(c, path));
+      if (taken.length) { for (const c of taken) underContract.add(c); break; }
     }
   }
 }
