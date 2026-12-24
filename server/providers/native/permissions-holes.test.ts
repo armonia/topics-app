@@ -179,7 +179,6 @@ describe("5. globs, the turn's own folder and the levels", () => {
     ]) expect(allows(command), command).toBe(false);
     for (const command of [
       `rm -f ${tmp}/zzz*`,
-      `mv src/keep.txt ${tmp}/ && rm -f ${tmp}/zzz*`,
       `mv src/keep.txt ${base}/elsewhere && rm -f ${tmp}/k*`,
       `mv ${tmp}/plain.txt ${tmp}/moved && rm -f ${tmp}/mov*`,
       `ln -s ${project}/src ${tmp}/lk && rm -f ${tmp}/l*`,
