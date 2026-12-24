@@ -8,6 +8,8 @@ description = "Claude Code driven by the server: launch, stream, resume, sub-age
 
 [dependencies]
 base64 = "0.22"
+indexmap = "2"
+uuid = { version = "1", features = ["v4"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
