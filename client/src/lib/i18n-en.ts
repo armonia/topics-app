@@ -1338,6 +1338,8 @@ const EN = {
   'board.owners.reason.merging': 'lands on its own',
   'board.owners.reason.conflict_by_ai': 'its author resolves it',
   'board.owners.reason.conflict_by_person': 'a person resolves it',
+  'board.owners.reason.conflict_then_ask': 'the AI resolved the conflict, your yes is needed',
+  'board.owners.reason.approval_reserved': 'it does not land alone: a person looks at it',
   'board.owners.take': "I'll take it",
   'board.owners.giveBack': 'Give it back to the AI',
   'board.owners.reviewOk': 'Review ok',

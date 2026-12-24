@@ -344,6 +344,8 @@ interface AutoLanderDeps {
    * `undefined` = this installation cannot ask; `null` = asked and could not read (no land).
    */
   head?: (taskId: string) => Promise<string | null | undefined>;
+  /** This commit passed the card's own rules but touches what a person must look at. */
+  leftToPerson?: (taskId: string, commit: string) => void;
   /** The branch moved past the delivery: read the delivery again, so the new head is measured and reviewed. */
   headMoved?: (taskId: string) => void;
   /**
@@ -467,6 +469,7 @@ export function createAutoLander(deps: AutoLanderDeps) {
     // A delegated sight-ok lifts ONLY the interface place: security, money, the judge and the rest stay a person's.
     const onlyInterface = reading.files.every((f) => personPlace(f, extra) === "interface" && !judged.has(f));
     if (reading.tier === "person" && !(delegated && onlyInterface)) {
+      try { deps.leftToPerson?.(taskId, commit); } catch { /* a trace, not a gate */ }
       return { ok: false, reason: `the delivery touches what a person must look at (${reading.files.slice(0, 3).join(", ")})` };
     }
     return { ok: true, files, commit };

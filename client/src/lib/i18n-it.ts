@@ -1398,6 +1398,8 @@ const IT: Dict = {
   'board.owners.reason.merging': 'va su main da sola',
   'board.owners.reason.conflict_by_ai': 'lo risolve chi ha scritto',
   'board.owners.reason.conflict_by_person': 'lo risolve una persona',
+  'board.owners.reason.conflict_then_ask': "l'AI ha risolto il conflitto, serve il tuo sì",
+  'board.owners.reason.approval_reserved': 'non va su main da sola: la guarda una persona',
   'board.owners.take': 'La prendo io',
   'board.owners.giveBack': "Ridalla all'AI",
   'board.owners.reviewOk': 'Revisione ok',

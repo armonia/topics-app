@@ -237,7 +237,7 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   topic_id TEXT,
   -- 20261218183542: the registry agent a card runs as (NULL = an ordinary board card).
   agent_id TEXT,
-  -- 20261223180000: the card's approval choice (rebuilt to take 'ai_ask', so it moved to the end).
+  -- 20261224040000: the card's approval choice (rebuilt to take 'ai_ask', so it moved to the end).
   auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no', 'ai_ask'))
 )`;
 
@@ -411,7 +411,7 @@ export function alterMigrationsAfter(dopo: string, tabelle: string[], radice: st
 export const PLAN_HIERARCHY_DDL = readFileSync(join(import.meta.dir, "migrations", "20261107200000-plan-hierarchy.sql"), "utf8");
 
 /** The tables of "who does each step" (the migration's CREATE statements: the rest of it rebuilds a column). */
-export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261223180000-card-step-owners.sql"), "utf8")
+export const STEP_OWNERS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261224040000-card-step-owners.sql"), "utf8")
   .replace(/^--.*$/gm, "")
   .split(";")
   .filter((statement) => /^\s*CREATE /.test(statement))
