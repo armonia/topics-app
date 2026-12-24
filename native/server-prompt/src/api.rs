@@ -102,7 +102,7 @@ pub struct ContextDiagnostics {
 
 /// `sessionMeta`. Bun writes two shapes with two key orders: with a topic
 /// ([`SessionMeta::Topic`]) and without one.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SessionMeta {
     #[serde(rename_all = "camelCase")]
@@ -128,7 +128,7 @@ pub struct UserMessage {
     pub message_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextEnvelope {
     pub topic_id: String,
@@ -224,3 +224,11 @@ pub struct AdaptOptions<'a> {
 
 /// Shared by the slot maps of this crate.
 pub type SlotHashes = HashMap<String, String>;
+
+pub use crate::context::adapt::{adapt_envelope, compose_system_messages, compose_system_slots, SystemSlot};
+pub use crate::context::assemble::{assemble_topic_context, cap_memory_index, REPLY_SHAPE_LINE};
+pub use crate::context::chat_turn::{assemble_turn_context, TurnInput};
+pub use crate::context::inline_sent::{hash_slot, inline_scope, InlineSent, Rollback};
+pub use crate::context::provider_strategy;
+pub use crate::context::resolve_topic::{find_topic_id_by_browser_context_id, persist_navigation, resolve_context_topic};
+pub use crate::context::snapshots::Snapshots;
