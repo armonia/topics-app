@@ -6,7 +6,7 @@
 //! `server-chat::api::ExternalSessionsService` in this server.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -22,6 +22,7 @@ use topics_server_tasks::side::misc::timer_reads;
 use topics_server_terminals::api::TerminalsHandle;
 
 use super::quiet_skip;
+use crate::wire::system_around::DiscordReconcile;
 use crate::App;
 
 /// The application the card shows up under: public by construction, it sits in
@@ -107,7 +108,10 @@ pub(super) fn start(app: &Arc<App>) {
     let env: jsx::Env = std::env::vars().collect();
     let config = PresenceConfig::from_env(&env, DEFAULT_CLIENT_ID, DEFAULT_LARGE_IMAGE);
     let source = Source { app: Arc::downgrade(app), since: js::now_ms(), said: AtomicBool::new(false) };
-    let mut presence = Presence::new(source, config, net_connector());
+    let presence = Presence::new(source, config, net_connector());
     let period: Duration = presence.refresh();
-    super::timers::every(Duration::ZERO, period, move || presence.tick());
+    let presence = Arc::new(Mutex::new(presence));
+    let tick = move || presence.lock().unwrap_or_else(PoisonError::into_inner).tick();
+    app.services.put(Arc::new(DiscordReconcile(Box::new(tick.clone()))));
+    super::timers::every(Duration::ZERO, period, tick);
 }
