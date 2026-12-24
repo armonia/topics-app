@@ -13,7 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, underPaths } from "./worktree-session-reap";
+import { finishedSessionPaths, reapSessionWorktree, runSessionReapRound, sessionOwners, startSessionWorktreeReap, underPaths } from "./worktree-session-reap";
 import { cwdPidsInsideAsync, openPathsProbeAsync, stopProcessesInside } from "./worktree-idle-sweep";
 
 let base: string;
@@ -44,7 +44,7 @@ function addWorktree(opts: { register?: boolean; mode?: string; outside?: boolea
 const HOUR = 3_600_000;
 const probeNothing = () => [] as string[];
 const deps = (extra: Partial<Parameters<typeof reapSessionWorktree>[1]> = {}) => ({
-  db, roots: [root], probeOpenPaths: probeNothing, stopInside: async () => {}, env: {}, switchDir: join(base, "switch"), ...extra,
+  db, listOnly: () => false, roots: [root], probeOpenPaths: probeNothing, stopInside: async () => {}, env: {}, switchDir: join(base, "switch"), ...extra,
 });
 const addChild = (id: string, cwd: string, state: string, endedHoursAgo: number | null, sessionKey: string | null = `k-${id}`) =>
   db.run("INSERT INTO subagents (id, cwd, state, session_key, ended_at) VALUES (?, ?, ?, ?, ?)",
@@ -247,6 +247,33 @@ describe("reapSessionWorktree: what stays", () => {
     const w = addWorktree();
     expect(await reapSessionWorktree(w.path, deps({ env: { TOPICS_WORKTREE_IDLE_SWEEP: "off" } }))).toEqual({ removed: false, reason: "off" });
     expect(existsSync(w.path)).toBe(true);
+  });
+});
+
+describe("worktree_gc_mode and what only the folder remembers", () => {
+  it("the timed round on list removes nothing and stops nobody; on remove the folder goes and its lone commit has a ref", async () => {
+    const w = addWorktree();
+    git(w.path, "commit", "-q", "--allow-empty", "-m", "only here");
+    const lone = git(w.path, "rev-parse", "HEAD");
+    git(w.path, "reset", "-q", "--hard", "HEAD~1");
+    addChild(`gone-${w.id}`, w.path, "stopped", 30);
+    let listOnly = true;
+    let stopped = 0;
+    const lines: string[] = [];
+    const stop = startSessionWorktreeReap(deps({ listOnly: () => listOnly, stopInside: async () => { stopped++; }, log: (l) => { lines.push(l); } }), 1, 200);
+    const until = async (done: () => boolean) => { for (let i = 0; i < 400 && !done(); i++) await Bun.sleep(50); };
+    try {
+      await until(() => lines.length >= 2);
+      expect(lines[0]).toContain("list-only");
+      expect(existsSync(w.path)).toBe(true);
+      expect(stopped).toBe(0);
+      listOnly = false;
+      await until(() => !existsSync(w.path));
+      expect(existsSync(w.path)).toBe(false);
+    } finally {
+      stop();
+    }
+    expect(git(repo, "for-each-ref", "--contains", lone, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
   });
 });
 

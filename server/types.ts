@@ -502,6 +502,8 @@ export interface AppContext {
    *  broadcast: used when the recipient is known and the frame carries no
    *  entity to filter on (see `auth:shares-changed`). */
   sendToDevice: (deviceId: string, message: OutboundMessage) => void;
+  /** A frame to every window of one person (never a guest's); returns how many it reached. */
+  sendToPerson: (personId: string, message: OutboundMessage) => number;
   /**
    * Where the relay lives, and this machine's two names. `baseUrl: null` = off,
    * and then the "share outside the network" gesture is not offered at all.

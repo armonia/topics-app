@@ -54,7 +54,7 @@ async function checkout(key: string, prep?: (ws: string) => void, ageMs?: number
   return ws;
 }
 
-const sweep = (live: string[] = []) => sweepNativeChatCheckouts({ root, liveSessionKeys: () => live });
+const sweep = (live: string[] = []) => sweepNativeChatCheckouts({ root, listOnly: () => false, liveSessionKeys: () => live });
 
 describe("native-chat sweep", () => {
   test("(1) clean, on remote, idle: removed and unregistered", async () => {
@@ -120,7 +120,7 @@ describe("native-chat sweep", () => {
     // The status answers clean, as if the file was written right after the check.
     const lying = async (cwd: string, args: string[]) =>
       args[0] === "status" ? { code: 0, stdout: "" } : defaultRunGit(cwd, args);
-    const r = await sweepNativeChatCheckouts({ root, git: lying, liveSessionKeys: () => [] });
+    const r = await sweepNativeChatCheckouts({ root, git: lying, listOnly: () => false, liveSessionKeys: () => [] });
     expect(existsSync(join(ws, "late.md"))).toBe(true);
     expect(r.kept.find((k) => k.path === ws)?.reason).toBe("remove-refused");
   });
@@ -132,7 +132,7 @@ describe("native-chat sweep", () => {
       if (args[0] === "status" && cwd === ws && !turn) turn = ensureIsolatedWorkspace(prod, "topic:turn-mid-judge", prod, { root });
       return defaultRunGit(cwd, args);
     };
-    const r = await sweepNativeChatCheckouts({ root, git: g, liveSessionKeys: () => [] });
+    const r = await sweepNativeChatCheckouts({ root, git: g, listOnly: () => false, liveSessionKeys: () => [] });
     expect(await turn).toBe(ws);
     expect(existsSync(join(ws, ".git"))).toBe(true);
     expect(r.kept.find((k) => k.path === ws)?.reason).toBe("claimed");
@@ -150,7 +150,7 @@ describe("native-chat sweep", () => {
       }
       return defaultRunGit(cwd, args);
     };
-    const r = await sweepNativeChatCheckouts({ root, git: g, liveSessionKeys: () => [] });
+    const r = await sweepNativeChatCheckouts({ root, git: g, listOnly: () => false, liveSessionKeys: () => [] });
     expect(r.removed).toContain(ws);
     expect(await turn).toBe(true);
     // Where the turn's tools run once the sweep is done: the folder must be there.
@@ -160,7 +160,7 @@ describe("native-chat sweep", () => {
   test("race: a session gone live mid-run is read again right before removal", async () => {
     const ws = await checkout("topic:late-live");
     let calls = 0;
-    const r = await sweepNativeChatCheckouts({ root, liveSessionKeys: () => (calls++ === 0 ? [] : ["topic:late-live"]) });
+    const r = await sweepNativeChatCheckouts({ root, listOnly: () => false, liveSessionKeys: () => (calls++ === 0 ? [] : ["topic:late-live"]) });
     expect(existsSync(ws)).toBe(true);
     expect(r.kept.find((k) => k.path === ws)?.reason).toBe("live");
   });
@@ -190,13 +190,51 @@ describe("native-chat sweep", () => {
   test("cap per run and hourly throttle", async () => {
     await checkout("topic:cap1");
     await checkout("topic:cap2");
-    expect((await sweepNativeChatCheckouts({ root, liveSessionKeys: () => [], maxPerRun: 1 })).removed.length).toBe(1);
+    expect((await sweepNativeChatCheckouts({ root, listOnly: () => false, liveSessionKeys: () => [], maxPerRun: 1 })).removed.length).toBe(1);
     let now = 1_000_000;
-    const sweeper = createNativeChatSweeper({ root, liveSessionKeys: () => [], now: () => now });
+    const sweeper = createNativeChatSweeper({ root, listOnly: () => false, liveSessionKeys: () => [], now: () => now });
     expect(await sweeper()).not.toBeNull();
     now += 30 * 60_000;
     expect(await sweeper()).toBeNull();
     now += 31 * 60_000;
     expect(await sweeper()).not.toBeNull();
+  });
+});
+
+describe("worktree_gc_mode and what only the checkout remembers", () => {
+  const lone = (ws: string): string => {
+    git(ws, "commit", "-q", "--allow-empty", "-m", `only here ${ws}`);
+    const sha = git(ws, "rev-parse", "HEAD");
+    git(ws, "reset", "-q", "--hard", "HEAD~1");
+    return sha;
+  };
+
+  test("on list the timed sweep removes nothing; switched to remove it goes at the next round, its lone commit under a ref", async () => {
+    let sha = "";
+    const ws = await checkout("topic:lone", (w) => { sha = lone(w); });
+    let listOnly = true;
+    const maybeSweep = createNativeChatSweeper({ root, liveSessionKeys: () => [], listOnly: () => listOnly });
+    expect(await maybeSweep()).toBeNull();
+    expect(existsSync(ws)).toBe(true);
+    listOnly = false;
+    expect((await maybeSweep())!.removed).toContain(ws);
+    expect(git(prod, "for-each-ref", "--contains", sha, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
+  });
+
+  test("on list the removal itself refuses, whoever starts the sweep", async () => {
+    const ws = await checkout("topic:midway");
+    const r = await sweepNativeChatCheckouts({ root, liveSessionKeys: () => [], listOnly: () => true });
+    expect(r.kept.find((k) => k.path === ws)?.reason).toBe("list-only");
+    expect(existsSync(ws)).toBe(true);
+  });
+
+  test("the archive ref cannot be written: the checkout stays", async () => {
+    const ws = await checkout("topic:refused", (w) => { lone(w); });
+    const r = await sweepNativeChatCheckouts({
+      root, liveSessionKeys: () => [], listOnly: () => false,
+      git: async (cwd, args, opts) => args[0] === "update-ref" ? { code: 1, stdout: "", stderr: "read-only" } : defaultRunGit(cwd, args, opts),
+    });
+    expect(r.kept.find((k) => k.path === ws)?.reason).toContain("non archiviati");
+    expect(existsSync(ws)).toBe(true);
   });
 });

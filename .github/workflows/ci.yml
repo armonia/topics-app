@@ -2464,7 +2464,10 @@ jobs:
           retention-days: 1
 
   e2e:
-    timeout-minutes: 25
+    # 25 was too close: shard 6 took 15 to 21 minutes of tests plus 3 of setup on the same code, by the
+    # speed of the GitHub machine it got. On 23/12 it was cut at 25:14 with nothing red (run 51459441895), and the
+    # whole merge group was thrown away with it.
+    timeout-minutes: 40
     # Per SHARD, from the map of the `hcloud` job (see the top of it): PC, permanent
     # node, or ubuntu-latest for a shard the map does not name. The map is only
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of

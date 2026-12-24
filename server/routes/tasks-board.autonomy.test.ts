@@ -20,5 +20,5 @@ test("GET autonomy counts the board's finished cards", async () => {
   db.run("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES ('s', ?, 'system', 'review→done', 'status', ?)", [t.id, new Date().toISOString()]);
   const res = await call(router, "GET", `/api/boards/${PID}/autonomy`);
   expect(res!.status).toBe(200);
-  expect(await res!.json()).toMatchObject({ total: 1, alone: 1, unattributed: 0, chat: 0, person: 0 });
+  expect(await res!.json()).toMatchObject({ total: 1, noPerson: 1, alone: 1, unattributed: 0, chat: 0, person: 0 });
 });

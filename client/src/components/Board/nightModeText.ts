@@ -9,6 +9,7 @@
  * mentre è ferma — ed è quindi la parte che vuole essere pura, testabile da
  * sola e senza React intorno.
  */
+import '../../lib/i18n-board-words';
 import { t as translate, type Locale } from '../../lib/i18n';
 import type { NightStatus as ApiNightStatus } from '../../lib/board';
 

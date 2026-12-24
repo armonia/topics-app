@@ -9,6 +9,7 @@
  * row. A row opens into its fields where it stands («Row editor»): a chat's
  * own instructions and who may write, a job's schedule.
  */
+import '../../lib/i18n-board-words';
 import { Fragment, useState } from 'react';
 import { Bot, CalendarClock, Pencil, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';

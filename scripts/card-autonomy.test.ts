@@ -73,6 +73,15 @@ function board(cards: Record<string, { rows: Row[]; parent?: string; completed?:
   return db;
 }
 
+/** A user-role turn typed into the card's own session; a client keys its sends, so `sendKey` is set by default. */
+function turn(db: Database, content: string, o: { blocks?: string | null; person?: string | null; sendKey?: string | null }): void {
+  const id = `m${seq++}`;
+  db.run(
+    "INSERT INTO messages (id, session_key, role, content, blocks, timestamp, author_person_id, client_message_id) VALUES (?, 'key-w', 'user', ?, ?, ?, ?, ?)",
+    [id, content, o.blocks ?? null, at(2), o.person ?? null, o.sendKey === undefined ? id : o.sendKey],
+  );
+}
+
 const RANGE = { from: "2026-12-16T00:00:00.000Z", to: "2026-12-24T00:00:00.000Z" };
 const run = (db: Database) => cardAutonomy(db, RANGE);
 const outcomes = (db: Database) => Object.fromEntries(run(db).cards.map((c) => [c.id, c.outcome]));
@@ -84,7 +93,7 @@ describe("cardAutonomy", () => {
       silent: { rows: [DEPART, ...DELIVER, move("system", "review", "done", "recurring report with no question")] },
     });
     const r = run(db);
-    expect(r.totals).toEqual({ total: 2, alone: 2, aloneNoReview: 1, aloneClockReview: 1, chat: 0, person: 0, unattributed: 0 });
+    expect(r.totals).toEqual({ total: 2, noPerson: 2, alone: 2, aloneNoReview: 1, aloneClockReview: 1, chat: 0, person: 0, unattributed: 0 });
     expect(r.boards).toEqual([{ projectId: "p", ...r.totals }]);
     expect(r.cards.find((c) => c.id === "reviewed")!.transitions.map((t) => t.actor)).toEqual(["engine", "engine", "engine"]);
     db.close();
@@ -97,7 +106,7 @@ describe("cardAutonomy", () => {
       hand: { rows: [DEPART, move("agent:coordinator", "in_progress", "done")] },
     });
     const r = run(db);
-    expect(r.totals).toMatchObject({ chat: 2, person: 1 });
+    expect(r.totals).toMatchObject({ noPerson: 2, chat: 2, person: 1, unattributed: 0 });
     expect(r.classes.sent_back.chat).toBe(1);
     expect(r.classes.approval.person).toBe(1);
     expect(r.classes.manual_close.chat).toBe(1);
@@ -188,14 +197,44 @@ describe("cardAutonomy", () => {
 
   test("words typed into the card's own session count, the machine's do not", () => {
     const db = board({ a: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] } });
-    const say = (blocks: string | null, person: string | null) =>
-      db.run("INSERT INTO messages (id, session_key, role, content, blocks, timestamp, author_person_id) VALUES (?, 'key-w', 'user', 'x', ?, ?, ?)", [`m${seq++}`, blocks, at(2), person]);
+    const say = (blocks: string | null, person: string | null) => turn(db, "x", { blocks, person });
     say('[{"kind":"dispatched-envelope"}]', "owner");
     expect(outcomes(db)).toEqual({ a: "alone" });
     say(null, null);
     expect(outcomes(db)).toEqual({ a: "unattributed" });
     say(null, "owner");
     expect(outcomes(db)).toEqual({ a: "person" });
+    db.close();
+  });
+
+  test("the owner's id on a turn is not a person typing: relay, limit wake-up, no send key", () => {
+    const posted: Array<[string, string | null]> = [
+      ["Regia: riallinea a main e riconsegna.", "k1"],
+      ["Il limite d'uso è passato, riprendi da dove eri.", "k2"],
+      ["continua", null],
+    ];
+    for (const [content, sendKey] of posted) {
+      const db = board({ a: { rows: [DEPART, ...DELIVER, ...AUTO_LAND] } });
+      turn(db, content, { person: "owner", sendKey });
+      expect([content, outcomes(db).a]).toEqual([content, "unattributed"]);
+      expect(run(db).totals).toMatchObject({ noPerson: 0, unattributed: 1, person: 0 });
+      db.close();
+    }
+  });
+
+  test("an unsigned step keeps a card a chat also touched out of «no person»", () => {
+    const db = board({ a: { rows: [DEPART, ...DELIVER, move("agent:other-chat", "review", "todo"), api("todo", "in_progress"), ...DELIVER, ...AUTO_LAND] } });
+    expect(run(db).totals).toMatchObject({ total: 1, noPerson: 0, unattributed: 1, chat: 0 });
+    db.close();
+  });
+
+  test("an unsigned close is listed once", () => {
+    const db = board({ a: { rows: [DEPART, ...DELIVER, api("review", "done")], doneActor: "human" } });
+    db.run(
+      "INSERT INTO approvals (id, task_id, requested_by, approval_type, from_status, to_status, status, reviewed_by, reviewed_at, created_at) VALUES ('x', 'a', 'dispatcher', 'review', 'review', 'done', 'approved', 'agent:unknown', ?1, ?1)",
+      [at(4)],
+    );
+    expect(run(db).cards[0]!.interventions.map((i) => [i.cls, i.actor])).toEqual([["approval", "unattributed"]]);
     db.close();
   });
 

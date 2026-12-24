@@ -5,16 +5,20 @@
  * step somebody outside the engine had to take.
  *
  * THE RULE, one signature at a time:
- *  - `person`: `user` written from the interface (`origin = 'interface'`), a
- *    `guest:` collaborator, or a chat turn that carries a person id.
+ *  - `person` (a person's SIGNATURE): `user` written from the interface
+ *    (`origin = 'interface'`), a `guest:` collaborator, or a chat turn that
+ *    carries a person id AND the send key a client attaches. The person id alone
+ *    proves nothing: a call from this machine with no paired device is signed as
+ *    the owner, scripts and agents included.
  *  - `chat` (a chat or an agent): `agent:<id>` of a session known here that is
  *    not the card's own.
  *  - `engine`: `system`, `dispatcher`, `verifier`, the card's own sessions, and
  *    a bare `agent` on a delivery (a node delivers that way).
  *  - `unattributed`: everything else. `user` through the API (scripts and the
  *    automatic review sign like that), `agent:unknown`, a merge nobody signed.
- * A card counts once: with a person, else with a chat or agent, else
- * unattributed, else on its own. A missing signature never counts as alone.
+ * A card counts once: with a person, else unattributed, else with a chat or
+ * agent, else on its own. «No person» is the last two together, so a missing
+ * signature never counts there.
  */
 import type { Database } from "bun:sqlite";
 import { AGENT_AUTHOR, agentAuthor, UNIDENTIFIED_AGENT_ID, UNKNOWN_AGENT_ID, canonicalAgentAuthor } from "../../shared/comment-author";
@@ -45,7 +49,7 @@ export interface CardReport {
   interventions: Intervention[];
 }
 
-export interface Tally { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
+export interface Tally { total: number; noPerson: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
 
 export interface AutonomyReport {
   from: string;
@@ -67,6 +71,12 @@ const LAND_FAILED = "Land NON riuscito";
 const CLOCK_REVIEW = /ripasso a orario|revisione a orario/i;
 const CONFLICT = /conflitto/i;
 const LANDED_REASON = /^landed:/;
+/**
+ * Openings of chat turns that are posted on the owner's behalf, so the owner's
+ * id on them is not the owner typing: the coordinator's relay, and the automatic
+ * "the usage limit is over" wake-up. Stored text, matched as written.
+ */
+const RELAYED_TURN_OPENINGS = ["Regia:", "Il limite d'uso è passato", "Il limite d’uso è passato"];
 
 export interface AutonomyQuery {
   /** ISO instant, included. */
@@ -133,21 +143,30 @@ function ownTopics(db: Database, task: TaskRow, comments: readonly CommentRow[],
   return own;
 }
 
+interface ChatTurnRow { at: string; person: string | null; sendKey: string | null; opening: string | null; mark: string }
+
+function chatTurnActor(r: ChatTurnRow): Actor {
+  if (r.mark === "chat") return "chat";
+  const opening = (r.opening ?? "").trimStart();
+  if (!r.person || !r.sendKey || RELAYED_TURN_OPENINGS.some((o) => opening.startsWith(o))) return "unattributed";
+  return "person";
+}
+
 /** Person and chat turns typed into the card's own sessions while it was open. */
 function sessionInterventions(db: Database, own: ReadonlySet<string>, since: string, until: string): Intervention[] {
   const out: Intervention[] = [];
   for (const topicId of own) {
     const rows = db.query(
-      `SELECT m.timestamp AS at, m.author_person_id AS person,
+      `SELECT m.timestamp AS at, m.author_person_id AS person, m.client_message_id AS sendKey, substr(m.content, 1, 80) AS opening,
          CASE WHEN ${MACHINE_ROW_SQL.replaceAll("blocks", "m.blocks")} THEN 'machine'
               WHEN typeof(m.blocks) = 'text' AND m.blocks LIKE '%"kind":"agent-message"%' THEN 'chat'
               ELSE 'plain' END AS mark
        FROM messages m JOIN topics t ON t.session_key = m.session_key
        WHERE t.id = ? AND m.role = 'user' AND m.timestamp > ? AND m.timestamp <= ?`,
-    ).all(topicId, since, until) as { at: string; person: string | null; mark: string }[];
+    ).all(topicId, since, until) as ChatTurnRow[];
     for (const r of rows) {
       if (r.mark === "machine") continue;
-      out.push({ at: r.at, cls: "message", actor: r.mark === "chat" ? "chat" : r.person ? "person" : "unattributed" });
+      out.push({ at: r.at, cls: "message", actor: chatTurnActor(r) });
     }
   }
   return out;
@@ -223,13 +242,16 @@ function analyzeCard(
       // An approval row has no origin: a `user` one is read from the status row it wrote, when there is one.
       if (r.reviewed_by === "user" && personLeftReview) continue;
       const actor = actorOf(r.reviewed_by, null, own, knownTopics);
-      if (actor !== "engine") add(r.at ?? task.completed_at, r.status === "approved" ? "approval" : "sent_back", actor);
+      const cls: InterventionClass = r.status === "approved" ? "approval" : "sent_back";
+      // An unsigned verdict already read from its status row is the same step, not a second one.
+      if (actor === "unattributed" && interventions.some((i) => i.cls === cls && i.actor === actor)) continue;
+      if (actor !== "engine") add(r.at ?? task.completed_at, cls, actor);
     }
   }
   if (has.messages) interventions.push(...sessionInterventions(db, own, since, task.completed_at));
 
-  const signedClose = interventions.some((i) => (i.cls === "approval" || i.cls === "manual_close") && (i.actor === "person" || i.actor === "chat"));
-  if (!signedClose) {
+  // A close already listed, signed or not, is not listed a second time.
+  if (!interventions.some((i) => i.cls === "approval" || i.cls === "manual_close")) {
     // `done_actor = 'human'` is the permission a caller had, API scripts included: it names no person.
     if (task.done_actor === "human") add(task.completed_at, "approval", "unattributed");
     // The code reached main and nothing says who asked: not the auto-land, not the clock review, not
@@ -240,8 +262,8 @@ function analyzeCard(
   if (!transitions.length) add(task.completed_at, "manual_close", "unattributed");
 
   const actors = new Set(interventions.map((i) => i.actor));
-  const outcome: CardAutonomyOutcome = actors.has("person") ? "person" : actors.has("chat") ? "chat"
-    : actors.has("unattributed") ? "unattributed" : "alone";
+  const outcome: CardAutonomyOutcome = actors.has("person") ? "person" : actors.has("unattributed") ? "unattributed"
+    : actors.has("chat") ? "chat" : "alone";
   return {
     id: task.id, projectId: task.project_id, title: task.text, completedAt: task.completed_at,
     outcome, clockReview, transitions, interventions,
@@ -253,6 +275,7 @@ function tally(cards: readonly CardReport[]): Tally {
   const alone = of("alone");
   return {
     total: cards.length,
+    noPerson: alone.length + of("chat").length,
     alone: alone.length,
     aloneNoReview: alone.filter((c) => !c.clockReview).length,
     aloneClockReview: alone.filter((c) => c.clockReview).length,

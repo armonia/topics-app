@@ -137,6 +137,10 @@ async function buildScene(request: APIRequestContext, root: string): Promise<Sce
 
   // A chat of acme-api asks to run `npm publish`: the row the route paints, then the bridge's legs.
   const chat = await createTopic(request, "Claude Code", { provider: "claude-code", projectPath: api });
+  // «Ask» on purpose: under the default («review») the reviewer looks first and the
+  // wait starts only when it flags, so it would no longer be older than the card's.
+  const asks = await request.patch(`${E2E_BASE}/api/topics/${chat.id}`, { data: { permissionPolicy: "ask" } });
+  expect(asks.ok(), await asks.text()).toBe(true);
   const sessionKey = await sessionKeyOf(request, chat.id);
   const toolCallId = `toolu_bell_perm_${Date.now()}`;
   await request.delete(`${E2E_BASE}/api/tool-grants/${encodeURIComponent("Bash")}`);

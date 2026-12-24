@@ -13,6 +13,7 @@
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
 export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
+import type { CardWorkFields } from '../../../shared/work-measure';
 import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
 export { STAGE_CI, WORKFLOW_COLUMNS, columnOfTask } from '../../../shared/workflow';
 /** `GET /boards/:id/workflow`: the columns (the same for every board) plus the rules. */
@@ -552,7 +553,7 @@ export function priorityAwaitingAgent(task: { status: TaskStatus; priorityAuto: 
 }
 
 
-export interface BoardTask {
+export interface BoardTask extends CardWorkFields {
   id: string;
   projectId: string;
   text: string;
@@ -1284,7 +1285,7 @@ function listBoardPage(
 export interface DelegatedSightOkItem { taskId: string; text: string; note: string; at: string }
 
 /** The board's card count by who had to step in (`server/services/card-autonomy.ts`). */
-export interface CardAutonomyTotals { total: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
+export interface CardAutonomyTotals { total: number; noPerson: number; alone: number; aloneNoReview: number; aloneClockReview: number; chat: number; person: number; unattributed: number }
 
 export const boardApi = {
   /** `archived: true` = SOLO l'archivio di questa board (come `list({archived})`

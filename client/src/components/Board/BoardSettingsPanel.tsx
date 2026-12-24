@@ -13,6 +13,7 @@
  * Le RIGHE del pannello stanno un gradino piu' sotto, in `BoardSettingsSections.tsx`:
  * questo file tiene la struttura e le sezioni, non i singoli interruttori.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -86,10 +87,6 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         )}
       </div>
 
-      <div className="border-t border-app-border-subtle pt-2">
-        <CardAutonomyLine key={projectId} projectId={projectId} />
-      </div>
-
       {/* The per-board rows sit under their own divider, closed by default. */}
       <details className="group border-t border-app-border-subtle pt-2" data-testid="settings-this-board">
       <summary className="mb-2 flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted coarse:min-h-11">
@@ -97,6 +94,7 @@ export function BoardSettingsPanel({ projectId, settings: s, dispatchOn, models,
         {tr('board.settings.sec.thisBoard')}
       </summary>
       <div className="space-y-2">
+      <CardAutonomyLine key={projectId} projectId={projectId} />
       <SettingsSection label={tr('board.settings.sec.agent')} first>
       {/* IL FRENO DI QUESTA BOARD, e sta nella sezione «di questa board» e non
           in quella globale di proposito: sono due leve diverse, e metterle

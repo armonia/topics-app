@@ -15,12 +15,12 @@ import { cardAutonomy, INTERVENTION_CLASSES, type Actor, type AutonomyReport, ty
 
 const DAY = 86_400_000;
 
-const ACTOR: Record<Actor, string> = { person: "persona", chat: "chat", engine: "motore", unattributed: "non attribuibile" };
+const ACTOR: Record<Actor, string> = { person: "firma di persona", chat: "chat", engine: "motore", unattributed: "non attribuibile" };
 const CLASS: Record<InterventionClass, string> = {
   sent_back: "rimando", approval: "verdetto o approvazione", requeue: "rimessa in coda", merge_retry: "unione rilanciata",
   conflict: "conflitto", manual_close: "chiusura a mano", message: "messaggio",
 };
-const OUTCOME = { alone: "da sola", chat: "con chat o agente", person: "con persona", unattributed: "non attribuibile" };
+const OUTCOME = { alone: "da sola", chat: "con chat o agente", person: "con firma di persona", unattributed: "non attribuibile" };
 
 /** `n` cards taken one class at a time, evenly spaced in time inside each: the same database gives the same cards. */
 export function sample(cards: readonly CardReport[], n: number): CardReport[] {
@@ -38,15 +38,14 @@ export function render(r: AutonomyReport, opts: { summary?: boolean; sample?: nu
   const lines = [
     `Card finite dal ${r.from} al ${r.to} (escluso).`,
     `  chiuse ${r.funnel.closed} · sottocard ${r.funnel.subtasks} · mai spedite ${r.funnel.neverDispatched} · contate ${r.funnel.counted}`,
-    `  da sole ${t.alone} (nessun intervento ${t.aloneNoReview}, sola revisione a orario ${t.aloneClockReview})`,
-    `  con chat o agente ${t.chat} · con persona ${t.person} · non attribuibili ${t.unattributed}`,
-    `  senza persona né chat note (da sole + non attribuibili) ${t.alone + t.unattributed}`,
+    `  senza nessuna persona ${t.noPerson} · non attribuibili ${t.unattributed} · con firma di persona ${t.person}`,
+    `  senza nessuna persona: da sole ${t.alone} (nessun intervento ${t.aloneNoReview}, sola revisione a orario ${t.aloneClockReview}), con chat o agente ${t.chat}`,
     "",
-    "Card per classe di intervento (persona / chat / motore / non attribuibile):",
+    "Card per classe di intervento (firma di persona / chat / motore / non attribuibile):",
     ...INTERVENTION_CLASSES.map((c) => `  ${CLASS[c]}: ${r.classes[c].person} / ${r.classes[c].chat} / ${r.classes[c].engine} / ${r.classes[c].unattributed}`),
     "",
-    "Per board (totale: da sole, con chat o agente, con persona, non attribuibili):",
-    ...r.boards.map((b) => `  ${b.projectId} ${b.total}: ${b.alone}, ${b.chat}, ${b.person}, ${b.unattributed}`),
+    "Per board (totale: senza nessuna persona, non attribuibili, con firma di persona):",
+    ...r.boards.map((b) => `  ${b.projectId} ${b.total}: ${b.noPerson}, ${b.unattributed}, ${b.person}`),
   ];
   if (opts.summary && !opts.sample) return lines.join("\n");
   const cards = opts.sample ? sample(r.cards, opts.sample) : r.cards;
