@@ -313,9 +313,28 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 768, height: 1024 
   });
 }
 
+// What the project is among the others: what the menu offers for it hangs on that.
+const FAMILIES = {
+  alone: { late: [/incognito/i, /^Accorpa/] },
+  "nothing to merge into": { late: [/incognito/i] },
+  "merged under a parent": { late: [/incognito/i, /^Separa da acme-suite/, /^Togli da acme-suite/] },
+  "a parent of three": { late: [/incognito/i, /^Separa acme-uno/, /^Separa acme-due/, /^Separa acme-tre/] },
+} as const;
+type Family = keyof typeof FAMILIES;
+
+function projectRows(path: string, family: Family) {
+  const root = path.replace(/\/[^/]+$/, "");
+  const row = (id: string, parentId: string | null = null) => ({ id, name: id, path: `${root}/${id}`, archived: false, incognito: false, mergeMode: "accorpa", parentId });
+  const own = (parentId: string | null = null) => ({ ...row("acme-own", parentId), name: "acme-web", path });
+  if (family === "alone") return [own(), row("acme-altro")];
+  if (family === "merged under a parent") return [own("acme-suite"), row("acme-suite")];
+  if (family === "a parent of three") return [own(), ...["acme-uno", "acme-due", "acme-tre"].map((id) => row(id, "acme-own"))];
+  return [own()];
+}
+
 // The reads the project menu makes on opening are held until `release`.
 // `finder`: Topics in the desktop shell, with the two Finder entries in.
-async function openProjectMenuWithLateRows(page: Page, { finder = true } = {}) {
+async function openProjectMenuWithLateRows(page: Page, path: string, { finder = true, family = "alone" as Family } = {}) {
   if (finder) await fakeTauriShell(page, () => (cmd: string) => {
     if (cmd === "browser_devtools_open") return Promise.resolve(false);
     if (cmd.startsWith("browser_take_") || cmd === "browser_download_progress") return Promise.resolve([]);
@@ -324,12 +343,11 @@ async function openProjectMenuWithLateRows(page: Page, { finder = true } = {}) {
   let release = () => {};
   const held = new Promise<void>((resolve) => { release = resolve; });
   await page.route("**/api/projects/quota-limit?*", async (route) => { await held; await route.continue(); });
-  // The entry that hides the project waits for its record.
-  await page.route("**/api/projects?path=*", async (route) => {
-    await held;
-    await route.fulfill({ json: { id: "e2e-late-project", incognito: false } });
-  });
   await goToApp(page);
+  await page.route("**/api/projects", async (route) => {
+    await held;
+    await route.fulfill({ json: { projects: projectRows(path, family) } });
+  });
   await projectRow(page, "acme-web").click({ button: "right" });
   const limit = page.getByTestId("project-quota-limit");
   await expect(limit).toBeVisible({ timeout: 15_000 });
@@ -337,14 +355,18 @@ async function openProjectMenuWithLateRows(page: Page, { finder = true } = {}) {
   return { panel: page.locator(".glass-surface").filter({ has: limit }), release: () => release() };
 }
 
-for (const [height, finder] of [[900, true], [900, false], [700, true], [700, false]] as const) {
-  test(`MENU-01d: rows that arrive late do not move the project menu, 1440x${height}${finder ? ", with the Finder entries" : ""}`, async ({ page, request }) => {
+const LATE_CASES: ReadonlyArray<readonly [number, boolean, Family]> = [
+  [900, true, "alone"], [900, false, "alone"], [700, true, "alone"], [700, false, "alone"],
+  [900, true, "nothing to merge into"], [900, true, "merged under a parent"], [900, true, "a parent of three"],
+];
+for (const [height, finder, family] of LATE_CASES) {
+  test(`MENU-01d: rows that arrive late are added at the end of the project menu, 1440x${height}${finder ? ", with the Finder entries" : ""}, ${family}`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "MENU-01" });
     const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-late-${Date.now().toString(36)}`);
     try {
       await openSceneInSidebar(request, scene);
       await page.setViewportSize({ width: 1440, height });
-      const { panel, release } = await openProjectMenuWithLateRows(page, { finder });
+      const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { finder, family });
       // Opened again where it fits by 10 px: one more row would be too many there.
       // Taller than the window, it stands on the top margin from the start.
       const tall = (await panel.boundingBox())!.height;
@@ -358,24 +380,27 @@ for (const [height, finder] of [[900, true], [900, false], [700, true], [700, fa
       const at = () => panel.evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left }; });
       const opened = await at();
       expect(opened, "it opens at the pointer").toEqual({ top: y, left: 40 });
-      // Where every entry and every section stands inside the menu: a late one
-      // that comes in between moves «Archive» to where «Close» was.
+      // Every entry and section with its place inside the menu: a late one that
+      // comes in between puts another entry where «Archive» was.
       const rows = () => panel.evaluate((el) => {
         const top = el.getBoundingClientRect().top - el.scrollTop;
-        return [...el.querySelectorAll("button, h3")].map((row) => Math.round(row.getBoundingClientRect().top - top));
+        return [...el.querySelectorAll('button:not([role="combobox"]), h3')].map((row) => `${Math.round(row.getBoundingClientRect().top - top)} ${row.textContent!.trim()}`);
       });
       const before = await rows();
-      const incognito = panel.getByRole("button", { name: /incognito/i });
-      await expect(incognito, "its place is held while its record is read").toBeDisabled();
+      expect(before.some((row) => / Archivia/.test(row)), "«Archive» is one of them").toBe(true);
       release();
-      await expect(incognito).toBeEnabled();
+      const late = FAMILIES[family].late;
+      for (const name of late) await expect(panel.getByRole("button", { name })).toBeEnabled();
       await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
-      expect(await rows(), "no row moves under the pointer").toEqual(before);
+      const after = await rows();
+      expect(after.slice(0, before.length), "no row already drawn moves or changes").toEqual(before);
+      expect(after.length - before.length, "and the late ones are all below, nothing else").toBe(late.length);
+      expect(await panel.locator('button:disabled:not([role="combobox"])').count(), "no entry that cannot be pressed").toBe(0);
       expect(await at(), "an open menu stays where it opened").toEqual(opened);
       const box = (await panel.boundingBox())!;
       expect(box.y + box.height, "it ends inside the window").toBeLessThanOrEqual(height);
       // What does not fit is reached by scrolling the menu itself.
-      const last = panel.getByRole("combobox", { name: "Delega" });
+      const last = panel.getByRole("button", { name: late[late.length - 1] });
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport({ ratio: 1 });
       expect(await at(), "nor does scrolling it").toEqual(opened);
@@ -385,13 +410,52 @@ for (const [height, finder] of [[900, true], [900, false], [700, true], [700, fa
   });
 }
 
+test("MENU-01f: in «Sposta» the projects that arrive late are added after what is already listed", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-01" });
+  const stamp = Date.now().toString(36);
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-move-${stamp}`, [
+    { name: "acme-web", chats: [`Firma ${stamp} della release`] },
+    { name: `studio-${stamp}`, chats: ["Piano del rilascio"] },
+  ]);
+  try {
+    await openSceneInSidebar(request, scene);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // By name alone it would take the first place.
+    await page.route("**/api/all-boards/projects", async (route) => {
+      await held;
+      await route.fulfill({ json: { projects: [{ projectId: "a-late", name: `a-late-${stamp}`, path: `${scene.root}/a-late` }] } });
+    });
+    await goToApp(page);
+    await page.getByRole("treeitem", { name: scene.mainChat.name, exact: true }).first().click({ button: "right" });
+    await item(page, "move").click();
+    const list = page.getByTestId("chat-move-menu");
+    await expect(list.getByRole("menuitem", { name: "Fuori dai progetti" })).toBeVisible();
+    // The list stops at 12: narrowed, it does not depend on the projects of other specs.
+    await list.getByRole("textbox").fill(stamp);
+    await expect(list.getByRole("menuitem", { name: `studio-${stamp}`, exact: true })).toBeVisible();
+    const rows = () => list.evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      return [...el.querySelectorAll('[role="menuitem"]')].map((row) => `${Math.round(row.getBoundingClientRect().top - top)} ${row.textContent!.trim()}`);
+    });
+    const before = await rows();
+    release();
+    await expect(list.getByRole("menuitem", { name: `a-late-${stamp}` })).toBeAttached();
+    const after = await rows();
+    expect(after.slice(0, before.length), "no row already listed moves").toEqual(before);
+    expect(after.at(-1)).toContain(`a-late-${stamp}`);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
+
 test("MENU-01e: the choices of the default profile are one column, and one thread runs down the left", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "MENU-01" });
   const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-thread-${Date.now().toString(36)}`);
   try {
     await openSceneInSidebar(request, scene);
     await page.setViewportSize({ width: 1440, height: 900 });
-    const { panel, release } = await openProjectMenuWithLateRows(page);
+    const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"));
     release();
     await expect(page.getByTestId("project-quota-proposal")).toBeAttached();
     const read = await panel.evaluate((el) => {

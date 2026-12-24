@@ -28,12 +28,10 @@ function drive(patchStatus: number) {
         status: patchStatus, headers: { 'content-type': 'application/json' },
       });
     }
-    return new Response(JSON.stringify({ id: 'p1', path: '/x', incognito: false }), {
-      status: 200, headers: { 'content-type': 'application/json' },
-    });
+    throw new Error('the entry reads nothing by itself');
   }) as unknown as typeof fetch;
   harness = mount(createElement(ToastProvider, {
-    children: createElement(EntryIncognito, { projectPath: '/x', onDone: () => { done++; } }),
+    children: createElement(EntryIncognito, { project: { id: 'p1', incognito: false }, onDone: () => { done++; } }),
   }));
   const toasts = () => (harness!.last().providerValues[1] as { toasts: { type: string }[] }).toasts;
   const click = () => {
@@ -59,17 +57,5 @@ describe('EntryIncognito · the outcome of the toggle', () => {
     d.click();
     await settle();
     expect(d.toasts()).toEqual([]);
-  });
-});
-
-describe('EntryIncognito · before the record is read', () => {
-  test('it holds its place, not pressable, so the rows below do not move when it arrives', async () => {
-    const d = drive(200);
-    const button = () => harness!.last().hosts.find((h) => h.type === 'button');
-    expect(button()?.props.disabled).toBe(true);
-    d.click();
-    expect(d.done()).toBe(0);
-    await settle();
-    expect(button()?.props.disabled).toBe(false);
   });
 });

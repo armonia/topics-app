@@ -254,9 +254,12 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
   for (const t of Object.values(targets.topics)) {
     if (t.projectPath && !t.standalone && !names.has(t.projectPath)) names.set(t.projectPath, familyLabelForPath(t.projectPath));
   }
+  // The index may arrive after the level opens: what it adds goes after the
+  // projects already listed, never between them.
+  const [atOpening] = useState(() => new Set(names.keys()));
   const projects = [...names.entries()]
     .filter(([path, name]) => path !== topic.projectPath && (!needle || name.toLowerCase().includes(needle)))
-    .sort((a, b) => a[1].localeCompare(b[1]));
+    .sort((a, b) => Number(atOpening.has(b[0])) - Number(atOpening.has(a[0])) || a[1].localeCompare(b[1]));
 
   return (
     <div data-testid="chat-move-menu">
@@ -277,6 +280,9 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
         {parentKey && (
           <MenuItem icon={Unlink} label={tr('chatMove.picker.detach')} onClick={() => onMove({ parent: null })} />
         )}
+        {topic.projectPath && (
+          <MenuItem icon={MessageSquare} label={tr('chatMove.picker.outOfProjects')} onClick={() => onMove({ projectPath: null })} />
+        )}
         <div className="px-3 pt-1 pb-1 text-mini text-app-text-muted">{tr('chatMove.picker.underChat')}</div>
         {chats.slice(0, MOVE_LIST_MAX).map((t) => (
           <MenuItem key={t.id} icon={CornerDownRight} label={t.name} onClick={() => onMove({ parent: t.sessionKey }, t.name)} />
@@ -292,9 +298,6 @@ function MoveLevel({ topic, parentKey, targets, onMove }: {
             <MenuItem key={path} icon={Folder} label={name} onClick={() => onMove({ projectPath: path })} />
           ))}
         </>}
-        {topic.projectPath && (
-          <MenuItem icon={MessageSquare} label={tr('chatMove.picker.outOfProjects')} onClick={() => onMove({ projectPath: null })} />
-        )}
       </div>
     </div>
   );

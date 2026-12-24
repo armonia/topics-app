@@ -29,7 +29,6 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import type { Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
 import { groupProjectChildrenByWorktree, worktreeChipFor, type WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { WorktreeSection } from './WorktreeSection';
-import { EntryIncognito } from './EntryIncognito';
 import { ClaudeIcon } from '@/components/Shared/ClaudeIcon';
 import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
@@ -497,6 +496,13 @@ export interface TopicTreeProps {
 const EMPTY_ORDER: readonly string[] = [];
 
 // ── Main Component ─────────────────────────────────────────────────────────────
+
+/** The hub's section of the project menu: in its place when the hub is known as the menu opens, at the end (`late`) when it is heard after. */
+function HubSection({ present, late = false, projectPath, onClose }: { present: boolean; late?: boolean; projectPath: string; onClose: () => void }) {
+  const [knownAtOpening] = useState(present);
+  if (!present || knownAtOpening === late) return null;
+  return <Suspense fallback={null}><ProjectHubMenu projectPath={projectPath} onClose={onClose} /></Suspense>;
+}
 
 export function TopicTree({
   topics,
@@ -2599,11 +2605,6 @@ export function TopicTree({
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
             <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
           </button>
-          <EntryIncognito
-            projectPath={projectContextMenu.projectPath}
-            onDone={() => setProjectContextMenu(null)}
-          />
-          <ProjectFamilyMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
           )}
@@ -2622,9 +2623,13 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
+          <HubSection key={`hub:${projectContextMenu.projectPath}`} present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
           <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
           <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          {/* Last, always: what is read after the menu opens is added at the end. */}
+          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
+            <HubSection key={`hub-late:${projectContextMenu.projectPath}`} late present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}
 
