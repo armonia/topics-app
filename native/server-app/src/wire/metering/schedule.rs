@@ -4,6 +4,7 @@
 //! Neighbours are looked up in the registry when they are needed. Where one
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
+mod chat;
 mod ports;
 mod routes;
 mod timers;
@@ -29,6 +30,7 @@ use topics_server_metering::schedule::engine::{Engine, Executor, DEFAULT_MAX_CON
 use topics_server_metering::schedule::jobs::JobsService;
 use topics_server_metering::schedule::ports::{Board, ScheduleHost};
 use topics_server_metering::schedule::store::Fail;
+use topics_server_providers::registry::Registry;
 
 use crate::App;
 
@@ -101,11 +103,31 @@ impl Store for SchedDb {
 impl Schedule {
     /// One engine tick, then what leaves the database lock.
     fn tick(self: &Arc<Self>) {
-        // What a tick created is announced by the board's wiring once it exists.
-        if let Err(error) = self.db.run(|db| self.engine.tick(db)) {
-            eprintln!("[scheduled-jobs] tick failed: {error}");
+        match self.db.run(|db| self.engine.tick(db)) {
+            Ok(done) => self.announce(&done.created),
+            Err(error) => eprintln!("[scheduled-jobs] tick failed: {error}"),
         }
         self.after_tick();
+    }
+
+    /// `announceTick`: the cards a tick created reach the windows like a person's new card.
+    fn announce(&self, created: &[String]) {
+        if created.is_empty() {
+            return;
+        }
+        let Some(app) = self.app.upgrade() else { return };
+        let Some(board) = app.services.find::<crate::wire::tasks::Board>() else { return };
+        match board.read(|service| service.cards_by_ids(created)) {
+            Ok(cards) => {
+                for card in cards {
+                    if card.status == "todo" {
+                        eprintln!("[schedule] not wired: server-dispatcher::TaskDispatcher::on_enter_todo (card {} is queued)", card.id);
+                    }
+                    app.ctx.events.publish(serde_json::json!({ "type": "task:created", "projectId": card.project_id, "task": card }));
+                }
+            }
+            Err(error) => eprintln!("[schedule] the new cards are not announced: {error}"),
+        }
     }
 
     /// The queued agent turns and the outcomes that leave the app (R22 to R24).
@@ -151,7 +173,7 @@ fn child_env() -> BTreeMap<String, String> {
 fn build(app: &Arc<App>) -> Arc<Schedule> {
     let weak = Arc::downgrade(app);
     let host: Arc<dyn ScheduleHost> = Arc::new(ports::Host { ctx: app.ctx.clone() });
-    let board: Arc<dyn Board> = Arc::new(ports::NotWiredBoard);
+    let board: Arc<dyn Board> = Arc::new(ports::Board { app: weak.clone() });
     let on_closed = |weak: Weak<App>| {
         Box::new(move || {
             if let Some(schedule) = weak.upgrade().and_then(|app| app.services.find::<Schedule>()) {
@@ -176,15 +198,20 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         project_path: Box::new(ports::project_path),
         on_closed: on_closed(weak.clone()),
     });
-    let chat = Arc::new(ports::NotWiredChat);
+    let chat = Arc::new(chat::Chat { app: weak.clone(), host: host.clone() });
     let mut agent = AgentAction::new(ChatDoor { runtime: chat, host: host.clone() });
     agent.on_closed = on_closed(weak.clone());
+    let providers = weak.clone();
+    agent.provider = Box::new(move || {
+        let found = providers.upgrade().and_then(|app| app.services.find::<Registry>()).and_then(|r| r.default_name());
+        found.unwrap_or_else(|| "claude-code".into())
+    });
     let agent = Arc::new(agent);
 
     let executors: Vec<(&'static str, Arc<dyn Executor>)> = vec![
         ("card", Arc::new(CardAction { board: board.clone() })),
         ("command", Arc::new(ports::CommandExecutor { app: weak.clone(), action: command.clone() })),
-        ("agent", Arc::new(ports::AgentExecutor { action: agent.clone() })),
+        ("agent", agent.clone()),
     ];
     let engine = Arc::new(
         Engine::new(host.clone(), executors)
