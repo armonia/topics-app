@@ -8,6 +8,7 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
+mod backfill;
 mod browser;
 mod goals;
 mod outbound;
@@ -27,4 +28,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(person_key::router(app))
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// What Bun arms at boot for this area. The subagent watch and the stall
+/// detector are armed by turns, and the answer relay needs the chat route.
+pub fn start(app: &Arc<App>) {
+    backfill::start(app);
+}
