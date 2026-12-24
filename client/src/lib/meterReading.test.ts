@@ -1,6 +1,6 @@
 /** @covers KANBAN-WORK-METER-01 */
 import { describe, expect, test } from 'bun:test';
-import { cardIsMetered, cardWork, meterReading, meterStepMs, type MeterWork } from './meterReading';
+import { cardIsMetered, cardWork, childWork, meterReading, meterStepMs, type MeterWork } from './meterReading';
 
 const MIN = 60_000;
 const NOW = Date.parse('2026-12-24T12:00:00Z');
@@ -55,6 +55,11 @@ test('a card says its state from its column, its dispatch and its clock', () => 
   expect(state({ status: 'in_progress', dispatchState: 'delivered', workSince: since })).toBe('working');
   // Closed by hand after a failure: it is done, like `taskCardPhase` says.
   expect(state({ status: 'done', dispatchState: 'failed' })).toBe('done');
+});
+
+test('a sub-agent that waits is not at work', () => {
+  const child = (state: 'working' | 'waiting' | 'awaiting') => childWork({ state, startedAt: new Date(NOW).toISOString(), estimate: plan }).state;
+  expect([child('working'), child('waiting'), child('awaiting')]).toEqual(['working', 'still', 'still']);
 });
 
 test('a card that failed shows its time where the board puts it back', () => {

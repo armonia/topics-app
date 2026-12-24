@@ -3,6 +3,7 @@ import type { LiveAgentRow } from '../../../../shared/live-work';
 import { useT } from '../../hooks/useT';
 import { meterReading, meterStepMs, type MeterReading, type MeterWork } from '../../lib/meterReading';
 import { meterText, meterWhy } from '../../lib/meterText';
+import { ON_FILL_TEXT, ON_FILL_TEXT_SOFT } from '../../lib/selectionStyles';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { useSharedNowSelect } from '../../state/useSharedNow';
 import { ContextShare } from './ContextShare';
@@ -11,17 +12,19 @@ import { fmtTok } from './format';
 
 type PairProps = Pick<LiveAgentRow, 'startedAt' | 'estimate' | 'weight'> & { className?: string };
 
-export type MeterSize = 'card' | 'detail';
+export type MeterSize = 'column' | 'card' | 'detail';
 
 interface LineProps {
   work: MeterWork;
   size: MeterSize;
+  /** On an attention fill the line takes the ink of the row: amber on amber says nothing. */
+  onFill?: boolean;
   className?: string;
 }
 
 /**
- * TIME AGAINST ESTIMATE, one drawing in two sizes: a card, the panel of a
- * card. A line with a dot, never a bar that fills up: a
+ * TIME AGAINST ESTIMATE, one drawing in three sizes: a row of the
+ * column, a card, the panel of a card. A line with a dot, never a bar that fills up: a
  * full bar reads as work done, and time spent is not that.
  *
  * Without `size` it is the older pair of words (time left, weight) the
@@ -51,7 +54,7 @@ function useReading(work: MeterWork): { reading: MeterReading; heldMin: number |
   };
 }
 
-function WorkLine({ work, size, className = '' }: LineProps) {
+function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
   const tr = useT();
   const { reading, heldMin } = useReading(work);
   const { line, state } = reading;
@@ -66,6 +69,9 @@ function WorkLine({ work, size, className = '' }: LineProps) {
     'data-over': line && state !== 'done' && line.pastMin > 0 ? 'true' : undefined,
     'data-revised': line?.revised ? 'true' : undefined,
   } as const;
+  // A row of the column has the time on its name's line (`WorkedMinutes`). The box is the row's own second line,
+  // 12px with words or with this: a row that starts to work keeps its height and its name where it was.
+  if (size === 'column') return line && <span {...attrs} className={`flex h-3 min-w-0 items-center ${onFill ? ON_FILL_TEXT : 'text-app-text-secondary'} ${className}`}><Rail line={line} state={state} size={size} onFill={onFill} /></span>;
   const detail = size === 'detail';
   const over = !!line && state !== 'done' && line.pastMin > 0;
   const tone = state === 'failed' ? STATUS_INK.danger : over ? STATUS_INK.wait : '';
@@ -99,6 +105,7 @@ function StateSign({ state }: { state: MeterReading['state'] }) {
 }
 
 const SIZES: Record<MeterSize, { line: number; dot: number; mark: number }> = {
+  column: { line: 2, dot: 6, mark: 8 },
   card: { line: 3, dot: 8, mark: 10 },
   detail: { line: 4, dot: 12, mark: 16 },
 };
@@ -108,14 +115,14 @@ const SIZES: Record<MeterSize, { line: number; dot: number; mark: number }> = {
  * a position moves by a fraction of a pixel when its minute comes. Its box has
  * a fixed height and is contained, so a step never asks the row for a layout.
  */
-function Rail({ line, state, size }: { line: NonNullable<MeterReading['line']>; state: MeterReading['state']; size: MeterSize }) {
+function Rail({ line, state, size, onFill = false }: { line: NonNullable<MeterReading['line']>; state: MeterReading['state']; size: MeterSize; onFill?: boolean }) {
   const s = SIZES[size];
-  const amber = 'bg-amber-500';
+  const amber = onFill ? 'bg-current' : 'bg-amber-500';
   const onTime = Math.min(line.now, line.first);
   const stripe = { height: s.line, marginTop: -s.line / 2 };
   const mark = (at: number) => ({ left: `${at}%`, height: s.mark, marginTop: -s.mark / 2, borderRadius: 1 });
   const hollow = state === 'still';
-  const dot = state === 'failed' ? `bg-current ${STATUS_INK.danger}` : hollow ? 'border-current' : line.late ? amber : 'bg-current';
+  const dot = state === 'failed' ? `bg-current ${onFill ? '' : STATUS_INK.danger}` : hollow ? 'border-current' : line.late ? amber : 'bg-current';
   return (
     <span aria-hidden="true" className="relative block w-full [contain:layout_style]" style={{ height: s.mark }}>
       <span className="absolute left-0 top-1/2 rounded-l-full bg-current opacity-25" style={{ ...stripe, width: `${line.mark}%` }} />
@@ -140,6 +147,21 @@ function Marks({ line, state }: { line: NonNullable<MeterReading['line']>; state
     <span aria-hidden="true" className="relative mt-1 block h-4 whitespace-nowrap text-mini text-app-text-tertiary">
       {line.revised && <span className="absolute top-0" style={{ right: `min(${100 - line.first}%, calc(100% - 5rem))` }}>{tr('meter.first', { time: time(line.firstMin) })}</span>}
       <span className="absolute top-0" style={{ left: `min(${line.mark}%, calc(100% - 5.5rem))` }}>{tr(line.revised ? 'meter.revised' : state === 'done' ? 'meter.planned' : 'meter.estimate', { time: time(line.againstMin) })}</span>
+    </span>
+  );
+}
+
+/**
+ * The time worked, alone, on the name's line of a row of the column. A slot of
+ * its own width: from 9 to 10 minutes, or from 59 to an hour, the name keeps its
+ * room. Only days are wider, and then the name gives way, never the figure.
+ */
+export function WorkedMinutes({ work, onFill = false }: { work: MeterWork; onFill?: boolean }) {
+  const tr = useT();
+  const { reading } = useReading(work);
+  return (
+    <span data-testid="row-work-time" className={`min-w-10 shrink-0 whitespace-nowrap text-right text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}>
+      {meterText(tr, { ...reading, line: null }, null).spent}
     </span>
   );
 }

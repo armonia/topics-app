@@ -2,7 +2,7 @@
  * What the line says at every moment of a piece of work, read from its markup
  * (no DOM in this project: `renderToStaticMarkup`, like `TopicsLoadDot.test.tsx`).
  *
- * @covers KANBAN-WORK-METER-01
+ * @covers KANBAN-WORK-METER-01, KANBAN-WORK-METER-02
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -12,6 +12,9 @@ import EN from '../../lib/i18n-en';
 import { meterReading } from '../../lib/meterReading';
 import { meterText, meterWhy } from '../../lib/meterText';
 import { WorkMeter } from './WorkMeter';
+import type { BoardTask } from '../../lib/board';
+import { __resetBoardTasks, setBoardTasks } from '../../lib/boardTasksStore';
+import { TopicSubline } from '../Shared/SessionActivity';
 
 const MIN = 60_000;
 const plan = { firstMs: 40 * MIN, reviseAtMs: 30 * MIN, revisedMs: 65 * MIN };
@@ -91,5 +94,52 @@ describe('the drawing', () => {
 
   test('nothing on it moves by itself', () => {
     expect(html(worked(52), 'detail')).not.toMatch(/animate-|transition/);
+  });
+});
+
+describe('a row of the column', () => {
+  const row = (card: Record<string, unknown>) => {
+    setBoardTasks([{ id: 'c1', assignedTopicId: 'chat', status: 'in_progress', agentMs: 28 * MIN, ...card } as unknown as BoardTask]);
+    try { return renderToStaticMarkup(<TopicSubline topicId="chat" />); } finally { __resetBoardTasks(); }
+  };
+
+  test('the chat of a card at work draws its line, on time or late', () => {
+    expect(row({ estimate: plan })).toContain('data-size="column"');
+    expect(row({ estimate: plan, agentMs: 90 * MIN })).toContain('data-over="true"');
+  });
+
+  test('the chat a card failed in keeps its line, with the red dot', () => {
+    const failed = { status: 'todo', dispatchState: 'failed', assignedTopicId: null, topicId: 'chat', estimate: plan };
+    expect(row(failed)).toContain('data-state="failed"');
+    expect(row(failed)).toMatch(/data-part="now" class="[^"]*text-red-/);
+    // Sent back to work, or closed by hand: not a failure to show any more.
+    expect(row({ ...failed, dispatchState: 'queued' })).not.toContain('work-line');
+    expect(row({ ...failed, status: 'done' })).not.toContain('work-line');
+  });
+
+  test('a card that waits says what for, in words, in place of the line', () => {
+    const held = { since: new Date(Date.now() - 12 * MIN - 5_000).toISOString(), reason: 'question' };
+    for (const estimate of [plan, undefined]) {
+      const out = row({ estimate, workHeld: held });
+      expect(out).toContain('Fermo su una domanda da 12 min');
+      expect(out).not.toContain('work-line');
+    }
+    // Between two turns nothing says why: the line stays, with its hollow dot.
+    expect(row({ estimate: plan })).toContain('data-state="still"');
+  });
+
+  test('a card handed over is over: its row has no line', () => {
+    expect(row({ estimate: plan, dispatchState: 'delivered' })).not.toContain('work-line');
+  });
+
+  test('no estimate, or a card no longer at work: no line', () => {
+    expect(row({})).not.toContain('work-line');
+    expect(row({ estimate: plan, status: 'review' })).not.toContain('work-line');
+  });
+
+  test('on an attention fill nothing keeps a colour of its own', () => {
+    const late: MeterWork = { clock: { bookedMs: 90 * MIN, plan }, state: 'failed' };
+    const out = renderToStaticMarkup(<WorkMeter size="column" work={late} onFill />);
+    expect(out).not.toMatch(/amber|red-/);
   });
 });
