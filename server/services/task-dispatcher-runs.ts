@@ -226,6 +226,8 @@ export function createRunTracking(ctx: DispatcherCtx) {
       // decide `onTurnEnd`, e un'attesa annunciata dopo sarebbe rumore.
       if (!task || task.status !== "in_progress") return;
       broadcastAwaitingHuman(taskId, task.projectId, phase === "held", source);
+      if (phase === "held") ctx.usage.holdWork(taskId, `${source}:${sessionKey}`, source === "ask" ? "question" : "permission");
+      else ctx.usage.releaseWork(taskId, `${source}:${sessionKey}`);
     } catch { /* best-effort: un annuncio mancato non deve uccidere un pannello */ }
   });
   return { awaitCommandWake, beginRun, bindRunSession, clearRetryWait, clearSlotWait, drainBlock, endRun, ownsRun, pollCommandWaits, remote, taskWaitingOnSession, unsubscribeHumanHold, wakeOwedBy };
