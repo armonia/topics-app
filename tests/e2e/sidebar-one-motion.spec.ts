@@ -194,7 +194,7 @@ test.describe("sidebar: one shape, one motion", () => {
       await chip.click();
       const menu = page.getByTestId("project-board-menu");
       await expect(menu.getByTestId("project-board-menu-pending")).toHaveText("In attesa: 12");
-      expect(Math.round((await menu.boundingBox())!.width)).toBe(180);
+      expect(Math.round((await menu.boundingBox())!.width)).toBe(240);
     } finally {
       for (const id of made) await deleteTask(request, board, id).catch(() => {});
     }
