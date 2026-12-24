@@ -1,0 +1,2930 @@
+{
+ "GET who owns the installation": {
+  "request": "GET /api/auth/me",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "org": {
+    "id": "<hex>",
+    "logo_url": "/org-armonia.svg",
+    "members": 1,
+    "name": "Armonia"
+   },
+   "person": {
+    "email": null,
+    "id": "<hex>",
+    "name": "Proprietario"
+   }
+  }
+ },
+ "POST a device asks to pair, to be denied": {
+  "request": "POST /api/auth/pair/request",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "name": "string",
+   "requestId": "string"
+  }
+ },
+ "POST deny the pairing": {
+  "request": "POST /api/auth/pair/deny",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET the denied device reads its state": {
+  "request": "GET /api/auth/pair/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "denied"
+  }
+ },
+ "POST deny a pairing that is not there": {
+  "request": "POST /api/auth/pair/deny",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "pairing_expired"
+  }
+ },
+ "POST a device asks to pair, to be approved": {
+  "request": "POST /api/auth/pair/request",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "name": "string",
+   "requestId": "string"
+  }
+ },
+ "POST approve it": {
+  "request": "POST /api/auth/pair/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "deviceId": "<uuid>",
+   "ok": true,
+   "role": "owner"
+  }
+ },
+ "PATCH rename the device": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "name": "Contract phone",
+   "ok": true
+  }
+ },
+ "GET devices after the rename": {
+  "request": "GET /api/auth/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "connected": false,
+     "createdAt": "<ms>",
+     "current": false,
+     "firstIp": "127.0.0.1",
+     "id": "<uuid>",
+     "lastSeenAt": "<ms>",
+     "name": "Contract phone",
+     "person": {
+      "id": "<hex>",
+      "name": "Proprietario"
+     },
+     "revokedAt": null,
+     "role": "owner"
+    }
+   ],
+   "people": [
+    {
+     "id": "<hex>",
+     "name": "Proprietario",
+     "owner": true
+    }
+   ],
+   "thisComputer": {
+    "current": true,
+    "name": "Questo computer"
+   }
+  }
+ },
+ "PATCH rename a device with no name": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name_required"
+  }
+ },
+ "PATCH give the device to a person who is not there": {
+  "request": "PATCH /api/auth/devices/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_person"
+  }
+ },
+ "DELETE revoke the device": {
+  "request": "DELETE /api/auth/devices/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET devices after the revocation": {
+  "request": "GET /api/auth/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "connected": false,
+     "createdAt": "<ms>",
+     "current": false,
+     "firstIp": "127.0.0.1",
+     "id": "<uuid>",
+     "lastSeenAt": "<ms>",
+     "name": "Contract phone",
+     "person": {
+      "id": "<hex>",
+      "name": "Proprietario"
+     },
+     "revokedAt": "<ms>",
+     "role": "guest"
+    }
+   ],
+   "people": [
+    {
+     "id": "<hex>",
+     "name": "Proprietario",
+     "owner": true
+    }
+   ],
+   "thisComputer": {
+    "current": true,
+    "name": "Questo computer"
+   }
+  }
+ },
+ "DELETE revoke a device that is not there": {
+  "request": "DELETE /api/auth/devices/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST leave from a paired device": {
+  "request": "POST /api/auth/logout",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "set-cookie": "topics_device=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET devices after leaving": {
+  "request": "GET /api/auth/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "connected": false,
+     "createdAt": "<ms>",
+     "current": false,
+     "firstIp": "127.0.0.1",
+     "id": "<uuid>",
+     "lastSeenAt": "<ms>",
+     "name": "Contract phone",
+     "person": {
+      "id": "<hex>",
+      "name": "Proprietario"
+     },
+     "revokedAt": "<ms>",
+     "role": "guest"
+    },
+    {
+     "connected": false,
+     "createdAt": "<ms>",
+     "current": false,
+     "firstIp": "127.0.0.1",
+     "id": "contract-session",
+     "lastSeenAt": null,
+     "name": "Contract session",
+     "person": {
+      "id": "<hex>",
+      "name": "Proprietario"
+     },
+     "revokedAt": "<ms>",
+     "role": "guest"
+    }
+   ],
+   "people": [
+    {
+     "id": "<hex>",
+     "name": "Proprietario",
+     "owner": true
+    }
+   ],
+   "thisComputer": {
+    "current": true,
+    "name": "Questo computer"
+   }
+  }
+ },
+ "POST leave with no session": {
+  "request": "POST /api/auth/logout",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "set-cookie": "topics_device=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST add a first person to the installation organisation": {
+  "request": "POST /api/test/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>"
+  }
+ },
+ "POST add a second person to the installation organisation": {
+  "request": "POST /api/test/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>"
+  }
+ },
+ "POST create an organisation": {
+  "request": "POST /api/auth/orgs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "<hex>",
+   "name": "Contract team",
+   "ok": true
+  }
+ },
+ "PATCH rename the organisation": {
+  "request": "PATCH /api/auth/orgs/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET organisations after the rename": {
+  "request": "GET /api/auth/orgs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "orgs": [
+    {
+     "id": "<hex>",
+     "installation": true,
+     "logo_url": "/org-armonia.svg",
+     "members": 3,
+     "name": "Armonia",
+     "role": "owner"
+    },
+    {
+     "id": "<hex>",
+     "installation": false,
+     "logo_url": "https://example.com/logo.png",
+     "members": 1,
+     "name": "Contract team renamed",
+     "role": "owner"
+    }
+   ]
+  }
+ },
+ "PATCH rename an organisation with an empty name": {
+  "request": "PATCH /api/auth/orgs/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name_required"
+  }
+ },
+ "PATCH rename an organisation that is not there": {
+  "request": "PATCH /api/auth/orgs/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_org"
+  }
+ },
+ "GET members of the organisation": {
+  "request": "GET /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "members": [
+    {
+     "blocked": false,
+     "devices": 0,
+     "email": null,
+     "id": "<hex>",
+     "lastSeenAt": null,
+     "name": "Proprietario",
+     "owner": true,
+     "revoked": false,
+     "role": "owner"
+    }
+   ]
+  }
+ },
+ "POST add somebody who is already a member": {
+  "request": "POST /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>"
+  }
+ },
+ "POST add a person with no seat left": {
+  "request": "POST /api/auth/orgs/<hex>/members",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no_seats_left",
+   "members": 1,
+   "seats": 1
+  }
+ },
+ "POST add a second member past the seats": {
+  "request": "POST /api/test/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>"
+  }
+ },
+ "PATCH promote the member": {
+  "request": "PATCH /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "personId": "<hex>",
+   "role": "admin"
+  }
+ },
+ "PATCH a role that does not exist": {
+  "request": "PATCH /api/auth/orgs/<hex>/members",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_role"
+  }
+ },
+ "PATCH demote the last owner": {
+  "request": "PATCH /api/auth/orgs/<hex>/members",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "last_owner"
+  }
+ },
+ "GET members after the changes": {
+  "request": "GET /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "members": [
+    {
+     "blocked": false,
+     "devices": 0,
+     "email": null,
+     "id": "<hex>",
+     "lastSeenAt": null,
+     "name": "Proprietario",
+     "owner": true,
+     "revoked": false,
+     "role": "owner"
+    },
+    {
+     "blocked": false,
+     "devices": 0,
+     "email": null,
+     "id": "<hex>",
+     "lastSeenAt": null,
+     "name": "Extra Contract",
+     "owner": false,
+     "revoked": false,
+     "role": "admin"
+    }
+   ]
+  }
+ },
+ "GET members of an organisation that is not there": {
+  "request": "GET /api/auth/orgs/<uuid>/members",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_org"
+  }
+ },
+ "DELETE remove the installation owner": {
+  "request": "DELETE /api/auth/orgs/<hex>/members",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "cannot_remove_self"
+  }
+ },
+ "PATCH rename a person and set the address": {
+  "request": "PATCH /api/auth/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET the person after the rename": {
+  "request": "GET /api/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": {
+    "followers": 0,
+    "following": 0
+   },
+   "displayName": "Member Renamed",
+   "email": null,
+   "followsViewer": false,
+   "friendship": "none",
+   "github": null,
+   "githubLogin": null,
+   "id": "<hex>",
+   "isMe": false,
+   "lastSeenAt": null,
+   "stats": {
+    "costCents": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "prompts": 0,
+    "ultimoPrompt": null
+   },
+   "viewerFollows": false
+  }
+ },
+ "PATCH rename a person with an empty name": {
+  "request": "PATCH /api/auth/people/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "name_required"
+  }
+ },
+ "DELETE delete a person who is still a member": {
+  "request": "DELETE /api/auth/people/<hex>",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "still_a_member"
+  }
+ },
+ "DELETE delete the installation owner": {
+  "request": "DELETE /api/auth/people/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "cannot_remove_self"
+  }
+ },
+ "GET a person": {
+  "request": "GET /api/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": {
+    "followers": 0,
+    "following": 0
+   },
+   "displayName": "Peer Contract",
+   "email": null,
+   "followsViewer": false,
+   "friendship": "none",
+   "github": null,
+   "githubLogin": null,
+   "id": "<hex>",
+   "isMe": false,
+   "lastSeenAt": null,
+   "stats": {
+    "costCents": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "prompts": 0,
+    "ultimoPrompt": null
+   },
+   "viewerFollows": false
+  }
+ },
+ "GET a person who is not there": {
+  "request": "GET /api/people/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Person not found"
+  }
+ },
+ "PATCH remove a GitHub login": {
+  "request": "PATCH /api/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "github": null,
+   "githubLogin": null,
+   "id": "<hex>"
+  }
+ },
+ "PATCH a GitHub login that is not one": {
+  "request": "PATCH /api/people/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "invalid GitHub login"
+  }
+ },
+ "PATCH a profile change with no login": {
+  "request": "PATCH /api/people/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "githubLogin required"
+  }
+ },
+ "GET my privacy": {
+  "request": "GET /api/people/<hex>/privacy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "privacy": {
+    "showEmail": false,
+    "showFollowers": true,
+    "showPresence": true,
+    "showProfile": true,
+    "showStats": true
+   }
+  }
+ },
+ "PATCH close my stats": {
+  "request": "PATCH /api/people/<hex>/privacy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "privacy": {
+    "showEmail": false,
+    "showFollowers": true,
+    "showPresence": true,
+    "showProfile": true,
+    "showStats": false
+   }
+  }
+ },
+ "GET my privacy after the change": {
+  "request": "GET /api/people/<hex>/privacy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "privacy": {
+    "showEmail": false,
+    "showFollowers": true,
+    "showPresence": true,
+    "showProfile": true,
+    "showStats": false
+   }
+  }
+ },
+ "GET the privacy of somebody else": {
+  "request": "GET /api/people/<hex>/privacy",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "privacy is only visible to its owner"
+  }
+ },
+ "PATCH change the privacy of somebody else": {
+  "request": "PATCH /api/people/<hex>/privacy",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "privacy is only visible to its owner"
+  }
+ },
+ "POST follow a person": {
+  "request": "POST /api/people/<hex>/follow",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": {
+    "followers": 1,
+    "following": 0
+   },
+   "following": true
+  }
+ },
+ "GET their followers": {
+  "request": "GET /api/people/<hex>/followers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "people": [
+    {
+     "displayName": "Proprietario",
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": true,
+     "viewerFollows": false
+    }
+   ]
+  }
+ },
+ "GET who I follow": {
+  "request": "GET /api/people/<hex>/following",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "people": [
+    {
+     "displayName": "Member Renamed",
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": false,
+     "viewerFollows": true
+    }
+   ]
+  }
+ },
+ "GET the followed person": {
+  "request": "GET /api/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": {
+    "followers": 1,
+    "following": 0
+   },
+   "displayName": "Member Renamed",
+   "email": null,
+   "followsViewer": false,
+   "friendship": "none",
+   "github": null,
+   "githubLogin": null,
+   "id": "<hex>",
+   "isMe": false,
+   "lastSeenAt": null,
+   "stats": {
+    "costCents": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "prompts": 0,
+    "ultimoPrompt": null
+   },
+   "viewerFollows": true
+  }
+ },
+ "POST follow myself": {
+  "request": "POST /api/people/<hex>/follow",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "cannot follow yourself"
+  }
+ },
+ "POST follow a person who is not there": {
+  "request": "POST /api/people/<uuid>/follow",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Person not found"
+  }
+ },
+ "DELETE unfollow": {
+  "request": "DELETE /api/people/<hex>/follow",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": {
+    "followers": 0,
+    "following": 0
+   },
+   "following": false
+  }
+ },
+ "GET their followers after the unfollow": {
+  "request": "GET /api/people/<hex>/followers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "people": []
+  }
+ },
+ "DELETE unfollow a person who is not there": {
+  "request": "DELETE /api/people/<uuid>/follow",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "counts": null,
+   "following": false
+  }
+ },
+ "GET followers of a person who is not there": {
+  "request": "GET /api/people/<uuid>/followers",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Person not found"
+  }
+ },
+ "GET following of a person who is not there": {
+  "request": "GET /api/people/<uuid>/following",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Person not found"
+  }
+ },
+ "GET private followers": {
+  "request": "GET /api/people/<hex>/followers",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "followers are private"
+  }
+ },
+ "GET friendships, none": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [],
+   "incoming": [],
+   "outgoing": []
+  }
+ },
+ "POST write on the friendships list": {
+  "request": "POST /api/friendships",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "POST ask for a friendship": {
+  "request": "POST /api/people/<hex>/friend",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "pending_out"
+  }
+ },
+ "GET friendships with a request out": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [],
+   "incoming": [],
+   "outgoing": [
+    {
+     "counts": {
+      "followers": 0,
+      "following": 0
+     },
+     "displayName": "Member Renamed",
+     "email": null,
+     "followsViewer": false,
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": false,
+     "lastSeenAt": null,
+     "since": "<ms>",
+     "stats": null,
+     "viewerFollows": false
+    }
+   ]
+  }
+ },
+ "DELETE withdraw the request": {
+  "request": "DELETE /api/people/<hex>/friend",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "none"
+  }
+ },
+ "GET friendships after the withdrawal": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [],
+   "incoming": [],
+   "outgoing": []
+  }
+ },
+ "POST ask myself for a friendship": {
+  "request": "POST /api/people/<hex>/friend",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "cannot befriend yourself"
+  }
+ },
+ "POST ask a person who is not there": {
+  "request": "POST /api/people/<uuid>/friend",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Person not found"
+  }
+ },
+ "GET friendships with two requests in": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [],
+   "incoming": [
+    {
+     "counts": {
+      "followers": 0,
+      "following": 0
+     },
+     "displayName": "Member Renamed",
+     "email": null,
+     "followsViewer": false,
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": false,
+     "lastSeenAt": null,
+     "since": "<ms>",
+     "stats": null,
+     "viewerFollows": false
+    },
+    {
+     "counts": null,
+     "displayName": "Peer Contract",
+     "email": null,
+     "followsViewer": false,
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": false,
+     "lastSeenAt": null,
+     "since": "<ms>",
+     "stats": null,
+     "viewerFollows": false
+    }
+   ],
+   "outgoing": []
+  }
+ },
+ "POST accept a request": {
+  "request": "POST /api/people/<hex>/friend/accept",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "friends"
+  }
+ },
+ "POST decline a request": {
+  "request": "POST /api/people/<hex>/friend/decline",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "state": "none"
+  }
+ },
+ "GET friendships after the answers": {
+  "request": "GET /api/friendships",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "friends": [
+    {
+     "counts": {
+      "followers": 0,
+      "following": 0
+     },
+     "displayName": "Member Renamed",
+     "email": null,
+     "followsViewer": false,
+     "github": null,
+     "githubLogin": null,
+     "id": "<hex>",
+     "isMe": false,
+     "lastSeenAt": null,
+     "since": "<ms>",
+     "stats": null,
+     "viewerFollows": false
+    }
+   ],
+   "incoming": [],
+   "outgoing": []
+  }
+ },
+ "POST accept a request that is not there": {
+  "request": "POST /api/people/<uuid>/friend/accept",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "no pending friend request from that person"
+  }
+ },
+ "POST decline a request that is not there": {
+  "request": "POST /api/people/<uuid>/friend/decline",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "no pending friend request from that person"
+  }
+ },
+ "GET accept with the wrong method": {
+  "request": "GET /api/people/<hex>/friend/accept",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "method not allowed"
+  }
+ },
+ "DELETE remove the member": {
+  "request": "DELETE /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET members after the removal": {
+  "request": "GET /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "members": [
+    {
+     "blocked": false,
+     "devices": 0,
+     "email": null,
+     "id": "<hex>",
+     "lastSeenAt": null,
+     "name": "Proprietario",
+     "owner": true,
+     "revoked": false,
+     "role": "owner"
+    },
+    {
+     "blocked": true,
+     "devices": 0,
+     "email": null,
+     "id": "<hex>",
+     "lastSeenAt": null,
+     "name": "Extra Contract",
+     "owner": false,
+     "revoked": false,
+     "role": "admin"
+    }
+   ]
+  }
+ },
+ "PATCH change the role of somebody removed": {
+  "request": "PATCH /api/auth/orgs/<hex>/members",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "not_a_member"
+  }
+ },
+ "DELETE remove the first person from the installation organisation": {
+  "request": "DELETE /api/auth/orgs/<hex>/members",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE delete the person": {
+  "request": "DELETE /api/auth/people/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE delete the person again": {
+  "request": "DELETE /api/auth/people/<hex>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_person"
+  }
+ },
+ "DELETE delete the organisation": {
+  "request": "DELETE /api/auth/orgs/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE delete the organisation again": {
+  "request": "DELETE /api/auth/orgs/<hex>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown_org"
+  }
+ },
+ "DELETE delete the installation organisation": {
+  "request": "DELETE /api/auth/orgs/<hex>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "installation_org_undeletable"
+  }
+ },
+ "GET organisations after the deletion": {
+  "request": "GET /api/auth/orgs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "orgs": [
+    {
+     "id": "<hex>",
+     "installation": true,
+     "logo_url": "/org-armonia.svg",
+     "members": 2,
+     "name": "Armonia",
+     "role": "owner"
+    }
+   ]
+  }
+ },
+ "POST register the project": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "channelChat": "null",
+   "color": "null",
+   "createdAt": "string",
+   "icon": "null",
+   "id": "string",
+   "incognito": "boolean",
+   "mergeMode": "string",
+   "name": "string",
+   "orgId": "string",
+   "ownerPersonId": "string",
+   "parentId": "null",
+   "path": "string",
+   "publishMode": "string",
+   "slug": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET agent start without a project": {
+  "request": "GET /api/auth/agent-start-capabilities",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId required"
+  }
+ },
+ "GET agent start of the project": {
+  "request": "GET /api/auth/agent-start-capabilities",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "capabilities": [],
+   "computers": [
+    {
+     "available": "boolean",
+     "id": "string",
+     "modelSupport": "string",
+     "models": [
+      {
+       "id": "string"
+      }
+     ],
+     "name": "string",
+     "remote": "boolean",
+     "repositoryKey": "string",
+     "repositoryName": "string"
+    }
+   ],
+   "durationsMinutes": [
+    "number"
+   ],
+   "efforts": [
+    "string"
+   ],
+   "models": [
+    {
+     "id": "string"
+    }
+   ],
+   "policyOptions": {
+    "durationsMinutes": [
+     "number"
+    ],
+    "efforts": [
+     "string"
+    ],
+    "machines": [
+     {
+      "available": "boolean",
+      "id": "string",
+      "modelSupport": "string",
+      "models": [
+       {
+        "id": "string"
+       }
+      ],
+      "name": "string",
+      "remote": "boolean",
+      "repositoryKey": "string",
+      "repositoryName": "string"
+     }
+    ],
+    "models": [
+     {
+      "id": "string"
+     }
+    ]
+   },
+   "recommendedModel": "null"
+  }
+ },
+ "POST an incomplete capability": {
+  "request": "POST /api/auth/agent-start-capabilities",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "invalid capability policy"
+  }
+ },
+ "POST a capability for a model that is not there": {
+  "request": "POST /api/auth/agent-start-capabilities",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "model_unavailable",
+   "error": "coding model unavailable"
+  }
+ },
+ "POST grant a capability": {
+  "request": "POST /api/auth/agent-start-capabilities",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "capability": {
+    "effort": "string",
+    "expiresAt": "null",
+    "fanout": "number",
+    "grantedAt": "number",
+    "grantedByPersonId": "string",
+    "id": "string",
+    "machineId": "string",
+    "machineName": "string",
+    "maxAttempts": "number",
+    "maxDurationMinutes": "number",
+    "model": "string",
+    "projectId": "string",
+    "repositoryKey": "string",
+    "revokedAt": "null",
+    "subjectId": "string",
+    "subjectType": "string"
+   }
+  }
+ },
+ "DELETE revoke the capability": {
+  "request": "DELETE /api/auth/agent-start-capabilities",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "canceledRuns": "number",
+   "ok": "boolean"
+  }
+ },
+ "GET agent start after the revocation": {
+  "request": "GET /api/auth/agent-start-capabilities",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "capabilities": [
+    {
+     "effort": "string",
+     "expiresAt": "null",
+     "fanout": "number",
+     "grantedAt": "number",
+     "grantedByPersonId": "string",
+     "id": "string",
+     "machineId": "string",
+     "machineName": "string",
+     "maxAttempts": "number",
+     "maxDurationMinutes": "number",
+     "model": "string",
+     "modelAvailability": "string",
+     "projectId": "string",
+     "repositoryKey": "string",
+     "revokedAt": "number",
+     "subjectId": "string",
+     "subjectType": "string"
+    }
+   ],
+   "computers": [
+    {
+     "available": "boolean",
+     "id": "string",
+     "modelSupport": "string",
+     "models": [
+      {
+       "id": "string"
+      }
+     ],
+     "name": "string",
+     "remote": "boolean",
+     "repositoryKey": "string",
+     "repositoryName": "string"
+    }
+   ],
+   "durationsMinutes": [
+    "number"
+   ],
+   "efforts": [
+    "string"
+   ],
+   "models": [
+    {
+     "id": "string"
+    }
+   ],
+   "policyOptions": {
+    "durationsMinutes": [
+     "number"
+    ],
+    "efforts": [
+     "string"
+    ],
+    "machines": [
+     {
+      "available": "boolean",
+      "id": "string",
+      "modelSupport": "string",
+      "models": [
+       {
+        "id": "string"
+       }
+      ],
+      "name": "string",
+      "remote": "boolean",
+      "repositoryKey": "string",
+      "repositoryName": "string"
+     }
+    ],
+    "models": [
+     {
+      "id": "string"
+     }
+    ]
+   },
+   "recommendedModel": "null"
+  }
+ },
+ "DELETE revoke a capability without naming it": {
+  "request": "DELETE /api/auth/agent-start-capabilities",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_input",
+   "error": "projectId and capabilityId required"
+  }
+ },
+ "GET account, not linked": {
+  "request": "GET /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": null,
+   "configured": false,
+   "email": null,
+   "linked": false,
+   "linkedAt": null,
+   "personId": "<hex>",
+   "personName": "Proprietario"
+  }
+ },
+ "POST a code for an address that is not one": {
+  "request": "POST /api/auth/account/code",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "invalid_email",
+   "ok": false
+  }
+ },
+ "POST a code with no account service": {
+  "request": "POST /api/auth/account/code",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_configured",
+   "ok": false
+  }
+ },
+ "POST verify without a code": {
+  "request": "POST /api/auth/account/verify",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "bad_code",
+   "ok": false
+  }
+ },
+ "POST verify with no account service": {
+  "request": "POST /api/auth/account/verify",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_configured",
+   "ok": false
+  }
+ },
+ "GET account, linked": {
+  "request": "GET /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": "contract-account",
+   "configured": false,
+   "email": "person@example.com",
+   "linked": true,
+   "linkedAt": "<ms>",
+   "personId": "<hex>",
+   "personName": "Proprietario"
+  }
+ },
+ "DELETE unlink the account": {
+  "request": "DELETE /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": null,
+   "configured": false,
+   "email": "person@example.com",
+   "linked": false,
+   "linkedAt": null,
+   "ok": true,
+   "personId": "<hex>",
+   "personName": "Proprietario"
+  }
+ },
+ "GET account after unlinking": {
+  "request": "GET /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": null,
+   "configured": false,
+   "email": "person@example.com",
+   "linked": false,
+   "linkedAt": null,
+   "personId": "<hex>",
+   "personName": "Proprietario"
+  }
+ },
+ "DELETE unlink with no account": {
+  "request": "DELETE /api/auth/account",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "accountId": null,
+   "configured": false,
+   "email": "person@example.com",
+   "linked": false,
+   "linkedAt": null,
+   "ok": true,
+   "personId": "<hex>",
+   "personName": "Proprietario"
+  }
+ },
+ "GET billing": {
+  "request": "GET /api/billing",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "configured": false,
+   "installationId": "<hex>",
+   "webhookConfigured": false
+  }
+ },
+ "POST checkout with billing not configured": {
+  "request": "POST /api/billing/checkout",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_configured",
+   "ok": false
+  }
+ },
+ "GET checkout read with GET": {
+  "request": "GET /api/billing/checkout",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "POST webhook with no secret": {
+  "request": "POST /api/billing/webhook",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_secret",
+   "ok": false
+  }
+ },
+ "POST subscribe a browser": {
+  "request": "POST /api/push/subscribe",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "device": {
+    "createdAt": "<time dddd-dd-dd dd:dd:dd>",
+    "deviceId": "contract-browser",
+    "enabled": true,
+    "isThisDevice": true,
+    "label": "Mac",
+    "lastSeenAt": "<time dddd-dd-dd dd:dd:dd>",
+    "whenOpen": "native"
+   },
+   "ok": true
+  }
+ },
+ "POST subscribe without keys": {
+  "request": "POST /api/push/subscribe",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid subscription"
+  }
+ },
+ "POST subscribe with a body that is not JSON": {
+  "request": "POST /api/push/subscribe",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid JSON"
+  }
+ },
+ "POST turn the device off": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "device": {
+    "createdAt": "<time dddd-dd-dd dd:dd:dd>",
+    "deviceId": "contract-browser",
+    "enabled": false,
+    "isThisDevice": true,
+    "label": "Mac",
+    "lastSeenAt": "<time dddd-dd-dd dd:dd:dd>",
+    "whenOpen": "in-app"
+   },
+   "ok": true
+  }
+ },
+ "GET push devices after the change": {
+  "request": "GET /api/push/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": [
+    {
+     "createdAt": "<time dddd-dd-dd dd:dd:dd>",
+     "deviceId": "contract-browser",
+     "enabled": false,
+     "isThisDevice": true,
+     "label": "Mac",
+     "lastSeenAt": "<time dddd-dd-dd dd:dd:dd>",
+     "whenOpen": "in-app"
+    }
+   ]
+  }
+ },
+ "POST preferences by endpoint": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "device": {
+    "createdAt": "<time dddd-dd-dd dd:dd:dd>",
+    "deviceId": "contract-browser",
+    "enabled": true,
+    "isThisDevice": true,
+    "label": "Mac",
+    "lastSeenAt": "<time dddd-dd-dd dd:dd:dd>",
+    "whenOpen": "in-app"
+   },
+   "ok": true
+  }
+ },
+ "POST preferences of a device that is not there": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "device not found"
+  }
+ },
+ "POST preferences with nothing to change": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "nothing to update"
+  }
+ },
+ "POST preferences with a wrong value": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "whenOpen must be 'native' or 'in-app'"
+  }
+ },
+ "POST preferences of no device": {
+  "request": "POST /api/push/devices/prefs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "deviceId or endpoint required"
+  }
+ },
+ "POST unsubscribe without an endpoint": {
+  "request": "POST /api/push/unsubscribe",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "endpoint required"
+  }
+ },
+ "POST unsubscribe": {
+  "request": "POST /api/push/unsubscribe",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET push devices after unsubscribing": {
+  "request": "GET /api/push/devices",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "devices": []
+  }
+ },
+ "POST create a chat": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST record a notification": {
+  "request": "POST /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "recorded": true,
+   "row": {
+    "body": "Something happened.",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "groupKey": "topic:<uuid>",
+    "id": "<uuid>",
+    "kind": "other",
+    "seenAt": null,
+    "source": "banner",
+    "targetId": "<uuid>",
+    "targetKind": "topic",
+    "targetUrl": "/topic/<uuid>",
+    "title": "Contract notification"
+   },
+   "unseen": 1,
+   "unseenKeys": [
+    "topic:<uuid>"
+   ]
+  }
+ },
+ "POST record the same notification again": {
+  "request": "POST /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "recorded": false,
+   "row": null,
+   "unseen": 1,
+   "unseenKeys": [
+    "topic:<uuid>"
+   ]
+  }
+ },
+ "POST a notification with no title": {
+  "request": "POST /api/notifications",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid notification"
+  }
+ },
+ "POST a push asked from this computer": {
+  "request": "POST /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "recorded": true,
+   "row": {
+    "body": "",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "groupKey": null,
+    "id": "<uuid>",
+    "kind": "other",
+    "seenAt": null,
+    "source": "banner",
+    "targetId": null,
+    "targetKind": null,
+    "targetUrl": null,
+    "title": "Alarm"
+   },
+   "unseen": 2,
+   "unseenKeys": [
+    "topic:<uuid>",
+    "<uuid>"
+   ]
+  }
+ },
+ "GET notifications after recording": {
+  "request": "GET /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": [
+    {
+     "body": "",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "groupKey": null,
+     "id": "<uuid>",
+     "kind": "other",
+     "seenAt": null,
+     "source": "banner",
+     "targetId": null,
+     "targetKind": null,
+     "targetUrl": null,
+     "title": "Alarm"
+    },
+    {
+     "body": "Something happened.",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "groupKey": "topic:<uuid>",
+     "id": "<uuid>",
+     "kind": "other",
+     "seenAt": null,
+     "source": "banner",
+     "targetId": "<uuid>",
+     "targetKind": "topic",
+     "targetUrl": "/topic/<uuid>",
+     "title": "Contract notification"
+    }
+   ],
+   "unseen": 2,
+   "unseenKeys": [
+    "topic:<uuid>",
+    "<uuid>"
+   ]
+  }
+ },
+ "POST mark the chat seen": {
+  "request": "POST /api/attention/seen",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "rows": [
+    {
+     "background": [],
+     "detail": null,
+     "epoch": 0,
+     "lastTurnAt": null,
+     "lit": false,
+     "outcome": null,
+     "permissionCall": null,
+     "reason": null,
+     "seenEpoch": 0,
+     "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "state": "idle",
+     "subject": "topic:<uuid>",
+     "turnUnseen": false,
+     "unread": 0
+    }
+   ]
+  }
+ },
+ "POST mark nothing seen": {
+  "request": "POST /api/attention/seen",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "items required: [{ subject, epoch, turnAt }]"
+  }
+ },
+ "GET notifications after the seen": {
+  "request": "GET /api/notifications",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "rows": [
+    {
+     "body": "",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "groupKey": null,
+     "id": "<uuid>",
+     "kind": "other",
+     "seenAt": null,
+     "source": "banner",
+     "targetId": null,
+     "targetKind": null,
+     "targetUrl": null,
+     "title": "Alarm"
+    },
+    {
+     "body": "Something happened.",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "groupKey": "topic:<uuid>",
+     "id": "<uuid>",
+     "kind": "other",
+     "seenAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "source": "banner",
+     "targetId": "<uuid>",
+     "targetKind": "topic",
+     "targetUrl": "/topic/<uuid>",
+     "title": "Contract notification"
+    }
+   ],
+   "unseen": 1,
+   "unseenKeys": [
+    "<uuid>"
+   ]
+  }
+ },
+ "POST a client trace": {
+  "request": "POST /api/client-trace",
+  "status": 204,
+  "headers": {},
+  "body": ""
+ },
+ "POST a client trace with no events": {
+  "request": "POST /api/client-trace",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Expected { events: [{ at, event, fields }] }, 1 to 50 events"
+  }
+ },
+ "POST a client trace that is too big": {
+  "request": "POST /api/client-trace",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Body over 65536 bytes"
+  }
+ },
+ "GET client trace read with GET": {
+  "request": "GET /api/client-trace",
+  "status": 405,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Method not allowed"
+  }
+ },
+ "PUT write two ui state keys": {
+  "request": "PUT /api/ui-state",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "server_seqs": {
+    "contract-one": 1,
+    "contract-two": 2
+   }
+  }
+ },
+ "GET the first key after the bulk write": {
+  "request": "GET /api/ui-state/contract-one",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "payload_version": 2,
+   "server_seq": 1,
+   "value": {
+    "open": true
+   }
+  }
+ },
+ "GET the second key after the bulk write": {
+  "request": "GET /api/ui-state/contract-two",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "payload_version": 2,
+   "server_seq": 2,
+   "value": {
+    "list": [
+     1,
+     2
+    ]
+   }
+  }
+ },
+ "PUT bulk ui state that is a list": {
+  "request": "PUT /api/ui-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Body must be a JSON object mapping key → object"
+  }
+ },
+ "PUT bulk ui state with a value that is not an object": {
+  "request": "PUT /api/ui-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Bulk value for key \"contract-one\" must be a JSON object"
+  }
+ },
+ "PUT bulk ui state that is not JSON": {
+  "request": "PUT /api/ui-state",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid JSON"
+  }
+ },
+ "PUT bulk ui state over the limit": {
+  "request": "PUT /api/ui-state",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Payload for key \"contract-big\" exceeds 262144 bytes",
+   "key": "contract-big",
+   "limit": 262144,
+   "size": 307211
+  }
+ },
+ "POST publish the profile": {
+  "request": "POST /api/app-settings/profile-token",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "token": "<token>"
+  }
+ },
+ "POST publish the profile again": {
+  "request": "POST /api/app-settings/profile-token",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "token": "<same token>"
+  }
+ },
+ "GET settings once published": {
+  "request": "GET /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "settings": {
+    "profileShareToken": "<same token>"
+   }
+  }
+ },
+ "DELETE withdraw the profile": {
+  "request": "DELETE /api/app-settings/profile-token",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET settings once withdrawn": {
+  "request": "GET /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "settings": {
+    "profileShareToken": null
+   }
+  }
+ },
+ "PUT write on the token route": {
+  "request": "PUT /api/app-settings/profile-token",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "POST probe a calendar that answers": {
+  "request": "POST /api/calendar/probe",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "events": 0,
+   "name": "Contract",
+   "ok": true
+  }
+ },
+ "POST probe a calendar that is not there": {
+  "request": "POST /api/calendar/probe",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "the calendar answered 404",
+   "ok": false
+  }
+ },
+ "POST probe an address that is not a feed": {
+  "request": "POST /api/calendar/probe",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "that address is not a valid calendar feed URL",
+   "ok": false
+  }
+ },
+ "POST probe without an address": {
+  "request": "POST /api/calendar/probe",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "expected a calendar feed URL",
+   "ok": false
+  }
+ },
+ "POST probe with a body that is not JSON": {
+  "request": "POST /api/calendar/probe",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid JSON body",
+   "ok": false
+  }
+ },
+ "POST add a connection": {
+  "request": "POST /api/connections",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connection": {
+    "account": "person@example.com",
+    "expiresAt": null,
+    "failedRounds": 0,
+    "id": "<uuid>",
+    "kind": "cli-token",
+    "lastCheckAt": null,
+    "lastRenewAt": null,
+    "name": "Contract access",
+    "status": "unknown",
+    "usedBy": "contract"
+   }
+  }
+ },
+ "POST add a connection without commands": {
+  "request": "POST /api/connections",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "expected name, checkCommand and renewCommand",
+   "ok": false
+  }
+ },
+ "GET connections after adding": {
+  "request": "GET /api/connections",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connections": [
+    {
+     "account": "person@example.com",
+     "expiresAt": null,
+     "failedRounds": 0,
+     "id": "<uuid>",
+     "kind": "cli-token",
+     "lastCheckAt": null,
+     "lastRenewAt": null,
+     "name": "Contract access",
+     "status": "unknown",
+     "usedBy": "contract"
+    }
+   ]
+  }
+ },
+ "POST renew the connection": {
+  "request": "POST /api/connections/<uuid>/renew",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connection": {
+    "account": "person@example.com",
+    "expiresAt": null,
+    "failedRounds": 0,
+    "id": "<uuid>",
+    "kind": "cli-token",
+    "lastCheckAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "lastRenewAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "Contract access",
+    "status": "valid",
+    "usedBy": "contract"
+   }
+  }
+ },
+ "GET connections after the renewal": {
+  "request": "GET /api/connections",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connections": [
+    {
+     "account": "person@example.com",
+     "expiresAt": null,
+     "failedRounds": 0,
+     "id": "<uuid>",
+     "kind": "cli-token",
+     "lastCheckAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "lastRenewAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "name": "Contract access",
+     "status": "valid",
+     "usedBy": "contract"
+    }
+   ]
+  }
+ },
+ "POST renew a connection that is not there": {
+  "request": "POST /api/connections/<uuid>/renew",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "not found",
+   "ok": false
+  }
+ },
+ "GET pending connection requests": {
+  "request": "GET /api/connection-requests",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "requests": [
+    {
+     "account": "person@example.com",
+     "connectionId": "<uuid>",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "contract-refuse",
+     "resolvedAt": null,
+     "service": "Contract access",
+     "status": "pending"
+    },
+    {
+     "account": "person@example.com",
+     "connectionId": "<uuid>",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "contract-approve",
+     "resolvedAt": null,
+     "service": "Contract access",
+     "status": "pending"
+    }
+   ]
+  }
+ },
+ "POST an agent answers a request": {
+  "request": "POST /api/connection-requests/contract-approve/approve",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "answering a connection request is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST an unmarked request answers": {
+  "request": "POST /api/connection-requests/contract-approve/approve",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "answering a connection request is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "POST refuse a request": {
+  "request": "POST /api/connection-requests/contract-refuse/refuse",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connection": null,
+   "ok": true,
+   "request": {
+    "account": "person@example.com",
+    "connectionId": "<uuid>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "id": "contract-refuse",
+    "resolvedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "service": "Contract access",
+    "status": "refused"
+   }
+  }
+ },
+ "POST refuse it again": {
+  "request": "POST /api/connection-requests/contract-refuse/refuse",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "already refused",
+   "ok": false
+  }
+ },
+ "POST approve a request": {
+  "request": "POST /api/connection-requests/contract-approve/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connection": {
+    "account": "person@example.com",
+    "checkCommand": [
+     "<scratch>/.local/bin/contract-ok"
+    ],
+    "expiresAt": null,
+    "failedRounds": 0,
+    "id": "<uuid>",
+    "kind": "cli-token",
+    "lastCheckAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "lastRenewAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "Contract access",
+    "renewCommand": [
+     "<scratch>/.local/bin/contract-ok"
+    ],
+    "status": "valid",
+    "usedBy": "contract"
+   },
+   "ok": true,
+   "request": {
+    "account": "person@example.com",
+    "connectionId": "<uuid>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "id": "contract-approve",
+    "resolvedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "service": "Contract access",
+    "status": "approved"
+   }
+  }
+ },
+ "POST approve a request that is not there": {
+  "request": "POST /api/connection-requests/nothing/approve",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "not found",
+   "ok": false
+  }
+ },
+ "GET connection requests after the answers": {
+  "request": "GET /api/connection-requests",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "requests": []
+  }
+ },
+ "DELETE remove the connection": {
+  "request": "DELETE /api/connections/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "DELETE remove a connection that is not there": {
+  "request": "DELETE /api/connections/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "not found",
+   "ok": false
+  }
+ },
+ "GET connections after removing": {
+  "request": "GET /api/connections",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "connections": []
+  }
+ },
+ "POST publish a view": {
+  "request": "POST /api/sessions/contract-session/views",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "app": {
+    "html": "<div class=\"view\" data-view=\"compare\"><header><h1>Contract view</h1></header><div class=\"cards\"><article class=\"card\"><div class=\"pad\"><div class=\"row\"><h2>First</h2><span class=\"price\">€10</span></div><p class=\"sub\">one</p></div></article><article class=\"card\"><div class=\"pad\"><div class=\"row\"><h2>Second</h2><span class=\"price\">€12</span></div></div></article></div><footer><a class=\"lnk\" href=\"<origin>/v/<view>\" target=\"_blank\" rel=\"noopener noreferrer\">Open in Topics <span aria-hidden=\"true\">↗</span></a></footer></div>",
+    "mimeType": "text/html;profile=mcp-app",
+    "resourceDomains": [],
+    "uri": "ui://topics/view/<view>"
+   },
+   "id": "<view>",
+   "path": "/v/<view>",
+   "spec": {
+    "options": [
+     {
+      "price": {
+       "amount": 10,
+       "currency": "EUR"
+      },
+      "subtitle": "one",
+      "title": "First"
+     },
+     {
+      "price": {
+       "amount": 12,
+       "currency": "EUR"
+      },
+      "title": "Second"
+     }
+    ],
+    "title": "Contract view",
+    "view": "compare"
+   }
+  }
+ },
+ "POST a view that is not valid": {
+  "request": "POST /api/sessions/contract-session/views",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid view: 'title' (string) is required; 'options' must have 2-4 items (got 0)",
+   "errors": [
+    "'title' (string) is required",
+    "'options' must have 2-4 items (got 0)"
+   ]
+  }
+ },
+ "POST a view of an unknown kind": {
+  "request": "POST /api/sessions/contract-session/views",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid view: unknown view 'pie' (known: compare, table, timeline)",
+   "errors": [
+    "unknown view 'pie' (known: compare, table, timeline)"
+   ]
+  }
+ },
+ "POST a view that is not JSON": {
+  "request": "POST /api/sessions/contract-session/views",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "body must be JSON"
+  }
+ },
+ "GET views after publishing": {
+  "request": "GET /api/views",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "views": [
+    {
+     "createdAt": "<now>",
+     "id": "<new view>",
+     "title": "Contract view",
+     "view": "compare"
+    },
+    {
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "<hex>",
+     "title": "Contract view",
+     "view": "compare"
+    }
+   ]
+  }
+ },
+ "GET read a view": {
+  "request": "GET /api/views/<hex>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "id": "<hex>",
+   "spec": {
+    "options": [
+     {
+      "price": {
+       "amount": 10,
+       "currency": "EUR"
+      },
+      "subtitle": "one",
+      "title": "First"
+     },
+     {
+      "price": {
+       "amount": 12,
+       "currency": "EUR"
+      },
+      "title": "Second"
+     }
+    ],
+    "title": "Contract view",
+    "view": "compare"
+   }
+  }
+ },
+ "GET a view that is not there": {
+  "request": "GET /api/views/0000000000000000",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "view not found"
+  }
+ },
+ "GET a view as an app": {
+  "request": "GET /api/views/<hex>/app",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Contract view</title><style>\n:root{--bg:var(--color-background-primary,#fff);--surface:var(--color-background-secondary,#f5f6f8);--text:var(--color-text-primary,#1b1d21);--muted:var(--color-text-secondary,#555b66);--border:var(--color-border-primary,#dfe2e7);--accent:#0058db;--good-bg:rgba(16,185,129,.14);--good:#065f46;--bad-bg:rgba(239,68,68,.12);--bad:#991b1b;color-scheme:light dark;font-family:var(--font-sans,system-ui,-apple-system,\"Segoe UI\",sans-serif)}\n:root[data-theme=dark]{--bg:var(--color-background-primary,#17181b);--surface:var(--color-background-secondary,#212328);--text:var(--color-text-primary,#e9eaee);--muted:var(--color-text-secondary,#a6abb4);--border:var(--color-border-primary,#363940);--accent:#7aa7ff;--good:#6ee7b7;--bad:#fca5a5}\n@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:var(--color-background-primary,#17181b);--surface:var(--color-background-secondary,#212328);--text:var(--color-text-primary,#e9eaee);--muted:var(--color-text-secondary,#a6abb4);--border:var(--color-border-primary,#363940);--accent:#7aa7ff;--good:#6ee7b7;--bad:#fca5a5}}\n*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.45}\n.view{padding:16px;max-width:72rem;margin:0 auto}h1{font-size:19px;margin:0;line-height:1.25}h2{font-size:15px;margin:0}\np{margin:2px 0}.sub,.muted,.note{color:var(--muted)}.note{font-size:12px}.r{text-align:right}small{font-size:11px}\n.verdict{margin:10px 0 14px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}\n.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}\n.badge{display:inline-block;background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;margin-bottom:4px}\n:root[data-theme=dark] .badge{color:#0b1220}\n.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:12px}\n.card{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}.card.rec{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}\n.card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.pad{padding:12px}\n.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.price{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}\n.metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 0}.m{display:flex;flex-direction:column-reverse;padding:5px 8px;border-radius:6px;background:var(--bg)}\n.m dt{font-size:11px;color:var(--muted)}.m dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}.m.best{background:var(--good-bg)}.m.best dd,.m.best dt{color:var(--good)}.m.worst{background:var(--bad-bg)}.m.worst dd,.m.worst dt{color:var(--bad)}\n.points{margin:10px 0 0;padding-left:18px}.points li{margin:2px 0}.pro::marker{content:\"+ \";color:var(--good)}.con::marker{content:\"- \";color:var(--bad)}\n.btn{display:inline-flex;align-items:center;gap:4px;min-height:36px;margin-top:10px;padding:0 12px;border:1px solid var(--border);border-radius:6px;color:var(--text);text-decoration:none;font-weight:600}\n.lnk{display:inline-flex;align-items:center;gap:4px;min-height:36px;color:var(--accent);font-weight:600;text-decoration:none;margin-right:8px}\n.scroll{overflow-x:auto;border:1px solid var(--border);border-radius:10px}table{border-collapse:collapse;width:100%;min-width:34rem}\nth,td{padding:8px 12px;text-align:left;vertical-align:top;border-top:1px solid var(--border)}thead th{border-top:0;background:var(--surface);font-size:12px;color:var(--muted)}\n.num{text-align:right;font-variant-numeric:tabular-nums}tr.rec{box-shadow:inset 3px 0 0 var(--accent)}th[scope=row] small{display:block;font-weight:400}\n.best{background:var(--good-bg);color:var(--good);font-weight:700;border-radius:4px;padding:0 4px}\n.day{margin-top:14px}.day h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:6px}\n.steps{list-style:none;margin:0;padding:0}.step{display:grid;grid-template-columns:3.5rem minmax(0,1fr);gap:10px;padding:0 0 12px;border-left:0}\n.step time{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}.step>div{border-left:2px solid var(--border);padding-left:12px}\n.what{font-weight:600}.kind{display:inline-block;font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 5px;margin-right:4px}\n.facts{color:var(--muted);font-variant-numeric:tabular-nums}.alts{list-style:none;padding:0;margin:6px 0 0}.alts li{border:1px dashed var(--border);border-radius:6px;padding:3px 8px;margin-top:4px}\n.deadline time,.deadline .what{color:var(--bad)}.deadline>div{border-left-color:var(--bad)}\nfooter{margin-top:16px;padding-top:8px;border-top:1px solid var(--border)}\n</style></head><body><main id=\"view\"><div class=\"view\" data-view=\"compare\"><header><h1>Contract view</h1></header><div class=\"cards\"><article class=\"card\"><div class=\"pad\"><div class=\"row\"><h2>First</h2><span class=\"price\">€10</span></div><p class=\"sub\">one</p></div></article><article class=\"card\"><div class=\"pad\"><div class=\"row\"><h2>Second</h2><span class=\"price\">€12</span></div></div></article></div><footer><a class=\"lnk\" href=\"<origin>/v/<hex>\" target=\"_blank\" rel=\"noopener noreferrer\">Open in Topics <span aria-hidden=\"true\">↗</span></a></footer></div></main><script>(function(){\nif(window.parent===window)return;\nvar seq=0,initId=0,root=document.documentElement;\nfunction post(m){window.parent.postMessage(m,\"*\")}\nfunction req(method,params){var id=++seq;post({jsonrpc:\"2.0\",id:id,method:method,params:params});return id}\nfunction note(method,params){post({jsonrpc:\"2.0\",method:method,params:params})}\nfunction ctx(c){if(!c)return;if(c.theme===\"dark\"||c.theme===\"light\")root.setAttribute(\"data-theme\",c.theme);var v=c.styles&&c.styles.variables;if(v)for(var k in v)if(v[k])root.style.setProperty(k,v[k])}\nfunction size(){var r=document.body.getBoundingClientRect();note(\"ui/notifications/size-changed\",{width:Math.ceil(r.width),height:Math.ceil(r.height)})}\nwindow.addEventListener(\"message\",function(e){if(e.source!==window.parent)return;var m=e.data;if(!m||m.jsonrpc!==\"2.0\")return;\nif(m.id===initId&&m.result){ctx(m.result.hostContext);note(\"ui/notifications/initialized\",{});size();return}\nif(m.method===\"ui/notifications/host-context-changed\"){ctx(m.params);return}\nif(m.method===\"ui/notifications/tool-result\"){var v=m.params&&m.params._meta&&m.params._meta[\"topics/view\"];var slot=document.getElementById(\"view\");if(v&&typeof v.html===\"string\"&&slot){slot.innerHTML=v.html;slot.removeAttribute(\"aria-busy\");size()}}});\ndocument.addEventListener(\"click\",function(e){var a=e.target&&e.target.closest&&e.target.closest(\"a[href]\");if(!a)return;e.preventDefault();req(\"ui/open-link\",{url:a.href})});\ninitId=req(\"ui/initialize\",{protocolVersion:\"2026-01-26\",appInfo:{name:\"topics-view\",version:\"1.0.0\"},appCapabilities:{availableDisplayModes:[\"inline\"]}});\nif(window.ResizeObserver)new ResizeObserver(size).observe(document.body);\n})();</script></body></html>",
+   "mimeType": "text/html;profile=mcp-app",
+   "resourceDomains": [],
+   "uri": "ui://topics/view/<hex>"
+  }
+ },
+ "GET an app for a view that is not there": {
+  "request": "GET /api/views/0000000000000000/app",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "view not found"
+  }
+ }
+}
