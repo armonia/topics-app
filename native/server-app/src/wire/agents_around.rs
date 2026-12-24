@@ -18,9 +18,17 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_agents_around::agents::subagent_births::ChildRoom;
+use topics_server_attention::api::{chat_background_changed, topic_subject, with_subagent_task, AttentionStore, TaskMap};
+use topics_server_attention::ports::SessionSubjects;
+use topics_server_capacity::api::{BudgetKnob, CapacityMeter};
+use topics_server_dispatcher::api::Dispatch as _;
+use topics_server_dispatcher::engine::Handle as DispatcherHandle;
+use topics_server_shared::services::agent_census::{board_spawn_refusal, Admission, SpawnRefusal};
+use topics_server_tasks::pure::board_contract::effective_dispatch_cap;
+use topics_server_tasks::ports::StatusPorts as _;
 use topics_server_subagents::{authorized, Answer, Call, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
 use topics_server_chat::checks::session_defaults::resolve_subagent_model_for;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
@@ -30,6 +38,8 @@ use topics_server_chat::turn::turn_gate::{project_folder_of_topic, turn_gate, Ga
 use topics_server_chat_around::ports::SubagentExit;
 use topics_server_chat_around::subagent_watch::SubagentWatcher;
 use topics_server_core::{dirs, js, rusqlite, Ctx, Reply};
+use topics_server_metering::api::{budget_folder_for_launch, weekly_budget_refusal, HubBudget};
+use topics_server_metering::money::hub_budget::take_pass;
 use topics_server_metering::money::ports::Workspace;
 use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
@@ -38,6 +48,7 @@ use topics_server_system_around::api::LiveTerminal;
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
 
+use super::tasks::Board;
 use crate::App;
 
 /// A line of the log once per process.
@@ -190,11 +201,23 @@ impl Workspace for Boards {
     }
 }
 
-struct Brake(Arc<Boards>);
+struct Brake {
+    app: Weak<App>,
+    boards: Arc<Boards>,
+}
 
 impl Brake {
     fn project_of(&self, db: &rusqlite::Connection, folder: &str) -> Result<String, String> {
-        project_id_of_folder(db, self.0.clone(), &self.0.ctx.home, folder).map_err(|e| e.to_string())
+        project_id_of_folder(db, self.boards.clone(), &self.boards.ctx.home, folder).map_err(|e| e.to_string())
+    }
+
+    /// The hub's weekly budgets, as the metering wiring holds them.
+    fn hub(&self) -> Option<Arc<HubBudget>> {
+        let found = self.app.upgrade()?.services.find::<HubBudget>();
+        if found.is_none() {
+            say_once("not wired: server-metering::money::hub_budget::HubBudget (no hub budget is checked)");
+        }
+        found
     }
 }
 
@@ -203,19 +226,20 @@ impl QuotaBrake for Brake {
         topics_server_shared::services::project_pause::project_is_paused(db, Some(project_id), now_ms)
     }
 
-    fn budget_folder_for_launch(&self, _db: &rusqlite::Connection, _session_key: Option<&str>, folder: Option<&str>, _target: Option<&str>) -> Option<String> {
-        folder.map(str::to_string)
+    fn budget_folder_for_launch(&self, db: &rusqlite::Connection, session_key: Option<&str>, folder: Option<&str>, target: Option<&str>) -> Option<String> {
+        let coordinators = std::env::var("TOPICS_COORDINATOR_FOLDERS").unwrap_or_default();
+        budget_folder_for_launch(db, self.boards.as_ref(), session_key, folder, target, &coordinators)
     }
 
-    /// The weekly budgets come from a hub, which this server does not read yet:
-    /// no budget is known, as on a machine with no hub.
-    fn weekly_budget_overrun(&self, _db: &rusqlite::Connection, _folder: Option<&str>, _now_ms: i64) -> Option<(String, String)> {
-        say_once("not wired: server-metering::weekly_budget_overrun (no hub budget is checked)");
-        None
+    /// Unknown (no hub, or no recent reading) refuses nothing, as in Bun.
+    fn weekly_budget_overrun(&self, db: &rusqlite::Connection, folder: Option<&str>, now_ms: i64) -> Option<(String, String)> {
+        let over = self.hub()?.weekly_overrun(folder, now_ms as f64, Some(db))?;
+        let refusal = weekly_budget_refusal(&over);
+        Some((over.name, refusal))
     }
 
-    fn take_pass(&self, _db: &rusqlite::Connection, _project_name: &str, _now_ms: i64) -> bool {
-        false
+    fn take_pass(&self, db: &rusqlite::Connection, project_name: &str, now_ms: i64) -> bool {
+        take_pass(Some(db), project_name, now_ms as f64)
     }
 
     fn project_id_of_folder(&self, db: &rusqlite::Connection, folder: &str) -> Result<Option<String>, String> {
@@ -235,19 +259,62 @@ impl DefaultsHost for Defaults {
     fn task_subagent_model(&self) -> Option<String> {
         self.0.clone()
     }
+    /// The trait asks for it; resolving a model only reads. The writer is the
+    /// projects route (`server-projects`).
     fn write_project_defaults(&self, _project_id: &str, _defaults: &SessionDefaults) -> Result<(), String> {
-        Err("not wired: server-projects::write_project_defaults".into())
+        Err("the sub-agent routes never write project defaults".into())
     }
 }
 
 struct Neighbours {
     app: Weak<App>,
     boards: Arc<Boards>,
+    runtime: Handle,
 }
 
 impl Neighbours {
     fn read<T>(&self, query: impl FnOnce(&rusqlite::Connection) -> T) -> Option<T> {
         self.boards.ctx.db.read_blocking(|c| Ok(query(c))).map_err(|e| eprintln!("[subagents] read failed: {e}")).ok()
+    }
+
+    fn brake(&self) -> Brake {
+        Brake { app: self.app.clone(), boards: self.boards.clone() }
+    }
+
+    /// The dispatcher's answer for one sub-agent. `None`: the machine cannot be asked.
+    fn child_admission(&self) -> Option<Value> {
+        let Some(dispatcher) = self.app.upgrade()?.services.find::<DispatcherHandle>() else {
+            say_once("not wired: server-dispatcher::engine::Handle (no dispatcher runs: the machine is unmeasured for sub-agents)");
+            return None;
+        };
+        dispatcher.child_admission_preview()
+    }
+
+    /// `boardAgentCap`: the board's cap, read now. 3, the menu's default, when nothing can be read.
+    fn board_agent_cap(&self, db: &rusqlite::Connection) -> f64 {
+        let Some(app) = self.app.upgrade() else { return 3.0 };
+        let Some(board) = app.services.find::<Board>() else {
+            say_once("not wired: server-tasks board (the default cap of 3 is applied)");
+            return 3.0;
+        };
+        let cap = board.read_global_cap(db);
+        let live = topics_server_shared::services::agent_census::live_agent_count(db, None).unwrap_or(0);
+        let settings = topics_server_shared::services::app_settings::get_app_settings(db);
+        let runtime = topics_server_shared::services::app_settings::resolve_agent_runtime(&settings, &topics_server_shared::api::process_env());
+        let recommended = app.services.find::<CapacityMeter>().map(|meter| meter.compute(live as f64, runtime == "cli", &BudgetKnob::default()).recommended);
+        effective_dispatch_cap(cap["auto"] != Value::Bool(false), cap["max"].as_f64().unwrap_or(3.0), recommended)
+    }
+
+    /// `boardSpawnRefusal` with `boardAgentCap` and `boardSpawnMode`.
+    fn board_spawn(&self, db: &rusqlite::Connection, parent_key: &str) -> rusqlite::Result<SpawnRefusal> {
+        let by_resources = self
+            .app
+            .upgrade()
+            .and_then(|app| app.services.find::<Board>())
+            .is_some_and(|board| board.read_global_cap(db)["mode"] == "resources");
+        let admission = by_resources.then(|| self.child_admission().and_then(|a| serde_json::from_value::<Admission>(a).ok()));
+        let cap = if by_resources { 0.0 } else { self.board_agent_cap(db) };
+        board_spawn_refusal(db, parent_key, cap, admission.as_ref().map(Option::as_ref))
     }
 
     /// `launcherProjectId`: the parent chat's project, else the folder of its
@@ -262,7 +329,7 @@ impl Neighbours {
 
 impl Server for Neighbours {
     fn launch_gate(&self, source: &str, who: &Launcher<'_>, target_folder: Option<&str>) -> Gate {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         let answer = self.read(|db| {
             let project = self.launcher_project(db, &brake, who);
             let folder = project_folder_of_topic(db, who.topic_id).or_else(|| who.parent_cwd.or(who.fallback_cwd).map(str::to_string));
@@ -277,7 +344,7 @@ impl Server for Neighbours {
     }
 
     fn folder_allowed(&self, folder: &str) -> bool {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         self.read(|db| {
             let project = brake.project_of(db, folder).ok();
             turn_gate(db, &brake, &TurnOrigin::Automation("agent-spawn".into()), project.as_deref(), js::now_ms(), &GateScope::default()).allowed
@@ -286,7 +353,7 @@ impl Server for Neighbours {
     }
 
     fn task_subagent_model(&self, cwd: &str, who: &Launcher<'_>) -> Option<String> {
-        let brake = Brake(self.boards.clone());
+        let brake = self.brake();
         self.read(|db| {
             let project = brake.project_of(db, cwd).ok().or_else(|| self.launcher_project(db, &brake, who));
             let global = topics_server_shared::services::app_settings::resolve_task_subagent_model(
@@ -298,21 +365,22 @@ impl Server for Neighbours {
     }
 
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal> {
+        // Only the session of a dispatched card spends the board's room.
         let task = self
             .read(|db| topics_server_shared::services::agent_census::board_task_for_session(db, parent_key).ok().flatten())
             .flatten();
-        match task {
-            None => Ok(None),
-            Some(task) if task.is_child => Ok(Some((429, "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own".into()))),
-            // The cap of the board and the machine's admission are the dispatcher's.
-            Some(_) => Err(topics_server_subagents::not_wired("server-capacity::board_spawn_refusal (this session works a board card)")),
+        if task.is_none() {
+            return Ok(None);
         }
+        let Some(Ok(refusal)) = self.read(|db| self.board_spawn(db, parent_key)) else {
+            return Err((500, "Internal server error".into()));
+        };
+        Ok(refusal_text(&refusal).map(|text| (429, text)))
     }
 
-    /// The dispatcher's preview is not connected: unmeasured, so five per parent.
+    /// `childMachineRoom`: only the RAM and disk floor refuses a child.
     fn machine_room(&self) -> Option<ChildRoom> {
-        say_once("not wired: server-dispatcher::child_admission_preview (memory unmeasured: five children per parent)");
-        None
+        Some(child_room(&self.child_admission()?))
     }
 
     fn natives(&self) -> Option<Arc<NativeSubagents>> {
@@ -343,8 +411,84 @@ impl Server for Neighbours {
         })
     }
 
-    fn wait_changed(&self, _parent_session_key: &str) {
-        say_once("not wired: server-attention::note_subagent_wait_changed");
+    /// Off the caller's thread: it may hold the runtime's turn or the database.
+    fn wait_changed(&self, parent_session_key: &str) {
+        let (app, parent) = (self.app.clone(), parent_session_key.to_string());
+        self.runtime.spawn_blocking(move || note_wait_changed(&app, &parent));
+    }
+}
+
+/// The text of a board refusal, as `routes/terminal.ts` words it.
+fn refusal_text(refusal: &SpawnRefusal) -> Option<String> {
+    Some(match refusal.code? {
+        "depth" => "sub-agent depth limit (1) reached: a board sub-agent cannot spawn its own".to_string(),
+        "machine" => {
+            let blocked = refusal.blocked_by.clone().flatten().filter(|b| !b.is_empty()).map(|b| format!(" ({b})")).unwrap_or_default();
+            format!("machine budget reached{blocked}: no room for another sub-agent")
+        }
+        _ => format!("board concurrency cap reached ({}/{} live agents)", refusal.live.unwrap_or(0), refusal.cap.unwrap_or(0.0)),
+    })
+}
+
+fn child_room(admission: &Value) -> ChildRoom {
+    let admit = admission["admit"] == true || admission["blockedBy"] != "floor";
+    let reason = if admit { String::new() } else { admission["reason"].as_str().unwrap_or("memory or disk floor").to_string() };
+    ChildRoom {
+        admit,
+        reason,
+        need_gb: admission["memoryNeedGB"].as_f64(),
+        free_gb: admission["memoryFreeGB"].as_f64(),
+        memory_unknown: admission["memoryUnknown"] == true,
+    }
+}
+
+struct ChatSubject<'a>(&'a rusqlite::Connection);
+
+impl SessionSubjects for ChatSubject<'_> {
+    fn subject_for_session_key(&self, session_key: &str) -> Option<String> {
+        let sql = "SELECT id FROM topics WHERE session_key = ? LIMIT 1";
+        self.0.query_row(sql, [session_key], |r| r.get::<_, String>(0)).ok().map(|id| topic_subject(&id))
+    }
+
+    /// The chat's task map belongs to the chat, never to a card.
+    fn card_for_session(&self, _session_key: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The observer of `noteSubagentWaitChanged`: the parent chat's task map gets
+/// its sub-agents as they are now, and every window refetches the background.
+/// Commands and external waits have triggers of their own: left as they are.
+fn note_wait_changed(app: &Weak<App>, parent: &str) {
+    let Some(app) = app.upgrade() else { return };
+    let topic = app.ctx.db.read_blocking(|c| Ok(ChatSubject(c).subject_for_session_key(parent))).ok().flatten();
+    let Some(subject) = topic else { return };
+    if let Some(id) = topics_server_attention::api::topic_id_of_subject(&subject) {
+        app.ctx.events.publish(json!({ "type": "background:changed", "topicId": id, "sessionKey": parent }));
+    }
+    let (Some(subagents), Some(store)) = (app.services.find::<Subagents>(), app.services.find::<Mutex<AttentionStore>>()) else {
+        say_once("not wired: server-attention::AttentionStore (a sub-agent's wait does not reach the chat's state)");
+        return;
+    };
+    let owed = subagents.runtime().wake_state(parent);
+    let read = app.ctx.db.read_blocking(|c| {
+        let mut store = store.lock().unwrap_or_else(|p| p.into_inner());
+        let tasks: TaskMap = store.get_attention(&subject)["background"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|task| {
+                let mut task = task.as_object()?.clone();
+                let id = task.remove("id")?.as_str()?.to_string();
+                Some((id, Value::Object(task)))
+            })
+            .collect();
+        let folded = with_subagent_task(&tasks, owed, &js::iso_time(js::now_ms()));
+        chat_background_changed(&mut store, &ChatSubject(c), parent, &folded.tasks);
+        Ok(())
+    });
+    if let Err(error) = read {
+        eprintln!("[subagents] the parent chat's tasks were not rewritten: {error}");
     }
 }
 
@@ -418,7 +562,7 @@ async fn agents(subagents: Arc<Subagents>, asked: Asked) -> Response {
 
 pub fn install(app: &Arc<App>) {
     let boards = Arc::new(Boards { ctx: app.ctx.clone() });
-    let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards });
+    let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards, runtime: Handle::current() });
     let ptys = Arc::new(Ptys(Arc::downgrade(app)));
     app.services.put(Arc::new(TopicsPtys { app: Arc::downgrade(app), runtime: Handle::current() }));
     app.services.put(Subagents::new(app.ctx.db.clone(), app.ctx.home.clone(), ptys, server, Handle::current()));
@@ -459,4 +603,28 @@ pub fn start(app: &Arc<App>) {
             subagents.report_child_end(&term(ended.clone()), exit_code, "exited");
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(code: &'static str, blocked_by: Option<Option<String>>) -> SpawnRefusal {
+        SpawnRefusal { ok: false, code: Some(code), live: Some(3), cap: Some(3.0), blocked_by }
+    }
+
+    #[test]
+    fn a_board_refusal_reads_as_the_route_of_bun_words_it() {
+        assert_eq!(refusal_text(&refused("cap", None)).as_deref(), Some("board concurrency cap reached (3/3 live agents)"));
+        assert_eq!(refusal_text(&refused("machine", Some(Some("floor".into())))).as_deref(), Some("machine budget reached (floor): no room for another sub-agent"));
+        assert_eq!(refusal_text(&refused("machine", Some(None))).as_deref(), Some("machine budget reached: no room for another sub-agent"));
+        assert_eq!(refusal_text(&SpawnRefusal { ok: true, code: None, live: None, cap: None, blocked_by: None }), None);
+    }
+
+    #[test]
+    fn only_the_floor_closes_the_door_to_one_more_child() {
+        assert!(child_room(&json!({ "admit": false, "blockedBy": "quota" })).admit);
+        let held = child_room(&json!({ "admit": false, "blockedBy": "floor", "memoryNeedGB": 2.0, "memoryFreeGB": 1.0 }));
+        assert_eq!((held.admit, held.reason.as_str(), held.need_gb, held.free_gb), (false, "memory or disk floor", Some(2.0), Some(1.0)));
+    }
 }
