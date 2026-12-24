@@ -10,6 +10,8 @@ use serde_json::{json, Map, Value};
 use tokio::runtime::Handle;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, Db};
+use topics_server_dispatcher::api::Dispatch;
+use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
 use topics_server_fleet::primary::role::PrimaryRole;
@@ -24,12 +26,13 @@ use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput};
 use topics_server_tasks::pure::task_coding_models::{self as models, ProvidersSnapshot};
 use topics_server_tasks::{TaskError, TaskService};
 use topics_server_tasks_api::{Identity, Request, TasksApi};
+use topics_server_worktrees::cleanup::SummarySource;
 
 use crate::wire::tasks::Board;
 use crate::App;
 
 const BOARD: &str = "tasks::Board";
-const PLAN: NotWired = NotWired("worktrees::plan_worktree_gc");
+const PLAN: NotWired = NotWired("server-worktrees::plan_worktree_gc");
 
 /// The tree kill the sweep asks of the system area (`lib/process-tree.ts`).
 struct KillTree(Handle);
@@ -175,8 +178,10 @@ impl Host for NodeHost {
         Ok(Some(BoardReply { status: outcome.reply.status, body }))
     }
 
-    fn on_enter_todo(&self, _project_id: &str, _task_id: &str) -> Result<(), NotWired> {
-        Err(NotWired("dispatcher::on_enter_todo"))
+    fn on_enter_todo(&self, project_id: &str, task_id: &str) -> Result<(), NotWired> {
+        // Nothing installs a dispatcher yet: once one does, mirrored runs reach it.
+        self.service::<Dispatcher>("server-dispatcher::Engine::spawn (no dispatcher installed)")?.on_enter_todo(project_id, task_id);
+        Ok(())
     }
 
     fn task_models(&self) -> Result<Vec<String>, NotWired> {
@@ -259,20 +264,31 @@ impl Host for NodeHost {
         Ok(())
     }
 
-    fn worktrees_ready(&self) -> Result<(), NotWired> {
+    fn worktree_summary(&self) -> Result<Value, NotWired> {
+        const MISSING: &str = "server-worktrees::SummarySource";
+        serde_json::to_value(self.service::<SummarySource>(MISSING)?.current()).map_err(|_| NotWired(MISSING))
+    }
+
+    // The three below say what a pass does to each folder, which depends on who
+    // is inside it (terminals, chats, sub-agents, scripts, outside sessions) and
+    // on the cards with a turn in flight. No `RunnerPorts` answers that here, and
+    // a pass that deletes never runs on a guess.
+    fn worktree_entries(&self) -> Result<Value, NotWired> {
         Err(PLAN)
     }
 
-    fn worktree_plan(&self, _weigh: bool) -> Result<Option<Value>, NotWired> {
+    fn worktree_plan(&self) -> Result<Option<Value>, NotWired> {
         Err(PLAN)
     }
 
     fn worktree_gc(&self) -> Result<Result<Value, String>, NotWired> {
-        Err(NotWired("worktrees::run_worktree_gc"))
+        Err(NotWired("server-worktrees::run_worktree_gc"))
     }
 
-    fn worktree_root(&self) -> Result<(String, Option<f64>), NotWired> {
-        Err(NotWired("worktrees::worktrees_dir"))
+    fn forget_worktree_summary(&self) {
+        if let Ok(source) = self.service::<SummarySource>("server-worktrees::SummarySource") {
+            source.invalidate();
+        }
     }
 
     fn settings(&self) -> Result<Map<String, Value>, NotWired> {
