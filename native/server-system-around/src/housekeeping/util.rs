@@ -80,3 +80,11 @@ pub fn ext_lower(path: &str) -> String {
 pub fn join_text(dir: &Path, name: &str) -> PathBuf {
     topics_server_files::paths::join(dir, name)
 }
+
+/// `n.toFixed(2)`: an exact tie goes up, where `{:.2}` goes to even. The only
+/// exact ties at two decimals are the odd multiples of 1/8.
+pub fn to_fixed2(n: f64) -> String {
+    let eighths = n * 8.0;
+    let tie = eighths.fract() == 0.0 && (eighths % 2.0).abs() == 1.0;
+    format!("{:.2}", if tie { n + 0.001_f64.copysign(n) } else { n })
+}
