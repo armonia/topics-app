@@ -81,18 +81,18 @@ function decodeEscapes(text: string): string {
 function echoFeed(args: Word[], literal: Literal): Feed {
   let i = 0;
   let escapes = false;
-  let newline = "\n";
+  let lineEnd = "\n";
   for (; i < args.length && /^-[neE]+$/.test(args[i]!.value); i++) {
     const option = args[i]!.value;
-    if (option.includes("n")) newline = "";
+    if (option.includes("n")) lineEnd = "";
     if (/[eE]/.test(option)) escapes = option.lastIndexOf("e") > option.lastIndexOf("E");
   }
   const { source, known } = wordsFeed(args.slice(i), literal);
-  return { source: (escapes ? decodeEscapes(source) : source) + newline, known };
+  return { source: (escapes ? decodeEscapes(source) : source) + lineEnd, known };
 }
 
 /** `printf` with `%s`, `%b` and `%%`; any other directive is a piece nobody read. */
-function printfFeed(args: Word[], literal: Literal): Feed {
+function formatFeed(args: Word[], literal: Literal): Feed {
   const [head, ...rest] = args[0]?.value === "--" ? args.slice(1) : args;
   const format = head ? literal(head) : null;
   if (format === null || format.startsWith("-")) return { ...wordsFeed(args, literal), known: false };
@@ -143,7 +143,7 @@ export function outputFeed(node: Node, input: Feed[], literal: Literal): Feed {
       if (!node.name || leavesPipe(node.redirects, literal)) return NOTHING;
       const name = basename(literal(node.name) ?? "");
       if (name === "echo") return echoFeed(node.suffix, literal);
-      if (name === "printf") return printfFeed(node.suffix, literal);
+      if (name === "printf") return formatFeed(node.suffix, literal);
       return name === "cat" || name === "tee" ? copyFeed(name, node.suffix, redirectFeeds(node.redirects, literal) ?? input, literal) : UNKNOWN_OUTPUT;
     }
     case "Statement":
