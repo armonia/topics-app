@@ -89,7 +89,7 @@ export function cases(target: Target, repo: string): Case[] {
   const sessions = "/api/terminal/sessions";
   const session = (name: string, tail = "") => () => `${sessions}/${id(name)}${tail}`;
   const unknown = "00000000-0000-4000-8000-000000000000";
-  const roster = () => {
+  const rosterReady = () => {
     waitFor(target.base + sessions, {}, `res.headers.has("x-roster-reconciled")`);
     return sessions;
   };
@@ -101,17 +101,20 @@ export function cases(target: Target, repo: string): Case[] {
   };
   const cat = (name: string) => () => ({ name, command: "cat", cwd: repo, cols: 80, rows: 24 });
 
+  /** `busy` is true for 1.5 s after a prompt or an echo the server saw late: the speed of the machine, not an answer. */
+  const roster = { keep: (rows: any) => { for (const row of rows) if (typeof row.busy === "boolean") row.busy = "<boolean>"; } };
+
   const parent = "/api/sessions/contract-parent/agents";
   const agent = (tail: string, child = () => id("agent")) => () => `${parent}/${child()}/${tail}`;
 
   return [
     // Terminals: create.
-    post("create with a command but no token", roster, cat("refused")),
+    post("create with a command but no token", rosterReady, cat("refused")),
     post("create a terminal", () => sessions, cat("contract one"), { headers: auth, keep: keep("one", (b) => b.id) }),
     post("create through the older path", () => "/api/terminal/create", cat("contract two"), { headers: auth, keep: keep("two", (b) => b.id) }),
     post("the older path with a command but no token", () => "/api/terminal/create", cat("refused")),
     post("create a shell", () => sessions, () => ({ name: "contract shell", cwd: repo }), { keep: keep("shell", (b) => b.id) }),
-    get("roster after the creations", () => sessions),
+    get("roster after the creations", () => sessions, roster),
     get("the terminal api has no root", () => "/api/terminal"),
 
     // Type, then read what was typed.
@@ -146,7 +149,7 @@ export function cases(target: Target, repo: string): Case[] {
 
     // Rename.
     ask({ name: "rename", method: "PATCH", path: session("two"), body: () => ({ name: "  contract \n renamed " }) }),
-    get("roster after the rename", () => sessions),
+    get("roster after the rename", () => sessions, roster),
     ask({ name: "rename with a body that is not JSON", method: "PATCH", path: session("two"), body: () => "{not json" }),
     ask({ name: "rename without a name", method: "PATCH", path: session("two"), body: () => ({}) }),
     ask({ name: "rename to blanks", method: "PATCH", path: session("two"), body: () => ({ name: "   " }) }),
@@ -167,7 +170,7 @@ export function cases(target: Target, repo: string): Case[] {
     // Delete.
     ask({ name: "delete", method: "DELETE", path: session("shell") }),
     ask({ name: "delete through the older path", method: "DELETE", path: () => `/api/terminal/${id("two")}` }),
-    get("roster after the deletions", () => sessions),
+    get("roster after the deletions", () => sessions, roster),
     ask({ name: "delete no terminal", method: "DELETE", path: () => `${sessions}/${unknown}` }),
     ask({ name: "older delete of no terminal", method: "DELETE", path: () => `/api/terminal/${unknown}` }),
 

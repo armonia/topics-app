@@ -79,7 +79,7 @@
   },
   "body": [
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "cat",
@@ -91,7 +91,7 @@
     "type": "shell"
    },
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "cat",
@@ -103,7 +103,7 @@
     "type": "shell"
    },
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "/bin/sh",
@@ -446,7 +446,7 @@
   },
   "body": [
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "cat",
@@ -458,7 +458,7 @@
     "type": "shell"
    },
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "cat",
@@ -470,7 +470,7 @@
     "type": "shell"
    },
    {
-    "busy": true,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "/bin/sh",
@@ -704,7 +704,7 @@
   },
   "body": [
    {
-    "busy": false,
+    "busy": "<boolean>",
     "claudeSessionId": null,
     "clients": 0,
     "command": "cat",
