@@ -8,11 +8,17 @@ description = "Sub-agents, provider blocks, deferred commands, live terminals an
 
 [dependencies]
 base64 = "0.22"
+fancy-regex = "0.14"
+getrandom = "0.3"
+hmac = "0.12"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 ryu-js = "1"
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = "3"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
