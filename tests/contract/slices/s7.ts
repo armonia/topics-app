@@ -27,7 +27,10 @@
  * - `POST /api/scripts/run` with a script that does not exist answers 500, not a
  *   4xx, and part of the message is in Italian;
  * - `GET /api/usage/people/:id` with an unknown id answers 200, with the id as
- *   the name, not 404.
+ *   the name, not 404;
+ * - `GET .../scripts/:id/wait` joins what it reads at two polls without the line
+ *   break between them ("heldmake: ..."). The cases after a stop give the process
+ *   time to end first, so the whole log is read at once.
  */
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +42,9 @@ const OPEN_SESSION = "22222222-2222-4222-8222-222222222222";
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 /** The mailbox has no adapter: its rules can be saved, and nothing ever polls it. */
 const MAILBOX = { name: "fixture", addresses: ["fixture@example.com"], rulesEnabled: true };
+
+/** Long enough for a stopped `make` to end and its last line to be read. */
+const settle = () => Bun.sleepSync(500);
 
 interface Fixtures { scripts: string; sender: string }
 
@@ -89,6 +95,10 @@ export function cases(target: Target, _repo: string): Case[] {
     sender: { channel: "contract", id: who, name: `Fixture ${who}` },
   });
   const person = (name: string) => (body: any) => body.people.find((p: any) => p.name === name).personId as string;
+  // The id of an inbox entry is eight random hex digits, and the normalizer only
+  // masks those that mix figures and letters: mask it here, so no run differs.
+  const keepWaiting = (body: any) => { kept.waiting = body.id; body.id = "<hex>"; };
+  const maskWaiting = (body: any) => { for (const item of body) item.key = item.key.replace(kept.waiting, "<hex>"); };
   const rule = { mailbox: MAILBOX.name, name: "Alert on invoices", condition: { subjectContains: "invoice" }, actions: [{ kind: "alert" }] };
 
   return [
@@ -113,7 +123,7 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "wait until a line shows", method: "GET", path: () => `${scoped("held", "wait")()}?until=held`, match: "value" }),
     later({ name: "wait that runs out", method: "GET", path: () => `${scoped("held", "wait")()}?timeout_ms=1`, match: "value" }),
     later({ name: "wait with a bad pattern", method: "GET", path: () => `${scoped("held", "wait")()}?until=%28`, match: "value" }),
-    later({ name: "stop the script", method: "POST", path: byId("held", "stop"), match: "value" }),
+    later({ name: "stop the script", method: "POST", path: byId("held", "stop"), match: "value", keep: settle }),
     later({ name: "wait after the stop", method: "GET", path: scoped("held", "wait"), match: "value" }),
     later({ name: "how the stopped script ended", method: "GET", path: byId("held", "end"), match: "value" }),
     later({ name: "stop it a second time", method: "POST", path: byId("held", "stop"), match: "value" }),
@@ -124,7 +134,7 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "run a script by session", method: "POST", path: of("scripts/run"), body: () => ({ scriptName: "hold", tty: false }), match: "shape", keep: startedAs("agent") }),
     later({ name: "scripts of the session", method: "GET", path: of("scripts"), match: "keys" }),
     later({ name: "wait until the script by session is up", method: "GET", path: () => `${scoped("agent", "wait")()}?until=held`, match: "value" }),
-    later({ name: "stop the script by session", method: "POST", path: scoped("agent", "stop"), match: "value" }),
+    later({ name: "stop the script by session", method: "POST", path: scoped("agent", "stop"), match: "value", keep: settle }),
     later({ name: "wait after the stop by session", method: "GET", path: scoped("agent", "wait"), match: "value" }),
     later({ name: "stop by session a second time", method: "POST", path: scoped("agent", "stop"), match: "value" }),
     later({ name: "output of an unknown process, by session", method: "GET", path: () => `${of("scripts")()}/${NOBODY}/output`, match: "value" }),
@@ -197,8 +207,8 @@ export function cases(target: Target, _repo: string): Case[] {
     get("hub usage as csv without switchboard", "/api/hub-usage.csv"),
     post("open a waiting item that is not json", "/api/hub/attesa", "{"),
     post("open a waiting item without a title", "/api/hub/attesa", { tipo: "decisione" }), // allow-italian: the hub's wire values
-    { ...post("open a waiting item", "/api/hub/attesa", { tipo: "decisione", title: "Pick one", why: "Contract.", from: "contract", key: "contract" }), keep: keep("waiting", (b) => b.id) }, // allow-italian: the hub's wire values
-    get("what waits after the open", "/api/needs-you"),
+    { ...post("open a waiting item", "/api/hub/attesa", { tipo: "decisione", title: "Pick one", why: "Contract.", from: "contract", key: "contract" }), keep: keepWaiting }, // allow-italian: the hub's wire values
+    { ...get("what waits after the open", "/api/needs-you"), keep: maskWaiting },
     post("close without a reference", "/api/hub/attesa", { kind: "chiudi" }), // allow-italian: the hub's wire verb
     later({ name: "close the waiting item", method: "POST", path: () => "/api/hub/attesa", body: () => ({ kind: "chiudi", ref: kept.waiting }), match: "value" }), // allow-italian: the hub's wire verb
     get("what waits after the close", "/api/needs-you"),
