@@ -8,7 +8,7 @@ import { openProcessesLog } from '../../state/processesLog';
 import { EmptyState } from './EmptyState';
 import { DoorSheet, DoorSheetHeader } from './DoorSheet';
 import { TextField } from '../../ui/primitives/Field';
-import { DANGER_TEXT, SEARCH_HIT } from '../../lib/popoverStyles';
+import { dialogWidthCss, DANGER_TEXT, SEARCH_HIT } from '../../lib/popoverStyles';
 import { ClaudeIcon } from './ClaudeIcon';
 import { CodexIcon } from './CodexIcon';
 import { ProjectFavicon } from './ProjectFavicon';
@@ -979,13 +979,13 @@ export function CommandPalette({
       ) : (
       <div
         ref={panelRef}
-        className={`relative w-full max-w-4xl mx-4 flex flex-col ${MODAL_PANEL}`}
+        className={`relative flex shrink-0 flex-col ${MODAL_PANEL}`}
         onClick={e => e.stopPropagation()}
         // A FIXED height, not a ceiling: sized by its content, the card grew
         // and shrank on every keystroke as the results changed, and the footer
         // and the rows under the pointer jumped with it. Fixed-size palettes
         // (Raycast, Linear) keep the box still and scroll the results inside.
-        style={{ height: PALETTE_HEIGHT }}
+        style={{ height: PALETTE_HEIGHT, width: dialogWidthCss('reader') }}
       >
         {paletteBody}
       </div>

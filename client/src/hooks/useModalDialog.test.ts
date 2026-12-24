@@ -19,9 +19,10 @@ test('Shift+Tab dal primo va all’ultimo', () => {
   expect(nextTrapFocus(items, 'first', true)).toBe('last');
 });
 
-test('in mezzo non si interviene: il giro lo fa il browser', () => {
-  expect(nextTrapFocus(items, 'mid', false)).toBe(null);
-  expect(nextTrapFocus(items, 'mid', true)).toBe(null);
+test('in the middle too: WebKit on macOS skips the buttons, and left the dialog', () => {
+  expect(nextTrapFocus(items, 'mid', false)).toBe('last');
+  expect(nextTrapFocus(items, 'mid', true)).toBe('first');
+  expect(nextTrapFocus(items, 'last', true)).toBe('mid');
 });
 
 test('focus fuori dagli elementi (card appena aperta) → Tab ENTRA dal primo', () => {
