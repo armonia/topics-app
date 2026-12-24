@@ -92,13 +92,14 @@ e 370 di test; circa un'ora e mezza di una sessione di agente, più circa un'ora
 - [x] Tabella di verità del cancello eseguita identica sui due
       (`tests/gate-table`; `scripts/rust-port/gate-diff.ts` confronta richieste
       casuali).
-- [ ] Carico (`load.ts`) sui due, con i numeri. Misurato la parte server
-      (`--no-browser`, Linux, i tre giri arrivano in fondo): PSS a fine turni
-      Bun 201 MB, front 206+5, cancello 216+7; lettura di un dispositivo
-      appaiato, p50 di sessione e topic 1,1-1,2 ms (Bun e front) contro 2,0-2,1
-      col cancello, CPU di Bun 36% / 41% / 42% più 6% e 14% del processo Rust.
-      Fasi col browser NON MISURATE. Il turno di chat vuole `native/turn-host`
-      compilato (`scripts/ensure-turn-host.sh`), altrimenti `provider-error`.
+- [x] Carico (`load.ts`) sui due, con i numeri. Tutte le fasi, client web
+      compreso (Linux, 24/12, sopra la S1 con le porte riprese da Bun).
+      Bun / front / cancello. PSS a fine giro: Bun 256 MB, front 277+6, cancello
+      274+8. Dispositivo appaiato, p50: sessione 1,09 / 1,24 / 1,51 ms, topic
+      1,14 / 1,29 / 1,45 ms. CPU di Bun in streaming dei turni 9,5% / 9,8% /
+      9,9%, più 0,9% e 1% del processo Rust. Il turno di chat vuole
+      `native/turn-host` compilato (`scripts/ensure-turn-host.sh`), altrimenti
+      `provider-error`.
 
 ### S3. File e git
 - [ ] 56 rotte su 56 a contratto, compresi percorsi fuori progetto, symlink e
