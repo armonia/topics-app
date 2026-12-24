@@ -102,6 +102,7 @@ async fn fence(State(m): State<Arc<Machines>>, req: Request, next: Next) -> Resp
 
 pub fn router(machines: Arc<Machines>) -> Router<Ctx> {
     let mut router = Router::new()
+        .route("/api/version", any(super::version::version))
         .route("/api/machines", any(list))
         .route("/api/machines/pair", any(pair))
         .route("/api/machines/pair/{id}", any(pair_wait))
