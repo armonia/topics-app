@@ -45,7 +45,7 @@ import { clearPanelGridStorage } from '../Layout/usePanelGridPersistence';
 import { bringPaneIntoSpace, firstOtherLiveSpace } from '../Layout/spaceHelpers';
 import { useGoToSpace, type SpaceCard } from './useSpaceCards';
 import { useT } from '../../hooks/useT';
-import { useTopics } from '../../contexts/TopicsContext';
+import { spaceKey, useQuestionsHere } from './questionPlaces';
 import { openChatWithQuestions } from '../../state/chatQuestions';
 import { QuestionsChip } from './QuestionsChip';
 
@@ -77,7 +77,6 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
   const dispatch = usePaneStore((s) => s.dispatch);
   const spaces = usePaneStore((s) => s.spaces);
   const goToSpace = useGoToSpace();
-  const topics = useTopics();
   const [menu, setMenu] = useState<CardMenuState | null>(null);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
   const meta = spaces[card.id];
@@ -247,7 +246,7 @@ export function SpaceGroupCard({ card, expanded, onToggle, children }: SpaceGrou
             {tr('space.detachedChip')}
           </span>
         )}
-        {!expanded && <QuestionsChip topicIds={card.chatIds} nameOf={(id) => topics[id]?.name} onOpen={openChatWithQuestions} />}
+        <QuestionsChip topicIds={useQuestionsHere(spaceKey(card.id))} onOpen={openChatWithQuestions} />
         {card.tier === 'needs-you' && (
           <span role="img" aria-label={tr('space.tier.input')} className="inline-flex flex-shrink-0">
             <STATUS_ICON.wait size={11} aria-hidden="true" className={STATUS_INK.wait} />

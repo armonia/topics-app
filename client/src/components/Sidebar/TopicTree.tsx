@@ -40,8 +40,9 @@ import { ProjectRowSplitMap, RowSplitMap } from './RowSplitMap';
 import { BoardDoorRow, BoardTileBadge, BoardTileWork } from './BoardTileCounts';
 import { TileGlyph } from './TileCount';
 import { QuestionsChip } from './QuestionsChip';
-import { liftedChatIds, numberBeyondQuestions } from './rowNumbers';
-import { sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { numberBeyondQuestions } from './rowNumbers';
+import { QuestionPlacesContext, boxOf, climbFrom, placeQuestions, rowOf, sectionKeyOf, spaceKey, tileOf, useQuestionsHere, type ColumnRow, type ColumnState, type QuestionPlaces } from './questionPlaces';
+import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ProjectBoardChip } from './ProjectBoardChip';
 import { TopicCardRows } from './TopicCardsNest';
 import { DisclosureBody } from '../Chat/DisclosureBody';
@@ -103,7 +104,7 @@ import { useSidebarRowFlip } from './useSidebarRowFlip';
 import { useArchivedSidebarPages } from './useArchivedSidebarPages';
 import { ProjectQuotaMenu } from './ProjectQuotaMenu';
 import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
-import { useFoldMergedProjects } from './useFoldMergedProjects';
+import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
 import { ProjectFamilyMenu } from './ProjectFamilyMenu';
 import { ProjectFolderMenu } from './ProjectFolderMenu';
 import { ProjectQuotaMeter } from './ProjectQuotaMeter';
@@ -612,6 +613,9 @@ export function TopicTree({
   const unseenChatSubjects = (topicIds: readonly string[]): string[] =>
     topicIds.map(topicSubject).filter((subject) => needsSeen(attentionOf(attention, subject)));
   // Sub-agents sit in a per-parent accordion, closed until the person opens it (SUBAGENT-21).
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  const [openTiles, setOpenTiles] = useState<Set<string>>(new Set());
+  const mergedParentOf = useMergedParentPath();
   const [openedSubagents, setOpenedSubagents] = useState<Set<string>>(readOpenedAccordions);
   const toggleSubagents = useCallback((parentId: string) => {
     setOpenedSubagents((prev) => {
@@ -1471,15 +1475,43 @@ export function TopicTree({
 
   // ── Project item (accordion) ─────────────────────────────────────────────
 
-  // By state, a chat that stands apart has its row above, out of its project: the project does not count it again.
-  const lifted = liftedChatIds(stateGroups);
-  const chatsHeldBy = (pp: string) => projectChatIds(pp, topics).filter((id) => !lifted.has(id));
-  // The chats of these rows, their sub-agents, and what their projects hold.
-  const chatIdsUnder = (items: readonly SidebarItem[]): string[] => items.flatMap((i) => [
-    ...(i.topic ? [i.topic.id] : []),
-    ...(i.type === 'project' && i.projectPath ? chatsHeldBy(i.projectPath) : []),
-    ...chatIdsUnder(i.subAgents ?? []),
-  ]);
+  /** The questions this row counts, and where a press on them goes (`questionPlaces`). */
+  const chipFor = (key: string, onFill?: boolean) => {
+    const chats = questionPlaces.get(key);
+    return chats && <QuestionsChip topicIds={chats} onOpen={(id) => handleChatRowClick(id, undefined)} onFill={onFill} />;
+  };
+
+  // Every question on the drawn row nearest to its chat, once (`questionPlaces`).
+  // Read from the same states the rows below are drawn by.
+  const isFrontOf = (item: SidebarItem) => (openPanels.includes(createPaneId('project', item.projectPath!)) || focusedTopicId === createPaneId('project', item.projectPath!)
+    ? projectActiveTopics?.[item.projectPath!] ?? undefined : undefined);
+  const columnState: ColumnState = {
+    isOpen: (item) => isAccordionOpen(item.id, openedSubagents, summarizeSubagents(item.subAgents ?? [], subagentIsWorking, subagentIsFocused)),
+    isProjectOpen: (item) => expandedProjects.has(item.id),
+    isTileOpen: (item) => openTiles.has(item.id) && (item.children?.length ?? 0) > 0,
+    frontChatOf: isFrontOf,
+  };
+  const listed = (items: readonly SidebarItem[]) => items.map((i) => rowOf(i, columnState));
+  const sectionsShown = !!stateGroups && STATE_SECTIONS.some(({ key }) => key !== 'rest' && stateGroups[key].length > 0);
+  // The tabs of the strip say their own: a chat, or the chats of a project out of sight.
+  const inStrip = !stripPaneIds ? [] : filteredItems.filter((i) => stripPaneIds.has(sidebarItemPaneId(i))).flatMap((i) => (
+    i.topic ? [i.topic.id]
+      : i.type !== 'project' || !i.projectPath ? []
+        : focusedTopicId !== sidebarItemPaneId(i) ? projectChatIds(i.projectPath, topics)
+          : (projectOpenPanes[i.projectPath] ?? []).filter((id) => id.startsWith('chat:')).map((id) => id.slice('chat:'.length))));
+  const columnRows: ColumnRow[] = [
+    { ids: inStrip, shown: [], folded: [] },
+    ...(spaceScoped
+      ? [...spaceCards.map((card) => boxOf(spaceKey(card.id), !collapsedGroups.has(card.id), listed(bySpace.get(card.id) ?? []))), ...listed(loose)]
+      : stateGroups && sectionsShown
+        ? STATE_SECTIONS.map(({ key }) => boxOf(sectionKeyOf(`state:${key}`), !collapsedSections.has(`state:${key}`), listed(stateGroups[key])))
+        : listed(stateGroups ? stateGroups.rest : unpinnedItems)),
+    // Last: a pinned chat whose row is drawn too says it there, a narrow tile has no room for the chip.
+    ...pinnedBlock.map((i) => tileOf(i, columnState)),
+  ];
+  const placesText = JSON.stringify([...placeQuestions(columnRows, questions.keys(), climbFrom(topics, mergedParentOf, (id) => (spaceScoped ? paneSpaceById?.get(id) : undefined)))]);
+  // A string first, so the rows wake only when a question moves.
+  const questionPlaces = useMemo((): QuestionPlaces => new Map(JSON.parse(placesText)), [placesText]);
 
   const renderProjectItem = (item: SidebarItem) => {
     const pp = item.projectPath!;
@@ -1503,11 +1535,8 @@ export function TopicTree({
     const projTier = projectAttention(attention, pp, topics, terminalSessions).tier;
     const projectFill = attentionFillFor(projTier, folderFilled);
     const projOnFill = projectFill !== null;
-    // The row says for its chats what they cannot say themselves: all of them
-    // folded; open, the ones with no row, like a chat whose tab was closed.
-    const withRow = new Set(isExpanded ? chatIdsUnder(children) : []);
-    const askingChats = sumQuestions(questions, chatsHeldBy(pp).filter((id) => !withRow.has(id))).chats;
-    const ringing = askingChats.length > 0 ? numberBeyondQuestions(item, questions) : { count: item.notificationCount, children };
+    const questionsChip = chipFor(item.id, projOnFill);
+    const ringing = numberBeyondQuestions(item, questions);
     // The project's own board, as a chip on the name's line, open or folded:
     // only when the board holds open cards for it (a project with no tasks shows none).
     const kanbanOpenCards = openCardsByBoardProject.get(boardIdForPath(pp)) ?? 0;
@@ -1644,7 +1673,7 @@ export function TopicTree({
             // The button starts at the row's own edge (`-ml-2 pl-2`, the row's
             // `ROW_PX`): the 8px left of the name used to answer no click. The
             // name does not move, and the width cap gives the same 8px back.
-            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${askingChats.length > 0 ? (isExpanded ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-5.5rem)]') : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
+            className={`flex items-center ${ROW_GAP} h-full min-w-0 -ml-2 pl-2 ${questionsChip ? (isExpanded ? '[@media(hover:hover)]:max-w-[calc(100%-7.5rem)]' : '[@media(hover:hover)]:max-w-[calc(100%-5.5rem)]') : '[@media(hover:hover)]:max-w-[calc(100%-4.75rem)]'} text-left ${TAB_LABEL} transition-colors ${
               // Il colore di base lo porta `TAB_LABEL` (pieno). Resta una sola
               // deroga: il testo su un fill di attenzione.
               //
@@ -1705,23 +1734,18 @@ export function TopicTree({
           >
             <FoldChevron open={isExpanded} />
           </button>
-          {askingChats.length > 0 && (
+          {questionsChip && (
             <span className={`pointer-fine:ml-1.5 flex flex-shrink-0 ${boardChipShown ? 'pointer-fine:@min-[300px]/row:-mr-1.5' : ''}`}>
-              <QuestionsChip
-                topicIds={askingChats}
-                nameOf={(id) => topics[id]?.name}
-                onOpen={(id) => handleChatRowClick(id, children.find((c) => c.topic?.id === id)?.detachedWindowLabel)}
-                onFill={projOnFill}
-              />
+              {questionsChip}
             </span>
           )}
           {/* Narrow, the board's numbers give their place to the questions: the name could not be read beside both. */}
           {boardChipShown && (
-            <span className={askingChats.length > 0 ? WIDE_ROW_ONLY : 'contents'}>
+            <span className={questionsChip ? WIDE_ROW_ONLY : 'contents'}>
               <ProjectBoardChip projectPath={pp} name={item.name} onOpen={() => onAddProjectPane(pp, 'kanban')} expanded={isExpanded} onPressRow={pressName} onFill={projOnFill} />
             </span>
           )}
-          {(!boardChipShown || askingChats.length > 0) && (
+          {(!boardChipShown || questionsChip) && (
             <span className={boardChipShown ? NARROW_ROW_ONLY : 'contents'}>
               <span aria-hidden className="flex-1 self-stretch min-w-0" onClick={pressName} />
             </span>
@@ -1834,8 +1858,6 @@ export function TopicTree({
 
   // ── Collapsible section for grouped view (mirrors old sidebar design) ────
 
-  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
-
   const toggleSection = useCallback((section: string) => {
     setCollapsedSections(prev => {
       const next = new Set(prev);
@@ -1851,7 +1873,7 @@ export function TopicTree({
   // filterSidebarItems must never see it).
   const renderSection = (sectionKey: string, Icon: LucideIcon, label: string, items: SidebarItem[]) => {
     const isCollapsed = collapsedSections.has(sectionKey);
-    const totalUnread = items.reduce((sum, item) => sum + item.notificationCount, 0);
+    const totalUnread = items.reduce((sum, item) => sum + numberBeyondQuestions(item, questions).count, 0);
     const page = archivePage(sectionKey, items);
 
     // Niente `border-t`: la card grammar dichiara di TOGLIERE le linee
@@ -1892,7 +1914,7 @@ export function TopicTree({
               (ROW_PX), lo stesso che allinea in colonna badge e spinner di
               tutte le righe sotto. */}
           <div className="flex items-center gap-1">
-            {isCollapsed && <QuestionsChip topicIds={chatIdsUnder(items)} nameOf={(id) => topics[id]?.name} onOpen={(id) => handleChatRowClick(id, undefined)} />}
+            {chipFor(sectionKeyOf(sectionKey))}
             <NotificationBadge count={totalUnread} />
           </div>
         </div>
@@ -2016,6 +2038,8 @@ export function TopicTree({
 
   const renderPinnedTiles = () => (
     <PinnedTiles
+      expanded={openTiles}
+      setExpanded={setOpenTiles}
       items={pinnedBlock}
       layout={pinnedLayout}
       onLayoutChange={next => onPinnedLayoutChange?.(next)}
@@ -2227,6 +2251,7 @@ export function TopicTree({
   ) : null;
 
   return (
+    <QuestionPlacesContext.Provider value={questionPlaces}>
     <div role="tree" aria-label={tr('sidebar.tree')} className="flex flex-col h-full min-h-0">
       {/* SOTTO NIENTE, SOPRA L'HEADER: il primo spazio non è come gli altri.
           `sidebar-column` (index.css) azzera il mezzo passo del primo elemento;
@@ -2800,6 +2825,8 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
       {pendingClose && <PendingActionProgressOverlay status={pendingClose} />}
       {/* The accordion box only when the row opens (LAYOUT-26): an empty one
           pushed a terminal 16px right of the project names above it. */}
+      {/* A chat under this terminal, folded away, asks from here. */}
+      <QuestionsChip topicIds={useQuestionsHere(`terminal:${s.id}`)} onFill={onFill} onOpen={openChatWithQuestions} />
       {subagents && <SubagentsToggle state={subagents} onFill={onFill} />}
       <button
         onClick={() => onTerminalClick?.(s.id, s.name)}
@@ -3338,5 +3365,6 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
         </ContextMenuPortal>
       )}
     </div>
+    </QuestionPlacesContext.Provider>
   );
 }

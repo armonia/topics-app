@@ -1141,12 +1141,16 @@ export function groupSidebarItemsByState(
   for (const item of items) {
     if (item.type === 'project' && item.children?.length) {
       const remaining: SidebarItem[] = [];
+      // The project's number is its lit chats: those that leave take theirs along.
+      const litUnder = (i: SidebarItem): number => (i.notificationCount > 0 && i.projectPath ? 1 : 0) + (i.subAgents ?? []).reduce((n, c) => n + litUnder(c), 0);
+      let gone = 0;
       for (const child of item.children) {
         const bucket = sidebarItemState(child, attention);
         if (bucket === 'rest') remaining.push(child);
-        else groups[bucket].push(child);
+        else { groups[bucket].push(child); gone += litUnder(child); }
       }
-      groups.rest.push(remaining.length === item.children.length ? item : { ...item, children: remaining });
+      groups.rest.push(remaining.length === item.children.length ? item
+        : { ...item, children: remaining, notificationCount: Math.max(0, item.notificationCount - gone) });
       continue;
     }
     // The closed rows of no project stay in ONE final block, whatever their
