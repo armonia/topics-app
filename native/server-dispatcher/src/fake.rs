@@ -106,6 +106,10 @@ impl FakeState {
 }
 
 impl Fake {
+    fn machine(&self) -> Arc<crate::ports_tick::FakeMachine> {
+        self.other::<crate::ports_tick::FakeMachine>()
+    }
+
     pub fn new() -> Arc<Fake> {
         let state = FakeState {
             board_settings: json!({
@@ -471,7 +475,28 @@ impl HostPorts for Fake {
     fn grace_ms(&self) -> u64 {
         10
     }
+    fn resource_block(&self, _hold: Value) -> Option<Value> {
+        self.machine().readings().floor.clone()
+    }
+    fn own_load(&self) -> Option<Value> {
+        self.machine().readings().own_load.clone()
+    }
+    fn capacity(&self) -> Option<Value> {
+        self.machine().readings().capacity.clone()
+    }
+    fn checks_running(&self) -> Option<PortResult<u32>> {
+        self.machine().readings().checks_running.map(Ok)
+    }
+    fn overflow_machines(&self) -> Option<PortResult<Vec<Value>>> {
+        self.machine().readings().machines.clone().map(Ok)
+    }
+    fn node_ports(&self) -> Option<Arc<dyn crate::ports_remote::RemoteNodePorts>> {
+        self.machine().readings().node.clone()
+    }
     fn resolve_project(&self, _project_id: &str) -> Option<ResolvedProject> {
+        if self.machine().readings().unresolved_project {
+            return None;
+        }
         Some(ResolvedProject { path: "/repo".into(), project_store_id: Some("store".into()) })
     }
     fn create_topic(&self, _opts: Value) -> PortResult<CreatedTopic> {

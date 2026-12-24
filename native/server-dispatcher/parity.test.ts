@@ -13,8 +13,10 @@
 import { afterAll } from "bun:test";
 import { startDriver } from "./driver";
 import { helperCases } from "./parity/helpers";
+import { queueClaimCases } from "./parity/queue_claim";
 
 const driver = startDriver();
 afterAll(() => driver.stop());
 
 helperCases(driver);
+queueClaimCases(driver);
