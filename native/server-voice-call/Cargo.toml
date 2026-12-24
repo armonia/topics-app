@@ -1,0 +1,29 @@
+[package]
+name = "topics-server-voice-call"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# The voice calls of the Topics server (`server/services/voice-call`) as a
+# library: the state of a call, the audio both ways, the interruption. No
+# transport and no runtime: sockets, HTTP, the database and the clock belong to
+# whoever hosts it.
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = { version = "0.10", default-features = false, features = ["std", "case-insensitive"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# The parity test replays thousands of audio frames: unoptimised audio loops would be too slow.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+panic = "unwind"
+strip = true
+
+[workspace]
