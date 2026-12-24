@@ -147,21 +147,15 @@ pub(super) fn host(app: Weak<App>, runtime: tokio::runtime::Handle, merger: Arc<
 }
 
 impl FlowStore for Host {
-    /// The statements the flow writes here touch tables nobody else writes.
+    /// A reader: the land path only reads. The tables the flow writes (pending
+    /// deliveries, scheduled review) belong to paths the desk refuses.
     fn with(&self, work: &mut dyn FnMut(&Connection)) {
-        let opened = self.app().and_then(|app| {
-            let file: String = app
-                .ctx
-                .db
-                .read_blocking(|c| c.query_row("SELECT file FROM pragma_database_list WHERE name = 'main'", [], |r| r.get(0)))
-                .map_err(|e| e.to_string())?;
-            let db = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e| e.to_string())?;
-            db.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
-            Ok(db)
+        let done = self.read(|db| {
+            work(db);
+            Ok(())
         });
-        match opened {
-            Ok(db) => work(&db),
-            Err(error) => eprintln!("[landing] database: {error}"),
+        if let Err(error) = done {
+            eprintln!("[landing] database: {error}");
         }
     }
 }
