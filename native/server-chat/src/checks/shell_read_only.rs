@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::shell_line::line_commands;
+use super::topics_secret_path::is_topics_secret_path;
 
 fn re(source: &str) -> Regex {
     Regex::new(source).unwrap_or_else(|_| unreachable!("a fixed pattern"))
@@ -99,7 +100,8 @@ fn below(path: &Path, root: &Path) -> Option<PathBuf> {
     path.strip_prefix(root).ok().map(Path::to_path_buf)
 }
 
-fn names_secret(path: &Path) -> bool {
+/// Whether a component of the path says it holds a secret.
+pub fn names_secret(path: &Path) -> bool {
     path.to_string_lossy().split(['\\', '/']).any(|name| SECRET_NAME.is_match(name))
 }
 
@@ -128,7 +130,8 @@ fn opens_own_path(path: &Path, agent_folder: Option<&str>, only_files: bool) -> 
         .iter()
         .find_map(|(w, r)| below(path, w).or_else(|| below(path, r.as_ref().unwrap_or(w))))
         .unwrap_or_else(|| path.to_path_buf());
-    !names_secret(&inside) && !names_secret(&written) && (!only_files || real.is_file())
+    // `isTopicsSecretPath`: the reserved folder, on the whole path and not only below the agent's one.
+    !is_topics_secret_path(&real.to_string_lossy()) && !names_secret(&inside) && !names_secret(&written) && (!only_files || real.is_file())
 }
 
 fn opens(word: &str, place: &Place, only_files: bool) -> bool {
@@ -255,6 +258,11 @@ fn is_read_only_command(command: &[String], place: &Place) -> bool {
         "date" => with(args, |w| DATE.is_match(w), no_value, &|o| o.iter().all(|w| w.starts_with('+'))),
         _ => false,
     }
+}
+
+/// One command beside a leased push: a listed read, in a shell known to be in `folder`.
+pub fn is_read_only_in(words: &[String], folder: &str) -> bool {
+    is_read_only_command(words, &Place { folder: Some(folder), located: true, fed: true })
 }
 
 /// `cd <the agent's folder>`: the path the server knows, or the real one, and no other.

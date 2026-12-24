@@ -291,6 +291,13 @@ impl DiskHost for Disk {
     }
 }
 
+/// `resolveAlertProject`: the board of the project `named` by its own id or by its board's.
+fn alert_board(projects: &[(String, Option<String>)], named: &str) -> Option<String> {
+    let board = |path: &Option<String>| path.as_deref().filter(|p| !p.is_empty()).map(topics_server_usage::projects::project_id_for_path);
+    let (id, path) = projects.iter().find(|(id, _)| id == named).or_else(|| projects.iter().find(|(_, path)| board(path).as_deref() == Some(named)))?;
+    Some(board(path).unwrap_or_else(|| id.clone()))
+}
+
 pub struct Settings(pub Db);
 
 impl MachineSettings for Settings {
@@ -299,7 +306,13 @@ impl MachineSettings for Settings {
     }
 
     fn security_alerts_project_id(&self) -> Option<String> {
-        setting(&self.0, "security_alerts_project_id")
+        let named = setting(&self.0, "security_alerts_project_id").filter(|r| !r.is_empty())?;
+        // The setting may hold the project's own id: cards filed under it sit on a board with no folder.
+        let projects: Vec<(String, Option<String>)> = self
+            .0
+            .read_blocking(|db| db.prepare("SELECT id, path FROM projects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .unwrap_or_default();
+        Some(alert_board(&projects, &named).unwrap_or(named))
     }
 }
 
@@ -507,4 +520,19 @@ impl Secrets for SecretFiles {
 /// The lease settings of the environment, when any is present.
 pub fn lease_settings() -> lease_store::Env {
     lease_store::process_env()
+}
+
+#[cfg(test)]
+mod alert_board_tests {
+    use super::alert_board;
+
+    #[test]
+    fn the_setting_may_name_the_project_or_its_board() {
+        let projects = [("uuid-1".to_string(), Some("/work/topics-app".to_string())), ("uuid-2".to_string(), None)];
+        let board = topics_server_usage::projects::project_id_for_path("/work/topics-app");
+        assert_eq!(alert_board(&projects, "uuid-1"), Some(board.clone()));
+        assert_eq!(alert_board(&projects, &board), Some(board.clone()));
+        assert_eq!(alert_board(&projects, "uuid-2"), Some("uuid-2".into()));
+        assert_eq!(alert_board(&projects, "topics-app-unknown"), None);
+    }
 }
