@@ -22,14 +22,13 @@ import { isTauri, isTauriMac } from '../lib/shell/index';
 import { currentWindowLabel, tauriInvoke } from '../lib/shell/tauri';
 import { spaceWindowId } from '../lib/windowRole';
 import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, windowHolding,
-  type ShowPaneDetail,
+  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, createWindowSpaceId, isWindowSpace, letGoOfRow, onTearOffRequest, showPaneInWindow, splitSaved, windowHolding,
+  type SavedFrame, type ShowPaneDetail,
 } from '../lib/windowTabs';
 import { useRefMirror } from './useRefMirror';
 import { useT } from './useT';
 
 interface DragOutcome { kind: 'inside' | 'window' | 'outside' | 'cancelled' | 'unsupported'; label?: string; x: number; y: number }
-interface SavedFrame { x: number; y: number; w: number; h: number }
 
 export interface WindowTabsArgs {
   isDetached: boolean;
@@ -341,12 +340,19 @@ export function useWindowTabs(args: WindowTabsArgs) {
     const homeless = new Set(Object.keys(usePaneStore.getState().spaces).filter(isWindowSpace));
     void (async () => {
       const saved = await tauriInvoke<Record<string, SavedFrame>>('window_spaces_saved').catch(() => ({}));
-      for (const [space, f] of Object.entries(saved)) {
-        if (isLiveSpaceId(space, usePaneStore.getState().spaces) && membersOf(space).length > 0) {
-          if (await popOutSpace(space, { x: f.x, y: f.y, width: f.w, height: f.h, focus: false })) homeless.delete(space);
-        } else {
-          void tauriInvoke('window_space_forget', { space }).catch(() => {});
-        }
+      const forget = (space: string) => { void tauriInvoke('window_space_forget', { space }).catch(() => {}); };
+      const live = ([space]: [string, SavedFrame]) => isLiveSpaceId(space, usePaneStore.getState().spaces) && membersOf(space).length > 0;
+      const all = Object.entries(saved);
+      for (const gone of all.filter((s) => !live(s))) forget(gone[0]);
+      const { reopen, closed } = splitSaved(all.filter(live));
+      for (const space of closed) {
+        homeless.delete(space);
+        // A group the user made stays a group, drawn here again.
+        if (isWindowSpace(space)) bringHome(space);
+        forget(space);
+      }
+      for (const [space, f] of reopen) {
+        if (await popOutSpace(space, { x: f.x, y: f.y, width: f.w, height: f.h, focus: false })) homeless.delete(space);
       }
       setTimeout(() => {
         const open = spaceWindowsNow();
