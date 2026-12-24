@@ -76,7 +76,7 @@ export function LiveEffortChip({ usage, label, trailing, taskId, activity }: { u
     return startVisibleInterval(() => force((n) => n + 1), 1000);
   }, []);
   // eslint-disable-next-line react-hooks/purity -- live effort chip: force-re-renders every 1s (interval above) and reads the clock each render on purpose
-  const ms = usage.baseMs + Math.max(0, Date.now() - usage.turnStartedAt);
+  const ms = usage.baseMs + (usage.held ? 0 : Math.max(0, Date.now() - usage.turnStartedAt));
   return (
     // One muted line, not a pill: the card's foot keeps a single measure
     // line. The dot alone says it is running. The model label carries the

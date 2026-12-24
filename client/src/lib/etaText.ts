@@ -3,7 +3,7 @@
  * countdowns printed «oltre la stima di 340 min»; past an hour the figure is
  * rounded so it does not claim a precision an estimate does not have.
  */
-import type { Countdown } from '../../../shared/task-countdown';
+import type { WorkMeasure } from '../../../shared/work-measure';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -26,16 +26,19 @@ export function etaText(tr: Translate, ms: number): string {
   return h ? tr('eta.dh', { d, h }) : tr('eta.d', { d });
 }
 
-/** The countdown in one short piece: «~40 min», and when a checkpoint raised it, saying so. */
-export function countdownText(tr: Translate, c: Countdown): string {
-  const time = etaText(tr, c.remainingMs);
-  return c.revisedAt === null ? tr('board.countdown.left', { time }) : tr('board.countdown.leftRevised', { time });
+/** The countdown in one short piece: «~40 min», saying so when it was re-estimated, or how far past the estimate it is. */
+export function countdownText(tr: Translate, { estimate }: WorkMeasure): string {
+  if (!estimate) return '';
+  if (estimate.overMs > 0) return tr('board.countdown.over', { time: etaText(tr, estimate.overMs) });
+  return tr(estimate.revised ? 'board.countdown.leftRevised' : 'board.countdown.left', { time: etaText(tr, estimate.leftMs) });
 }
 
-/** The tooltip: the time spent, and where the figure comes from. */
-export function countdownTitle(tr: Translate, c: Countdown, elapsedMs: number): string {
-  const spent = etaText(tr, elapsedMs);
-  if (c.revisedAt === null) return tr('board.countdown.title', { spent, total: etaText(tr, c.totalMs) });
-  const at = tr(c.revisedAt === 0.5 ? 'board.countdown.at.half' : c.revisedAt === 0.75 ? 'board.countdown.at.threeQuarters' : 'board.countdown.at.end');
-  return tr('board.countdown.titleRevised', { spent, from: etaText(tr, c.departureMs), at, to: etaText(tr, c.totalMs) });
+/** The tooltip: the time worked, and where the figure comes from. */
+export function countdownTitle(tr: Translate, { workedMs, estimate }: WorkMeasure): string {
+  if (!estimate) return '';
+  const spent = etaText(tr, workedMs);
+  const total = etaText(tr, estimate.currentMs);
+  return estimate.revised
+    ? tr('board.countdown.titleRevised', { spent, from: etaText(tr, estimate.firstMs), to: total })
+    : tr('board.countdown.title', { spent, total });
 }
