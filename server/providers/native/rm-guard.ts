@@ -559,6 +559,8 @@ function judgeNode(node: Node, state: ShellState): string | null {
     case "TestCommand":
       return judgeNested(testWords(node.expression), state) ?? (testArithmeticWords(node.expression).some(literalCode) ? REASON_UNPARSED : null) ?? mentionsRmIn(node, state);
     case "ArithmeticCommand":
+      // `(( … )) > f`: unbash reads the body from after the redirect, so an expansion in the real one was never seen.
+      if (!state.source.startsWith("((", node.pos) && /[$`]/.test(state.source)) return REASON_UNPARSED;
       return judgeNested([arithmeticWord(node.expression, node.body)], state) ?? mentionsRmIn(node, state);
     case "Function":
     case "Coproc":
