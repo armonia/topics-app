@@ -77,8 +77,8 @@ volta alla costruzione del router.
 #### Scenario: Rename topic via context menu
 - **GIVEN** a topic exists in the sidebar
 - **WHEN** the user right-clicks the topic and selects Rename
-- **THEN** an input field appears with the current name
-- **AND** entering a new name and clicking Save updates the topic name in the sidebar
+- **THEN** the name in the row becomes a field with the current name selected (`MENU-03`)
+- **AND** entering a new name and pressing Enter updates the topic name in the sidebar
 
 #### Scenario: Rename updates displayed name immediately
 - **GIVEN** a topic has been renamed via the context menu
@@ -1025,6 +1025,11 @@ A chat created through `POST /api/topics` inside a project with its first messag
 - **GIVEN** a chat created with `POST /api/topics` in a project, never opened, and a board card session in the same project
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
+
+#### Scenario: A chat an agent hands over sits under the project, not with the agent
+- **GIVEN** a chat in an agent's folder
+- **WHEN** a chat is created with `POST /api/topics` for a project, with its first message, and later renamed
+- **THEN** the project row SHALL hold it with no tab, and it SHALL NOT be one of the agent's sessions
 
 #### Scenario: A project made by a sub-agent of an agent's chat is visible
 - **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder

@@ -21,6 +21,7 @@ import { spaceAttention } from '../../state/attentionRollups';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { useSpaceWindows } from '../../state/windowPresence';
 import { focusSpaceWindow, claimSpaceLocally } from '../../lib/popOutSpace';
+import { isWindowSpace } from '../../lib/windowTabs';
 import { DEFAULT_SPACE_LABEL, liveSpacesOrdered } from '../Layout/spaceHelpers';
 import { repinSpaceWindow, spaceWindowId } from '../../lib/windowRole';
 import type { AttentionTier, Topic, TerminalSessionInfo } from '../../types';
@@ -167,6 +168,11 @@ export function useGoToSpace(): (spaceId: string) => void {
         // mostrarlo qui: meglio un gruppo che si apre di un clic che non fa niente.
         if (!focused) take();
       });
+      return;
+    }
+    // A torn-off window holds its own tabs only: the groups are in the main one.
+    if (isWindowSpace(spaceWindowId())) {
+      void focusSpaceWindow('main');
       return;
     }
     take();

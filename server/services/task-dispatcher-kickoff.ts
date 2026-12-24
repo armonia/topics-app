@@ -5,6 +5,7 @@
  */
 import { FEEDBACK_ANSWER_RULE, pickFeedback } from "./delivery-feedback";
 import { LAND_ACTION_LABEL, type Task } from "./tasks";
+import { HAND_BACK_NOTE_PREFIX } from "../../shared/step-owner-notes";
 import { COMMENT_AUDIENCE_RULE, REVIEW_CARD_FIELDS, REVIEW_CARD_NO_DECISION, GENERIC_GATES_RULE, ACCEPTANCE_BAR_RULE, acceptanceBarLine, E2E_CI_CHECK, UNIT_CI_CHECK, isCiEvidenceCheck, MAIN_CLAIM_RULE, MAIN_SYNC_RULE, REAL_DATA_RULE, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL, OUTBOUND_TOOLS_RULE, WORK_REF_RULE, formatKickoffRules } from "../../shared/board";
 import { languageDirective } from "../lib/topics-agent-prompt";
 import { resolveOutputLanguage } from "./app-settings";
@@ -138,6 +139,11 @@ export function createKickoff(ctx: DispatcherCtx) {
       const feedback = pickFeedback(deps.svc.get(task.id)?.comments ?? []);
       if (feedback.length) parts.push("", `${FEEDBACK_ANSWER_RULE} Tags to answer: ${feedback.map((f) => f.tag).join(" ")}. The text of each feedback is in the thread (get_task); a refusal lists the ones still missing.`);
     } catch { /* thread unreadable: the gate at delivery still holds */ }
+    // The card was in a person's hands and came back (KANBAN-RECON-04): what they did meanwhile is part of the brief.
+    try {
+      const back = (deps.svc.get(task.id)?.comments ?? []).filter((c) => c.content.startsWith(HAND_BACK_NOTE_PREFIX)).pop();
+      if (back) parts.push("", back.content);
+    } catch { /* thread unreadable: the task text still stands on its own */ }
     return parts;
   }
 
@@ -175,7 +181,7 @@ export function createKickoff(ctx: DispatcherCtx) {
     if (task.planFirst) {
       parts.push(
         "",
-        "⚠ PLAN FIRST — the human wants to approve the plan BEFORE any implementation:",
+        "Plan first: the human approves the plan before any implementation.",
         "1. Study the work (read the code/context you need), implement NOTHING.",
         // Le etichette sono un CONTRATTO, non cortesia: la presenza di
         // PLAN_APPROVE_LABEL è ciò che dice al servizio quale commento È il
@@ -206,14 +212,14 @@ export function createKickoff(ctx: DispatcherCtx) {
         // passare il lavoro. La riga dice anche cosa fare quando lo strumento
         // dice di no, perché un rifiuto senza ripiego scritto diventa un agente
         // che si ferma.
-        "- THIS SESSION IS WHERE YOU DECIDE, not where you work. Long work (exploring an area of the code, trying a route, running a suite) goes to a separate session: spawn_agent(prompt=<a complete, self-sufficient mandate>, cwd=<this working directory>) → its result wakes this session when its turn ends (read_agent(agent_id=…, since=…) only to look at it before that) → send_to_agent to correct it → stop_agent when it is done. In YOUR thread keep only the goal, the choices made and why, the questions, the delivery: NOT the logbook. A thread you can read in thirty seconds is worth more than a complete one nobody opens.",
+        "- This session is where you decide; delegate when it pays. A long, self-contained piece (exploring an area of the code, trying a route, running a suite) can go to a separate session, while a few reads or a small edit are cheaper done here: spawn_agent(prompt=<a complete, self-sufficient mandate>, cwd=<this working directory>) → its result wakes this session when its turn ends (read_agent(agent_id=…, since=…) only to look at it before that) → send_to_agent to correct it → stop_agent when it is done. In YOUR thread keep only the goal, the choices made and why, the questions, the delivery: NOT the logbook. A thread you can read in thirty seconds is worth more than a complete one nobody opens.",
         "- Child sessions count against the board's concurrency cap like anyone else, and what they spend is billed to THIS card. A child does not open more children. If spawn_agent answers that the cap is full, that is not an error to work around: do that piece yourself, or wait.",
         // Il divieto è anche un CANCELLO vero (hook PreToolUse su Read, vedi
         // `blockImageReads` in providers/claude/args.ts): scritto qui restava un
         // consiglio in mezzo agli altri, e gli agenti aprivano gli screenshot lo
         // stesso — il 25% del loro contesto erano immagini. Resta scritto perché
         // un rifiuto spiegato PRIMA costa una riga, scoperto dopo costa un giro.
-        "- NEVER open images or video with Read (it refuses them): the path is enough for preview_image or media[]. To inspect the browser screen use browser_read_screen (text).",
+        "- Read refuses images and video: the path is enough for preview_image or media[], and browser_read_screen describes the browser screen as text.",
         // IL REPO E' PUBBLICO, e questa riga sta qui perche' il sintomo e' gia'
         // ricomparso due volte in una notte. Gli agenti scrivono «<il nome della
         // persona> ha chiesto…» nei commenti perche' e' VERO e perche' e' tracciabilita'
@@ -229,12 +235,12 @@ export function createKickoff(ctx: DispatcherCtx) {
         // foto — un documento che dice il falso su se stesso costa piu' di un
         // documento assente, perche' lo si crede.
         "- DELIVERY INCLUDES THE LAST MILE. Installer, hooks, migrations, test deploy: they are part of the delivery, not of a 'somebody will do X later'. The reviewer must be able to SEE the finished result, not a half piece to complete by hand.",
-        "- NEVER act on the HUMAN'S ENVIRONMENT without an explicit ok (relaunching the app, deploying to prod, using credentials): ask in the thread and stop. Credentials are NEVER written in the clear.",
+        "- NEVER act on the HUMAN'S ENVIRONMENT without an explicit ok (relaunching the app, deploying to prod, using credentials): ask in the thread and stop. A login wall is the one case with its own tool: request_login is allowed, you never see or type a password there. Credentials are never written in the clear.",
         "- VISIBLE PLAN: if the work has more than one step, create your steps as subtasks right away — " +
           `create_task(text=<step>, parent_task_id="${task.id}") for each — and mark EVERY step done as soon as you complete it: update_task(task_id=<step id>, status="done") (allowed on YOUR steps). They are your checklist on the board: the human watches the progress live.`,
-        "- Before you hand off to review ALL your steps must be done (a task with open subtasks cannot be approved). Future work outside this scope → a top-level task with NO parent (it stays in backlog for the human).",
-        "- A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing a card.",
-          "- NEVER leave one of your subtasks in `backlog`: it is a dead end. Nobody dispatches subtasks (YOU work them, they are your checklist), and a parent with an open child cannot be closed: the card sits still forever and looks like a decision waiting on the human. On the night of 12/08 it happened to eight cards. If you cannot do a step: either you do it, or you PROMOTE it to an independent task by removing its parent (update_task with an empty parent_task_id), so somebody picks it up. Parking it as a child is not postponing it, it is losing it.",
+        "- Close all your steps before review: a task with open subtasks cannot be approved. Work outside this scope goes in a top-level task without a parent, which stays in backlog for the human.",
+        "- A future step is a card, not a promise in a comment. If this task's delivery depends on work that comes later (a follow-up card, a step someone else does next), create that card now and wire the dependency with `blockedByTaskId` — create_task(text=<step>, blockedByTaskId=\"" + task.id + "\") or update_task(task_id=<the later card>, blockedByTaskId=\"" + task.id + "\") — so the board itself keeps it blocked until this one is really done or archived. A commitment written only as prose in a thread is invisible to every gate: nobody re-reads old comments before closing a card.",
+          "- Do not leave one of your subtasks in `backlog`: it is a dead end. Nobody dispatches subtasks (you work them, they are your checklist), and a parent with an open child cannot be closed: the card sits still forever and looks like a decision waiting on the human. If you cannot do a step: either you do it, or you PROMOTE it to an independent task by removing its parent (update_task with an empty parent_task_id), so somebody picks it up. Parking it as a child is not postponing it, it is losing it.",
         "- Every step has its OWN thread: notes that belong to it → comment_task(task_id=<step id>, ...). If the human answers on a step's thread while you are in review, you restart with that context.",
         "- THE RESULT OF THE TASK is its TABS and its FILES. There is no separate 'Output' field:",
         "  · TAB — a live page the reviewer has to see or navigate (dev server, HTML report, dashboard, page) is one YOU open with open_browser_pane({url, name}): inside a task that becomes a tab OF THE TASK, it stays on the task after your turn ends, and that is where the reviewer finds it. The `name` is the tab's label AND its identity: reusing the same name re-navigates that tab, a new name opens another one — so you deliver ONE tab per surface that is actually needed (e.g. name:\"App\", name:\"Report\"), no more, and without always overwriting the first.",

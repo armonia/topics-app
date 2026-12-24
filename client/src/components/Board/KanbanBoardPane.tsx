@@ -1388,7 +1388,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         anchorRef={settingsBtnRef}
         onClose={() => setShowSettings(false)}
         align="right"
-        minWidth={650}
+        width="table"
         unmanagedFocus
         ariaLabel={tr('board.settings.title')}
         testId="board-settings-menu"

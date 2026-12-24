@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { AppContext } from "../types";
 import { createProjectsRouter } from "./projects";
+import { PROJECT_LINKS_DDL } from "../db/test-schema";
 import { createProjectStore } from "../services/project-store";
 
 function matchRoute(pathname: string, pattern: string): Record<string, string> | null {
@@ -46,6 +47,7 @@ beforeEach(() => {
     org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT NOT NULL DEFAULT 'accorpa', publish_mode TEXT NOT NULL DEFAULT 'github', channel_chat TEXT, permission_policy TEXT, permission_rules TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
+  db.exec(PROJECT_LINKS_DDL);
   db.run(`CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, payload_version INTEGER, server_seq INTEGER, updated_at TEXT)`);
   const projectStore = createProjectStore(db);
   ids = {
@@ -100,15 +102,25 @@ describe("archived or deleted project leaves the pinned sidebar", () => {
 
 describe("project channel binding", () => {
   /** @covers PROJECT-CHANNEL-01 */
-  test("PATCH channelChat binds a chat id, clears with null, refuses anything else", async () => {
-    const ok = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: "900" });
+  test("PATCH channelChats sets the project's channels, clears with an empty list, refuses anything else", async () => {
+    const chatsOf = async (res: Response | null) => ((await res!.json()) as { channelChats: string[] }).channelChats;
+    const ok = await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["900", "901", "900"] });
     expect(ok!.status).toBe(200);
-    expect(((await ok!.json()) as { channelChat: string | null }).channelChat).toBe("900");
-    const bad = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: "a b/../c" });
-    expect(bad!.status).toBe(400);
-    const stored = db.query("SELECT channel_chat FROM projects WHERE id = ?").get(ids.kept) as { channel_chat: string | null };
-    expect(stored.channel_chat).toBe("900");
-    const cleared = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat: null });
-    expect(((await cleared!.json()) as { channelChat: string | null }).channelChat).toBeNull();
+    expect(await chatsOf(ok)).toEqual(["900", "901"]);
+    expect(await chatsOf(await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["901"] }))).toEqual(["901"]);
+    for (const bad of [["a b/../c"], "900", null]) expect((await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: bad }))!.status).toBe(400);
+    expect(await chatsOf(await call("GET", `/api/projects/${ids.kept}`))).toEqual(["901"]);
+    expect(await chatsOf(await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: [] }))).toEqual([]);
+  });
+
+  /** @covers PROJECT-CHANNEL-01 */
+  test("a window from before the list is told so, never answered with a silent yes", async () => {
+    await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["900"] });
+    for (const channelChat of ["901", null]) {
+      const old = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat });
+      expect(old!.status).toBe(409);
+      expect(((await old!.json()) as { error: string }).error).toContain("Reload");
+    }
+    expect(((await (await call("GET", `/api/projects/${ids.kept}`))!.json()) as { channelChats: string[] }).channelChats).toEqual(["900"]);
   });
 });

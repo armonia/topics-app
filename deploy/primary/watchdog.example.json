@@ -1,0 +1,6 @@
+{
+  "url": "http://127.0.0.1:3333/__daemon/healthz?query=1",
+  "stateFile": "/home/topics/.topics/daemon-state.json",
+  "units": ["topics.service", "litestream-topics.service"],
+  "alert": ["/home/topics/bin/primary-alert"]
+}
