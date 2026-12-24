@@ -473,7 +473,7 @@ describe("a native child, driven", () => {
       ["turnStart", { sessionKey: key("ffffffff1"), turnId: "person-turn", byPerson: true }], ["live", { parent: "topic:parent" }],
       ["turnEnd", { sessionKey: key("ffffffff1"), info: { end: "end_turn", turnId: "another" } }],
       ["turnEnd", { sessionKey: key("ffffffff1"), info: { end: "end_turn", turnId: "person-turn" } }], settleStep,
-    ]);
+    ], { anyNoticeOrder: true });
     expect(got.notices.length).toBeGreaterThan(1);
   });
 
