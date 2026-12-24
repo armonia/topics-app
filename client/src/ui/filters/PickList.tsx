@@ -1,4 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { Count } from '../primitives/Chip';
@@ -46,7 +47,7 @@ export function PickList({ items, onPick, onBack, onClose, searchable, placehold
       if (!rows.length) return;
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setCursor((at + step + rows.length) % rows.length);
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !isComposingKey(e)) {
       e.preventDefault();
       if (rows[at]) onPick(rows[at].id);
     } else if (e.key === 'Escape') {

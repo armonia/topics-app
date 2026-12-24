@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { FOCUS_RING } from '../shell/pressable';
@@ -126,7 +127,7 @@ export function TextField({
   const onKeyDown = onEnter || onKeyDownProp
     ? (e: KeyboardEvent<HTMLInputElement>) => {
       onKeyDownProp?.(e);
-      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !isComposingKey(e)) {
         e.preventDefault();
         onEnter();
       }
