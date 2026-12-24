@@ -1,17 +1,10 @@
 /**
- * empty-state.spec.ts — la primitiva condivisa `EmptyState` rende il "vuoto"
- * in modo LEGGIBILE nei due temi, in entrambe le varianti.
+ * The shared `EmptyState` is readable in both themes. Its surface here is the
+ * whole history searched for a word nothing holds: ⌘K alone always has a row
+ * (asking in a chat), so it is never empty.
  *
- * Prima ogni pannello scriveva il suo vuoto a mano; il primo consumer della
- * primitiva è il Command Palette, che mostra le DUE varianti insieme quando la
- * ricerca non trova niente: la colonna sinistra (`section` — una riga in
- * corsivo) e la colonna destra (`panel` — centrata, generosa). Una query di
- * spazzatura le accende entrambe nello stesso frame: uno screenshot solo prova
- * tutte e due.
- *
- * Come board-theme.spec.ts, il tema si pilota con `emulateMedia({ colorScheme })`
- * e il contrasto lo misura un canvas 1×1 (niente regex sui colori oklch di
- * Tailwind v4). Gli screenshot restano allegati come prova durevole per l'umano.
+ * As in board-theme.spec.ts the theme goes through `emulateMedia` and a 1×1
+ * canvas measures the contrast.
  */
 import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures/command-palette.fixture";
@@ -84,7 +77,7 @@ test.describe("EmptyState", () => {
   });
 
   for (const scheme of ["dark", "light"] as const) {
-    test(`EMPTY-01 (${scheme}): le due varianti sono leggibili`, async ({ commandPalettePage, page }, testInfo) => {
+    test(`EMPTY-01 (${scheme}): the empty is readable`, async ({ commandPalettePage, page }, testInfo) => {
       test.info().annotations.push({ type: "spec", description: "EMPTY-01" });
       await page.emulateMedia({ colorScheme: scheme });
       await goToApp(page);
@@ -92,22 +85,15 @@ test.describe("EmptyState", () => {
       const isDark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
       expect(isDark, `colorScheme=${scheme} → .dark=${scheme === "dark"}`).toBe(scheme === "dark");
 
-      // Query di spazzatura: niente progetti/topic/file/messaggi la soddisfano,
-      // quindi si accendono sia la sezione (sinistra) sia il pannello (destra).
-      await commandPalettePage.search("zzzqqqxxx-nomatch-9713");
-
-      const section = page.locator('[data-testid="empty-state"][data-variant="section"]');
-      const panel = page.locator('[data-testid="empty-state"][data-variant="panel"]');
-      await expect(section.first()).toBeVisible({ timeout: 5000 });
-      await expect(panel.first()).toBeVisible({ timeout: 5000 });
-
-      // Entrambe leggibili: il testo "muted" deve staccare dallo sfondo del
-      // palette in tutti e due i temi (AA per testo secondario ≥ 3:1).
-      for (const variant of ["section", "panel"] as const) {
-        const { ratio, color, bg } = await contrastOf(page, `[data-testid="empty-state"][data-variant="${variant}"]`);
-        testInfo.annotations.push({ type: "contrasto", description: `${scheme}/${variant}: ${ratio.toFixed(2)}:1 — ${color} su ${bg}` });
-        expect(ratio, `contrasto ${variant} in ${scheme} (${color} su ${bg})`).toBeGreaterThanOrEqual(3);
-      }
+      await commandPalettePage.search("cronologia");
+      await commandPalettePage.overlay.locator('[data-testid="new-tab-row"][data-kind="history-all"]').click();
+      await commandPalettePage.searchInput.fill("zzzqqqxxx-nomatch-9713");
+      const empty = commandPalettePage.overlay.getByTestId("empty-state");
+      await expect(empty).toBeVisible({ timeout: 5000 });
+      // Muted text still has to stand out from the panel (AA for secondary text, 3:1).
+      const { ratio, color, bg } = await contrastOf(page, '[data-testid="empty-state"]');
+      testInfo.annotations.push({ type: "contrast", description: `${scheme}: ${ratio.toFixed(2)}:1, ${color} on ${bg}` });
+      expect(ratio, `contrast in ${scheme} (${color} on ${bg})`).toBeGreaterThanOrEqual(3);
 
       const png = await commandPalettePage.overlay.screenshot();
       const file = join(MEDIA_DIR, `empty-state-${scheme}.png`);

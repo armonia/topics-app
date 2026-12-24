@@ -64,6 +64,7 @@ import { openTwoDevices } from "./helpers/multi-client";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { E2E_BASE } from "./helpers/test-server";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 import { mkdirSync, writeFileSync } from "fs";
 import { closeTabSheet, findInTabSheet, findRowInTabSheet, openSheetLevel } from "./helpers/tab-sheet";
@@ -443,7 +444,7 @@ test.describe("Ingrandire una conversazione", () => {
 
     // ⌘T = a fresh chat, i.e. a draft: opened permanent, so `preview` is false
     // and without an explicit rule it would fall straight into the zoom branch.
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const draftTab = page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
@@ -521,7 +522,7 @@ test.describe("Ingrandire una conversazione", () => {
     // in and never its membership of the set: a draft belongs to no set at all,
     // and it is still already on screen, so leaving would throw away the revealed
     // layout with nobody gaining anything.
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const draftTab = page.locator('[data-testid="panel-tab-bar"]').getByText(/^New Chat$/);
     await expect(draftTab).toHaveCount(1, { timeout: 10_000 });
 
@@ -918,7 +919,7 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     // born where the focus is, so the focus goes to the POOL cell first and the
     // anchor is t2 — that way the pool is the cell that collapses.
     await tab(page, t1).click();
-    await page.keyboard.press("Meta+t");
+    await newEmptyChat(page);
     const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat|Message input for New Chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("marcatore della bozza");
@@ -1645,7 +1646,7 @@ test.describe("Le uscite automatiche", () => {
 
       // THE GUARD: something that DOES write has to make the counter rise, or
       // "zero PUT" only says the listener was never wired.
-      await dev.pageA.keyboard.press("Meta+t");
+      await newEmptyChat(dev.pageA);
       await expect(dev.pageA.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(1, { timeout: 10_000 });
       await expect.poll(() => puts, { timeout: 15_000 }).toBeGreaterThan(0);
     } finally {

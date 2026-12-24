@@ -915,17 +915,17 @@ DIETRO la fila di bottoni in basso, dove un tocco su «Ricarica» finiva su
 - **WHEN** scende a 36×36
 - **THEN** il test SHALL tornare rosso
 
-### Requirement: EMPTY-01 — Il vuoto è una PRIMITIVA, leggibile nelle sue varianti e nei due temi
+### Requirement: EMPTY-01 — Il vuoto è una PRIMITIVA, leggibile nei due temi
 
 Lo stato VUOTO SHALL essere una primitiva condivisa, non scritto a mano da ogni
 pannello.
 
-Le sue varianti SHALL essere LEGGIBILI in ENTRAMBI i temi, raggiungendo il
-contrasto minimo per il loro ruolo.
+SHALL essere LEGGIBILE in ENTRAMBI i temi, raggiungendo il contrasto minimo per il
+suo ruolo.
 
-#### Scenario: le due varianti insieme
-- **GIVEN** una ricerca senza risultati che mostra entrambe
-- **THEN** entrambe SHALL raggiungere il contrasto minimo
+#### Scenario: una ricerca senza risultati
+- **GIVEN** la cronologia cercata per una parola che non ha
+- **THEN** il vuoto SHALL raggiungere il contrasto minimo
 
 #### Scenario: il tema chiaro
 - **GIVEN** il tema chiaro
