@@ -3,10 +3,10 @@
 import type { Pane, SpaceMeta } from '../state/pane/types';
 import { resolvePaneSpace } from '../state/pane/reducers/spaces';
 import { generateUUID } from '../utils/uuid';
-import { isTauri, isTauriMac } from './shell/index';
+import { isTauri } from './shell/index';
 import { beginNativeViewMovesToAnotherWindow } from './shell/nativeBrowserViews';
 import { tauriInvoke } from './shell/tauri';
-import { TEAR_OFF_EVENT, WINDOW_SPACE_PREFIX, type TearOffDetail } from './windowTabs';
+import { WINDOW_SPACE_PREFIX } from './windowTabs';
 
 export function createWindowSpaceId(): string {
   return `${WINDOW_SPACE_PREFIX}${generateUUID()}`;
@@ -51,13 +51,6 @@ export async function showPaneInWindow(label: string, paneId: string, adopt = fa
   } catch {
     return false;
   }
-}
-
-/** Ask this window to move these tabs into a new one. `false` anywhere but on
- *  the Mac app, where the caller keeps its own pop-out. */
-export function requestTearOff(paneIds: string[]): boolean {
-  if (!isTauriMac || paneIds.length === 0) return false;
-  return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
 }
 
 /** A tab of a torn-off window goes back to the main one. */
