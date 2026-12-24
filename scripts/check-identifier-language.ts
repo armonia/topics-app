@@ -86,6 +86,8 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // breadcrumb: the trail of levels before a name (`client/src/components/Shared/BreadcrumbTrail.tsx`, LAYOUT-TITLE-02).
+  "breadcrumb",
   // policies: plural of "policy", the permission policy of many chats at once (`server/lib/permission-policy.ts`).
   "policies",
   // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`server/lib/worktree-disk.ts`, MACHINE-36).

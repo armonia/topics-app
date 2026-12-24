@@ -70,7 +70,7 @@ function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-te
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim,
 }: {
   label?: string;
   value: string;
@@ -102,6 +102,8 @@ export function TextField({
   testId?: string;
   /** No box at all (see `BARE`): the surface around the field is its frame. */
   bare?: boolean;
+  /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
+  verbatim?: boolean;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -160,6 +162,7 @@ export function TextField({
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
+          {...(verbatim && { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', autoComplete: 'off' })}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}

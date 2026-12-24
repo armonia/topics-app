@@ -1,11 +1,11 @@
 import { Fragment, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
-import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks } from 'lucide-react';
+import { MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText } from 'lucide-react';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
 import { PaneAddMenu } from '../Shared/PaneAddMenu';
 import type { Pane, PaneType, PaneGroupType, AttentionTier } from '../../types';
 import { getPaneConfig, getTerminalSessionFromPaneId, isDraftPaneId, pinKeyForPane, sessionKeyForPaneId, type PaneScope } from '../../state/pane/adapters';
-import { isUtilityPanelId } from '../../state/pane/adapters/utilityPanelId';
+import { isUtilityPanelId, utilityPanelName } from '../../state/pane/adapters/utilityPanelId';
 import { getProjectLabel } from '../../lib/buildSidebarItems';
 import { getBrowserPaneUrl } from '../../state/pane/browserPaneUrl';
 import { attentionFillFor } from '../../state/signals';
@@ -78,7 +78,10 @@ const TAB_W_BROWSER_ACTIVE = 300;
  *  only fits by clipping the third. Fixed by type, never by content, for the
  *  same reason as the others. */
 const TAB_W_BOARD = 190;
-const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
+/** ...and the width of a FILE of this computer: its name and the folder it is in. */
+const TAB_W_FILE = 200;
+const tabWidthOf = (type: string): number =>
+  type === 'board' || type === 'kanban' ? TAB_W_BOARD : type === 'home-file' ? TAB_W_FILE : TAB_W;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -87,7 +90,7 @@ const DENSE_TAB_MENU_MIN_WIDTH = 96;
  *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
  *  now it is tiny"). */
 function titleTabStyle(type: string): React.CSSProperties {
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : TAB_W;
+  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : tabWidthOf(type);
   // `width` and not `minWidth`: the width is the bar's content, so the bar
   // asks the row for it, and in a cell narrower than that the bar (min-w-0)
   // gets less, the 100% cap becomes definite and the tab shrinks and
@@ -129,7 +132,7 @@ function fromThisTab(e: React.SyntheticEvent): boolean {
 }
 
 const ICONS: Record<string, React.FC<{ size: number; className?: string; style?: React.CSSProperties }>> = {
-  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks,
+  MessageSquare, FolderTree, Globe, Terminal, GitBranch, Activity, BookOpen, Cpu, FileCode, BarChart3, Kanban, Workflow, UserRound, Gauge, Blocks, HardDrive, FileText,
 };
 
 function px(value: string): number {
@@ -511,7 +514,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : isBoardTab(pane.type) ? TAB_W_BOARD : TAB_W,
+      : tabWidthOf(pane.type),
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);
@@ -609,7 +612,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // says the same words in that language.
       return raw === NEW_TAB_LABEL ? tr('browser.newTab.title') : raw;
     }
-    return (isUtilityPanelId(pane.id) ? config.label : pane.title)
+    return (isUtilityPanelId(pane.id) ? utilityPanelName(pane.id, config.label) : pane.title)
       || (pane.type === 'chat' ? 'New Chat' : config.label);
   }, [tr]);
 
