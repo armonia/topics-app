@@ -100,6 +100,10 @@ pub(super) struct Live {
     pub sse: Option<UnboundedSender<Vec<u8>>>,
     pub ping: Option<JoinHandle<()>>,
     pub http: Option<HttpStream>,
+    /// The row the gateway consumer writes `http` into.
+    pub gateway: Option<String>,
+    /// The goal loop's decision on the turn that just ended.
+    pub goal: Option<JoinHandle<String>>,
     pub wait: HumanWaitLedger,
     pub flush: Option<Registration>,
 }
@@ -119,8 +123,6 @@ pub(super) struct Ports {
     pub live: Mutex<Live>,
     /// The body as it stands, for whoever has to write it without the turn.
     pub unsaved: Arc<Mutex<Unsaved>>,
-    /// The session of a reply piped outside a turn (edit, regenerate).
-    gateway_session: Mutex<String>,
 }
 
 impl Ports {
@@ -136,15 +138,24 @@ impl Ports {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
-        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default(), gateway_session: Mutex::default() })
+        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default() })
     }
 
-    pub fn set_gateway_session(&self, session_key: &str) {
-        *lock(&self.gateway_session) = session_key.to_string();
-    }
-
-    pub fn gateway_session(&self) -> String {
-        lock(&self.gateway_session).clone()
+    /// `detectLocalhostAutoNav`: the browser pane follows a dev server the
+    /// assistant mentions, once per chat.
+    pub fn localhost_auto_nav(&self, content: &str, topic: Option<&Value>) {
+        let Some(topic) = topic else { return };
+        let Some(id) = topic["id"].as_str() else { return };
+        let state = super::router_state(&self.app);
+        if lock(&state.navigated).contains(id) || !content.contains("localhost:") {
+            return;
+        }
+        let port = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3333);
+        let Some(url) = topics_server_chat_api::topics::detect_localhost_auto_nav(content, port) else { return };
+        println!("[Browser] Auto-navigate via localhost detection: {url}");
+        let context = topic["browserState"]["contextId"].as_str().filter(|c| !c.is_empty()).unwrap_or(id);
+        self.publish(json!({ "type": "browser:navigate", "topicId": id, "contextId": context, "url": url }));
+        lock(&state.navigated).insert(id.to_string());
     }
 
     pub fn header(&self, name: &str) -> Option<String> {

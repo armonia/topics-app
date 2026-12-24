@@ -4,7 +4,9 @@
 pub(in crate::wire::chat_api) mod host;
 mod extra;
 mod ports;
+mod respawn;
 mod seed;
+mod slash;
 
 use std::sync::Arc;
 
@@ -23,7 +25,7 @@ use host::Host;
 use crate::wire::mcp::TranscriptWriter;
 use crate::App;
 
-pub(in crate::wire::chat_api) use ports::stored_terminal;
+pub(in crate::wire::chat_api) use ports::provider_for;
 
 /// The topic ports, for the routes of the sessions.
 pub(in crate::wire::chat_api) fn ports(host: &Host) -> ports::Ports<'_> {

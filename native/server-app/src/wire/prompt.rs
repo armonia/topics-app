@@ -2,6 +2,7 @@
 //! assembly and of the message thread, and the service the turn engine uses.
 
 mod context_ports;
+mod memory_watch;
 mod thread_ports;
 
 use std::sync::{Arc, Weak};
@@ -11,6 +12,8 @@ use topics_server_core::Ctx;
 use topics_server_db::compaction_markers::{insert_compaction_marker_if_new, NewMarker};
 use topics_server_db::session_context::get_session_context;
 use topics_server_db::SystemEnv;
+use topics_server_native_agent::host::NativeAgent;
+use topics_server_native_agent::session::CompactNow;
 use topics_server_prompt::ports::{CeilingPorts, NativeCompact};
 use topics_server_prompt::service::PromptService;
 use topics_server_prompt::{context_ceiling_tokens, enforce_context_ceiling, is_card_topic, CeilingOutcome, CLI_COMPACT_TIMEOUT_MS};
@@ -30,9 +33,9 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 
 /// Bun arms one timer here, the hourly footprint watch: it files a card through
 /// the task service, works on macOS only and stays off under `TOPICS_E2E`.
-pub fn start(_app: &Arc<App>) {
+pub fn start(app: &Arc<App>) {
     if cfg!(target_os = "macos") && std::env::var("TOPICS_E2E").as_deref() != Ok("1") {
-        eprintln!("[solo] memory watch off: not wired: server-tasks::create");
+        memory_watch::start(app);
     }
 }
 
@@ -76,9 +79,20 @@ impl CeilingPorts for Ceiling {
         self.provider.name().to_string()
     }
 
-    /// Only the native engine compacts on request, and `Provider` does not carry that call.
-    fn compact_now(&self, _session_key: &str) -> Option<Result<NativeCompact, String>> {
-        (self.provider.name() == "topics").then(|| Err("not wired: server-native-agent::compact_now".into()))
+    /// Only the native engine compacts on request; `Provider` does not carry
+    /// that call, so the live one is asked to the agent.
+    fn compact_now(&self, session_key: &str) -> Option<Result<NativeCompact, String>> {
+        if self.provider.name() != "topics" {
+            return None;
+        }
+        let Some(engine) = self.app.services.find::<NativeAgent>().and_then(|agent| agent.current()) else {
+            return Some(Err("not wired: server-native-agent::NativeAgent".into()));
+        };
+        Some(tokio::task::block_in_place(|| engine.compact_now(session_key)).map(|done| match done {
+            CompactNow::Compacted { before, after } => NativeCompact { compacted: true, before: before as f64, after: Some(after as f64) },
+            CompactNow::Nothing { before } => NativeCompact { compacted: false, before: before as f64, after: None },
+            CompactNow::Busy => NativeCompact { compacted: false, before: 0.0, after: None },
+        }))
     }
 
     async fn compact_cli(&self, session_key: &str, timeout_ms: u64) -> bool {
