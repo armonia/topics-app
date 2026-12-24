@@ -222,7 +222,8 @@ impl TaskAutoMerge {
         if let Some(repo) = self.resolve_repo_path(task_id)? {
             return Ok(Some(repo));
         }
-        Ok(self.ports.card.declared_delivery(task_id)?.and_then(|d| filled(d.repo_path.as_deref()).map(str::to_owned)))
+        // Bun's `?? null` keeps a declared path of blanks, as the empty string.
+        Ok(self.ports.card.declared_delivery(task_id)?.and_then(|d| d.repo_path.as_deref().map(|repo| trim(repo).to_owned())))
     }
 
     /// The branch of the card whose merged pull request carries `sha`: after a
