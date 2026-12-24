@@ -17,7 +17,7 @@ import { usePaneStore } from '../../state/pane/store';
 import { resolvePaneSpace } from '../../state/pane/reducers/spaces';
 import { DEFAULT_SPACE_ID, type SpaceMeta, type Pane } from '../../state/pane/types';
 import { useAttentionRows } from '../../state/attention';
-import { spaceAttention, spaceChatIds } from '../../state/attentionRollups';
+import { spaceAttention } from '../../state/attentionRollups';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { useSpaceWindows } from '../../state/windowPresence';
 import { focusSpaceWindow, claimSpaceLocally } from '../../lib/popOutSpace';
