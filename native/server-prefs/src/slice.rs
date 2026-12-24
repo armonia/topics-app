@@ -249,8 +249,8 @@ fn try_answer(env: &Env, route: &Route, req: &Request<'_>, body: &[u8]) -> Optio
                 None => Some(Answer::Reply(Reply::json(400, &json!({ "ok": false, "error": "expected a calendar feed URL" })))),
             }
         }
-        Route::ConnectionRequests => ok(connections::pending_requests(data)?),
-        Route::Connections => ok(connections::list(data)?),
+        Route::ConnectionRequests => ok(connections::pending_requests_front(data)?),
+        Route::Connections => ok(connections::list_front(data)?),
         Route::PublishView(session) => {
             let body: Value = serde_json::from_slice(body).ok()?;
             let origin = req.origin()?;
@@ -259,7 +259,7 @@ fn try_answer(env: &Env, route: &Route, req: &Request<'_>, body: &[u8]) -> Optio
                 Some(found.first().and_then(|r| r[0].as_str()).map(str::to_string))
             })?;
             let language = Language::of(req.param("lang").as_deref());
-            let published = views::publish(&views_dir, &body, topic.as_deref(), &origin, language, now).ok()?;
+            let published = views::publish(&views_dir, &body, topic.as_deref(), &origin, language, now, None).ok()?;
             Some(Answer::Reply(Reply::json(published.status, &published.body)))
         }
         Route::Views => ok(views::list(&views_dir, req.param("limit").as_deref()).ok()?),
@@ -271,7 +271,7 @@ fn try_answer(env: &Env, route: &Route, req: &Request<'_>, body: &[u8]) -> Optio
                 return ok(view.json());
             }
             let language = Language::of(req.param("lang").as_deref());
-            ok(views::app_of(&view, &req.origin()?, language).ok()?)
+            ok(views::app_of(&view, &req.origin()?, language, None).ok()?)
         }
     }
 }
