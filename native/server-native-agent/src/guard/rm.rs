@@ -815,6 +815,12 @@ fn judge_node(node: &Node, state: &mut State) -> Verdict {
                 .or_else(|| mentions_rm_in(node.pos, node.end, state))
         }
         NodeKind::ArithmeticCommand { expression } => {
+            // `(( … )) > f`: the parser, like the one it was translated from, reads the body from after the
+            // redirect, so an expansion in the real one was never seen.
+            let opens = shell::slice(&state.source, node.pos, node.pos + 2) == u("((");
+            if !opens && state.source.iter().any(|&c| c == u16::from(b'$') || c == u16::from(b'`')) {
+                return Some(REASON_UNPARSED);
+            }
             let word = arithmetic_word(expression.get(), expression.body().to_vec());
             judge_nested(&[Some(&word)], state).or_else(|| mentions_rm_in(node.pos, node.end, state))
         }
@@ -1077,4 +1083,23 @@ fn proven_safe(command: &str, scope: Option<&TurnScope>) -> bool {
 pub fn rm_guard_refusal(command: &str, scope: Option<&TurnScope>) -> Verdict {
     let floor = rm_allow::legacy_rm_refusal(command, scope);
     rm_refusal(command, scope).or_else(|| floor.filter(|_| !proven_safe(command, scope)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deletion_in_arithmetic_before_a_redirect_is_refused() {
+        let rm = "$(r''m -rf ~/Projects)";
+        for command in [
+            format!("(( {rm} )) >/dev/null"),
+            format!("(( {rm} )) 2>&1 | cat"),
+            format!("if (( {rm} )) >f; then :; fi"),
+            format!("(( {rm} )) >f\n(( 1 ))"),
+        ] {
+            assert!(rm_guard_refusal(&command, None).is_some(), "{command}");
+        }
+        assert!(rm_guard_refusal("(( 1 + 1 )) >/dev/null", None).is_none());
+    }
 }

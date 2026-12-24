@@ -139,6 +139,11 @@ impl Usage {
         !locked(&self.projects).as_ref().is_some_and(|c| c.days == days && now_ms - c.at < TTL_MS)
     }
 
+    /// A write of this process changed who did what: count the people again.
+    pub fn reset_people(&self) {
+        *locked(&self.people) = None;
+    }
+
     /// `unpriced` is read only when `needs_unpriced` said so.
     pub fn answer(&self, route: &Route, query: &str, env: &Env<'_>, unpriced: &[String]) -> Reply {
         match route {
