@@ -29,30 +29,31 @@ use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
 use crate::gate::Judged;
-use crate::{files_slice, gate, metering_slice, App};
+use crate::{files_slice, gate, metering_slice, tasks_api_slice, App};
 
 mod people;
+mod machine;
+#[path = "mcp_slice.rs"]
+mod mcp_slice;
 
 #[path = "chat_api_slice.rs"]
 mod chat_api_slice;
 
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
-    vec![Box::new(files_slice::Files::default()), Box::new(people::People)]
-    vec![Box::new(files_slice::Files::default()), Box::new(topics_server_usage::UsageSlice::default())]
-mod machine;
-
-    vec![Box::new(files_slice::Files::default()), Box::new(machine::Machine::default())]
-    vec![Box::new(files_slice::Files::default()), Box::new(topics_server_agents::slice::Agents)]
-#[path = "mcp_slice.rs"]
-mod mcp_slice;
-
-    let mut slices: Vec<Box<dyn Slice>> = vec![Box::new(files_slice::Files::default())];
+    let mut slices: Vec<Box<dyn Slice>> = vec![
+        Box::new(files_slice::Files::default()),
+        Box::new(people::People),
+        Box::new(topics_server_usage::UsageSlice::default()),
+        Box::new(machine::Machine::default()),
+        Box::new(topics_server_agents::slice::Agents),
+        Box::new(metering_slice::Metering),
+        Box::new(chat_api_slice::ChatApi),
+        Box::new(tasks_api_slice::Tasks::default()),
+        Box::new(hub::Sockets),
+    ];
     slices.extend(mcp_slice::wired());
     slices
-    vec![Box::new(files_slice::Files::default()), Box::new(metering_slice::Metering)]
-    vec![Box::new(files_slice::Files::default()), Box::new(chat_api_slice::ChatApi)]
-    vec![Box::new(files_slice::Files::default()), Box::new(hub::Sockets)]
 }
 
 pub struct Enabled {
@@ -123,6 +124,11 @@ pub fn router(app: Arc<App>) -> Router {
             routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
         }
     }
+    // The slices written before the shared base bring their own guard and take the app itself.
+    let routes = routes
+        .merge(prefs::router(app.clone()).with_state(app.clone()))
+        .merge(terminals::router().with_state(app.clone()))
+        .merge(browser_api::router().with_state(app.clone()));
     // What no slice claims, and a claimed path asked with another method, is Bun's.
     let routes = routes
         .fallback_service(Router::new().fallback(front_door).with_state(app.clone()))
@@ -130,15 +136,6 @@ pub fn router(app: Arc<App>) -> Router {
             let app = app.clone();
             move |ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>| front_door(State(app.clone()), ConnectInfo(caller), req)
         });
-    let routes = Router::new()
-        // .merge(files::router())
-        .merge(prefs::router(app.clone()))
-        .merge(terminals::router())
-        .merge(browser_api::router())
-        .fallback(front_door)
-        // A claimed path asked with another method is still Bun's to answer.
-        .method_not_allowed_fallback(front_door)
-        .with_state(app.clone());
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     Router::new().fallback_service(routes).layer(axum::middleware::from_fn_with_state(app, gate::layer))
 }
