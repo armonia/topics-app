@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::coding_models::{self as coding, Snapshot};
+use super::coding_models as coding;
 use super::text;
 use crate::ports::RunPorts;
 
@@ -12,7 +12,7 @@ pub const STALE_TASK_MODEL_CODE: &str = "invalid_task_model";
 
 /// The 400 body naming the refused model and the ones that would pass.
 pub fn stale_task_model_error(model: &Value, snapshot: &Value) -> Value {
-    let available = coding::available_models(Snapshot::from_value(snapshot).as_ref());
+    let available = coding::available_models(coding::snapshot_from(snapshot).as_ref());
     let listed = if available.is_empty() { "nessuno".to_string() } else { available.join(", ") };
     let refused = text::string_of(model);
     json!({
@@ -33,7 +33,7 @@ pub fn task_model_is_current(ports: &dyn RunPorts, value: &Value, snapshot: &Val
     if raw.is_empty() || raw == "auto" {
         return true;
     }
-    let Some(snapshot) = Snapshot::from_value(snapshot) else { return true };
+    let Some(snapshot) = coding::snapshot_from(snapshot) else { return true };
     let (provider, model) = coding::selection(Some(raw));
     let mut catalogs = coding::execution_options(Some(&snapshot));
     catalogs.extend(snapshot.providers.iter().filter(|e| e.name == "topics").map(|e| (e.name.clone(), e.models.clone())));
@@ -78,7 +78,7 @@ pub fn is_stale_mirrored_model(ports: &dyn RunPorts, model: &Value, task_models:
         return false;
     }
     let Some(selected) = coding::selection(Some(text::trim(model))).1 else { return false };
-    let Some(snapshot) = Snapshot::from_value(snapshot) else { return false };
+    let Some(snapshot) = coding::snapshot_from(snapshot) else { return false };
     let mut listed: Vec<String> = coding::execution_options(Some(&snapshot)).into_iter().flat_map(|(_, m)| m).collect();
     listed.extend(snapshot.providers.iter().flat_map(|e| e.models.clone()));
     is_retired_claude_id(ports, &selected, listed)
