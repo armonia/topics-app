@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense, forwardRef, useImperativeHandle, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, Folder, RefreshCw, FilePlus, FolderPlus, Pencil, Trash2, ChevronsDownUp, Copy, FileText, ExternalLink } from 'lucide-react';
@@ -1405,7 +1406,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
   // short menu jumped far above the pointer and a long one ran off the screen,
   // and on close the focus fell on the page instead of the row.
   const contextMenuPortal = contextMenuPos && contextMenuNode && (
-    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu} minWidth={200}>
+    <ContextMenuPortal open x={contextMenuPos.x} y={contextMenuPos.y} onClose={closeContextMenu}>
       {/* Header */}
       <div className="px-3 py-1.5 text-mini text-app-text-tertiary font-medium truncate border-b border-app-border mb-1">
         {isMultiSelect ? tr('files.menu.selected', { count: multiSelectCount }) : contextMenuNode.name}

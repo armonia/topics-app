@@ -4,7 +4,7 @@
    "id": "S1",
    "title": "Front door in Rust: listener, HTTP and WebSocket proxy, app bundle",
    "files": 20,
-   "lines": 3995,
+   "lines": 4014,
    "routes": 0,
    "contracted": 0,
    "scheduled": 1,
@@ -19,7 +19,7 @@
    "id": "S2",
    "title": "Access gate in Rust: host, origin, identity, guest scope",
    "files": 9,
-   "lines": 2403,
+   "lines": 2404,
    "routes": 0,
    "contracted": 0,
    "scheduled": 0,
@@ -36,8 +36,8 @@
    "id": "S3",
    "title": "Files and git",
    "files": 15,
-   "lines": 3429,
-   "routes": 58,
+   "lines": 3452,
+   "routes": 60,
    "contracted": 58,
    "scheduled": 0,
    "tablesWritten": 4,
@@ -53,7 +53,7 @@
    "id": "S4",
    "title": "App WebSocket hub",
    "files": 12,
-   "lines": 3446,
+   "lines": 3470,
    "routes": 0,
    "contracted": 0,
    "scheduled": 0,
@@ -84,9 +84,9 @@
   {
    "id": "S6",
    "title": "Person and settings (tables of their own)",
-   "files": 36,
-   "lines": 10383,
-   "routes": 121,
+   "files": 38,
+   "lines": 10569,
+   "routes": 125,
    "contracted": 121,
    "scheduled": 2,
    "tablesWritten": 12,
@@ -108,7 +108,7 @@
    "id": "S7",
    "title": "Machine, usage and dashboards",
    "files": 38,
-   "lines": 5999,
+   "lines": 6004,
    "routes": 50,
    "contracted": 50,
    "scheduled": 1,
@@ -139,12 +139,12 @@
   {
    "id": "S9",
    "title": "Projects, worktrees and nodes",
-   "files": 28,
-   "lines": 6266,
-   "routes": 69,
+   "files": 33,
+   "lines": 6613,
+   "routes": 70,
    "contracted": 69,
    "scheduled": 0,
-   "tablesWritten": 8,
+   "tablesWritten": 9,
    "contestedTables": [
     "agent_start_capabilities",
     "delegated_node_requests",
@@ -161,7 +161,7 @@
    "id": "S10",
    "title": "Browser pane",
    "files": 52,
-   "lines": 13574,
+   "lines": 13620,
    "routes": 34,
    "contracted": 34,
    "scheduled": 3,
@@ -175,12 +175,12 @@
   {
    "id": "S11",
    "title": "Chats, messages and model providers",
-   "files": 293,
-   "lines": 69468,
+   "files": 296,
+   "lines": 70052,
    "routes": 94,
    "contracted": 94,
    "scheduled": 5,
-   "tablesWritten": 12,
+   "tablesWritten": 13,
    "contestedTables": [
     "active_branches",
     "claude_code_sessions",
@@ -196,12 +196,12 @@
   {
    "id": "S12",
    "title": "Board, dispatcher, scheduled work, migrations: Bun leaves",
-   "files": 479,
-   "lines": 103303,
-   "routes": 78,
+   "files": 490,
+   "lines": 104713,
+   "routes": 79,
    "contracted": 78,
-   "scheduled": 54,
-   "tablesWritten": 44,
+   "scheduled": 55,
+   "tablesWritten": 48,
    "contestedTables": [
     "app_settings",
     "board_settings",
@@ -228,12 +228,12 @@
   {
    "id": "core",
    "title": "Shared by two or more slices",
-   "files": 659,
-   "lines": 127390,
+   "files": 685,
+   "lines": 130345,
    "routes": 0,
    "contracted": 0,
-   "scheduled": 21,
-   "tablesWritten": 61,
+   "scheduled": 22,
+   "tablesWritten": 64,
    "contestedTables": [
     "active_branches",
     "agent_start_capabilities",
@@ -265,7 +265,7 @@
  "modules": {
   "server.ts": {
    "slice": "S12",
-   "lines": 244
+   "lines": 250
   },
   "server/agents/config-files.ts": {
    "slice": "core",
@@ -309,7 +309,7 @@
   },
   "server/app-context/app-statements.ts": {
    "slice": "core",
-   "lines": 370
+   "lines": 371
   },
   "server/app-context/message-branches.ts": {
    "slice": "core",
@@ -353,7 +353,7 @@
   },
   "server/attention/deps.ts": {
    "slice": "core",
-   "lines": 91
+   "lines": 92
   },
   "server/attention/dock-badge.ts": {
    "slice": "S12",
@@ -381,7 +381,7 @@
   },
   "server/attention/store.ts": {
    "slice": "core",
-   "lines": 1282
+   "lines": 1286
   },
   "server/attention/system-notices.ts": {
    "slice": "core",
@@ -421,7 +421,7 @@
   },
   "server/boot/delivery-audit.ts": {
    "slice": "S12",
-   "lines": 295
+   "lines": 298
   },
   "server/boot/dependency-audit-alert.ts": {
    "slice": "S12",
@@ -449,7 +449,7 @@
   },
   "server/boot/governor.ts": {
    "slice": "S12",
-   "lines": 377
+   "lines": 384
   },
   "server/boot/headless-turns.ts": {
    "slice": "S12",
@@ -465,7 +465,7 @@
   },
   "server/boot/http.ts": {
    "slice": "S12",
-   "lines": 173
+   "lines": 174
   },
   "server/boot/late.ts": {
    "slice": "S12",
@@ -473,7 +473,7 @@
   },
   "server/boot/listen.ts": {
    "slice": "S1",
-   "lines": 378
+   "lines": 382
   },
   "server/boot/mac-bridge-wiring.ts": {
    "slice": "S12",
@@ -485,7 +485,7 @@
   },
   "server/boot/machine-security-alerts.ts": {
    "slice": "S12",
-   "lines": 82
+   "lines": 85
   },
   "server/boot/post-listen.ts": {
    "slice": "S12",
@@ -511,6 +511,10 @@
    "slice": "S12",
    "lines": 736
   },
+  "server/boot/reconciler.ts": {
+   "slice": "S12",
+   "lines": 66
+  },
   "server/boot/relay.ts": {
    "slice": "S12",
    "lines": 142
@@ -529,7 +533,7 @@
   },
   "server/boot/routers-second.ts": {
    "slice": "S12",
-   "lines": 277
+   "lines": 281
   },
   "server/boot/scope.ts": {
    "slice": "S12",
@@ -541,11 +545,11 @@
   },
   "server/boot/tasks-router.ts": {
    "slice": "S12",
-   "lines": 448
+   "lines": 457
   },
   "server/boot/terminals-ws.ts": {
    "slice": "S12",
-   "lines": 126
+   "lines": 129
   },
   "server/boot/timers-shutdown.ts": {
    "slice": "S12",
@@ -593,7 +597,7 @@
   },
   "server/browser-framing.ts": {
    "slice": "S10",
-   "lines": 198
+   "lines": 244
   },
   "server/browser-host-boot-race.ts": {
    "slice": "S10",
@@ -805,7 +809,7 @@
   },
   "server/db/test-schema.ts": {
    "slice": "S12",
-   "lines": 411
+   "lines": 433
   },
   "server/digest/apply.ts": {
    "slice": "S12",
@@ -957,7 +961,7 @@
   },
   "server/lib/autonomy-mode.ts": {
    "slice": "core",
-   "lines": 159
+   "lines": 165
   },
   "server/lib/available-memory.ts": {
    "slice": "core",
@@ -1109,7 +1113,7 @@
   },
   "server/lib/chat-move.ts": {
    "slice": "S11",
-   "lines": 202
+   "lines": 213
   },
   "server/lib/chat-tools.ts": {
    "slice": "core",
@@ -1119,13 +1123,17 @@
    "slice": "S11",
    "lines": 124
   },
+  "server/lib/checked-out-branch.ts": {
+   "slice": "core",
+   "lines": 15
+  },
   "server/lib/child-env.ts": {
    "slice": "core",
    "lines": 15
   },
   "server/lib/child-weight.ts": {
    "slice": "S11",
-   "lines": 79
+   "lines": 60
   },
   "server/lib/claude-bin.ts": {
    "slice": "core",
@@ -1233,7 +1241,7 @@
   },
   "server/lib/command-process.ts": {
    "slice": "core",
-   "lines": 361
+   "lines": 390
   },
   "server/lib/command-redirect.ts": {
    "slice": "core",
@@ -1313,7 +1321,7 @@
   },
   "server/lib/desktop-handoff.ts": {
    "slice": "S1",
-   "lines": 73
+   "lines": 78
   },
   "server/lib/detect-agents.ts": {
    "slice": "core",
@@ -1341,7 +1349,15 @@
   },
   "server/lib/disk-space-entries.ts": {
    "slice": "S12",
-   "lines": 150
+   "lines": 176
+  },
+  "server/lib/disk-space-target.ts": {
+   "slice": "S12",
+   "lines": 96
+  },
+  "server/lib/disk-space-use.ts": {
+   "slice": "S12",
+   "lines": 102
   },
   "server/lib/dom-resource-rewrite.ts": {
    "slice": "core",
@@ -1445,7 +1461,11 @@
   },
   "server/lib/front-channel.ts": {
    "slice": "core",
-   "lines": 143
+   "lines": 161
+  },
+  "server/lib/front-hub.ts": {
+   "slice": "core",
+   "lines": 219
   },
   "server/lib/gateway-sse-consumer.ts": {
    "slice": "S11",
@@ -1630,6 +1650,10 @@
   "server/lib/late-answer-lane.ts": {
    "slice": "S11",
    "lines": 244
+  },
+  "server/lib/leased-push.ts": {
+   "slice": "core",
+   "lines": 105
   },
   "server/lib/licenza.ts": {
    "slice": "core",
@@ -1829,7 +1853,7 @@
   },
   "server/lib/native-subagents.ts": {
    "slice": "core",
-   "lines": 1248
+   "lines": 1162
   },
   "server/lib/ndjson-lines.ts": {
    "slice": "S11",
@@ -1928,8 +1952,8 @@
    "lines": 66
   },
   "server/lib/own-ignored-file.ts": {
-   "slice": "S12",
-   "lines": 158
+   "slice": "core",
+   "lines": 207
   },
   "server/lib/pairing-quota.ts": {
    "slice": "S6",
@@ -1963,6 +1987,18 @@
    "slice": "S11",
    "lines": 138
   },
+  "server/lib/permission-policy.ts": {
+   "slice": "core",
+   "lines": 178
+  },
+  "server/lib/permission-reviewer.ts": {
+   "slice": "core",
+   "lines": 177
+  },
+  "server/lib/permission-widening.ts": {
+   "slice": "S9",
+   "lines": 33
+  },
   "server/lib/person-identities.ts": {
    "slice": "core",
    "lines": 131
@@ -1977,7 +2013,7 @@
   },
   "server/lib/person-key-store.ts": {
    "slice": "core",
-   "lines": 216
+   "lines": 235
   },
   "server/lib/person-passkey.ts": {
    "slice": "core",
@@ -1985,7 +2021,7 @@
   },
   "server/lib/person-signature.ts": {
    "slice": "core",
-   "lines": 238
+   "lines": 250
   },
   "server/lib/person-stats.ts": {
    "slice": "S6",
@@ -2083,6 +2119,10 @@
    "slice": "core",
    "lines": 829
   },
+  "server/lib/primary-watchdog.ts": {
+   "slice": "S12",
+   "lines": 191
+  },
   "server/lib/principals.ts": {
    "slice": "core",
    "lines": 117
@@ -2090,6 +2130,10 @@
   "server/lib/private-endpoint-url.ts": {
    "slice": "S11",
    "lines": 148
+  },
+  "server/lib/process-cwds.ts": {
+   "slice": "S12",
+   "lines": 169
   },
   "server/lib/process-exit-wake.ts": {
    "slice": "core",
@@ -2110,6 +2154,10 @@
   "server/lib/process-wait.ts": {
    "slice": "core",
    "lines": 219
+  },
+  "server/lib/project-channels-patch.ts": {
+   "slice": "S9",
+   "lines": 13
   },
   "server/lib/project-icon.ts": {
    "slice": "S9",
@@ -2178,6 +2226,10 @@
   "server/lib/quiet-mode.ts": {
    "slice": "core",
    "lines": 76
+  },
+  "server/lib/read-paths.ts": {
+   "slice": "core",
+   "lines": 68
   },
   "server/lib/real-path.ts": {
    "slice": "core",
@@ -2297,7 +2349,7 @@
   },
   "server/lib/session-control-core.ts": {
    "slice": "core",
-   "lines": 304
+   "lines": 311
   },
   "server/lib/session-defaults.ts": {
    "slice": "core",
@@ -2308,12 +2360,16 @@
    "lines": 325
   },
   "server/lib/session-free-mode.ts": {
-   "slice": "S11",
-   "lines": 93
+   "slice": "core",
+   "lines": 96
   },
   "server/lib/session-parking.ts": {
    "slice": "core",
    "lines": 73
+  },
+  "server/lib/session-policy.ts": {
+   "slice": "core",
+   "lines": 60
   },
   "server/lib/session-project-map.ts": {
    "slice": "core",
@@ -2334,6 +2390,14 @@
   "server/lib/shell-exec-text.ts": {
    "slice": "core",
    "lines": 147
+  },
+  "server/lib/shell-line.ts": {
+   "slice": "core",
+   "lines": 69
+  },
+  "server/lib/shell-read-only.ts": {
+   "slice": "core",
+   "lines": 153
   },
   "server/lib/side-question.ts": {
    "slice": "S11",
@@ -2439,6 +2503,10 @@
    "slice": "core",
    "lines": 108
   },
+  "server/lib/subagent-place.ts": {
+   "slice": "core",
+   "lines": 100
+  },
   "server/lib/subagent-remote-decision.ts": {
    "slice": "core",
    "lines": 110
@@ -2489,7 +2557,7 @@
   },
   "server/lib/subagent-store.ts": {
    "slice": "core",
-   "lines": 481
+   "lines": 517
   },
   "server/lib/subagent-tool-policy.ts": {
    "slice": "core",
@@ -2577,7 +2645,7 @@
   },
   "server/lib/tool-grants.ts": {
    "slice": "S11",
-   "lines": 142
+   "lines": 172
   },
   "server/lib/tool-output-store.ts": {
    "slice": "core",
@@ -3047,6 +3115,22 @@
    "slice": "core",
    "lines": 368
   },
+  "server/notices/person-announce.ts": {
+   "slice": "core",
+   "lines": 29
+  },
+  "server/notices/preferences.ts": {
+   "slice": "core",
+   "lines": 113
+  },
+  "server/notices/routing.ts": {
+   "slice": "core",
+   "lines": 51
+  },
+  "server/notices/test-notice.ts": {
+   "slice": "S6",
+   "lines": 99
+  },
   "server/notification-registry.ts": {
    "slice": "core",
    "lines": 55
@@ -3143,6 +3227,10 @@
    "slice": "S11",
    "lines": 296
   },
+  "server/providers/claude-cloud/delivery-bundle.ts": {
+   "slice": "S11",
+   "lines": 48
+  },
   "server/providers/claude-cloud/events.ts": {
    "slice": "S11",
    "lines": 117
@@ -3161,7 +3249,7 @@
   },
   "server/providers/claude-cloud/node.ts": {
    "slice": "S11",
-   "lines": 794
+   "lines": 800
   },
   "server/providers/claude-cloud/permission-policy.ts": {
    "slice": "S11",
@@ -3193,7 +3281,7 @@
   },
   "server/providers/claude-code-session.ts": {
    "slice": "S11",
-   "lines": 389
+   "lines": 390
   },
   "server/providers/claude-code.ts": {
    "slice": "S11",
@@ -3477,7 +3565,7 @@
   },
   "server/providers/native/permissions.ts": {
    "slice": "S11",
-   "lines": 246
+   "lines": 254
   },
   "server/providers/native/production-isolation.ts": {
    "slice": "S11",
@@ -3485,7 +3573,11 @@
   },
   "server/providers/native/provider.ts": {
    "slice": "S11",
-   "lines": 1586
+   "lines": 1593
+  },
+  "server/providers/native/push-guard.ts": {
+   "slice": "S11",
+   "lines": 28
   },
   "server/providers/native/retry.ts": {
    "slice": "S11",
@@ -3499,9 +3591,17 @@
    "slice": "S11",
    "lines": 294
   },
+  "server/providers/native/rm-guard-stdin.ts": {
+   "slice": "S11",
+   "lines": 180
+  },
+  "server/providers/native/rm-guard-targets.ts": {
+   "slice": "S11",
+   "lines": 115
+  },
   "server/providers/native/rm-guard.ts": {
    "slice": "S11",
-   "lines": 798
+   "lines": 784
   },
   "server/providers/native/search-root.ts": {
    "slice": "S11",
@@ -3509,7 +3609,7 @@
   },
   "server/providers/native/signal-guard.ts": {
    "slice": "S11",
-   "lines": 174
+   "lines": 269
   },
   "server/providers/native/tool-deferral.ts": {
    "slice": "S11",
@@ -3521,7 +3621,7 @@
   },
   "server/providers/native/topics-tools.ts": {
    "slice": "S11",
-   "lines": 165
+   "lines": 172
   },
   "server/providers/native/turn-effects.ts": {
    "slice": "S11",
@@ -3605,11 +3705,11 @@
   },
   "server/providers/turn-end-registry.ts": {
    "slice": "S11",
-   "lines": 124
+   "lines": 134
   },
   "server/providers/types.ts": {
    "slice": "S11",
-   "lines": 899
+   "lines": 900
   },
   "server/providers/usage-fallback.ts": {
    "slice": "S11",
@@ -3633,11 +3733,11 @@
   },
   "server/push-recipients.ts": {
    "slice": "core",
-   "lines": 74
+   "lines": 77
   },
   "server/push-service.ts": {
    "slice": "core",
-   "lines": 186
+   "lines": 201
   },
   "server/push-triggers.ts": {
    "slice": "core",
@@ -3649,7 +3749,7 @@
   },
   "server/reasoning-translation/apple-helper-source.ts": {
    "slice": "core",
-   "lines": 82
+   "lines": 90
   },
   "server/reasoning-translation/default.ts": {
    "slice": "core",
@@ -3665,11 +3765,11 @@
   },
   "server/route-table.ts": {
    "slice": "core",
-   "lines": 141
+   "lines": 142
   },
   "server/routes/access-gate.ts": {
    "slice": "S2",
-   "lines": 259
+   "lines": 260
   },
   "server/routes/account.ts": {
    "slice": "S6",
@@ -3701,7 +3801,7 @@
   },
   "server/routes/app-settings.ts": {
    "slice": "S6",
-   "lines": 551
+   "lines": 562
   },
   "server/routes/attention.ts": {
    "slice": "S6",
@@ -3713,7 +3813,7 @@
   },
   "server/routes/autoname.ts": {
    "slice": "S11",
-   "lines": 101
+   "lines": 100
   },
   "server/routes/billing.ts": {
    "slice": "S6",
@@ -3769,7 +3869,7 @@
   },
   "server/routes/chat-finalize.ts": {
    "slice": "S11",
-   "lines": 759
+   "lines": 783
   },
   "server/routes/chat-handler.ts": {
    "slice": "S11",
@@ -3821,7 +3921,7 @@
   },
   "server/routes/chat.ts": {
    "slice": "S11",
-   "lines": 1043
+   "lines": 1044
   },
   "server/routes/checkpoints.ts": {
    "slice": "S9",
@@ -3877,7 +3977,7 @@
   },
   "server/routes/daemon-control.ts": {
    "slice": "S1",
-   "lines": 205
+   "lines": 217
   },
   "server/routes/dashboard.ts": {
    "slice": "S7",
@@ -3893,7 +3993,7 @@
   },
   "server/routes/disk-space.ts": {
    "slice": "S3",
-   "lines": 15
+   "lines": 38
   },
   "server/routes/dispatch-defaults.ts": {
    "slice": "S12",
@@ -3925,7 +4025,7 @@
   },
   "server/routes/front-door.ts": {
    "slice": "S1",
-   "lines": 171
+   "lines": 169
   },
   "server/routes/goals.ts": {
    "slice": "S11",
@@ -3961,7 +4061,7 @@
   },
   "server/routes/live-work.ts": {
    "slice": "S11",
-   "lines": 114
+   "lines": 108
   },
   "server/routes/machine-health.ts": {
    "slice": "S9",
@@ -3977,7 +4077,7 @@
   },
   "server/routes/machine-worktrees.ts": {
    "slice": "S9",
-   "lines": 101
+   "lines": 107
   },
   "server/routes/machines-overview.ts": {
    "slice": "S9",
@@ -4017,15 +4117,19 @@
   },
   "server/routes/nodes-worktrees.ts": {
    "slice": "S9",
-   "lines": 145
+   "lines": 151
   },
   "server/routes/nodes.ts": {
    "slice": "S9",
    "lines": 945
   },
+  "server/routes/notice-preferences.ts": {
+   "slice": "S6",
+   "lines": 62
+  },
   "server/routes/notifications.ts": {
    "slice": "S6",
-   "lines": 57
+   "lines": 61
   },
   "server/routes/open.ts": {
    "slice": "S3",
@@ -4037,7 +4141,7 @@
   },
   "server/routes/outbound-mail-send.ts": {
    "slice": "S11",
-   "lines": 438
+   "lines": 445
   },
   "server/routes/outbound.ts": {
    "slice": "S11",
@@ -4049,7 +4153,7 @@
   },
   "server/routes/permission.ts": {
    "slice": "S11",
-   "lines": 709
+   "lines": 792
   },
   "server/routes/person-key.ts": {
    "slice": "S11",
@@ -4105,15 +4209,19 @@
   },
   "server/routes/processes.ts": {
    "slice": "S7",
-   "lines": 662
+   "lines": 667
   },
   "server/routes/profile.ts": {
    "slice": "S6",
    "lines": 142
   },
+  "server/routes/project-links.ts": {
+   "slice": "S9",
+   "lines": 90
+  },
   "server/routes/projects.ts": {
    "slice": "S9",
-   "lines": 778
+   "lines": 798
   },
   "server/routes/providers.ts": {
    "slice": "S8",
@@ -4125,7 +4233,7 @@
   },
   "server/routes/push.ts": {
    "slice": "S6",
-   "lines": 171
+   "lines": 181
   },
   "server/routes/readable-view.ts": {
    "slice": "S3",
@@ -4201,11 +4309,11 @@
   },
   "server/routes/tasks-board-settings.ts": {
    "slice": "S12",
-   "lines": 291
+   "lines": 308
   },
   "server/routes/tasks-board.ts": {
    "slice": "S12",
-   "lines": 1628
+   "lines": 1637
   },
   "server/routes/tasks-card-refs.ts": {
    "slice": "S12",
@@ -4245,7 +4353,7 @@
   },
   "server/routes/tasks-intake.ts": {
    "slice": "S12",
-   "lines": 171
+   "lines": 212
   },
   "server/routes/tasks-land-attempts.ts": {
    "slice": "S12",
@@ -4277,7 +4385,7 @@
   },
   "server/routes/tasks-reap.ts": {
    "slice": "S12",
-   "lines": 280
+   "lines": 282
   },
   "server/routes/tasks-review-sweep.ts": {
    "slice": "S12",
@@ -4313,7 +4421,7 @@
   },
   "server/routes/terminal-bridge-socket.ts": {
    "slice": "core",
-   "lines": 640
+   "lines": 681
   },
   "server/routes/terminal-children.ts": {
    "slice": "S5",
@@ -4369,7 +4477,7 @@
   },
   "server/routes/topics-projects.ts": {
    "slice": "S11",
-   "lines": 375
+   "lines": 387
   },
   "server/routes/topics-session-control.ts": {
    "slice": "S11",
@@ -4385,7 +4493,7 @@
   },
   "server/routes/topics-update.ts": {
    "slice": "S11",
-   "lines": 381
+   "lines": 419
   },
   "server/routes/topics.ts": {
    "slice": "S11",
@@ -4493,7 +4601,7 @@
   },
   "server/schedule/deliver/settings.ts": {
    "slice": "S12",
-   "lines": 121
+   "lines": 127
   },
   "server/schedule/deliver/wiring.ts": {
    "slice": "S12",
@@ -4501,7 +4609,7 @@
   },
   "server/schedule/engine.ts": {
    "slice": "S12",
-   "lines": 474
+   "lines": 470
   },
   "server/schedule/jobs-service.ts": {
    "slice": "S12",
@@ -4521,7 +4629,7 @@
   },
   "server/schedule/store.ts": {
    "slice": "S12",
-   "lines": 110
+   "lines": 116
   },
   "server/schemas/chat-ws-inbound.ts": {
    "slice": "S4",
@@ -4545,11 +4653,11 @@
   },
   "server/services/app-settings-shape.ts": {
    "slice": "core",
-   "lines": 164
+   "lines": 168
   },
   "server/services/app-settings.ts": {
    "slice": "core",
-   "lines": 794
+   "lines": 802
   },
   "server/services/approval-merge-group-gate.ts": {
    "slice": "S12",
@@ -4580,7 +4688,7 @@
    "lines": 549
   },
   "server/services/backlog-triage.ts": {
-   "slice": "S12",
+   "slice": "core",
    "lines": 352
   },
   "server/services/board-actions.ts": {
@@ -4809,7 +4917,7 @@
   },
   "server/services/disk-space-service.ts": {
    "slice": "S12",
-   "lines": 157
+   "lines": 293
   },
   "server/services/dispatch-admission-parity-helpers.ts": {
    "slice": "core",
@@ -4997,7 +5105,7 @@
   },
   "server/services/kickoff-lessons.ts": {
    "slice": "S12",
-   "lines": 57
+   "lines": 61
   },
   "server/services/known-project-dirs.ts": {
    "slice": "core",
@@ -5181,7 +5289,7 @@
   },
   "server/services/native-chat-sweep.ts": {
    "slice": "core",
-   "lines": 144
+   "lines": 155
   },
   "server/services/night-mode.ts": {
    "slice": "S12",
@@ -5351,6 +5459,10 @@
    "slice": "S9",
    "lines": 195
   },
+  "server/services/project-links.ts": {
+   "slice": "S9",
+   "lines": 114
+  },
   "server/services/project-path-resolver.ts": {
    "slice": "core",
    "lines": 513
@@ -5377,7 +5489,7 @@
   },
   "server/services/project-store.ts": {
    "slice": "core",
-   "lines": 287
+   "lines": 317
   },
   "server/services/project-worktree-check.ts": {
    "slice": "core",
@@ -5402,6 +5514,30 @@
   "server/services/realign-collisions.ts": {
    "slice": "S12",
    "lines": 56
+  },
+  "server/services/reconciler-topics-facts.ts": {
+   "slice": "S12",
+   "lines": 150
+  },
+  "server/services/reconciler/compare.ts": {
+   "slice": "S12",
+   "lines": 83
+  },
+  "server/services/reconciler/decide.ts": {
+   "slice": "S12",
+   "lines": 138
+  },
+  "server/services/reconciler/ledger.ts": {
+   "slice": "S12",
+   "lines": 168
+  },
+  "server/services/reconciler/pass.ts": {
+   "slice": "S12",
+   "lines": 144
+  },
+  "server/services/reconciler/types.ts": {
+   "slice": "S12",
+   "lines": 99
   },
   "server/services/red-bounce.ts": {
    "slice": "core",
@@ -5601,7 +5737,7 @@
   },
   "server/services/task-dispatcher-fanout.ts": {
    "slice": "S12",
-   "lines": 437
+   "lines": 441
   },
   "server/services/task-dispatcher-free.ts": {
    "slice": "S12",
@@ -5617,7 +5753,7 @@
   },
   "server/services/task-dispatcher-launch.ts": {
    "slice": "S12",
-   "lines": 578
+   "lines": 577
   },
   "server/services/task-dispatcher-overflow.harness.ts": {
    "slice": "S12",
@@ -5633,7 +5769,7 @@
   },
   "server/services/task-dispatcher-reconcile.ts": {
    "slice": "S12",
-   "lines": 671
+   "lines": 669
   },
   "server/services/task-dispatcher-remote-node-empty.ts": {
    "slice": "S12",
@@ -5645,15 +5781,15 @@
   },
   "server/services/task-dispatcher-remote-node.ts": {
    "slice": "S12",
-   "lines": 2520
+   "lines": 2541
   },
   "server/services/task-dispatcher-resume.ts": {
    "slice": "S12",
-   "lines": 544
+   "lines": 542
   },
   "server/services/task-dispatcher-runs.ts": {
    "slice": "S12",
-   "lines": 232
+   "lines": 234
   },
   "server/services/task-dispatcher-spend-cap.ts": {
    "slice": "S12",
@@ -5673,15 +5809,15 @@
   },
   "server/services/task-dispatcher-types.ts": {
    "slice": "S12",
-   "lines": 792
+   "lines": 799
   },
   "server/services/task-dispatcher-usage.ts": {
    "slice": "S12",
-   "lines": 270
+   "lines": 347
   },
   "server/services/task-dispatcher.ts": {
    "slice": "S12",
-   "lines": 155
+   "lines": 157
   },
   "server/services/task-elsewhere.ts": {
    "slice": "S12",
@@ -5733,11 +5869,11 @@
   },
   "server/services/tasks-service-types.ts": {
    "slice": "S12",
-   "lines": 967
+   "lines": 985
   },
   "server/services/tasks-test-db.ts": {
    "slice": "S12",
-   "lines": 86
+   "lines": 87
   },
   "server/services/tasks-wake.ts": {
    "slice": "S12",
@@ -5745,7 +5881,7 @@
   },
   "server/services/tasks.ts": {
    "slice": "S12",
-   "lines": 978
+   "lines": 984
   },
   "server/services/tasks/comments.ts": {
    "slice": "S12",
@@ -5754,6 +5890,10 @@
   "server/services/tasks/delivery.ts": {
    "slice": "S12",
    "lines": 546
+  },
+  "server/services/tasks/dispatch-settings.ts": {
+   "slice": "S12",
+   "lines": 153
   },
   "server/services/tasks/land.ts": {
    "slice": "S12",
@@ -5797,7 +5937,7 @@
   },
   "server/services/tasks/shared-task-mapping.ts": {
    "slice": "S12",
-   "lines": 679
+   "lines": 682
   },
   "server/services/tasks/shared-types.ts": {
    "slice": "S12",
@@ -5809,15 +5949,19 @@
   },
   "server/services/tasks/status.ts": {
    "slice": "S12",
-   "lines": 2090
+   "lines": 1948
   },
   "server/services/tasks/wait-blocker.ts": {
    "slice": "S12",
    "lines": 49
   },
+  "server/services/tasks/work-clock.ts": {
+   "slice": "S12",
+   "lines": 149
+  },
   "server/services/tasks/worktree.ts": {
    "slice": "S12",
-   "lines": 342
+   "lines": 332
   },
   "server/services/temp-hygiene-service.ts": {
    "slice": "S12",
@@ -5833,11 +5977,15 @@
   },
   "server/services/topics-check-cures.ts": {
    "slice": "S12",
-   "lines": 425
+   "lines": 461
   },
   "server/services/topics-check-daily.ts": {
    "slice": "core",
    "lines": 305
+  },
+  "server/services/topics-check-green-review.ts": {
+   "slice": "core",
+   "lines": 37
   },
   "server/services/topics-check-perf.ts": {
    "slice": "core",
@@ -5849,7 +5997,7 @@
   },
   "server/services/topics-check.ts": {
    "slice": "core",
-   "lines": 597
+   "lines": 605
   },
   "server/services/transcript-usage.ts": {
    "slice": "core",
@@ -5977,7 +6125,7 @@
   },
   "server/services/worktree-archive.ts": {
    "slice": "core",
-   "lines": 53
+   "lines": 56
   },
   "server/services/worktree-base-ref.ts": {
    "slice": "core",
@@ -5999,29 +6147,45 @@
    "slice": "S12",
    "lines": 90
   },
+  "server/services/worktree-gc-holders.ts": {
+   "slice": "S12",
+   "lines": 121
+  },
+  "server/services/worktree-gc-mode.ts": {
+   "slice": "core",
+   "lines": 14
+  },
   "server/services/worktree-gc-passes.ts": {
    "slice": "S12",
-   "lines": 169
+   "lines": 198
+  },
+  "server/services/worktree-gc-pin.ts": {
+   "slice": "S12",
+   "lines": 59
   },
   "server/services/worktree-gc-root-pass.ts": {
    "slice": "S12",
-   "lines": 233
+   "lines": 239
   },
   "server/services/worktree-gc-runner.ts": {
    "slice": "S12",
    "lines": 800
   },
+  "server/services/worktree-gc-salvage.ts": {
+   "slice": "core",
+   "lines": 139
+  },
   "server/services/worktree-gc.ts": {
    "slice": "S12",
-   "lines": 953
+   "lines": 993
   },
   "server/services/worktree-head-status.ts": {
-   "slice": "S12",
-   "lines": 77
+   "slice": "core",
+   "lines": 102
   },
   "server/services/worktree-idle-sweep.ts": {
    "slice": "S12",
-   "lines": 697
+   "lines": 712
   },
   "server/services/worktree-junk.ts": {
    "slice": "core",
@@ -6029,7 +6193,7 @@
   },
   "server/services/worktree-manager.ts": {
    "slice": "core",
-   "lines": 796
+   "lines": 799
   },
   "server/services/worktree-name-taken.ts": {
    "slice": "core",
@@ -6064,8 +6228,8 @@
    "lines": 38
   },
   "server/services/worktree-relocate.ts": {
-   "slice": "S12",
-   "lines": 306
+   "slice": "core",
+   "lines": 311
   },
   "server/services/worktree-residue.ts": {
    "slice": "core",
@@ -6073,7 +6237,7 @@
   },
   "server/services/worktree-root-check.ts": {
    "slice": "core",
-   "lines": 115
+   "lines": 138
   },
   "server/services/worktree-root-gc.ts": {
    "slice": "core",
@@ -6081,7 +6245,7 @@
   },
   "server/services/worktree-root-ledger.ts": {
    "slice": "core",
-   "lines": 229
+   "lines": 232
   },
   "server/services/worktree-root.ts": {
    "slice": "core",
@@ -6093,7 +6257,7 @@
   },
   "server/services/worktree-session-reap.ts": {
    "slice": "S12",
-   "lines": 290
+   "lines": 294
   },
   "server/services/worktree-sidecars.ts": {
    "slice": "core",
@@ -6153,7 +6317,7 @@
   },
   "server/types.ts": {
    "slice": "S11",
-   "lines": 770
+   "lines": 772
   },
   "server/usage/account-weeks.ts": {
    "slice": "core",
@@ -6277,7 +6441,7 @@
   },
   "server/utils.ts": {
    "slice": "core",
-   "lines": 1576
+   "lines": 1596
   },
   "server/utils/executable.ts": {
    "slice": "S11",
@@ -6357,7 +6521,7 @@
   },
   "shared/attention.ts": {
    "slice": "core",
-   "lines": 167
+   "lines": 172
   },
   "shared/auth-codes.ts": {
    "slice": "core",
@@ -6539,6 +6703,10 @@
    "slice": "core",
    "lines": 89
   },
+  "shared/duration.ts": {
+   "slice": "core",
+   "lines": 24
+  },
   "shared/effort.ts": {
    "slice": "core",
    "lines": 46
@@ -6582,6 +6750,10 @@
   "shared/git-status.ts": {
    "slice": "core",
    "lines": 52
+  },
+  "shared/goal-types.ts": {
+   "slice": "core",
+   "lines": 76
   },
   "shared/grouping-parent.ts": {
    "slice": "S12",
@@ -6687,6 +6859,10 @@
    "slice": "S12",
    "lines": 61
   },
+  "shared/notice-routing.ts": {
+   "slice": "core",
+   "lines": 81
+  },
   "shared/notification-log.ts": {
    "slice": "core",
    "lines": 194
@@ -6709,7 +6885,7 @@
   },
   "shared/permission-decision.ts": {
    "slice": "S11",
-   "lines": 136
+   "lines": 139
   },
   "shared/person-copy.ts": {
    "slice": "S12",
@@ -6767,6 +6943,10 @@
    "slice": "core",
    "lines": 9
   },
+  "shared/project-links.ts": {
+   "slice": "core",
+   "lines": 21
+  },
   "shared/project-name.ts": {
    "slice": "S12",
    "lines": 45
@@ -6778,6 +6958,10 @@
   "shared/project-scripts.ts": {
    "slice": "core",
    "lines": 26
+  },
+  "shared/project-suggest.ts": {
+   "slice": "S9",
+   "lines": 64
   },
   "shared/prompt-number.ts": {
    "slice": "core",
@@ -6929,7 +7113,7 @@
   },
   "shared/task-countdown.ts": {
    "slice": "core",
-   "lines": 303
+   "lines": 145
   },
   "shared/task-labels.ts": {
    "slice": "S12",
@@ -7005,11 +7189,11 @@
   },
   "shared/tray-board.ts": {
    "slice": "core",
-   "lines": 180
+   "lines": 177
   },
   "shared/types.ts": {
    "slice": "core",
-   "lines": 1856
+   "lines": 1802
   },
   "shared/usage-shapes.ts": {
    "slice": "core",
@@ -7047,6 +7231,10 @@
    "slice": "core",
    "lines": 135
   },
+  "shared/work-measure.ts": {
+   "slice": "core",
+   "lines": 130
+  },
   "shared/workflow.ts": {
    "slice": "core",
    "lines": 365
@@ -7057,11 +7245,11 @@
   },
   "shared/worktree-settings.ts": {
    "slice": "core",
-   "lines": 71
+   "lines": 81
   },
   "shared/worktree-summary.ts": {
    "slice": "S9",
-   "lines": 64
+   "lines": 65
   },
   "shared/ws-handshake.ts": {
    "slice": "S4",
@@ -7069,7 +7257,7 @@
   },
   "shared/ws-outbound.ts": {
    "slice": "S4",
-   "lines": 1887
+   "lines": 1911
   }
  },
  "routes": [
@@ -7342,7 +7530,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id/auto-name",
-   "at": "server/routes/autoname.ts:25"
+   "at": "server/routes/autoname.ts:27"
   },
   {
    "contract": true,
@@ -7448,7 +7636,7 @@
    ],
    "kind": "exact",
    "path": "/api/chat/steer",
-   "at": "server/routes/chat.ts:405"
+   "at": "server/routes/chat.ts:406"
   },
   {
    "contract": true,
@@ -7459,7 +7647,7 @@
    ],
    "kind": "exact",
    "path": "/api/chat",
-   "at": "server/routes/chat.ts:411"
+   "at": "server/routes/chat.ts:412"
   },
   {
    "contract": true,
@@ -7470,7 +7658,7 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/ask-user",
-   "at": "server/routes/permission.ts:163"
+   "at": "server/routes/permission.ts:177"
   },
   {
    "contract": true,
@@ -7481,7 +7669,7 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/permission",
-   "at": "server/routes/permission.ts:356"
+   "at": "server/routes/permission.ts:370"
   },
   {
    "contract": true,
@@ -7492,7 +7680,7 @@
    ],
    "kind": "pattern",
    "path": "/api/sessions/:sessionKey/permission-response",
-   "at": "server/routes/permission.ts:542"
+   "at": "server/routes/permission.ts:615"
   },
   {
    "contract": true,
@@ -7503,7 +7691,7 @@
    ],
    "kind": "exact",
    "path": "/api/tool-grants",
-   "at": "server/routes/permission.ts:687"
+   "at": "server/routes/permission.ts:770"
   },
   {
    "contract": true,
@@ -7514,7 +7702,7 @@
    ],
    "kind": "exact",
    "path": "/api/tool-grants",
-   "at": "server/routes/permission.ts:690"
+   "at": "server/routes/permission.ts:773"
   },
   {
    "contract": true,
@@ -7525,7 +7713,7 @@
    ],
    "kind": "pattern",
    "path": "/api/tool-grants/:pattern",
-   "at": "server/routes/permission.ts:702"
+   "at": "server/routes/permission.ts:785"
   },
   {
    "contract": true,
@@ -7708,7 +7896,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id",
-   "at": "server/routes/topics-update.ts:54"
+   "at": "server/routes/topics-update.ts:55"
   },
   {
    "contract": true,
@@ -7719,7 +7907,7 @@
    ],
    "kind": "pattern",
    "path": "/api/topics/:id",
-   "at": "server/routes/topics-update.ts:302"
+   "at": "server/routes/topics-update.ts:340"
   },
   {
    "contract": true,
@@ -8101,7 +8289,7 @@
    ],
    "kind": "exact",
    "path": "/api/disk-space",
-   "at": "server/routes/disk-space.ts:7"
+   "at": "server/routes/disk-space.ts:16"
   },
   {
    "contract": true,
@@ -8112,7 +8300,30 @@
    ],
    "kind": "exact",
    "path": "/api/disk-space/measure",
-   "at": "server/routes/disk-space.ts:8"
+   "at": "server/routes/disk-space.ts:17"
+  },
+  {
+   "contract": false,
+   "router": "diskSpaceRouter",
+   "slice": "S3",
+   "methods": [
+    "POST",
+    "PUT"
+   ],
+   "kind": "regex",
+   "path": "/^\\/api\\/disk-space\\/entries\\/([a-z-]+)(\\/clear)?$/",
+   "at": "server/routes/disk-space.ts:23"
+  },
+  {
+   "contract": false,
+   "router": "diskSpaceRouter",
+   "slice": "S3",
+   "methods": [
+    "POST"
+   ],
+   "kind": "regex",
+   "path": "/^\\/api\\/disk-space\\/entries\\/([a-z-]+)(\\/clear)?$/",
+   "at": "server/routes/disk-space.ts:24"
   },
   {
    "contract": true,
@@ -8145,7 +8356,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects",
-   "at": "server/routes/projects.ts:198"
+   "at": "server/routes/projects.ts:202"
   },
   {
    "contract": true,
@@ -8156,7 +8367,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects/icon",
-   "at": "server/routes/projects.ts:226"
+   "at": "server/routes/projects.ts:230"
   },
   {
    "contract": true,
@@ -8167,7 +8378,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects/icon-versions",
-   "at": "server/routes/projects.ts:349"
+   "at": "server/routes/projects.ts:353"
   },
   {
    "contract": true,
@@ -8178,7 +8389,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects/resolve-open",
-   "at": "server/routes/projects.ts:390"
+   "at": "server/routes/projects.ts:394"
   },
   {
    "contract": true,
@@ -8189,7 +8400,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects/quota-limit",
-   "at": "server/routes/projects.ts:410"
+   "at": "server/routes/projects.ts:414"
   },
   {
    "contract": true,
@@ -8200,7 +8411,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects/quota-limit",
-   "at": "server/routes/projects.ts:418"
+   "at": "server/routes/projects.ts:422"
   },
   {
    "contract": true,
@@ -8211,7 +8422,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/quota/pause",
-   "at": "server/routes/projects.ts:441"
+   "at": "server/routes/projects.ts:445"
   },
   {
    "contract": true,
@@ -8222,7 +8433,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/quota/continue",
-   "at": "server/routes/projects.ts:452"
+   "at": "server/routes/projects.ts:456"
   },
   {
    "contract": true,
@@ -8233,7 +8444,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/quota/extend",
-   "at": "server/routes/projects.ts:466"
+   "at": "server/routes/projects.ts:470"
   },
   {
    "contract": true,
@@ -8244,7 +8455,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/quota/hold",
-   "at": "server/routes/projects.ts:485"
+   "at": "server/routes/projects.ts:489"
   },
   {
    "contract": true,
@@ -8255,7 +8466,7 @@
    ],
    "kind": "exact",
    "path": "/api/projects",
-   "at": "server/routes/projects.ts:493"
+   "at": "server/routes/projects.ts:497"
   },
   {
    "contract": true,
@@ -8267,7 +8478,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/session-defaults",
-   "at": "server/routes/projects.ts:567"
+   "at": "server/routes/projects.ts:571"
   },
   {
    "contract": true,
@@ -8280,7 +8491,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id",
-   "at": "server/routes/projects.ts:582"
+   "at": "server/routes/projects.ts:586"
   },
   {
    "contract": true,
@@ -8291,7 +8502,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/archive",
-   "at": "server/routes/projects.ts:751"
+   "at": "server/routes/projects.ts:769"
   },
   {
    "contract": true,
@@ -8302,7 +8513,7 @@
    ],
    "kind": "pattern",
    "path": "/api/projects/:id/restore",
-   "at": "server/routes/projects.ts:766"
+   "at": "server/routes/projects.ts:785"
   },
   {
    "contract": true,
@@ -8419,7 +8630,7 @@
    "methods": null,
    "kind": "exact",
    "path": "/api/machines/worktrees",
-   "at": "server/routes/machine-worktrees.ts:58"
+   "at": "server/routes/machine-worktrees.ts:59"
   },
   {
    "contract": true,
@@ -8428,7 +8639,7 @@
    "methods": null,
    "kind": "pattern",
    "path": "/api/machines/:id/worktree-policy",
-   "at": "server/routes/machine-worktrees.ts:58"
+   "at": "server/routes/machine-worktrees.ts:59"
   },
   {
    "contract": true,
@@ -8437,7 +8648,7 @@
    "methods": null,
    "kind": "pattern",
    "path": "/api/machines/:id/worktree-gc",
-   "at": "server/routes/machine-worktrees.ts:58"
+   "at": "server/routes/machine-worktrees.ts:59"
   },
   {
    "contract": true,
@@ -8576,7 +8787,7 @@
    "methods": null,
    "kind": "exact",
    "path": "/api/nodes/worktrees",
-   "at": "server/routes/nodes-worktrees.ts:99"
+   "at": "server/routes/nodes-worktrees.ts:100"
   },
   {
    "contract": true,
@@ -8585,7 +8796,7 @@
    "methods": null,
    "kind": "exact",
    "path": "/api/nodes/worktrees/gc",
-   "at": "server/routes/nodes-worktrees.ts:109"
+   "at": "server/routes/nodes-worktrees.ts:110"
   },
   {
    "contract": true,
@@ -11461,7 +11672,7 @@
    ],
    "kind": "exact",
    "path": "/api/scripts/run",
-   "at": "server/routes/processes.ts:360"
+   "at": "server/routes/processes.ts:362"
   },
   {
    "contract": true,
@@ -11470,7 +11681,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/scripts\\/run$/",
-   "at": "server/routes/processes.ts:386"
+   "at": "server/routes/processes.ts:388"
   },
   {
    "contract": true,
@@ -11479,7 +11690,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/commands\\/run$/",
-   "at": "server/routes/processes.ts:451"
+   "at": "server/routes/processes.ts:453"
   },
   {
    "contract": true,
@@ -11490,7 +11701,7 @@
    ],
    "kind": "exact",
    "path": "/api/scripts",
-   "at": "server/routes/processes.ts:488"
+   "at": "server/routes/processes.ts:493"
   },
   {
    "contract": true,
@@ -11499,7 +11710,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/scripts\\/([^/]+)\\/output$/",
-   "at": "server/routes/processes.ts:511"
+   "at": "server/routes/processes.ts:516"
   },
   {
    "contract": true,
@@ -11508,7 +11719,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/scripts\\/([^/]+)\\/end$/",
-   "at": "server/routes/processes.ts:520"
+   "at": "server/routes/processes.ts:525"
   },
   {
    "contract": true,
@@ -11517,7 +11728,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/scripts\\/([^/]+)\\/stop$/",
-   "at": "server/routes/processes.ts:529"
+   "at": "server/routes/processes.ts:534"
   },
   {
    "contract": true,
@@ -11526,7 +11737,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/scripts$/",
-   "at": "server/routes/processes.ts:548"
+   "at": "server/routes/processes.ts:553"
   },
   {
    "contract": true,
@@ -11535,7 +11746,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/output$/",
-   "at": "server/routes/processes.ts:558"
+   "at": "server/routes/processes.ts:563"
   },
   {
    "contract": true,
@@ -11544,7 +11755,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/wait$/",
-   "at": "server/routes/processes.ts:586"
+   "at": "server/routes/processes.ts:591"
   },
   {
    "contract": true,
@@ -11553,7 +11764,7 @@
    "methods": null,
    "kind": "regex",
    "path": "/^\\/api\\/sessions\\/([^/]+)\\/scripts\\/([^/]+)\\/stop$/",
-   "at": "server/routes/processes.ts:645"
+   "at": "server/routes/processes.ts:650"
   },
   {
    "contract": true,
@@ -11994,7 +12205,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/scheduled-cards",
-   "at": "server/routes/tasks-board.ts:207"
+   "at": "server/routes/tasks-board.ts:209"
   },
   {
    "contract": true,
@@ -12003,7 +12214,7 @@
    "methods": null,
    "kind": "pattern",
    "path": "/api/boards/:projectId/scheduled-cards/:scheduleId",
-   "at": "server/routes/tasks-board.ts:222"
+   "at": "server/routes/tasks-board.ts:224"
   },
   {
    "contract": true,
@@ -12014,7 +12225,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/intake/suggest",
-   "at": "server/routes/tasks-board.ts:315"
+   "at": "server/routes/tasks-board.ts:317"
   },
   {
    "contract": true,
@@ -12026,7 +12237,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks",
-   "at": "server/routes/tasks-board.ts:341"
+   "at": "server/routes/tasks-board.ts:343"
   },
   {
    "contract": true,
@@ -12037,7 +12248,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/restore",
-   "at": "server/routes/tasks-board.ts:537"
+   "at": "server/routes/tasks-board.ts:542"
   },
   {
    "contract": true,
@@ -12048,7 +12259,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/start-anyway",
-   "at": "server/routes/tasks-board.ts:550"
+   "at": "server/routes/tasks-board.ts:555"
   },
   {
    "contract": true,
@@ -12059,7 +12270,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/stop",
-   "at": "server/routes/tasks-board.ts:594"
+   "at": "server/routes/tasks-board.ts:599"
   },
   {
    "contract": true,
@@ -12070,7 +12281,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/move",
-   "at": "server/routes/tasks-board.ts:617"
+   "at": "server/routes/tasks-board.ts:622"
   },
   {
    "contract": true,
@@ -12081,7 +12292,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/merge",
-   "at": "server/routes/tasks-board.ts:645"
+   "at": "server/routes/tasks-board.ts:654"
   },
   {
    "contract": true,
@@ -12092,7 +12303,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/duplicates",
-   "at": "server/routes/tasks-board.ts:674"
+   "at": "server/routes/tasks-board.ts:683"
   },
   {
    "contract": true,
@@ -12103,7 +12314,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/review",
-   "at": "server/routes/tasks-board.ts:700"
+   "at": "server/routes/tasks-board.ts:709"
   },
   {
    "contract": true,
@@ -12114,7 +12325,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/land",
-   "at": "server/routes/tasks-board.ts:1005"
+   "at": "server/routes/tasks-board.ts:1014"
   },
   {
    "contract": true,
@@ -12125,7 +12336,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/land",
-   "at": "server/routes/tasks-board.ts:1043"
+   "at": "server/routes/tasks-board.ts:1052"
   },
   {
    "contract": true,
@@ -12136,7 +12347,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/deploy",
-   "at": "server/routes/tasks-board.ts:1068"
+   "at": "server/routes/tasks-board.ts:1077"
   },
   {
    "contract": true,
@@ -12147,7 +12358,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/preview",
-   "at": "server/routes/tasks-board.ts:1101"
+   "at": "server/routes/tasks-board.ts:1110"
   },
   {
    "contract": true,
@@ -12158,7 +12369,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/retitle",
-   "at": "server/routes/tasks-board.ts:1136"
+   "at": "server/routes/tasks-board.ts:1145"
   },
   {
    "contract": true,
@@ -12169,7 +12380,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId/comments",
-   "at": "server/routes/tasks-board.ts:1163"
+   "at": "server/routes/tasks-board.ts:1172"
   },
   {
    "contract": true,
@@ -12182,7 +12393,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/tasks/:taskId",
-   "at": "server/routes/tasks-board.ts:1430"
+   "at": "server/routes/tasks-board.ts:1439"
   },
   {
    "contract": true,
@@ -12193,7 +12404,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/night-status",
-   "at": "server/routes/tasks-board-settings.ts:71"
+   "at": "server/routes/tasks-board-settings.ts:72"
   },
   {
    "contract": true,
@@ -12205,7 +12416,19 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/workflow",
-   "at": "server/routes/tasks-board-settings.ts:81"
+   "at": "server/routes/tasks-board-settings.ts:82"
+  },
+  {
+   "contract": false,
+   "router": "tasksRouter",
+   "slice": "S12",
+   "methods": [
+    "GET",
+    "PUT"
+   ],
+   "kind": "pattern",
+   "path": "/api/boards/:projectId/reconciler",
+   "at": "server/routes/tasks-board-settings.ts:134"
   },
   {
    "contract": true,
@@ -12216,7 +12439,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/delegated-sight-oks",
-   "at": "server/routes/tasks-board-settings.ts:132"
+   "at": "server/routes/tasks-board-settings.ts:149"
   },
   {
    "contract": true,
@@ -12228,7 +12451,7 @@
    ],
    "kind": "pattern",
    "path": "/api/boards/:projectId/settings",
-   "at": "server/routes/tasks-board-settings.ts:135"
+   "at": "server/routes/tasks-board-settings.ts:152"
   },
   {
    "contract": true,
@@ -12360,7 +12583,7 @@
    ],
    "kind": "exact",
    "path": "/api/push/vapid-public-key",
-   "at": "server/routes/push.ts:16"
+   "at": "server/routes/push.ts:23"
   },
   {
    "contract": true,
@@ -12371,7 +12594,7 @@
    ],
    "kind": "exact",
    "path": "/api/push/devices",
-   "at": "server/routes/push.ts:23"
+   "at": "server/routes/push.ts:30"
   },
   {
    "contract": true,
@@ -12382,7 +12605,7 @@
    ],
    "kind": "exact",
    "path": "/api/push/subscribe",
-   "at": "server/routes/push.ts:56"
+   "at": "server/routes/push.ts:63"
   },
   {
    "contract": true,
@@ -12393,7 +12616,7 @@
    ],
    "kind": "exact",
    "path": "/api/push/devices/prefs",
-   "at": "server/routes/push.ts:124"
+   "at": "server/routes/push.ts:131"
   },
   {
    "contract": true,
@@ -12404,7 +12627,7 @@
    ],
    "kind": "exact",
    "path": "/api/push/unsubscribe",
-   "at": "server/routes/push.ts:156"
+   "at": "server/routes/push.ts:166"
   },
   {
    "contract": true,
@@ -12415,7 +12638,7 @@
    ],
    "kind": "exact",
    "path": "/api/notifications",
-   "at": "server/routes/notifications.ts:31"
+   "at": "server/routes/notifications.ts:35"
   },
   {
    "contract": true,
@@ -12426,7 +12649,7 @@
    ],
    "kind": "exact",
    "path": "/api/notifications",
-   "at": "server/routes/notifications.ts:37"
+   "at": "server/routes/notifications.ts:41"
   },
   {
    "contract": true,
@@ -12438,6 +12661,42 @@
    "kind": "exact",
    "path": "/api/attention/seen",
    "at": "server/routes/attention.ts:41"
+  },
+  {
+   "contract": false,
+   "router": "notificationsRouter",
+   "slice": "S6",
+   "methods": null,
+   "kind": "exact",
+   "path": "/api/notifications/preferences",
+   "at": "server/routes/notice-preferences.ts:33"
+  },
+  {
+   "contract": false,
+   "router": "notificationsRouter",
+   "slice": "S6",
+   "methods": null,
+   "kind": "exact",
+   "path": "/api/notifications/test",
+   "at": "server/routes/notice-preferences.ts:33"
+  },
+  {
+   "contract": false,
+   "router": "notificationsRouter",
+   "slice": "S6",
+   "methods": null,
+   "kind": "regex",
+   "path": "/^\\/api\\/notifications\\/preferences\\/([^/]+)$/",
+   "at": "server/routes/notice-preferences.ts:33"
+  },
+  {
+   "contract": false,
+   "router": "notificationsRouter",
+   "slice": "S6",
+   "methods": null,
+   "kind": "regex",
+   "path": "/^\\/api\\/notifications\\/test\\/([^/]+)\\/answer$/",
+   "at": "server/routes/notice-preferences.ts:33"
   },
   {
    "contract": true,
@@ -12627,7 +12886,7 @@
    ],
    "kind": "exact",
    "path": "/api/app-settings/profile-token",
-   "at": "server/routes/app-settings.ts:452"
+   "at": "server/routes/app-settings.ts:463"
   },
   {
    "contract": true,
@@ -12638,7 +12897,7 @@
    ],
    "kind": "exact",
    "path": "/api/app-settings/profile-token",
-   "at": "server/routes/app-settings.ts:463"
+   "at": "server/routes/app-settings.ts:474"
   },
   {
    "contract": true,
@@ -12649,7 +12908,7 @@
    ],
    "kind": "exact",
    "path": "/api/session-defaults",
-   "at": "server/routes/app-settings.ts:471"
+   "at": "server/routes/app-settings.ts:482"
   },
   {
    "contract": true,
@@ -12661,7 +12920,7 @@
    ],
    "kind": "exact",
    "path": "/api/app-settings",
-   "at": "server/routes/app-settings.ts:475"
+   "at": "server/routes/app-settings.ts:486"
   },
   {
    "contract": true,
@@ -12843,6 +13102,17 @@
    "kind": "exact",
    "path": "/api/scheduled-jobs",
    "at": "server/routes/scheduled-jobs.ts:48"
+  },
+  {
+   "contract": false,
+   "router": "projectLinksRouter",
+   "slice": "S9",
+   "methods": [
+    "GET"
+   ],
+   "kind": "exact",
+   "path": "/api/project-links",
+   "at": "server/routes/project-links.ts:53"
   },
   {
    "contract": true,
@@ -13995,6 +14265,9 @@
   "note": [
    "server/services/voice-call/call-state.ts"
   ],
+  "notice:test": [
+   "server/notices/test-notice.ts"
+  ],
   "open-project": [
    "server/routes/topics-commands.ts",
    "server/routes/topics-session-control.ts",
@@ -14342,27 +14615,27 @@
   },
   {
    "file": "server/boot/delivery-audit.ts",
-   "line": 89,
+   "line": 92,
    "slice": "S12"
   },
   {
    "file": "server/boot/delivery-audit.ts",
-   "line": 179,
+   "line": 182,
    "slice": "S12"
   },
   {
    "file": "server/boot/delivery-audit.ts",
-   "line": 260,
+   "line": 263,
    "slice": "S12"
   },
   {
    "file": "server/boot/delivery-audit.ts",
-   "line": 282,
+   "line": 285,
    "slice": "S12"
   },
   {
    "file": "server/boot/delivery-audit.ts",
-   "line": 290,
+   "line": 293,
    "slice": "S12"
   },
   {
@@ -14377,12 +14650,12 @@
   },
   {
    "file": "server/boot/governor.ts",
-   "line": 298,
+   "line": 305,
    "slice": "S12"
   },
   {
    "file": "server/boot/governor.ts",
-   "line": 303,
+   "line": 310,
    "slice": "S12"
   },
   {
@@ -14441,6 +14714,11 @@
    "slice": "S12"
   },
   {
+   "file": "server/boot/reconciler.ts",
+   "line": 65,
+   "slice": "S12"
+  },
+  {
    "file": "server/boot/relay.ts",
    "line": 134,
    "slice": "S12"
@@ -14457,12 +14735,12 @@
   },
   {
    "file": "server/boot/tasks-router.ts",
-   "line": 265,
+   "line": 266,
    "slice": "S12"
   },
   {
    "file": "server/boot/terminals-ws.ts",
-   "line": 63,
+   "line": 64,
    "slice": "S12"
   },
   {
@@ -14542,12 +14820,12 @@
   },
   {
    "file": "server/lib/native-subagents.ts",
-   "line": 614,
+   "line": 528,
    "slice": "core"
   },
   {
    "file": "server/lib/native-subagents.ts",
-   "line": 954,
+   "line": 868,
    "slice": "core"
   },
   {
@@ -14559,6 +14837,11 @@
    "file": "server/lib/primary-lease.ts",
    "line": 380,
    "slice": "core"
+  },
+  {
+   "file": "server/lib/primary-watchdog.ts",
+   "line": 98,
+   "slice": "S12"
   },
   {
    "file": "server/lib/serial-queue-survivor.ts",
@@ -14667,7 +14950,7 @@
   },
   {
    "file": "server/routes/terminal-bridge-socket.ts",
-   "line": 584,
+   "line": 625,
    "slice": "core"
   },
   {
@@ -14687,7 +14970,7 @@
   },
   {
    "file": "server/schedule/engine.ts",
-   "line": 461,
+   "line": 457,
    "slice": "S12"
   },
   {
@@ -14698,7 +14981,7 @@
   {
    "file": "server/services/backlog-triage.ts",
    "line": 350,
-   "slice": "S12"
+   "slice": "core"
   },
   {
    "file": "server/services/discord-presence.ts",
@@ -14707,7 +14990,7 @@
   },
   {
    "file": "server/services/disk-space-service.ts",
-   "line": 148,
+   "line": 284,
    "slice": "S12"
   },
   {
@@ -14747,7 +15030,7 @@
   },
   {
    "file": "server/services/task-dispatcher-usage.ts",
-   "line": 248,
+   "line": 324,
    "slice": "S12"
   },
   {
@@ -14762,7 +15045,7 @@
   },
   {
    "file": "server/services/topics-check.ts",
-   "line": 594,
+   "line": 602,
    "slice": "core"
   },
   {
@@ -14772,7 +15055,7 @@
   },
   {
    "file": "server/services/worktree-session-reap.ts",
-   "line": 286,
+   "line": 290,
    "slice": "S12"
   },
   {
@@ -14835,7 +15118,7 @@
     "server/services/tasks/worktree.ts"
    ],
    "readers": [
-    "server/services/tasks/status.ts",
+    "server/services/tasks/dispatch-settings.ts",
     "server/usage/cost-probe.ts",
     "server/usage/project-calls.ts"
    ]
@@ -14853,10 +15136,11 @@
     "server/services/dispatch-admission-parity-helpers.ts",
     "server/services/model-follow.ts",
     "server/services/tasks.ts",
-    "server/services/tasks/status.ts"
+    "server/services/tasks/dispatch-settings.ts"
    ],
    "readers": [
     "server/lib/native-subagent-spend.ts",
+    "server/lib/permission-policy.ts",
     "server/services/tasks/shared-core.ts",
     "server/services/topics-check.ts",
     "server/services/worktree-root-check.ts",
@@ -14893,12 +15177,13 @@
   "board_settings": {
    "writers": [
     "server/services/tasks.ts",
-    "server/services/tasks/status.ts",
+    "server/services/tasks/dispatch-settings.ts",
     "server/services/topics-check-silent-nodes.ts"
    ],
    "readers": [
     "server/routes/agent-start-capabilities.ts",
     "server/routes/auth.ts",
+    "server/routes/tasks-intake.ts",
     "server/services/backlog-triage.ts",
     "server/services/board-settings-row.ts",
     "server/services/dispatch-capacity.ts",
@@ -15070,6 +15355,7 @@
     "server/lib/person-identities.ts",
     "server/lib/principals.ts",
     "server/lib/recipients.ts",
+    "server/notices/preferences.ts",
     "server/push-recipients.ts",
     "server/routes/agent-start-capabilities.ts",
     "server/routes/people.ts",
@@ -15363,6 +15649,12 @@
    ],
    "readers": []
   },
+  "notice_preferences": {
+   "writers": [
+    "server/notices/preferences.ts"
+   ],
+   "readers": []
+  },
   "notification_log": {
    "writers": [],
    "readers": [
@@ -15439,6 +15731,7 @@
     "server/lib/principals.ts",
     "server/lib/recipients.ts",
     "server/routes/profile.ts",
+    "server/routes/project-links.ts",
     "server/routes/public-profile.ts",
     "server/services/tasks/shared-core.ts",
     "server/services/tasks/shared-task-mapping.ts",
@@ -15495,6 +15788,18 @@
     "server/lib/principals.ts"
    ]
   },
+  "project_channels": {
+   "writers": [
+    "server/services/project-store.ts"
+   ],
+   "readers": []
+  },
+  "project_link_refusals": {
+   "writers": [
+    "server/services/project-links.ts"
+   ],
+   "readers": []
+  },
   "project_quota": {
    "writers": [
     "server/services/project-pause.ts",
@@ -15503,6 +15808,12 @@
    "readers": [
     "server/services/project-quota-sweep.ts"
    ]
+  },
+  "project_tool_grants": {
+   "writers": [
+    "server/lib/tool-grants.ts"
+   ],
+   "readers": []
   },
   "projects": {
    "writers": [
@@ -15513,6 +15824,7 @@
    "readers": [
     "server/boot/dependency-audit-alert.ts",
     "server/boot/project-quota-sweep-start.ts",
+    "server/lib/permission-policy.ts",
     "server/lib/project-identity.ts",
     "server/lib/tab-resolver.ts",
     "server/routes/tasks-intake.ts",
@@ -15568,6 +15880,30 @@
   "reasoning_translations": {
    "writers": [
     "server/reasoning-translation/service.ts"
+   ],
+   "readers": []
+  },
+  "reconciler_actions": {
+   "writers": [
+    "server/services/reconciler/ledger.ts"
+   ],
+   "readers": []
+  },
+  "reconciler_boards": {
+   "writers": [
+    "server/services/reconciler/ledger.ts"
+   ],
+   "readers": []
+  },
+  "reconciler_cards": {
+   "writers": [
+    "server/services/reconciler/ledger.ts"
+   ],
+   "readers": []
+  },
+  "reconciler_divergences": {
+   "writers": [
+    "server/services/reconciler/ledger.ts"
    ],
    "readers": []
   },
@@ -15715,7 +16051,6 @@
     "server/lib/subagent-store.ts"
    ],
    "readers": [
-    "server/lib/child-weight.ts",
     "server/lib/native-subagent-spend.ts",
     "server/lib/wake-adoption.ts",
     "server/routes/terminal-subagent-transcript.ts",
@@ -15794,6 +16129,7 @@
     "server/services/tasks/shared-task-mapping.ts",
     "server/services/tasks/status.ts",
     "server/services/topics-check-cures.ts",
+    "server/services/topics-check-green-review.ts",
     "server/services/topics-check.ts",
     "server/services/visual-zone-check.ts",
     "server/services/worktree-task-idle.ts",
@@ -15842,6 +16178,12 @@
    "writers": [],
    "readers": []
   },
+  "task_work_marks": {
+   "writers": [
+    "server/services/tasks/work-clock.ts"
+   ],
+   "readers": []
+  },
   "tasks": {
    "writers": [
     "server/lib/board-alias.ts",
@@ -15866,6 +16208,7 @@
     "server/services/tasks/shared-previews.ts",
     "server/services/tasks/status.ts",
     "server/services/tasks/wait-blocker.ts",
+    "server/services/tasks/work-clock.ts",
     "server/services/tasks/worktree.ts",
     "server/services/topics-check-cures.ts"
    ],
@@ -15898,6 +16241,7 @@
     "server/memory/session-card.ts",
     "server/routes/auth.ts",
     "server/routes/command-process-lifecycle.ts",
+    "server/routes/daemon-control.ts",
     "server/routes/dashboard.ts",
     "server/routes/session-environment.ts",
     "server/routes/tasks-board.ts",
@@ -15934,6 +16278,7 @@
     "server/services/tasks/queue-cards.ts",
     "server/services/tasks/shared-card-read.ts",
     "server/services/tasks/shared-task-mapping.ts",
+    "server/services/topics-check-green-review.ts",
     "server/services/topics-check-silent-nodes.ts",
     "server/services/topics-check.ts",
     "server/services/worktree-gc-runner.ts",
@@ -16031,6 +16376,7 @@
   "topics": {
    "writers": [
     "server/app-context/app-statements.ts",
+    "server/lib/permission-policy.ts",
     "server/lib/side-question.ts",
     "server/routes/topics.ts",
     "server/services/dispatch-admission-parity-helpers.ts",
@@ -16056,6 +16402,7 @@
     "server/lib/parked-asks.ts",
     "server/lib/primary-switch.ts",
     "server/lib/request-signer.ts",
+    "server/lib/session-policy.ts",
     "server/lib/session-project-map.ts",
     "server/lib/tab-resolver.ts",
     "server/lib/topics-agent-prompt.ts",
@@ -16069,6 +16416,7 @@
     "server/providers/native/provider.ts",
     "server/routes/auth.ts",
     "server/routes/fork.ts",
+    "server/routes/permission.ts",
     "server/routes/status.ts",
     "server/routes/terminal-children.ts",
     "server/routes/topics-preview.ts",
@@ -16094,6 +16442,7 @@
     "server/services/turn-gate.ts",
     "server/services/ui-state-orphan-cleanup.ts",
     "server/services/worktree-for-agent.ts",
+    "server/services/worktree-gc-holders.ts",
     "server/services/worktree-gc-runner.ts",
     "server/services/worktree-session-reap.ts",
     "server/services/worktree-task-idle.ts",

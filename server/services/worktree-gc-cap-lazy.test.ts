@@ -20,6 +20,7 @@ test("a project under the cap never triggers the busy question", async () => {
     isInFlight: () => false,
     liveInside: () => { asked++; return false; },
     busyInside: () => false,
+    refreshHolders: async () => {},
     slim: async () => undefined,
     sweepOne: async () => { throw new Error("must not sweep"); },
   } as unknown as PassesCtx;
