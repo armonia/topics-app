@@ -76,7 +76,7 @@ fn daemon_refused() -> Response {
 
 /// `topicsAppBaseUrl()`: this server on the loopback, with the scheme it listens with.
 fn base_url(app: &App) -> String {
-    let certs = app.root.join("certs");
+    let certs = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map_or_else(|| app.root.join("certs"), std::path::PathBuf::from);
     let no_tls = std::env::var_os("NO_TLS").is_some_and(|v| !v.is_empty());
     let tls = !no_tls && certs.join("fullchain.pem").exists() && certs.join("key.pem").exists();
     format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port)
