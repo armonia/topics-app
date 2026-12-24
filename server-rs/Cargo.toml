@@ -7,7 +7,7 @@ license = "MIT"
 description = "The Rust server of Topics: the front door now, one slice of Bun at a time after it."
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "multipart"] }
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "multipart", "ws"] }
 brotli = "8"
 bytes = "1"
 flate2 = "1"
@@ -27,7 +27,9 @@ topics-gate = { path = "../native/gate" }
 topics-server-agents = { path = "../native/server-agents" }
 topics-server-browser = { path = "../native/server-browser" }
 topics-server-context = { path = "../native/server-context" }
+topics-server-app = { path = "../native/server-app" }
 topics-server-core = { path = "../native/server-core" }
+topics-server-db = { path = "../native/server-db" }
 topics-server-files = { path = "../native/server-files" }
 # Access, people and profile (part of slice S6).
 topics-server-people = { path = "../native/server-people" }
