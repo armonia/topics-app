@@ -1,0 +1,352 @@
+[
+  {
+    "component": "client/src/App.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppDialogs.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/AppSidebar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/SidebarHeader.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/TopicsMenuPortal.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/app/lazyHosts.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/BoardSettingsPanel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Board/TaskThread.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTab.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabAgentMenu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabPage.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Browser/NewTabRows.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ChatInput.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ResumePicker.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/PaneTabBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/ProjectWindow.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Layout/StandaloneChatGroup.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Project/FileSearch.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/EmptyState.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/FieldOver.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/HistoryFilters.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/MarkWords.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Menu.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/NewTabButton.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/RenameField.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileChromeBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProjectBoardChip.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicsMenuItems.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/hooks/useFieldActions.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/filters/FilterBar.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/filters/PickList.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Field.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/record/AssistantPanel.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/shell/CommandPalette.tsx",
+    "widths": {
+      "375": "review-375.jpg",
+      "768": "review-768.jpg",
+      "1440": "review-1440.jpg",
+      "3440": "review-3440.jpg"
+    },
+    "reference": "review-1440.jpg"
+  }
+]

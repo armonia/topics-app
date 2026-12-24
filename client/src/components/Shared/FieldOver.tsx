@@ -3,15 +3,18 @@
  * component as in a tab, so the rows, their order and their words cannot differ;
  * what is chosen opens in a tab of its own and this closes.
  */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { MODAL_LAYER, MODAL_PANEL, MODAL_VEIL } from '../../lib/modalStyles';
 import { useExitGhost } from '../../lib/exitGhost';
 import { fieldDoors } from '../../lib/newTabLaunch';
+import { dropDraft, keptText, noteCleared } from '../../lib/newTabDraft';
 import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useT } from '../../hooks/useT';
 import { NewTabPage, type FieldScope } from '../Browser/NewTabPage';
 import { DoorSheet, DoorSheetHeader } from './DoorSheet';
+
+const SEAT = 'field-over';
 
 /** Fixed, whatever it lists: sized by its rows the card would jump at every key. */
 const HEIGHT = 'min(76vh, 600px)';
@@ -31,7 +34,9 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
   // The field takes the caret itself, before the first paint.
   useModalDialog({ open: true, onClose, panelRef });
   useExitGhost(rootRef, true, 'modal');
-  const seat = useMemo(() => ({ paneId: 'field-over', elsewhere: onClose }), [onClose]);
+  // It opens empty every time; undo in the field gives back what was in it.
+  useEffect(() => () => { noteCleared(keptText(SEAT)); dropDraft(SEAT); }, []);
+  const seat = useMemo(() => ({ paneId: SEAT, elsewhere: onClose }), [onClose]);
   const over = useMemo(() => ({ scope, roots, onClose }), [scope, roots, onClose]);
   const field = <NewTabPage key={scope ?? 'all'} seat={seat} over={over} projectPath={projectPath} onNavigate={(url) => { onClose(); fieldDoors().openUrl(url); }} />;
   return (

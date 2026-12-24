@@ -173,7 +173,8 @@ Without a project the row SHALL NOT show.
 same order for the same text. ⌘T, ⌘N and «+» SHALL open it as a tab. ⌘K, ⌘P
 (limited to the files of the open projects) and ⇧⌘P (limited to the projects)
 SHALL open it over the page, which stays as it is; the same key again or Escape
-SHALL close it. What is chosen over the page SHALL open in a tab of its own.
+SHALL close it. It SHALL open empty every time, and undo SHALL give back the text
+it was closed with. What is chosen over the page SHALL open in a tab of its own.
 
 Over the page the field SHALL also list, below its rows, everything else the
 text names: chats, projects, commands, files, the history, and the messages

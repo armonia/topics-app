@@ -184,25 +184,29 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     focusField();
   }, [active, focusRequest, focusField]);
 
-  useLayoutEffect(() => {
-    const el = rootRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const fit = () => setSiteRoom(Math.max(2, Math.min(SITES_MAX, Math.floor(Math.min(el.clientWidth, 712) / SITE_MIN_PX))));
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-
   // A long text has room: the field grows up to half of the pane, then scrolls.
-  useLayoutEffect(() => {
+  // Again at every width: measured in a pane still being laid out, an empty field would stay tall.
+  const grow = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
     const max = Math.max(120, (rootRef.current?.clientHeight ?? 0) / 2);
     el.style.height = `${Math.min(el.scrollHeight, max)}px`;
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
-  }, [text]);
+  }, []);
+  useLayoutEffect(grow, [grow, text, asked]);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => {
+      grow();
+      setSiteRoom(Math.max(2, Math.min(SITES_MAX, Math.floor(Math.min(el.clientWidth, 712) / SITE_MIN_PX))));
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [grow]);
 
   // ── What the text can become ──────────────────────────────────────────────
 
