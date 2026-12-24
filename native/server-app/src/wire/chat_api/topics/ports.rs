@@ -146,7 +146,7 @@ impl ArchiveHost for &Host {
     }
 }
 
-pub(super) struct Ports<'a>(pub &'a Host);
+pub(in crate::wire::chat_api) struct Ports<'a>(pub &'a Host);
 
 impl TopicsPorts for Ports<'_> {
     fn now_ms(&self) -> i64 {
