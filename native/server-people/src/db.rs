@@ -22,10 +22,24 @@ pub fn value(row: &Row, index: usize) -> Result<Value> {
 pub fn number(value: &Value) -> f64 {
     match value {
         Value::Number(n) => n.as_f64().unwrap_or(0.0),
-        Value::String(s) if s.trim().is_empty() => 0.0,
-        Value::String(s) => s.trim().parse().unwrap_or(f64::NAN),
+        Value::String(s) => number_of_text(crate::js::trim(s)),
         _ => 0.0,
     }
+}
+
+/// `Number(text)` of a trimmed string: empty is 0, and `0x`, `0o`, `0b` are read.
+fn number_of_text(text: &str) -> f64 {
+    let radix = match text.get(..2) {
+        Some("0x" | "0X") => 16,
+        Some("0o" | "0O") => 8,
+        Some("0b" | "0B") => 2,
+        _ => return if text.is_empty() { 0.0 } else { text.parse().unwrap_or(f64::NAN) },
+    };
+    let digits = &text[2..];
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return f64::NAN;
+    }
+    digits.chars().fold(0.0, |n, c| n * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0)))
 }
 
 /// A string column; anything else, NULL included, is empty.
