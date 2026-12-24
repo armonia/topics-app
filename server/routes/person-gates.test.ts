@@ -42,7 +42,11 @@ afterEach(() => { clearTestKey(); _resetRoutedAsks(); });
 
 /** One request into a router, as the front door hands it over: signed with the app's key only when `signed`. */
 async function enter(router: RouteHandler, method: string, target: string, opts: { body?: unknown; signed?: boolean; headers?: Record<string, string> } = {}): Promise<Response> {
-  const req = await personRequest(method, target, { body: opts.body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
+  // What the app signs about an existing job names the version it read (PERSON-SIG-16).
+  const job = opts.signed ? /^\/api\/scheduled-jobs\/[^/]+/.exec(target)?.[0] : undefined;
+  const read = job && await router(new Request(`http://topics.test${job}`), new URL(`http://topics.test${job}`), job, "GET");
+  const body = read ? { ...(opts.body as object | undefined), seen: ((await read.json()) as { contentDigest: string }).contentDigest } : opts.body;
+  const req = await personRequest(method, target, { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
   const url = new URL(req.url);
   return (await router(req, url, url.pathname, method))!;
 }

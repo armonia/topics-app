@@ -83,6 +83,8 @@ export interface RunRow {
   cause: string | null; reason: string | null; missed_count: number; task_id: string | null;
   process_ref: string | null; created_at: string; started_at: string | null; finished_at: string | null;
   exit_code: number | null; stdout_tail: string | null; stderr_tail: string | null;
+  /** What the run started with; null before it starts, and on runs older than the column. */
+  action_json: string | null;
 }
 
 export interface ScheduledJob {
@@ -95,6 +97,7 @@ export interface ScheduledRun {
   id: string; jobId: string; occurrenceKey: string; scheduledFor: Date; status: RunStatus;
   cause: string | null; reason: string | null; missedCount: number; taskId: string | null;
   processRef: string | null; startedAt: Date | null; exitCode: number | null;
+  action: JobAction | null;
 }
 
 export function parseJob(row: ScheduledJobRow): ScheduledJob {
@@ -116,5 +119,6 @@ export function parseRun(row: RunRow): ScheduledRun {
     id: row.id, jobId: row.job_id, occurrenceKey: row.occurrence_key, scheduledFor: new Date(row.scheduled_for),
     status: row.status, cause: row.cause, reason: row.reason, missedCount: row.missed_count, taskId: row.task_id,
     processRef: row.process_ref, startedAt: row.started_at ? new Date(row.started_at) : null, exitCode: row.exit_code ?? null,
+    action: row.action_json ? JSON.parse(row.action_json) as JobAction : null,
   };
 }

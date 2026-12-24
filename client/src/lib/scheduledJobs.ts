@@ -45,6 +45,8 @@ export interface ScheduledJob {
   lastRun: JobRun | null;
   /** Made without the person and never switched on: it waits for them. */
   waitsForSwitchOn: boolean;
+  /** Names the version read: sent back with what the person signs, so a job rewritten meanwhile is refused. */
+  contentDigest: string;
 }
 
 /** The jobs to list: those whose name holds the query, the ones waiting to be switched on first. */
@@ -54,6 +56,10 @@ export function listedJobs<T extends Pick<ScheduledJob, 'name' | 'waitsForSwitch
     .filter((job) => job.name.toLocaleLowerCase('it').includes(q))
     .sort((a, b) => Number(b.waitsForSwitchOn) - Number(a.waitsForSwitchOn));
 }
+
+/** The version of a job as the list on screen holds it. */
+export const shownVersion = (jobs: Array<Pick<ScheduledJob, 'id' | 'contentDigest'>> | null, id: string): string | undefined =>
+  jobs?.find((job) => job.id === id)?.contentDigest;
 
 /** What the form writes; the server validates it again and says no in words. */
 export interface JobInput {
@@ -84,10 +90,11 @@ async function call<T>(path: string, init?: GestureInit): Promise<T> {
 export const scheduledJobsApi = {
   list: () => call<{ jobs: ScheduledJob[]; startsPaused: boolean }>(BASE),
   create: (input: JobInput) => call<ScheduledJob>(BASE, { method: 'POST', body: JSON.stringify(input) }),
-  update: (id: string, input: Partial<JobInput>) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(input) }),
+  /** `seen`: the `contentDigest` of the job as it was shown to the person. */
+  update: (id: string, input: Partial<JobInput>, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify({ ...input, seen }) }),
   remove: (id: string) => call<{ ok: boolean }>(`${BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  runNow: (id: string) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST' }),
-  convertToCard: (id: string, projectId: string) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId }) }),
+  runNow: (id: string, seen: string | undefined) => call<unknown>(`${BASE}/${encodeURIComponent(id)}/run`, { method: 'POST', personGesture: true, body: JSON.stringify({ seen }) }),
+  convertToCard: (id: string, projectId: string, seen: string | undefined) => call<ScheduledJob>(`${BASE}/${encodeURIComponent(id)}/convert-to-card`, { method: 'POST', personGesture: true, body: JSON.stringify({ projectId, seen }) }),
   runs: (id: string, limit = 20) => call<{ runs: JobRun[] }>(`${BASE}/${encodeURIComponent(id)}/runs?limit=${limit}`).then((r) => r.runs),
 };
 
