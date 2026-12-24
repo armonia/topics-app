@@ -785,5 +785,10 @@
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
 
-  "exceptions": {}
+  "exceptions": {
+    "server/services/app-settings.ts": {
+      "why": "Two approved pull requests add a setting each (default permission policy, worktree cleanup mode): neither crosses 800 alone, together they reach 802. To split in its own change.",
+      "expires": "2027-01-15"
+    }
+  }
 }
