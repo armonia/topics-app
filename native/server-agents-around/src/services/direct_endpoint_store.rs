@@ -13,8 +13,7 @@ use crate::ports::{AtomicWrite, EndpointValidation};
 
 const STORE_FILE: &str = "direct-endpoints.json";
 const SECRETS_FILE: &str = "direct-endpoint-secrets.json";
-/// `runtimeStatePath` of `server/lib/runtime-state.ts`.
-const RUNTIME_STATE_FOLDER: &str = ".state";
+use crate::machine::runtime_state::RUNTIME_STATE_FOLDER;
 
 fn secrets_directory(root: &Path) -> PathBuf {
     root.join(".topics-secrets")

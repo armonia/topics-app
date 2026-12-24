@@ -1,6 +1,5 @@
-//! Public types and functions of the crate. Bodies move into the area modules;
-//! this file keeps the surface.
-#![allow(unused_variables)]
+//! Public types and functions of the crate, by area. The bodies live in the area
+//! modules.
 
 // --- agents: sub-agents, provider blocks, wakes ------------------------------
 
@@ -78,7 +77,7 @@ pub use crate::services::ipv6::{ipv4_mapped_address, ipv4_to_int, ipv6_groups};
 pub use crate::services::mac_bridge::{
     audit_note, bridge_config, bridge_covers, bridge_instructions, build_pack, card_of_token, check_bridge_path,
     cited_card_attachments, cited_mac_paths, issue_card_token, parse_bridge_requests, verify_card_token, BridgeActions,
-    BridgeConfig, BridgeOptions,
+    BridgeConfig as MacBridgeConfig, BridgeOptions,
 };
 pub use crate::services::main_on_origin::{push_main_to_origin, sweep_unpushed_mains, MainPush};
 pub use crate::services::native_dom_host::{parse_host_frame, DomHostRegistry, HostCommand, HostFrame, HostPage};

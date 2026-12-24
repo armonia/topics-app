@@ -1,7 +1,6 @@
 //! What this crate needs from other slices. The server connects these; tests
 //! use fakes.
 
-
 /// `server/lib/subagent-store.ts`, read by the memory gate of a child.
 pub trait SubagentRows {
     fn count_local_children_born_since(&self, parent_session_key: &str, since_iso: &str) -> usize;
@@ -204,12 +203,6 @@ pub trait PaidRuntimes {
     fn is_held(&self, provider: &str) -> bool;
     fn is_connected(&self, provider: &str) -> bool;
     fn complete(&self, provider: &str, model: Option<&str>, prompt: &str, timeout_ms: u64) -> Result<String, String>;
-}
-
-pub struct GitOutput {
-    pub code: i32,
-    pub stdout: String,
-    pub stderr: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
