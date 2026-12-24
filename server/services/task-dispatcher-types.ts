@@ -632,6 +632,7 @@ export interface TaskDispatcher {
   onEnterTodo(projectId: string, taskId: string): void;
   /** Human moved a task OUT of todo before it claimed → cancel the pending launch. */
   onLeaveTodo(taskId: string): void;
+  cancelRemoteRun?(taskId: string): Promise<boolean | null>; // the run on another machine; null = none
   /**
    * The dispatched agent DECLARED an external-condition wait (wait_for_condition):
    * park the task back in todo with a `waiting` chip + note + deferral window so

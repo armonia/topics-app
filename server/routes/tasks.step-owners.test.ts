@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { createTasksRouter } from "./tasks";
 import { createTaskService, type TaskService } from "../services/tasks";
 import { writeWorkflowRules } from "../services/board-workflow";
-import { cardOwners, isHeld, markConflictResolvedByAi } from "../services/step-owners";
+import { cardOwners, isHeld, markConflictForPerson, markConflictResolvedByAi } from "../services/step-owners";
 import { turnOf } from "../../shared/step-owners";
+import { mintSessionToken, sessionHeaders } from "../lib/session-token";
+import { topicsHome } from "../services/daemon-state";
 import { call, freshDb, makeCtx, rawCall } from "./tasks-test-support";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
@@ -267,6 +269,116 @@ describe("KANBAN-RECON-03: who does each step", () => {
     await call(router, "PUT", "/api/boards/pX/step-owners", { step: "approval", owner: "person" }, PERSON);
     expect(svc.getBoardSettings("pX").dispatchAutoMerge).toBe(false);
   });
+});
+
+describe("KANBAN-RECON-03: where the approval is a person's, no agent approves", () => {
+  /** A shared credential, and the session token a chat's `review_task` carries. */
+  const agents = () => [AGENT, sessionHeaders(mintSessionToken(topicsHome(), "s1"), "s1")];
+  const approve = (id: string, headers: Record<string, string>) =>
+    rawCall(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve", comment: "Landa su main" }, headers);
+
+  async function everyDoorRefuses(id: string): Promise<void> {
+    for (const headers of agents()) {
+      expect((await approve(id, headers))!.status).toBe(403);
+      expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "approve" }, headers))!.status).toBe(403);
+      expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/land`, {}, headers))!.status).toBe(403);
+      expect((await rawCall(router, "PATCH", `/api/boards/pX/tasks/${id}`, { status: "done" }, headers))!.status).toBe(403);
+      expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/comments`, { content: "Landa su main" }, headers))!.status).toBe(403);
+    }
+    await Bun.sleep(100);
+    expect(merges).toEqual([]);
+    expect(svc.get(id)!.task.status).toBe("review");
+  }
+
+  for (const [step, owner] of [["approval", "person"], ["approval", "ai_ask"], ["review", "person"], ["work", "ai_ask"]] as const) {
+    test(`${step} = ${owner} on the card: an agent is refused, the person is not`, async () => {
+      const { id } = await card();
+      await put(id, step, owner);
+      deliver(id);
+      await everyDoorRefuses(id);
+      expect((await approve(id, PERSON))!.status).toBeLessThan(300);
+    }, 30_000);
+  }
+
+  test("a card a person took: an agent neither approves it nor sends it back", async () => {
+    const { id } = await card();
+    deliver(id);
+    await call(router, "POST", `/api/boards/pX/tasks/${id}/take`, {}, PERSON);
+    await everyDoorRefuses(id);
+    for (const headers of agents()) {
+      expect((await rawCall(router, "POST", `/api/boards/pX/tasks/${id}/review`, { decision: "reject", comment: "redo" }, headers))!.status).toBe(403);
+    }
+    expect(resumed).toEqual([]);
+    expect((await approve(id, PERSON))!.status).toBeLessThan(300);
+  }, 30_000);
+
+  test("nobody chose anything on the card: a reviewing chat still approves", async () => {
+    const { id } = await card();
+    deliver(id);
+    expect((await approve(id, AGENT))!.status).toBeLessThan(300);
+  }, 30_000);
+});
+
+describe("KANBAN-RECON-03: the person's own push is read at every round", () => {
+  /** The person works in their own clone and pushes: the card's checkout hears of it only by fetching. */
+  function withOrigin() {
+    const bare = mkdtempSync(join(tmpdir(), "step-owners-origin-"));
+    const clone = mkdtempSync(join(tmpdir(), "step-owners-person-"));
+    execFileSync("git", ["clone", "-q", "--bare", repo, bare], { env: gitEnv() });
+    git("remote", "add", "origin", bare);
+    execFileSync("git", ["clone", "-q", bare, clone], { env: gitEnv() });
+    const theirs = (...args: string[]) => execFileSync("git", ["-c", "user.name=p", "-c", "user.email=p@example.com", ...args], { cwd: clone, env: gitEnv(), encoding: "utf8" }).trim();
+    return {
+      theirs,
+      write: (file: string) => { writeFileSync(join(clone, file), "by hand"); theirs("add", file); theirs("commit", "-qm", file); },
+      drop: () => { rmSync(bare, { recursive: true, force: true }); rmSync(clone, { recursive: true, force: true }); },
+    };
+  }
+
+  for (const step of ["conflict", "approval"] as const) {
+    test(`${step} = person: a pushed commit becomes the delivery, and the card stops saying conflict`, async () => {
+      const { id } = await card();
+      await put(id, step, "person");
+      const first = deliver(id);
+      if (step === "conflict") markConflictForPerson(db, id, first);
+      const person = withOrigin();
+      person.write("fixed.md");
+      person.theirs("push", "-q", "origin", "topics/card");
+      await sweep();
+      const after = svc.get(id)!.task;
+      expect(after.deliveryCommit).toBe(person.theirs("rev-parse", "HEAD"));
+      expect(git("rev-parse", "topics/card")).toBe(after.deliveryCommit!);
+      expect(turnNow(id)!.step).not.toBe("conflict");
+      person.drop();
+    }, 30_000);
+  }
+
+  test("a resolution rewritten by rebase is taken too, and uncommitted files stay", async () => {
+    const { id } = await card();
+    await put(id, "conflict", "person");
+    const first = deliver(id);
+    markConflictForPerson(db, id, first);
+    const person = withOrigin();
+    writeFileSync(join(repo, "uncommitted.txt"), "half done");
+    person.theirs("commit", "-q", "--amend", "-m", "resolved by hand");
+    person.theirs("push", "-qf", "origin", "topics/card");
+    await sweep();
+    expect(svc.get(id)!.task.deliveryCommit).toBe(person.theirs("rev-parse", "HEAD"));
+    expect(readFileSync(join(repo, "uncommitted.txt"), "utf8")).toBe("half done");
+    person.drop();
+  }, 30_000);
+
+  test("origin behind the local branch never moves it back", async () => {
+    const { id } = await card();
+    await put(id, "approval", "person");
+    const person = withOrigin();
+    const mine = commit("local.md", "not pushed yet");
+    deliver(id);
+    await sweep();
+    expect(git("rev-parse", "topics/card")).toBe(mine);
+    expect(svc.get(id)!.task.deliveryCommit).toBe(mine);
+    person.drop();
+  }, 30_000);
 });
 
 describe("KANBAN-RECON-04: I'll take it / give it back", () => {

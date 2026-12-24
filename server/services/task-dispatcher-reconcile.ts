@@ -159,7 +159,11 @@ export function createReconcile(ctx: DispatcherCtx) {
     for (const t of running) {
       if (inFlight.has(t.id)) continue; // we own it, leave it
       // A person's card: in progress with no turn is exactly how it must stay.
-      if (deps.svc.agentBarred(t.id)) continue;
+      if (deps.svc.agentBarred(t.id)) {
+        // Taken while its run was on a node, with no slot here (a restart): the lane cancels it there.
+        if (deps.svc.isHeld(t.id)) await ctx.runs.remote.queueAfterRestart(t);
+        continue;
+      }
       if (reason !== "boot") {
         const endedAt = recentlyEnded.get(t.id);
         if (endedAt !== undefined) {

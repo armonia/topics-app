@@ -33,6 +33,10 @@ Il verso opposto è aperto alla chat: quando la persona lo scrive («questa la f
 
 I default di una board SHALL essere `work = ai`, `review = ai`, `conflict = ai`; `approval` SHALL seguire l'interruttore di unione automatica della board (`ai` acceso, `person` spento). La scelta di `approval` sulla card e `auto_merge_intent` (KANBAN-127) SHALL essere un solo dato: `no` = `person`, `yes` = `ai`, `board` = default della board; `ai_ask` è il quarto valore. Con `no` la card resta in review qualunque sia il verdetto, anche con l'interruttore acceso.
 
+Quando la card è presa, o la card stessa dice che approva o rivede una persona (`approval` = `person` o `ai_ask`, `review` = `person` o `ai_ask`, `work = ai_ask`, o un conflitto risolto dall'AI con `conflict = ai_ask`), solo la persona SHALL poter approvare o unire: approvazione, unione, chiusura e pulsanti di pubblicazione chiesti da un agente o da una chat SHALL essere rifiutati.
+
+Mentre una consegna aspetta una persona per un conflitto, o per una revisione o approvazione che qualcuno ha scelto, a ogni giro il server SHALL rileggere la testa del ramo, anche quella pubblicata: se è cambiata diventa la consegna. I file non salvati SHALL restare.
+
 Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo ci sono insieme il verdetto positivo di un revisore diverso dall'autore (o, con `review = person`, l'ok della persona) e tutti i controlli dichiarati verdi. Se la testa cambia dopo il verdetto, verdetto e controlli SHALL NOT valere più e la nuova testa SHALL essere rivista e rimisurata.
 
 #### Scenario: la persona approva, il resto è AI
@@ -65,6 +69,16 @@ Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo c
 - **WHEN** la persona imposta `review = ai`
 - **THEN** il giro successivo avvia il revisore sul commit consegnato
 
+#### Scenario: un agente prova ad approvare al posto della persona
+- **GIVEN** una card in review con `approval = person`
+- **WHEN** un agente chiede di approvarla o di unirla
+- **THEN** la richiesta è rifiutata e niente viene unito
+
+#### Scenario: la persona risolve il conflitto a mano
+- **GIVEN** una card con `conflict = person` ferma per un conflitto
+- **WHEN** la persona pubblica la risoluzione sul ramo
+- **THEN** il giro successivo legge la nuova consegna e la card non dice più «conflitto»
+
 #### Scenario: classi riservate
 - **GIVEN** tutti i passi su `ai`
 - **WHEN** la consegna comporta spesa, pubblico, irreversibile, scelta di prodotto o vista non delegata
@@ -78,6 +92,11 @@ Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo c
 - **GIVEN** un agente al lavoro con file non committati
 - **WHEN** la persona preme «La prendo io»
 - **THEN** il turno si ferma, i file restano e il riconciliatore non fa più nulla sulla card
+
+#### Scenario: presa mentre lavora un'altra macchina
+- **GIVEN** una card la cui corsa gira su un'altra macchina
+- **WHEN** la persona preme «La prendo io»
+- **THEN** la corsa viene annullata là e nessuna sua consegna viene applicata alla card
 
 #### Scenario: restituita dopo un commit della persona
 - **GIVEN** una card presa, su cui la persona ha aggiunto un commit

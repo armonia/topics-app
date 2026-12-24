@@ -1,8 +1,9 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
-import { cardOwners, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
-import { branchHead } from "../services/branch-head";
+import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
+import { branchHead, syncBranchHead } from "../services/branch-head";
+import { sameCommitPrefix } from "../../shared/step-owners";
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
@@ -598,6 +599,21 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     return ciPhase.bounceWithReason(t.projectId, t.id, technicalAskNote(question), { as: "answer" });
   }
 
+  /**
+   * A person resolving or fixing by hand pushes to the branch and tells nobody: a delivery waiting on them is
+   * read again at every round. True when the head moved and the delivery was captured anew.
+   */
+  async function rereadPersonsBranch(t: Task): Promise<boolean> {
+    if (!opts?.integrationRepo || !t.deliveryBranch || !t.deliveryCommit || !deliveryWaitsOnPerson(db, t.id, t.deliveryCommit)) return false;
+    const repo = await opts.integrationRepo(t.id);
+    const head = repo ? await syncBranchHead(repo, t.deliveryBranch, t.deliveryCommit) : undefined;
+    if (!head || sameCommitPrefix(head, t.deliveryCommit) || !await capturaConsegna(t.id)) return false;
+    const fresh = svc.get(t.id)?.task;
+    if (!fresh || fresh.deliveryCommit === t.deliveryCommit) return false;
+    broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh });
+    return true;
+  }
+
   /** Every review card gets the verdict again: a timer lost to a reload strands nothing. */
   async function sweepAutoLand(): Promise<number> {
     let asked = 0;
@@ -618,6 +634,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       await yieldToLoop();
       // "I'll take it": nothing automatic touches the card (KANBAN-RECON-04).
       if (isHeld(db, t.id)) continue;
+      if (!cardTurnIsLive(t) && await rereadPersonsBranch(t).catch(() => false)) continue;
       // A card the bounce cap handed to a person is left alone: no bounce, no pass, no land, unless a person asked to land it since.
       // Read from the row: the list carries a preview of the description.
       if (t.landIntent !== "human" && isHeldByBounceCap((db.query("SELECT description FROM tasks WHERE id = ?").get(t.id) as { description?: string | null } | null)?.description)) continue;
@@ -1220,7 +1237,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         const conflictOwner = cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict;
         if (!nowClosedByHuman && (conflictOwner === "person" || svc.agentBarred(taskId))) {
           markConflictForPerson(db, taskId, toMerge);
-          svc.addComment({ taskId, author: "system", content: `${prConflictLine}Non ho landato niente: il conflitto tocca a una persona.` });
+          svc.addComment({ taskId, author: "system", content: `${prConflictLine}Non ho portato niente su main: il conflitto tocca a una persona.` });
         } else if (nowClosedByHuman) {
           svc.addComment({
             taskId, author: "system",
