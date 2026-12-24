@@ -78,3 +78,4 @@ pub trait Terminals: Send + Sync {
 }
 
 pub struct TerminalsPort(pub std::sync::Arc<dyn Terminals>);
+pub use crate::processes::readout::{machine_readout_dir, LocalReadout};
