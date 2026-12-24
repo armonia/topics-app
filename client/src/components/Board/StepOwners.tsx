@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bot, Check, ChevronDown, Hand, UserRound } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Menu } from '../Shared/Menu';
+import { Button } from '../../ui/primitives/Button';
 import { boardApi, type BoardTask } from '../../lib/board';
 import { formatRelative } from '../../state/workLongevity';
 import {
@@ -81,8 +82,6 @@ export function CardTurnLine({ task, locale }: { task: BoardTask; locale: Locale
   );
 }
 
-const BUTTON = 'rounded border border-app-border px-2.5 py-1 text-compact leading-4 text-app-text-secondary hover:bg-white/10 disabled:opacity-50 coarse:min-h-11';
-
 /** One row per step, one pressed choice per row. `inherit` = the value in force when nothing is chosen. */
 function OwnerRows({ value, inForce, busy, onPick, idPrefix }: {
   value: (step: Step) => StepOwner | null;
@@ -101,16 +100,15 @@ function OwnerRows({ value, inForce, busy, onPick, idPrefix }: {
             const picked = value(step) === owner;
             const active = inForce[step] === owner;
             return (
-              <button
-                key={owner} type="button" disabled={busy} aria-pressed={picked}
-                data-testid={`${idPrefix}-${step}-${owner}`}
+              <Button
+                key={owner} variant={active ? 'secondary' : 'outline'} size="compact" pressed={picked}
+                icon={picked ? Check : undefined} testId={`${idPrefix}-${step}-${owner}`}
                 // Pressing the chosen one again goes back to the default.
-                onClick={() => onPick(step, picked ? null : owner)}
-                className={`${BUTTON} flex items-center gap-1 ${active ? 'bg-black/10 font-medium text-app-text dark:bg-white/15' : ''}`}
+                onClick={busy ? false : () => onPick(step, picked ? null : owner)}
+                className={`coarse:min-h-11 ${active ? 'font-medium' : ''}`}
               >
-                {picked && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
                 {tr(`board.owners.owner.${owner}`)}
-              </button>
+              </Button>
             );
           })}
         </div>
@@ -152,31 +150,33 @@ function OwnersMenu({ turn, task, projectId, locale, onChanged, onError }: {
 
   return (
     <>
-      <button
-        ref={anchor} type="button" data-testid="task-turn" aria-haspopup="dialog" aria-expanded={open}
-        data-who={turn.who} data-step={turn.step} title={`${who} · ${detail}`}
+      <Button
+        buttonRef={anchor} testId="task-turn" variant="ghost" size="sm" hasPopup="dialog" expanded={open}
+        title={`${who} · ${detail}`}
         onClick={() => setOpen((v) => !v)}
-        className={`tap-expand-y flex min-w-0 flex-1 basis-0 items-center gap-1 rounded px-1.5 py-0.5 text-mini hover:bg-black/5 dark:hover:bg-white/10 coarse:min-h-11 ${turn.who === 'person' ? 'text-amber-800 dark:text-amber-300' : 'text-app-text-muted'}`}
+        className={`tap-expand-y min-w-0 flex-1 basis-0 coarse:min-h-11 ${turn.who === 'person' ? '!text-amber-800 dark:!text-amber-300' : '!text-app-text-muted'}`}
       >
-        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate"><span className="font-medium">{who}</span> · {detail}</span>
-        <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
-      </button>
+        <span data-who={turn.who} data-step={turn.step} className="flex min-w-0 flex-1 items-center gap-1 text-left">
+          <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate"><span className="font-medium">{who}</span> · {detail}</span>
+          <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+        </span>
+      </Button>
       <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} role="dialog" minWidth={320} maxWidth={360} align="right" unmanagedFocus testId="task-owners">
         <div className="flex flex-col gap-2 px-2.5 py-2">
           <div className="flex text-compact leading-4 text-app-text"><TurnText turn={turn} locale={locale} /></div>
           <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button" disabled={busy} data-testid={own.hold ? 'task-give-back' : 'task-take'} className={BUTTON}
-              onClick={() => run(() => own.hold ? boardApi.giveCardBack(projectId, task.id) : boardApi.takeCard(projectId, task.id))}
+            <Button
+              variant="outline" size="compact" className="coarse:min-h-11" testId={own.hold ? 'task-give-back' : 'task-take'}
+              onClick={busy ? false : () => run(() => own.hold ? boardApi.giveCardBack(projectId, task.id) : boardApi.takeCard(projectId, task.id))}
             >
               {tr(own.hold ? 'board.owners.giveBack' : 'board.owners.take')}
-            </button>
+            </Button>
             {needsReviewOk && (
-              <button type="button" disabled={busy} data-testid="task-review-ok" className={BUTTON}
-                onClick={() => run(() => boardApi.clearReview(projectId, task.id))}>
+              <Button variant="outline" size="compact" className="coarse:min-h-11" testId="task-review-ok"
+                onClick={busy ? false : () => run(() => boardApi.clearReview(projectId, task.id))}>
                 {tr('board.owners.reviewOk')}
-              </button>
+              </Button>
             )}
           </div>
           <div className="border-t border-app-border-subtle pt-2">
