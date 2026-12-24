@@ -31,7 +31,7 @@ export default defineConfig({
   build: {
     outDir: 'dist-ui',
     emptyOutDir: true,
-    rolldownOptions: {
+    rollupOptions: {
       input: {
         ui: path.resolve(__dirname, 'ui.html'),
         app: path.resolve(__dirname, 'app.html'),
