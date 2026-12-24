@@ -224,3 +224,5 @@ pub struct AdaptOptions<'a> {
 
 /// Shared by the slot maps of this crate.
 pub type SlotHashes = HashMap<String, String>;
+
+pub use crate::agents::{context_window, context_window_for, global_board_snapshot, ContextLevel, ContextWindow, DEFAULT_CONTEXT_WINDOW};
