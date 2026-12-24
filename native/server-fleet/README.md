@@ -23,18 +23,28 @@ test still asserts that.
 ## Wired in `server-app`, and what is left
 
 `server-app/src/wire/fleet/machines*` serves the machine, delegated-request and
-primary routes without Bun. Not wired there, each logged as `not wired: ...`:
+primary routes without Bun, with the board cards of the security alerts, the
+memory history, the cloud figures of the cloud row and the secret store of the
+primary lease. The cloud node's heartbeat is in `wire/remote_agents`. Not wired
+there:
 
-- the primary's commit answers 501: the restore needs
-  `Fence::boot_primary_change` before `server-rs` opens the database;
-- a read-only database, the retired database file and a restart (`server-core`,
-  `server-rs`); the fence and the boot wait cover the routes of this area only;
-- the secret store of the primary lease, the board cards of the security alerts
-  and of the node-side revocations, the agents of the overview, this machine's
-  worktree summary, the cloud node, the memory history.
+- the primary's commit answers 501: `server-rs::open_database` must call
+  `Fence::boot_primary_change` before it opens the database;
+- `server-core::Db::set_read_only`, `server-rs::open_database` (the retired
+  database file) and `server-rs::restart`: a server retired while it runs keeps
+  its database writable and does not restart. The fence and the boot wait cover
+  the routes of this area only;
+- the agents of the overview (`services/machine-agents.ts` is not ported) and
+  this machine's worktree summary (no cleanup planner yet).
 
 The sweeps of `nodes` other than the offload rounds are not started: they need
 the chat, tasks and UI state ports.
+
+The node side (`wire/nodes`) creates the mirrored cards, writes the revocation
+notifications, lists the secret names and sweeps a cut run's processes. Still
+`not wired`: `dispatcher::on_enter_todo` (**a mirrored run stays queued in
+`todo`**), `worktrees::plan_worktree_gc`, `run_worktree_gc`, `worktrees_dir`
+and `prefs::settings::rules::validate` (private).
 
 ## Not ported
 

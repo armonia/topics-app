@@ -6,6 +6,8 @@ mod host;
 mod loops;
 mod machine_readout;
 mod routes;
+mod wake;
+mod terminals;
 
 use std::sync::atomic::AtomicI64;
 use std::sync::Arc;
@@ -31,7 +33,7 @@ struct Fleet {
 struct Installed(Arc<Fleet>);
 
 pub fn install(app: &Arc<App>) {
-    let host = Arc::new(WireHost::new(app.ctx.clone()));
+    let host = Arc::new(WireHost::new(app));
     let commands = Commands::new(host.clone(), dirs::state_dir(&app.root).join(".state"));
     // The neighbours ask the registry: wake state, live commands, card stops.
     app.services.put(commands.clone());
@@ -62,6 +64,7 @@ pub fn start(app: &Arc<App>) {
             eprintln!("[processes] closed cards not reconciled: {error}");
         }
     });
+    fleet.host.wakes.start();
     loops::start(app, fleet);
     close_groups_on_shutdown(app.services.get::<Commands>());
 }
