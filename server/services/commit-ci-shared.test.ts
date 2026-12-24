@@ -27,5 +27,8 @@ describe.skipIf(process.platform === "win32")("the shared list of CI runs", () =
     expect(calls()).toEqual(["--workflow"]);
     expect((await ci(dir, "b".repeat(40))).state).toBe("unlisted");
     expect(calls()).toEqual(["--workflow", "--commit"]);
+    // Asked again, it waits for the list to carry it.
+    expect((await ci(dir, "b".repeat(40))).state).toBe("unlisted");
+    expect(calls()).toEqual(["--workflow", "--commit"]);
   });
 });

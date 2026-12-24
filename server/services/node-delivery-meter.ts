@@ -358,6 +358,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     const settle = Math.min(poll, UNLISTED_SETTLE_MS);
     let first = true;
     let until: number | undefined;
+    let wasRunning = false;
     for (;;) {
       const task = deps.readTask(taskId);
       if (!task?.deliveryCommit || !inDelivery(task)) return { done: undefined };
@@ -367,7 +368,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       first = false;
       const ci = await gate.ci(taskId, { fresh }).catch((err: unknown): DeliveryCi => {
         log(`[node-meter] ${taskId.slice(0, 8)}: CI di GitHub non letta: ${err instanceof Error ? err.message : String(err)}`);
-        return { state: "absent" };
+        return { state: "unread" };
       });
       // The delivery moved while GitHub answered: the answer is about another commit.
       if (deps.readTask(taskId)?.deliveryCommit !== commit) continue;
@@ -396,7 +397,10 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       if (ci.state === "unlisted") unlistedSince ??= Date.now();
       // A commit just pushed has no run listed for a few seconds: not yet a commit with no CI.
       const notYetListed = ci.state === "unlisted" && Date.now() - unlistedSince! < UNLISTED_POLLS * settle;
-      if (ci.state !== "running" && !notYetListed) return { queue: until };
+      // One read GitHub does not answer does not end the wait for a CI seen running.
+      const stillRunning: boolean = ci.state === "running" || (ci.state === "unread" && wasRunning);
+      wasRunning = stillRunning;
+      if (!stillRunning && !notYetListed) return { queue: until };
       if (ci.state === "running" && !waitSaid) {
         waitSaid = true;
         const end = until === undefined ? "" : ` fino alle ${new Date(until).toISOString().slice(11, 16)}Z`;

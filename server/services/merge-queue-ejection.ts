@@ -80,7 +80,9 @@ export function classifyEjection(jobs: readonly GithubJob[], flake?: FlakeFacts)
     if (isGreen(job)) continue;
     const step = stuckStep(job);
     if (explained && job.name in SUMMARY_STEPS && (!step || isSummaryRed(job, step.name) || job.conclusion !== "failure")) continue;
-    if (job.conclusion === "failure" && step && !isSetupStep(step.name)) {
+    // A step left unfinished under a failed job is a lost runner: a step the code broke concludes.
+    const concluded = step?.how === "failure" || step?.how === "timed_out";
+    if (job.conclusion === "failure" && step && concluded && !isSetupStep(step.name)) {
       const unrelated = flake && !flake.earlierRed && flake.greenOnPr && flake.failedTests.length > 0
         && flake.failedTests.every((f) => !flake.touched.includes(f));
       return unrelated

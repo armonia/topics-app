@@ -4159,12 +4159,14 @@ git vero, e il chip del nodo sopravvive al reload.
 #### Scenario: un rosso della macchina non è della card
 - **GIVEN** una CI rossa solo per un runner perso, un passo di preparazione o un limite di tempo
 - **THEN** la card SHALL NOT tornare all'agente
+- **AND** un passo rimasto senza conclusione SHALL contare come runner perso
 - **AND** il rosso SHALL essere giudicato con `classifyEjection`, come fanno la coda di unione e il riconciliatore
 
 #### Scenario: le letture di GitHub non crescono col numero di consegne in attesa
 - **GIVEN** più consegne che aspettano la CI
 - **THEN** ogni consegna SHALL rileggerla ogni 3 minuti
 - **AND** una lista sola delle ultime corse SHALL rispondere a tutte quelle che ci stanno dentro
+- **AND** una lettura fallita SHALL NOT interrompere l'attesa di una CI vista in corso
 
 #### Scenario: l'attesa prima della review ha un tetto
 - **GIVEN** una consegna che aspetta la CI o un posto di misura
