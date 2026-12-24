@@ -13,13 +13,14 @@ export function useTitleEdit(taskId: string, shown: string | undefined, write: (
   /** The title the draft began from, `null` with no draft. */
   const [base, setBase] = useState<string | null>(null);
   const draftNow = useRef('');
-  const untouched = useRef(false);
+  /** Taken up again, and not typed in since. */
+  const [untouched, setUntouched] = useState(false);
   const cancelled = useRef(false);
   const saving = useRef(false);
   const put = (text: string) => { draftNow.current = text; setDraft(text); };
 
   const kept = useUnsavedField(`task:${taskId}:title`, (left) => {
-    untouched.current = true;
+    setUntouched(true);
     put(left.text);
     setBase(left.base);
     setEditing(true);
@@ -27,17 +28,17 @@ export function useTitleEdit(taskId: string, shown: string | undefined, write: (
   const { settle } = kept;
 
   // Left by a window that died while it was saving: the title got there.
-  useEffect(() => {
-    if (!untouched.current || shown === undefined || draft.trim() !== shown) return;
-    untouched.current = false;
-    settle();
+  if (untouched && draft.trim() === shown) {
+    setUntouched(false);
     setBase(null);
     setEditing(false);
-  }, [shown, draft, settle]);
+  }
+  // With no draft there is nothing to keep.
+  useEffect(() => { if (base === null) settle(); }, [base, settle]);
 
   const changedTo = editing && base !== null && shown !== undefined && shown !== base && draft.trim() !== shown ? shown : null;
 
-  const drop = () => { settle(); setBase(null); setEditing(false); };
+  const drop = () => { setBase(null); setEditing(false); };
   const start = () => {
     if (shown === undefined) return;
     // A draft whose save failed is still here: it goes on from there.
@@ -45,7 +46,7 @@ export function useTitleEdit(taskId: string, shown: string | undefined, write: (
     setEditing(true);
   };
   const edit = (text: string) => {
-    untouched.current = false;
+    setUntouched(false);
     put(text);
     kept.typed(base ?? shown ?? '', text);
   };
