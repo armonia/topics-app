@@ -1,14 +1,18 @@
 //! `server/browser-framing.ts`: can this URL be shown in an `<iframe>`?
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Mutex;
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http_body_util::Empty;
 use hyper::header::{HeaderMap, CONTENT_SECURITY_POLICY, LOCATION, USER_AGENT, X_FRAME_OPTIONS};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::connect::dns::Name;
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::TokioExecutor;
 use url::{Host, Url};
@@ -103,8 +107,34 @@ async fn is_safe_public_url(url: &Url) -> bool {
     }
 }
 
+/// The resolver the probe connects through. The guard above resolves a name
+/// once and the connection resolves it again: what is connected to is checked
+/// here, so a name that changes its answer in between reaches nothing inside.
+#[derive(Clone)]
+struct PublicOnly;
+
+impl tower_service::Service<Name> for PublicOnly {
+    type Response = std::vec::IntoIter<SocketAddr>;
+    type Error = std::io::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, name: Name) -> Self::Future {
+        Box::pin(async move {
+            let addresses: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if addresses.iter().any(|a| is_private_ip(a.ip())) {
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private address"));
+            }
+            Ok(addresses.into_iter())
+        })
+    }
+}
+
 pub struct FramingProbe {
-    client: Client<HttpsConnector<HttpConnector>, Empty<Bytes>>,
+    client: Client<HttpsConnector<HttpConnector<PublicOnly>>, Empty<Bytes>>,
     cache: Mutex<HashMap<String, (bool, Instant)>>,
 }
 
@@ -112,9 +142,12 @@ impl Default for FramingProbe {
     // The provider server-rs uses too; rustls prefers another one this build does not carry.
     #[allow(deprecated)]
     fn default() -> Self {
+        let mut http = HttpConnector::new_with_resolver(PublicOnly);
+        // TLS is the layer above: `https` URLs must get through this one.
+        http.enforce_http(false);
         let https = HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
-            .expect("ring speaks the default protocol versions").https_or_http().enable_http1().build();
+            .expect("ring speaks the default protocol versions").https_or_http().enable_http1().wrap_connector(http);
         Self { client: Client::builder(TokioExecutor::new()).build(https), cache: Mutex::default() }
     }
 }

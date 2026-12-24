@@ -326,7 +326,10 @@ impl Inner {
                 Ok(_) => None,
                 Err(err) => {
                     self.with(id, |_, rec| {
-                        self.release_handler(&mut rec.pp);
+                        // Only our own: another may have arrived since the reject.
+                        if rec.pp.stream_handler.as_ref().is_some_and(|h| Arc::ptr_eq(h, &handler)) {
+                            self.release_handler(&mut rec.pp);
+                        }
                         rec.pp.pending_send = None;
                         self.stop_heartbeat(rec);
                     });
