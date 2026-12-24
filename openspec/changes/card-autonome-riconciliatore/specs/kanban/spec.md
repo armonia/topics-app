@@ -14,6 +14,11 @@ A ogni giro il server SHALL leggere per ogni card aperta lo stato vero (ramo, PR
 - **WHEN** il riconciliatore valuta la card
 - **THEN** non rimanda, non unisce e scrive il motivo con un'ora di ripresa
 
+#### Scenario: consegna senza codice
+- **GIVEN** una card in review senza commit, con tutti i suoi rami su main
+- **WHEN** le parole dell'agente portano una prova, oppure dicono «doppione di <card>» e quella card è done su main
+- **THEN** la card si chiude con la prova scritta nel thread, altrimenti dice perché resta aperta
+
 ### Requirement: KANBAN-RECON-02 — Ogni azione si può ripetere senza danni
 
 Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritta nel database prima dell'effetto. Dopo un riavvio il riconciliatore SHALL verificare sullo stato se l'effetto c'è già prima di rifarlo. Nessuna coda di lavoro SHALL vivere solo in memoria.
@@ -131,6 +136,15 @@ Ogni card aperta che non ha un passo in corso SHALL avere un motivo leggibile e 
 - **GIVEN** una card in todo senza posto libero da 30 minuti
 - **WHEN** passa il giro
 - **THEN** mostra il motivo e quando si riprova
+
+### Requirement: KANBAN-RECON-10 — Le PR pronte senza card si vedono, con chi le guarda
+
+Sulle board con il riconciliatore non spento, ogni giro SHALL leggere le PR aperte del repository. Una PR non bozza, unibile, verde, senza auto-merge armato e senza una card aperta che la porti SHALL comparire nella vista «Da unire» con chi la guarda, il passo dopo e da quando è lì. La vista SHALL NOT unire niente.
+
+#### Scenario: PR aperta da una chat
+- **GIVEN** una PR verde e unibile senza card
+- **WHEN** passa il giro
+- **THEN** è in «Da unire» con un login e il passo dopo
 
 ### Requirement: KANBAN-RECON-09 — La quota di card arrivate da sole si legge per board
 

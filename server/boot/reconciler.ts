@@ -16,6 +16,8 @@ import { createLedger } from "../services/reconciler/ledger";
 import { createReconcilerPass } from "../services/reconciler/pass";
 import { createTopicsEffects } from "../services/reconciler-topics-effects";
 import { createTopicsFacts } from "../services/reconciler-topics-facts";
+import { readMachineRed, rerunMachineRed } from "../services/reconciler-topics-ci";
+import { readNoCode } from "../services/reconciler-topics-nocode";
 import type { TaskService } from "../services/tasks";
 import { late } from "./late";
 
@@ -38,7 +40,8 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     const branches = deps.deliveryBranchDeps();
     return (await resolveDeliveryBranch(branches, task.id))?.repoPath ?? branches.boardRepoPath(task.projectId);
   };
-  const outsideMain = async (repo: string, branch: string, commit: string) =>
+  const onMain = async (repo: string, commit: string) => commitIsAncestor(repo, commit, await publishedMainRef(repo));
+  const outsideMain = async (repo: string, branch: string, commit: string | null) =>
     commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo));
   const facts = createTopicsFacts({
     svc: deps.svc,
@@ -49,6 +52,8 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     landPending: (taskId) => ["queued", "running"].includes(deps.landPhase(taskId) ?? ""),
     repoOf,
     outsideMain,
+    machineRed: readMachineRed,
+    boardRepo: (projectId) => deps.deliveryBranchDeps().boardRepoPath(projectId),
     landFailure: deps.landFailure,
     branchExists: async (repo, branch) => {
       for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
@@ -59,7 +64,7 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       }
       return false;
     },
-    onMain: async (repo, commit) => commitIsAncestor(repo, commit, await publishedMainRef(repo)),
+    onMain,
     run: (argv, cwd) => spawnCapped(argv, cwd),
   });
   const effects = createTopicsEffects({
@@ -75,6 +80,13 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       if (!task?.deliveryBranch || !task.deliveryCommit) return undefined;
       const repo = await repoOf(task);
       return repo ? outsideMain(repo, task.deliveryBranch, task.deliveryCommit) : undefined;
+    },
+    noCode: (taskId) => readNoCode(taskId, { svc: deps.svc, repoOf, onMain, outsideMain }),
+    rerunCi: async (taskId, head) => {
+      const task = deps.svc.get(taskId)?.task;
+      const repo = task ? await repoOf(task) : null;
+      if (!repo) throw new Error("the card's repository was not found");
+      return rerunMachineRed(repo, head, (argv, cwd) => spawnCapped(argv, cwd));
     },
     changed: deps.changed,
   });
