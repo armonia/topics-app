@@ -42,7 +42,7 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
   const prior = process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES;
   afterEach(() => { if (prior === undefined) delete process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES; else process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = prior; });
 
-  it("loses the machine with a note and skips the cloud once the wait passes the limit", async () => {
+  it("loses the machine with a note, with no timed exclusion, once the wait passes the limit", async () => {
     process.env.TOPICS_CLOUD_PACE_RELEASE_MINUTES = "0";
     const h = harness({ cloudPaceHold: () => "pace: 3 pt/h over 1 allowed" });
     h.seed();
@@ -51,7 +51,8 @@ describe("a card pinned on the cloud and held by the pace for too long", () => {
     const t = h.task();
     expect(t).toMatchObject({ status: "todo", machineId: null });
     expect(t.overflowedAt).toBeUndefined();
-    expect(t.overflowSkipMachines).toContain(MACHINE);
+    // The pick leaves a paced cloud out by itself: a timed skip would outlive the reason.
+    expect(t.overflowSkipMachines ?? []).not.toContain(MACHINE);
     const notes = h.db.query("SELECT content FROM task_comments WHERE task_id = ?").all(TASK) as { content: string }[];
     expect(notes.some((n) => n.content.includes("Tolta dal cloud sopra il ritmo"))).toBe(true);
   });

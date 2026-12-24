@@ -12,6 +12,9 @@ import { PRODUCTION_CHECKOUT_ROOT } from "../lib/live-checkout-branch-guard";
 import { projectIdForPath } from "../services/tasks";
 import { settleUnpushedCards } from "../services/unpushed-lands-settle";
 import { closeCardMergedOnGithub, settleMergedPullRequests } from "../services/merged-pr-settle";
+import { commitOutsideMain } from "../services/branch-outside-main";
+import { publishedMainRef } from "../services/branch-status";
+import { spawnCapped } from "../services/ci-evidence";
 import { readCardPullRequest } from "../services/card-pull-request";
 import { mainPushGit, sweepUnpushedMains } from "../services/main-on-origin";
 import { pruneDeliveryRefs, DELIVERY_REF_RETENTION_DAYS } from "../services/delivery-ref-keep";
@@ -248,6 +251,8 @@ export function bootDeliveryAudit(scope: AfterReattach) {
     await settleMergedPullRequests({
       cards,
       readPullRequest: (cwd, branch) => readCardPullRequest(cwd, branch),
+      outsideMain: async (card) =>
+        commitOutsideMain(spawnCapped, card.repoPath, card.branch, card.deliveryCommit ?? null, await publishedMainRef(card.repoPath)),
       onMerged: (card, pr) => {
         closeCardMergedOnGithub(dispatcherSvc, card, pr);
         const cur = dispatcherSvc.get(card.id)?.task;

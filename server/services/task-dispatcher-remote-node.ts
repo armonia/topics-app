@@ -717,12 +717,12 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     const paceReason = node.cloudPaceHold?.(task, baseUrl) ?? null;
     if (!paceReason) paceSince.delete(task.id);
     if (paceReason) {
-      // Held on the pace for too long: the card loses the cloud and goes where there is room. The skip keeps
-      // the overflow from sending it back while the pace stays over (the pick itself also skips a paced cloud).
+      // Held on the pace for too long: the card loses the cloud and goes where there is room. No timed skip:
+      // the pick already leaves a paced cloud out, and takes it back as soon as there is margin again.
       const since = paceSince.get(task.id) ?? Date.now();
       paceSince.set(task.id, since);
       if (Date.now() - since >= cloudPaceReleaseMs() &&
-        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte su un'altra macchina.`, undefined, machineId)) {
+        requeueOffMachine(task.id, `${CLOUD_PACE_LEFT_NOTE}: ${paceReason}. Torna in coda e parte dove c'è posto.`)) {
         paceSince.delete(task.id);
         return;
       }

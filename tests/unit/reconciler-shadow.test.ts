@@ -33,6 +33,7 @@ function rig() {
     repoOf: async () => "/repo",
     branchExists: async () => true,
     onMain: async () => git.onMain,
+    outsideMain: async () => null,
     run: async (argv) => {
       git.commands.push(argv.join(" "));
       return argv[0] === "gh" ? git.gh : { code: 0, out: "git@github.com:o/r.git\n", err: "" };
