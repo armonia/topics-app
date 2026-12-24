@@ -2,54 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "regression-fixes.spec.ts",
-      "title": "archiving a topic removes its tab without infinite re-render",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: Archived topic tab should be removed by validation\n\nTimeout 10000ms exceeded while waiting on the predicate",
-      "sha": "c0e96cc3b4273ee9395ebee323b283b949720868",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50793101352",
-      "shard": "3",
-      "at": "2026-12-21T12:04:59.845Z"
-    },
-    {
-      "file": "command-palette-open.spec.ts",
-      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
-      "sha": "c0e96cc3b4273ee9395ebee323b283b949720868",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50793101352",
-      "shard": "1",
-      "at": "2026-12-21T12:05:46.195Z"
-    },
-    {
-      "file": "attention-inbox.spec.ts",
-      "title": "desktop, keyboard only: open, Enter on a finished row, E, shift-E; the question stays",
-      "project": "chromium",
-      "attempts": 3,
-      "failedAttempts": 2,
-      "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"inbox-button\"\nReceived: null\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate",
-      "sha": "c0e96cc3b4273ee9395ebee323b283b949720868",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50793101352",
-      "shard": "5",
-      "at": "2026-12-21T12:07:42.958Z"
-    },
-    {
-      "file": "board-recapture-preview.spec.ts",
-      "title": "RECAPTURE-02: niente da avviare → nessuna foto finta, una nota col motivo",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(received).toHaveLength(expected)\n\nExpected length: 0\nReceived length: 1\nReceived array:  [{\"actorDeviceName\": null, \"actorPersonName\": null, \"author\": \"system\", \"content\": \"🧹 Cartella del worktree liberata: il ramo `topics/stout-thread` è già in origin/main, la cartella era una copia in più. Per ripartire: `git switch topics/stout-thread` (il ramo è intatto).\", \"createdAt\": \"2026-12-21T11:52:34.169Z\", \"id\": \"7ea04f8f-a5c5-4ad6-9fdd-89dd53162cf7\", \"kind\": \"comment\", \"media\": [], \"mentions\": [], \"messageId\": null, \"origin\": \"system\", \"quiet\": null, \"taskId\": \"38145b3a-633c-4115-ae…",
-      "sha": "c0e96cc3b4273ee9395ebee323b283b949720868",
-      "run": "https://github.com/armonia/topics-app/actions/runs/50793101352",
-      "shard": "5",
-      "at": "2026-12-21T12:07:42.958Z"
-    },
-    {
       "file": "sidebar-tab-states.spec.ts",
       "title": "a closed row shows no command at rest and the archive glyph with Shift",
       "project": "chromium",
@@ -24000,6 +23952,54 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/51642416757",
       "shard": "6",
       "at": "2026-12-24T18:46:22.408Z"
+    },
+    {
+      "file": "sidebar-tab-states.spec.ts",
+      "title": "a closed row shows no command at rest and the archive glyph with Shift",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"88bbe9dd-26a2-491a-9131-2701b5ef1630\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798145063497\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
+      "sha": "d6217a1037ea663aa9902dc5026960c461647445",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51662344895",
+      "shard": "2",
+      "at": "2026-12-24T20:56:40.882Z"
+    },
+    {
+      "file": "sidebar-row-trail.spec.ts",
+      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
+      "sha": "d6217a1037ea663aa9902dc5026960c461647445",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51662344895",
+      "shard": "8",
+      "at": "2026-12-24T20:53:59.603Z"
+    },
+    {
+      "file": "project-tabs.spec.ts",
+      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
+      "sha": "d6217a1037ea663aa9902dc5026960c461647445",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51662344895",
+      "shard": "7",
+      "at": "2026-12-24T20:56:21.701Z"
+    },
+    {
+      "file": "command-palette-open.spec.ts",
+      "title": "PALETTE-17: Enter on a chat that has to mount paints the palette away first, with the history already asked for",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: the palette is gone on the first frame after Enter\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: false\nReceived: true",
+      "sha": "d6217a1037ea663aa9902dc5026960c461647445",
+      "run": "https://github.com/armonia/topics-app/actions/runs/51662344895",
+      "shard": "5",
+      "at": "2026-12-24T20:57:17.684Z"
     }
   ]
 }
