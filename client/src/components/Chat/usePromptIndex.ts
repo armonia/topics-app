@@ -21,7 +21,9 @@ export interface PromptIndex {
 export function usePromptIndex(sessionKey: string, items: readonly ChatMessage[], numbers: ReadonlyMap<string, number>, partial: boolean): PromptIndex {
   const copy = useMemo(() => readPromptCopy(sessionKey), [sessionKey]);
   const [answer, setAnswer] = useState<{ key: string; prompts: PromptEntry[] } | null>(null);
-  const above = answer?.key === sessionKey ? answer.prompts : copy;
+  // Not `answer?.key === sessionKey`: a chat bound to a project can arrive without its
+  // key, and with no answer yet the two undefined would match.
+  const above = answer && answer.key === sessionKey ? answer.prompts : copy;
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a chat's memory goes with the chat
   const excerpt = useMemo(() => excerptMemo(), [sessionKey]);
