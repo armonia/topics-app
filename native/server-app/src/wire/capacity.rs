@@ -7,21 +7,23 @@
 //! - [`BoardDispatchDefaults`]: the store behind `dispatch_default_fields` and
 //!   `apply_dispatch_default_patch` of `server-capacity` (routed by the tasks API).
 //!
-//! Not served, because their only reader or writer is the dispatcher, which is
-//! not translated: `ResourceBlockSource`, `ReservationSource`,
-//! `CardWeightSource` (so no `NoCheckReservations`, `CardWeightMeter` or
-//! `BlockSignal` is registered).
+//! For the dispatcher (`sources.rs`):
+//! - `BlockSignal` (`server-capacity`);
+//! - `Mutex<NoCheckLedger>` and `NoCheckReservations` over that one ledger;
+//! - `Mutex<CardWeightMeter>`;
+//! - [`ResourceBlock`]: `verdict(&MemoryFloorHold)`, the resource floor of a round.
 
 mod defaults;
 mod heavy;
 mod host;
 mod rules;
+mod sources;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use topics_server_capacity::api::{available_mem_gb, probe_vm, CapacityMeter, DispatchHold};
+use topics_server_capacity::api::{available_mem_gb, probe_vm, BlockSignal, CapacityMeter, DispatchHold};
 use topics_server_capacity::ports::MemReading;
 use topics_server_core::Ctx;
 use topics_server_fleet::nodes::mem_signal::{MemSample, MemSignal};
@@ -30,8 +32,13 @@ use crate::App;
 
 pub(crate) use defaults::BoardDispatchDefaults;
 pub(crate) use heavy::HeavySlots;
+pub(crate) use sources::ResourceBlock;
 use host::Host;
 use rules::Rules;
+
+/// `server-prompt` keeps the peaks in `CardPeaks<P>`, whose `P` only its wiring
+/// can name: nothing here can find it.
+const PEAKS: &str = "server-prompt::memory_gate::CardPeaks";
 
 /// The beat of `server/boot/governor.ts` that feeds the memory window.
 const MEMORY_BEAT: Duration = Duration::from_secs(10);
@@ -76,6 +83,8 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(DispatchHold::default()));
     app.services.put(Arc::new(HeavySlots::new(host)));
     app.services.put(Arc::new(BoardDispatchDefaults::new(app.clone())));
+    app.services.put(Arc::new(BlockSignal::default()));
+    sources::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {

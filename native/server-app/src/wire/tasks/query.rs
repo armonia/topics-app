@@ -26,11 +26,11 @@ impl CardWords for Words {
     }
 }
 
-/// `SharedPreviews` asks its ports only to write a card's preview, which this
-/// wiring leaves to the review area: its reads need none of them.
+/// For the two reads of `SharedPreviews` that ask its ports nothing: the writes
+/// go through `Board::card_previews`.
 struct ReadsOnly;
 
-const NO_WRITES: &str = "not wired: server_review::evidence::shared_previews::SharedPreviews";
+const NO_WRITES: &str = "this SharedPreviews only reads";
 
 impl TaskCards for ReadsOnly {
     fn file_exists(&self, _path: &str) -> bool {
@@ -211,10 +211,8 @@ impl QueryPorts for Board {
             .is_ok_and(|n| n > 0)
     }
 
-    fn note_duplicate_preview(&self, _db: &Connection, _task_id: &str, _path: &str) -> bool {
-        // It writes a note through the review area's service (file digests, shapes).
-        eprintln!("[tasks] not wired: server_review::evidence::shared_previews::SharedPreviews::note_duplicate_preview");
-        false
+    fn note_duplicate_preview(&self, db: &Connection, task_id: &str, path: &str) -> bool {
+        self.card_previews(db).is_some_and(|previews| previews.note_duplicate_preview(db, task_id, path))
     }
 
     fn derive_queue_reason(&self, card: &Value, context: &Value) -> std::result::Result<Value, ()> {

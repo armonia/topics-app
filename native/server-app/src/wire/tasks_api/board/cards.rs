@@ -1,15 +1,17 @@
 //! The services around a card: duplicate gate, chat origin, titles, probes,
 //! intake, board actions, routed questions and scheduled cards.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::{json, Value};
 use topics_server_agents_around::api::{HeadProbe, UrlProbeCache, UrlProbeStatus};
+use topics_server_attention::api::{record_subject_notice, AttentionStore};
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_metering::schedule::cards::CardsService;
 use topics_server_metering::schedule::jobs::JobsError;
 use topics_server_metering::schedule::ports::ScheduleHost;
+use topics_server_providers::registry::Registry;
 use topics_server_tasks::pure::{board_parking, js_text};
 use topics_server_tasks::side::cards::{origin_notice, task_id_prefix};
 use topics_server_tasks::side::misc::{board_actions, dedupe};
@@ -31,18 +33,14 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "note_and_wire_blocker" => note_and_wire(env, arg(args, 0)),
         "topic_is_node_run" => topic_is_node_run(env, first(args)),
         "resolve_reserved_ask_classes" => reserved_ask_classes(env),
-        "title_better" => title_better(arg(args, 0)),
+        "title_better" => title_better(env, arg(args, 0)),
         "invalidate_probe_cache" => {
             probe_cache(env).invalidate(first(args));
             Ok(Value::Null)
         }
         "probe_url" => probe_url(env, first(args)),
         "decide_post_land_reap" => decide_reap(arg(args, 0)),
-        "set_closed_topic" => {
-            // Fire-and-forget inside an archive: the retirement after it must still be written.
-            let _ = not_wired("server-attention::AttentionStore::set_closed");
-            Ok(Value::Null)
-        }
+        "set_closed_topic" => set_closed_topic(env, first(args)),
         "record_retirement" => record_retirement(env, first(args), text(arg(args, 1))),
         "parked_edge_event" => Ok(parked_edge_event(arg(args, 0))),
         "record_path_event" => record_path_event(env, first(args), text(arg(args, 1))),
@@ -95,8 +93,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
 
 fn confirm_card_origin(env: &Env, raw: &Value) -> Answer {
     let origin: origin_notice::CardOriginInput = serde_json::from_value(given(raw)).map_err(failed)?;
-    let board = env.board();
-    let written = write(env, move |c| Ok(origin_notice::confirm_card_origin(c, &*board, &origin)))?;
+    let written = with_service(env, move |c, _, board| Ok(origin_notice::confirm_card_origin(c, board, &origin)))?;
     Ok(json!(written))
 }
 
@@ -157,15 +154,26 @@ fn reserved_ask_classes(env: &Env) -> Answer {
     Ok(json!(out))
 }
 
-/// The cases `betterTitle` leaves alone; past them it needs a model.
-fn title_better(card: &Value) -> Answer {
-    let title_text = js_text::trim(text(&card["text"]));
-    let description = js_text::trim(text(&card["description"]));
-    let already_good = !title_text.ends_with('…') && js_text::len(title_text) <= title::TITLE_ALREADY_GOOD;
-    if title_text.is_empty() || already_good || description.is_empty() || js_text::len(description) < js_text::len(title_text) {
-        return Ok(Value::Null);
+/// `betterTitle` with the default provider: `null` leaves the title as it is.
+fn title_better(env: &Env, card: &Value) -> Answer {
+    let Some(providers) = env.app.services.find::<Registry>() else { return missing("server-providers::registry::Registry (card title)") };
+    let Some(provider) = providers.default_name().filter(|name| providers.try_get(Some(name)).is_some()) else { return Ok(Value::Null) };
+    Ok(json!(title::better_title(&*env.board(), &provider, text(&card["text"]), card["description"].as_str())))
+}
+
+/// Fire-and-forget inside an archive: the retirement after it must still be written.
+fn set_closed_topic(env: &Env, topic_id: &str) -> Answer {
+    match env.app.services.find::<Mutex<AttentionStore>>() {
+        Some(store) if !topic_id.is_empty() => {
+            let subject = topics_server_attention::api::topic_subject(topic_id);
+            store.lock().unwrap_or_else(PoisonError::into_inner).set_closed(&subject, Some(true), None, None);
+        }
+        Some(_) => {}
+        None => {
+            let _ = not_wired("server-attention::AttentionStore::set_closed");
+        }
     }
-    missing("server-providers::complete (card title)")
+    Ok(Value::Null)
 }
 
 fn probe_cache(env: &Env) -> Arc<UrlProbeCache> {
@@ -291,10 +299,21 @@ fn scheduled(
     })
 }
 
+/// `recordSubjectNotice` with the light on: the store writes the row and tells.
+fn light_subject(env: &Env, notice: &Value) -> Answer {
+    let Some(store) = env.app.services.find::<Mutex<AttentionStore>>() else {
+        return missing("server-attention::record_subject_notice (lighting a subject)");
+    };
+    let subject = topics_server_attention::api::job_subject(text(&notice["cardId"]));
+    let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
+    record_subject_notice(&mut store, &subject, text(&notice["title"]), notice["body"].as_str(), text(&notice["dedupeKey"]), true);
+    Ok(empty_object())
+}
+
 /// `recordSubjectNotice` with `lights: false`: a row of the history and its frame.
 fn record_scheduled_notice(env: &Env, notice: &Value) -> Answer {
     if notice["lights"] != json!(false) {
-        return missing("server-attention::record_subject_notice (lighting a subject)");
+        return light_subject(env, notice);
     }
     let row = topics_server_db::notification_log::RecordInput {
         kind: "other".into(),
