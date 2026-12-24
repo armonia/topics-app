@@ -192,6 +192,12 @@ test.describe("consumi in the dashboard", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-in-dashboard-chiaro.png") });
     await page.emulateMedia({ colorScheme: "dark" });
 
+    // Refused for want of the person: the view says what to do, and the hub hears nothing.
+    await page.route("**/api/hub/project-settings", (route) => route.fulfill({ status: 403, json: { code: "person_only" } }), { times: 1 });
+    await decide.getByTestId("hub-usage-raise").click();
+    await expect(pane.getByTestId("hub-usage-failure")).toContainText("Serve la tua firma");
+    expect(hub!.posts.filter((p) => p.path === "project-settings")).toEqual([]);
+
     // The raise goes to the hub, and the view reads the new cap back.
     await decide.getByTestId("hub-usage-raise").click();
     await expect.poll(() => hub!.posts).toContainEqual({ path: "project-settings", name: "studio-x", budgetPct: 35 });

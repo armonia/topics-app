@@ -69,8 +69,12 @@ export function useSessionBudgetPath(sessionKey: string | null | undefined): str
   return sessionKey && path?.key === sessionKey ? path.path : null;
 }
 
-/** One of the three answers to the brake; reads again right after. False when the server refused. */
-export async function answerWeeklyBudget(hubProject: string, action: 'continue' | 'raise' | 'leave', pct?: number): Promise<boolean> {
+/** What to say for an answer that did not pass: a `person_only` refusal is not the network's fault. */
+export const WEEKLY_ANSWER_ERROR = { person_only: 'weeklyBudget.personOnly', failed: 'weeklyBudget.strip.failed' } as const;
+export type WeeklyAnswerOutcome = 'ok' | keyof typeof WEEKLY_ANSWER_ERROR;
+
+/** One of the three answers to the brake; reads again right after. */
+export async function answerWeeklyBudget(hubProject: string, action: 'continue' | 'raise' | 'leave', pct?: number): Promise<WeeklyAnswerOutcome> {
   try {
     const res = await apiFetch(`/api/usage/weekly-budgets/${encodeURIComponent(hubProject)}/${action}`, {
       method: 'POST',
@@ -79,9 +83,11 @@ export async function answerWeeklyBudget(hubProject: string, action: 'continue' 
       headers: { 'content-type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(pct != null ? { pct } : {}),
     });
+    const refusal = res.ok ? null : ((await res.json().catch(() => null)) as { code?: unknown } | null);
     await read();
-    return res.ok;
+    if (res.ok) return 'ok';
+    return refusal?.code === 'person_only' ? 'person_only' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }

@@ -9,7 +9,9 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TASKS_DDL, TASKS_FK_STUBS_DDL } from "../db/test-schema";
+import { setRootAnchorForTests } from "../lib/person-key-store";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
+import { topicsHome } from "../services/daemon-state";
 import type { AppContext } from "../types";
 import { parseHubBudgets, setHubBudgetSnapshotForTests } from "../usage/hub-project-budget";
 import { createUsageRouter } from "./usage";
@@ -59,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   if (savedRequire === undefined) delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
   else process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = savedRequire;
+  setRootAnchorForTests(undefined);
   clearTestKey();
   setHubBudgetSnapshotForTests(null);
 });
@@ -83,6 +86,14 @@ describe("POST /api/usage/weekly-budgets/:project/…", () => {
     const { d, router } = setup();
     for (const action of ACTIONS) expect((await answer(router, action, { headers: { ...INTERFACE_MARK } })).status).toBe(200);
     expect(weeklyBudgetRows(d)[0]).toMatchObject({ capPct: 80 });
+  });
+
+  test("behind the root anchor with no key registered, the click in the app still answers", async () => {
+    setRootAnchorForTests(join(topicsHome(), "no-such-anchor.pub"));
+    const { d, router } = setup();
+    for (const action of ACTIONS) expect((await answer(router, action, { headers: { ...INTERFACE_MARK } })).status).toBe(200);
+    expect(weeklyBudgetRows(d)[0]).toMatchObject({ capPct: 80 });
+    expect((await answer(router, "raise", { headers: { ...INTERFACE_MARK, "x-agent-token": "t" } })).status).toBe(403);
   });
 
   test("where the person's signature is required, the signed answer passes and the bare mark does not", async () => {
