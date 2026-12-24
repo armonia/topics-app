@@ -245,3 +245,19 @@ fn a_crashed_turn_is_closed_and_answers_502() {
         assert!(names(&port).contains(&step.to_string()), "{step}");
     }
 }
+
+#[tokio::test]
+async fn owed_answers_come_back_when_the_provider_or_the_fallback_fails() {
+    let extra = json!({ "relay": true, "owed": { "answers": [{ "content": "yes" }] }, "providers": {}, "topic": null, "provider": { "name": "x" }, "completeError": "down" });
+    for woken_refusal in [true, false] {
+        let port = FakePort::new(world(extra.clone()));
+        let Outcome::Proceed(mut scope) = intake(&port, &IntakeState::default(), request(say("go"))) else { panic!("should proceed") };
+        if woken_refusal {
+            scope.is_woken = true;
+            assert!(resolve_turn_provider(&port, &mut scope).is_some());
+        } else {
+            assert!(run_http_fallback(&port, &scope, &json!([])).await.is_err());
+        }
+        assert!(names(&port).contains(&"notCarried".to_string()));
+    }
+}
