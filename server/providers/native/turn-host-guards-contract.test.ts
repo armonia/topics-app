@@ -228,6 +228,7 @@ const HOLE_FORMS = [
   `find src -type f -exec mv {} /tmp/${tag}-q/ \\; && rm -rf /tmp/${tag}-q`, `find src -type f -exec mv -t /tmp/${tag}-q {} + && rm -rf /tmp/${tag}-q`, `find src -maxdepth 0 -exec ln -s ${nowhere} /tmp/${tag}-f \\; && rm -rf /tmp/${tag}-f/`,
   `find /tmp/${tag}-logs -exec mv {} /tmp/${tag}-q/ \\; && rm -rf /tmp/${tag}-q`, "find . -maxdepth 0 -exec git reset -q --hard \\;", "find . -name .git -execdir git clean -d --force \\;", "find . -maxdepth 0 -exec git -C {} stash clear \\;", "find . -name .git -execdir git status --short \\;",
   `mv src /tmp/${tag}-d/b-$(cat ../V) && rm -rf /tmp/${tag}-d`, `mv /tmp/${tag}-d/b-$(cat ../V) /tmp/${tag}-d/b && rm -rf /tmp/${tag}-d`, `mv src /tmp/${tag}-d/x/../b-$ID && rm -rf /tmp/${tag}-d`,
+  `mv src /tmp/${tag}-d/diff-$A..$B && rm -rf /tmp/${tag}-d`, `mv /tmp/${tag}-d/$V..bak /tmp/${tag}-d/p && rm -rf /tmp/${tag}-d`, `mv src /tmp/${tag}-d/$N/../x && rm -rf /tmp/${tag}-d`,
   `mv src /tmp/${tag}-d/$NAME && rm -rf /tmp/${tag}-d`, `mv src "/tmp/${tag}-d/b-$STAMP"; rm -rf /tmp/${tag}-d`, `mv src /tmp/${tag}-b-$ID && rm -rf /tmp/${tag}-b-*`, `ln -s ${nowhere} /tmp/${tag}-d/$NAME && rm -rf /tmp/${tag}-d/*`,
   `mv /tmp/${tag}-d/tool-$(uname -m) /tmp/${tag}-d/tool && rm -rf /tmp/${tag}-d`, `cd /tmp/${tag}-d && mv tool-$V tool && rm -rf /tmp/${tag}-d`, `mv /tmp/${tag}-x-* /tmp/${tag}-o/ && rm -rf /tmp/${tag}-o`, `mv notes.txt /tmp/${tag}-n-$(date +%s) && rm -rf /tmp/${tag}-work`, `find src -type f -exec mv {} /tmp/${tag}-d/$D/ \\; && rm -rf /tmp/${tag}-d`,
 ];

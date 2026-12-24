@@ -209,8 +209,12 @@ pub fn partial_word(w: &Word, st: &St) -> Option<String> {
         }
         break;
     }
-    // A `..` written after the unknown part can climb anywhere; one inside `$(...)` says nothing about the path.
-    if pieces[read..].iter().any(|p| matches!(p, Part::Literal { value, .. } | Part::Single { value, .. } | Part::AnsiC { value, .. } if value.contains(".."))) {
+    // A `..` folder written after the unknown part can climb anywhere; `$A..$B` or one inside `$(...)` climbs nothing.
+    let rest: String = pieces[read..].iter().map(|p| match p {
+        Part::Literal { value, .. } | Part::Single { value, .. } | Part::AnsiC { value, .. } => value.as_str(),
+        _ => "_",
+    }).collect();
+    if rest.split('/').any(|segment| segment == "..") {
         return None;
     }
     let (folder, name) = match known.rfind('/') {
