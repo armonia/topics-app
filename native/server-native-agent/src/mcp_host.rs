@@ -9,16 +9,16 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::http::HeaderMap;
 use serde_json::{json, Map, Value};
-use topics_server_native_agent::mcp::{connect_mcp_server, McpConnection as Child};
-use topics_server_native_agent::ports::{McpChildEnv, TopicsHandlers};
-use topics_server_native_agent::tools::topics::TopicsArgs;
-use topics_server_native_agent::api::ToolSpec;
+use crate::mcp::{connect_mcp_server, McpConnection as Child};
+use crate::ports::{McpChildEnv, TopicsHandlers};
+use crate::tools::topics::TopicsArgs;
+use crate::api::ToolSpec;
 use topics_server_system_around::product::ports::ViewsShared;
 
-use crate::api::BridgeArgs;
-use crate::ports::{CookieScan, McpConnection, Ports, RoutePorts, ViewSummary};
-use crate::server::{node_platform, Bridge, Progress};
-use crate::{catalog, extras};
+use topics_server_mcp::api::BridgeArgs;
+use topics_server_mcp::ports::{CookieScan, McpConnection, Ports, RoutePorts, ViewSummary};
+use topics_server_mcp::server::{node_platform, Bridge, Progress};
+use topics_server_mcp::{catalog, extras};
 
 /// `withoutGatewayToken()` of `server/lib/child-env.ts`.
 pub struct ChildEnv;
