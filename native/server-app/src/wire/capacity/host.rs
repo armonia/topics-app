@@ -21,7 +21,7 @@ const FLEET: &str = "server-metering::machine::fleet::Fleet";
 const PEAKS: &str = "server-prompt::memory_gate::CardPeaks";
 
 #[derive(Clone)]
-pub(super) struct Host {
+pub(crate) struct Host {
     pub app: Arc<App>,
 }
 
