@@ -110,7 +110,7 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
           {proposed.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-proposed">{proposed.map(row)}</ul>}
           {proposed.length > 0 && rest.length > 0 && (
             <div className="border-b border-app-border-subtle px-1 py-1">
-              <Button variant="ghost" size="compact" icon={restOpen ? ChevronDown : ChevronRight} expanded={restOpen} testId="pl-rest-toggle" className="w-full justify-start coarse:min-h-11" onClick={() => setRestOpen((v) => !v)}>
+              <Button variant="ghost" size="compact" icon={restOpen ? ChevronDown : ChevronRight} expanded={restOpen} testId="pl-rest-toggle" className="h-auto! min-h-7 w-full justify-start whitespace-normal! py-1 text-left coarse:min-h-11" onClick={() => setRestOpen((v) => !v)}>
                 {tr('pl.rest', { what: countWords(rest, tr) })}
               </Button>
             </div>
