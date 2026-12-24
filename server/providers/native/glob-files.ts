@@ -22,6 +22,7 @@ import { isAbsolute, join } from "node:path";
 import { HEAVY_DIRS } from "../../lib/file-tree";
 import { isProtectedFromWalk } from "../../lib/protected-app-data";
 import { resolveSearchRoot } from "./search-root";
+import { isProtectedPath, protectedItems } from "../../lib/shell-guard";
 
 const GLOB_CHARS = /[*?[\]{}]/;
 
@@ -89,6 +90,7 @@ export async function globFiles(root: string, pattern: string, opts: GlobOptions
 
   const files: string[] = [];
   const skipped = new Set<string>();
+  const secrets = protectedItems();
   let entries = 0;
   let truncated = false;
 
@@ -104,6 +106,7 @@ export async function globFiles(root: string, pattern: string, opts: GlobOptions
     for (const entry of list) {
       if (++entries > maxEntries || files.length >= maxResults) { truncated = true; return; }
       const path = rel ? `${rel}/${entry.name}` : entry.name;
+      if (isProtectedPath(join(dir, entry.name), secrets)) continue;
       if (entry.isDirectory()) {
         if (dirsOnly && whole.match(path)) files.push(`${path}/`);
         // Without `**` each level has its own segment: a folder past the last

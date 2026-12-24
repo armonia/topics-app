@@ -52,6 +52,8 @@ export interface CodexExecArgsOptions {
   bridge?: { command: string; args: string[] } | null;
   /** Tier di reasoning già risolto, o null per non forzarlo. */
   reasoningEffort?: string | null;
+  /** The flags of the rule on protected folders (`lib/shell-guard-hook.ts` `codexGuardArgs`). */
+  guard?: string[];
 }
 
 /** L'argv di un turno di chat. */
@@ -91,6 +93,7 @@ function codexSharedFlags(opts: CodexExecArgsOptions, viaConfigSandbox: boolean)
   } else {
     args.push("--sandbox", opts.sandbox ?? "workspace-write");
   }
+  if (opts.guard) args.push(...opts.guard);
   if (opts.bridge) {
     args.push("-c", `mcp_servers.topics.command=${JSON.stringify(opts.bridge.command)}`);
     args.push("-c", `mcp_servers.topics.args=${JSON.stringify(opts.bridge.args)}`);
@@ -135,8 +138,9 @@ export function buildCodexForkArgs(opts: CodexExecArgsOptions & { parentThreadId
  * side-call ledger records; the text is read from the last agent message
  * (`parseCodexOneShotJsonl`).
  */
-export function buildCodexOneshotArgs(opts: { model?: string | null; reasoningEffort?: string; isolated?: boolean }): string[] {
+export function buildCodexOneshotArgs(opts: { model?: string | null; reasoningEffort?: string; isolated?: boolean; guard?: string[] }): string[] {
   const args = ["exec", "--json"];
+  if (opts.guard) args.push(...opts.guard);
   if (opts.model) args.push("--model", opts.model);
   if (opts.reasoningEffort) args.push("-c", `model_reasoning_effort=${JSON.stringify(opts.reasoningEffort)}`);
   if (opts.isolated) args.push(

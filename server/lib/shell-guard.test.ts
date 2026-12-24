@@ -1,0 +1,80 @@
+/**
+ * The shell rule on the protected folders and credentials. On a made-up home,
+ * never the real one.
+ *
+ * @covers PERMPOL-03
+ * @covers RT-11
+ */
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { allowedLines, makeSecretHome, PROTECTED_FILES, refusedLines } from "../../tests/helpers/protected-shell-lines";
+import { decide } from "../providers/native/permissions";
+import { buildCodexArgs, buildCodexForkArgs, buildCodexResumeArgs } from "../providers/codex/args";
+import { codexGuardArgs, shellGuardCommand } from "./shell-guard-hook";
+
+let home: string;
+const saved = { HOME: process.env.HOME, TOPICS_HOME: process.env.TOPICS_HOME };
+beforeAll(() => {
+  home = makeSecretHome(realpathSync(mkdtempSync(join(tmpdir(), "topics-secret-home-"))));
+  process.env.HOME = home;
+  process.env.TOPICS_HOME = join(home, ".topics");
+});
+afterAll(() => {
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+const allowed = (command: string): boolean => decide("bash", { command }, "yolo", { cwd: home }).allow;
+
+describe("the shell of an agent and the protected places", () => {
+  test("a line that leads there is refused, at every level", () => {
+    expect(refusedLines(home).filter(allowed)).toEqual([]);
+  });
+
+  test("ordinary work runs", () => {
+    expect(allowedLines().filter((c) => !allowed(c))).toEqual([]);
+  });
+
+  test("a line too long to judge is refused at once, and a long heredoc of data is not", () => {
+    const started = performance.now();
+    expect(allowed(`ls ${"a ".repeat(50_000)}`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(allowed(`cat <<'EOF' > work/big.txt\n${"words of a file\n".repeat(5_000)}EOF`)).toBe(true);
+  });
+
+  test("the hook of a CLI that asks nobody refuses the same calls", async () => {
+    const command = shellGuardCommand(join(home, ".topics"));
+    const run = async (tool_name: string, tool_input: Record<string, unknown>): Promise<number> => {
+      const proc = Bun.spawn(["sh", "-c", command], { stdin: new Blob([JSON.stringify({ tool_name, tool_input, cwd: home })]), stderr: "pipe", env: { ...process.env } });
+      return proc.exited;
+    };
+    for (const file of PROTECTED_FILES) {
+      expect([file, await run("Read", { file_path: join(home, file) })]).toEqual([file, 2]);
+      expect([file, await run("Bash", { command: `cat ${file}` })]).toEqual([file, 2]);
+    }
+    expect(await run("PowerShell", { command: "Get-Content .ssh\\id_fake" })).toBe(process.platform === "win32" ? 2 : 0);
+    expect(await run("Bash", { command: "cat notes/letter.txt" })).toBe(0);
+    expect(await run("Read", { file_path: "notes/letter.txt" })).toBe(0);
+    expect(await run("Grep", { pattern: "made", path: "work" })).toBe(0);
+    expect(await run("Grep", { pattern: "made" })).toBe(2);
+  }, 60_000);
+
+  test("Codex gets it on every turn, and its Windows shell passes the refusal on", async () => {
+    const guard = codexGuardArgs(join(home, ".topics"));
+    for (const args of [buildCodexArgs({ guard }), buildCodexResumeArgs({ guard, threadId: "t" }), buildCodexForkArgs({ guard, parentThreadId: "t" })]) {
+      expect(args).toContain("--dangerously-bypass-hook-trust");
+      expect(args.join(" ")).toContain("hooks.PreToolUse=");
+    }
+    const flag = guard[guard.indexOf("-c") + 1]!;
+    const { hooks } = Bun.TOML.parse(flag) as { hooks: { PreToolUse: [{ hooks: [{ command: string; command_windows: string }] }] } };
+    const { command, command_windows } = hooks.PreToolUse[0].hooks[0];
+    const argv = process.platform === "win32" ? ["powershell.exe", "-NoProfile", "-Command", command_windows] : ["sh", "-c", command];
+    const code = async (line: string) => Bun.spawn(argv, { stdin: new Blob([JSON.stringify({ tool_name: "Bash", tool_input: { command: line }, cwd: home })]), stderr: "pipe", env: { ...process.env } }).exited;
+    expect(await code("cat .ssh/id_fake")).toBe(2);
+    expect(await code("cat notes/letter.txt")).toBe(0);
+  }, 60_000);
+});

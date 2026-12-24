@@ -33,6 +33,7 @@ import { readSlashCommandSource } from "../../lib/slash-command-source";
 import { htmlToMarkdown } from "../../lib/html-to-markdown";
 import { protectedDirExcludes } from "../../lib/protected-app-data";
 import { isTopicsSecretPath } from "../../lib/topics-secret-path";
+import { isProtectedPath, protectedBelow, reachesProtected } from "../../lib/shell-guard";
 import { globAnswer, globFiles } from "./glob-files";
 import { reachesTopicsFolder, resolveSearchRoot } from "./search-root";
 import { imageShape } from "../../services/image-shape";
@@ -190,18 +191,18 @@ function safePath(ctx: ToolContext, p: string): string {
   if (rel.startsWith("..") || isAbsolute(rel)) {
     throw new Error(`percorso fuori dalla workspace: ${p}`);
   }
-  if (isTopicsSecretPath(abs)) refuseTopicsSecret(p);
+  if (isTopicsSecretPath(abs) || isProtectedPath(abs)) refuseTopicsSecret(p);
   return abs;
 }
 
-/** The folder Topics keeps for itself is in nobody's workspace, also when that is a folder above it. */
+/** Topics' secrets and the credentials of the home are in nobody's workspace, also when that is a folder above them. */
 function refuseTopicsSecret(asked: string): never {
-  throw new Error(`a protected folder of Topics, not opened: ${asked}`);
+  throw new Error(`a protected folder or credentials file, not opened: ${asked}`);
 }
 
 /** For a file about to be opened, links followed. */
 function requireNotTopicsSecret(path: string, asked: string): void {
-  if (isTopicsSecretPath(path) || reachesTopicsFolder(path)) refuseTopicsSecret(asked);
+  if (isTopicsSecretPath(path) || reachesTopicsFolder(path) || reachesProtected(path)) refuseTopicsSecret(asked);
 }
 
 /**
@@ -837,6 +838,8 @@ export async function executeTool(
         const args = ["-rn", "--color=never"];
         if (input.glob) args.push(`--include=${String(input.glob)}`);
         for (const ex of protectedDirExcludes(where.root, where.home)) args.push(`--exclude-dir=${ex}`);
+        // By name, which is all grep takes: a namesake elsewhere in the same search is left out too.
+        for (const rel of protectedBelow(where.root)) args.push(`--exclude-dir=${rel.at(-1)}`, `--exclude=${rel.at(-1)}`);
         args.push("-e", String(input.pattern), where.root); // `-e`: a leading `-` is a pattern, not an option
         const { out, code } = await runCommand("/usr/bin/grep", args, resolve(ctx.workspace), 30_000);
         // grep esce 1 quando non trova niente: è una risposta, non un errore.
