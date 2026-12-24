@@ -157,20 +157,36 @@ export function isVerifiedPerson(req: Request, db: Database | null | undefined, 
 
 /**
  * Is this request the person's by the interface alone (no agent credential, no signature)? For the oks on
- * cards: the board closes them under its own name and an ok from the person's screens asks for nothing more
- * (card b08e24b5). Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
+ * cards, which the board closes under its own name (card b08e24b5), and for the confirmation of a mail or a
+ * Google write (card b1e75300): both ask for a click and nothing more. Actions that widen the agents' permissions never use this: they use `isVerifiedPerson`.
  */
 export function isPersonByInterface(req: Request, db: Database | null | undefined, home: string = topicsHome()): boolean {
   return resolveRequestSigner(req, db, home).kind === "human";
 }
 
-/** The 403 an agent gets on a reserved action: says why, and what is open to it instead. */
+/**
+ * Is this request the person's, for a setting of their own that gives the agents nothing (where the notices go)?
+ * With a key registered, `isVerifiedPerson`. With none, the interface is enough: registering a key behind the
+ * root anchor needs a paired phone, and a fresh Mac without one could never change the setting. An agent cannot
+ * bring that case back, the key file is root's. `TOPICS_REQUIRE_PERSON_SIGNATURE=1` still asks for the signature.
+ */
+export async function isPersonForOwnSetting(req: Request, db: Database | null | undefined, home: string = topicsHome()): Promise<boolean> {
+  if (await isVerifiedPerson(req, db, home)) return true;
+  if (process.env.TOPICS_REQUIRE_PERSON_SIGNATURE === "1" || !isPersonByInterface(req, db, home)) return false;
+  return (await currentPersonKey(home)) === null;
+}
+
+/**
+ * The 403 an agent gets on a reserved action. What holds differs: signed actions need the person's key, while
+ * the confirmation of a mail or a Google write only refuses a request carrying an agent credential. A local
+ * process imitating the interface is NOT refused there, by choice (one click, no signature).
+ */
 const PERSON_ONLY_CODE = "person_only";
 export function personOnlyBody(what: string): { error: string; code: string; link?: string } {
   // A person away from the Mac (a message on a channel) is sent to the PWA, where the passkey signs: the relay's
   // address when the installation has one, nothing otherwise (no address is ever written in the code).
   const link = leggiRelayUrl(process.env) ?? undefined;
-  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. An agent cannot, with any header`, code: PERSON_ONLY_CODE };
+  const body = { error: `${what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused`, code: PERSON_ONLY_CODE };
   return link ? { ...body, error: `${body.error}. From a phone, open ${link} and approve it with the passkey`, link } : body;
 }
 

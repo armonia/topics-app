@@ -221,7 +221,9 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   );
 }
 
-export function TaskTabsBar({ browser, hasWorkspacePanes, setWorkspaceOpen, toggleWorkspaceOpen, tr, workspaceOpen, workspacePaneCount }: {
+export function TaskTabsBar({ inline, browser, hasWorkspacePanes, setWorkspaceOpen, toggleWorkspaceOpen, tr, workspaceOpen, workspacePaneCount }: {
+  /** Without its own row: the phone head of a delivery to judge hosts the two buttons. */
+  inline?: boolean;
   browser: TaskBrowserGroupLayout;
   hasWorkspacePanes: boolean;
   setWorkspaceOpen: Dispatch<SetStateAction<boolean>>;
@@ -233,7 +235,7 @@ export function TaskTabsBar({ browser, hasWorkspacePanes, setWorkspaceOpen, togg
   // The conversation is the default and owns the column: only the workspace
   // is a place to go to, so it is the only entry left on this bar.
   return (
-<div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-app-border px-3 py-1.5">
+<div className={`flex shrink-0 items-center gap-1 ${inline ? '' : 'flex-wrap border-b border-app-border px-3 py-1.5'}`}>
         <button type="button" data-testid="task-workspace-toggle" data-open={workspaceOpen ? '1' : '0'} aria-expanded={workspaceOpen}
           onClick={toggleWorkspaceOpen}
           className="ml-auto flex min-w-0 items-center gap-1 rounded px-2 py-1 text-compact leading-4 text-app-text-muted hover:bg-black/5 dark:hover:bg-white/5 hover:text-app-text coarse:min-h-11">

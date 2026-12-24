@@ -1,7 +1,7 @@
 /**
  * CHI riceve una push. Una domanda sola, in un posto solo.
  *
- * Viveva dentro `sendPushToAll` come `WHERE enabled = 1`, e quel predicato
+ * Viveva dentro `sendNotice` come `WHERE enabled = 1`, e quel predicato
  * rispondeva a una domanda sola su due: diceva chi ha SPENTO le notifiche, non
  * chi ha ancora il diritto di riceverle. Revocare un dispositivo gli chiudeva le
  * socket e gli negava l'API, ma la push continuava ad arrivargli — titoli di
@@ -32,6 +32,9 @@ export interface DeliverableSubscription {
   when_open: string | null;
   /** The name the settings list shows: the delivery log names the device with it. */
   device_label: string | null;
+  /** Whose preferences it follows, and which channel it is (`notices/`). */
+  auth_device_id: string | null;
+  user_agent: string | null;
 }
 
 /**
@@ -65,7 +68,7 @@ export interface DeliverableSubscription {
  */
 export function deliverableSubscriptions(db: RecipientsDb): DeliverableSubscription[] {
   return db.query(
-    `SELECT ps.endpoint, ps.keys_p256dh, ps.keys_auth, ps.when_open, ps.device_label
+    `SELECT ps.endpoint, ps.keys_p256dh, ps.keys_auth, ps.when_open, ps.device_label, ps.auth_device_id, ps.user_agent
        FROM push_subscriptions ps
        LEFT JOIN devices d ON d.id = ps.auth_device_id
       WHERE ps.enabled = 1

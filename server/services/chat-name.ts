@@ -4,11 +4,12 @@
  * how it starts, not what it is about.
  */
 import { ownWords, SECOND_LOOK_AT } from "../../shared/chat-name";
+import { readableAnswers } from "../../shared/open-questions";
 import { ripulisci } from "./task-title";
 
 interface Said { role: string; content: string }
 
-const words = (content: string): string => ownWords(content).replace(/```[\s\S]*?```/g, "").trim();
+const words = (content: string): string => readableAnswers(ownWords(content)).replace(/```[\s\S]*?```/g, "").trim();
 
 function talk(messages: readonly Said[], long: boolean): string {
   const said = messages.map((m) => ({ who: m.role === "user" ? "User" : "Assistant", text: words(m.content) })).filter((m) => m.text);

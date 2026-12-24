@@ -1,0 +1,21 @@
+#!/bin/sh
+# Keeps the Claude Code CLI of a Linux node on the latest release (MSEL-14). Run as
+# root by topics-claude-update.timer, installed by node-pool.
+#
+# The CLI's own updater cannot do it here: node-pool's recipe installs it with npm
+# as root, on purpose (no job of the node may replace it), and the server runs as
+# `topics`. A node left behind does not list the successor model, so its cards go
+# to another machine.
+set -eu
+PKG=@anthropic-ai/claude-code
+home=${TOPICS_NODE_HOME:-/home/topics}
+# A native install under the server user wins over PATH, as in resolveCliPath.
+if [ -d "$home/.local/share/claude/versions" ]; then
+  exec su - topics -c '"$HOME/.local/bin/claude" update'
+fi
+want=$(npm view "$PKG" version)
+have=$(claude --version 2>/dev/null | cut -d' ' -f1)
+if [ "$have" != "$want" ]; then
+  npm install -g --silent "$PKG@$want"
+fi
+echo "claude ${have:-absent} -> $(claude --version | cut -d' ' -f1)"

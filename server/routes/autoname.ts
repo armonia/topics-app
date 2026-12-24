@@ -7,6 +7,8 @@ import { chatNameDue } from "../../shared/chat-name";
 export interface AutoNameDeps {
   resolveProvider: (topic?: Topic | null) => AIProvider;
   detectProjectPathFromMessages: (messages: { role: string; content: string }[]) => string | null;
+  /** The one binding gateway: nobody signs this bind, so it never loosens the chat. */
+  bindTopicToProject: (topicId: string, targetDir: string) => boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface AutoNameDeps {
  */
 export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): RouteHandler {
   const { json, getTopicById, loadLocalMessages, saveSingleTopic, broadcastToAll, slugify, matchRoute } = ctx;
-  const { resolveProvider, detectProjectPathFromMessages } = deps;
+  const { resolveProvider, detectProjectPathFromMessages, bindTopicToProject } = deps;
 
   // Every open window asks at the end of the same turn: one call is enough.
   const naming = new Set<string>();
@@ -73,10 +75,7 @@ export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): Route
         // sets projectPath, the loser sees the field already populated.
         const freshTopic = getTopicById(params.id);
         if (freshTopic && !freshTopic.projectPath && !isGlobalOrchestratorTopic(ctx.db, freshTopic.id)) {
-          freshTopic.projectPath = suggestedProject;
-          freshTopic.updatedAt = new Date().toISOString();
-          saveSingleTopic(freshTopic);
-          broadcastToAll({ type: "topic:updated", topic: freshTopic });
+          bindTopicToProject(freshTopic.id, suggestedProject);
         }
       }
 

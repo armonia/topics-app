@@ -7,7 +7,7 @@
  * the wiring (and stays under the size gate).
  */
 import type { GcForeignMode } from "../../shared/worktree-settings";
-import type { GcWorktree, TaskStatus, WorktreeGcSummary } from "./worktree-gc";
+import { normalizeKeepReason, type GcWorktree, type TaskStatus, type WorktreeGcSummary } from "./worktree-gc";
 import { planOverCap } from "./worktree-cap";
 import { planSweep, weighFolders, type PlannedOutcome } from "./worktree-gc-dryrun";
 import { previewRoot, removeMergedForeign, type RootPassDeps } from "./worktree-gc-root-pass";
@@ -20,6 +20,8 @@ export interface GcSettings {
   maxPerProject: number;
   /** Days a quarantined ghost folder is kept; absent = the default. */
   quarantineDays?: number;
+  /** Work out the plan and log it, remove nothing. */
+  listOnly?: boolean;
 }
 
 /** A row as the passes see it. */
@@ -52,6 +54,10 @@ export interface PassesCtx {
   taskOf: (worktreeId: string) => { taskId: string; status: TaskStatus; archived: boolean } | { taskId: null };
   isInFlight: (taskId: string) => boolean;
   liveInside: (absPath: string) => boolean;
+  /** Reads who is where once, for the pass that starts. */
+  refreshHolders: () => Promise<void>;
+  /** Why the folder stays as of that read: the preview's stand-in for the question the real pass asks again. */
+  heldAsRead: (absPath: string, rowId: string) => string | null;
   /** A preview or a script of Topics is running in this worktree. */
   busyInside: (wt: GcRow) => boolean;
   slim: (absPath: string) => Promise<unknown>;
@@ -86,6 +92,7 @@ export async function capPass(ctx: PassesCtx, projectId?: string): Promise<numbe
   const counted = new Map<string, number>();
   for (const w of rows) if (inRootOf.get(w.id) && w.status !== "error") counted.set(w.projectId, (counted.get(w.projectId) ?? 0) + 1);
   const overCap = (id: string) => (counted.get(id) ?? 0) > settings.maxPerProject;
+  if ([...counted.keys()].some(overCap)) await ctx.refreshHolders();
   const plans = planOverCap(rows.map((w) => {
     let exempt = false;
     if (inRootOf.get(w.id) && overCap(w.projectId)) {
@@ -124,12 +131,33 @@ export function foreignPass(ctx: PassesCtx): Promise<number> {
   return removeMergedForeign(ctx.rows(), ctx.removeForeign);
 }
 
+/** A list-only pass: the plan, logged, in the shape of a pass that kept everything. */
+export function listOnlySummary(plan: GcPlan): WorktreeGcSummary & { listOnly: true } {
+  const goes = (e: GcPlan["entries"][number]) => e.planned && e.action === "judge"
+    ? e.planned.action !== "keep" && e.planned.action !== "error"
+    : e.action === "quarantine" || e.action === "purge" || e.action === "close-row";
+  const keptReasons: Record<string, number> = {};
+  for (const e of plan.entries) {
+    const reason = goes(e) ? "solo elenco: si toglierebbe" : normalizeKeepReason(e.planned?.reason || e.reason);
+    keptReasons[reason] = (keptReasons[reason] ?? 0) + 1;
+    if (goes(e)) console.log(`[worktree-gc] list only, would go: ${e.absPath} (${e.action === "judge" ? e.planned!.action : e.action})`);
+  }
+  const total = plan.entries.length;
+  console.log(`[worktree-gc] list only: ${plan.entries.filter(goes).length} of ${total} would go, nothing removed`);
+  return {
+    total, kept: total, keptReasons, reaped: 0, archived: 0, abandoned: 0, unbound: 0, freed: 0,
+    residueCommitted: 0, slimmed: 0, slimmedBytes: 0, errors: 0, listOnly: true,
+  };
+}
+
 /** The preview: the real decision code over every folder and row, effects stubbed, nothing written. */
 export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}): Promise<GcPlan> {
   const settings = ctx.readSettings();
+  await ctx.refreshHolders();
+  const heldNow = async (w: { id: string; absPath: string }) => ctx.heldAsRead(w.absPath, w.id);
   const scanned = ctx.canScanRoot() ? await previewRoot(ctx.rootDeps()) : null;
   const population = await ctx.population({ repair: false });
-  const outcomes = await planSweep(ctx.previewDeps(population, settings), population.map(asGc));
+  const outcomes = await planSweep({ ...ctx.previewDeps(population, settings), heldNow }, population.map(asGc));
   // The foreign pass (gc_foreign = merged) in the plan: the same function as the
   // real one, with removal swapped for a "yes" that records the id. Without it
   // the plan showed `keep` on entries the real pass then removes.
@@ -138,6 +166,7 @@ export async function previewPass(ctx: PassesCtx, opts: { weigh?: boolean } = {}
   if (settings.gcForeign === "merged") {
     await removeMergedForeign(ctx.rows(), {
       ...ctx.removeForeign,
+      heldNow,
       remove: async (id) => { foreignPlanned.add(id); return true; },
       onKept: (id, reason) => { foreignKept.set(id, reason); },
       log: () => undefined,

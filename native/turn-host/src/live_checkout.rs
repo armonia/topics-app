@@ -65,6 +65,21 @@ fn expand_home(p: &str) -> String {
     }
 }
 
+/// A folder as the command's shell holds it: on Windows that is Git Bash, and
+/// `cd ..` from `/c` leads to its root, not to `C:\\`.
+fn in_shell(p: &str) -> String {
+    if cfg!(windows) {
+        return crate::js_path::to_git_bash(p);
+    }
+    p.to_string()
+}
+
+/// The same folder as git can open it (a drive, a network share); none when only the shell knows where it is.
+fn on_disk(p: &str) -> Option<String> {
+    let native = crate::js_path::from_bash(p);
+    (!cfg!(windows) || !native.starts_with('/') || native.starts_with("//")).then_some(native)
+}
+
 fn normalize(p: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let unified = p.replace('\\', "/");
@@ -113,8 +128,10 @@ fn rewrites_index_or_tree(args: &[String], temp_index: bool, top: &str, at: &str
             let Some(k) = rest.iter().position(|a| a == "--prefix" || a.starts_with("--prefix=")) else { return true };
             let value = if rest[k] == "--prefix" { rest.get(k + 1).cloned() } else { Some(rest[k]["--prefix=".len()..].to_string()) };
             let Some(value) = value.filter(|v| !v.is_empty() && !v.contains(['$', '`'])) else { return true };
-            let target = normalize(&join(at, &expand_home(&value)));
-            let root = normalize(top);
+            let Some(value) = on_disk(&expand_home(&value)) else { return true };
+            let fold = |p: String| if cfg!(windows) { p.to_lowercase() } else { p };
+            let target = fold(normalize(&join(at, &value)));
+            let root = fold(normalize(top));
             target == root || target.starts_with(&format!("{root}/"))
         }
         "rm" => true,
@@ -189,14 +206,14 @@ pub fn refusal(command: &str, cwd: &Path, root: &str) -> Option<String> {
     static TOKENS: OnceLock<Regex> = OnceLock::new();
     static SEGMENTS: OnceLock<Regex> = OnceLock::new();
     static GIT_IN: OnceLock<Regex> = OnceLock::new();
-    let mut dir = cwd.to_string_lossy().into_owned();
+    let mut dir = in_shell(&cwd.to_string_lossy());
     let mut exported = false;
     let stripped = strip_heredocs(command);
     for segment in re(&SEGMENTS, r"&&|\|\||;|\||\n").split(&stripped) {
         let tokens: Vec<String> = re(&TOKENS, r#""[^"]*"|'[^']*'|\S+"#).find_iter(crate::js_text::trim(segment)).map(|m| unquote(m.as_str())).collect();
         if tokens.first().map(String::as_str) == Some("cd") {
             if let Some(t) = tokens.get(1).filter(|t| !t.is_empty()) {
-                dir = join(&dir, &expand_home(t));
+                dir = join(&dir, &in_shell(&expand_home(t)));
                 continue;
             }
         }
@@ -207,11 +224,13 @@ pub fn refusal(command: &str, cwd: &Path, root: &str) -> Option<String> {
         }
         let Some(at) = tokens.iter().position(|t| t == "git" || re(&GIT_IN, r"^.*[(`]git$").is_match(t)) else { continue };
         let temp_index = exported || tokens[..at].iter().any(index_var);
-        let mut at_dir = dir.clone();
+        let mut at_dir = on_disk(&dir);
         let mut i = at + 1;
         while i < tokens.len() && tokens[i].starts_with('-') {
             if tokens[i] == "-C" && tokens.get(i + 1).is_some() {
-                at_dir = join(&at_dir, &expand_home(&tokens[i + 1]));
+                let to = expand_home(&tokens[i + 1]);
+                // From a root it does not matter where the shell stands; the rest git resolves itself.
+                at_dir = if is_absolute(&to) { on_disk(&to) } else { at_dir.map(|d| join(&d, &to)) };
                 i += 2;
             } else if tokens[i] == "-c" {
                 i += 2;
@@ -225,6 +244,9 @@ pub fn refusal(command: &str, cwd: &Path, root: &str) -> Option<String> {
         if !moves && !rewrites {
             continue;
         }
+        let Some(at_dir) = at_dir else {
+            return Some(format!("Refused: `git {}` would run in a folder that cannot be resolved from here, and a live checkout must not be touched by mistake. Name the folder from its drive (`C:/work/repo`).", args[0]));
+        };
         let Some(top) = live_top(&at_dir, root) else { continue };
         if moves {
             return Some(MOVES_HEAD.to_string());
@@ -266,6 +288,30 @@ mod tests {
         assert!(refusal(&format!("cd {other} && git checkout -b x"), cwd, &live).is_none());
         assert!(refusal("git checkout -b x", Path::new(&other), &live).is_none());
         assert!(refusal("cat <<EOF\ngit checkout -b x\nEOF", cwd, &live).is_none());
+        for d in [live, other] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    /// Git Bash spells the drive and the temp folder its own way: judged as
+    /// written, git found no such folder and the branch moved.
+    #[cfg(windows)]
+    #[test]
+    fn the_checkout_is_guarded_however_git_bash_spells_it() {
+        let live = repo("gb-live");
+        let other = repo("gb-other");
+        let (from, name) = (Path::new(&other), Path::new(&live).file_name().unwrap().to_string_lossy().into_owned());
+        let bash = crate::js_path::to_git_bash(&live);
+        let other_bash = crate::js_path::to_git_bash(&other);
+        for folder in [bash.clone(), bash.replacen("/c/", "/C/", 1), format!("/tmp/{name}"), format!("{other_bash}/../{name}"), format!("../{name}")] {
+            assert_eq!(refusal(&format!("cd {folder} && git checkout -b x"), from, &live).as_deref(), Some(MOVES_HEAD), "cd {folder}");
+            assert_eq!(refusal(&format!("git -C {folder} switch -c x"), from, &live).as_deref(), Some(MOVES_HEAD), "-C {folder}");
+        }
+        assert!(refusal(&format!("git checkout-index -a --prefix={bash}/"), Path::new(&live), &live).is_some());
+        // Another repository stays free, and what only the shell can place is refused.
+        assert!(refusal(&format!("cd {other_bash} && git checkout -b x"), Path::new(&live), &live).is_none());
+        assert!(refusal("cd /usr/src && git checkout -b x", from, &live).unwrap().contains("cannot be resolved"));
+        assert!(refusal("cd /usr/src && git status", from, &live).is_none());
         for d in [live, other] {
             std::fs::remove_dir_all(d).unwrap();
         }

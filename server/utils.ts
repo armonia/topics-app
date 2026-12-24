@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from "fs";
+import { limitedChatKeys, readChatTools } from "./lib/chat-tools";
 import { gunzipSync } from "zlib";
 import { readTranscriptJsonl } from "./lib/transcript-retention";
 import { writeFileAtomic } from "./lib/atomic-write";
@@ -15,6 +16,8 @@ import type {
 } from "./types";
 import { initDatabase } from "./db";
 import { isGuestSocketData } from "./lib/grants";
+import { announceForEachPerson } from "./notices/person-announce";
+import { noticePersonOf } from "./notices/preferences";
 import {
   osservatoreDaDispositivo, envelopeProgettoPer, vedeProgetto,
   type Osservatore, type TipoFrameProgetto,
@@ -203,6 +206,8 @@ export function createAppContext(baseDir: string): AppContext {
     pinnedMessages: Map<string, string[]>;
     disabledSources: Map<string, string[]>;
     forks: Map<string, ChatForkSql>;
+    /** Session keys of the chats born with a list of tools (CHAT-FORK-06). */
+    limitedChats: ReadonlySet<string>;
     /** One batched role lookup for the client-facing full Topic snapshot. */
     globalOrchestratorTopicIds: ReadonlySet<string>;
     /** Native sub-agent chat session key → the session key of its parent. */
@@ -243,6 +248,7 @@ export function createAppContext(baseDir: string): AppContext {
       pinnedMessages,
       disabledSources,
       forks: new Map(read<ChatForkSql>(stmts.getAllChatForks, stmts.getHalfChatForks).map((r) => [r.session_key, r])),
+      limitedChats: limitedChatKeys(db),
       globalOrchestratorTopicIds: listGlobalOrchestratorTopicIds(db),
       subagentParents: new Map(
         (subagentRows as Array<{ session_key: string; parent_session_key: string }>)
@@ -334,6 +340,8 @@ export function createAppContext(baseDir: string): AppContext {
     // livello sbagliato, cioè chi ha scelto «chiede prima» si vedrebbe
     // evidenziato «fa tutto».
     if (row.autonomy_level) topic.autonomyLevel = row.autonomy_level;
+    // null = follows the project / global default (see lib/permission-policy.ts)
+    if (row.permission_policy) topic.permissionPolicy = row.permission_policy;
     if (row.provider) topic.provider = row.provider;
     if (row.model) topic.model = row.model;
     // topics_routing (AICTRL-01, migration 20260922180000). NULL omitted:
@@ -381,6 +389,9 @@ export function createAppContext(baseDir: string): AppContext {
 
     const fork = rels ? rels.forks.get(row.session_key) : stmts.getChatFork.get(row.session_key) as ChatForkSql | null;
     if (fork) topic.forkedFrom = { topicId: fork.parent_id ?? null, name: fork.parent_name, atMessageId: fork.fork_point_message_id };
+
+    const tools = !rels || rels.limitedChats.has(row.session_key) ? readChatTools(db, row.session_key) : null;
+    if (tools) topic.tools = tools;
 
     return topic;
   }
@@ -436,6 +447,7 @@ export function createAppContext(baseDir: string): AppContext {
         // una sessione che non può né agire né consegnare il piano. Vedi la
         // migration 081 e l'invariante dichiarata in lib/autonomy-mode.ts.
         $autonomy_level: topic.autonomyLevel || 'auto-apply',
+        $permission_policy: topic.permissionPolicy ?? null,
         $provider: topic.provider || null,
         $model: topic.model || null,
         // topics_routing (AICTRL-01, migration 20260922180000). null preserves
@@ -605,7 +617,8 @@ export function createAppContext(baseDir: string): AppContext {
     return JSON.stringify(rest);
   }
 
-  function broadcastToAll(message: OutboundMessage) {
+  /** `ownFrame`: the frame as the person behind a device gets it (their notice preferences). Same type, never for guests. */
+  function broadcastToAll(message: OutboundMessage, ownFrame: ((deviceId: string | null) => OutboundMessage) | null = null) {
     const presentedMessage = presentTopicInOutboundMessage(withFrameMediaSizes(message));
     devValidateOutbound(presentedMessage);
     // The chat that opened a card hears its outcome (`card-outcome-wake`).
@@ -644,7 +657,8 @@ export function createAppContext(baseDir: string): AppContext {
       const guest = guests && isGuestSocket(ws);
       if (guest && !guests.mayReceiveFrame(ws.data, presentedMessage)) continue;
       // Built once per fan-out, and only when a guest is reached.
-      sendFrame(ws, guest ? (guestPayload ??= guestPayloadOf(presentedMessage, payload)) : payload, presentedMessage.type);
+      const full = guest || !ownFrame ? payload : JSON.stringify(ownFrame(ws.data.deviceId ?? null));
+      sendFrame(ws, guest ? (guestPayload ??= guestPayloadOf(presentedMessage, payload)) : full, presentedMessage.type);
     }
     observeStreamAction(message, undefined);
     // No push from here any more (notifications-redesign, design section
@@ -762,6 +776,19 @@ export function createAppContext(baseDir: string): AppContext {
       if (ws.readyState !== 1 || ws.data.deviceId !== deviceId) continue;
       sendFrame(ws, payload, message.type);
     }
+  }
+
+  /** To every window of a person, guests' sockets left out. Returns how many it reached. */
+  function sendToPerson(personId: string, message: OutboundMessage): number {
+    devValidateOutbound(message);
+    const payload = JSON.stringify(message);
+    let reached = 0;
+    for (const ws of wsClients) {
+      if (ws.readyState !== 1 || isGuestSocket(ws) || noticePersonOf(db, ws.data.deviceId) !== personId) continue;
+      sendFrame(ws, payload, message.type);
+      reached++;
+    }
+    return reached;
   }
 
   /**
@@ -964,8 +991,9 @@ export function createAppContext(baseDir: string): AppContext {
   // moment of the announce, never cached), and a card's pending question.
   configureAttentionStore({
     db: () => db,
-    broadcast: (frame) => broadcastToAll(frame),
+    broadcast: (frame) => broadcastToAll(frame, announceForEachPerson(db, frame)),
     unreadOf: (topicId) => (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0,
+    unreadTopics: () => new Set((db.query("SELECT topic_id FROM unread WHERE unread_count > 0").all() as Array<{ topic_id: string }>).map((u) => u.topic_id)),
     resetUnread: (topicId) => {
       const current = (stmts.getUnreadOne.get(topicId) as { unread_count?: number } | null)?.unread_count ?? 0;
       if (current <= 0) return;
@@ -1543,7 +1571,7 @@ export function createAppContext(baseDir: string): AppContext {
     TOPICS_FILE, UNREAD_FILE, PUBLIC_DIR, UPLOADS_DIR, CONTEXT_DIR,
     APP_DATA_DIR, SESSIONS_DIR, MESSAGES_DIR, BASE_DIR: baseDir, STATE_DIR,
     activeStreams, turnLedger, currentStreamActions: () => streamActionFeed.current(), wsClients, deviceSockets,
-    broadcast, broadcastToAll, broadcastProject, broadcastToProjectViewers, broadcastToTopic, broadcastToTopicSubscribers, sendToDevice, closeDeviceSockets, setGuestBroadcastFilter,
+    broadcast, broadcastToAll, broadcastProject, broadcastToProjectViewers, broadcastToTopic, broadcastToTopicSubscribers, sendToDevice, sendToPerson, closeDeviceSockets, setGuestBroadcastFilter,
     loadTopics, countTopics, topicIdsInProject, saveTopics, saveSingleTopic,
     getTopicById, getTopicBySessionKey, setTopicBrowserState, touchTopicActivity,
     loadUnread, saveUnread, bumpUnread, saveUnreadEntries,

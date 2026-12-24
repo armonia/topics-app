@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 struct Rig {
     port: u16,
     fake: u16,
-    tmp: std::path::PathBuf,
     _procs: Vec<Proc>,
+    tmp: TmpDir,
 }
 
 fn rig(name: &str, subscription_only: bool) -> Rig {
@@ -37,7 +37,7 @@ fn rig(name: &str, subscription_only: bool) -> Rig {
     if subscription_only {
         cmd.arg("--subscription-only");
     }
-    let s = Proc(cmd.spawn().unwrap());
+    let s = Proc(spawn(&mut cmd));
     wait_up(port);
     Rig { port, fake, tmp, _procs: vec![f, s] }
 }
@@ -55,12 +55,6 @@ impl Rig {
     }
     fn oauth_calls(&self) -> u64 {
         serde_json::from_str::<serde_json::Value>(&http(self.fake, "GET", "/_oauth_calls", None, 5).unwrap().body).unwrap()["calls"].as_u64().unwrap()
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.tmp);
     }
 }
 

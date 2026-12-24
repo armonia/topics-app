@@ -572,6 +572,8 @@ async function runOne(check: ReviewCheck, opts: RunOneOpts): Promise<CheckRun> {
   };
   const onAbort = () => { killTree(); };
   try {
+    // Cancelled before the spawn (during the node probe, or the memory wait): an abort already fired reaches no listener.
+    if (opts.signal?.aborted) throw new Error("cancelled before it started");
     // At agent priority (nice 15, `utility` QoS on macOS): five tsc, an
     // eslint and four unit shards per delivery must never outrank
     // the person using this machine. See server/lib/low-priority.ts.

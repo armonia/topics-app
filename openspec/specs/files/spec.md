@@ -272,7 +272,9 @@ The system SHALL display git status indicators on files, provide a diff viewer f
 
 The system SHALL allow users to reveal any file or folder in macOS Finder directly from the file tree context menu.
 
-The reveal runs on the SERVER (`open -R`), so the option SHALL be offered only where
+On Windows and Linux the option SHALL carry the name of that system's file manager and open it.
+
+The reveal runs on the SERVER (`server/lib/file-manager.ts`), so the option SHALL be offered only where
 it shows something to the person who clicked: in the desktop shell connected to a
 server on the same machine (loopback). From a phone, a browser on another computer
 or a LAN client the option SHALL NOT be shown. A reveal that fails SHALL say so.

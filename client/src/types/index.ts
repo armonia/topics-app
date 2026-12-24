@@ -21,6 +21,7 @@ import type {
 } from '../../../shared/types';
 import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questions';
 import type { NotificationRow } from '../../../shared/notification-log';
+import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
 
 // ─── Entità di dominio: dichiarate in shared/, non qui ─────────────────
@@ -164,6 +165,7 @@ export interface UpdateTopicRequest {
   pinnedMessages?: string[];
   projectPath?: string;
   autonomyLevel?: AutonomyLevel;
+  permissionPolicy?: import('../../../shared/types').PermissionPolicy | null;
   provider?: string | null;
   /** Set to a model id to persist as the topic's last-used model; null clears. */
   model?: string | null;
@@ -384,6 +386,11 @@ export interface WSTopicSwitchMessage {
 export interface WSOpenProjectMessage {
   type: 'open-project';
   projectPath: string;
+}
+
+export interface WSOpenTabMessage {
+  type: 'open-tab';
+  path: string;
 }
 
 export interface WSDragMessage {
@@ -831,6 +838,8 @@ export interface WSStreamCatchupMessage {
   thinking?: string;
   isThinking?: boolean;
   messageId?: string;
+  /** A turn re-adopted after a restart, mid-replay: replace the bubble, do not merge into it. */
+  reattached?: boolean;
   /**
    * Tool calls already attached to the partial message in DB. Without these
    * the late joiner sees text-only content and loses any tools that ran
@@ -1289,7 +1298,17 @@ export interface WSAttentionHistoryMessage {
   row: NotificationRow;
 }
 
+/** «Send a test»: the window that draws it answers how it went. */
+export interface WSNoticeTestMessage {
+  type: 'notice:test';
+  id: string;
+  title: string;
+  body: string;
+  sound: NoticeSound | null;
+}
+
 export type WSMessage =
+  | WSNoticeTestMessage
   | WSAttentionInitMessage
   | WSAttentionUpdatedMessage
   | WSAttentionHistoryMessage
@@ -1304,6 +1323,7 @@ export type WSMessage =
   | WSTopicSwitchCompleteMessage
   | WSTopicSwitchMessage
   | WSOpenProjectMessage
+  | WSOpenTabMessage
   | WSDragMessage
   | WSPresenceAnnounceMessage
   | WSSubscribeMessage
