@@ -229,6 +229,8 @@ const IDENTITY_EN: Dict = {
   'auth.err.unknown_org': 'That group does not exist.',
   'auth.err.org_revoked': 'That group was deleted.',
   'auth.err.not_org_admin': 'You do not administer this group.',
+  'auth.err.not_org_owner': 'Only an owner of this group can give or take the owner role.',
+  'auth.err.not_server_owner': "Only the owner of this server can change somebody else's details.",
   'auth.err.installation_org_undeletable': 'This installation’s group cannot be deleted.',
   'auth.err.cannot_remove_self': 'You cannot remove yourself from your own group.',
   'auth.err.not_a_member': 'That person is not a member of this group.',

@@ -77,6 +77,10 @@ export const CODICI_AUTH = [
   // ── I GRUPPI.
   /** Non sei `owner` né `admin` di questo gruppo. */
   'not_org_admin',
+  /** Giving or taking the `owner` role takes an `owner`: `admin` is not enough. */
+  'not_org_owner',
+  /** Somebody else's name and email are the server owner's to change. */
+  'not_server_owner',
   /** Il gruppo di questa installazione non si cancella: è l'ancora di `/api/auth/me`. */
   'installation_org_undeletable',
   /** Toglierti dal tuo gruppo lascerebbe la macchina senza nessuno che la possiede. */

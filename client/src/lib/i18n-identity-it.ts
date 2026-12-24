@@ -256,6 +256,8 @@ const IDENTITY_IT: Dict = {
   'auth.err.unknown_org': 'Quel gruppo non esiste.',
   'auth.err.org_revoked': 'Quel gruppo è stato cancellato.',
   'auth.err.not_org_admin': 'Non amministri questo gruppo.',
+  'auth.err.not_org_owner': 'Il ruolo di proprietario lo dà o lo toglie solo un proprietario del gruppo.',
+  'auth.err.not_server_owner': 'I dati di un’altra persona li cambia solo il proprietario del server.',
   'auth.err.installation_org_undeletable': 'Il gruppo di questa installazione non si cancella.',
   'auth.err.cannot_remove_self': 'Non puoi togliere te stesso dal tuo gruppo.',
   'auth.err.not_a_member': 'Quella persona non è un membro di questo gruppo.',

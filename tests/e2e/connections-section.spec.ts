@@ -13,6 +13,9 @@ import { openHomePanel } from "./helpers/user-menu";
 
 hermetic(test);
 
+// Adding and renewing are the person's: the mark the interface sends.
+const PERSON = { "X-Topics-Action-Origin": "interface" };
+
 for (const width of [375, 768, 1440, 3440]) {
 // A unique tag per attempt: a retry must not meet the rows of the first one.
 const tag = `${width}-${Math.random().toString(36).slice(2, 7)}`;
@@ -21,6 +24,7 @@ test(`the Access section lists each connection with state and last check at ${wi
   test.info().annotations.push({ type: "spec", description: "CONN-03" });
   const add = (name: string, check: string) =>
     request.post(`${E2E_BASE}/api/connections`, {
+      headers: PERSON,
       data: { name, kind: "cli-token", checkCommand: [check], renewCommand: ["true"], usedBy: "e2e" },
       ignoreHTTPSErrors: true,
     });
@@ -29,7 +33,7 @@ test(`the Access section lists each connection with state and last check at ${wi
     expect(res.ok()).toBeTruthy();
     const { connection } = (await res.json()) as { connection: { id: string } };
     // The Renew button's route also runs the check, which stamps the last check time.
-    await request.post(`${E2E_BASE}/api/connections/${connection.id}/renew`, { ignoreHTTPSErrors: true });
+    await request.post(`${E2E_BASE}/api/connections/${connection.id}/renew`, { headers: PERSON, ignoreHTTPSErrors: true });
   }
 
   await goToApp(page);
@@ -49,6 +53,7 @@ test("a request is approved or refused from the Access section and a row is adde
   const tag = Math.random().toString(36).slice(2, 7);
   const mk = async (name: string) => {
     const res = await request.post(`${E2E_BASE}/api/connections`, {
+      headers: PERSON,
       data: { name, kind: "cli-token", checkCommand: ["true"], renewCommand: ["true"], usedBy: "e2e" },
       ignoreHTTPSErrors: true,
     });
