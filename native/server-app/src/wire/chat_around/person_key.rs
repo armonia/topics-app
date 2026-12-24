@@ -37,6 +37,7 @@ impl PersonKeyHost for Host {
 
     fn is_paired_owner_device(&self, _request: &Request) -> bool {
         let headers = headers_of(&self.headers);
+        self.person.prepare(&headers);
         let read = self.app.ctx.db.read_blocking(|db| Ok(person_signature::is_paired_owner_device(&headers, Some(db), &self.person)));
         read.unwrap_or(false)
     }
@@ -149,7 +150,7 @@ async fn route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, headers: Heade
 }
 
 /// A change of the key, seen anywhere, is told to the person.
-pub(crate) fn announce_change(app: &Arc<App>, change: Value) {
+pub(super) fn announce_change(app: &Arc<App>, change: Value) {
     let host = Host { app: app.clone(), ctx: app.ctx.clone(), person: Person::new(app, &app.ctx), headers: HeaderMap::new(), target: String::new(), body: Vec::new() };
     person_key_changed(change, &host);
 }

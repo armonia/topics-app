@@ -7,6 +7,7 @@
 //! only queue.
 
 mod adapters;
+mod bridge;
 pub mod lines;
 mod process;
 mod reattach;
@@ -36,6 +37,7 @@ use crate::provider::subscription::SubscriptionReader;
 use crate::turn::background_work::ClosedWork;
 use crate::turn::persistent_process::{PersistentProcess, KILL_GRACE_MS, CLI_TURN_RECHECK_MS};
 
+pub use bridge::BridgeCursor;
 pub use send::SendOutcome;
 
 /// `Phase 1` of a reattach and the probe answer with this.
@@ -398,7 +400,10 @@ impl ClaudeCode for ClaudeCodeProvider {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod unit {
     use super::*;
 
     const WINDOW: i64 = 30 * 60 * 1000;
