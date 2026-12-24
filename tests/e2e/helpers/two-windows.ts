@@ -33,7 +33,7 @@ export async function openWindow(context: BrowserContext, label: string, saved: 
       if (cmd === "window_drag_track") return new Promise((done) => { w.__endDrag = done; });
       if (cmd === "window_detach_space") return document.documentElement.dataset.noWindows ? "" : "space-1";
       if (cmd === "window_show_pane" || cmd === "window_focus_label") return !document.documentElement.dataset.noWindows;
-      if (cmd === "window_spaces_saved") return value;
+      if (cmd === "window_spaces_saved") return value; if (cmd === "window_detach") return "detach-1";
       return null;
     };
   }, { value: saved, system }, label);

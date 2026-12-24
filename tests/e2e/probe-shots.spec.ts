@@ -19,7 +19,7 @@ test("drag out", async ({ context }) => {
   await main.mouse.move(box.x + 60, box.y + box.height / 2); await main.mouse.down();
   await main.mouse.move(box.x + 90, box.y + box.height / 2 + 6, { steps: 4 });
   if (NEW) await expect.poll(async () => (await calls(main, "window_drag_track")).length).toBe(1);
-  await main.mouse.move(1436, 420, { steps: 12 });
+  await main.mouse.move(1436, 420, { steps: 12 }); await main.mouse.move(1700, 420, { steps: 4 }); await main.evaluate(() => document.elementFromPoint(1430, 420)!.dispatchEvent(new DragEvent("dragleave", { bubbles: true, clientX: 0, clientY: 0, relatedTarget: null }))); await main.waitForTimeout(400);
   if (NEW) { await main.evaluate(() => window.dispatchEvent(new CustomEvent("topics:drag-away", { detail: { away: true } }))); await expect(main.locator("[data-drag-away]")).toHaveCount(1); }
   await quiet(main); await main.screenshot({ path: `${DIR}/drag-1.png` });
   if (NEW) await main.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:drag-away", { detail: { away: false } })); (window as unknown as { __endDrag: (o: unknown) => void }).__endDrag({ kind: "outside", x: 1200, y: 300 }); });
