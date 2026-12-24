@@ -11,6 +11,7 @@ mod nocode;
 mod pass;
 mod replay;
 mod sense;
+mod system;
 
 #[cfg(test)]
 mod tests;
