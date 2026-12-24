@@ -11,13 +11,30 @@ A library: it serves no route by itself and nothing in it is switched on.
     cargo build --manifest-path native/server-fleet/Cargo.toml --bins
     bun test ./native/server-fleet/parity/
 
-## Before switching anything on
+## `MachineStore::delete` and who writes `topics` and `tasks`
 
-`MachineStore::delete` is refused with the real schema: the `ON DELETE SET NULL`
-of `topics` and `tasks` reaches the authorizer of `Db::write` as a write to a
-table this crate does not own. The fix belongs to `native/server-core` (let
-foreign key actions through, as trigger actions are). The machine parity test
-asserts today's refusal and has to change with the fix.
+The `ON DELETE SET NULL` of `topics` and `tasks` reaches the authorizer of
+`Db::write` as a write to a table this crate does not own. Without Bun it no
+longer matters: the writer is `SOLE_WRITER` and the delete goes through (checked
+with the real schema in `server-app`, `wire/fleet/machines.rs`). In front of Bun,
+with a `Db` of owned tables only, it is still refused, and the machine parity
+test still asserts that.
+
+## Wired in `server-app`, and what is left
+
+`server-app/src/wire/fleet/machines*` serves the machine, delegated-request and
+primary routes without Bun. Not wired there, each logged as `not wired: ...`:
+
+- the primary's commit answers 501: the restore needs
+  `Fence::boot_primary_change` before `server-rs` opens the database;
+- a read-only database, the retired database file and a restart (`server-core`,
+  `server-rs`); the fence and the boot wait cover the routes of this area only;
+- the secret store of the primary lease, the board cards of the security alerts
+  and of the node-side revocations, the agents of the overview, this machine's
+  worktree summary, the cloud node, the memory history.
+
+The sweeps of `nodes` other than the offload rounds are not started: they need
+the chat, tasks and UI state ports.
 
 ## Not ported
 

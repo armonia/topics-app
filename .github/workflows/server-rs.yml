@@ -43,31 +43,24 @@ jobs:
         run: cargo build --release --locked
         working-directory: server-rs
 
-      - name: Unit tests
-        run: cargo test --release --locked
-        working-directory: server-rs
+      # The contract below runs this binary: the next step builds it again with every crate's features.
+      - name: Keep the binary
+        shell: bash
+        run: mkdir -p bin && cp server-rs/target/release/topics-server-rs* bin/
 
-      # Every crate of a slice, found by name: a new `native/server-*` needs no line here.
-      # One target folder for all, so a dependency is built once and cached once.
-      - name: Server crates
+      # Every crate, found by name, in one workspace: one lock and one build for all of them.
+      - name: Tests of the server and of every crate
         shell: bash
         run: |
-          for manifest in native/server-*/Cargo.toml; do
-            echo "::group::$manifest"
-            cargo test --release --locked --manifest-path "$manifest" --target-dir server-rs/target
-            echo "::endgroup::"
-          done
-
-      # The access gate on the truth table of the Bun gate, on the three systems too.
-      - name: Access gate
-        run: cargo test --release --locked --manifest-path native/gate/Cargo.toml
+          python3 scripts/rust-port/one-workspace.py
+          cargo test --release --workspace --no-fail-fast --manifest-path server-rs/Cargo.toml
 
       - uses: actions/upload-artifact@v4
         with:
           name: topics-server-rs-${{ runner.os }}
           path: |
-            server-rs/target/release/topics-server-rs
-            server-rs/target/release/topics-server-rs.exe
+            bin/topics-server-rs
+            bin/topics-server-rs.exe
           retention-days: 7
 
       # The contract needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
@@ -91,9 +84,28 @@ jobs:
       - name: Contract on the Rust binary, then with the setting on
         if: matrix.os == 'ubuntu-latest'
         run: |
-          BIN="$PWD/server-rs/target/release/topics-server-rs"
+          BIN="$PWD/bin/topics-server-rs"
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"$BIN\"]" bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"TOPICS_RUST_SLICES=all\",\"$BIN\"]" bun run test:contract
           TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
+
+      # How much of the contract the server answers without Bun. A measure while the areas are
+      # being wired, not a gate: it becomes one when the count reaches the whole contract.
+      - name: Contract without Bun, by slice
+        if: matrix.os == 'ubuntu-latest' && !cancelled()
+        run: |
+          BIN="$PWD/bin/topics-server-rs"
+          for slice in s5 s6 s7 s8 s9 s10 s11 s12; do
+            TOPICS_CONTRACT_SLICE=$slice TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$BIN\"]" \
+              bun test ./tests/contract/slices.test.ts --timeout 30000 > "solo-$slice.log" 2>&1 || true
+            echo "$slice $(grep -E '^ *[0-9]+ (pass|fail)$' "solo-$slice.log" | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && !cancelled()
+        with:
+          name: contract-without-bun
+          path: solo-*.log
+          retention-days: 3
