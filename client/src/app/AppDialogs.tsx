@@ -74,9 +74,7 @@ export function AppDialogs({
 
       {/* Context menu, keyed by topic so a right-click on a DIFFERENT topic
           remounts it: without the key, React reuses the instance and its local
-          state (open subMenu, half-typed renameValue seeded in a useState
-          initializer) survives the prop swap, Save/Delete would then act on
-          the NEW topic with the OLD topic's state. */}
+          state (an open level, a half-typed filter) survives the prop swap. */}
       {contextMenu && (
         <Suspense fallback={null}><TopicContextMenu
           key={contextMenu.topic.id}
