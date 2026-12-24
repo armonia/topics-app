@@ -87,10 +87,21 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-async function runSuite(file: string, engine: shim.Engine, log: string): Promise<{ code: number; output: string }> {
+/** Imports a ported function and never gets to call it: its tests still run on both engines, and both record nothing. */
+const NEVER_CALLS = new Set([
+  // Every case removes the folder of its worktree, and `sweepWorktrees` asks `realDirt` only about folders that exist.
+  "server/services/worktree-gc-review-land.test.ts",
+]);
+
+/**
+ * `date`: the clock of every commit of both runs. Two repositories of one file
+ * that make the same commit in the same second share its sha: with the real
+ * clock, which shas are equal depended on how fast an engine was.
+ */
+async function runSuite(file: string, engine: shim.Engine, log: string, date: string): Promise<{ code: number; output: string }> {
   writeFileSync(log, "");
   const child = Bun.spawn(["bun", "test", "--preload", "./native/server-landing/parity/auto_merge-preload.ts", `./${file}`], {
-    cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { ...process.env, TOPICS_PARITY_ENGINE: engine, TOPICS_PARITY_LOG: log },
+    cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { ...process.env, TOPICS_PARITY_ENGINE: engine, TOPICS_PARITY_LOG: log, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
   });
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { code, output: `${out}\n${err}`.trim().split("\n").slice(-60).join("\n") };
@@ -102,13 +113,15 @@ describe("the existing tests, once per engine", () => {
     test.concurrent(file, () => lanes.enqueue(String(i % LANES), async () => {
       const name = file.replaceAll("/", "-");
       const [first, second] = [join(scratch, `${name}.1`), join(scratch, `${name}.2`)];
-      const bun = await runSuite(file, "bun", first);
+      const date = new Date().toISOString();
+      const bun = await runSuite(file, "bun", first, date);
       expect(bun.code, `Bun: ${bun.output}`).toBe(0);
-      const other = await runSuite(file, OTHER, second);
+      const other = await runSuite(file, OTHER, second, date);
       expect(other.code, `${OTHER}: ${other.output}`).toBe(0);
       const [expected, got] = [readRecording(first), readRecording(second)];
       // A file that never reaches the ported code would prove nothing.
-      expect(expected.entries.length).toBeGreaterThan(0);
+      if (NEVER_CALLS.has(file)) expect(expected.entries.length).toBe(0);
+      else expect(expected.entries.length).toBeGreaterThan(0);
       expect(got.entries.length, "calls recorded").toBe(expected.entries.length);
       // One by one, for a difference that can be read.
       for (const [i, entry] of expected.entries.entries()) expect(got.entries[i], `call ${i + 1}`).toEqual(entry);

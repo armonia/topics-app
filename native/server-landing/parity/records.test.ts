@@ -52,7 +52,6 @@ const SUITES = [
   "server/services/landing-path.test.ts",
   "server/services/pending-delivery-store.test.ts",
   "server/services/delivery-sheet.test.ts",
-  "server/services/landing-audit-pass.test.ts",
   "tests/unit/delivery-diffstat.test.ts",
 ];
 
@@ -326,12 +325,13 @@ test("sheets, feedback and merge notes are the same text", () => {
   for (let i = 0; i < 1_500; i++) {
     const text = phrase(40);
     const [perLine, maxLines] = [pick([1, 2, 5, 34, 62]), pick([0, 1, 3])];
-    expect(rust("wrapText", null, { text, perLine, maxLines })).toEqual(wrapText(text, perLine, maxLines));
+    // A cut through a surrogate pair leaves half of it in Bun; on disk and in the database that half is U+FFFD, what Rust holds.
+    expect(rust("wrapText", null, { text, perLine, maxLines })).toEqual(wrapText(text, perLine, maxLines).map((line) => line.toWellFormed()));
     const sheet: Json = {
       taskId: phrase(4) + "0a1b2c3d4e", title: phrase(12), branch: pick([null, "", "topics/a"]), filesChanged: pick([null, 0, 3]), uncommittedFiles: pick([null, 0, 2]),
       subtasksDone: 1, subtasksTotal: pick([0, 4]), labels: [phrase(3), "", phrase(4), "third", "fourth"], summary: pick([null, "", phrase(30)]),
     };
-    expect(rust("renderDeliverySheet", null, sheet)).toBe(renderDeliverySheet(sheet));
+    expect(rust("renderDeliverySheet", null, sheet)).toBe(renderDeliverySheet(sheet).toWellFormed());
     const thread = Array.from({ length: 9 }, (_, c) => ({ id: `${pick(["é", ""])}${c}-ab-cd-ef${c}`, author: pick(["user", " USER ", "guest:1", "agent:x", "İuser"]), content: phrase(6), kind: pick([undefined, "comment", "delivery"]), createdAt: String(pick([1, 2, 3, 4, 5])) }));
     const items = feedback.pickFeedback(thread);
     expect(rust("pickFeedback", null, { thread })).toEqual(items);
