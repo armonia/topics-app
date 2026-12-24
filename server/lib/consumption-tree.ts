@@ -56,7 +56,7 @@ const node = (id: string, kind: ConsumptionNodeKind, extra: Extra = {}): Consump
 const sum = (values: Array<number | null>): number | null =>
   values.reduce<number | null>((acc, v) => (v === null ? acc : (acc ?? 0) + v), null);
 const weight = (n: ConsumptionNode) => (n.cpuPct ?? 0) * 1e9 + (n.memMB ?? 0);
-const heaviestFirst = (a: ConsumptionNode, b: ConsumptionNode) => weight(b) - weight(a) || a.id.localeCompare(b.id);
+const byWeight = (a: ConsumptionNode, b: ConsumptionNode) => weight(b) - weight(a) || a.id.localeCompare(b.id);
 
 const STATE_RANK: ConsumptionNodeState[] = ["working", "queued", "waiting", "idle"];
 
@@ -71,13 +71,13 @@ function group(id: string, kind: ConsumptionNodeKind, children: ConsumptionNode[
     startedAt: starts.length ? Math.min(...starts) : null, state,
     reason: state === "queued" ? children.find((c) => c.reason)?.reason ?? null : null,
     ...extra,
-    children: [...children].sort(heaviestFirst),
+    children: [...children].sort(byWeight),
   });
 }
 
 /** Keeps the heaviest `max` rows and folds the others into one, so the parent's sum does not change. */
 function fold(id: string, rows: ConsumptionNode[], max: number): ConsumptionNode[] {
-  const sorted = [...rows].sort(heaviestFirst);
+  const sorted = [...rows].sort(byWeight);
   if (sorted.length <= max + 1) return sorted;
   const rest = sorted.slice(max);
   return [...sorted.slice(0, max), node(`${id}:more`, "more", {
@@ -135,7 +135,7 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
       const ppid = byPid.get(pid)!.ppid;
       if (mine.has(ppid)) kids.set(ppid, [...(kids.get(ppid) ?? []), pid]); else tops.push(pid);
     }
-    const subtree = (from: number): AttrRow[] => {
+    const withDescendants = (from: number): AttrRow[] => {
       const out: AttrRow[] = [];
       const stack = [from];
       const seen = new Set<number>();
@@ -149,8 +149,8 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
       return out;
     };
     return tops.flatMap((top) => {
-      if (heads.get(top)?.kind !== "agent") return [commandNode(top, subtree(top))];
-      return [processNode(byPid.get(top)!), ...endedNode(`${idPrefix}:agent:${top}`, [top]), ...(kids.get(top) ?? []).map((c) => commandNode(c, subtree(c)))];
+      if (heads.get(top)?.kind !== "agent") return [commandNode(top, withDescendants(top))];
+      return [processNode(byPid.get(top)!), ...endedNode(`${idPrefix}:agent:${top}`, [top]), ...(kids.get(top) ?? []).map((c) => commandNode(c, withDescendants(c)))];
     });
   };
 
@@ -309,7 +309,7 @@ export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode;
 
   const root = node("machine", "machine", {
     cpuPct: total, memMB: input.totalMemMB,
-    children: [...[topicsNode, other].sort(heaviestFirst), unattributed],
+    children: [...[topicsNode, other].sort(byWeight), unattributed],
   });
   const overPct = total === null || accountedCpu === null ? null : Math.max(0, accountedCpu - total);
   return { root: rounded(root), overPct: overPct === null ? null : round2(overPct) };
