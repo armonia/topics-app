@@ -12,11 +12,20 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Date non ISO.** Attenzione e posta in uscita leggono solo il formato ISO: una data in un altro formato, per esempio da Exchange, non viene letta.
 - **Push.** L'invio ignora `HTTP(S)_PROXY`.
 
+- **Dispositivi abbinati.** HEAD, richieste firmate e richieste che il cancello deve annotare (`touch`, `markNode`) finiscono nel 501: un telefono abbinato smetterebbe di funzionare. Sta in `server-rs`, letto nel codice e in parte non provato.
+- **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
+- **Eventi ai client.** `ctx.events` va collegato a `server-hub`, altrimenti gli aggiornamenti dal vivo si perdono.
+
 ## Difetti di Bun riprodotti, da correggere nei due server
 
 - `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`.
 - `framable` risolve il nome due volte, e il controllo si può aggirare fra l'una e l'altra.
 - Una chiave Ed25519 di ordine piccolo, se registrata, accetta una firma fissa.
+- Un `admin` di un'organizzazione può diventare `owner` e retrocedere il proprietario.
+- Un'identità non ospite può cambiare nome ed email di chiunque.
+- `POST /api/connections` salva comandi eseguiti dal server senza chiedere una persona.
+- Appaiamento: due approvazioni creano due dispositivi, e un `personId` sconosciuto ne crea uno `owner` senza persona.
+- Il webhook di pagamento accetta firme con data nel futuro.
 - Corretto: cancellazione dentro `(( … ))` prima di una redirezione (#5438).
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
 
@@ -26,3 +35,19 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - La parità di ogni crate sull'albero unito: la CI fa `cargo test`, la parità con Bun oggi si lancia a mano.
 - Migrazione su una copia del database vero, confrontata riga per riga.
 - Una giornata su una copia, con turni veri, riavvii a metà e terminali aperti.
+
+## Database, dalla verifica del 24/12
+
+- **SQLite più vecchio in Rust** (3.50.2, contro 3.54.1 in Bun). Un REAL convertito in testo da una migrazione esce `0.3` invece di `0.30000000000000004`, e mancano `floor`, `pow`, `median` e `percentile_cont`: nessuna migrazione le usa oggi, la prima che lo farà fermerà l'avvio. Cura: lo stesso `rusqlite` più nuovo in tutti i crate, `native/gate` compreso, poi riaccendere le prove ignorate in `native/server-db/tests/bun_inputs.rs`.
+- **Due server che aprono insieme lo stesso database**: uno muore, e da un file vuoto possono restare tabelle che dovevano sparire. Succede anche in Bun. Nel passaggio il server vecchio va fermato prima che il nuovo apra il file.
+- **Testo non UTF-8**: mandava in panic le migrazioni (corretto). Altri crate che leggono testo con `get::<String>` possono ancora cadere: da cercare sull'albero unito.
+- Non provati: un database vero copiato da un Mac, le migrazioni su macOS e Windows.
+
+## Accesso e segreti, dalla verifica ostile del 24/12
+
+- **Aperto: il server senza Bun non ricorda che un dispositivo è un nodo**, e la stessa credenziale senza quel nome di programma legge tutte le board. Prova: `python3 native/gate/tests/live_parity.py node-memory`.
+- Aperto: un cookie ripetuto in due intestazioni viene letto solo dalla prima.
+- Corretti undici difetti, tutti con la loro prova; 360.000 richieste al cancello senza differenze con Bun.
+- In tutti e due i server: riportando indietro l'orologio una licenza scaduta torna valida, e il token del profilo pubblico non è confrontato a tempo costante.
+- Una mail interrotta a metà invio non va rimandata da una copia con `TOPICS_QUIET=1`: corretto in Bun (#5445), da non riprodurre in Rust. Va chiuso prima di provare il server su una copia del database vero.
+- Non provati: portachiavi vero, permessi su Windows, tutto macOS.

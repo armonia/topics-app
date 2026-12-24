@@ -126,7 +126,8 @@ pub fn load_keys(env: &HashMap<String, String>, built_in: &[&str]) -> Vec<Public
             let (kid, b64) = line.split_once(':').unwrap_or(("", line));
             let raw: [u8; 32] = js::base64_lenient(js::trim(b64)).try_into().ok()?;
             // Node accepts any 32 bytes as a key; one that is not a point verifies nothing.
-            Some(PublicKey { kid: js::trim(kid).into(), key: VerifyingKey::from_bytes(&raw).ok() })
+            // A point of small order verifies a fixed signature over anything: nothing either.
+            Some(PublicKey { kid: js::trim(kid).into(), key: VerifyingKey::from_bytes(&raw).ok().filter(|k| !k.is_weak()) })
         })
         .collect()
 }
@@ -230,7 +231,15 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(path, text)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Private from the start: a write that stops here leaves nothing open to others.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    std::io::Write::write_all(&mut options.open(path)?, text.as_bytes())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

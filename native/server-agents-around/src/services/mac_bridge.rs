@@ -441,6 +441,21 @@ pub fn parse_bridge_requests(text: &str) -> Vec<BridgeRequest> {
 pub fn is_private_host(host: &str) -> bool {
     let h = host.strip_prefix('[').unwrap_or(host);
     let h = h.strip_suffix(']').unwrap_or(h).to_lowercase();
+    // `localhost.` is `localhost`: the root dot names the same host.
+    let h = h.strip_suffix('.').unwrap_or(&h);
+    // An IPv6 that carries an IPv4 (mapped, compatible, NAT64) is judged as that IPv4.
+    if let Ok(v6) = h.parse::<std::net::Ipv6Addr>() {
+        let s = v6.segments();
+        let carries_v4 = matches!(s[..6], [0, 0, 0, 0, 0, 0 | 0xffff] | [0x64, 0xff9b, 0, 0, 0, 0]);
+        if carries_v4 && !v6.is_unspecified() && !v6.is_loopback() {
+            let [.., a, b, c, d] = v6.octets();
+            return is_private_host(&std::net::Ipv4Addr::new(a, b, c, d).to_string());
+        }
+        // fe80::/10, not only the addresses spelled `fe80:`.
+        if s[0] & 0xffc0 == 0xfe80 {
+            return true;
+        }
+    }
     if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") {
         return true;
     }
