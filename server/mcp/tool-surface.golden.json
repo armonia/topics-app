@@ -1171,7 +1171,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -1434,6 +1434,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -3918,7 +3955,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -4181,6 +4218,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -6467,7 +6541,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -6730,6 +6804,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -8758,7 +8869,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -9021,6 +9132,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -11087,7 +11235,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -11350,6 +11498,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -13294,7 +13479,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot has to show YOUR work, not the app with nothing open: a shot of the empty \"Welcome to Topics\" shell (no topic selected) is not evidence of anything, and a gate now rejects it on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -13557,6 +13742,43 @@
           "destructiveHint": false,
           "idempotentHint": true,
           "openWorldHint": true
+        }
+      },
+      {
+        "name": "hand_card_to_person",
+        "description": "Use ONLY when the person, in this chat, says they will do a card (or one step of it) themselves (\"questa la faccio io\"). `quote` is their sentence, verbatim: it stays on the card. Without `step` the whole card is theirs and every automation stops, the running agent included; files and branch stay. You cannot give anything back to the AI: that is their gesture on the card.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "description": "Task id from list_tasks (the 8-character short id works)."
+            },
+            "quote": {
+              "type": "string",
+              "description": "The person's own words, verbatim."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "work",
+                "review",
+                "approval",
+                "conflict"
+              ],
+              "description": "Only when they named one step."
+            }
+          },
+          "required": [
+            "task_id",
+            "quote"
+          ]
+        },
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
         }
       },
       {
@@ -15067,6 +15289,7 @@
     "get_goal",
     "get_task",
     "google_call",
+    "hand_card_to_person",
     "import_chrome",
     "label_task",
     "list_agents",
@@ -15142,6 +15365,7 @@
       "get_goal",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "import_chrome",
       "label_task",
       "list_agents",
@@ -15210,6 +15434,7 @@
       "delete_scheduled_job",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "label_task",
       "list_processes",
       "list_scheduled_jobs",
@@ -15266,6 +15491,7 @@
       "delete_scheduled_job",
       "get_task",
       "google_call",
+      "hand_card_to_person",
       "label_task",
       "list_processes",
       "list_scheduled_jobs",

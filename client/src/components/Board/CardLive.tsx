@@ -1,5 +1,3 @@
-import { Timer } from 'lucide-react';
-import { STATUS_GLYPH_PX } from '../../lib/board';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { fmtLive, fmtModel, fmtTok } from './format';
@@ -60,36 +58,26 @@ export function RetryWaitChip({ retry, disabled, onRetryNow }: { retry: RetryWai
 }
 
 /**
- * Live effort chip shown while a turn runs: model · execution-time · tokens,
- * ticking every second. The time is EXECUTION-ONLY: `baseMs` is the agent_ms
- * accumulated over PRIOR turns and we add only (now − turnStartedAt) for the
- * current turn — never the idle/queued/asleep gaps between turns (the server
- * anchors turnStartedAt at the actual turn start). Falls back to the static
- * agent_ms/agent_tokens chip the instant the turn ends.
+ * The band of a card whose turn runs: model and tokens. The time is the
+ * meter's under it, so nothing here ticks: it redraws when the server sends
+ * new tokens. `taskId`: the card whose agent is at work, so the loader plays
+ * what it is doing; `activity` overrides it (previews).
  */
-/** `taskId`: the card whose agent is at work, so the loader plays what it is doing; `activity` overrides it (previews). */
 export function LiveEffortChip({ usage, label, trailing, taskId, activity }: { usage: LiveUsage; label?: string; trailing?: ReactNode; taskId?: string; activity?: LoaderActivity }) {
   const tr = useT();
   const locale = useLocale();
-  const [, force] = useState(0);
-  useEffect(() => {
-    return startVisibleInterval(() => force((n) => n + 1), 1000);
-  }, []);
-  // eslint-disable-next-line react-hooks/purity -- live effort chip: force-re-renders every 1s (interval above) and reads the clock each render on purpose
-  const ms = usage.baseMs + (usage.held ? 0 : Math.max(0, Date.now() - usage.turnStartedAt));
   return (
     // One muted line, not a pill: the card's foot keeps a single measure
     // line. The dot alone says it is running. The model label carries the
     // provider (`label`), the same text the static line shows.
-    // A wrapped band, full card width: loader and model on the left, time and
-    // tokens on the right, in tabular figures and never wrapped. The model
+    // A wrapped band, full card width: loader and model on the left, tokens
+    // on the right, in tabular figures and never wrapped. The model
     // label is never cut: at 300 px the left side wraps onto its own lines.
     // The last update (`trailing`) closes the band, so it is never a row of its own.
     <div
       data-testid="card-measure"
       title={tr('board.card.liveEffortTitle', {
         model: fmtModel(usage.model),
-        work: fmtLive(ms),
         tokens: usage.liveTokens ? tr('board.card.liveEffortTokens', { n: usage.liveTokens.toLocaleString(locale) }) : '',
       })}
       className="flex w-full min-w-0 max-w-full items-center justify-between gap-2 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
@@ -99,7 +87,7 @@ export function LiveEffortChip({ usage, label, trailing, taskId, activity }: { u
         <span className="min-w-0 break-words">{label ?? fmtModel(usage.model)}</span>
       </span>
       <span className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-        <span className="inline-flex items-center gap-1"><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtLive(ms)}{usage.liveTokens > 0 && ` · ${fmtTok(usage.liveTokens)}`}</span>
+        <span className="inline-flex items-center gap-1">{usage.liveTokens > 0 && fmtTok(usage.liveTokens)}</span>
         {trailing}
       </span>
     </div>
