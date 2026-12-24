@@ -19,6 +19,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio-tungstenite = { version = "0.27", default-features = false, features = ["connect", "handshake"] }
 url = "2"
+# Only `src/slice.rs`: the server context the engine is built from.
+topics-server-core = { path = "../server-core" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -13,6 +13,7 @@ pub mod nav;
 pub mod page;
 pub mod service;
 pub mod sidecar;
+pub mod slice;
 pub mod state;
 pub mod sweep;
 pub mod viewport;
