@@ -40,6 +40,33 @@ export function isHeld(db: Database, cardId: string): boolean {
   return hasStepOwnerTables(db) && !!db.query("SELECT 1 FROM card_holds WHERE card_id = ?").get(cardId);
 }
 
+/**
+ * The approval of this card is a person's: they took it, or the card itself says a person approves or reviews,
+ * or that the AI asks first. No agent may approve or merge it.
+ */
+export function approvalIsPersons(db: Database, cardId: string): boolean {
+  const row = db.query("SELECT auto_merge_intent FROM tasks WHERE id = ?").get(cardId) as { auto_merge_intent: AutoMergeIntent | null } | null;
+  const approval = approvalOfIntent(row?.auto_merge_intent);
+  if (approval === "person" || approval === "ai_ask") return true;
+  if (!hasStepOwnerTables(db)) return false;
+  return isHeld(db, cardId)
+    || !!db.query("SELECT 1 FROM card_step_owners WHERE card_id = ? AND ((step = 'review' AND owner IN ('person', 'ai_ask')) OR (step = 'work' AND owner = 'ai_ask'))").get(cardId)
+    || (cardOwners(db, cardId, false).conflict === "ai_ask" && !!db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_by_ai'").get(cardId));
+}
+
+/**
+ * A delivery waiting on a person's own hands (a conflict left to them, a review or an approval they chose):
+ * they may push to the branch, so its head is read again at every round.
+ */
+export function deliveryWaitsOnPerson(db: Database, cardId: string, commit: string): boolean {
+  if (!hasStepOwnerTables(db)) return false;
+  return !!db.query("SELECT 1 FROM card_step_log WHERE card_id = ? AND step = 'conflict_waiting' AND quote = ?").get(cardId, commit)
+    || !!db.query(`SELECT 1 FROM tasks t WHERE t.id = ? AND (t.auto_merge_intent = 'no'
+      OR EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step IN ('review', 'conflict') AND s.owner = 'person')
+      OR EXISTS (SELECT 1 FROM board_step_owners b WHERE b.project_id = t.project_id AND b.step IN ('review', 'conflict') AND b.owner = 'person'
+        AND NOT EXISTS (SELECT 1 FROM card_step_owners s WHERE s.card_id = t.id AND s.step = b.step)))`).get(cardId);
+}
+
 type CardRow = { id: string; project_id: string };
 
 /** Ownership of many cards in a fixed number of queries. */

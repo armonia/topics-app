@@ -20,7 +20,7 @@ import { PARKED_CHILDREN_CANDIDATES_SQL, PARKED_IN_SERIES_SQL, UNOWNED_BACKLOG_S
 import { UNOWNED_BACKLOG_MS } from "../../../shared/created-by";
 import { isNodeChildRun } from "../node-child-run";
 import { mailWaitHoldSql } from "../../mail/waits/claim-hold";
-import { agentBarSql, agentBarred } from "../step-owners";
+import { agentBarSql, agentBarred, isHeld } from "../step-owners";
 import { AUTO_MERGE_INTENT_VALUES } from "../../../shared/step-owners";
 import { reportClosesItself } from "../../schedule/recurring-report";
 import { waitNote, waitedOutNote } from "../../../shared/person-copy";
@@ -33,7 +33,7 @@ import { waitNote, waitedOutNote } from "../../../shared/person-copy";
  */
 const RESTING_RUN_SQL = "(status = 'in_progress' AND COALESCE(dispatch_state, '') IN ('waiting', 'needs_input'))";
 
-export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "agentBarred" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
+export function createStatusMethods(db: Database, _opts: ServiceOpts, shared: ReturnType<typeof createTasksShared>): Pick<TaskService, "update" | "agentBarred" | "isHeld" | "hasHeavyInFlight" | "liveAgents" | "overflowToMachine" | "countOnMachine" | "countRunningOnMachine" | "restingOnMachine" | "claim" | "bumpDispatchAttempt" | "listBlockedBy" | "isDispatchBlocked" | "release" | "deferForWait" | "askParkedChildren" | "sweepParkedChildren" | "waitedOutIfCapped" | "sweepMachineWaitedOut" | "sweepUnresolvedProjectParked" | "sweepWaitedOut" | "sweepUnownedBacklog" | "resolveParkedChildren" | "setDispatchState" | "setDispatchWeight" | "boardsWithQueuedTodos" | "memoryWaiterIds" | "taskIdOfTopic"> {
   const {
     agentAskOnThread,
     annotateDeliveryClaims,
@@ -1007,6 +1007,10 @@ update(this: TaskService, { taskId, actor, by, patch, projectId, agentTopicId, s
 
 agentBarred(taskId): boolean {
       return agentBarred(db, taskId);
+    },
+
+isHeld(taskId): boolean {
+      return isHeld(db, taskId);
     },
 
 hasHeavyInFlight(): boolean {

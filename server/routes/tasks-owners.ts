@@ -55,6 +55,8 @@ export function createOwnerActions(deps: OwnerRouteDeps) {
 
   /** Stops the live turn and leaves the card, its topic and its files exactly where they are. */
   function stopTurn(task: Task, reason: string): void {
+    // A run on another machine is not a local turn: it is cancelled there.
+    void dispatcher?.cancelRemoteRun?.(task.id)?.catch((err) => console.warn(`[owners] remote run of ${task.id} not cancelled:`, err));
     if (task.status !== "in_progress" && task.status !== "todo") return;
     deps.cutLiveTurn(task, reason, "user");
     dispatcher?.onLeaveTodo(task.id);
@@ -68,7 +70,7 @@ export function createOwnerActions(deps: OwnerRouteDeps) {
       takeCard(db, task.id, { actor, quote });
       // The hold is written first: the aborted turn's end finds the card taken and does not resume it.
       stopTurn(task, "card taken by a person");
-      note(projectId, task.id, `Presa in mano da una persona: nessuna automazione tocca la card finché non la ridà all'AI. Ramo, file e thread restano.${quoted(quote)}`); // allow-italian: user-facing board note
+      note(projectId, task.id, `Presa in mano da una persona: nessuna automazione tocca la card finché non la ridà all'AI. Il lavoro già fatto, i file e la conversazione restano.${quoted(quote)}`); // allow-italian: user-facing board note
     }
     return announce(projectId, task.id);
   }
@@ -91,14 +93,14 @@ export function createOwnerActions(deps: OwnerRouteDeps) {
       if (ref && since) {
         const log = await spawnCapped(["git", "log", `--since=${since}`, "--max-count=20", "--format=%h %an: %s"], ref.cwd);
         const dirty = await spawnCapped(["git", "status", "--porcelain"], ref.cwd);
-        if (log.code === 0 && log.out.trim()) lines.push("Commit fatti nel frattempo:", ...log.out.trim().split("\n").map((l) => `- ${l}`)); // allow-italian: user-facing board note
-        if (dirty.code === 0 && dirty.out.trim()) lines.push("Ci sono file non committati nel worktree: guardali con git status prima di toccare."); // allow-italian: user-facing board note
+        if (log.code === 0 && log.out.trim()) lines.push("Modifiche salvate nel frattempo:", ...log.out.trim().split("\n").map((l) => `- ${l}`)); // allow-italian: user-facing board note
+        if (dirty.code === 0 && dirty.out.trim()) lines.push("Nei file ci sono modifiche non ancora salvate: controllale prima di toccare."); // allow-italian: user-facing board note
       }
     } catch { /* no checkout to read: the thread still says what happened */ }
     const comments = (svc.get(task.id)?.comments ?? [])
       .filter((c) => c.author === "user" && c.kind === "comment" && (!since || c.createdAt >= since));
     if (comments.length) lines.push("Commenti della persona:", ...comments.slice(-10).map((c) => `- ${c.content.slice(0, 500)}`)); // allow-italian: user-facing board note
-    return lines.length ? lines.join("\n") : "Nessun commit né commento nuovo nel frattempo."; // allow-italian: user-facing board note
+    return lines.length ? lines.join("\n") : "Nessuna modifica né commento nuovo nel frattempo."; // allow-italian: user-facing board note
   }
 
   /** Puts an open card with no live turn back on its way. */
