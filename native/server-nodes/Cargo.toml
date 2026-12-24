@@ -17,8 +17,15 @@ getrandom = "0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+# The one database writer of the server without Bun.
+topics-server-core = { path = "../server-core" }
+# `Handle::block_on` only: the handlers are blocking, `Db::write` is not.
+tokio = { version = "1", features = ["rt"] }
 # The WHATWG parser, the one behind `new URL()`: remotes and queries read as Bun reads them.
 url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [profile.release]
 opt-level = "s"
