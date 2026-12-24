@@ -5,7 +5,8 @@ use indexmap::IndexSet;
 use serde_json::{json, Value};
 
 use super::fleet_summary::FleetSessionRef;
-use super::terminal_bridge_send::{as_paste, is_paste_tui, is_plain_text, normalize_line_breaks, send_to_bridge, BridgeWriter, PASTE_MIN_BYTES};
+use crate::agents::subagent_seed::prompt_as_paste;
+use super::terminal_bridge_send::{is_paste_tui, is_plain_text, normalize_line_breaks, send_to_bridge, BridgeWriter, PASTE_MIN_BYTES};
 use super::terminal_screen::{render_screen, screen_to_text};
 use super::terminal_state::TerminalState;
 use crate::ports::SessionProjects;
@@ -160,7 +161,7 @@ pub fn write_topics_terminal<R>(state: &TerminalState<R>, writer: &dyn BridgeWri
     let enter = data.ends_with('\r');
     let body = normalize_line_breaks(data.strip_suffix('\r').unwrap_or(data));
     if is_paste_tui(Some(&kind)) && body.len() > PASTE_MIN_BYTES && is_plain_text(&body) {
-        send(&as_paste(&body))?;
+        send(&prompt_as_paste(&body))?;
         return Ok(if enter { TerminalWrite::SentEnterLater } else { TerminalWrite::Sent });
     }
     send(data)?;

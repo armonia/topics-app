@@ -3,6 +3,7 @@
 //!
 //! `pendingCreates` is an instance of `lib/bridge-create-ack`, another owner's.
 
+use crate::agents::subagent_seed::prompt_as_paste;
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
@@ -56,11 +57,6 @@ pub fn is_plain_text(s: &str) -> bool {
     !s.chars().any(|c| (c < ' ' && c != '\t' && c != '\n') || c == '\x7f')
 }
 
-// The same wrapping as `promptAsPaste` of `lib/subagent-seed`.
-pub(super) fn as_paste(text: &str) -> String {
-    format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
-}
-
 pub fn resolve_terminal_send(session_type: Option<&str>, input: &str) -> TerminalSend {
     let Some(data) = bridge_write_for_session(session_type, input) else {
         return TerminalSend { data: String::new(), sent: 0, dropped: true, pasted: false, enter: None };
@@ -70,7 +66,7 @@ pub fn resolve_terminal_send(session_type: Option<&str>, input: &str) -> Termina
     let enter = data.ends_with('\r');
     let text = normalize_line_breaks(data.strip_suffix('\r').unwrap_or(&data));
     if is_paste_tui(session_type) && text.len() > PASTE_MIN_BYTES && is_plain_text(&text) {
-        return TerminalSend { data: as_paste(&text), sent, dropped: false, pasted: true, enter: Some(enter) };
+        return TerminalSend { data: prompt_as_paste(&text), sent, dropped: false, pasted: true, enter: Some(enter) };
     }
     TerminalSend { data, sent, dropped: false, pasted: false, enter: None }
 }
