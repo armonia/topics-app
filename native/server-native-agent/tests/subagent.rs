@@ -1,0 +1,342 @@
+//! The cases of the Bun tests of the sub-agents, on the Rust code with a paused
+//! clock (`native-subagent*.test.ts`), plus the timers.
+
+mod subagent_support;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use subagent_support::*;
+use topics_server_core::js;
+use topics_server_core::rusqlite::Connection;
+use topics_server_native_agent::api::{AbortSignal, StopCause, TurnEnd, TurnEndInfo};
+use topics_server_native_agent::ports::SubagentStore;
+use topics_server_native_agent::subagent::types::*;
+use topics_server_native_agent::subagent::*;
+
+struct Dir(PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn database() -> (Dir, PathBuf) {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = std::env::temp_dir().join(format!("subagent-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("t.db");
+    Connection::open(&path).unwrap().execute_batch(&format!("PRAGMA journal_mode = WAL; {SCHEMA}")).unwrap();
+    (Dir(dir), path)
+}
+
+fn setup(timings: Timings) -> (Dir, Rig) {
+    let (dir, path) = database();
+    let rig = rig(&path, timings, Arc::new(TokioClock::default()));
+    (dir, rig)
+}
+
+async fn settle(ms: u64) {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+}
+
+fn add_child(r: &Rig, id: &str, key: &str, parent: &str, state: &str) {
+    r.fake.store.exec(
+        "INSERT INTO subagents (id, parent_session_key, name, cwd, created_at, runtime, session_key, state) VALUES (?, ?, ?, '/p', ?, 'topics', ?, ?)",
+        &[&id, &parent, &id, &js::iso_time(js::now_ms()), &key, &state],
+    );
+}
+
+fn add_message(r: &Rig, key: &str, cents: f64, age_ms: i64) {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let id = format!("m{}", N.fetch_add(1, Ordering::Relaxed));
+    r.fake.store.exec(
+        "INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents) VALUES (?, ?, 'assistant', 'x', ?, ?)",
+        &[&id, &key, &js::iso_time(js::now_ms() - age_ms), &cents],
+    );
+}
+
+fn spawn(r: &Rig, id: &str, cwd: &str) -> String {
+    let spawn = NativeSpawn {
+        id: id.into(),
+        parent_session_key: "topic:parent-chat".into(),
+        name: id.into(),
+        prompt: "work".into(),
+        cwd: cwd.into(),
+        model: Some("claude-sonnet-5-5".into()),
+        ..NativeSpawn::default()
+    };
+    r.subagents.spawn_native_child(&spawn).unwrap().0
+}
+
+fn notices(r: &Rig) -> Vec<Value> {
+    lock(&r.fake.world).notices.clone()
+}
+
+fn state_of(r: &Rig, id: &str) -> String {
+    r.fake.store.get(id).map(|row| row.state).unwrap_or_default()
+}
+
+fn caps_of(unit: Option<CapUnit>, child: f64, chain: f64, parent: f64) -> Option<SpendCaps> {
+    Some(SpendCaps { unit, child, chain, parent: Some(parent) })
+}
+
+#[tokio::test(start_paused = true)]
+async fn ceilings_and_units() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "c1", "topic:cap-c1", "topic:cap-chat", "running");
+    add_message(&r, "topic:cap-c1", 100.0, 0);
+    let verdict = |key: &str, caps| r.spend.verdict(key, caps).unwrap();
+    assert!(!verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).over);
+    add_message(&r, "topic:cap-c1", 600.0, 0);
+    assert!(verdict("topic:cap-c1", caps_of(None, 5.0, 0.0, 0.0)).detail.contains("$5"));
+    add_child(&r, "g1", "topic:cap-g1", "topic:cap-c1", "running");
+    add_message(&r, "topic:cap-g1", 5000.0, 0);
+    assert!(verdict("topic:cap-g1", caps_of(None, 0.0, 20.0, 0.0)).detail.contains("chain"));
+    add_child(&r, "u", "topic:cur", "topic:u-mother", "running");
+    add_message(&r, "topic:cur", 1000.0, 0);
+    let pct = verdict("topic:cur", caps_of(Some(CapUnit::Pct), 2.0, 0.0, 0.0)).detail;
+    assert!(pct.contains("2.5% of the week") && pct.contains("ceiling 2%") && !pct.contains('$'));
+    assert!(!verdict("topic:cur", caps_of(Some(CapUnit::Pct), 3.0, 0.0, 0.0)).over);
+    add_child(&r, "par", "topic:par", "topic:u-par", "running");
+    add_message(&r, "topic:par", 2000.0, 0);
+    let parent = caps_of(Some(CapUnit::Pct), 0.0, 0.0, 4.0);
+    assert!(verdict("topic:par", parent).detail.contains("per parent chat in 24 hours"));
+    assert_eq!(r.spend.raise("topic:u-par").await.unwrap(), 1);
+    assert!(!verdict("topic:par", parent).over);
+    add_child(&r, "old", "topic:old", "topic:quiet", "running");
+    add_message(&r, "topic:old", 9000.0, 3 * 86_400_000);
+    assert!(!verdict("topic:old", caps_of(None, 0.0, 0.0, 50.0)).over);
+}
+
+#[tokio::test(start_paused = true)]
+async fn caps_come_from_env_then_settings_then_defaults() {
+    let (_d, r) = setup(Timings::default());
+    assert_eq!(r.spend.caps().unwrap(), SpendCaps { unit: Some(CapUnit::Pct), child: 4.0, chain: 10.0, parent: Some(12.0) });
+    r.fake.store.exec("UPDATE app_settings SET subagent_cap_unit = 'currency', subagent_parent_cap = 80", &[]);
+    assert_eq!(r.spend.caps().unwrap(), SpendCaps { unit: Some(CapUnit::Currency), child: 15.0, chain: 40.0, parent: Some(80.0) });
+    lock(&r.env).insert("TOPICS_SUBAGENT_CAP_UNIT".into(), "points".into());
+    lock(&r.env).insert("TOPICS_SUBAGENT_CAP_PCT".into(), "7".into());
+    assert_eq!(r.spend.caps().unwrap().child, 7.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spawned_child_files_its_turn_and_tells_the_parent() {
+    let (_d, r) = setup(Timings::default());
+    lock(&r.fake.world).route.cents = 120.0;
+    let key = spawn(&r, "flow-ledger", "/work/darkroom");
+    assert_eq!(state_of(&r, "flow-ledger"), "running");
+    settle(50).await;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    assert_eq!(notices(&r)[0]["outcome"]["status"], "completed");
+    let usage = lock(&r.fake.world).usage.clone();
+    assert_eq!((usage.len(), usage[0].project_path.as_deref(), usage[0].purpose), (1, Some("/work/darkroom"), "subagent"));
+    assert_eq!(state_of(&r, "flow-ledger"), "retired");
+    assert_eq!(lock(&r.fake.world).archived, [key]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_spend_watch_stops_a_child_past_its_ceiling() {
+    let (_d, r) = setup(Timings { spend_watch_ms: Some(20), ..Timings::default() });
+    lock(&r.env).insert("TOPICS_SUBAGENT_CAP_USD".into(), "0.5".into());
+    lock(&r.fake.world).route.cents = 300.0;
+    spawn(&r, "flow-cap", "/w");
+    settle(2000).await;
+    let n = notices(&r);
+    assert_eq!(n.len(), 1);
+    assert_eq!(n[0]["outcome"]["status"], "failed");
+    assert!(n[0]["outcome"]["reason"]["detail"].as_str().unwrap().contains("spend cap"));
+    assert!(n[0].get("stoppedByParent").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_spent_chat_starts_no_other_child() {
+    let (_d, r) = setup(Timings::default());
+    lock(&r.env).insert("TOPICS_SUBAGENT_PARENT_CAP_USD".into(), "1".into());
+    add_child(&r, "sib", "topic:sib", "topic:parent-chat", "retired");
+    add_message(&r, "topic:sib", 500.0, 0);
+    spawn(&r, "refused", "/w");
+    settle(500).await;
+    let n = notices(&r);
+    assert_eq!(n[0]["outcome"]["status"], "failed");
+    assert!(n[0]["outcome"].to_string().contains("parent chat"));
+    assert_eq!(lock(&r.fake.world).chat_calls, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_send_while_working_is_refused_and_a_refusal_leaves_the_child_as_it_was() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "send-kid-1", "/w");
+    settle(10).await;
+    let row = r.fake.store.get("send-kid-1").unwrap();
+    assert_eq!(r.subagents.send_to_native_child(&row, "more").await.unwrap_err().0, 409);
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    lock(&r.fake.world).route = Route { mode: "refuse".into(), status: 409, error: Some("turn in flight".into()), cents: 0.0 };
+    let row = r.fake.store.get("send-kid-1").unwrap();
+    let refused = r.subagents.send_to_native_child(&row, "more").await.unwrap_err();
+    assert_eq!(refused, (409, "the chat route answered 409: turn in flight".into()));
+    assert_eq!(state_of(&r, "send-kid-1"), "retired");
+    lock(&r.fake.world).route = Route { mode: "turn".into(), ..Route::default() };
+    let row = r.fake.store.get("send-kid-1").unwrap();
+    assert_eq!(r.subagents.send_to_native_child(&row, "again").await, Ok(Sent { resumed: true }));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_reports_once_and_a_shutdown_leaves_the_turn_for_the_boot() {
+    let (_d, r) = setup(Timings::default());
+    spawn(&r, "stop-kid", "/w");
+    settle(10).await;
+    let row = r.fake.store.get("stop-kid").unwrap();
+    r.subagents.stop_native_child(&row, false).await.unwrap();
+    settle(500).await;
+    let n = notices(&r);
+    assert_eq!((n.len(), &n[0]["stoppedByParent"]), (1, &json!(true)));
+
+    let (_d2, r) = setup(Timings::default());
+    let key = spawn(&r, "cut-kid", "/w");
+    settle(10).await;
+    r.fake.finish(&key, TurnEnd::Cancelled, Some(StopCause::ServerShutdown), None);
+    settle(500).await;
+    assert!(notices(&r).is_empty());
+    r.subagents.reset();
+    r.subagents.adopt_native_children_at_boot(Some(5_000), Some(100)).await;
+    assert_eq!(notices(&r)[0]["outcome"]["status"], "lost");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_waiting_child_is_closed_when_its_work_ends_or_at_the_deadline() {
+    let (_d, r) = setup(Timings { wait_poll_ms: Some(1_000), wait_deadline_ms: Some(3_600_000), ..Timings::default() });
+    let key = spawn(&r, "waiting", "/w");
+    lock(&r.fake.world).background.insert(key.clone());
+    settle(10).await;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(5_000).await;
+    assert_eq!((state_of(&r, "waiting").as_str(), r.runtime.child_phase("waiting")), ("running", Some(Phase::WaitingResults)));
+    settle(3_600_000).await;
+    let n = notices(&r);
+    assert_eq!(n[1]["outcome"]["reason"]["detail"], "1 h, waiting for background commands of its own");
+    assert_eq!(state_of(&r, "waiting"), "retired");
+}
+
+/// The case of `native-subagents.busy.test.ts`: a refused close does not stop
+/// the watch.
+#[tokio::test(start_paused = true)]
+async fn a_busy_database_does_not_lose_the_close() {
+    let (_d, r) = setup(Timings { wait_poll_ms: Some(10), ..Timings::default() });
+    add_child(&r, "busy", "topic:busy", "topic:parent", "running");
+    r.fake.store.exec("INSERT INTO subagent_reported_turns VALUES ('busy', 't1', 'completed', '2026-01-01T00:00:00Z')", &[]);
+    lock(&r.fake.world).background.insert("topic:busy".into());
+    r.subagents.adopt_native_children_at_boot(Some(0), Some(1)).await;
+    {
+        let mut world = lock(&r.fake.world);
+        world.topic_busy = 1;
+        world.background.clear();
+    }
+    settle(100).await;
+    assert_eq!(state_of(&r, "busy"), "retired");
+    assert!(lock(&r.fake.world).logs.iter().any(|l| l.contains("database busy")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_busy_archive_is_tried_again() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "archive", "/w");
+    settle(10).await;
+    lock(&r.fake.world).archive_busy = 2;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    assert!(lock(&r.fake.world).archived.is_empty());
+    settle(4_000).await;
+    assert_eq!(lock(&r.fake.world).archived, [key]);
+}
+
+/// `native-subagents.ended-sweep.test.ts`.
+#[tokio::test(start_paused = true)]
+async fn ended_children_leave_the_sidebar() {
+    let (_d, r) = setup(Timings::default());
+    let now = js::now_ms();
+    let topic = |key: &str, archived: bool| {
+        lock(&r.fake.world).topics.insert(key.into(), json!({ "sessionKey": key, "archived": archived }).as_object().unwrap().clone());
+    };
+    for (id, parent, hours) in [("old", "topic:parent", 30), ("recent", "topic:parent", 2), ("orphan", "topic:gone", 1)] {
+        add_child(&r, id, &format!("topic:{id}"), parent, "retired");
+        r.fake.store.exec("UPDATE subagents SET ended_at = ? WHERE id = ?", &[&js::iso_time(now - hours * 3_600_000), &id]);
+        topic(&format!("topic:{id}"), false);
+    }
+    topic("topic:parent", false);
+    topic("topic:gone", true);
+    assert_eq!(r.subagents.archive_ended_child_chats(Some(now)), 2);
+    assert_eq!(r.subagents.archive_ended_child_chats(Some(now)), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_foreground_call_takes_the_result_and_a_walked_away_one_takes_nothing() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "fg", "topic:fg", "topic:p", "running");
+    let outcome = Outcome { status: "completed".into(), text: "ok".into(), ..Outcome::default() };
+    let report = |turn| r.runtime.report_native_child_turn(("fg", "fg", "/w", "topic:p"), turn, outcome.clone(), None, false);
+    r.runtime.hold_foreground("fg", "topic:p", 60_000);
+    assert!(r.runtime.awaits_foreground_child("topic:p"));
+    assert_eq!(r.runtime.wait_foreground_leg("fg", 100, None).await, ForegroundLeg::Running);
+    let signal = AbortSignal::default();
+    signal.abort(None);
+    assert_eq!(r.runtime.wait_foreground_leg("fg", 100, Some(signal)).await, ForegroundLeg::Running);
+    let waiting = r.runtime.clone();
+    let call = tokio::spawn(async move { waiting.wait_foreground_leg("fg", 10_000, None).await });
+    settle(10).await;
+    report(1);
+    assert!(matches!(call.await.unwrap(), ForegroundLeg::Done { result } if result.turn == 1));
+    assert!(notices(&r).is_empty());
+    assert_eq!(r.runtime.wait_foreground_leg("fg", 100, None).await, ForegroundLeg::Released);
+    // Nobody collects: the deadline sends it to the parent.
+    r.runtime.hold_foreground("fg", "topic:p", 1_000);
+    report(2);
+    assert_eq!(r.runtime.wake_state("topic:p"), "running");
+    settle(2_000).await;
+    assert_eq!(notices(&r).len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_removal_fails_the_open_and_the_cut_turns() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "gone", "/w");
+    settle(10).await;
+    r.subagents.engine_removed();
+    r.subagents.on_turn_end(&key, &TurnEndInfo { end: TurnEnd::Cancelled, cause: Some(StopCause::ServerShutdown), detail: None, turn_id: None });
+    settle(500).await;
+    assert_eq!(notices(&r)[0]["outcome"]["reason"]["detail"], "error: the Topics engine was removed");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_watch_retires_an_idle_child_and_resends_nothing_without_cause() {
+    let (_d, r) = setup(Timings::default());
+    add_child(&r, "idle", "unused", "topic:p", "running");
+    r.fake.store.exec("UPDATE subagents SET runtime = 'claude-code', session_key = NULL, turns_reported = 1, reported_at = ? WHERE id = 'idle'", &[&js::iso_time(js::now_ms())]);
+    let child = ChildRef { id: "idle".into(), name: "idle".into(), cwd: "/p".into(), ..ChildRef::default() };
+    {
+        let mut world = lock(&r.fake.world);
+        world.live = vec![child];
+        world.park_ok = true;
+    }
+    r.runtime.set_child_phase("idle", Phase::Finished);
+    r.runtime.start_child_watch();
+    settle(60_000).await;
+    assert_eq!(state_of(&r, "idle"), "running");
+    settle(RETIRE_IDLE_MS as u64).await;
+    assert_eq!(state_of(&r, "idle"), "retired");
+    assert!(notices(&r).is_empty());
+}
+
+#[test]
+fn a_hold_can_be_taken_from_a_thread_outside_the_runtime() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (_d, r) = runtime.block_on(async { setup(Timings::default()) });
+    r.runtime.hold_foreground("x", "topic:p", 1_000);
+    assert!(r.runtime.awaits_foreground_child("topic:p"));
+}

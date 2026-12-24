@@ -1,0 +1,24 @@
+//! The money area of the crate: what was consumed and what it cost.
+
+pub mod api;
+pub mod driver;
+pub mod ports;
+
+mod js;
+mod model_pricing;
+
+pub mod budget;
+pub mod cloud;
+pub mod context;
+pub mod history;
+pub mod hub_budget;
+pub mod ledger;
+pub mod people;
+pub mod pricing;
+pub mod project_calls;
+pub mod project_limit;
+pub mod project_quota;
+pub mod shapes;
+pub mod store;
+pub mod transcripts;
+pub mod turn_capture;
