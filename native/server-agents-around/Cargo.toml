@@ -21,7 +21,6 @@ topics-server-chat = { path = "../server-chat" }
 topics-server-claude-code = { path = "../server-claude-code" }
 topics-gate = { path = "../gate" }
 topics-server-core = { path = "../server-core" }
-topics-server-native-agent = { path = "../server-native-agent" }
 topics-server-shared = { path = "../server-shared" }
 uuid = { version = "1", features = ["v4"] }
 unicode-normalization = "0.1.25"

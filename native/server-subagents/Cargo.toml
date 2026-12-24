@@ -1,0 +1,24 @@
+[package]
+name = "topics-server-subagents"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Sub-agent routes of the Topics server: the native runtime over the rules of server-agents-around."
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+topics-gate = { path = "../gate" }
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-core = { path = "../server-core" }
+topics-server-files = { path = "../server-files" }
+topics-server-native-agent = { path = "../server-native-agent" }
+topics-server-shared = { path = "../server-shared" }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+topics-server-db = { path = "../server-db" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
