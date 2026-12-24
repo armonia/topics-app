@@ -20,7 +20,7 @@ pub fn check() -> Health {
 }
 
 /// Exit code (127 when it did not start or ran past the deadline) and trimmed output.
-fn run(program: &str, args: &[&str], deadline: Duration) -> (i32, String) {
+pub(crate) fn run(program: &str, args: &[&str], deadline: Duration) -> (i32, String) {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     // A group of its own, so that the deadline takes whoever holds the pipe too.
