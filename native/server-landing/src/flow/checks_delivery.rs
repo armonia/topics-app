@@ -342,10 +342,9 @@ impl Flow {
             }
         };
         // No checkout door at all: the gate does not apply.
-        let before = match &request.checkout {
-            Some(_) => None,
-            None => Some(self.ports.host.task_checkout(task_id)?),
-        };
+        if request.checkout.is_none() && !self.ports.host.sees_checkouts() {
+            return None;
+        }
         let checks = self.ports.cards.board_settings(project_id).ok()?.review_checks;
         if checks.is_empty() {
             return None;
@@ -355,10 +354,7 @@ impl Flow {
             std::thread::sleep(Duration::from_millis(request.leg_ms));
             return Some(ChecksLeg::Interrupted(None));
         }
-        let before = match before {
-            Some(answer) => answer.ok().flatten(),
-            None => checkout(None),
-        };
+        let before = checkout(None);
         // A planted branch with no worktree: the node meter's own call does it all.
         if request.checkout.is_none() && before.is_none() {
             return None;

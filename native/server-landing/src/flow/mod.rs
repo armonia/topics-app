@@ -18,8 +18,6 @@ mod unmeasured;
 pub mod words;
 
 #[cfg(test)]
-mod fakes;
-#[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};
