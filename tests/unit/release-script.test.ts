@@ -10,9 +10,10 @@
  * the second-instance trial written in the change's tasks.md.
  * @covers RELEASE-09
  */
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -91,6 +92,54 @@ async function fakeServer(root: string, state: { pid: number; commit: string }) 
   const port = await new Promise<string>((res) => p.stdout!.once("data", (d) => res(String(d).trim())));
   return `http://127.0.0.1:${port}`;
 }
+
+// @covers RELEASE-10
+describe("release.sh switch: a pending index on a large table", () => {
+  const MIGRATION = "20261223224431-person-stats-covering-indexes.sql";
+
+  /** A ready release carrying the real migration and reader, and a state database with `rows` messages. */
+  function staged(rows: number, applied: boolean) {
+    const s = sandbox();
+    s.fakeReady(s.head);
+    const d = join(s.releases, s.head);
+    mkdirSync(join(d, "scripts"), { recursive: true });
+    mkdirSync(join(d, "server", "db", "migrations"), { recursive: true });
+    copyFileSync(join(SCRIPTS, "release-warm-indexes.ts"), join(d, "scripts", "release-warm-indexes.ts"));
+    copyFileSync(resolve(SCRIPTS, "../server/db/migrations", MIGRATION), join(d, "server", "db", "migrations", MIGRATION));
+    mkdirSync(join(s.repo, "data"));
+    const db = new Database(join(s.repo, "data", "topics.db"));
+    db.run("CREATE TABLE schema_migrations (version INTEGER NOT NULL, name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+    db.run("CREATE TABLE messages (id TEXT)");
+    db.query("INSERT INTO messages (rowid, id) VALUES (?, 'last')").run(rows);
+    if (applied) db.query("INSERT INTO schema_migrations VALUES (1, ?, 'now')").run(MIGRATION);
+    db.close();
+    return s;
+  }
+  const log = (s: ReturnType<typeof sandbox>) => readFileSync(s.env.RELEASE_LOG!, "utf8");
+
+  it("reads the database before moving `current`", () => {
+    const s = staged(60_000, false);
+    expect(s.run("switch", s.head).status).toBe(0);
+    const text = log(s);
+    expect(text).toContain("index on messages pending: read");
+    expect(text.indexOf("index on messages pending")).toBeLessThan(text.indexOf("current -> "));
+  });
+
+  it("reads nothing for a small table or an applied migration", () => {
+    for (const s of [staged(10, false), staged(60_000, true)]) {
+      expect(s.run("switch", s.head).status).toBe(0);
+      expect(log(s)).not.toContain("pending: read");
+    }
+  });
+
+  it("a reader that fails does not stop the release", () => {
+    const s = staged(60_000, false);
+    writeFileSync(join(s.repo, "data", "topics.db"), "not a database");
+    expect(s.run("switch", s.head).status).toBe(0);
+    expect(s.target("current")).toBe(s.head);
+    expect(log(s)).toContain("il rilascio prosegue");
+  });
+});
 
 describe("release.sh", () => {
   it("a broken build exits 3, leaves `current` where it was and removes its folder", () => {

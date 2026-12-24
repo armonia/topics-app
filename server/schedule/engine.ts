@@ -318,7 +318,7 @@ export function createScheduleEngine(db: Database, options: EngineOptions) {
 
   /** Rows `pending` (taken by this or another engine, not launched yet) move on at every tick, within the cap. */
   function advancePending(instant: Date, out: TickResult) {
-    const pending = db.query("SELECT * FROM scheduled_job_runs WHERE status = 'pending' ORDER BY scheduled_for, id").all() as RunRow[];
+    const pending = db.query(`SELECT * FROM scheduled_job_runs WHERE status = 'pending' AND ${OPEN_RUNS} ORDER BY scheduled_for, id`).all() as RunRow[];
     let open = (db.query(`SELECT COUNT(*) AS n FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id
       WHERE r.status IN ('starting','running') AND r.${OPEN_RUNS} AND json_extract(j.action_json, '$.kind') = 'command'`).get() as { n: number }).n;
     const cap = maxConcurrent();
