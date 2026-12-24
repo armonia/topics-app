@@ -1,90 +1,429 @@
 /**
- * How the new-tab page classifies what was submitted (NEWTAB-ARC-03).
+ * What the new-tab field proposes for a text (NEWTAB-ARC-02, NEWTAB-ARC-03).
  *
- * Three doors, checked in this order:
- *   1. a command attempt — the text starts with `/name` (one token, no dot,
- *      no second slash): a known name runs as that command, an unknown one
- *      stays a suggestion instead of navigating somewhere surprising;
- *   2. a long text — multiline, or over NEW_TAB_FILE_LENGTH characters: the
- *      person is writing, not addressing, so the door is "create a note";
- *   3. anything else — an address under the same rule as the bar above
- *      (`toNavigableUrl`), which is what the page has always promised.
+ * One pure function, `newTabCandidates`: the same text over the same context
+ * gives the same rows in the same order. No model, no network, no clock: what
+ * the server knows (files, scripts) is part of the context, and a list that has
+ * not arrived yet is simply an empty one.
  *
- * The order is the contract: an explicit `/intent` marker wins over length,
- * and a local path (`/Users/x/doc.pdf`, `/file.pdf`) wins over the command
- * reading because it carries a second slash or a dot, which no command has.
- * Pure, so the rule is unit-tested without React.
+ * The first row is what Enter does, so the order IS the behaviour. Two rules
+ * are not about taste:
+ *   - a command runs on Enter only when the project declares it as a script,
+ *     or when the text starts with `$`. Anything else that reads like a command
+ *     goes to the chat, with «run» as the second row;
+ *   - the script has to be the WHOLE text. A line that starts like a script and
+ *     goes on with `&&` is not one.
  */
 import { toNavigableUrl } from './browserNavUrl';
+import { rankPaths } from './fuzzyScore';
+import type { HistoryRow } from './historyRows';
 
-/** Past this many characters a text is a note being written, not an address. */
-export const NEW_TAB_FILE_LENGTH = 500;
+/** Past this many characters a text is being written, not looked up. */
+const LONG_TEXT = 500;
+/** Most rows for one text: beyond this it is a list to read, not a choice. */
+const ROWS_MAX = 6;
+const HISTORY_ROWS_MAX = 8;
+const OTHER_OBJECTS_MAX = 3;
+const LOOKUP_MAX_CHARS = 120;
 
-export type NewTabSubmitKind = 'url' | 'command' | 'file';
+export interface NewTabChat { id: string; name: string; at: number; projectPath?: string }
+export interface NewTabProject { path: string; name: string }
+export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string }
+export interface NewTabWebTab { paneId: string; title: string; url: string }
+export interface NewTabVisit { url: string; title: string; at: number; favicon?: string }
+/** A page of Topics and the words that name it, in the person's language. */
+export interface NewTabPlace { id: string; words: readonly string[] }
 
-export interface NewTabClassification {
-  kind: NewTabSubmitKind;
-  /**
-   * The url to navigate to (url), the canonical `/name` — or the text as
-   * typed for an unknown name (command), the text itself (file).
-   */
-  value: string;
+export interface NewTabSources {
+  chats: readonly NewTabChat[];
+  projects: readonly NewTabProject[];
+  /** Relative to the project the tab is in. */
+  files: readonly string[];
+  scripts: readonly NewTabScript[];
+  tabs: readonly NewTabWebTab[];
+  visits: readonly NewTabVisit[];
+  places: readonly NewTabPlace[];
+  history: readonly HistoryRow[];
+  historyWords: readonly string[];
+  slashCommands: readonly string[];
+  /** The terminal agents installed here, with what a person may call them. */
+  agents: readonly { id: string; words: readonly string[] }[];
+  projectPath?: string;
+  /** False where the tab can only be a web page (a topic's browser window). */
+  canConvert: boolean;
+}
+
+export type NewTabAskAbout = 'text' | 'page' | 'file' | 'command' | 'images';
+
+export type NewTabCandidate = { key: string } & (
+  | { kind: 'ask'; text: string; about: NewTabAskAbout; filePath?: string }
+  | { kind: 'slash'; command: string }
+  | { kind: 'chat'; topicId: string; name: string; at: number; projectPath?: string }
+  | { kind: 'project'; path: string; name: string }
+  | { kind: 'tab'; paneId: string; name: string; url: string }
+  | { kind: 'url'; url: string; name: string; at?: number; favicon?: string }
+  | { kind: 'web'; query: string }
+  | { kind: 'file'; path: string }
+  | { kind: 'create-file'; path: string }
+  | { kind: 'search-text'; query: string }
+  | { kind: 'run'; command: string; script?: string }
+  | { kind: 'agent'; agent: string }
+  | { kind: 'place'; id: string }
+  | { kind: 'history'; row: HistoryRow }
+  | { kind: 'note' }
+);
+
+/** Lowercase, accents folded, every run of anything else one space. */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+interface Named<T> { hay: string; value: T; at: number }
+
+interface FileIndex { lower: string[]; byName: Map<string, string[]> }
+
+/** The sources with their search text built once: typing only reads it. */
+export interface NewTabIndex {
+  sources: NewTabSources;
+  chats: Named<NewTabChat>[];
+  projects: Named<NewTabProject>[];
+  tabs: Named<NewTabWebTab>[];
+  visits: Named<NewTabVisit>[];
+  places: { id: string; words: string[] }[];
+  historyWords: string[];
+  files: FileIndex;
+}
+
+const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const bareUrl = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+const samePage = (url: string): string => bareUrl(url).toLowerCase();
+
+/** By the list itself: chats change with every turn of every session, and
+ *  re-reading 20,000 paths for each of them would land under the typing. */
+const fileIndexes = new WeakMap<readonly string[], FileIndex>();
+
+function indexFiles(files: readonly string[]): FileIndex {
+  const known = fileIndexes.get(files);
+  if (known) return known;
+  const byName = new Map<string, string[]>();
+  const lower = files.map((path) => {
+    const l = path.toLowerCase();
+    const name = baseName(l);
+    const same = byName.get(name);
+    if (same) same.push(path); else byName.set(name, [path]);
+    return l;
+  });
+  const index = { lower, byName };
+  fileIndexes.set(files, index);
+  return index;
+}
+
+export function indexNewTab(sources: NewTabSources): NewTabIndex {
+  const lastUse = new Map<string, number>();
+  const chats = sources.chats.map((value) => {
+    if (value.projectPath) lastUse.set(value.projectPath, Math.max(lastUse.get(value.projectPath) ?? 0, value.at));
+    return { hay: ` ${fold(value.name)}`, value, at: value.at };
+  });
+  const page = (title: string, url: string) => ` ${fold(`${title} ${bareUrl(url)}`)}`;
+  return {
+    sources,
+    chats,
+    // A project is as recent as its last chat, a hair behind it: with the same
+    // name in both, the chat is the more precise place.
+    projects: sources.projects.map((value) => ({ hay: ` ${fold(value.name)}`, value, at: (lastUse.get(value.path) ?? 0) - 1 })),
+    // An open tab is in use now.
+    tabs: sources.tabs.map((value) => ({ hay: page(value.title, value.url), value, at: Number.MAX_SAFE_INTEGER })),
+    visits: sources.visits.map((value) => ({ hay: page(value.title, value.url), value, at: value.at })),
+    places: sources.places.map((p) => ({ id: p.id, words: p.words.map(fold).filter(Boolean) })),
+    historyWords: sources.historyWords.map(fold).filter(Boolean),
+    files: indexFiles(sources.files),
+  };
+}
+
+// ── Reading the text ────────────────────────────────────────────────────────
+
+/** Extensions a person creates by hand. `.md` and `.sh` are also country
+ *  domains: a name ending in one of these is a file first. */
+const FILE_EXTENSIONS = new Set((
+  'md mdx txt csv tsv json jsonc yaml yml toml ini env xml html htm css scss less js jsx mjs cjs ts tsx mts cts '
+  + 'py rb go rs java kt swift c h cc cpp hpp cs php lua sh bash zsh fish sql graphql vue svelte astro prisma tf lock log conf cfg svg tex rst'
+).split(' '));
+
+/** First words of a line meant for a shell. Only decides whether «run» is
+ *  offered as the SECOND row: a word missing here costs a `$`, never a risk. */
+const SHELL_WORDS = new Set((
+  'rm mv cp ls cd mkdir rmdir touch cat less head tail grep rg sed awk find chmod chown ln du df ps kill pkill killall top '
+  + 'curl wget ssh scp rsync ping dig sudo su sh bash zsh git gh npm npx pnpm yarn bun bunx deno node python python3 pip pip3 uv '
+  + 'ruby gem bundle cargo rustc go make cmake docker podman kubectl helm terraform brew apt dd mkfs shutdown reboot launchctl '
+  + 'systemctl open pbcopy pbpaste tar zip unzip sqlite3 psql mysql redis-cli wrangler vercel aws gcloud'
+).split(' '));
+
+/** How each tool calls a script, and the manifest that declares its scripts:
+ *  `make build` is not the `build` of `package.json`. */
+const SCRIPT_CALLS: readonly { call: RegExp; manifest: RegExp }[] = [
+  { call: /^(?:npm|pnpm|yarn|bun)\s+run\s+(\S+)$/, manifest: /(^|\/)package\.json$/ },
+  { call: /^npm\s+(test|start)$/, manifest: /(^|\/)package\.json$/ },
+  { call: /^make\s+(\S+)$/, manifest: /(^|\/)(GNU)?makefile$/i },
+  { call: /^just\s+(\S+)$/, manifest: /(^|\/)\.?justfile$/i },
+  { call: /^deno\s+task\s+(\S+)$/, manifest: /(^|\/)deno\.jsonc?$/ },
+];
+
+function isLongText(text: string): boolean {
+  return text.includes('\n') || text.length > LONG_TEXT;
+}
+
+function extensionOf(text: string): string {
+  const m = /\.([a-z0-9]+)$/i.exec(baseName(text));
+  return m ? m[1].toLowerCase() : '';
+}
+
+/** A name that can become a file of the project: inside it, known extension,
+ *  and short enough not to be a sentence about a file. */
+function isNewFileName(text: string): boolean {
+  if (text.startsWith('/') || text.startsWith('~') || text.split('/').includes('..')) return false;
+  if (!/^[^\\:*?"<>|;&$`\n]+$/.test(text) || text.split(/\s+/).length > 4) return false;
+  return FILE_EXTENSIONS.has(extensionOf(text)) && baseName(text).length > extensionOf(text).length + 1;
+}
+
+function isAddress(text: string): boolean {
+  if (/\s/.test(text)) return false;
+  if (/^(https?|file):\/\//i.test(text) || text.startsWith('about:')) return true;
+  // A local path carries a second slash or a dot; a lone `/word` is a command.
+  if (text.startsWith('/')) return text.includes('/', 1) || text.includes('.');
+  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(text)) return true;
+  return /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(:\d+)?([/?#]\S*)?$/u.test(text);
+}
+
+/** The declared script this text calls, whole, or null. */
+function scriptCalled(text: string, scripts: readonly NewTabScript[]): NewTabScript | null {
+  const whole = scripts.find((s) => s.argv.join(' ') === text);
+  if (whole) return whole;
+  for (const { call, manifest } of SCRIPT_CALLS) {
+    const name = call.exec(text)?.[1];
+    if (name) return scripts.find((s) => s.name === name && manifest.test(s.from)) ?? null;
+  }
+  return scripts.find((s) => s.name === text) ?? null;
+}
+
+const quote = (arg: string): string => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
+
+/** The line that runs a script: what the manifest declares, quoted. */
+export function scriptCommand(script: NewTabScript): string {
+  return script.argv.map(quote).join(' ');
+}
+
+// ── The rows ────────────────────────────────────────────────────────────────
+
+const askRow = (text: string, about: NewTabAskAbout, filePath?: string): NewTabCandidate =>
+  ({ key: 'ask', kind: 'ask', text, about, ...(filePath ? { filePath } : {}) });
+const webRow = (query: string): NewTabCandidate => ({ key: 'web', kind: 'web', query });
+const urlRow = (text: string): NewTabCandidate => ({ key: 'url', kind: 'url', url: toNavigableUrl(text), name: text });
+
+export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { images?: boolean } = {}): NewTabCandidate[] {
+  const text = rawText.trim();
+  const { sources } = index;
+  if (!sources.canConvert) return webOnlyRows(text, index);
+  if (opts.images) return [askRow(text, 'images')];
+  if (!text) return [];
+
+  if (isLongText(text)) {
+    return sources.projectPath ? [askRow(text, 'text'), { key: 'note', kind: 'note' }] : [askRow(text, 'text')];
+  }
+
+  if (/^\/[a-z0-9-]*(\s|$)/i.test(text)) {
+    const typed = text.slice(1).toLowerCase();
+    const word = typed.split(/\s/, 1)[0];
+    const withArgs = /\s/.test(typed);
+    const rows = sources.slashCommands
+      .filter((c) => (withArgs ? c === `/${word}` : c.slice(1).toLowerCase().startsWith(word)))
+      .slice(0, ROWS_MAX)
+      .map((c): NewTabCandidate => ({ key: `slash:${c}`, kind: 'slash', command: withArgs ? text : c }));
+    return rows.length > 0 ? rows : [askRow(text, 'text')];
+  }
+
+  // `$ ls` is a line for a shell. The space is required: `$this->name fails`
+  // is a question, and in a shell its `>` would empty a file.
+  if (/^\$\s+[^\s\d]/.test(text)) {
+    return [{ key: 'run', kind: 'run', command: text.slice(1).trim() }, askRow(text.slice(1).trim(), 'command')];
+  }
+
+  const script = scriptCalled(text, sources.scripts);
+  if (script) {
+    const command = text === script.name ? scriptCommand(script) : text;
+    return withLead([{ key: 'run', kind: 'run', command, script: script.name }, askRow(text, 'command')], text, index);
+  }
+
+  const files = filesNamed(text, index);
+  if (files.length > 0) {
+    return [
+      ...files.map((path): NewTabCandidate => ({ key: `file:${path}`, kind: 'file', path })),
+      { key: 'search-text', kind: 'search-text', query: text },
+      askRow(text, 'file', files[0]),
+    ];
+  }
+
+  // Before the file names: `sh install.sh` ends like one.
+  if (SHELL_WORDS.has(text.split(/\s/, 1)[0]) && /\s/.test(text) && !text.endsWith('?')) {
+    return [askRow(text, 'command'), { key: 'run', kind: 'run', command: text }];
+  }
+
+  const newFile = !!sources.projectPath && isNewFileName(text);
+  if (isAddress(text)) {
+    const known = index.visits.some((v) => samePage(v.value.url) === samePage(text));
+    if (newFile && !known) return [{ key: 'create-file', kind: 'create-file', path: text }, askRow(text, 'text'), urlRow(text)];
+    return [urlRow(text), ...seenUnder(text, index), askRow(text, 'page')];
+  }
+  if (newFile) return [{ key: 'create-file', kind: 'create-file', path: text }, askRow(text, 'text')];
+
+  // An agent of the terminal by its name, only when this machine has it.
+  const agent = sources.agents.find((a) => a.words.some((w) => fold(w) === fold(text)));
+  if (agent) return withLead([{ key: `agent:${agent.id}`, kind: 'agent', agent: agent.id }, askRow(text, 'text')], text, index);
+
+  const history = historyNamed(text, index);
+  if (history.length > 0) return [...history, askRow(text, 'text')];
+
+  const folded = fold(text);
+  const place = index.places.find((p) => p.words.includes(folded));
+  if (place) return withLead([{ key: `place:${place.id}`, kind: 'place', id: place.id }, askRow(text, 'text')], text, index);
+
+  return objectsAndChat(text, index);
+}
+
+/** The files this text names whole, the nearest to the root first. */
+function filesNamed(text: string, index: NewTabIndex): string[] {
+  const { projectPath, files } = index.sources;
+  if (text.length > LOOKUP_MAX_CHARS || !projectPath) return [];
+  const root = `${projectPath}/`;
+  const wanted = (text.startsWith(root) ? text.slice(root.length) : text).toLowerCase();
+  const named = wanted.includes('/')
+    ? files.filter((_, i) => index.files.lower[i] === wanted || index.files.lower[i].endsWith(`/${wanted}`))
+    // A bare word with no dot is a name only when the file has none either
+    // (`Makefile`): `store` alone must not open one of forty.
+    : [...(index.files.byName.get(wanted) ?? [])];
+  return named
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length || a.localeCompare(b))
+    .slice(0, OTHER_OBJECTS_MAX);
+}
+
+function filesContaining(text: string, index: NewTabIndex, limit: number): NewTabCandidate[] {
+  const q = text.toLowerCase();
+  if (limit <= 0 || /\s/.test(q) || q.length < 3 || q.length > LOOKUP_MAX_CHARS) return [];
+  // A plain `includes` narrows the list before the scoring, which on every path
+  // of a big project does not fit in the frame of a keystroke.
+  const hits = index.sources.files.filter((_, i) => index.files.lower[i].includes(q));
+  return rankPaths(hits, text, limit).map((path) => ({ key: `file:${path}`, kind: 'file', path }));
+}
+
+/** Pages already seen on the same address, deeper than the one typed. */
+function seenUnder(text: string, index: NewTabIndex): NewTabCandidate[] {
+  const typed = samePage(text);
+  const out: NewTabCandidate[] = [];
+  for (const { value } of index.visits) {
+    const seen = samePage(value.url);
+    if (seen === typed || !seen.startsWith(typed)) continue;
+    out.push({ key: `url:${value.url}`, kind: 'url', url: value.url, name: bareUrl(value.url), at: value.at, favicon: value.favicon });
+    if (out.length === 2) break;
+  }
+  return out;
+}
+
+function historyNamed(text: string, index: NewTabIndex): NewTabCandidate[] {
+  const folded = fold(text);
+  const word = index.historyWords.find((w) => folded === w || folded.startsWith(`${w} `));
+  if (!word) return [];
+  const terms = folded.slice(word.length).split(' ').filter(Boolean);
+  return index.sources.history
+    .filter((r) => {
+      if (terms.length === 0) return true;
+      const hay = fold(`${r.label} ${r.detail} ${r.url ?? ''}`);
+      return terms.every((t) => hay.includes(t));
+    })
+    .slice(0, HISTORY_ROWS_MAX)
+    .map((row) => ({ key: `history:${row.id}`, kind: 'history', row }));
+}
+
+/** The things of Topics this text names, the most recently used first. */
+function objectsNamed(text: string, index: NewTabIndex): { row: NewTabCandidate; exact: boolean }[] {
+  const folded = fold(text);
+  if (text.length > LOOKUP_MAX_CHARS || folded.length < 2) return [];
+  const terms = folded.split(' ').map((t) => ` ${t}`);
+  const names = (hay: string) => terms.every((t) => hay.includes(t));
+  const whole = ` ${folded}`;
+  const seenUrls = new Set<string>();
+  const found: { row: NewTabCandidate; at: number; exact: boolean }[] = [];
+  for (const { hay, at, value: v } of index.chats) {
+    if (names(hay)) found.push({ at, exact: hay === whole, row: { key: `chat:${v.id}`, kind: 'chat', topicId: v.id, name: v.name, at: v.at, projectPath: v.projectPath } });
+  }
+  for (const { hay, at, value: v } of index.projects) {
+    if (names(hay)) found.push({ at, exact: hay === whole, row: { key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name } });
+  }
+  for (const { hay, at, value: v } of index.tabs) {
+    if (!names(hay)) continue;
+    seenUrls.add(v.url);
+    found.push({ at, exact: false, row: { key: `tab:${v.paneId}`, kind: 'tab', paneId: v.paneId, name: v.title || bareUrl(v.url), url: v.url } });
+  }
+  for (const { hay, at, value: v } of index.visits) {
+    if (seenUrls.has(v.url) || !names(hay)) continue;
+    seenUrls.add(v.url);
+    found.push({ at, exact: false, row: { key: `url:${v.url}`, kind: 'url', url: v.url, name: v.title || bareUrl(v.url), at: v.at, favicon: v.favicon } });
+  }
+  return found.sort((a, b) => b.at - a.at || a.row.key.localeCompare(b.row.key));
+}
+
+/** Rows the text has already decided, then two of the things it also names. */
+function withLead(lead: NewTabCandidate[], text: string, index: NewTabIndex): NewTabCandidate[] {
+  return [...lead, ...objectsNamed(text, index).slice(0, 2).map((o) => o.row)];
 }
 
 /**
- * A leading `/token` that could be a command: one token, letters/digits/dashes
- * only, no dot, no second slash, then a space or the end. `/status` and
- * `/model x` qualify; `/Users/x`, `/file.pdf` and `/` followed by a path do
- * not, and fall through to the url rule (a local file served by us).
+ * One or two words that name something go there; a sentence goes to the chat,
+ * and only a thing called exactly like it comes before.
  */
-const COMMAND_ATTEMPT = /^\/([a-z0-9-]*)(?=\s|$)/i;
+function objectsAndChat(text: string, index: NewTabIndex): NewTabCandidate[] {
+  const ask = askRow(text, 'text');
+  const short = text.split(/\s+/).length <= 2 && !text.endsWith('?');
+  const objects = objectsNamed(text, index);
+  const first = text.endsWith('?') ? undefined : objects.find((o) => short || o.exact);
+  if (!first && !short) return [ask];
+  const rest = objects.filter((o) => o !== first).slice(0, OTHER_OBJECTS_MAX).map((o) => o.row);
+  // The first project named keeps a row even behind many chats.
+  const project = objects.find((o) => o.row.kind === 'project');
+  if (project && project !== first && !rest.includes(project.row)) rest.splice(OTHER_OBJECTS_MAX - 1, 1, project.row);
+  const files = short ? filesContaining(text, index, OTHER_OBJECTS_MAX - rest.length) : [];
+  return [...(first ? [first.row] : []), ask, ...rest, ...files, ...(short ? [webRow(text)] : [])];
+}
 
-function commandAttemptOf(text: string): string | null {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('/')) return null;
-  const head = trimmed.split(/\s/, 1)[0] ?? '';
-  if (head.includes('/', 1) || head.includes('.')) return null;
-  const m = COMMAND_ATTEMPT.exec(trimmed);
-  return m ? (m[1] ?? '') : null;
+/** «Create a file»: the text is its name, whatever it looks like. */
+export function newFileCandidates(rawText: string, index: NewTabIndex): NewTabCandidate[] {
+  const typed = rawText.trim();
+  if (!typed || typed.startsWith('/') || typed.split('/').includes('..') || /[\\\n]/.test(typed)) return [];
+  const path = extensionOf(typed) ? typed : `${typed}.md`;
+  const there = filesNamed(path, index).filter((f) => f.toLowerCase() === path.toLowerCase());
+  return there.length > 0 ? [{ key: `file:${there[0]}`, kind: 'file', path: there[0] }] : [{ key: 'create-file', kind: 'create-file', path }];
+}
+
+/** A tab that can only be a web page: an address, a search, what was seen. */
+export function webOnlyRows(rawText: string, index: NewTabIndex): NewTabCandidate[] {
+  const text = rawText.trim();
+  if (!text) return [];
+  if (isAddress(text)) return [urlRow(text), ...seenUnder(text, index)];
+  const seen = objectsNamed(text, index).map((o) => o.row).filter((r) => r.kind === 'tab' || r.kind === 'url');
+  return [webRow(text), ...seen.slice(0, ROWS_MAX - 1)];
 }
 
 /**
- * The canonical `/name` when the text invokes a known command, the text as
- * typed when it attempts an unknown one, null when it is no command attempt
- * at all (a path, a url, prose). `known` carries the leading slash, as
- * `SLASH_COMMANDS` does.
+ * The rows on screen when a late list lands for a text already typed. Those
+ * shown keep their place, so the highlighted one never changes under the
+ * fingers; what arrived goes below.
  */
-export function matchNewTabCommand(text: string, known: readonly string[]): string | null {
-  const token = commandAttemptOf(text);
-  if (token === null) return null;
-  const lowered = token.toLowerCase();
-  const hit = known.some((c) => c.slice(1).toLowerCase() === lowered);
-  return hit ? `/${lowered}` : text.trim();
+export function mergeLateRows(shown: readonly NewTabCandidate[], next: readonly NewTabCandidate[]): NewTabCandidate[] {
+  const fresh = new Map(next.map((r) => [r.key, r]));
+  const kept = shown.map((r) => fresh.get(r.key) ?? r);
+  const have = new Set(kept.map((r) => r.key));
+  return [...kept, ...next.filter((r) => !have.has(r.key))].slice(0, Math.max(ROWS_MAX, kept.length));
 }
 
-/** Multiline, or longer than the note threshold: the "create a note" door. */
-export function isLongNewTabText(text: string): boolean {
-  return text.includes('\n') || text.length > NEW_TAB_FILE_LENGTH;
-}
-
-/** The door a submit walks through. Null when there is nothing to submit. */
-export function classifyNewTabSubmit(
-  text: string,
-  knownCommands: readonly string[],
-): NewTabClassification | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const command = matchNewTabCommand(trimmed, knownCommands);
-  if (command !== null) return { kind: 'command', value: command };
-  if (isLongNewTabText(trimmed)) return { kind: 'file', value: trimmed };
-  return { kind: 'url', value: toNavigableUrl(trimmed) };
-}
-
-/**
- * The file name for the note, from its first line: accents folded, runs of
- * anything that is not a letter or digit collapsed to one dash, capped.
- * `nota` when nothing usable survives (an empty first line, only emoji).
- */
+/** The file name for a note, from its first line. */
 export function slugNewTabNoteName(text: string, maxLen = 40): string {
   const first = text.split('\n', 1)[0] ?? '';
   const slug = first

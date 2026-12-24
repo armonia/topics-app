@@ -4,7 +4,7 @@ import type { TerminalAgentType } from '../../../../shared/terminal-session-type
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
 import { LazyPane } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
@@ -32,11 +32,11 @@ import { draftWithMission, missionPrompt, type Mission } from '../../lib/mission
 import { pickMissionSession } from '../../lib/missionTarget';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
 // renders in the same pass as the window, with no spinner. See `lib/lazyWarm`.
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
 const FileExplorer = lazyWarm(loadFileExplorer, (m) => m.FileExplorer);
 const FilePane = lazyWarm(loadFilePane, (m) => m.FilePane);
@@ -566,7 +566,7 @@ export function ProjectWindowPane({
                 consumed. Gated on `isVisible` so an inactive browser pane
                 doesn't steal navigation from the focused one. */}
             <BrowserIsland on={browserIsland} besideColumn={!sidebarCollapsed}>
-            <RemoteBrowserPanel
+            <BrowserPanel
               // The contextId MUST be the one encoded in the pane id (term-<id>
               // for a terminal-opened pane, topic.id for a chat-opened one) so the
               // native CDP target registers under the SAME id the agent's
@@ -603,8 +603,8 @@ export function ProjectWindowPane({
               // Same convention as the chat pane above: focused group AND this
               // project window is the focused panel.
               hasFocus={onScreen && isFocused && focusedPanelId === wrapperPaneId}
-              // A new-tab note lands in this window's own folder (NEWTAB-ARC-04).
               projectPath={projectPath}
+              newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
             </BrowserIsland>
           </LazyPane>
@@ -673,7 +673,7 @@ export function ProjectWindowPane({
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
     windowVisible, startMission, browserIsland, sidebarCollapsed,
   ]);
 
