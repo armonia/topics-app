@@ -122,6 +122,11 @@ impl<M: Machine> State<M> {
         State { heavy: Mutex::new(Broker::new(machine)), usage_rows: Mutex::new(Vec::new()) }
     }
 
+    /// Keeps the CPU baseline recent. In Bun the board's polls move it; here the host calls this on a timer.
+    pub fn sample_pressure(&self) {
+        self.broker().sample();
+    }
+
     fn broker(&self) -> std::sync::MutexGuard<'_, Broker<M>> {
         // A panic while the lock was held leaves the queue usable.
         self.heavy.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
