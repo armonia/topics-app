@@ -164,6 +164,8 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
+    // A chunk can end inside a UTF-8 character: decoded one by one, the two halves become U+FFFD.
+    req.setEncoding("utf8");
     req.on("data", (c) => { raw += c; });
     req.on("end", async () => {
       if (req.method === "POST" && req.url?.startsWith("/v1/oauth/token")) {

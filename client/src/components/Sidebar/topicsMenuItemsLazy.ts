@@ -36,10 +36,19 @@ const loadMobileIdentityMenuItems = async () => {
 
 export const MobileIdentityMenuItems = lazyWarm(loadMobileIdentityMenuItems, (m) => m.MobileIdentityMenuItems);
 
+// The state block at the foot of the same sheet: with its Performance level it
+// was the last piece of this menu in the eager entry.
+const loadSidebarSystemMenu = async () => {
+  const { SidebarSystemMenu: Body } = await import('./SidebarSystemMenu');
+  return { SidebarSystemMenu: Body };
+};
+
+export const SidebarSystemMenu = lazyWarm(loadSidebarSystemMenu, (m) => m.SidebarSystemMenu);
+
 let prefetched = false;
 
 export function prefetchTopicsMenuItems(): void {
   if (prefetched) return;
   prefetched = true;
-  Promise.all([warm(loadTopicsMenuItems), warm(loadMobileIdentityMenuItems)]).catch(() => { prefetched = false; });
+  Promise.all([warm(loadTopicsMenuItems), warm(loadMobileIdentityMenuItems), warm(loadSidebarSystemMenu)]).catch(() => { prefetched = false; });
 }
