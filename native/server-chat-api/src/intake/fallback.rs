@@ -38,8 +38,14 @@ fn append_answer(port: &impl IntakePort, key: &str, content: &str) -> Result<Val
     port.append_local_message(key, "assistant", &Value::from(content), None, None, None).map_err(FallbackFail::Unreachable)
 }
 
-/// `messages` are the `finalMessages` of the context assembly.
+/// `messages` are the `finalMessages` of the context assembly. Ends the request.
 pub async fn run_http_fallback(port: &impl IntakePort, scope: &TurnScope, messages: &Value) -> Result<Answer, FallbackFail> {
+    let answer = fallback(port, scope, messages).await;
+    super::end_request(port, scope);
+    answer
+}
+
+async fn fallback(port: &impl IntakePort, scope: &TurnScope, messages: &Value) -> Result<Answer, FallbackFail> {
     let key = scope.session_key.as_str();
     let provider = scope.topic_provider.name.as_str();
     let topic = scope.matched_topic.as_ref();

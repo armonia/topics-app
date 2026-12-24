@@ -5,8 +5,25 @@ use serde_json::{json, Value};
 use super::{Answer, TurnScope};
 use crate::ports::{IntakePort, ResolveError};
 
+/// The route's `finally`: owed answers whose turn never started are given back.
+/// The relay ignores those already heard. The stream half calls it when the
+/// request is over, however it ended.
+pub fn end_request(port: &impl IntakePort, turn: &TurnScope) {
+    if let (Some(carry), false) = (&turn.carry, turn.turn_started) {
+        port.relay_not_carried(carry);
+    }
+}
+
 /// Resolves the provider that serves the turn, or refuses it.
 pub fn resolve_turn_provider(port: &impl IntakePort, turn: &mut TurnScope) -> Option<Answer> {
+    let refusal = choose_provider(port, turn);
+    if refusal.is_some() {
+        end_request(port, turn);
+    }
+    refusal
+}
+
+fn choose_provider(port: &impl IntakePort, turn: &mut TurnScope) -> Option<Answer> {
     let provider = match turn.forced_global_provider.as_ref().or(turn.explicit_provider.as_ref()) {
         Some(provider) => provider.clone(),
         // No silent fallback when the routing switch cannot serve the pin.
