@@ -44,7 +44,7 @@ function word(w: Word | undefined): J {
 const words = (w: Word[]): J => w.map(word);
 
 const redirects = (rs: any[]): J =>
-  rs.map((r) => [r.pos, r.end, r.operator, word(r.target), r.fileDescriptor !== undefined, n(r.variableName), n(r.content)]);
+  rs.map((r) => [r.pos, r.end, r.operator, word(r.target), r.fileDescriptor !== undefined, n(r.variableName), n(r.content), !!r.heredocQuoted, word(r.body)]);
 
 function node(x: any): J {
   if (x === undefined || x === null) return null;

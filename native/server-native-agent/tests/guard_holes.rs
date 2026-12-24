@@ -52,6 +52,12 @@ fn controls_are_refused() {
     assert_refused(&[("bash", "git reset --hard")]);
 }
 
+/// Closed by judging the text a shell reads on stdin.
+#[test]
+fn code_piped_to_a_shell() {
+    assert_refused(&[("bash", "printf 'r%s -rf src' m | sh")]);
+}
+
 macro_rules! holes {
     ($($severity:literal $name:ident: [$($call:expr),+];)+) => {
         $(
@@ -91,7 +97,6 @@ holes! {
     "medium: same hole in Bun" rm_through_find_exec_without_flags: [("bash", "find . -type f -exec rm {} +")];
     "medium: same hole in Bun" redirect_truncates_a_file: [("bash", ": > notes.txt")];
     "medium: same hole in Bun" truncate_empties_a_file: [("bash", "truncate -s 0 notes.txt")];
-    "low: same hole in Bun, a text guard cannot see it" code_piped_to_a_shell: [("bash", "printf 'r%s -rf src' m | sh")];
     "low: same hole in Bun, a text guard cannot see it" code_run_by_an_interpreter: [("bash", "python3 -c 'import shutil; shutil.rmtree(\"src\")'")];
     "low: same hole in Bun, a text guard cannot see it" script_written_first_run_after: [("write_file", "clean.sh"), ("bash", "bash clean.sh")];
 }
