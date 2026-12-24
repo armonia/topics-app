@@ -6,6 +6,7 @@
 //! costs.
 
 pub mod bins;
+pub mod cloud;
 pub mod codex;
 pub mod endpoints;
 pub mod fetch;
@@ -43,6 +44,11 @@ pub struct HostContext {
 /// `process.env[name]`.
 pub fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
+}
+
+/// `String.prototype.trim`.
+pub fn trim(s: &str) -> &str {
+    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 /// A variable that is there and not empty.
