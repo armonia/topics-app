@@ -819,6 +819,17 @@ impl HostPorts for Fake {
         let id = format!("wt-{}", state.worktrees_created);
         Some(later(Ok(id)))
     }
+    fn revive_worktree(&self, project_store_id: &str, branch: &str, base_branch: &str) -> Option<PortFuture<PortResult<Value>>> {
+        if !self.scripted("revive") {
+            return None;
+        }
+        self.note("reviveWorktree", json!([project_store_id, branch, { "baseBranch": base_branch }]));
+        let value = self.script("revive");
+        Some(later(match value.get("throw") {
+            Some(fail) => Err(thrown(fail)),
+            None => Ok(value),
+        }))
+    }
     fn live_client_turn(&self) -> bool {
         let mut state = self.state();
         state.client_chat_reads += 1;
