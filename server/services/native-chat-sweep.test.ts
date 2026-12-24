@@ -221,6 +221,22 @@ describe("worktree_gc_mode and what only the checkout remembers", () => {
     expect(git(prod, "for-each-ref", "--contains", sha, "--format=%(refname)")).toStartWith("refs/topics/archive/salvage/");
   });
 
+  test("saved mode: the gate is asked under the lock, and what it keeps stays with its reason", async () => {
+    const [mine, free] = [await checkout("topic:gate-kept"), await checkout("topic:gate-free")];
+    const asked: string[] = [];
+    let reported: unknown;
+    const gate = {
+      mode: () => "saved" as const, listOnly: () => false, savedOnly: () => true, begin: () => {},
+      unsaved: async (f: { path: string }) => { asked.push(f.path); return f.path === mine ? "commit non pubblicati: 1" : null; },
+      report: async (reasons?: unknown) => { reported = reasons; return {} as never; },
+    };
+    const r = await sweepNativeChatCheckouts({ root, liveSessionKeys: () => [], listOnly: gate.listOnly, gate });
+    expect(asked).toEqual(expect.arrayContaining([mine, free]));
+    expect(r.kept.find((k) => k.path === mine)?.reason).toBe("commit non pubblicati: 1");
+    expect([existsSync(mine), existsSync(free)]).toEqual([true, false]);
+    expect(reported).toMatchObject({ "commit non pubblicati: 1": 1 });
+  });
+
   test("on list the removal itself refuses, whoever starts the sweep", async () => {
     const ws = await checkout("topic:midway");
     const r = await sweepNativeChatCheckouts({ root, liveSessionKeys: () => [], listOnly: () => true });

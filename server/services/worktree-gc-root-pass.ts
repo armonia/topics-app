@@ -57,6 +57,8 @@ export interface RootPassDeps {
   heldNow?: (absPath: string) => Promise<string | null>;
   log: (msg: string) => void;
   now?: () => number;
+  /** `worktree_gc_mode = saved`: a folder without `.git` cannot prove it is saved, so nothing is quarantined, purged or pruned. */
+  savedOnly?: () => boolean;
   /** Told, on every read of git's lists, which worktrees carry a lock no rule lets Topics lift. */
   onLocks?: (lockedByOthers: Set<string>) => void;
   /** Days of silence after which a `claude-code:` session counts as over (the `worktree_abandon_days` setting). */
@@ -160,7 +162,7 @@ export async function runRootPass(deps: RootPassDeps): Promise<RootPassResult | 
         const row = registerOrphan({ create: deps.store.create, update: deps.store.update, listNamesForProject: deps.store.listNamesForProject }, entry, p.projectId, listedEntry, head);
         registered++;
         deps.log(`[worktree-gc] cartella orfana registrata: ${p.absPath} (riga ${row.id})`);
-      } else if (p.action === "quarantine") {
+      } else if (p.action === "quarantine" && !deps.savedOnly?.()) {
         // Re-asked at the last moment: somebody may have walked in since the scan.
         if (deps.liveInside(p.absPath) || await deps.heldNow?.(p.absPath)) continue;
         const root = g.roots.find((x) => isInsideDir(p.absPath, canonicalPath(x)));
@@ -174,6 +176,7 @@ export async function runRootPass(deps: RootPassDeps): Promise<RootPassResult | 
       deps.log(`[worktree-gc] passata sulla radice, ${p.absPath}: ${(err as Error)?.message ?? err}`);
     }
   }
+  if (deps.savedOnly?.()) return { scanMs: g.scanMs, registered, ghostsQuarantined, purged: 0, pruned: 0, found, plan: g.plan };
   let purged = 0;
   for (const root of g.roots) purged += await purgeQuarantine(root, g.quarantineDays, g.now, undefined, deps.heldNow).catch(() => 0);
   if (purged) deps.log(`[worktree-gc] ${purged} quarantined folders deleted after ${g.quarantineDays} days`);

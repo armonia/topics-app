@@ -352,6 +352,18 @@ describe("the root pass of the worktree GC, on real git", () => {
     expect(listQuarantine(root)).toEqual([]);
   });
 
+  test("saved mode: a folder without .git cannot prove it is saved, so it is neither quarantined nor purged, and the plan says so", async () => {
+    const purge = ghost("purge-me");
+    await runner().runWorktreeGc();
+    renameSync(join(root, QUARANTINE_DIR, readdirSync(join(root, QUARANTINE_DIR))[0]!), join(root, QUARANTINE_DIR, "2020-01-01"));
+    const old = ghost("old-ghost");
+    const gc = runner({ settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, quarantineDays: 7, savedOnly: true }) });
+    expect((await gc.planWorktreeGc())!.entries.filter((e) => e.action === "quarantine" || e.action === "purge")).toEqual([]);
+    expect((await gc.runWorktreeGc())!.root).toMatchObject({ ghostsQuarantined: 0, purged: 0, pruned: 0 });
+    expect(existsSync(old)).toBe(true);
+    expect(listQuarantine(root).map((q) => q.from)).toEqual([purge]);
+  });
+
   test("a root holding user data older than 24 h stays intact: nothing there carries Topics' marker", async () => {
     // The root a person might type by mistake: their home, a folder of projects, of documents.
     for (const rel of ["Documents/taxes", "Projects/app/src", "Code/site/docs", "Pictures/2026"]) {

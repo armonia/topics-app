@@ -20,7 +20,9 @@ import { defaultRunGit } from "../services/own-commits";
 import { readBranchLives, sweepFinishedBranchesAcross } from "../services/finished-branches-on-origin";
 import { runLandingAudit as runLandingAuditPass } from "../services/landing-audit-pass";
 import { quietSkip } from "../lib/quiet-mode";
+import { createCleanupGate, type CleanupRoad } from "../services/cleanup-gate";
 import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
+import { sweepReportDir } from "../services/worktree-idle-sweep";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
 
 /** Pause between two repositories in a sweep: at most one git at a time, with room for the OS in between. */
@@ -76,9 +78,11 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   // in alto, prima dei tre punti che lo usano, cosi' non si regge piu'
   // sull'hoisting di una `function` dichiarata in fondo al file.
   // Native-chat checkouts ride the same timer, throttled to hourly inside (see native-chat-sweep.ts).
-  const cleanupListsOnly = () => resolveWorktreeGcMode() === "list";
+  const cleanupGate = (road: CleanupRoad) => createCleanupGate({ road, mode: resolveWorktreeGcMode, db: ctx.db, reportDir: sweepReportDir() });
+  const nativeChatGate = cleanupGate("native-chat");
+  const sessionEndGate = cleanupGate("session-end");
   const nativeChatSweep = createNativeChatSweeper({
-    listOnly: cleanupListsOnly,
+    listOnly: nativeChatGate.listOnly, gate: nativeChatGate,
     liveSessionKeys: () => [...activeStreams.keys(), ...turnLedger.snapshot().open.map((t) => t.sessionKey)],
   });
   // A new chat may take over an idle, clean checkout instead of writing a new one (production-isolation.ts).
@@ -92,7 +96,7 @@ export function bootDeliveryAudit(scope: AfterReattach) {
   const worktreeGcTimer = sweepWorktreesOn ? setInterval(gcRound, worktreeGc.intervalMs) : undefined;
   // The round serves expired sub-agents and user-archived chats (card 3b4b54a4).
   if (sweepWorktreesOn) startSessionWorktreeReap({
-    db: ctx.db, chatActive: (key) => activeStreams.has(key), listOnly: cleanupListsOnly, log: (line) => console.log(line),
+    db: ctx.db, chatActive: (key) => activeStreams.has(key), listOnly: sessionEndGate.listOnly, gate: sessionEndGate, log: (line) => console.log(line),
   }, bootTimerDelay(10 * 60_000));
 
 

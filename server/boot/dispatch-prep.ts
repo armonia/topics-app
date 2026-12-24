@@ -64,6 +64,7 @@ import { buildProjectCandidates, resolveProjectPath } from "../services/project-
 import { SERVER_VERSION } from "../ws-capabilities";
 import { resolveAgentRuntime } from "../services/app-settings";
 import { createWorktreeGcRunner } from "../services/worktree-gc-runner";
+import { sweepReportDir } from "../services/worktree-idle-sweep";
 import { createWorktreeOfTask } from "../services/task-worktree";
 import { ownedWorktreeRoots } from "../services/worktree-root";
 import { hostname as osHostname } from "node:os";
@@ -722,6 +723,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
   // hoisting, obtained without depending on evaluation order.
   const worktreeGc = createWorktreeGcRunner({
     db: ctx.db,
+    reportDir: sweepReportDir(),
     worktreeStore: ctx.worktreeStore,
     worktreeManager: ctx.worktreeManager,
     projectStore: ctx.projectStore,

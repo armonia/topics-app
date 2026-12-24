@@ -17,6 +17,7 @@ import {
 import { execFile } from "node:child_process";
 import { PERSON_ARCHIVE_REASONS } from "../lib/wake-adoption";
 import { beginArchivedWorktreeRemoval } from "./archived-worktree";
+import type { CleanupGate } from "./cleanup-gate";
 import { worktreeAdminDir } from "./worktree-owner";
 
 /** Both clocks at minus infinity: "idle long enough" is always true, every other check is untouched. */
@@ -33,6 +34,8 @@ export interface SessionReapDeps {
   chatActive?: (sessionKey: string) => boolean;
   /** The cleanup only lists: nothing is removed and no process is stopped. Asked for every folder. */
   listOnly: () => boolean;
+  /** The cleanup gate (`cleanup-gate.ts`): asked before each folder; the round leaves its report there. */
+  gate?: CleanupGate;
   now?: number;
   /** The folders that are Topics' own; default the live worktree root. */
   roots?: readonly string[];
@@ -223,6 +226,8 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       policy: NO_WAIT,
       apply: true,
       listOnly: deps.listOnly,
+      unsaved: deps.gate?.unsaved,
+      savedOnly: deps.gate?.savedOnly,
       // The first decision does not need lsof: the sweep asks it LAST, right before the removal.
       openPaths: [],
       activeCardFor,
@@ -256,6 +261,7 @@ export async function reapSessionWorktree(cwd: string, deps: SessionReapDeps): P
       return { removed: true };
     }
     if (lateKeep) return keep(lateKeep);
+    if (report.unsaved?.length) return keep(report.unsaved[0]!.reason);
     if (report.flagged.length > 0) return keep("unpublished-commits");
     if (report.errors.length > 0) return keep(`error: ${report.errors[0].message}`);
     return keep(Object.keys(report.skipped)[0] ?? Object.keys(report.removalBlocked)[0] ?? "kept");
@@ -269,10 +275,13 @@ export async function runSessionReapRound(deps: SessionReapDeps): Promise<{ remo
   let removed = 0;
   let kept = 0;
   const reasons: Record<string, number> = {};
+  const folders: Array<{ path: string; reason: string }> = [];
+  deps.gate?.begin();
   for (const path of finishedSessionPaths(deps.db, deps.now, deps.roots)) {
     const r = await reapSessionWorktree(path, deps);
-    if (r.removed) removed++; else { kept++; reasons[r.reason] = (reasons[r.reason] ?? 0) + 1; }
+    if (r.removed) removed++; else { kept++; reasons[r.reason] = (reasons[r.reason] ?? 0) + 1; folders.push({ path, reason: r.reason }); }
   }
+  await deps.gate?.report(reasons, folders);
   // One line per round, not per folder: a kept worktree is told by its reason, in count.
   (deps.log ?? (() => {}))(`[worktree-reap] round: ${removed} removed, ${kept} kept${kept ? ` (${Object.entries(reasons).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}`);
   return { removed, kept };

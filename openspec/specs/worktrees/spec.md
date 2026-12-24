@@ -339,14 +339,31 @@ holds a privilege the server lacks: that one process does not make the list part
 other process of the same user does, when it is still refused after three looks a pause
 apart; a pid taken by a new process starts its looks over.
 
-The machine setting `worktree_gc_mode` says what the timed cleanup does: `list`, the
-default, works out the plan, logs it and removes nothing; `remove` acts on it. It covers
+The machine setting `worktree_gc_mode` says what the timed cleanup does. `list` works out
+the plan, logs it and removes nothing. `saved`, the default when nobody chose, removes only a
+folder saved in full. `remove` acts on the whole plan. It covers
 the sweep, the per-project cap, the quarantine, the native chats' checkouts and those of
 ended sessions, the by-hand pass, and both passes of the nightly
 `scripts/worktree-orphans.ts --apply`, which reads it from the database. A value nobody
-knows, or a database that cannot be read, SHALL read as `list`. Turning it to `remove`,
-here or on a node through the worktree policy, SHALL need the person's signature; back to
-`list` is free. Every one of these passes SHALL first put under a ref the commits only the
+knows, or a database that cannot be read, SHALL read as `list`. A change that lets the
+cleanup remove more than the mode IN FORCE (setting, else environment, else default) SHALL
+need the person's signature, here or on a node through the worktree policy: `remove` from
+anything else, and clearing a `list`, which falls back to `saved`. Toward `list` is free.
+
+In `saved` every road SHALL ask one rule (`worktree-gc-saved.ts`, through `cleanup-gate.ts`),
+before anything is written or stopped for the folder and again right before it goes. The
+folder SHALL stay when any of these holds, or when a read fails: a changed or untracked file,
+tool leftovers included; an ignored file only it has; a submodule; a commit of its HEAD or of
+its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`), a commit on
+a local branch included; a process inside, a running agent or one that can still be resumed,
+an open chat; a card that is not closed; somebody else's lock; no registration in git. In
+`saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
+`.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
+
+Before a folder goes its path, repository, branch and commit SHALL be on disk
+(`~/.topics/worktree-sweep/removals.jsonl`); when that line cannot be written the folder
+SHALL stay. Every round SHALL leave a report: removed (with the archive refs and the command
+that puts the folder back), kept and why, free disk before and after. Every one of these passes SHALL first put under a ref the commits only the
 folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 
 The same saving SHALL hold for every other automatic removal, inside `worktreeManager.delete`
@@ -373,13 +390,22 @@ server down with it.
 - **AND** the same if it walks in after the pass began; once it ends the folder SHALL go
 
 #### Scenario: list only
-- **GIVEN** `worktree_gc_mode` unset or `list`, and a folder the plan would remove
+- **GIVEN** `worktree_gc_mode` set to `list`, and a folder the plan would remove
 - **THEN** a pass SHALL log it, remove no folder and write no ref; with `remove` the same folder SHALL go
 
 #### Scenario: the nightly command on list
-- **GIVEN** `worktree_gc_mode` unset, `list` or unreadable, an orphan worktree and an idle one
+- **GIVEN** `worktree_gc_mode` on `list` or unreadable, an orphan worktree and an idle one
 - **WHEN** `scripts/worktree-orphans.ts --apply` runs
 - **THEN** it SHALL print the plan, remove neither folder and write no ref; with `remove` both SHALL go, and a commit only their reflog reached SHALL survive `git gc --prune=now`
+
+#### Scenario: nobody chose a mode
+- **GIVEN** `worktree_gc_mode` unset and a clean folder whose commits are all on its remote, no card, no agent, nobody inside
+- **THEN** the folder SHALL go, its branch SHALL stay, and the command in the report SHALL put it back on the same commit
+- **AND** with one commit on its local branch only, the folder SHALL stay whole, no ref SHALL be written, and the report SHALL read `commit non pubblicati: 1`
+
+#### Scenario: an agent clears the person's list
+- **GIVEN** `worktree_gc_mode` set to `list` and an unsigned request that sets it to null, `saved` or `remove`
+- **THEN** the answer SHALL be 403 and the setting SHALL stay `list`
 
 #### Scenario: the end of a piece of work
 - **GIVEN** a commit only the folder's reflog reaches, and a land, a losing attempt or a dispatcher clean-up that removes the folder
