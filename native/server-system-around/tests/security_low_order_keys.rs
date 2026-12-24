@@ -8,7 +8,7 @@ use base64::Engine;
 use topics_server_system_around::security::{js, license, person_key};
 
 /// The small order points of edwards25519, canonical encodings.
-const SMALL_ORDER: [&str; 8] = [
+const SMALL_ORDER: [&str; 10] = [
     "0100000000000000000000000000000000000000000000000000000000000000",
     "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
     "0000000000000000000000000000000000000000000000000000000000000000",
@@ -17,6 +17,9 @@ const SMALL_ORDER: [&str; 8] = [
     "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
     "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
     "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+    // Non-canonical spellings (y >= p), which `person-key-store.ts` lists too.
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
 ];
 
 #[test]

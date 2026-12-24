@@ -269,7 +269,8 @@ fn identify(
         outcome.effects.mark_node = Some(device.id.clone());
         node = true;
     }
-    if node {
+    // Owners only: a guest keeps the guest rules, a node mark or not (#5405).
+    if node && !io.confined {
         let refusal = refuse(403, "node_scope", "node credential");
         return Ok((!scope::is_node_allowed(pathname, method)).then_some(refusal));
     }

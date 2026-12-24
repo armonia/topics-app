@@ -3,7 +3,7 @@
 
     cargo build --manifest-path server-rs/Cargo.toml && bun install
     python3 native/gate/tests/live_parity.py              # parity, both doors and loopback
-    python3 native/gate/tests/live_parity.py node-memory  # RED: the server without Bun forgets a learned node
+    python3 native/gate/tests/live_parity.py node-memory  # the server without Bun remembers a learned node, as Bun does
 
 Starts `topics-server-rs` (which starts `bun server.ts` behind itself) in a
 temporary home, seeds devices, grants and delegations with made-up tokens, and
@@ -44,7 +44,8 @@ def stop():
     for child in CHILDREN:
         try:
             os.killpg(child.pid, signal.SIGKILL)
-        except OSError:
+            child.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
             pass
 
 atexit.register(stop)
@@ -252,10 +253,15 @@ for t in ['tok-guest','tok-owner','tok-orphan','tok-learn','tok-node']:
 
 def node_memory():
     """A node credential paired before the scope existed is learned on its first run call."""
-    start(SOLO, 'solo.log', TOPICS_RUST_SOLO='1')
     agent = ['User-Agent: Topics/1.0 (node)']
     seen = {}
     for side in ('bun', 'solo'):
+        if side == 'solo':
+            # The server without Bun is a whole server: it takes the home only once the first one is gone.
+            stop()
+            # The lock of the Bun just killed: nobody reaps it here, and a zombie still answers as alive.
+            (WORK / 'th/daemon-process.lock').unlink(missing_ok=True)
+            start(SOLO, 'solo.log', TOPICS_RUST_SOLO='1')
         reset()
         db.execute("update devices set person_id=? where id='d-learn'", (owner_person,))
         db.commit()
@@ -266,6 +272,18 @@ def node_memory():
         seen[side] = then[0]
     return seen['solo'] == seen['bun']
 
+# DIVERGENCE ON PURPOSE from a Bun older than #5405: a guest marked as a node keeps the guest
+# rules. Such a Bun opens the node routes to it, this server never does.
+def guest_node():
+    out = []
+    for side in ('bun', 'rust'):
+        reset()
+        db.execute("insert into node_devices values('d-guest',null,?, 'learned')", (now,))
+        db.commit()
+        out.append(request(side, 'GET', '/api/nodes/runs/abc', token='tok-guest')[:2])
+    print(f'guest marked as node: bun {out[0]}, rust {out[1]} (Bun before #5405 applies the node scope to it)')
+    return [] if out[1] == ('403', 'guest_forbidden') else [('guest-node', out)]
+
 if sys.argv[1:] == ['node-memory']:
     ok = node_memory()
     print('OK' if ok else 'DEFECT: the server without Bun does not remember a learned node')
@@ -274,4 +292,5 @@ if sys.argv[1:] == ['node-memory']:
 found = run('main door, remote peer', cases + cases2)
 found += run('tunnel door', cases + cases2, 'tunnel')
 found += run('loopback', cases, 'loopback')
+found += guest_node()
 sys.exit(1 if found else 0)
