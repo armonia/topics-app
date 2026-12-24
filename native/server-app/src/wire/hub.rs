@@ -31,6 +31,7 @@ use topics_server_shared::shared::agent_action::{is_tool_wait_name, stream_frame
 use topics_server_shared::shared::project_keys::project_hash;
 use topics_server_system_around::security::{access, ports as security};
 
+use crate::wire::people::{DeviceSockets, DeviceSocketsPort};
 use crate::App;
 
 // --- the ports -----------------------------------------------------------------
@@ -401,9 +402,28 @@ impl security::Grants for AppWorld {
     }
 }
 
+/// What the people area does to a paired device's windows: a revoked one is closed.
+struct HubDevices(Arc<LocalHub>);
+
+impl DeviceSockets for HubDevices {
+    fn connected(&self, device_id: &str) -> bool {
+        self.0.connected(device_id)
+    }
+
+    fn send(&self, device_id: &str, frame: &Value) {
+        self.0.send_to_device(device_id, frame);
+    }
+
+    fn close(&self, device_id: &str) {
+        self.0.close_device_sockets(device_id);
+    }
+}
+
 pub fn install(app: &Arc<App>) {
     let world = AppWorld { app: Arc::downgrade(app), feed: Mutex::default(), said: Mutex::default() };
-    app.services.put(Arc::new(LocalHub::new(Arc::new(world))));
+    let hub = Arc::new(LocalHub::new(Arc::new(world)));
+    app.services.put(Arc::new(DeviceSocketsPort(Arc::new(HubDevices(hub.clone())))));
+    app.services.put(hub);
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {
