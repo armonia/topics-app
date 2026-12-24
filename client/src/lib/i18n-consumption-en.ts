@@ -51,6 +51,7 @@ const CONSUMPTION_EN: Dict = {
   'consumption.tree': 'What weighs now',
   'consumption.branch': 'What it is using',
   'consumption.held': 'Order held while you read',
+  'consumption.over': 'The rows go past the measured total by {n}: this reading does not add up',
   'consumption.unreadable': 'Processes cannot be read on this system',
   'consumption.open': 'Open',
   'consumption.openTitle': 'Open {title}',

@@ -16,7 +16,6 @@ import { expect, test, type Page } from "@playwright/test";
 import type { ConsumptionNode, ConsumptionNodeKind } from "../../shared/consumption-tree";
 import { hermetic } from "./fixtures/hermetic";
 import { resetPaneStore } from "./helpers/api-fixtures";
-import { openPerfPanel } from "./helpers/open-perf-panel";
 import { videoAt } from "./video-evidence";
 
 hermetic(test);
@@ -48,16 +47,18 @@ function machine(calendar: number, notices: number, search: number): Consumption
   return node("machine", "machine", null, total(parts), { memMB: 24_000, children: parts });
 }
 
-interface Feed { root: ConsumptionNode; reads: number }
+interface Feed { root: ConsumptionNode; reads: number; over?: number }
 async function open(page: Page, feed: Feed): Promise<void> {
   await page.route("**/api/usage/consumption/tree*", (route) => {
     feed.reads += 1;
-    return route.fulfill({ json: { at: Date.now(), windowS: 4, root: feed.root, overPct: 0 } });
+    return route.fulfill({ json: { at: Date.now(), windowS: 4, root: feed.root, overPct: feed.over ?? 0 } });
   });
   await page.goto("/");
-  await openPerfPanel(page);
-  await page.getByTestId("menu-system-processes").click();
-  await expect(page.getByTestId("consumption-row").first()).toBeVisible({ timeout: 20_000 });
+  // The menu lists the view only beside a hub, and this one needs none: the palette's own event opens it.
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "processes" } })));
+    await expect(page.getByTestId("consumption-row").first()).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 25_000 });
 }
 const titles = (page: Page) => page.getByTestId("consumption-title").allTextContents();
 const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
@@ -99,6 +100,12 @@ test("every row says what it is, and what nobody can claim is written", async ({
   await expect(row(page, "far").getByTestId("consumption-cpu")).toHaveText("");
   await expect(row(page, "calendar").getByTestId("consumption-quota")).toHaveText("2,4%");
   await expect(page.getByTestId("consumption-tree")).not.toContainText("$");
+  await expect(page.getByTestId("consumption-over")).toHaveCount(0);
+});
+
+test("rows that go past the measured total are said, not hidden", async ({ page }) => {
+  await open(page, { root: machine(12, 6, 3), reads: 0, over: 7.5 });
+  await expect(page.getByTestId("consumption-over")).toContainText("superano il totale misurato di 7,5%");
 });
 
 test("the keys walk the tree, open and close it; no axe violation, light and dark", async ({ page }) => {

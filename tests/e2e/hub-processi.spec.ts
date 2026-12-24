@@ -111,6 +111,9 @@ test.describe("processes: sessions at the centre", () => {
     await open(page);
     const row = page.locator(`[data-row="card:${card!.taskId}"]`);
     await expect(row).toHaveCount(1, { timeout: 45_000 });
+    // The order is held first: a reading between the look and the click would move the row.
+    await page.getByTestId("consumption-tree").getByRole("columnheader").first().hover();
+    await expect(page.getByTestId("consumption-held")).toBeVisible();
     await row.hover();
     const stops: string[] = [];
     page.on("request", (r) => { if (r.method() === "POST" && /\/tasks\/[^/]+\/stop$/.test(r.url())) stops.push(r.url()); });

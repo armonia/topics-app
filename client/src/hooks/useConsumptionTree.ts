@@ -15,11 +15,13 @@ export interface TreeReads {
   failing: boolean;
   /** An answer with its CPU has come, even an empty one. */
   read: boolean;
+  /** Points the rows add up to past the measured total: two counters read a moment apart. */
+  over: number;
 }
 
 export function useConsumptionTree(session: string | null): TreeReads {
   const [state, dispatch] = useReducer(treeReducer, session !== null, emptyTree);
-  const [status, setStatus] = useState({ failing: false, read: false });
+  const [status, setStatus] = useState({ failing: false, read: false, over: 0 });
   useEffect(() => {
     let alive = true;
     let second: ReturnType<typeof setTimeout> | undefined;
@@ -36,7 +38,7 @@ export function useConsumptionTree(session: string | null): TreeReads {
         return;
       }
       if (answer) dispatch({ type: 'read', root: answer.root });
-      setStatus((was) => ({ failing: answer === null, read: was.read || answer !== null }));
+      setStatus((was) => ({ failing: answer === null, read: was.read || answer !== null, over: answer ? answer.overPct ?? 0 : was.over }));
     };
     void load(true);
     const stop = startVisibleInterval(() => { void load(true); }, POLL_MS);

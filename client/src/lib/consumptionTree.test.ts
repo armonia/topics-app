@@ -44,6 +44,13 @@ describe('the order while somebody reads', () => {
     expect(inProject(s)).toEqual(['c', 'b', 'a']);
   });
 
+  test('Topics, the rest and what nobody claims keep their places whatever they weigh', () => {
+    const root = machine([chat('a', 10)]);
+    root.children.reverse();
+    root.children.find((c) => c.id === 'other')!.cpuPct = 99;
+    expect(under(read(emptyTree(), root), 'machine')).toEqual(['topics', 'other', 'unattributed']);
+  });
+
   test('nobody reading: every reading sorts again', () => {
     expect(inProject(read(read(emptyTree(), first), second))).toEqual(['c', 'b', 'a']);
   });
