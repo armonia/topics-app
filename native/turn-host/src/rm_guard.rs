@@ -615,7 +615,7 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
     judge_invocation(basename(&inner), &args[at + 1..], st, if moved { None } else { cwd }, feeder || TARGET_FEEDERS.contains(&name))
 }
 
-/// `ssh [options] host command...`: every suffix of the arguments is judged as a remote command.
+/// `ssh [options] host command...`: the remote command is its words joined, read once.
 fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
     if may_prove {
         let values: Option<Vec<String>> = args.iter().map(|w| crate::rm_proof::plain_word(w, st)).collect();
@@ -639,18 +639,12 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
         let verdict = if remote_words.is_empty() { None } else { judge_opaque_source(&remote_words, &remote) };
         return verdict.filter(|v| *v == REASON_OPAQUE || !st.stdin.is_empty());
     }
-    let words: Vec<String> = words.into_iter().flatten().collect();
-    for k in 0..words.len() {
-        let source = words[k..].join(" ");
-        let script = parse(&source);
-        if script.errors {
-            return Some(REASON_UNPARSED);
-        }
-        if let Some(v) = judge_script(&script, &mut St { source: &source, ..remote.clone() }) {
-            return Some(v);
-        }
+    let source = remote_words.iter().filter_map(|w| literal_word(w, st)).collect::<Vec<_>>().join(" ");
+    let script = parse(&source);
+    if script.errors {
+        return Some(REASON_UNPARSED);
     }
-    None
+    judge_script(&script, &mut St { source: &source, ..remote.clone() })
 }
 
 fn judge_command(c: &Command, st: &mut St) -> Reason {
