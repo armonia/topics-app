@@ -551,7 +551,7 @@ describe("the root pass of the worktree GC, on real git", () => {
     });
     const summary = await gc.runWorktreeGc();
     expect(summary!.foreignRemoved).toBe(1);
-    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true, heldNow: expect.any(Function) } }]);
+    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true, heldNow: expect.any(Function), takeFolder: expect.any(Function) } }]);
   });
 
   test("gc_foreign=merged keeps one with uncommitted work", async () => {
