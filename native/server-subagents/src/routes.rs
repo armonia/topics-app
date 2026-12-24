@@ -29,12 +29,12 @@ use topics_server_shared::services::app_settings::{get_app_settings, setting_cla
 use topics_server_shared::shared::claude_model_id::CLAUDE_NEWEST;
 use topics_server_shared::utils::path_env::real_home;
 
-use super::store::native_row;
-use super::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, Subagents, Term};
-use crate::agents::subagent_launch::{resolve_subagent_launch, with_direct_work_preamble, AgentProfile, LaunchInput, SubagentLaunch};
-use crate::agents::subagent_seed::prompt_as_paste;
-use crate::terminals::terminal_bridge_send::resolve_terminal_send;
-use crate::terminals::terminal_suspend_key::without_suspend_key;
+use crate::store::native_row;
+use crate::{discovery, lock, not_wired, write, Inner, Launcher, Refusal, Subagents, Term};
+use topics_server_agents_around::agents::subagent_launch::{resolve_subagent_launch, with_direct_work_preamble, AgentProfile, LaunchInput, SubagentLaunch};
+use topics_server_agents_around::agents::subagent_seed::prompt_as_paste;
+use topics_server_agents_around::terminals::terminal_bridge_send::resolve_terminal_send;
+use topics_server_agents_around::terminals::terminal_suspend_key::without_suspend_key;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -80,12 +80,6 @@ impl From<Refusal> for Answer {
     fn from((status, message): Refusal) -> Self {
         Answer::error(status, message)
     }
-}
-
-/// The hard gate of the agent routes: the daemon token, read on every call.
-/// Headers as `(name, value)` in wire order.
-pub fn authorized<'a>(headers: impl IntoIterator<Item = (&'a str, &'a [u8])>, topics_home: &str) -> bool {
-    topics_server_shared::server::agent_auth::agent_auth_ok(&topics_gate::Headers::from_wire(headers), topics_home)
 }
 
 type Routed = Result<Answer, Answer>;
@@ -157,7 +151,7 @@ fn number(query: &HashMap<String, String>, key: &str, fallback: f64) -> f64 {
     match query.get(key).filter(|v| !v.is_empty()) {
         None => fallback,
         Some(v) => {
-            let v = v.trim_matches(crate::machine::js_space);
+            let v = v.trim_matches(topics_server_agents_around::machine::js_space);
             if v.is_empty() {
                 0.0
             } else {
@@ -866,7 +860,7 @@ impl Subagents {
 
     fn close_row(&self, id: &str) {
         use topics_server_native_agent::ports::SubagentStore as _;
-        let store = super::store::Store { db: self.inner.db.clone(), handle: tokio::runtime::Handle::current(), server: self.inner.server.clone() };
+        let store = crate::store::Store { db: self.inner.db.clone(), handle: tokio::runtime::Handle::current(), server: self.inner.server.clone() };
         store.set_state(id, "stopped");
     }
 

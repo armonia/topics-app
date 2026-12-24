@@ -5189,7 +5189,7 @@ impl<S: Set> Walk<S> {
         for (word, masks) in S::masks(on).iter().enumerate() {
             let mut repeated = self.idle.words()[word] & masks.repeats;
             while repeated != 0 {
-                let bit = repeated.isolate_lowest_one();
+                let bit = repeated & repeated.wrapping_neg();
                 repeated ^= bit;
                 let number = masks.repeats_before + (masks.repeats & (bit - 1)).count_ones();
                 let list = &on.program.ends[on.program.repeats[number as usize] as usize..];

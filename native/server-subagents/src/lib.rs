@@ -26,9 +26,10 @@ use topics_server_core::{rusqlite, Db};
 use topics_server_native_agent::subagent::types::{ChildRef, ExitInfo};
 use topics_server_native_agent::subagent::{NativeSubagents, Runtime, TokioClock};
 
-pub use routes::{authorized, Answer, Call, Verb};
+pub use routes::{Answer, Call, Verb};
+pub use topics_server_agents_around::shared_ports::authorized;
 
-use crate::agents::subagent_births::{ChildBirths, ChildRoom};
+use topics_server_agents_around::agents::subagent_births::{ChildBirths, ChildRoom};
 
 pub type Pending<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

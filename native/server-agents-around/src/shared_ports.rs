@@ -44,10 +44,16 @@ impl CreatedByGrammar for SharedRules {
     }
 }
 
+/// The hard gate of the agent routes: the daemon token, read on every call.
+/// Headers as `(name, value)` in wire order.
+pub fn authorized<'a>(headers: impl IntoIterator<Item = (&'a str, &'a [u8])>, topics_home: &str) -> bool {
+    topics_server_shared::server::agent_auth::agent_auth_ok(&topics_gate::Headers::from_wire(headers), topics_home)
+}
+
 impl AgentAuth for SharedRules {
     fn agent_auth_ok(&self, headers: &[(String, String)]) -> bool {
         let pairs = headers.iter().map(|(name, value)| (name.as_str(), value.as_bytes()));
-        crate::subagents::authorized(pairs, &topics_server_core::dirs::topics_home().to_string_lossy())
+        authorized(pairs, &topics_server_core::dirs::topics_home().to_string_lossy())
     }
 }
 
