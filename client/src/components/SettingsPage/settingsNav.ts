@@ -12,6 +12,9 @@
 export const SETTINGS_SECTIONS = ['appearance', 'sidebar', 'notifications', 'agents'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
+/** What the closed line of the working copies holds, in the order it shows them. */
+export const CLEANUP_OPTIONS = ['copiesFolder', 'quarantineDays', 'otherCopies', 'rustBuild', 'deletableFolders', 'finishedPhrases'] as const;
+
 export interface SettingEntry {
   id: string;
   section: SettingsSection;
@@ -27,7 +30,7 @@ export const SETTINGS: readonly SettingEntry[] = [
     'providers', 'defaultProvider', 'defaultModel', 'effort', 'fast', 'subagentModel',
     'runtime', 'checkpoints', 'keepAwake', 'commandLimit', 'relaunch', 'readable', 'mediaCleanup',
     'projectLimit', 'subagentCaps', 'consumption', 'background', 'rotation', 'reserveKeys', 'brake', 'archivedAccounts',
-    'worktrees',
+    'worktrees', 'diskFloor', 'copiesPerProject', 'idleBranch', ...CLEANUP_OPTIONS,
   ]),
 ];
 

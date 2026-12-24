@@ -1,10 +1,16 @@
 import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
+import { modelDisplayLabel } from '../../lib/modelLabel';
+import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
+import { modelOptions } from './modelOptions';
+import { SettingSelect } from './SettingSelect';
 import { ToggleRow } from './ToggleRow';
 import { usePageRows } from '../Shared/rowLook';
-import { TextField } from '../../ui/primitives/Field';
 import { apiFetch } from '../../lib/shell/net';
 import { useT } from '@/hooks/useT';
+
+/** What the server uses when no model was chosen (`READABLE_VIEW_MODEL`). */
+const NORMAL_MODEL = 'claude-haiku-5-5';
 
 interface ServerSettings { fallbackEnabled: boolean; model: string }
 
@@ -18,12 +24,12 @@ export function ReadableViewChoice() {
   const tr = useT();
   const page = usePageRows();
   const [settings, setSettings] = useState<ServerSettings | null>(null);
-  const [draft, setDraft] = useState('');
+  const { snapshot } = useProvidersSnapshot();
   useEffect(() => {
     let live = true;
     apiFetch('/api/readable-view/settings')
       .then((r) => (r.ok ? (r.json() as Promise<ServerSettings>) : null))
-      .then((s) => { if (live && s) { setSettings(s); setDraft(s.model); } })
+      .then((s) => { if (live && s) setSettings(s); })
       .catch(() => undefined);
     return () => { live = false; };
   }, []);
@@ -37,7 +43,7 @@ export function ReadableViewChoice() {
   };
   if (!settings) return null;
   return (
-    <div className={page ? undefined : 'border-t border-app-border pt-2'}>
+    <div className={page ? 'divide-y divide-app-border' : 'border-t border-app-border pt-2'}>
       <ToggleRow
         setting="readable"
         label={tr('settings.readableView.label')}
@@ -46,14 +52,13 @@ export function ReadableViewChoice() {
         onChange={(v) => save({ fallbackEnabled: v })}
       />
       {settings.fallbackEnabled && (
-        <TextField
-          testId="readable-view-model"
-          ariaLabel={tr('settings.readableView.model')}
-          placeholder="claude-haiku-5-5"
-          value={draft}
-          onChange={setDraft}
-          onBlur={() => { if (draft.trim() !== settings.model) save({ model: draft.trim() }); }}
-          className={page ? 'mx-3.5 mb-3' : 'mt-1'}
+        // The server asks the default provider, so its models are the ones that can answer.
+        <SettingSelect
+          label={tr('settings.readableView.modelRow')}
+          value={settings.model || null}
+          autoLabel={tr('settings.readableView.normal', { model: modelDisplayLabel(NORMAL_MODEL) })}
+          options={modelOptions(snapshot, snapshot?.defaultProvider ?? null, settings.model || null)}
+          onChange={(v) => save({ model: v ?? '' })}
         />
       )}
     </div>

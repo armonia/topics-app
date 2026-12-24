@@ -19,10 +19,9 @@ import { useSessionDefaults, invalidateSessionDefaults, primeSessionDefaults } f
 import { sessionDefaultsApi } from '../../lib/api';
 import { modelDisplayLabel } from '../../lib/modelLabel';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
-import { buildModelCatalog } from '../Shared/ModelSelector/useModelCatalog';
+import { modelOptions } from './modelOptions';
 import { SUBAGENT_MODELS } from '../../../../shared/subagent-models';
 import type { SessionDefaults } from '../../../../shared/session-defaults';
-import type { ProvidersSnapshot } from '../../types';
 import { SettingSelect } from './SettingSelect';
 import { ToggleRow } from './ToggleRow';
 import { usePageRows } from '../Shared/rowLook';
@@ -35,21 +34,6 @@ const ON = 'on';
 const OFF = 'off';
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-function modelOptions(snapshot: ProvidersSnapshot | null, provider: string | null, value: string | null) {
-  if (!provider) return [];
-  const groups = buildModelCatalog(snapshot, 'chat', { provider: value ? provider : null, model: value }, { onlyProvider: provider });
-  const ids = new Map<string, string>();
-  for (const group of groups) {
-    for (const row of [...group.rows, ...group.older]) {
-      if (!row.model) continue;
-      ids.set(row.model, row.label);
-      if (row.longModel) ids.set(row.longModel, `${row.label} · 1M`);
-    }
-  }
-  if (value && !ids.has(value)) ids.set(value, modelDisplayLabel(value));
-  return [...ids].map(([v, label]) => ({ value: v, label }));
-}
 
 export function SessionDefaultsSection({ projectId }: { projectId?: string | null }) {
   const t = useT();

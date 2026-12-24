@@ -91,8 +91,9 @@ export function WorktreesPreview() {
   return (
     <div className={`space-y-2 ${page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}`} data-testid="worktrees-preview">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 text-compact text-app-text-muted" data-testid="worktrees-preview-summary">
-          {plan ? t(plan.entries.length === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(plan.entries.length), foreign: String(plan.foreignCount) }) : ''}
+        <span className="min-w-0 flex-1 text-compact text-app-text-secondary" data-testid="worktrees-preview-summary">
+          {page && <span className="block text-prose leading-5 text-app-text">{t('worktrees.page.preview')}</span>}
+          {page ? t('worktrees.page.preview.hint') : plan ? t(plan.entries.length === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(plan.entries.length), foreign: String(plan.foreignCount) }) : ''}
         </span>
         <button
           type="button"
@@ -102,7 +103,7 @@ export function WorktreesPreview() {
           className="inline-flex items-center gap-1.5 rounded-sm border border-app-border px-2.5 py-1.5 text-compact text-app-text hover:bg-app-hover disabled:opacity-40 coarse:min-h-11"
         >
           {busy && shown ? <Spinner size="sm" box={14} tone="current" /> : <GitPullRequestArrow size={14} />}
-          {t('worktrees.preview.open')}
+          {t(page ? 'worktrees.page.preview.open' : 'worktrees.preview.open')}
         </button>
       </div>
       {failed && <div className="text-compact text-red-600 dark:text-red-400">{t('worktrees.preview.failed')}</div>}

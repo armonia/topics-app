@@ -10,6 +10,10 @@ import { useT } from '../../hooks/useT';
 export interface PageRows {
   /** The setting a search or a link just led to. */
   lit: string | null;
+  /** The setting asked for, before its row is on screen: a closed part that holds it opens. */
+  target: string | null;
+  /** Grows at every request, so the same place asked twice counts twice. */
+  arrival: number;
 }
 
 /** null = a menu or a form panel, the look every row was born with. */

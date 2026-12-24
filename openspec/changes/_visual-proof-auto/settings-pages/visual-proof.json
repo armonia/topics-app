@@ -60,6 +60,16 @@
     "reference": "design-agents-1440.jpg"
   },
   {
+    "component": "client/src/components/Settings/MediaCleanupChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
     "component": "client/src/components/Settings/ProviderDetail.tsx",
     "widths": {
       "375": "agents-375.jpg",
@@ -71,6 +81,16 @@
   },
   {
     "component": "client/src/components/Settings/ReadableViewChoice.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/SessionDefaultsSection.tsx",
     "widths": {
       "375": "agents-375.jpg",
       "768": "agents-768.jpg",
@@ -122,20 +142,30 @@
   {
     "component": "client/src/components/Settings/WorktreesMachines.tsx",
     "widths": {
-      "375": "agents-375.jpg",
-      "768": "agents-768.jpg",
-      "1440": "agents-1440.jpg",
-      "3440": "agents-3440.jpg"
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
     },
     "reference": "design-agents-1440.jpg"
   },
   {
     "component": "client/src/components/Settings/WorktreesPreview.tsx",
     "widths": {
-      "375": "agents-375.jpg",
-      "768": "agents-768.jpg",
-      "1440": "agents-1440.jpg",
-      "3440": "agents-3440.jpg"
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Settings/WorktreesSection.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
     },
     "reference": "design-agents-1440.jpg"
   },
@@ -210,6 +240,16 @@
     "reference": "design-sidebar-1440.jpg"
   },
   {
+    "component": "client/src/components/SettingsPage/agents/FreeModelsRow.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
     "component": "client/src/components/SettingsPage/agents/ProjectLimits.tsx",
     "widths": {
       "375": "agents-375.jpg",
@@ -221,6 +261,26 @@
   },
   {
     "component": "client/src/components/SettingsPage/agents/ProviderRows.tsx",
+    "widths": {
+      "375": "agents-375.jpg",
+      "768": "agents-768.jpg",
+      "1440": "agents-1440.jpg",
+      "3440": "agents-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/agents/WorkCopies.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/FreeUsage/FreeUsageNote.tsx",
     "widths": {
       "375": "agents-375.jpg",
       "768": "agents-768.jpg",
@@ -358,6 +418,26 @@
       "3440": "appearance-3440.jpg"
     },
     "reference": "design-appearance-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/FloorBar.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/ListSetting.tsx",
+    "widths": {
+      "375": "copies-375.jpg",
+      "768": "copies-768.jpg",
+      "1440": "copies-1440.jpg",
+      "3440": "copies-3440.jpg"
+    },
+    "reference": "design-agents-1440.jpg"
   },
   {
     "component": "client/src/ui/settings/SettingList.tsx",

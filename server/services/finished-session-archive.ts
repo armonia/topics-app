@@ -16,13 +16,13 @@
  * through the injected `archive`, the same full archive the sidebar uses.
  */
 import type { Database } from "bun:sqlite";
+import { DEFAULT_FINISHED_PHRASES } from "../../shared/finished-phrases";
 import { deriveToolDetail } from "../../shared/tool-detail";
 
 /** How long a finished chat must sit untouched before it is archived. */
 export const FINISHED_IDLE_MS = 30 * 60_000;
 
-/** Used while the install has not written its own list. */
-export const DEFAULT_FINISHED_PHRASES: readonly string[] = ["you can close this", "puoi chiuderla"]; // allow-italian: a phrase chats really end with
+export { DEFAULT_FINISHED_PHRASES };
 
 /**
  * The rules that read a phrase, kept beside the phrases (card 5bf179ea, verifiers).

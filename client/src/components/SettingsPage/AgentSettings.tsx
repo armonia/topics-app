@@ -27,14 +27,13 @@ import { SessionDefaultsSection } from '../Settings/SessionDefaultsSection';
 import { TurnCheckpointsChoice } from '../Settings/TurnCheckpointsChoice';
 import { UpdateRelaunchChoice } from '../Settings/UpdateRelaunchChoice';
 import { useProvidersState } from '../Settings/useProvidersState';
-import { WorktreesSection } from '../Settings/WorktreesSection';
 import { Select } from '../Shared/Select';
 import { Stepper } from '../Shared/Stepper';
 import { PreferenceRow } from '../Sidebar/PreferenceRow';
 import { TopSessionsSection } from '../Sidebar/TopSessionsSection';
-import { FreeUsageNote } from '../Shared/FreeUsage/FreeUsageNote';
 import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
+import { WorkCopies } from './agents/WorkCopies';
 import { SettingSpot } from './SettingSpot';
 import { useNow } from './useNow';
 import { PressArea } from '../../ui/primitives/Bare';
@@ -100,7 +99,6 @@ export function AgentSettings() {
                 <AddProviderForm what={adding} state={providers} onDone={() => setAdding(null)} />
               </div>
             )}
-            <FreeUsageNote variant="pane" />
           </SettingGroup>
         </SettingSpot>
       </Part>
@@ -163,7 +161,7 @@ export function AgentSettings() {
       </Part>
 
       <Part id="worktrees">
-        <SettingSpot id="worktrees"><SettingGroup title={tr('settingsPage.item.worktrees')} description={tr('settingsPage.agents.worktrees.hint')}><WorktreesSection /></SettingGroup></SettingSpot>
+        <SettingSpot id="worktrees"><SettingGroup title={tr('settingsPage.item.worktrees')} description={tr('settingsPage.agents.worktrees.hint')}><WorkCopies /></SettingGroup></SettingSpot>
       </Part>
     </>
   );

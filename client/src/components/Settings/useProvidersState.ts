@@ -4,6 +4,7 @@
  * two never say different things. The snapshot is pushed over the WS; the rest
  * is read once by whoever mounts.
  */
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProviderSnapshotEntry } from '../../types';
 import { providersApi, appSettingsApi, type AppBehaviorSettings, type CliAgentPresence } from '../../lib/api';

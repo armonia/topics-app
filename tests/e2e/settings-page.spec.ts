@@ -1,11 +1,11 @@
 /**
- * THE SETTINGS PAGE (openspec settings, SETPAGE-01/02/04/05).
+ * THE SETTINGS PAGE (openspec settings, SETPAGE-01/02/04/05/07).
  *
  * Every choice is made with the real control and read back after a reload: a
  * page that only looks right is the failure this file is for. The hub is faked
  * in one half and absent in the other, because most installations have none.
  *
- * @covers SETPAGE-01, SETPAGE-02, SETPAGE-04, SETPAGE-05
+ * @covers SETPAGE-01, SETPAGE-02, SETPAGE-04, SETPAGE-05, SETPAGE-07
  */
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -228,6 +228,129 @@ test.describe("Agents", () => {
   });
 });
 
+const COPIES = { worktreeDiskFloorGb: null, worktreeRoot: null, agentDeletableFolders: null, finishedSessionPhrases: null };
+
+test.describe("Working copies", () => {
+  test.beforeEach(async ({ page, request }) => {
+    await request.put("/api/app-settings", { data: COPIES });
+    await page.route("**/api/machines/worktrees", (r) => r.fulfill(json({ machines: [{ machineId: "local", name: "Studio", local: true, status: "online", supported: true, summary: { root: "/work/copies", count: 9, bytes: 4e9, rootFreeGb: 64, foreign: 0, ghosts: 0, orphans: 0, scanMs: 3, at: new Date().toISOString() } }] })));
+  });
+  test.afterAll(async ({ request }) => { await request.put("/api/app-settings", { data: COPIES }); });
+  const stored = async (page: Page) => ((await (await page.request.get("/api/app-settings")).json()) as { settings: Record<string, unknown> }).settings;
+
+  test("SETPAGE-07: three choices in sight, the rest behind one line that a search and an address open", async ({ page }) => {
+    await goToApp(page);
+    await openSettings(page, "agents");
+    const more = page.getByTestId("work-copies-more");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(more).toContainText("6 opzioni");
+    for (const id of ["diskFloor", "copiesPerProject", "idleBranch"]) await expect(setting(page, id)).toBeVisible();
+    await expect(setting(page, "rustBuild")).toHaveCount(0);
+    await page.getByTestId("settings-search").fill("cargo");
+    await page.locator("#settings-search-results").getByText("Build di Rust").click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(setting(page, "rustBuild")).toBeInViewport();
+    await expect(setting(page, "rustBuild")).toHaveAttribute("data-lit", "true");
+    // Closed by hand, a link to one inside opens it again.
+    await more.click();
+    await expect(setting(page, "finishedPhrases")).toHaveCount(0);
+    await openSettings(page, "agents/finishedPhrases");
+    await expect(setting(page, "finishedPhrases")).toBeInViewport();
+  });
+
+  test("SETPAGE-07b: the disk is chosen beside what is free, and reaches the server once it rests", async ({ page }) => {
+    await goToApp(page);
+    await openSettings(page, "agents/diskFloor");
+    await expect(page.getByTestId("floor-now")).toHaveText("64 GB liberi adesso");
+    const sent: string[] = [];
+    page.on("request", (r) => { if (r.method() === "PUT" && r.url().endsWith("/api/app-settings")) sent.push(r.postData() ?? ""); });
+    const line = setting(page, "diskFloor").getByRole("slider");
+    await line.focus();
+    for (let i = 0; i < 8; i += 1) await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("disk-floor-value")).toHaveText("20 GB");
+    await expect.poll(async () => (await stored(page)).worktreeDiskFloorGb).toBe(20);
+    expect(sent).toHaveLength(1);
+    await page.keyboard.press("End");
+    await expect(setting(page, "diskFloor")).toContainText("Adesso ce n’è di meno");
+    await setting(page, "diskFloor").getByRole("button", { name: "Torna a 12 GB" }).click();
+    await expect.poll(async () => (await stored(page)).worktreeDiskFloorGb).toBe(12);
+  });
+
+  test("SETPAGE-07c: folders and phrases are lists, a refused entry stays in its field", async ({ page }) => {
+    await goToApp(page);
+    await openSettings(page, "agents/deletableFolders");
+    await page.getByTestId("settings-deletableFolders-add").click();
+    const field = page.getByTestId("settings-deletableFolders-field");
+    await field.fill("/");
+    await field.press("Enter");
+    await expect(page.getByTestId("settings-deletableFolders").getByRole("alert")).toContainText("Non aggiunta");
+    await expect(field).toHaveValue("/");
+    expect((await stored(page)).agentDeletableFolders).toBeNull();
+    // A new folder widens what agents can do: where the machine holds the person's key the server wants
+    // the signature, which no test can give. Only that answer is played; the refusal above was the server's.
+    let folders: string | null = null;
+    await page.route("**/api/app-settings", async (route) => {
+      const body = route.request().method() === "PUT" ? (route.request().postDataJSON() as Record<string, unknown>) : null;
+      if (body && "agentDeletableFolders" in body) folders = body.agentDeletableFolders as string | null;
+      else if (body) return route.continue();
+      await route.fulfill(json({ ok: true, settings: { ...(await stored(page)), agentDeletableFolders: folders } }));
+    });
+    await field.fill("/srv/offload-e2e");
+    await field.press("Enter");
+    await expect(field).toHaveCount(0);
+    expect(folders).toBe("/srv/offload-e2e");
+    await page.reload();
+    const remove = page.getByRole("button", { name: "Togli /srv/offload-e2e" });
+    await remove.click();
+    await expect(remove).toHaveCount(0);
+    expect(folders).toBeNull();
+    await page.unroute("**/api/app-settings");
+    await page.reload();
+
+    // No phrase left means never: the first ones do not come back by themselves.
+    const phrases = page.getByTestId("settings-finishedPhrases");
+    for (const p of ["you can close this", "puoi chiuderla"]) await phrases.getByRole("button", { name: `Togli ${p}` }).click(); // allow-italian: a phrase chats really end with
+    await expect(phrases).toContainText("Spento");
+    await expect.poll(async () => (await stored(page)).finishedSessionPhrases).toBe("off");
+    await phrases.getByRole("button", { name: /Torna a/ }).click();
+    await expect.poll(async () => (await stored(page)).finishedSessionPhrases).toBeNull();
+    await expect(phrases.getByRole("listitem")).toHaveCount(2);
+
+    await page.getByTestId("settings-copiesFolder-edit").click();
+    await page.getByTestId("settings-copiesFolder-field").fill("copies/here");
+    await page.getByTestId("settings-copiesFolder-save").click();
+    await expect(page.getByTestId("settings-copiesFolder")).toContainText("serve un percorso assoluto");
+    expect((await stored(page)).worktreeRoot).toBeNull();
+  });
+
+  test("SETPAGE-07d: the ages of the cleanup show only when it is on, the layout model is a select, the free models are one row", async ({ page }) => {
+    let enabled = false;
+    await page.route("**/api/media-cleanup", async (r) => {
+      if (r.request().method() === "PUT") enabled = (r.request().postDataJSON() as { enabled: boolean }).enabled;
+      await r.fulfill(json({ rule: { enabled, proofDays: 30, videoDays: 14, dedupe: true, junkFolders: true }, pending: [], pendingCount: 0, pendingBytes: 0, lastRun: null }));
+    });
+    await page.route("**/api/providers/endpoints/free-router/usage", (r) => r.fulfill(json({ usage: { day: "2026-12-24", total_tokens: 5200, channels: [
+      { id: "north/small", requests: 4, tokens: 5000, estimated: 0, cap: { unit: "tokens", limit: 20000, period: "day" }, remaining: 15000, benched: null },
+      { id: "south/tiny", requests: 1, tokens: 200, estimated: 0, cap: null, remaining: null, benched: null },
+    ] } })));
+    await stageAgents(page, false);
+    await goToApp(page);
+    await openSettings(page, "agents/mediaCleanup");
+    await expect(page.getByTestId("media-cleanup-proofDays")).toHaveCount(0);
+    await setting(page, "mediaCleanup").getByRole("switch").click();
+    await expect(page.getByTestId("media-cleanup-proofDays")).toHaveValue("30");
+    await expect(page.getByTestId("media-cleanup-videoDays")).toHaveValue("14");
+    await expect(page.getByRole("combobox", { name: "Modello che impagina" })).toContainText("Haiku 5.5");
+
+    const free = page.getByTestId("settings-free-models");
+    await expect(free).toContainText("Modelli gratuiti · 2");
+    await expect(page.getByTestId("settings-free-model")).toHaveCount(0);
+    await free.getByRole("button").click();
+    await expect(page.getByTestId("settings-free-model")).toHaveCount(2);
+    await expect(free.getByRole("meter", { name: "north/small" })).toHaveAttribute("aria-valuenow", "25");
+  });
+});
+
 test.describe("Agents, where a usage hub answers", () => {
   let hub: FakeHub | null = null;
   test.beforeAll(async ({ request }) => {
@@ -262,9 +385,11 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await goToApp(page);
     for (const scheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-      for (const place of ["appearance", "sidebar", "notifications", "agents"]) {
+      // The last address opens the closed line of the working copies: what is inside is measured too.
+      for (const place of ["appearance", "sidebar", "notifications", "agents", "agents/rustBuild"]) {
         await openSettings(page, place);
-        await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", place);
+        await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", place.split("/")[0]);
+        if (place.includes("/")) await expect(setting(page, "rustBuild")).toBeVisible();
         // The archived row is the palest thing the picture draws: it has to be read too.
         const archived = page.getByTestId("settings-archived");
         if (place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false") await archived.click();
@@ -272,7 +397,7 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
         expect.soft(sideways, `${place} ${scheme}`).toBeLessThanOrEqual(1);
         const cut = await page.getByTestId("settings-body").locator('[role="combobox"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
         expect.soft(cut, `${place} ${scheme}`).toEqual([]);
-        if (width === 3440 && place !== "agents") await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
+        if (width === 3440 && !place.startsWith("agents")) await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
         expect.soft(await axeViolations(page), `${place} ${scheme}`).toEqual([]);
       }
     }
