@@ -555,7 +555,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
         )}
       </div>
 
-      <ContextMenuPortal open={menu !== null} x={menu?.x ?? 0} y={menu?.y ?? 0} onClose={() => setMenu(null)} minWidth={200} testId="home-files-menu">
+      <ContextMenuPortal open={menu !== null} x={menu?.x ?? 0} y={menu?.y ?? 0} onClose={() => setMenu(null)} testId="home-files-menu">
         {typeof menu?.on === 'object' ? pinItem(menu.on.place) : menu?.on === 'rows' ? (
           <>
             {chosen.length === 1 && chosen[0]!.kind !== 'link' && item(chosen[0]!.kind === 'folder' ? FolderOpen : FileText, tr(chosen[0]!.kind === 'folder' ? 'homeFiles.openFolder' : 'homeFiles.openHere'), () => open(chosen[0]!))}

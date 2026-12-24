@@ -734,6 +734,8 @@ export default defineConfig({
         "**/dashboard-consumi.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
+        // The menus and their levels: hover, placement and the frosted panels are read on the engine that ships.
+        "**/menu-levels.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.
         "**/palette-hub.spec.ts",
         // The Board's origin filters, owner chips and Workflow view, shot on the engine the desktop app ships in.

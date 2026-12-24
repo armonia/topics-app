@@ -394,6 +394,9 @@ export const TASK_LABELS_DDL = `CREATE TABLE IF NOT EXISTS task_labels (
  */
 export const RESEND_COUNTS_DDL = readFileSync(join(import.meta.dir, "migrations", "20260928170113-resend-counts.sql"), "utf8");
 
+/** The channels of a project and the refused proposals: `project-store.ts` reads the first for every project. */
+export const PROJECT_LINKS_DDL = readFileSync(join(import.meta.dir, "migrations", "20261223183945-project-channels.sql"), "utf8").match(/CREATE TABLE[^;]+;/g)!.join("\n");
+
 /**
  * LE MIGRATION ARRIVATE DOPO, senza doverle rincorrere a mano.
  *
