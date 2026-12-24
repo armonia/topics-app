@@ -103,7 +103,7 @@ impl ThreadPorts for Bridge {
     }
     fn blocks_column(&self, blocks: Option<&Value>, is_final: bool) -> BlocksColumn {
         let answer = call("blocksColumn", json!([blocks, is_final]));
-        BlocksColumn { value: unwire(&answer["value"]), split: (!answer["split"].is_null()).then(|| answer["split"].clone()) }
+        BlocksColumn { value: unwire(&answer["value"]), split: (!answer["split"].is_null()).then(|| std::sync::Arc::new(answer["split"].clone()) as _) }
     }
     fn write_split_row(
         &self,
@@ -112,7 +112,7 @@ impl ThreadPorts for Bridge {
         column: &BlocksColumn,
         write: &mut dyn FnMut(&SqlValue) -> Result<(), ThreadError>,
     ) -> Result<(), ThreadError> {
-        if let Some(split) = &column.split {
+        if let Some(split) = column.split.as_ref().and_then(|s| s.downcast_ref::<Value>()) {
             db.execute(
                 "INSERT OR REPLACE INTO message_tool_outputs (message_id, body) VALUES (?1, ?2)",
                 (message_id, unwire(split)),
