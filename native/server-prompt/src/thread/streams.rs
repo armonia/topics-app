@@ -1,0 +1,274 @@
+//! `server/app-context/stream-registry.ts`: the streams in flight, in memory,
+//! and what ending a turn writes.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use serde_json::{Map, Value};
+use topics_server_core::rusqlite::types::Value as SqlValue;
+
+use super::row::{self, text, truthy};
+use super::{Thread, ThreadError};
+
+const INTERRUPTED: &str = "Interrotto: il turno è terminato senza risultato"; // allow-italian: text Bun stores
+const PERMISSION_LEFT: &str = "Interrotto: il turno è finito mentre il permesso era ancora a schermo. La decisione non avrebbe più raggiunto nessuno."; // allow-italian: text Bun stores
+const QUESTION_LEFT: &str = "Interrotto: il turno è finito mentre la domanda era ancora a schermo. La risposta non avrebbe più raggiunto nessuno."; // allow-italian: text Bun stores
+
+#[derive(Clone)]
+pub struct ActiveStream {
+    pub session_key: String,
+    pub started_at: String,
+    pub is_thinking: bool,
+    pub last_activity: String,
+    pub content: String,
+    pub thinking: String,
+    pub message_id: String,
+    /// `abortController.abort()`.
+    pub abort: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub survives_restart: bool,
+    pub broker_keeps: bool,
+    pub shadowed: Option<Box<ActiveStream>>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EndStreamOpts {
+    /// Ids of asks that outlive the turn on purpose (the plan approval).
+    pub keep_awaiting: Vec<String>,
+    pub closed_because: Option<String>,
+    pub row_id: Option<String>,
+    pub cancel_questions: bool,
+}
+
+#[derive(Default)]
+pub struct StreamRegistry {
+    active: HashMap<String, ActiveStream>,
+}
+
+enum Fix {
+    Untouched,
+    Ended,
+    /// A question that stays on screen: rewritten, not announced.
+    Detached,
+}
+
+impl StreamRegistry {
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_stream(
+        &mut self,
+        thread: &Thread<'_>,
+        session_key: &str,
+        message_id: &str,
+        abort: Option<Arc<dyn Fn() + Send + Sync>>,
+        survives_restart: bool,
+        broker_keeps: bool,
+    ) {
+        let shadowed = self.active.remove(session_key).filter(|live| live.message_id != message_id).map(Box::new);
+        let now = thread.now_iso();
+        self.active.insert(
+            session_key.to_string(),
+            ActiveStream {
+                session_key: session_key.to_string(),
+                started_at: now.clone(),
+                is_thinking: false,
+                last_activity: now,
+                content: String::new(),
+                thinking: String::new(),
+                message_id: message_id.to_string(),
+                abort,
+                survives_restart,
+                broker_keeps,
+                shadowed,
+            },
+        );
+        thread.ports.set_route_turn(session_key, true);
+    }
+
+    pub fn update_stream_activity(&mut self, now_ms: i64, session_key: &str, is_thinking: Option<bool>) {
+        if let Some(stream) = self.active.get_mut(session_key) {
+            stream.last_activity = crate::jsx::iso_time(now_ms);
+            if let Some(thinking) = is_thinking {
+                stream.is_thinking = thinking;
+            }
+        }
+    }
+
+    pub fn update_stream_content(&mut self, now_ms: i64, session_key: &str, content: &str, thinking: &str) {
+        if let Some(stream) = self.active.get_mut(session_key) {
+            stream.content = content.to_string();
+            stream.thinking = thinking.to_string();
+            stream.last_activity = crate::jsx::iso_time(now_ms);
+        }
+    }
+
+    /// `(content, thinking, messageId)`.
+    pub fn stream_content(&self, session_key: &str) -> Option<(&str, &str, &str)> {
+        self.active.get(session_key).map(|s| (s.content.as_str(), s.thinking.as_str(), s.message_id.as_str()))
+    }
+
+    /// The turn in flight, for as long as its entry exists: no clock here.
+    pub fn is_streaming(&self, session_key: &str) -> Option<&ActiveStream> {
+        self.active.get(session_key)
+    }
+
+    /// Ends a stream and returns the tool calls it interrupted. A question stays
+    /// open unless the person stopped it; a permission does not.
+    pub fn end_stream(&mut self, thread: &Thread<'_>, session_key: &str, opts: &EndStreamOpts) -> Vec<Value> {
+        let row_id = opts.row_id.as_deref().filter(|id| !id.is_empty());
+        if let (Some(row_id), Some(top)) = (row_id, self.active.get_mut(session_key)) {
+            if top.message_id != row_id {
+                if top.shadowed.as_ref().is_some_and(|s| s.message_id == row_id) {
+                    top.shadowed = None;
+                }
+                return Vec::new();
+            }
+        }
+        let stream = self.active.remove(session_key);
+        let mut interrupted = Vec::new();
+        if let Some(stream) = stream.as_ref().filter(|s| !s.message_id.is_empty()) {
+            if let Err(error) = close_tool_calls(thread, session_key, &stream.message_id, opts, &mut interrupted) {
+                eprintln!("[Turn] closing the interrupted tool calls of {session_key} failed: {error}");
+            }
+        }
+        if stream.is_some() && !opts.keep_awaiting.is_empty() {
+            thread.ports.note_turn_awaits_human(session_key);
+        }
+        if let Some(shadowed) = stream.and_then(|s| s.shadowed) {
+            self.active.insert(session_key.to_string(), *shadowed);
+        }
+        thread.ports.set_route_turn(session_key, self.active.contains_key(session_key));
+        thread.ports.close_watches_of_session(session_key);
+        thread.ports.announce_turn_ended(session_key);
+        interrupted
+    }
+}
+
+fn close_tool_calls(
+    thread: &Thread<'_>,
+    session_key: &str,
+    message_id: &str,
+    opts: &EndStreamOpts,
+    interrupted: &mut Vec<Value>,
+) -> Result<(), ThreadError> {
+    let found = row::first(thread.db, "SELECT tool_calls, blocks FROM messages WHERE id = ?", &[text(message_id)])?;
+    let Some(r) = found else { return Ok(()) };
+    let ports = thread.ports;
+    let ended_at = ports.now_ms();
+    let keep: HashSet<&str> = opts.keep_awaiting.iter().map(String::as_str).collect();
+    let because = opts.closed_because.as_deref();
+
+    let fix = |tc: &mut Value| -> Fix {
+        let Some(tc) = tc.as_object_mut() else { return Fix::Untouched };
+        let status = tc.get("status").and_then(Value::as_str).unwrap_or_default().to_string();
+        let end = |tc: &mut Map<String, Value>, sentence: &str| {
+            tc.insert("status".into(), "error".into());
+            if tc.get("endedAt").is_none_or(Value::is_null) {
+                tc.insert("endedAt".into(), ended_at.into());
+            }
+            if !truthy(tc.get("error")) {
+                tc.insert("error".into(), because.unwrap_or(sentence).into());
+            }
+        };
+        match status.as_str() {
+            "running" | "pending" => {
+                end(tc, INTERRUPTED);
+                Fix::Ended
+            }
+            "waiting_for_input" | "awaiting_permission" => {
+                if tc.get("id").and_then(Value::as_str).is_some_and(|id| keep.contains(id)) {
+                    return Fix::Untouched;
+                }
+                let permission = status == "awaiting_permission";
+                if !permission && !opts.cancel_questions {
+                    ports.release_human_hold(session_key, "the turn that asked has ended; the question stays open");
+                    if tc.get("askerGone") == Some(&Value::Bool(true)) {
+                        return Fix::Untouched;
+                    }
+                    tc.insert("askerGone".into(), true.into());
+                    return Fix::Detached;
+                }
+                if !permission {
+                    tc.insert("askEnded".into(), "cancelled".into());
+                }
+                end(tc, if permission { PERMISSION_LEFT } else { QUESTION_LEFT });
+                ports.release_human_hold(session_key, "il turno è terminato mentre il pannello era a schermo"); // allow-italian: text Bun passes
+                Fix::Ended
+            }
+            _ => Fix::Untouched,
+        }
+    };
+
+    let parse = |column: &SqlValue| -> Result<Value, ThreadError> {
+        let decoded = ports.decode_col(column).unwrap_or_else(|| "null".into());
+        serde_json::from_str(&decoded).map_err(|e| ThreadError::Type(format!("JSON Parse error: {e}")))
+    };
+    // What `for (const x of parsed)` accepts: a string yields characters nothing matches.
+    let iterable = |value: &Value| -> Result<(), ThreadError> {
+        if value.is_array() || value.is_string() {
+            Ok(())
+        } else {
+            Err(ThreadError::Type("value is not iterable".into()))
+        }
+    };
+    let column = |name: &str| r.get(name).cloned().unwrap_or(SqlValue::Null);
+    let encoded = |json: Option<String>| ports.encode_col(&json.unwrap_or_else(|| "null".into()));
+
+    let (mut calls_column, mut blocks_column) = (column("tool_calls"), column("blocks"));
+    let mut changed = false;
+    if r.truthy("tool_calls") {
+        let mut calls = parse(&calls_column)?;
+        iterable(&calls)?;
+        let mut touched = false;
+        for tc in calls.as_array_mut().into_iter().flatten() {
+            match fix(tc) {
+                Fix::Untouched => continue,
+                Fix::Ended => interrupted.push(tc.clone()),
+                Fix::Detached => {}
+            }
+            touched = true;
+        }
+        if touched {
+            calls_column = encoded(ports.tool_calls_for_disk(Some(&ports.redact_deep(calls))));
+            changed = true;
+        }
+    }
+    if r.truthy("blocks") {
+        let mut blocks = parse(&blocks_column)?;
+        iterable(&blocks)?;
+        let mut touched = false;
+        let mut announced: HashSet<String> =
+            interrupted.iter().map(|tc| tc.get("id").map(Value::to_string).unwrap_or_default()).collect();
+        for block in blocks.as_array_mut().into_iter().flatten() {
+            if block["kind"] != "tool" {
+                continue;
+            }
+            let Some(tc) = block.get_mut("toolCall") else { continue };
+            match fix(tc) {
+                Fix::Untouched => continue,
+                Fix::Ended => {
+                    if announced.insert(tc.get("id").map(Value::to_string).unwrap_or_default()) {
+                        interrupted.push(tc.clone());
+                    }
+                }
+                Fix::Detached => {}
+            }
+            touched = true;
+        }
+        if touched {
+            blocks_column = encoded(ports.blocks_for_disk(&ports.redact_deep(blocks)));
+            changed = true;
+        }
+    }
+    // Both copies on the row: this is the last write of the turn, so the duplicate goes.
+    if r.truthy("blocks") && r.truthy("tool_calls") {
+        calls_column = text("[]");
+        changed = true;
+    }
+    if changed {
+        row::run(
+            thread.db,
+            "UPDATE messages SET tool_calls = ?, blocks = ? WHERE id = ?",
+            &[calls_column, blocks_column, text(message_id)],
+        )?;
+    }
+    Ok(())
+}
