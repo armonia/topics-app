@@ -402,6 +402,11 @@ impl TopicsPorts for Fake {
             },
         }
     }
+    /// `policies`: the policy in force for a chat in that project, by path; `""` is no project.
+    fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
+        let policy = self.get("policies")[topic["projectPath"].as_str().unwrap_or("")].as_str()?.to_string();
+        ["ask", "review", "auto-apply", "yolo"].into_iter().find(|p| **p == policy)
+    }
     fn autonomy_for_permission_mode(&self, _mode: Option<&str>) -> Option<String> {
         None
     }
