@@ -216,7 +216,9 @@ describe('la misura del turno sulla card', () => {
     expect(live).not.toContain('min-w-0 truncate">{label');
     // The time is the meter's, under the band: a second clock here said another number.
     expect(live.slice(live.indexOf('export function LiveEffortChip'))).not.toContain('fmtLive');
-    expect(src).toContain('{metered && <WorkMeter size="card" work={cardWork(task)} />}');
+    expect(src).toContain('<CardWork task={task} />');
+    // What the session weighs is in the panel: on the face it was a line nobody acted on.
+    expect(src).not.toContain('CardLiveWeightChip');
   });
 
   test('a 300 px non va in overflow: si accorcia dalla coda, prima i token', () => {

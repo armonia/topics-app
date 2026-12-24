@@ -62,18 +62,18 @@ describe('deriveWorkLongevity', () => {
 
 describe('formatElapsedCompact', () => {
   it('renders whole minutes without seconds', () => {
-    expect(formatElapsedCompact(2 * 60_000)).toBe('2m');
-    expect(formatElapsedCompact(18 * 60_000 + 43_000)).toBe('18m');
-    expect(formatElapsedCompact(59 * 60_000)).toBe('59m');
+    expect(formatElapsedCompact(2 * 60_000)).toBe('2 min');
+    expect(formatElapsedCompact(18 * 60_000 + 43_000)).toBe('18 min');
+    expect(formatElapsedCompact(59 * 60_000)).toBe('59 min');
   });
 
   it('renders hours + minutes past an hour', () => {
-    expect(formatElapsedCompact(60 * 60_000)).toBe('1h 00m');
-    expect(formatElapsedCompact(62 * 60_000)).toBe('1h 02m');
+    expect(formatElapsedCompact(60 * 60_000)).toBe('1 h 00');
+    expect(formatElapsedCompact(62 * 60_000)).toBe('1 h 02');
   });
 
   it('never renders "0m" and is empty for invalid input', () => {
-    expect(formatElapsedCompact(30_000)).toBe('1m');
+    expect(formatElapsedCompact(30_000)).toBe('1 min');
     expect(formatElapsedCompact(-1)).toBe('');
     expect(formatElapsedCompact(NaN)).toBe('');
   });
@@ -151,14 +151,14 @@ describe('formatElapsedShort', () => {
   it('sotto il minuto i secondi sono l\'informazione', () => {
     // `formatElapsedCompact` ha un pavimento a «1m»: mostrava «1m» a un turno di
     // tre secondi, cioe' proprio dove il numero serve piu' preciso.
-    expect(formatElapsedShort(3_000)).toBe('3s');
-    expect(formatElapsedShort(45_000)).toBe('45s');
-    expect(formatElapsedShort(0)).toBe('0s');
+    expect(formatElapsedShort(3_000)).toBe('3 s');
+    expect(formatElapsedShort(45_000)).toBe('45 s');
+    expect(formatElapsedShort(0)).toBe('0 s');
   });
 
   it('sopra il minuto torna al formato compatto', () => {
-    expect(formatElapsedShort(60_000)).toBe('1m');
-    expect(formatElapsedShort(62 * 60_000)).toBe('1h 02m');
+    expect(formatElapsedShort(60_000)).toBe('1 min');
+    expect(formatElapsedShort(62 * 60_000)).toBe('1 h 02');
   });
 
   it('vuoto su input non valido', () => {

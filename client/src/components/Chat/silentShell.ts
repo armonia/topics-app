@@ -17,6 +17,8 @@ const SLEEP_UNIT_MS: Record<string, number> = { '': 1000, s: 1000, m: 60_000, h:
  * `sleep 30; echo done` the wait is the command, in `make && sleep 5` it is not
  * where the time goes.
  */
+import { durationText } from '../../../../shared/duration';
+
 export function leadingSleepMs(command: string | undefined): number | undefined {
   if (!command) return undefined;
   const m = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)(?=\s*(?:$|;|&&|\|\||\n))/.exec(command);
@@ -25,12 +27,9 @@ export function leadingSleepMs(command: string | undefined): number | undefined 
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 }
 
-/** The time left in whole seconds, rounded up, as a countdown reads: `18s`, `2m 05s`. */
+/** The time left in whole seconds, rounded up, as a countdown reads: `18 s`, `2 min 05 s`. */
 export function formatTimeLeft(ms: number): string {
-  const totalS = Math.max(0, Math.ceil(ms / 1000));
-  if (totalS < 60) return `${totalS}s`;
-  const m = Math.floor(totalS / 60);
-  return `${m}m ${String(totalS % 60).padStart(2, '0')}s`;
+  return durationText(Math.ceil(ms / 1000) * 1000, { seconds: true });
 }
 
 /** What is left of the opening `sleep` after `elapsedMs`; undefined when there is none, or it is over. */

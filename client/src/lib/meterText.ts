@@ -2,9 +2,12 @@
  * The words of the work meter, for whoever sees the line and for whoever hears
  * it: one place, so the sentence of a screen reader says what the line shows.
  */
-import type { WorkClock } from '../../../shared/work-measure';
-import { minutesText } from './etaText';
-import type { MeterReading, MeterWork } from './meterReading';
+import type { WorkWeight } from '../../../shared/live-work';
+import { sessionWeight, type ContextMeasure } from '../../../shared/task-countdown';
+import type { RunningSummary, WorkClock } from '../../../shared/work-measure';
+import { fmtTok } from '../components/Board/format';
+import { minutesText } from './minutesText';
+import { meterReading, type MeterReading, type MeterWork } from './meterReading';
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -35,6 +38,32 @@ export function meterText(tr: Translate, r: MeterReading, heldMin: number | null
   const total = time(line.againstMin);
   const first = time(line.firstMin);
   return { spent, total, first, bare, note, say: line.revised ? tr('meter.sayRevised', { spent, total, first, note }) : tr('meter.say', { spent, total, note }) };
+}
+
+/** What the provider measured of a sub-agent's context, or null when it measured none. */
+export function weightContext(w: WorkWeight | undefined): ContextMeasure | null {
+  return w && w.usedTokens != null && w.windowTokens != null ? { usedTokens: w.usedTokens, windowTokens: w.windowTokens, estimated: w.estimated } : null;
+}
+
+/** The exact context, for a hover. Empty when nothing was measured. */
+export function contextText(tr: Translate, measure: ContextMeasure | null): string {
+  if (!measure) return '';
+  const w = sessionWeight({ ...measure, billableTokens: 0, cacheReadTokens: 0, costCents: 0 });
+  return w.percent == null ? '' : tr('meter.context', { approx: w.estimated ? '≈ ' : '', pct: w.percent, used: fmtTok(measure.usedTokens) });
+}
+
+/** One piece of work as one sentence, for the places with only text: a tab's tooltip, the tray. The sentence a screen reader gets from the line. */
+export function meterSentence(tr: Translate, work: MeterWork, now: number): string {
+  const heldMin = work.held ? Math.max(0, Math.floor((now - Date.parse(work.held.since)) / MIN)) : null;
+  return meterText(tr, meterReading(work, now), heldMin).say;
+}
+
+/** What a count of work in progress says about time: when the first should be done, how many are over. Empty when nothing is known. */
+export function runningSentence(tr: Translate, s: RunningSummary): string {
+  return [
+    s.nearestLeftMs !== null && tr('meter.nearest', { time: minutesText(tr, Math.ceil(s.nearestLeftMs / MIN)) }),
+    s.over > 0 && tr('meter.overCount', { n: s.over }),
+  ].filter(Boolean).join(' · ');
 }
 
 /** Where the figure comes from, and what the work waits for: the hover of the line, the caption of the panel. */

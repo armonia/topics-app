@@ -1,7 +1,6 @@
 /**
- * THE SESSIONS AND WHAT EACH COSTS: one component for the three places that
- * show it (the load screen of the PC, the machine's Processes view, the card
- * drawer), fed by one answer (`lib/sessionConsumption.ts`), so the numbers are
+ * THE SESSIONS AND WHAT EACH COSTS: one component for the two places that
+ * list them (the load screen of the PC, the machine's Processes view), fed by one answer (`lib/sessionConsumption.ts`), so the numbers are
  * the same everywhere.
  *
  * A row is a SESSION (a card, a chat, a terminal), not a process: title,
@@ -13,7 +12,7 @@
  * The one command is on the SESSION, never on a process: Stop on a card or
  * a chat of the Processes view, after an inline confirmation that names it
  * (a card is parked in Backlog through the board's own Stop, a chat's turn is
- * aborted as its own Stop does). The screen and the drawer carry no command.
+ * aborted as its own Stop does). The screen carries no command.
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ChevronRight, CloudOff, Server, Square, Zap } from 'lucide-react';
@@ -56,12 +55,11 @@ function Metric({ label, value, note, title, testId, tone = '' }: { label: strin
   );
 }
 
-export type RowVariant = 'screen' | 'panel' | 'drawer';
+export type RowVariant = 'screen' | 'panel';
 
 /**
  * A session as one row. `screen` is the monitor's (the detail is one faint line,
- * nothing opens), `panel` is the Processes view's (the detail opens), `drawer`
- * is the card drawer's (the numbers only, the card's own title sits above it).
+ * nothing opens), `panel` is the Processes view's (the detail opens).
  */
 export function SessionRowView({ session: s, now, variant, windowS, machineLabel }: {
   session: SessionConsumption; now: number; variant: RowVariant; windowS: number; machineLabel?: string | null;
@@ -84,21 +82,17 @@ export function SessionRowView({ session: s, now, variant, windowS, machineLabel
   const elapsed = s.startedAt === null ? null : clockOf(now - s.startedAt);
   return (
     <div className="flex-none border-b border-app-border-subtle last:border-b-0" data-testid="session-row" data-kind={s.kind} data-state={s.state} data-session={s.key}>
-      {variant !== 'drawer' && (
-        <div className="flex min-w-0 items-center gap-2 px-2.5 pt-2">
-          {s.kind === 'card' ? <StatusIcon status="in_progress" /> : <Zap size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />}
-          <span className="min-w-0 flex-1 truncate text-body-lg font-semibold text-app-text" data-testid="session-title">{s.title}</span>
-          {s.awaiting && <span className={`flex flex-none items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${STATUS_CHIP.wait}`} data-testid="session-awaiting"><STATUS_ICON.wait size={11} aria-hidden="true" />{tr('board.card.awaitingYou')}</span>}
-          {elapsed !== null && <span className="flex-none text-title font-semibold tabular-nums text-app-text-heading" data-testid="session-clock" title={tr('consumption.time')}>{elapsed}</span>}
-        </div>
-      )}
-      {variant !== 'drawer' && (
-        <div className="flex min-w-0 items-center gap-1.5 pb-0.5 pl-8 pr-2.5 text-compact text-app-text-secondary">
-          <span className="min-w-0 truncate" data-testid="session-detail">{detail.join(' · ')}</span>
-          <span className="flex-1" />
-          {s.from && <span className="flex flex-none items-center gap-1 whitespace-nowrap"><Server className="h-3 w-3 text-app-text-muted" aria-hidden="true" />{tr('consumption.from', { who: s.from })}</span>}
-        </div>
-      )}
+      <div className="flex min-w-0 items-center gap-2 px-2.5 pt-2">
+        {s.kind === 'card' ? <StatusIcon status="in_progress" /> : <Zap size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />}
+        <span className="min-w-0 flex-1 truncate text-body-lg font-semibold text-app-text" data-testid="session-title">{s.title}</span>
+        {s.awaiting && <span className={`flex flex-none items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${STATUS_CHIP.wait}`} data-testid="session-awaiting"><STATUS_ICON.wait size={11} aria-hidden="true" />{tr('board.card.awaitingYou')}</span>}
+        {elapsed !== null && <span className="flex-none text-title font-semibold tabular-nums text-app-text-heading" data-testid="session-clock" title={tr('consumption.time')}>{elapsed}</span>}
+      </div>
+      <div className="flex min-w-0 items-center gap-1.5 pb-0.5 pl-8 pr-2.5 text-compact text-app-text-secondary">
+        <span className="min-w-0 truncate" data-testid="session-detail">{detail.join(' · ')}</span>
+        <span className="flex-1" />
+        {s.from && <span className="flex flex-none items-center gap-1 whitespace-nowrap"><Server className="h-3 w-3 text-app-text-muted" aria-hidden="true" />{tr('consumption.from', { who: s.from })}</span>}
+      </div>
       <div className="grid grid-cols-4">
         <Metric label={tr('consumption.tokens')} value={t ? fmtTok(t.total) : '-'} testId="session-tokens" title={tokensTitle}
           note={t && t.input !== null ? `↓${fmtTok(t.input)} ↑${fmtTok(t.output ?? 0)}` : t ? tr('consumption.tokensTotalOnly') : undefined} />
@@ -241,24 +235,5 @@ export function SessionsPanel() {
       {hidden > 0 && <div className={`border-t border-app-border-subtle px-2.5 py-1.5 text-compact ${FAINT}`}>{tr('consumption.more', { n: hidden })}</div>}
       {answer && <ConsumptionNotes answer={answer} compact />}
     </section>
-  );
-}
-
-/** The card drawer's block: the same row, numbers only. No clock: this one ran from the birth of the session and denied the card's own time, above it. */
-export function CardConsumption({ cardId }: { cardId: string }) {
-  const tr = useT();
-  const { answer } = useSessionConsumption('/api/usage/consumption', 5_000);
-  const now = useSecondTick();
-  const session = answer?.sessions.find((s) => s.cardId === cardId) ?? null;
-  if (!session) return null;
-  return (
-    <div className={`${SECTION} mb-3`} data-testid="card-consumption">
-      <div className={SECTION_HEAD}>
-        <Zap size={14} className="flex-none text-app-text-secondary" aria-hidden="true" />
-        <span className="text-compact font-semibold text-app-text-heading">{tr('consumption.drawer')}</span>
-      </div>
-      <SessionRowView session={session} now={now} variant="drawer" windowS={answer?.windowS ?? 30} />
-      {answer && <ConsumptionNotes answer={{ ...answer, sessions: [session], idle: { sessions: 0, memMB: 0 }, unattributed: { memMB: 0, cpuPct: null, processes: 0 } }} compact />}
-    </div>
   );
 }
