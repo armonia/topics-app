@@ -54,6 +54,10 @@ jobs:
         run: cargo build --release --locked
         working-directory: server-rs
 
+      # A test of the wiring drives a real turn host.
+      - name: Build the turn host
+        run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+
       # Every crate, found by name, in one workspace: one lock and one build for all of them.
       - name: Tests of the server and of every crate
         shell: bash
