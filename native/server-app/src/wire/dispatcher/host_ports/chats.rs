@@ -35,19 +35,19 @@ struct Unused;
 
 impl capacity::TaskModels for Unused {
     fn selection(&self, _value: Option<&str>) -> capacity::ModelSelection {
-        unreachable!("not wired: capacity::task_model_selection")
+        unreachable!("the mac-only text test does not read capacity::task_model_selection")
     }
     fn is_claude_provider(&self, _provider: &str) -> bool {
-        unreachable!("not wired: capacity::claude_coding_providers")
+        unreachable!("the mac-only text test does not read capacity::claude_coding_providers")
     }
 }
 
 impl capacity::NodeCapabilities for Unused {
     fn missing(&self, _capabilities: Option<&capacity::MachineCapabilities>, _requires: &[String]) -> Vec<String> {
-        unreachable!("not wired: capacity::missing_capabilities")
+        unreachable!("the mac-only text test does not read capacity::missing_capabilities")
     }
     fn os_of_platform(&self, _platform: Option<&str>) -> Option<String> {
-        unreachable!("not wired: capacity::os_of_platform")
+        unreachable!("the mac-only text test does not read capacity::os_of_platform")
     }
 }
 
