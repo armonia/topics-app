@@ -69,6 +69,15 @@ fn set(card: &mut Value, key: &str, value: Value) {
     }
 }
 
+/// A port answer that arrives one scheduler turn later, as every `await` of the
+/// TS does: without it concurrent work runs one item at a time.
+pub(crate) fn later<T: Send + 'static>(value: T) -> PortFuture<T> {
+    Box::pin(async move {
+        tokio::task::yield_now().await;
+        value
+    })
+}
+
 /// A scripted failure: `{ message, code, name }`.
 pub(crate) fn thrown(value: &Value) -> PortError {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
@@ -603,7 +612,7 @@ impl HostPorts for Fake {
                 Some(fail) => Err(thrown(fail)),
                 None => Ok(turn.get("end").cloned()),
             };
-            return Box::pin(async move { outcome });
+            return later(outcome);
         }
         let mut open = self.turns_open.subscribe();
         Box::pin(async move {
@@ -618,7 +627,7 @@ impl HostPorts for Fake {
     fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
         self.scripted("deleteWorktree").then(|| {
             self.note("deleteWorktree", json!(worktree_id));
-            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+            later(Ok(()))
         })
     }
     fn worktree_has_work(&self, worktree_id: &str) -> Option<PortFuture<PortResult<bool>>> {
@@ -628,7 +637,7 @@ impl HostPorts for Fake {
         self.note("worktreeHasWork", json!(worktree_id));
         let value = self.script("worktreeHasWork");
         let outcome = value.as_bool().ok_or_else(|| thrown(&value));
-        Some(Box::pin(async move { outcome }))
+        Some(later(outcome))
     }
     fn worktree_branch(&self, worktree_id: &str) -> Option<String> {
         self.scripted("worktreeBranch").then(|| format!("board/{worktree_id}"))
@@ -646,7 +655,7 @@ impl HostPorts for Fake {
             Some(fail) => Err(thrown(fail)),
             None => Ok(Some(value).filter(|v| !v.is_null())),
         };
-        Some(Box::pin(async move { outcome }))
+        Some(later(outcome))
     }
     fn capture_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<bool>>> {
         if !self.scripted("captureDelivery") {
@@ -661,7 +670,7 @@ impl HostPorts for Fake {
                 }
             });
         }
-        Some(Box::pin(async { Ok(true) }))
+        Some(later(Ok(true)))
     }
     fn uncommitted_in_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<Vec<String>>>>> {
         if !self.scripted("uncommitted") {
@@ -670,18 +679,18 @@ impl HostPorts for Fake {
         self.note("uncommittedInWorktree", json!(task_id));
         let value = self.answer("uncommitted", task_id);
         let files = value.as_array().map(|f| f.iter().filter_map(Value::as_str).map(str::to_string).collect());
-        Some(Box::pin(async move { Ok(files) }))
+        Some(later(Ok(files)))
     }
     fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
         self.scripted("preview").then(|| {
             self.note("preparePreview", json!(task_id));
-            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+            later(Ok(()))
         })
     }
     fn slim_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
         self.scripted("preview").then(|| {
             self.note("slimWorktree", json!(task_id));
-            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+            later(Ok(()))
         })
     }
     fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
@@ -720,7 +729,7 @@ impl HostPorts for Fake {
             Some(fail) => Err(thrown(fail)),
             None => Ok(value),
         };
-        Some(Box::pin(async move { outcome }))
+        Some(later(outcome))
     }
     fn pinned_model_missing(&self, _provider: &str, model: &str) -> Option<bool> {
         self.answer("pinnedMissing", model).as_bool()
@@ -774,7 +783,7 @@ impl HostPorts for Fake {
     fn abort_turn(&self, session_key: &str, cause: Value) -> Option<PortFuture<PortResult<()>>> {
         self.scripted("abortTurn").then(|| {
             self.note("abortTurn", json!([session_key, cause]));
-            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+            later(Ok(()))
         })
     }
     fn is_turn_alive(&self, session_key: &str) -> Option<Option<bool>> {
@@ -803,12 +812,12 @@ impl HostPorts for Fake {
         self.note("createWorktree", json!([project_store_id, opts]));
         if let Some(fail) = self.take("createWorktree").filter(|f| !f.is_null()) {
             let fail = thrown(&fail);
-            return Some(Box::pin(async move { Err(fail) }));
+            return Some(later(Err(fail)));
         }
         let mut state = self.state();
         state.worktrees_created += 1;
         let id = format!("wt-{}", state.worktrees_created);
-        Some(Box::pin(async move { Ok(id) }))
+        Some(later(Ok(id)))
     }
     fn live_client_turn(&self) -> bool {
         let mut state = self.state();
@@ -933,7 +942,7 @@ impl Pricing for Fake {
             + parts.cache_read_tokens * rate("read")
     }
     fn cost_tokens(&self, billable: f64, cache_read: f64) -> f64 {
-        if self.scripted("rates") {
+        if self.scripted("sentinel") {
             return (billable + 0.1 * cache_read + 0.5).floor();
         }
         billable + cache_read / 10.0
