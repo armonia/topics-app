@@ -664,6 +664,12 @@ pub(crate) fn release_waits_on_blocker(svc: &TaskService, blocker_id: &str, ts: 
     Ok(())
 }
 
+pub(crate) fn set_preview_image(svc: &TaskService, task_id: &str, path: &str, at: &str, promoted: bool) -> Result<()> {
+    let retired = if promoted { "preview_retired_at = NULL, preview_retired_reason = NULL, " } else { "" };
+    run(svc.db, &format!("UPDATE tasks SET preview_image = ?, {retired}updated_at = ? WHERE id = ?"), &[&path, &at, &task_id])?;
+    Ok(())
+}
+
 /// `readBoardSettingsRow`.
 pub(crate) fn board_settings_row(db: &Connection, board_id: &str) -> topics_server_core::rusqlite::Result<Option<Row>> {
     one(db, "SELECT * FROM board_settings WHERE project_id = ?", &[&board_id])

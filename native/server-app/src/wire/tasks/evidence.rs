@@ -50,21 +50,10 @@ impl TaskCards for OnCard<'_> {
         self.host.write_sheet(task_id, svg)
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> Result<(), String> {
-        let now = self.board.now();
-        self.db
-            .execute("UPDATE tasks SET preview_image = ?, updated_at = ? WHERE id = ?", [path, &now, task_id])
-            .map(drop)
-            .map_err(|e| e.to_string())
+        TaskService::new(self.db, self.board).set_preview_image(task_id, path, &self.board.now(), false).map_err(|e| e.message)
     }
     fn set_promoted_preview(&self, task_id: &str, path: &str) -> Result<(), String> {
-        let now = self.board.now();
-        self.db
-            .execute(
-                "UPDATE tasks SET preview_image = ?, preview_retired_at = NULL, preview_retired_reason = NULL, updated_at = ? WHERE id = ?",
-                [path, &now, task_id],
-            )
-            .map(drop)
-            .map_err(|e| e.to_string())
+        TaskService::new(self.db, self.board).set_preview_image(task_id, path, &self.board.now(), true).map_err(|e| e.message)
     }
 }
 

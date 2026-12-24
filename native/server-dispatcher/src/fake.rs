@@ -113,6 +113,15 @@ impl FakeState {
         Ok(card.clone())
     }
 
+    /// A write of the work clock: `None` when the card is not there.
+    fn clock(&mut self, id: &str, change: impl FnOnce(&mut Value, String)) -> PortResult<Option<Value>> {
+        if !self.cards.contains_key(id) {
+            return Ok(None);
+        }
+        let now = js::iso_time(js::now_ms() + self.clock_offset_ms);
+        self.edit(id, |card| change(card, now)).map(Some)
+    }
+
     fn settled(&self, id: &str) -> bool {
         self.cards.get(id).is_none_or(|b| {
             arg(b, "status") == "done"
@@ -440,14 +449,47 @@ impl TaskStore for Fake {
         self.note("raiseAgentUsage", args.clone());
         self.state().edit(arg(&args, "taskId"), |_| {})
     }
-    fn record_agent_usage(&self, args: Value) -> PortResult<Value> {
-        self.note("recordAgentUsage", args.clone());
-        self.state().edit(arg(&args, "taskId"), |c| {
-            let ms = number(c, "agentMs") + number(&args, "addMs");
-            set(c, "agentMs", ms.into());
-            let tokens = number(c, "agentTokens") + number(&args, "addTokens");
-            set(c, "agentTokens", tokens.into());
+    fn start_work(&self, task_id: &str, reason: Option<&str>) -> PortResult<Option<Value>> {
+        self.note("startWork", json!({ "taskId": task_id, "reason": reason }));
+        self.state().clock(task_id, |c, now| {
+            set(c, "workSince", now.into());
+            if let Some(map) = c.as_object_mut() {
+                map.shift_remove("workHeld");
+            }
         })
+    }
+    fn book_work(&self, task_id: &str, went_on: bool) -> PortResult<Option<Value>> {
+        self.note("bookWork", json!({ "taskId": task_id, "wentOn": went_on }));
+        Ok(None)
+    }
+    fn hold_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>> {
+        self.note("holdWork", json!({ "taskId": task_id, "reason": reason }));
+        self.state().clock(task_id, |c, now| {
+            set(c, "workHeld", json!({ "since": now, "reason": reason }));
+            if let Some(map) = c.as_object_mut() {
+                map.shift_remove("workSince");
+            }
+        })
+    }
+    fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>> {
+        self.note("stopWork", json!({ "taskId": task_id, "lastAliveAt": last_alive_at }));
+        let running = self.get(task_id, None)?.and_then(|d| d.get("task").cloned()).is_some_and(|c| c.get("workSince").is_some() || c.get("workHeld").is_some());
+        if !running {
+            return Ok(None);
+        }
+        self.state().clock(task_id, |c, _| {
+            if let Some(map) = c.as_object_mut() {
+                map.shift_remove("workSince");
+                map.shift_remove("workHeld");
+            }
+        })
+    }
+    fn work_clock_of(&self, _task_id: &str) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
+    fn stop_forgotten_work(&self, running: &[String]) -> PortResult<Vec<Value>> {
+        self.note("stopForgottenWork", json!({ "running": running }));
+        Ok(Vec::new())
     }
     fn review_decision(&self, args: Value) -> PortResult<Value> {
         self.note("reviewDecision", args.clone());
