@@ -20,6 +20,14 @@
  * and `bun run` print banners of their own version), and a machine with room for
  * one heavy command: under 85% CPU and over 1.5 GB free, or `heavy-slot/acquire`
  * answers "waiting".
+ *
+ * Common addition wanted: `make` in the list of needed programs of README.md.
+ *
+ * Today's behaviour of Bun, recorded as it is though it looks wrong:
+ * - `POST /api/scripts/run` with a script that does not exist answers 500, not a
+ *   4xx, and part of the message is in Italian;
+ * - `GET /api/usage/people/:id` with an unknown id answers 200, with the id as
+ *   the name, not 404.
  */
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
