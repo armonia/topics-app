@@ -105,6 +105,9 @@ impl PushPorts for FakePush {
         let db = topics_server_core::rusqlite::Connection::open(text(&self.input["db"])).map_err(|e| e.to_string())?;
         devices::deliverable_subscriptions(&db).map_err(|e| e.to_string())
     }
+    fn with_db(&self, work: &mut dyn FnMut(&topics_server_core::rusqlite::Connection)) -> bool {
+        topics_server_core::rusqlite::Connection::open(text(&self.input["db"])).map(|db| work(&db)).is_ok()
+    }
     fn remove_subscription(&self, endpoint: &str) {
         self.removed.lock().unwrap_or_else(|p| p.into_inner()).push(endpoint.into());
     }
@@ -231,7 +234,8 @@ pub fn drive(op: &str, input: &Value) -> Result<Value, String> {
             let ports = Arc::new(FakePush { input: input.clone(), removed: Mutex::default() });
             let push = service::PushService::new(ports.clone());
             let payload: OutgoingPushPayload = parse(&input["payload"])?;
-            let summary = wait(push.send_to_all(payload))??;
+            let notice = input["noticeType"].as_str().and_then(crate::notices::types::NoticeType::parse).unwrap_or(crate::notices::types::NoticeType::Finished);
+            let summary = wait(push.send_notice(notice, payload, None))??;
             let removed = ports.removed.lock().unwrap_or_else(|p| p.into_inner()).clone();
             Ok(json!({ "summary": summary, "removed": removed }))
         }

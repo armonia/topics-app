@@ -436,6 +436,40 @@ impl LocalHub {
         self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message));
     }
 
+    /// `broadcastToAll` with an `ownFrame`: the frame as the person behind a device gets it
+    /// (their notice preferences). Same type, never for guests; `None` keeps the shared one.
+    pub fn broadcast_to_all_with(&self, message: Value, own: impl Fn(Option<&str>) -> Option<Value>) {
+        self.fan(None, |rules, clients, _| {
+            let mut deliveries = fanout::broadcast_to_all(rules, clients, message);
+            for delivery in &mut deliveries {
+                let Some(client) = clients.get(delivery.client).filter(|c| !rules.is_guest(c)) else { continue };
+                if let Some(frame) = own(client.device_id.as_deref()) {
+                    delivery.payload = js::stringify(&frame);
+                }
+            }
+            deliveries
+        });
+    }
+
+    /// `sendToPerson`: every window of one person, guests' sockets left out; how many it reached.
+    /// `is_theirs` tells whether a device (`None`: a window with none) is the person's.
+    pub fn send_to_person(&self, message: &Value, is_theirs: impl Fn(Option<&str>) -> bool) -> usize {
+        let payload = js::stringify(message);
+        let frame_type = message["type"].as_str().unwrap_or_default().to_string();
+        let mut reached = 0;
+        self.fan(None, |rules, clients, _| {
+            let deliveries: Vec<Delivery> = clients
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.open && !rules.is_guest(c) && is_theirs(c.device_id.as_deref()))
+                .map(|(client, _)| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() })
+                .collect();
+            reached = deliveries.len();
+            deliveries
+        });
+        reached
+    }
+
     /// `broadcastToTopic`: the windows with the topic in front.
     pub fn broadcast_to_topic(&self, topic_id: &str, message: Value, exclude: Option<&str>) {
         self.fan(exclude, |rules, clients, excluded| fanout::broadcast_to_topic(rules, clients, topic_id, &message, excluded));
@@ -460,6 +494,25 @@ impl LocalHub {
     /// must still be told).
     pub fn send_to_device(&self, device_id: &str, message: &Value) {
         self.fan(None, |_, clients, _| fanout::send_to_device(clients, device_id, message));
+    }
+
+    /// `sendToPerson`: every window `of` takes by its device, guests' left out.
+    /// Returns how many it reached.
+    pub fn send_to_windows(&self, message: &Value, of: &dyn Fn(Option<&str>) -> bool) -> usize {
+        let payload = topics_server_core::js::stringify(message);
+        let frame_type = message["type"].as_str().unwrap_or_default().to_string();
+        let reached = std::cell::Cell::new(0);
+        self.fan(None, |rules, clients, _| {
+            let found: Vec<Delivery> = clients
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.open && !rules.is_guest(c) && of(c.device_id.as_deref()))
+                .map(|(client, _)| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() })
+                .collect();
+            reached.set(found.len());
+            found
+        });
+        reached.get()
     }
 
     /// `closeDeviceSockets`: how many were closed. Only app sockets are held here.

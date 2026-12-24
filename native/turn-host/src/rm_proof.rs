@@ -5,7 +5,8 @@
 use crate::guards::Scope;
 use crate::js_path::{basename, from_bash, realpath};
 use crate::rm_floor::prove_ssh_rm;
-use crate::rm_guard::{glob_allowed, glob_target, initial_state, literal_word, mentions_rm, parts_of, plain_parameter, target_allowed, word_values, St};
+use crate::rm_guard::{initial_state, literal_word, mentions_rm, parts_of, plain_parameter, word_values, St};
+use crate::rm_targets::{glob_allowed, glob_target, target_allowed};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{parse, Command, Node};
 

@@ -132,6 +132,9 @@ function bunWorld(s: Scenario) {
     card.updatedAt = new Date().toISOString();
     return clone(card);
   };
+  /** A write of the work clock: `null` when the card is not there. */
+  const clock = (id: string, change: (c: Row, at: string) => void): Row | null =>
+    cards.has(id) ? edit(id, (c) => change(c, new Date().toISOString())) : null;
   const comment = (id: string, args: Row): Row => {
     const thread = comments.get(id) ?? [];
     comments.set(id, thread);
@@ -204,9 +207,25 @@ function bunWorld(s: Scenario) {
       return edit(args.taskId, (c) => { c.status = args.decision === "approve" ? "done" : "in_progress"; });
     },
     raiseAgentUsage: (args: Row) => { note("raiseAgentUsage", args); return edit(args.taskId, () => {}); },
-    recordAgentUsage: (args: Row) => {
-      note("recordAgentUsage", args);
-      return edit(args.taskId, (c) => { c.agentMs = (c.agentMs ?? 0) + (args.addMs ?? 0); c.agentTokens = (c.agentTokens ?? 0) + (args.addTokens ?? 0); });
+    startWork: (args: Row) => {
+      note("startWork", { taskId: args.taskId, reason: args.reason ?? null });
+      return clock(args.taskId, (c, at) => { c.workSince = at; delete c.workHeld; });
+    },
+    bookWork: (args: Row) => { note("bookWork", { taskId: args.taskId, wentOn: args.wentOn ?? false }); return null; },
+    holdWork: (args: Row) => {
+      note("holdWork", args);
+      return clock(args.taskId, (c, at) => { c.workHeld = { since: at, reason: args.reason }; delete c.workSince; });
+    },
+    stopWork: (args: Row) => {
+      note("stopWork", { taskId: args.taskId, lastAliveAt: args.lastAliveAt ?? null });
+      const c = cards.get(args.taskId);
+      if (!c?.workSince && !c?.workHeld) return null;
+      return clock(args.taskId, (card) => { delete card.workSince; delete card.workHeld; });
+    },
+    workClockOf: () => null,
+    stopForgottenWork: (running: (id: string) => boolean) => {
+      note("stopForgottenWork", { running: [...cards.keys()].filter(running) });
+      return [];
     },
     markInterrupted: (args: Row) => { note("markInterrupted", args); return args.taskIds.length; },
     getBoardSettings: () => clone(settings),
@@ -448,7 +467,6 @@ async function runBun(s: Scenario): Promise<Row> {
     night: (p) => ctx.events.nightStatus(p.project ?? "p"),
     anchor: (p) => ctx.usage.anchorUsage(p.id, p.session, p.model),
     book: (p) => ctx.usage.bookUsageFloor(p.id, p.session, p.model),
-    recordMs: (p) => ctx.usage.recordTurnMs(p.id, Date.now() - (p.ago ?? 0)),
     forget: (p) => ctx.usage.forgetUsage(p.id),
     startLive: (p) => ctx.usage.startLiveTurn(card(p.id), p.session, Date.now(), ctx.usage.sessionUsage(p.session), p.model ?? null),
     endLive: (p) => ctx.usage.endLiveTurn(p.id),

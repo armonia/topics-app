@@ -11,7 +11,7 @@ _topics_group_has_peers() {
     [ "$_topics_found" -eq 1 ]
     return
   fi
-  _topics_uid=$(id -u)
+  [ -n "$_topics_uid" ] || _topics_uid=$(id -u)
   _topics_snap="$_topics_scan_parent/topics-ps-snapshot-$_topics_uid"
   _topics_now=$(date +%s)
   case "$_topics_now$_topics_uid" in ""|*[!0-9]*) return 2 ;; esac
@@ -19,7 +19,7 @@ _topics_group_has_peers() {
   { IFS= read -r _topics_ts; } 2>/dev/null < "$_topics_snap"
   case "$_topics_ts" in ""|*[!0-9]*) _topics_ts=0 ;; esac
   _topics_fresh=1
-  if [ -n "$_topics_marker" ]; then [ -n "$(find "$_topics_snap" -newer "$_topics_marker" 2>/dev/null)" ] || _topics_fresh=0; fi
+  if [ -n "$_topics_marker" ]; then [ "$_topics_snap" -nt "$_topics_marker" ] || _topics_fresh=0; fi
   if [ "$_topics_fresh" -eq 0 ] || [ $((_topics_now - _topics_ts)) -ge "${_topics_window:-1}" ]; then
     _topics_lock="$_topics_snap.lock"
     _topics_got_lock=0
@@ -46,7 +46,7 @@ _topics_group_has_peers() {
     else
       sleep 0.3
       [ -r "$_topics_snap" ] || return 2
-      if [ -n "$_topics_marker" ] && [ -z "$(find "$_topics_snap" -newer "$_topics_marker" 2>/dev/null)" ]; then return 0; fi
+      if [ -n "$_topics_marker" ] && ! [ "$_topics_snap" -nt "$_topics_marker" ]; then return 0; fi
     fi
   fi
   [ -r "$_topics_snap" ] || return 2
@@ -61,22 +61,38 @@ _topics_group_has_peers() {
 _topics_drain_cleanup() {
   rm -f "$_topics_marker"
   [ -n "$_topics_marker_dir" ] || return 0
-  [ -z "$(find "$_topics_marker_dir" -maxdepth 1 -name "topics-ps-marker-*" 2>/dev/null)" ] && rm -f "$_topics_marker_dir/topics-ps-snapshot-$(id -u)"
+  [ -z "$(find "$_topics_marker_dir" -maxdepth 1 -name "topics-ps-marker-*" 2>/dev/null)" ] && rm -f "$_topics_marker_dir/topics-ps-snapshot-${_topics_uid:-$(id -u)}"
   return 0
 }
+_topics_drain_is_slow() {
+  [ "$_topics_round" -ge "$_topics_fast_rounds" ] && ! { [ -n "$_topics_stop" ] && [ -e "$_topics_stop" ]; }
+}
+_topics_drain_pause() {
+  if ! _topics_drain_is_slow; then
+    _topics_round=$((_topics_round + 1)); sleep 1; return 0
+  fi
+  _topics_woken=0
+  trap '_topics_woken=1; _topics_round=0' TERM
+  sleep 10 </dev/null >/dev/null 2>&1 &
+  if [ -n "$_topics_stop" ] && [ -e "$_topics_stop" ]; then _topics_woken=1; else wait "$!"; fi
+  trap "" TERM
+  [ "$_topics_woken" -eq 0 ] || { kill -KILL "$!"; wait "$!"; }
+} 2>/dev/null
 _topics_wait_for_group_members() {
   _topics_scan_failures=0
   _topics_marker_dir="${TMPDIR:-/tmp}"; [ -d "$_topics_marker_dir" ] || _topics_marker_dir=""
   _topics_marker=""
   if [ -n "$_topics_marker_dir" ]; then _topics_marker="$_topics_marker_dir/topics-ps-marker-$$"; { : > "$_topics_marker"; } 2>/dev/null || _topics_marker=""; fi
+  _topics_round=0
+  _topics_fast_rounds=30
   while :; do
-    _topics_window=1
+    _topics_window=1; if _topics_drain_is_slow; then _topics_window=5; fi
     _topics_group_has_peers
     case "$?" in
       0) _topics_scan_failures=0 ;;
       1) _topics_drain_cleanup; return 0 ;;
       *) _topics_scan_failures=$((_topics_scan_failures + 1)); [ "$_topics_scan_failures" -lt 30 ] || { _topics_drain_cleanup; return 0; } ;;
     esac
-    sleep 1
+    _topics_drain_pause
   done
 }

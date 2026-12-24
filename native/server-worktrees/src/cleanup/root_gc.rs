@@ -137,7 +137,16 @@ pub enum RootAction {
     Wait,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
+/// `boolean | string | null`: a plain yes does not say who.
+fn who_is_inside<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(from)? {
+        serde_json::Value::String(who) if !who.is_empty() => Some(who),
+        serde_json::Value::Bool(true) => Some("a live session is inside".into()),
+        _ => None,
+    })
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RootFacts {
     pub has_row: bool,
@@ -147,7 +156,9 @@ pub struct RootFacts {
     pub standalone_repo: bool,
     pub in_git_list: bool,
     pub is_symlink: bool,
-    pub live_inside: bool,
+    /// Who is inside, when somebody is.
+    #[serde(deserialize_with = "who_is_inside")]
+    pub live_inside: Option<String>,
     pub age_ms: f64,
     pub project_known: bool,
     pub creator_marked: bool,
@@ -195,8 +206,8 @@ pub fn classify_root_entry(f: &RootFacts) -> RootVerdict {
         }
     } else if !f.owned {
         (Ghost, Inventory, "no .git and no Topics marker: not known to be Topics', listed only")
-    } else if f.live_inside {
-        (Ghost, Wait, "a live session is inside")
+    } else if let Some(who) = &f.live_inside {
+        (Ghost, Wait, who.as_str())
     } else if young {
         (Ghost, Wait, "no .git and not listed by git, younger than 24 h")
     } else {
@@ -258,7 +269,7 @@ pub struct RootPlanInput<'a> {
     pub listed: &'a ListedIndex,
     /// Canonical paths of the known repositories.
     pub repo_paths: &'a HashSet<String>,
-    pub live_inside: &'a dyn Fn(&str) -> bool,
+    pub live_inside: &'a dyn Fn(&str) -> Option<String>,
     pub project_of: &'a dyn Fn(&RootEntry) -> Option<String>,
     pub creator_marked: &'a dyn Fn(&RootEntry) -> bool,
     pub now_ms: i64,
@@ -309,7 +320,7 @@ pub fn plan_root(input: &RootPlanInput) -> Vec<RootPlanEntry> {
             standalone_repo: entry.standalone_repo || input.repo_paths.contains(path),
             in_git_list: input.listed.contains(path),
             is_symlink: entry.is_symlink,
-            live_inside: (input.live_inside)(&entry.abs_path) || (input.live_inside)(path),
+            live_inside: (input.live_inside)(&entry.abs_path).or_else(|| (input.live_inside)(path)),
             age_ms: entry.age_ms,
             project_known: project_id.is_some(),
             creator_marked: project_id.is_some() && (input.creator_marked)(entry),

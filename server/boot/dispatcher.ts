@@ -330,7 +330,7 @@ export function bootDispatcher(scope: AfterHeadlessTurns) {
             let slug = ctx.projectStore.slugify(name);
             // Slug is UNIQUE; a same-named project at another path gets a suffix.
             if (ctx.projectStore.getBySlug(slug)) slug = `${slug}-${Date.now().toString(36)}`.slice(0, 64);
-            storeId = ctx.projectStore.create({ name, slug, path: c.path }).id;
+            storeId = ctx.projectStore.createKeepingPolicies({ name, slug, path: c.path }).id;
             console.log(dispatcherLogLine(`auto-registered project "${name}" (${c.path}) for worktree dispatch`));
           }
         } catch (err) {

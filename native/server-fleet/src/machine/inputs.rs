@@ -38,7 +38,7 @@ pub fn offload_config_is_valid(v: &Value) -> bool {
 }
 
 /// The wire names of a worktree policy (`shared/worktree-summary.ts`).
-pub const POLICY_KEYS: [&str; 6] = ["root", "maxPerProject", "diskFloorGb", "gcForeign", "abandonDays", "cargoTargetMode"];
+pub const POLICY_KEYS: [&str; 7] = ["root", "maxPerProject", "diskFloorGb", "gcForeign", "gcMode", "abandonDays", "cargoTargetMode"];
 
 #[derive(Debug, PartialEq)]
 pub struct Policy {

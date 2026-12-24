@@ -19,6 +19,7 @@ mod claims;
 mod comment;
 mod evidence;
 mod query;
+mod reconciler;
 mod runs;
 mod status;
 #[cfg(test)]
@@ -165,6 +166,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 /// quiet mode turns them off). The dispatcher's, the landing and review sweeps
 /// and the scheduled wake belong to their areas.
 pub fn start(app: &Arc<App>) {
+    reconciler::start(app);
     use topics_server_tasks::side::runs::tab_teardown::{sweep_archived_task_browser_state, Live};
     let board = app.services.get::<Board>();
     // `boot/browser.ts`: tabs left behind by archived cards. No client is

@@ -68,7 +68,15 @@ pub trait TaskStore: Send + Sync {
     fn overflow_to_machine(&self, args: Value) -> PortResult<Option<Value>>;
     fn pending_reopen(&self, args: Value) -> PortResult<Option<Value>>;
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value>;
-    fn record_agent_usage(&self, args: Value) -> PortResult<Value>;
+    // The work clock of a card (`tasks/work-clock.ts`); `None` = nothing a board has to redraw.
+    fn start_work(&self, task_id: &str, reason: Option<&str>) -> PortResult<Option<Value>>;
+    fn book_work(&self, task_id: &str, went_on: bool) -> PortResult<Option<Value>>;
+    fn hold_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>>;
+    fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>>;
+    /// `{ bookedMs, since, held }`, `None` when the clock is neither running nor held.
+    fn work_clock_of(&self, task_id: &str) -> PortResult<Option<Value>>;
+    /// Stops every clock of a card not in `running`; returns the cards it stopped.
+    fn stop_forgotten_work(&self, running: &[String]) -> PortResult<Vec<Value>>;
     fn review_decision(&self, args: Value) -> PortResult<Value>;
     fn settle_landed(&self, args: Value) -> PortResult<Option<Value>>;
     /// Returns how many cards it marked.

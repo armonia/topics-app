@@ -5,9 +5,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::delivery::{deliver_push, DeliveryTarget};
-use super::devices::{parse_when_open, DEFAULT_WHEN_OPEN};
+use super::devices::{parse_when_open, DeliverableSubscription, DEFAULT_WHEN_OPEN};
 use super::webpush::{assert_vapid_details, generate_vapid_keys, VapidDetails, VapidKeys};
 use crate::api::{DeliverySummary, OutgoingPushPayload};
+use crate::notices::preferences::{notice_person_of, read_notice_preference};
+use crate::notices::types::{notice_channel_of_device, NoticeDeviceChannel, NoticeType};
 use crate::ports::PushPorts;
 
 const DEFAULT_SUBJECT: &str = "mailto:admin@example.com";
@@ -71,6 +73,13 @@ pub fn load_vapid(keys_path: &Path, legacy: Option<&Path>, subject: &str) -> Res
     Ok(keys)
 }
 
+/// Whom a push is for, when it is not for everybody.
+#[derive(Debug, Clone)]
+pub struct NoticeAudience {
+    pub person_id: String,
+    pub channel: NoticeDeviceChannel,
+}
+
 /// The sender of the process: the keys are read once, as Bun does.
 pub struct PushService {
     ports: Arc<dyn PushPorts>,
@@ -102,13 +111,34 @@ impl PushService {
         Ok(self.init_vapid()?.public_key)
     }
 
-    /// `sendPushToAll`: nothing in quiet mode, else one payload per device.
-    pub async fn send_to_all(&self, payload: OutgoingPushPayload) -> Result<DeliverySummary, String> {
+    /// The preferences of the device's person, asked before the device is written to.
+    fn wants(&self, sub: &DeliverableSubscription, notice: NoticeType, to: Option<&NoticeAudience>) -> bool {
+        // With no database the defaults apply, but an audience cannot be told apart.
+        let mut keep = to.is_none();
+        self.ports.with_db(&mut |db| {
+            let person = notice_person_of(db, sub.auth_device_id.as_deref(), false);
+            let channel = notice_channel_of_device(sub.user_agent.as_deref().or(sub.device_label.as_deref()));
+            if to.is_some_and(|to| to.person_id != person || to.channel != channel) {
+                keep = false;
+                return;
+            }
+            let preference = read_notice_preference(db, &person, notice);
+            keep = match channel {
+                NoticeDeviceChannel::Mac => preference.mac,
+                NoticeDeviceChannel::Phone => preference.phone,
+            };
+        });
+        keep
+    }
+
+    /// `sendNotice`, the only way a push leaves: nothing in quiet mode, else one payload per device that wants it.
+    pub async fn send_notice(&self, notice: NoticeType, payload: OutgoingPushPayload, to: Option<NoticeAudience>) -> Result<DeliverySummary, String> {
         if self.ports.quiet_skip("push notifications") {
             return Ok(DeliverySummary::default());
         }
         let keys = self.init_vapid()?;
-        let subscriptions = self.ports.deliverable_subscriptions()?;
+        let mut subscriptions = self.ports.deliverable_subscriptions()?;
+        subscriptions.retain(|sub| self.wants(sub, notice, to.as_ref()));
         let body = serde_json::to_value(&payload).map_err(|e| e.to_string())?;
         let targets = subscriptions
             .into_iter()

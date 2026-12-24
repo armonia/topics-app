@@ -87,6 +87,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("worktreeDiskFloorGb", Dial(|n| worktrees::clamp_into(Some(n), worktrees::DISK_FLOOR_GB))),
         ("cargoTargetMode", OneOf(&worktrees::CARGO_TARGET_MODES)),
         ("gcForeign", OneOf(&worktrees::GC_FOREIGN_MODES)),
+        ("worktreeGcMode", OneOf(&topics_server_worktrees::api::WORKTREE_GC_MODES)),
         ("worktreeAbandonDays", Dial(|n| worktrees::clamp_into(Some(n), worktrees::ABANDON_DAYS))),
         ("claudeWorktreeHooks", OneOf(&worktrees::CLAUDE_WORKTREE_HOOK_MODES)),
         ("commandMaxMinutes", Dial(|n| (n.floor() as i64).clamp(0, 24 * 60))),
@@ -115,6 +116,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("memGateFreeMb", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_FREE_MB, mem::MEM_GATE_FREE_MB_RANGE))),
         ("memGateSwapGrowthMb", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_SWAP_GROWTH_MB, mem::MEM_GATE_SWAP_GROWTH_MB_RANGE))),
         ("memGateSwapGrowthMin", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_SWAP_GROWTH_MIN, mem::MEM_GATE_SWAP_GROWTH_MIN_RANGE))),
+        ("defaultPermissionPolicy", OneOf(&["review", "ask", "auto-apply", "yolo"])),
         ("agentDeletableFolders", Normalized(|raw, m| {
             let facts = ErasableFolderFacts { home: Some(m.home.to_string_lossy().into_owned()), worktree_root: Some(worktree_root_dir(&m.current)) };
             normalize_erasable_folders(raw, &facts)
@@ -285,6 +287,24 @@ pub fn loosens_guard(current: &Map<String, Value>, patch: &Map<String, Value>, _
             return true;
         }
     }
+    // A looser app-wide default (toward less control) is the person's.
+    if patch.contains_key("defaultPermissionPolicy") {
+        let looseness = |row: &Map<String, Value>| {
+            let policy = row.get("defaultPermissionPolicy").and_then(Value::as_str).unwrap_or("review");
+            ["ask", "review", "auto-apply", "yolo"].iter().position(|p| *p == policy)
+        };
+        if looseness(&after) > looseness(current) {
+            return true;
+        }
+    }
+    // From listing to removing folders: a removal cannot be undone. Back to `list` stays free.
+    if patch.contains_key("worktreeGcMode") {
+        let env = |name: &str| std::env::var(name).ok();
+        let mode = |row: &Map<String, Value>| topics_server_worktrees::api::resolve_worktree_gc_mode(row.get("worktreeGcMode").and_then(Value::as_str), &env);
+        if mode(current) == topics_server_worktrees::api::GcMode::List && mode(&after) == topics_server_worktrees::api::GcMode::Remove {
+            return true;
+        }
+    }
     patch.contains_key("agentDeletableFolders")
         && widens_erasable_folders(current.get("agentDeletableFolders").and_then(Value::as_str), patch.get("agentDeletableFolders").and_then(Value::as_str))
 }
@@ -316,9 +336,31 @@ mod tests {
     }
 
     #[test]
+    fn a_looser_default_policy_and_removing_worktrees_are_the_persons() {
+        let loosens = |key: &str, from: Value, to: Value| {
+            let row = |v: Value| Map::from_iter([(key.to_string(), v)]);
+            loosens_guard(&row(from), &row(to), std::path::Path::new("/h"))
+        };
+        assert!(loosens("defaultPermissionPolicy", Value::Null, "yolo".into()));
+        assert!(loosens("defaultPermissionPolicy", "ask".into(), Value::Null));
+        assert!(!loosens("defaultPermissionPolicy", "yolo".into(), "ask".into()));
+        assert!(loosens("worktreeGcMode", Value::Null, "remove".into()));
+        assert!(!loosens("worktreeGcMode", "remove".into(), "list".into()));
+    }
+
+    #[test]
     fn a_full_access_mode_loosens_and_auto_does_not() {
         let patch = |v: &str| Map::from_iter([("codexApprovalMode".to_string(), Value::from(v))]);
         assert!(loosens_guard(&Map::new(), &patch("full-access"), std::path::Path::new("/h")));
         assert!(!loosens_guard(&Map::new(), &patch("auto"), std::path::Path::new("/h")));
+    }
+
+    #[test]
+    fn letting_the_cleanup_remove_loosens_and_going_back_to_list_does_not() {
+        let mode = |v: &str| Map::from_iter([("worktreeGcMode".to_string(), Value::from(v))]);
+        let home = std::path::Path::new("/h");
+        assert!(loosens_guard(&mode("list"), &mode("remove"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("list"), home));
+        assert!(!loosens_guard(&mode("remove"), &mode("remove"), home));
     }
 }

@@ -229,7 +229,7 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     if let Some(id) = &topic_id {
         port.forget_browser_navigation(id);
     }
-    let plan_mode = port.plan_mode_for(body["planMode"] == Value::Bool(true), topic["autonomyLevel"].as_str());
+    let plan_mode = port.plan_mode_for(body["planMode"] == Value::Bool(true), port.effective_policy(&topic).or(topic["autonomyLevel"].as_str()));
     let fast_mode_requested = body["fastMode"] == Value::Bool(true);
     let messages = body.get("messages").cloned().unwrap_or(Value::Null);
     let is_reattach = body["mode"] == "reattach";

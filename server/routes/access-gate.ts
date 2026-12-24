@@ -148,15 +148,16 @@ export function createAccessGate(scope: Pick<AfterHttp, "corsAllowOrigin" | "ctx
               }
               // A machine credential paired before the node scope existed is marked the first
               // time it calls the run routes as a Topics server (`shouldLearnNodeDevice`).
-              // Owners only: for a guest the node scope is WIDER (the machine's readouts), and
-              // the user agent is whatever the caller says it is.
+              // Owners only: a guest keeps the guest rules. For a guest the node scope is WIDER (the
+              // machine's readouts), and the user agent is whatever the caller says it is.
               if (io && !io.node && !io.confined && device && shouldLearnNodeDevice(pathname, req.headers.get("user-agent"))) {
                 learnNode(device.id);
                 io.node = true;
               }
               // The credential a server collected by pairing this node reaches the fleet's
               // routes and nothing else: no command, no topic, no pairing, no settings.
-              if (io?.node) {
+              // Owners only: a guest keeps the guest rules.
+              if (io?.node && !io.confined) {
                 return isNodeAllowedRequest(pathname, method)
                   ? { ok: true as const }
                   : { ok: false as const, status: 403, reason: "node credential", code: "node_scope" };

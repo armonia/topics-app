@@ -2,8 +2,6 @@
 //! commands with the line each row shows. Which of them are still work is
 //! decided by `liveWorkRows`, behind the port.
 
-use std::collections::HashMap;
-
 use serde_json::{json, Map, Value};
 
 use crate::command_routing::{js_trim, utf16_head};
@@ -95,31 +93,24 @@ pub fn live_work_of(topic_id: &str, parent_key: &str, host: &impl LiveWorkHost) 
     json!({ "rows": with_weight(rows, host) })
 }
 
-/// Each agent row with what it weighs and how long a child of its kind takes.
+/// Each agent row with what it weighs and the estimate it left with. A row with
+/// nothing measured keeps no field.
 fn with_weight(rows: Vec<Value>, host: &impl LiveWorkHost) -> Vec<Value> {
-    let mut estimates: HashMap<String, Option<Value>> = HashMap::new();
     rows.into_iter()
         .map(|mut row| {
             if row["kind"] != "agent" {
                 return row;
             }
-            let Some(child) = host.subagent(row["id"].as_str().unwrap_or_default()) else { return row };
-            let runtime = child["runtime"].as_str().unwrap_or_default().to_string();
-            let weight = if runtime == "topics" { host.native_child_weight(&child) } else { host.cli_child_weight(&child) };
-            let estimate = if row["state"] == "ended" {
-                None
-            } else {
-                estimates.entry(runtime.clone()).or_insert_with(|| host.child_estimate(&runtime)).clone()
-            };
+            let id = row["id"].as_str().unwrap_or_default().to_string();
+            let Some(child) = host.subagent(&id) else { return row };
+            let weight = if child["runtime"] == "topics" { host.native_child_weight(&child) } else { host.cli_child_weight(&child) };
+            let estimate = if row["state"] == "ended" { None } else { host.subagent_plan(&id) };
             if let Some(fields) = row.as_object_mut() {
                 if let Some(weight) = weight.filter(truthy) {
                     fields.insert("weight".into(), weight);
                 }
                 if let Some(estimate) = estimate.filter(truthy) {
-                    if let Some(departure) = estimate.get("departureMs") {
-                        fields.insert("estimateMs".into(), departure.clone());
-                    }
-                    fields.insert("estimateHistoryMs".into(), estimate["historyMs"].as_array().cloned().unwrap_or_default().into());
+                    fields.insert("estimate".into(), estimate);
                 }
             }
             row

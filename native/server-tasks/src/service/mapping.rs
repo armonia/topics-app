@@ -661,6 +661,13 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
             .unwrap_or_default(),
         plan_first: truthy(r, "plan_first"),
         agent_ms: count("agent_ms"),
+        work_since: truthy_text(r, "work_since").filter(|_| text(r, "status").as_deref() == Some("in_progress")),
+        work_held: truthy_text(r, "work_held_at")
+            .filter(|_| text(r, "status").as_deref() == Some("in_progress"))
+            .map(|since| json!({ "since": since, "reason": raw(r, "work_hold_reason") })),
+        estimate: int(r, "estimate_first_ms").filter(|ms| *ms != 0).map(|first| {
+            json!({ "firstMs": first, "reviseAtMs": raw(r, "estimate_revise_at_ms"), "revisedMs": raw(r, "estimate_revised_ms") })
+        }),
         agent_tokens: count("agent_tokens"),
         agent_cache_read_tokens: count("agent_cache_read_tokens"),
         agent_cost_cents: real(r, "agent_cost_cents").unwrap_or(0.0),

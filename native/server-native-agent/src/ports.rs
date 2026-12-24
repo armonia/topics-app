@@ -437,6 +437,15 @@ pub trait SessionHost: Send + Sync {
     fn record_turn_usage(&self, session_key: &str, usage: crate::tools::deps::RoundUsage, model: &str);
     /// `recordTurnEnd(sessionKey, info)`.
     fn record_turn_end(&self, session_key: &str, info: serde_json::Value);
+    /// `recordUnlessDeposited`: an end already recorded for this turn stays.
+    fn record_turn_end_unless_deposited(&self, session_key: &str, info: serde_json::Value) {
+        self.record_turn_end(session_key, info);
+    }
+    /// The level the policy in force maps to for this chat (`legacyAutonomyForPolicy`);
+    /// `None` on a database without policies, where the stored level decides.
+    fn policy_autonomy(&self, _session_key: &str) -> Option<String> {
+        None
+    }
     /// `apiCallCostUsd`.
     fn api_call_cost_usd(&self, model: &str, usage: crate::tools::deps::RoundUsage) -> Option<f64>;
     fn final_text_of_history(&self, history: Option<&[serde_json::Value]>) -> Option<String>;
@@ -537,6 +546,11 @@ pub trait NativeHost: Send + Sync {
     fn topic_by_session_key(&self, session_key: &str) -> Result<Option<Topic>, HostError>;
     /// Persist a chat and tell the windows.
     fn save_topic(&self, topic: &Topic, created: bool) -> Result<(), HostError>;
+    /// What a child born from `parent` in `child_project` is pinned to (`childPolicyPin`) and
+    /// the level that goes with it; `None` on a database without policies.
+    fn child_policy(&self, _parent: &Topic, _child_project: Option<&str>) -> Option<(Option<&'static str>, &'static str)> {
+        None
+    }
     fn load_messages(&self, session_key: &str) -> Vec<StoredMessage>;
     /// The engine can take a turn now.
     fn engine_ready(&self) -> bool;

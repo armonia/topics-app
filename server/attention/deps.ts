@@ -6,7 +6,8 @@ import type { Database } from "bun:sqlite";
 import { getDatabase } from "../db";
 import { recordNotificationRow } from "../notification-registry";
 import { markGroupNotificationsSeen } from "../db/notification-log";
-import { sendPushToAll, type OutgoingPushPayload } from "../push-service";
+import { sendNotice, type OutgoingPushPayload } from "../push-service";
+import type { NoticeType } from "../../shared/notice-routing";
 import type { NotificationRecordInput, NotificationRow } from "../../shared/notification-log";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { SEEN_DWELL_MS } from "../../shared/attention";
@@ -47,7 +48,7 @@ export interface AttentionStoreDeps {
   recordRow: (input: NotificationRecordInput) => NotificationRow | null;
   /** The subject's rows seen, those written before `before` when given. */
   markRowsSeen: (subject: string, before?: string | null) => number;
-  sendPush: (payload: OutgoingPushPayload) => void;
+  sendPush: (payload: OutgoingPushPayload, type: NoticeType) => void;
   describe: (subject: string) => SubjectDescription | null;
   /** How long a background that just emptied waits for the wake's turn (T7). */
   graceMs: number;
@@ -80,7 +81,7 @@ export const DEFAULT_DEPS: AttentionStoreDeps = {
   resetUnread: () => {},
   recordRow: (input) => recordNotificationRow(input),
   markRowsSeen: (subject, before) => markGroupNotificationsSeen(subject, before),
-  sendPush: (payload) => { sendPushToAll(payload).catch((err) => console.warn("[attention] push failed:", err?.message || err)); },
+  sendPush: (payload, type) => { sendNotice(type, payload).catch((err) => console.warn("[attention] push failed:", err?.message || err)); },
   describe: () => null,
   graceMs: 5_000,
   isServerTask: () => false,

@@ -31,11 +31,11 @@ pub fn is_delegation_tool(name: &str) -> bool {
 
 /// The system prompt paragraph.
 pub fn delegation_policy() -> &'static str {
-    r#"DELEGATE THE WORK, KEEP THE DECISIONS. Your whole context is re-read on every tool call, so a command that prints a lot costs far more here than in a fresh session. Hand to a sub-agent with `mcp__topics__spawn_agent`: exploring or mapping code (more than ~5 reads or searches), reading logs, CI output or test failures, running and triaging a suite, waiting on and steering CI, driving and checking the browser, trying a route, any research. Independent pieces go out together, 2-4 at once, with isolation:"worktree" when two could write the same files. Keep here: the decision, edits that need the whole picture, one-off commands. Mechanical work (find, list, extract) goes to a cheaper profile when agent_type lists one (scout, delegate). Each mandate stands alone, not a pointer to this chat: the objective, what to return and in what shape, which tools or sources, where to stop. Ask for evidence, not prose: file paths with line ranges, commands with their exit code, verbatim excerpts. Before acting on a claim that matters, reopen the span it cites: hand-offs fail silently. Do not poll a child: its result wakes you."#
+    r#"Delegate when it pays, and keep the decisions. Your whole context is re-read on every tool call, so a command that prints a lot costs far more here than in a fresh session. A sub-agent (`mcp__topics__spawn_agent`) usually pays off for exploring or mapping code, reading long logs, CI output or test failures, running and triaging a suite, waiting on CI, driving the browser or research; a few reads, a short command or a small edit are cheaper done here. Independent pieces go out together, 2-4 at once, with isolation:"worktree" when two could write the same files. Keep here: the decision, edits that need the whole picture, one-off commands. Mechanical work (find, list, extract) goes to a cheaper profile when agent_type lists one (scout, delegate). Each mandate stands alone, not a pointer to this chat: the objective, what to return and in what shape, which tools or sources, where to stop. Ask for evidence, not prose: file paths with line ranges, commands with their exit code, verbatim excerpts. Before acting on a claim that matters, reopen the span it cites: hand-offs fail silently. Do not poll a child: its result wakes you."#
 }
 
-pub fn delegation_nudge_text(inline_calls: i64, context_k: i64) -> String {
-    format!("Topics: {inline_calls} tool calls in a row in this context (now ~{context_k}k tokens) without a sub-agent. If what follows is more exploring, reading or running, hand it to `mcp__topics__spawn_agent` with a self-contained mandate and ask for paths, line ranges and exit codes back. Waiting on CI and driving the browser are work too, not a last step: hand them over as well. Carry on here only for the one edit that needs the whole picture.")
+pub fn delegation_nudge_text(inline_calls: i64) -> String {
+    format!("Topics: {inline_calls} tool calls in a row in this context without a sub-agent. If what follows is a long stretch of exploring, reading, running, waiting on CI or driving the browser, consider handing it to `mcp__topics__spawn_agent` with a self-contained mandate, asking for paths, line ranges and exit codes back. If it is nearly done, or needs the whole picture, carry on here.")
 }
 
 /// The counter, serializable: a detached turn carries it across processes.
@@ -76,17 +76,13 @@ impl DelegationTracker {
             return None;
         }
         self.state.next = inline + self.nudge.every_inline_calls;
-        // `Math.round` of a non negative number: halves go up.
-        Some(delegation_nudge_text(inline as i64, ((context_tokens + 500) / 1000) as i64))
+        Some(delegation_nudge_text(inline as i64))
     }
 }
 
 /// The same counter for the Claude Code CLI, as a synchronous `PostToolUse` hook.
 pub fn delegation_hook_script(nudge: Nudge) -> String {
-    let template = serde_json::Value::String(delegation_nudge_text(-1, -2))
-        .to_string()
-        .replacen("-1", "%d", 1)
-        .replacen("-2", "%d", 1);
+    let template = serde_json::Value::String(delegation_nudge_text(-1)).to_string().replacen("-1", "%d", 1);
     let quoted = format!("'{}'", template.replace('\'', "'\\''"));
     SCRIPT
         .replace("@@DELEGATION@@", DELEGATION_SOURCE)
@@ -118,7 +114,7 @@ if [ "$n" -ge "$next" ]; then
   fi
   if [ "$ctx" -ge @@MIN@@ ]; then
     next=$((n + @@EVERY@@))
-    msg=$(printf @@TEMPLATE@@ "$n" "$((ctx / 1000))")
+    msg=$(printf @@TEMPLATE@@ "$n")
     printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":%s}}\n' "$msg"
   else
     next=$((n + 5))
