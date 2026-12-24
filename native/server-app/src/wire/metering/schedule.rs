@@ -46,6 +46,9 @@ struct Schedule {
     tick_queued: AtomicBool,
     /// How many syncs of the run history ended, and what the last one answered.
     cron_sync: Mutex<(u64, Option<routes::SyncAnswer>)>,
+    /// `currentWakeStatus()`, published after each wake tick so a read never
+    /// waits for `pmset`.
+    wake_status: Mutex<serde_json::Value>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -217,6 +220,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         delivery,
         tick_queued: AtomicBool::new(false),
         cron_sync: Mutex::new((0, None)),
+        wake_status: Mutex::new(serde_json::json!({ "enabled": false, "scheduledFor": null, "blockedReason": null })),
     })
 }
 
