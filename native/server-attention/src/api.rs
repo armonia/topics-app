@@ -200,16 +200,16 @@ impl std::fmt::Display for Refused {
     }
 }
 impl std::error::Error for Refused {}
-/// `listRules` / `createRule` / `removeRule` of `server/mail/rules/store.ts`.
-pub fn list_mail_rules(db: &Connection, mailbox: Option<&str>) -> Result<Vec<Value>, Refused> {
-    crate::inbox::list_rules(db, mailbox)
-}
-pub fn create_mail_rule(db: &Connection, id: &str, input: &Value, mailboxes: &[Value], now_ms: i64) -> Result<Value, Refused> {
-    crate::inbox::create_rule(db, id, input, mailboxes, now_ms)
-}
-pub fn remove_mail_rule(db: &Connection, id: &str) -> Result<bool, Refused> {
-    crate::inbox::remove_rule(db, id)
-}
+pub use crate::inbox::address::{addresses_of, domain_of, sender_address_of};
+pub use crate::inbox::contract::{ContractMessage, ListRequest, ListResponse};
+pub use crate::inbox::inbox::{Inbox, InboxAlert, InboxWorld};
+pub use crate::inbox::mailboxes::{is_own_address, is_readable, is_whole_address, merge_mailboxes, parse_mailboxes, Mailbox, MailboxAdapter};
+/// `frameMailText`, `read_mail`, `search_mail` and `handleMailRead`.
+pub use crate::inbox::read::{frame_mail_text, handle_mail_read, read_mail, search_mail, SearchQuery};
+pub use crate::inbox::rules::engine::{MailRules, RulesPorts};
+/// `server/mail/rules/store.ts`.
+pub use crate::inbox::rules::store::{action_history, create_rule as create_mail_rule, list_rules as list_mail_rules, move_rule as move_mail_rule, remove_rule as remove_mail_rule, update_rule as update_mail_rule, MailRule, RuleActionRow};
+pub use crate::inbox::wiring::{current_mailboxes, start_mail_inbox, start_mail_rules, ServerMail};
 // ---- inbox end ----
 
 
