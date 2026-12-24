@@ -114,7 +114,7 @@ async fn run_round(app: &Arc<App>) -> std::io::Result<()> {
                 if let Some(push) = registry::open_request(&data, &row, &id, js::now_ms())? {
                     let sender = app.services.get::<PushService>();
                     let payload = OutgoingPushPayload { title: push.title, body: push.body, tag: Some(push.tag), url: Some(push.url), ..Default::default() };
-                    if let Err(why) = sender.send_to_all(payload).await {
+                    if let Err(why) = sender.send_notice(topics_server_attention::notices::types::NoticeType::Decide, payload, None).await {
                         eprintln!("[connection-requests] push failed: {why}");
                     }
                 }

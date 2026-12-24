@@ -73,7 +73,7 @@ pub(super) fn install(app: &Arc<App>) {
     });
     app.services.put(Arc::new(watchers));
 
-    let public = app.root.join("public");
+    let public = app.public_dir();
     app.services.put(Arc::new(Mutex::new(BundleProbe::new(public.clone(), PROBE_REPEAT_MS, js::now_ms()))));
     // Only where the flag file switches hot delivery on.
     if let Some(reload) = BundleReload::start(public, &dirs::state_dir(&app.root)) {

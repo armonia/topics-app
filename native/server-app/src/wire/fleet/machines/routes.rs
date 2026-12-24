@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::routing::{any, post};
@@ -17,7 +17,7 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_core::{js, Ctx, Reply, Role};
 use topics_server_fleet::api::machine::{Machine, StoreError};
-use topics_server_fleet::api::nodes::{NodeCallError, NodeFailureReason};
+use topics_server_fleet::api::nodes::{Choice, NodeCallError, NodeFailureReason};
 use topics_server_fleet::machine::inputs::{normalize_repository_key, offload_config_is_valid, parse_policy_shape, query_value, url_host};
 use topics_server_fleet::machine::metrics::read_local_metrics;
 use topics_server_fleet::machine::providers::{self, match_server, Whereabouts};
@@ -32,6 +32,7 @@ use topics_server_worktrees::cleanup::SummarySource;
 use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
 use super::{agents, routes_delegated, routes_primary};
+use crate::wire::chat_around::person::Person;
 
 pub type St = Extension<Arc<Machines>>;
 
@@ -122,6 +123,8 @@ pub fn router(machines: Arc<Machines>) -> Router<Ctx> {
         .route("/api/system/machine-security", any(security))
         .route("/api/disk-space", any(disk_space))
         .route("/api/disk-space/measure", any(disk_measure))
+        .route("/api/disk-space/entries/{id}", any(disk_auto))
+        .route("/api/disk-space/entries/{id}/clear", any(disk_clear))
         .merge(routes_delegated::router())
         .merge(routes_primary::router());
     // Like Bun, the seeding exists only under the test switch.
@@ -769,6 +772,62 @@ async fn disk_measure(Extension(m): St, method: Method) -> Response {
     answer(202, state)
 }
 
+/// An entry id as the route's pattern takes it, `[a-z-]+`.
+fn is_entry_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
+fn disk_refusal(choice: Choice) -> Response {
+    let status = match choice {
+        Choice::Unknown => 404,
+        Choice::NotSaved => 500,
+        _ => 409,
+    };
+    answer(status, json!({ "error": choice.word() }))
+}
+
+/// Turning an entry on and "free now" remove files: they are the person's, by
+/// signature. `None` when the person asks.
+fn not_the_person(m: &Machines, ctx: &Ctx, method: &Method, uri: &Uri, headers: &HeaderMap, body: &[u8], what: &str) -> Option<Response> {
+    let Some(app) = m.app.upgrade() else { return Some(answer(403, Person::only_body(what))) };
+    let person = Person::new(&app, ctx);
+    let target = uri.path_and_query().map_or("", |p| p.as_str());
+    let verified = tokio::task::block_in_place(|| person.verified(method.as_str(), target, headers, body));
+    (!verified).then(|| answer(403, Person::only_body(what)))
+}
+
+async fn disk_clear(Extension(m): St, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
+    if method != Method::POST || !is_entry_id(&id) {
+        return not_found();
+    }
+    if let Some(refused) = not_the_person(&m, &ctx, &method, &uri, &headers, &body, "freeing disk space") {
+        return refused;
+    }
+    match m.disk.clear_now(&id) {
+        Choice::Started => answer(202, m.disk.state()),
+        refused => disk_refusal(refused),
+    }
+}
+
+async fn disk_auto(Extension(m): St, ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, Path(id): Path<String>, body: Bytes) -> Response {
+    if method != Method::PUT || !is_entry_id(&id) {
+        return not_found();
+    }
+    let Some(on) = read_json(&body).as_ref().and_then(|b| b["auto"].as_bool()) else {
+        return answer(400, json!({ "error": "auto must be true or false" }));
+    };
+    // Turning one off removes nothing and stays open.
+    if on {
+        if let Some(refused) = not_the_person(&m, &ctx, &method, &uri, &headers, &body, "letting disk space be freed every day") {
+            return refused;
+        }
+    }
+    match m.disk.set_auto(&id, on) {
+        Choice::Saved => ok(m.disk.state()),
+        refused => disk_refusal(refused),
+    }
+}
+
 /// `POST /api/test/machines`: a paired node as the handshake would leave it.
 async fn seed_node(Extension(m): St, body: Bytes) -> Response {
     let body = read_json(&body).unwrap_or(Value::Null);
@@ -819,4 +878,49 @@ pub async fn repository_key_of_folder(path: &str) -> Option<String> {
         return None;
     }
     normalize_repository_key(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(test)]
+mod disk_tests {
+    use super::*;
+
+    /// `disk-space-clear.test.ts`: turning an entry on and "free now" are the
+    /// person's; turning one off stays open. Only ids that start nothing and
+    /// write nothing are used: the service here sees the real machine.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_gestures_that_remove_files_are_the_persons() {
+        let app = crate::wire::nodes::test_app("disk-gate");
+        let m = app.services.find::<Machines>().expect("machines");
+        let interface = || {
+            let mut headers = HeaderMap::new();
+            headers.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
+            headers
+        };
+        let mut agent = interface();
+        agent.insert("x-agent-token", HeaderValue::from_str(&"a".repeat(64)).expect("header"));
+        let ask = |method: Method, id: &str, headers: HeaderMap, body: &str| {
+            let (m, ctx, id, body) = (m.clone(), app.ctx.clone(), id.to_string(), Bytes::from(body.to_string()));
+            let clear = method == Method::POST;
+            async move {
+                let path = format!("/api/disk-space/entries/{id}{}", if clear { "/clear" } else { "" });
+                let uri: Uri = path.parse().expect("uri");
+                if clear {
+                    disk_clear(Extension(m), ctx, method, uri, headers, Path(id), body).await.status().as_u16()
+                } else {
+                    disk_auto(Extension(m), ctx, method, uri, headers, Path(id), body).await.status().as_u16()
+                }
+            }
+        };
+        for headers in [HeaderMap::new(), agent.clone()] {
+            assert_eq!(ask(Method::POST, "npm", headers.clone(), "").await, 403);
+            assert_eq!(ask(Method::PUT, "npm", headers, r#"{"auto":true}"#).await, 403);
+        }
+        // The safe direction is open to anyone (an unknown id writes nothing).
+        assert_eq!(ask(Method::PUT, "nope", agent, r#"{"auto":false}"#).await, 404);
+        assert_eq!(ask(Method::PUT, "npm", interface(), r#"{"auto":"yes"}"#).await, 400);
+        assert_eq!(ask(Method::PUT, "npx", interface(), r#"{"auto":true}"#).await, 409);
+        assert_eq!(ask(Method::POST, "nope", interface(), "").await, 404);
+        assert_eq!(ask(Method::POST, "npx", interface(), "").await, 409);
+        assert_eq!(ask(Method::POST, "Npm", interface(), "").await, 404);
+    }
 }
