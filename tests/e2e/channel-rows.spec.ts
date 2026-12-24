@@ -17,9 +17,8 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { createTopic, deleteTopic, resetPaneStore, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
-import { navigateToSidebar } from "./helpers/pinned-calendar-tile";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
 
@@ -31,7 +30,8 @@ const SHOTS = "test-results/visual-proof";
 const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
 const DB = join(E2E_HOME, "Library", "Application Support", "jarvis-channels", "channels.sqlite");
 const ROOT = `${canonicalTmpRoot()}/e2e-channel-rows-${Date.now()}`;
-const PROJECTS = { Acquario: ["800"], Bosco: Array.from({ length: 12 }, (_, i) => String(810 + i)), Cometa: [] as string[] };
+// The column names a project after its folder.
+const PROJECTS = { acquario: ["800"], bosco: Array.from({ length: 12 }, (_, i) => String(810 + i)), cometa: [] as string[] };
 const ids = new Map<string, string>();
 const topics: string[] = [];
 const MIN = 60_000;
@@ -54,6 +54,13 @@ async function expand(page: Page, name: string, open = true) {
   await expect(chevron).toHaveAttribute("aria-expanded", String(open));
 }
 
+async function openColumn(page: Page): Promise<void> {
+  // On a phone the column is a drawer that remembers where it was: it starts shut otherwise.
+  await page.addInitScript(() => {
+    try { localStorage.setItem("topics-mobile-drawer-collapsed", "0"); } catch { /* private mode */ }
+  });
+}
+
 test.beforeAll(async ({ request }) => {
   mkdirSync(dirname(DB), { recursive: true });
   sql(
@@ -66,12 +73,12 @@ test.beforeAll(async ({ request }) => {
     logged("800", "Marta (123456)", "Il piano di mezzo si legge bene, il terzo no.", 90 * MIN),
     logged("800", "Ada", "Il terzo piano ha una riga in più degli altri. La accorcio.", 88 * MIN),
     "INSERT INTO threads VALUES ('800', '9', 'Prezzi nuovi', 'https://chat.example/studio/9', NULL);",
-    ...PROJECTS.Bosco.map((chat, i) => received(chat, `#canale-${String(i + 1).padStart(2, "0")}${i === 0 ? "-con-un-nome-molto-lungo-da-accorciare" : ""}`, "Leo", "Buongiorno", (i + 2) * 60 * MIN, "done", i % 3 === 1 ? "whatsapp" : "discord")),
+    ...PROJECTS.bosco.map((chat, i) => received(chat, `#canale-${String(i + 1).padStart(2, "0")}${i === 0 ? "-con-un-nome-molto-lungo-da-accorciare" : ""}`, "Leo", "Buongiorno", (i + 2) * 60 * MIN, "done", i % 3 === 1 ? "whatsapp" : "discord")),
   );
   for (const [name, channelChats] of Object.entries(PROJECTS)) {
-    const path = `${ROOT}/${name.toLowerCase()}`;
+    const path = `${ROOT}/${name}`;
     mkdirSync(path, { recursive: true });
-    const made = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name.toLowerCase()}-${Date.now()}`, path } });
+    const made = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${Date.now()}`, path } });
     expect(made.ok(), await made.text()).toBe(true);
     ids.set(name, (await made.json() as { id: string }).id);
     const linked = await request.patch(`${E2E_BASE}/api/projects/${ids.get(name)}`, { data: { channelChats }, headers: { "X-Topics-Action-Origin": "interface" } });
@@ -92,19 +99,20 @@ test.afterAll(async ({ request }) => {
 test.beforeEach(async ({ page }) => {
   await resetPaneStore(page.request, []);
   for (const id of topics) await seedTopicIntoSidebar(page.request, id);
+  for (const [i, name] of Object.keys(PROJECTS).entries()) await seedProjectInnerChats(page.request, `${ROOT}/${name}`, [topics[i]!]);
 });
 
 test("a channel is a row like a chat's; one click reads it, with the agent's answers", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
-  await expand(page, "Acquario");
+  await expand(page, "acquario");
   const channel = row(page, "800");
   await expect(channel).toHaveText(/#lancio/, { timeout: 20_000 });
   // The row's own past is not news.
   await expect(channel.getByTestId("channel-side-unread")).toHaveCount(0);
 
   // The same box as the chat beside it.
-  const chat = shell(page, "Acquario").locator('.row-card:has([data-row-name="chat"])').first();
+  const chat = shell(page, "acquario").locator('.row-card:has([data-row-name="chat"])').first();
   await expect(chat).toBeVisible();
   const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height), radius: s.borderRadius }; });
   expect(await box(channel)).toEqual(await box(chat));
@@ -129,7 +137,7 @@ test("a channel is a row like a chat's; one click reads it, with the agent's ans
   await page.addScriptTag({ path: AXE_PATH });
   const violations = await page.evaluate(async () => {
     const axe = (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; help: string }> }> } }).axe;
-    return (await axe.run({ include: [['[data-testid="channel-pane"]']] }, { resultTypes: ["violations"] })).violations.map((v) => `${v.id}: ${v.help}`);
+    return (await axe.run({ include: [['[data-testid="channel-pane"]']] }, { resultTypes: ["violations"] })).violations.map((v) => `${v.id}: ${v.help} ${JSON.stringify((v as unknown as { nodes: Array<{ html: string }> }).nodes.map((n) => n.html.slice(0, 200)))}`);
   });
   expect(violations).toEqual([]);
 });
@@ -137,7 +145,7 @@ test("a channel is a row like a chat's; one click reads it, with the agent's ans
 test("a message arrives with the page open: the row counts it, the folded project counts the channel, reading clears it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
-  await expand(page, "Acquario");
+  await expand(page, "acquario");
   await expect(row(page, "800")).toBeVisible({ timeout: 20_000 });
   // The baseline is written before anything new comes.
   await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.["800"] ?? 0).toBeGreaterThan(0);
@@ -145,11 +153,11 @@ test("a message arrives with the page open: the row counts it, the folded projec
   await expect(row(page, "800").getByTestId("channel-side-unread")).toHaveText("2", { timeout: 20_000 });
   await expect(row(page, "800").getByRole("img", { name: "Sta rispondendo" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/channel-rows-news-1440.png` });
-  await expand(page, "Acquario", false);
+  await expand(page, "acquario", false);
   await expect(row(page, "800")).toHaveCount(0);
   // One channel with news counts one, like a chat.
-  await expect(shell(page, "Acquario").locator('[title*="#lancio"]')).toHaveText("1");
-  await expand(page, "Acquario");
+  await expect(shell(page, "acquario").locator('[title*="#lancio"]')).toHaveText("1");
+  await expand(page, "acquario");
 
   await row(page, "800").click();
   const pane = page.getByTestId("channel-pane");
@@ -167,12 +175,12 @@ test("a message arrives with the page open: the row counts it, the folded projec
 test("none, one and twelve, at the four widths in both themes", async ({ page }) => {
   for (const width of [1440, 768, 3440, 375]) {
     await page.setViewportSize({ width, height: 900 });
+    if (width === 375) await openColumn(page);
     await goToApp(page);
-    if (width === 375) await navigateToSidebar(page);
     for (const name of Object.keys(PROJECTS)) await expand(page, name);
-    await expect(shell(page, "Cometa").getByTestId("channel-side-row")).toHaveCount(0);
-    await expect(shell(page, "Acquario").getByTestId("channel-side-row")).toHaveCount(1);
-    await expect(shell(page, "Bosco").getByTestId("channel-side-row")).toHaveCount(12);
+    await expect(shell(page, "cometa").getByTestId("channel-side-row")).toHaveCount(0);
+    await expect(shell(page, "acquario").getByTestId("channel-side-row")).toHaveCount(1);
+    await expect(shell(page, "bosco").getByTestId("channel-side-row")).toHaveCount(12);
     const spill = await rows(page).evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).length);
     expect(spill, `rows wider than the column at ${width}`).toBe(0);
     if (width === 375) expect((await rows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -196,7 +204,7 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
 test("the service gone: the rows stay and say so; a reload draws them from the device, before any answer", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await goToApp(page);
-  await expand(page, "Acquario");
+  await expand(page, "acquario");
   await expect(row(page, "800")).toHaveText(/#lancio/, { timeout: 20_000 });
   sql("PRAGMA wal_checkpoint(TRUNCATE);");
   renameSync(DB, `${DB}.away`);
@@ -209,7 +217,6 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await page.reload();
   await expect(row(page, "800")).toHaveText(/#lancio.*Non collegato/, { timeout: 20_000 });
 
-  await page.unroute((url) => url.pathname === "/api/agent-channels/column").catch(() => {});
   renameSync(`${DB}.away`, DB);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();

@@ -5,7 +5,7 @@
  * The turns carry no cost or timing, so none is reported here: a number the
  * source does not hold would be invented.
  */
-import { Database } from "bun:sqlite";
+import { openChannelsDb } from "./channels-db";
 import { existsSync } from "fs";
 
 export interface AgentActivityRow {
@@ -27,7 +27,7 @@ function field(columns: Set<string>, name: string): string {
 
 export function readAgentActivity(path: string, days = 7, now = Date.now()): AgentActivityRow[] {
   if (!existsSync(path)) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const columns = new Set((db.query("PRAGMA table_info(turns)").all() as { name: string }[]).map((c) => c.name));
     if (!columns.has("meta")) return [];
@@ -77,7 +77,7 @@ export interface AgentTurn {
 /** The newest turns of the last `days`, newest first: the list behind the Agents activity filters. */
 export function readAgentTurns(path: string, days = 7, now = Date.now(), limit = 200): AgentTurn[] {
   if (!existsSync(path)) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const columns = new Set((db.query("PRAGMA table_info(turns)").all() as { name: string }[]).map((c) => c.name));
     if (!columns.has("meta")) return [];
@@ -125,7 +125,7 @@ export interface ChannelMessage {
  */
 export function readChannelMessages(path: string, chat: string, limit = 50): ChannelMessage[] {
   if (!existsSync(path) || !chat) return [];
-  const db = new Database(path, { readonly: true });
+  const db = openChannelsDb(path);
   try {
     const rows = db.query(
       `SELECT id, thread, text, status, created, json_extract(meta, '$.sender_name') AS sender
