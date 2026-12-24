@@ -33,6 +33,9 @@ use crate::{files_slice, gate, metering_slice, App};
 
 mod people;
 
+#[path = "chat_api_slice.rs"]
+mod chat_api_slice;
+
 /// Every slice this binary has: one line each.
 pub fn all() -> Vec<Box<dyn Slice>> {
     vec![Box::new(files_slice::Files::default()), Box::new(people::People)]
@@ -48,6 +51,7 @@ mod mcp_slice;
     slices.extend(mcp_slice::wired());
     slices
     vec![Box::new(files_slice::Files::default()), Box::new(metering_slice::Metering)]
+    vec![Box::new(files_slice::Files::default()), Box::new(chat_api_slice::ChatApi)]
 }
 
 pub struct Enabled {
