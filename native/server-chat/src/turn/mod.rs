@@ -22,3 +22,12 @@ pub mod turn_ledger;
 pub mod turn_steer;
 pub mod turno_troncato;
 pub mod verdetto_turno_interrotto;
+pub mod js_values;
+
+/// A poisoned lock still holds usable data: a turn must not be lost to it.
+pub(crate) fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests;
