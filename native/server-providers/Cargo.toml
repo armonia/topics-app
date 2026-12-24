@@ -1,0 +1,17 @@
+[package]
+name = "topics-server-providers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Codex, Muse, OpenAI-compatible providers and the choice of provider, in Rust."
+
+[dependencies]
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util", "fs"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
