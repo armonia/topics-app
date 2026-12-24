@@ -16,6 +16,7 @@ use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_prefs::{calendar, ids, settings};
 
 use super::http;
+use crate::wire::system_around::DiscordReconcile;
 use crate::App;
 
 pub fn router() -> Router<Ctx> {
@@ -140,8 +141,9 @@ async fn write(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) 
         None => {}
     }
     if changed(&["discordPresenceEnabled", "discordDetailLevel"]) {
-        // Bun ticks the presence now; here it reads the setting at its next tick.
-        eprintln!("[solo] not wired: server-system-around::reconcile_discord_presence (a registry service over the `Presence` of wire/system_around/jobs/discord.rs)");
+        if let Some(presence) = app.services.find::<DiscordReconcile>() {
+            tokio::task::spawn_blocking(move || (presence.0)());
+        }
     }
     // A calendar that changed address, window or switch must not answer out of the old one.
     if changed(&["calendarFeedUrl", "calendarEnabled", "calendarHorizonDays"]) {
