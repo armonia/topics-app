@@ -78,11 +78,9 @@ const NO_MENU_ON_PURPOSE: Record<string, string> = {
  * with its why instead of in the cursor menu's list.
  */
 const MENU_NOT_CURSOR: Record<string, string> = {
-  // The pencil door (mobile-chrome-feedback A6): the right-click — the mouse's
-  // version of the long press — opens the whole add menu, which is the shared
-  // Menu primitive (dropdown on desktop, sheet on the phone), not a cursor
-  // menu and not an ad-hoc card.
-  'components/Shared/PaneAddMenu.tsx': 'the shared add menu on the Menu primitive',
+  // The phone's pencil: the right click is the mouse's long press, and opens the
+  // field of a new tab (NEWTAB-ARC-06), not a menu.
+  'components/Shared/NewTabButton.tsx': 'the hold of the pencil: opens a tab',
 };
 
 function stripComments(source: string): string {
@@ -355,7 +353,6 @@ const OBJECT_FILES: Record<string, string> = {
 const NOT_AN_OBJECT: Record<string, string> = {
   // Choices inside a picker that is open: the picker IS the menu, and a choice has one verb, «pick».
   'components/Shared/Select.tsx#option': 'a choice in an open select',
-  'components/Shared/CommandPalette.tsx#option': 'a result in the command palette: the palette is itself a list of verbs',
   'components/Browser/NewTabRows.tsx#option': 'a result of the new-tab field: like the palette, the list is itself made of verbs',
   'components/Browser/NewTabPage.tsx#option': 'a kind of tab to create, one verb',
   'components/Board/ProjectPicker.tsx#option': 'a choice in the project picker',

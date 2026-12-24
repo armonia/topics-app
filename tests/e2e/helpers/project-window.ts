@@ -45,7 +45,7 @@ export function projectWindow(page: Page): Locator {
  */
 export async function addPaneInProject(page: Page, itemTestId: string): Promise<void> {
   const trigger = projectWindow(page)
-    .locator('[data-testid="pane-add-menu-trigger"]:visible')
+    .locator('[data-testid="new-tab-button"]:visible')
     .first();
   await expect(trigger).toBeVisible({ timeout: 10000 });
   await trigger.click();

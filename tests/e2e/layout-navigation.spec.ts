@@ -56,18 +56,16 @@ test.describe("Layout & Navigation", () => {
     // "Welcome to Topics", dove la creazione passa dal "New (⌘N)" della
     // sidebar). Prima questo blocco stava dopo la chiusura ed era avvolto in
     // `if (count() > 0)`: passava sempre, perché il bottone non c'era mai.
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
     // Add pane dropdown is portaled — target its stable testid.
-    const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+    const addMenu = page.locator('[data-testid="new-tab-create"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
     // Should have pane type options
-    const menuButtons = addMenu.locator("button");
+    const menuButtons = addMenu.locator('[role="option"]');
     expect(await menuButtons.count()).toBeGreaterThan(0);
     // Dismiss by pressing Escape
-    await page.keyboard.press("Escape");
-    await expect(addMenu).toBeHidden({ timeout: 5000 });
 
     // Right-click first tab and verify context menu items
     await layoutPage.rightClickTab(0);
@@ -153,14 +151,14 @@ test.describe("Layout & Navigation", () => {
     expect(initialCount).toBeGreaterThanOrEqual(1);
 
     // Click the Add pane (+) button
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 
     // Verify dropdown menu appears with pane type options
-    const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+    const addMenu = page.locator('[data-testid="new-tab-create"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
-    const menuButtons = addMenu.locator("button");
+    const menuButtons = addMenu.locator('[role="option"]');
     const menuCount = await menuButtons.count();
     expect(menuCount).toBeGreaterThan(0);
 

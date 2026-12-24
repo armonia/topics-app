@@ -5,8 +5,10 @@
  * (`React.lazy` suspends once even over a module already loaded).
  */
 import type { NewTabPage } from '../components/Browser/NewTabPage';
+import type { FieldOver } from '../components/Shared/FieldOver';
 
 let page: typeof NewTabPage | null = null;
+let over: typeof FieldOver | null = null;
 let loading: Promise<void> | null = null;
 
 export function loadedNewTabPage(): typeof NewTabPage | null {
@@ -17,11 +19,18 @@ async function load(): Promise<void> {
   try {
     const { NewTabPage } = await import('../components/Browser/NewTabPage');
     page = NewTabPage;
+    const { FieldOver } = await import('../components/Shared/FieldOver');
+    over = FieldOver;
   } catch (e) {
     // Asked again next time: the failure is of this attempt, not of the page.
     loading = null;
     throw e;
   }
+}
+
+/** The same field over the page, in the same fetch. */
+export function loadedFieldOver(): typeof FieldOver | null {
+  return over;
 }
 
 export function loadNewTabPage(): Promise<void> {

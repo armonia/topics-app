@@ -159,7 +159,7 @@ test.describe("La riga di chrome subordinata", () => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await apri(page, request, "-b");
 
-    await page.locator('[data-testid="pane-add-menu-trigger"]').last().click();
+    await page.locator('[data-testid="new-tab-button"]').last().click();
     // La chat e non il terminale: un terminale ha bisogno del bridge PTY, che
     // in questo ambiente non c'è — la voce si clicca e la tab non nasce.
     await page.getByRole("menuitem").filter({ hasText: /^Chat/ }).first().click();
@@ -197,7 +197,7 @@ test.describe("La riga di chrome subordinata", () => {
 
     // Due pane, o non c'è niente da dividere.
     for (let i = 0; i < 2; i++) {
-      await win.locator('[data-testid="pane-add-menu-trigger"]').last().click();
+      await win.locator('[data-testid="new-tab-button"]').last().click();
       await page.getByRole("menuitem").filter({ hasText: /^Chat/ }).first().click();
       await expect(win.locator(".pane-chrome-bar [data-pane-id]")).toHaveCount(i + 1, { timeout: 15000 });
       // A new chat left empty is reused by the next request (CHAT-NEWEMPTY-01):

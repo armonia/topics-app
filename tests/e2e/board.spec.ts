@@ -425,8 +425,8 @@ test.describe("Kanban board", () => {
     await page.goto("/");
 
     // Open from the standalone "+" menu.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 
     // The tab has a first-class sidebar row, focused…
@@ -500,8 +500,8 @@ test.describe("Kanban board", () => {
 
     await resetPaneStore(page.request, []);
     await page.goto("/");
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 
     // Quanti ne conta il server, adesso, su TUTTE le board (root soltanto: è lo
@@ -789,8 +789,8 @@ test.describe("Kanban board", () => {
     await page.goto("/");
 
     // Standalone tab bar "+" → Board generale (the entry this change adds).
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
 
     const board = page.getByTestId("kanban-board");
     await expect(board).toBeVisible({ timeout: 10000 });

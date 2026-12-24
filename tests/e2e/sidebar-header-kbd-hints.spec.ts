@@ -41,9 +41,9 @@ const SIDEBAR = '[aria-label="Topics sidebar"]';
 const HEADER = `${SIDEBAR} .sidebar-header`;
 const WORD = '[data-testid="sidebar-topics-title"]';
 const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
-const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
+const ADD = `${SIDEBAR} [data-testid="new-tab-button"]`;
 const HINTS = `${HEADER} .kbd-hint`;
-const BUTTONS = ["sidebar-collapse", "inbox-button", "pane-add-menu-trigger"].map((id) => `${HEADER} [data-testid="${id}"]`).concat(SEARCH);
+const BUTTONS = ["sidebar-collapse", "inbox-button", "new-tab-button"].map((id) => `${HEADER} [data-testid="${id}"]`).concat(SEARCH);
 
 /** The sidebar's own drag limits (`SIDEBAR_MIN_W`, `SIDEBAR_MAX_W` in
  *  `useSidebarAndLayout`). */

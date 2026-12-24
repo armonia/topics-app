@@ -126,7 +126,7 @@ test.describe("full history: filters on top of the panel", () => {
     await palette.getByTestId("history-filter-kind-page").click();
 
     await expect(palette.getByRole("option")).toHaveCount(3);
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(3);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]')).toHaveCount(3);
     await expect(palette.getByTestId("palette-history-count")).toHaveText("3");
     await pressed(palette.getByTestId("history-filter-kind-page"), "true");
     await pressed(palette.getByTestId("history-filter-kind-all"), "false");
@@ -191,7 +191,7 @@ test.describe("full history: filters on top of the panel", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByRole("option").first()).toHaveAttribute("data-testid", "history-row-tab");
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-value", /^tab:/);
     // The selection moves off the first row before the filter: after it, it
     // has to start again from the top, or Enter opens the second page.
     await page.keyboard.press("ArrowDown");
@@ -199,8 +199,8 @@ test.describe("full history: filters on top of the panel", () => {
 
     await palette.getByTestId("history-filter-kind-page").click();
 
-    await expect(palette.getByRole("textbox")).toBeFocused();
-    await expect(palette.getByRole("option").first()).toHaveAttribute("data-testid", "history-row-page");
+    await expect(palette.getByTestId("browser-new-tab-input")).toBeFocused();
+    await expect(palette.getByRole("option").first()).toHaveAttribute("data-value", /^page:/);
     await page.keyboard.press("Enter");
     await expect(palette).toBeHidden();
     const browserTab = page.getByTestId("panel-tab-bar").locator('[data-pane-id^="browser:"]');
@@ -217,7 +217,7 @@ test.describe("full history: filters on top of the panel", () => {
 
     const palette = page.getByTestId("command-palette");
     await expect(palette).toHaveAttribute("data-scope", "projects");
-    await expect(palette.getByRole("textbox")).toBeVisible();
+    await expect(palette.getByTestId("browser-new-tab-input")).toBeVisible();
     await expect(palette.getByTestId("history-filters")).toHaveCount(0);
   });
 
@@ -298,7 +298,7 @@ test.describe("full history: one search over the whole list", () => {
     await expect(palette.getByRole("option")).toHaveCount(45);
     await expect(palette.getByTestId("palette-history-count")).toHaveText("45");
 
-    await palette.getByRole("textbox").fill("quarantacinque");
+    await palette.getByTestId("browser-new-tab-input").fill("quarantacinque");
     await expect(palette.getByRole("option")).toHaveCount(1);
     await expect(palette.getByRole("option")).toContainText("quarantacinque.example");
   });
@@ -314,7 +314,7 @@ test.describe("full history: one search over the whole list", () => {
     const palette = await openFullHistory(page);
     await expect(palette.getByRole("option")).toHaveCount(2);
 
-    await palette.getByRole("textbox").fill("github pull");
+    await palette.getByTestId("browser-new-tab-input").fill("github pull");
 
     await expect(palette.getByRole("option")).toHaveCount(1);
     await expect(palette.getByRole("option")).toContainText("Pull request");
@@ -335,10 +335,10 @@ test.describe("full history: one search over the whole list", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByTestId("history-row-tab")).toHaveCount(3);
-    await expect(palette.getByTestId("history-row-tab").first()).toContainText("fa");
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toHaveCount(3);
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]').first()).toContainText("fa");
 
-    await palette.getByRole("textbox").fill("fa");
+    await palette.getByTestId("browser-new-tab-input").fill("fa");
 
     await expect(palette.getByRole("option")).toHaveCount(0);
     // Only a query is active: the plain «no results», with nothing to reset.
@@ -355,12 +355,12 @@ test.describe("full history: one search over the whole list", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    await expect(palette.getByTestId("history-row-tab")).toHaveCount(2);
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toHaveCount(2);
 
-    await palette.getByRole("textbox").fill("esempio.dev");
+    await palette.getByTestId("browser-new-tab-input").fill("esempio.dev");
 
     await expect(palette.getByRole("option")).toHaveCount(1);
-    await expect(palette.getByTestId("history-row-tab")).toContainText("Guida");
+    await expect(palette.locator('[data-kind="history"][data-value^="tab:"]')).toContainText("Guida");
   });
 
   test("⌘K searches the whole history too, not its 40 newest rows", async ({ page }) => {
@@ -374,10 +374,10 @@ test.describe("full history: one search over the whole list", () => {
     await expect(palette).toHaveAttribute("data-scope", "all");
     await expect(palette.getByTestId("history-filters")).toHaveCount(0);
     // Without a query ⌘K keeps its cap of 40: the whole list is the panel's.
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(40);
-    await palette.getByRole("textbox").fill("quarantacinque");
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]')).toHaveCount(40);
+    await palette.getByTestId("browser-new-tab-input").fill("quarantacinque");
 
-    await expect(palette.getByTestId("history-row-page").filter({ hasText: "quarantacinque.example" })).toHaveCount(1);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]').filter({ hasText: "quarantacinque.example" })).toHaveCount(1);
   });
 });
 
@@ -392,7 +392,7 @@ test.describe("full history: the empty state and the ⇧⌘T hint", () => {
     ]);
     await page.goto("/");
     const palette = await openFullHistory(page);
-    const field = palette.getByRole("textbox");
+    const field = palette.getByTestId("browser-new-tab-input");
     await field.fill("github");
     await expect(palette.getByRole("option")).toHaveCount(2);
 
@@ -408,7 +408,7 @@ test.describe("full history: the empty state and the ⇧⌘T hint", () => {
     await palette.getByTestId("history-filter-reset").click();
 
     await expect(palette.getByRole("option")).toHaveCount(2);
-    await expect(palette.getByTestId("history-row-page")).toHaveCount(2);
+    await expect(palette.locator('[data-kind="history"][data-value^="page:"]')).toHaveCount(2);
     await pressed(palette.getByTestId("history-filter-kind-all"), "true");
     await pressed(palette.getByTestId("history-filter-range-all"), "true");
     await pressed(palette.getByTestId("history-filter-range-today"), "false");

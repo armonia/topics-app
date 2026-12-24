@@ -34,11 +34,15 @@ const at = newTabDeps;
 
 /** The tab leaves; nothing to reopen, it never held anything. */
 const vacate = (seat: NewTabSeat) => {
+  if (seat.elsewhere) { seat.elsewhere(); return; }
   releaseBlankBrowser(seat.paneId);
   if (seat.replace) { seat.replace(null); return; }
   usePaneStore.getState().dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id: seat.paneId } });
   at().setOpenPanels((prev) => prev.filter((id) => id !== seat.paneId));
 };
+
+/** Can the tab itself become something of this project? */
+const fits = (seat: NewTabSeat, projectPath: string | undefined) => !seat.elsewhere && projectPath === seat.projectPath;
 
 /** The tab becomes `pane`, in its place. */
 const settle = (seat: NewTabSeat, pane: Pane) => {
@@ -82,7 +86,7 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
 
   if (!projectPath) {
     let draftId: string;
-    if (seat.projectPath) {
+    if (!fits(seat, undefined)) {
       const opened = await at().openNewChat();
       if (typeof opened !== 'string') return false;
       draftId = opened;
@@ -94,7 +98,7 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
       if (draft) seedComposer(draftId, draft);
       settle(seat, { id: draftId, type: 'chat', title: '' });
     }
-    if (draft && seat.projectPath) {
+    if (draft && !fits(seat, undefined)) {
       window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId: draftId, text: draft } }));
     }
     if (text) await at().promoteDraft(draftId, text, options);
@@ -117,7 +121,7 @@ async function openChat(target: Extract<NewTabTarget, { kind: 'chat' }>, seat: N
       noteBornSending(topic.id);
       void at().sendMessage(topic.sessionKey, text, options);
     }
-    if (projectPath === seat.projectPath) {
+    if (fits(seat, projectPath)) {
       settle(seat, { id: createPaneId('chat', topic.id), type: 'chat', topicId: topic.id, title: topic.name });
     } else {
       at().openProject(projectPath);
@@ -146,7 +150,7 @@ async function openTerminal(target: Extract<NewTabTarget, { kind: 'terminal' }>,
     at().terminalOps.addOptimisticSession({
       id: data.id, name, createdAt: data.createdAt, cwd: data.cwd, command: data.command, clients: 0, topicId: data.topicId, type: data.type,
     });
-    if (projectPath === seat.projectPath) {
+    if (fits(seat, projectPath)) {
       settle(seat, { id: createPaneId('terminal', data.id), type: 'terminal', title: name, terminalType: agent, preview: false });
     } else if (projectPath) {
       at().openProject(projectPath);
@@ -165,7 +169,7 @@ const launch: NewTabLauncher = async (target, seat) => {
     case 'chat': return openChat(target, seat);
     case 'terminal': return openTerminal(target, seat);
     case 'file':
-      if (target.projectPath === seat.projectPath) {
+      if (fits(seat, target.projectPath)) {
         settle(seat, { id: createPaneId('file'), type: 'file', filePath: target.path, title: basename(target.path), preview: false });
       } else {
         leaveFileForProject(target.projectPath, target.path);
@@ -175,7 +179,7 @@ const launch: NewTabLauncher = async (target, seat) => {
       }
       return true;
     case 'view':
-      if (target.projectPath === seat.projectPath && isProjectSingletonPaneType(target.type)) {
+      if (fits(seat, target.projectPath) && isProjectSingletonPaneType(target.type)) {
         settle(seat, { id: createProjectSingletonPaneId(target.projectPath, target.type), type: target.type, title: getPaneConfig(target.type).label });
       } else {
         at().openView(target.projectPath, target.type);

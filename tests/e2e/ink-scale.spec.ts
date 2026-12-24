@@ -109,11 +109,11 @@ test.describe("INK: click to ink on a seeded workspace", () => {
         // not the palette: the filter cost of ONE keystroke is what a person feels.
         const query = `Bulk topic ${600 + i} ${stamp}`;
         await page.keyboard.type(`${query}#`);
-        await expect(palette.getByRole("option")).toHaveCount(0);
+        await expect(palette.locator('[data-kind="chat"]')).toHaveCount(0);
         paletteFilter.push(
           await measureInk(page, {
             gesture: "keydown",
-            target: { selector: '[data-testid="command-palette"] [role="option"]', text: query },
+            target: { selector: '[data-testid="command-palette"] [data-kind="chat"]', text: query },
             act: () => page.keyboard.press("Backspace"),
           }),
         );

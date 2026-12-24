@@ -39,6 +39,9 @@ export interface NewTabSeat {
    * the app's own row, which the launcher moves itself.
    */
   replace?: (pane: Pane | null) => void;
+  /** The field stands over the page and is no tab: what is asked opens in one
+   *  of its own, and this closes the field. */
+  elsewhere?: () => void;
 }
 
 /** What the app lends to the new tab (`hooks/useNewTabLauncher`). */
@@ -62,6 +65,21 @@ export interface NewTabDeps {
   showTerminalInProject: (projectPath: string, sessionId: string) => void;
   openView: (projectPath: string, type: Pane['type']) => void;
   focusedPanelIdRef: RefObject<string | null>;
+}
+
+/** App's own commands the field runs by name, and its door for an address. */
+export interface FieldDoors {
+  themeMode: string;
+  toggleTheme: () => void;
+  openUrl: (url: string) => void;
+}
+let doors: () => FieldDoors = () => ({ themeMode: 'system', toggleTheme: () => {}, openUrl: () => {} });
+
+export function provideFieldDoors(next: () => FieldDoors): void {
+  doors = next;
+}
+export function fieldDoors(): FieldDoors {
+  return doors();
 }
 
 let deps: (() => NewTabDeps) | null = null;

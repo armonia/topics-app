@@ -15,7 +15,7 @@
  * The focus is taken in the layout phase of the mount, before the first paint,
  * or the keys typed right after opening the tab would go nowhere.
  */
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
   SquareKanban, SquareTerminal, TextSearch, X,
@@ -28,8 +28,8 @@ import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
 import { toNavigableUrl } from '../../lib/browserNavUrl';
 import {
-  mergeLateRows, newFileCandidates, newTabCandidates, scriptCommand, slugNewTabNoteName, webOnlyRows,
-  type NewTabCandidate,
+  mergeLateRows, newFileCandidates, newTabCandidates, openFileCandidates, projectCandidates, scriptCommand, slugNewTabNoteName,
+  webOnlyRows, wideResults, type NewTabCandidate, type WideGroupId,
 } from '../../lib/newtabClassify';
 import '../../lib/newTabLauncher';
 import { launchNewTab, type NewTabSeat, type NewTabTarget, type PastedImage } from '../../lib/newTabLaunch';
@@ -38,7 +38,8 @@ import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
 import { openHome } from '../../lib/openHome';
-import { MOD } from '../../lib/shortcutLabel';
+import { MOD, shortcut } from '../../lib/shortcutLabel';
+import { useClosedTabs } from '../../state/pane/adapters';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
 import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
@@ -53,7 +54,18 @@ import { timeAgo } from '../../lib/timeAgo';
 import { closeTabSheet } from '../../state/tabSheet';
 import { isUtilityPanelType } from '../../state/pane/adapters/utilityPanelId';
 import { usePaneStore } from '../../state/pane/store';
-import { NEW_TAB_PLACES, noteProjectFile, useNewTabIndex, type NewTabPlaceId } from '../../hooks/useNewTabIndex';
+import { historyCandidates, NEW_TAB_PLACES, noteProjectFile, useFileRoots, useNewTabIndex, type NewTabPlaceId } from '../../hooks/useNewTabIndex';
+import { useFieldActions } from '../../hooks/useFieldActions';
+import { useMessageSearch } from '../../hooks/useMessageSearch';
+import { useMobile } from '../../hooks/useMobile';
+import { useTopics } from '../../contexts/TopicsContext';
+import { requestScrollToMessage } from '../../state/scrollToMessage';
+import { readableAnswers } from '../../../../shared/open-questions';
+import { openTopicFromPalette, prefetchTopicTail } from '../Shared/paletteOpenTopic';
+import { keepOrder, rankOf } from '../Shared/paletteStableOrder';
+import { HistoryFilters, type HistoryFiltersValue } from '../Shared/HistoryFilters';
+import { EmptyState } from '../Shared/EmptyState';
+import { Button } from '../../ui/primitives/Button';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useT } from '../../hooks/useT';
 
@@ -73,7 +85,18 @@ const USUAL_SCRIPTS = ['dev', 'start', 'test', 'build'];
 /** Esc empties a text this short, and undo brings it back; a longer one stays. */
 const ESCAPE_CLEARS_MAX = 120;
 
-type Asked = 'web' | 'file' | null;
+/** What the field is limited to: a page, a new file, or one list (⌘P, ⇧⌘P, the history). */
+export type FieldScope = 'web' | 'file' | 'files' | 'projects' | 'history';
+type Asked = FieldScope | null;
+
+const PLACEHOLDER: Record<FieldScope, string> = {
+  web: 'newTab.placeholder.web', file: 'newTab.placeholder.file', files: 'newTab.placeholder.files',
+  projects: 'newTab.placeholder.projects', history: 'newTab.placeholder.history',
+};
+const WIDE_TITLE: Record<WideGroupId, string> = {
+  chats: 'newTab.wide.chats', projects: 'palette.projects', actions: 'newTab.wide.actions', files: 'newTab.wide.files', history: 'palette.history',
+};
+const NO_ROOTS: readonly string[] = [];
 
 interface NewTabPageProps {
   onNavigate: (url: string) => void;
@@ -82,6 +105,9 @@ interface NewTabPageProps {
   seat?: NewTabSeat;
   /** On screen: a hidden pane must not take the caret. */
   active?: boolean;
+  /** The field stands over the page (⌘K, ⌘P): it starts limited to `scope`,
+   *  lists everything the text names, and Escape closes it. */
+  over?: { scope: FieldScope | null; roots: readonly string[]; onClose: () => void };
   /** Grows when the pane wants the caret back (a native view took it). */
   focusRequest?: number;
 }
@@ -98,7 +124,7 @@ function readImage(file: File): Promise<PastedImage> {
   });
 }
 
-export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active = true, focusRequest = 0 }: NewTabPageProps) {
+export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active = true, over, focusRequest = 0 }: NewTabPageProps) {
   const tr = useT();
   const toast = useToast();
   const listId = useId();
@@ -112,7 +138,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     keepImages(seatId, imagesRef.current);
     setImagesState(imagesRef.current);
   }, [seatId]);
-  const [asked, setAsked] = useState<Asked>(null);
+  const [asked, setAsked] = useState<Asked>(over?.scope ?? null);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFiltersValue>({ kind: undefined, range: 'all' });
   const [projectPath, setProjectState] = useState(() => keptProject(seatId, ownProject));
   const setProjectPath = useCallback((path: string | undefined) => { setProjectState(path); keepProject(seatId, path); }, [seatId]);
   /** The highlighted row, by key, for the text it was chosen on. */
@@ -123,6 +150,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const rootRef = useRef<HTMLDivElement>(null);
   const canConvert = !!seat;
   const { index, projects, agents, latest, scriptsKnown } = useNewTabIndex({ projectPath, seatPaneId: seat?.paneId, canConvert });
+  const fileRoots = useFileRoots(asked === 'files' ? over?.roots ?? NO_ROOTS : NO_ROOTS);
+  const actions = useFieldActions(seatId);
+  const topics = useTopics();
+  // The tab ⇧⌘T reopens, by reference: the head of the list the chord reads (HISTORY-05).
+  const lastClosed = useClosedTabs().closedTabs[0];
+  const messages = useMessageSearch(text, !!over && !asked);
+  const { isMobile } = useMobile();
   const lit = useBoardAttention(projectPath).count;
   // The count kept on the device until the board has answered.
   const waitingCards = useBoardWorkCounts(projectPath, lit).find((c) => c.kind === 'needsYou')?.n ?? 0;
@@ -172,15 +206,19 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const fresh = useMemo(() => {
     if (asked === 'web') return webOnlyRows(text, index);
     if (asked === 'file') return newFileCandidates(text, index);
+    if (asked === 'files') return openFileCandidates(text, fileRoots, projectPath);
+    if (asked === 'projects') return projectCandidates(text, index);
+    if (asked === 'history') return historyCandidates(index, text, historyFilter);
     return newTabCandidates(text, index, { images: hasImages });
-  }, [text, index, hasImages, asked]);
+  }, [text, index, hasImages, asked, fileRoots, projectPath, historyFilter]);
   // The rows of one text only grow: a list that lands late (files, scripts, a
   // chat renamed meanwhile) goes below what is already under the fingers.
-  const sameText = `${asked ?? ''}\n${hasImages}\n${projectPath ?? ''}\n${text}`;
+  const sameText = `${asked ?? ''}\n${hasImages}\n${projectPath ?? ''}\n${historyFilter.kind ?? ''}${historyFilter.range}\n${text}`;
+  const [wideRank, setWideRank] = useState<{ on: string; rank: Map<string, number> | null }>({ on: '', rank: null });
   const [shown, setShown] = useState({ on: sameText, from: fresh, rows: fresh });
   let candidates = shown.rows;
   if (shown.on !== sameText || shown.from !== fresh) {
-    candidates = shown.on === sameText ? mergeLateRows(shown.rows, fresh) : fresh;
+    candidates = shown.on === sameText ? mergeLateRows(shown.rows, fresh, asked ? Infinity : undefined) : fresh;
     setShown({ on: sameText, from: fresh, rows: candidates });
   }
 
@@ -256,6 +294,20 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     focusField();
   };
 
+  /** Does it, and leaves: over the page the field closes, a tab stays empty. */
+  const act = (run: () => void) => {
+    if (over) over.onClose(); else setText('');
+    run();
+  };
+  const openChatAt = (topicId: string, messageId?: string) => {
+    // Before the chat opens: its first load must already find where to go.
+    if (messageId) requestScrollToMessage(topicId, messageId);
+    const open = () => emit('topics:open-topic', { topicId, mode: 'permanent', reveal: true });
+    const topic = topics[topicId];
+    if (topic) openTopicFromPalette(topic, open, () => launch({ kind: 'close' }));
+    else goTo(open);
+  };
+
   const startAgent = (agent: TerminalAgentType) => launch({ kind: 'terminal', projectPath, agent });
   const openBoard = () => {
     if (projectPath) launch({ kind: 'view', projectPath, type: 'kanban' });
@@ -292,7 +344,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return {
           ...base, icon: <MessageSquare size={ICON} />, verb: tr('newTab.chat.verb'), text: c.name, value: c.topicId,
           detail: c.projectPath ? tr('newTab.chat.in', { when, project: familyLabelForPath(c.projectPath) }) : tr('newTab.chat.when', { when }),
-          run: () => goTo(() => emit('topics:open-topic', { topicId: c.topicId, mode: 'permanent', reveal: true })),
+          ...(topics[c.topicId]?.archived ? { detail: tr('newTab.chat.closed', { when }) } : {}),
+          run: () => openChatAt(c.topicId),
+          warm: () => { const t = topics[c.topicId]; if (t) prefetchTopicTail(t); },
         };
       }
       case 'project':
@@ -309,10 +363,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return { ...base, icon: <Globe size={ICON} />, verb: tr('newTab.web.verb'), text: tr('newTab.quoted', { text: c.query }), value: c.query, run: () => navigate(toNavigableUrl(c.query)) };
       case 'file': {
         const folder = c.path.includes('/') ? c.path.slice(0, c.path.lastIndexOf('/')) : '';
+        const root = c.root ?? projectPath;
+        const project = root ? familyLabelForPath(root) : '';
         return {
           ...base, icon: <FileText size={ICON} />, verb: tr('newTab.file.verb'), text: c.path.slice(c.path.lastIndexOf('/') + 1), value: c.path,
-          detail: folder ? tr('newTab.file.in', { project: projectName ?? '', folder }) : tr('newTab.file.root', { project: projectName ?? '' }),
-          run: () => { if (projectPath) launch({ kind: 'file', projectPath, path: `${projectPath}/${c.path}` }); },
+          detail: folder ? tr('newTab.file.in', { project, folder }) : tr('newTab.file.root', { project }),
+          run: () => { if (root) launch({ kind: 'file', projectPath: root, path: `${root}/${c.path}` }); },
         };
       }
       case 'create-file':
@@ -325,6 +381,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           detail: !projectName ? tr('newTab.run.home') : tr(c.script ? 'newTab.run.script' : 'newTab.run.in', { project: projectName }),
           run: () => launch({ kind: 'terminal', projectPath, agent: 'shell', command: c.command, title: c.script }),
         };
+      case 'action': {
+        const action = actions.find((a) => a.id === c.id);
+        return { ...base, icon: action?.icon, text: action?.label ?? '', detail: action?.hint, value: c.id, run: () => { if (action) act(action.run); } };
+      }
       case 'agent':
         return { ...base, icon: <SquareTerminal size={ICON} />, verb: tr('newTab.agent.verb'), text: TERMINAL_AGENT_LABELS[normalizeTerminalAgent(c.agent)], detail: projectName ? tr('newTab.run.in', { project: projectName }) : tr('newTab.run.home'), value: c.agent, run: () => startAgent(normalizeTerminalAgent(c.agent)) };
       case 'place':
@@ -336,6 +396,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           ...base, value: row.id, text: row.label, verb: tr(row.record ? 'newTab.history.reopen' : 'newTab.seen.verb'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
           detail: [tr(row.record ? 'newTab.history.closed' : 'newTab.seen.when', { when }), row.detail].filter(Boolean).join(' · '),
+          keys: row.record && row.record === lastClosed ? shortcut('T', { shift: true }) : undefined,
+          mark: asked === 'history' ? text : undefined,
           forget: row.url && !row.record ? () => forget(row.url!) : undefined,
           run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) navigate(row.url); },
         };
@@ -406,9 +468,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     ...addable.filter((item) => !TERMINAL_AGENTS.has(item.id)).flatMap((item) => (item.id === 'browser' && projectPath
       ? [boxOf(item), { key: 'create:file', id: 'file', label: tr('newTab.create.file'), icon: <FilePlus size={15} />, run: () => askFor('file') }]
       : [boxOf(item)])),
-    // One agent needs no menu: the box is that agent.
-    ...(agentItems.length === 1 ? agentItems.map(boxOf)
-      : agentItems.length > 1 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }]
+    // One agent needs no menu, unless it is Claude Code, whose row says how it starts.
+    ...(agentItems.length === 1 && agentItems[0].id !== 'claude-code' ? agentItems.map(boxOf)
+      : agentItems.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }]
         // This machine has not answered yet: the box waits in its place, inert.
         : agents === null && addable.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => {} }] : []),
   ];
@@ -421,13 +483,31 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The keyboard ──────────────────────────────────────────────────────────
 
   const rows = candidates.map(wording);
+  const inShort = new Set(candidates.map((c) => c.key));
+  const wide = over && !asked && !hasImages ? wideResults(text, index, inShort).map((g) => ({ id: g.id, rows: keepOrder(g.rows.map((c) => ({ id: c.key, c })), wideRank.on === sameText ? wideRank.rank : null).map(({ c }) => ({ ...wording(c), mark: text })) })) : [];
+  // A chat that moves while the text stays the same (a turn that ends) must not
+  // move under the eyes: the first order given to a text is kept.
+  if (wideRank.on !== sameText && over) setWideRank({ on: sameText, rank: rankOf(wide.flatMap((g) => g.rows.map((r) => ({ id: r.key })))) });
+  const said: NewTabRow[] = messages.hits.map((hit, i) => ({
+    key: `message:${hit.sessionKey}:${hit.messageId ?? i}`, kind: 'message', value: hit.topicId!, icon: <MessageSquare size={ICON} />,
+    text: readableAnswers(hit.content).slice(0, 160).replace(/\s+/g, ' '), mark: text, verb: tr(hit.role === 'user' ? 'newTab.said.you' : 'newTab.said.agent'), detail: hit.topicName,
+    run: () => openChatAt(hit.topicId!, hit.messageId ?? undefined),
+  }));
   /** Everything the arrows walk, top to bottom as it is drawn. */
-  const choices: { key: string; run: () => void }[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...scripts, ...topSites] : rows;
+  const choices: { key: string; run: () => void; warm?: () => void }[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...scripts, ...topSites] : [...rows, ...wide.flatMap((g) => g.rows), ...said];
   const chosen = picked?.on === sameText ? choices.findIndex((c) => c.key === picked.key) : -1;
   // With a text the first row is already chosen; on the empty page nothing is,
   // and Enter there opens an empty chat.
   const activeAt = chosen >= 0 ? chosen : empty ? -1 : 0;
   const activeKey = choices[activeAt]?.key;
+  // The chat under the choice reads its tail ahead of Enter; a beat later, so
+  // it does not compete with the frame that draws the row.
+  const warmRef = useRef<(() => void) | undefined>(undefined);
+  warmRef.current = choices[activeAt]?.warm;
+  useEffect(() => {
+    const timer = setTimeout(() => warmRef.current?.(), 150);
+    return () => clearTimeout(timer);
+  }, [activeKey]);
   const optionId = (key: string) => `${listId}-${key}`;
   const pick = (key: string) => setPicked({ on: sameText, key });
 
@@ -467,6 +547,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       e.preventDefault();
       e.stopPropagation();
       closeTabSheet();
+      if (over) { noteCleared(text); over.onClose(); return; }
       if (picked) setPicked(null);
       else if (asked) setAsked(null);
       else if (text.length <= ESCAPE_CLEARS_MAX) { noteCleared(text); setText(''); }
@@ -481,17 +562,32 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     void Promise.all(pictures.map(readImage)).then((read) => setImages((prev) => [...prev, ...read]));
   };
 
-  const placeholder = tr(asked === 'web' ? 'newTab.placeholder.web' : asked === 'file' ? 'newTab.placeholder.file' : 'newTab.placeholder');
+  const placeholder = tr(asked ? PLACEHOLDER[asked] : 'newTab.placeholder');
+  const filtered = historyFilter.kind !== undefined || historyFilter.range !== 'all';
   const looksLikeCommand = candidates[0]?.kind === 'run';
   const option = (row: NewTabRow) => (
     <NewTabOption key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} enterLabel={tr('newTab.enter')} modLabel={MOD} forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)} />
   );
   const heading = 'mb-1.5 text-compact font-semibold text-app-text-secondary';
+  /** Over the page the rows scroll under the field; in a tab they are its card. */
+  const listed = !empty && rows.length > 0 && (
+    <div role={over ? 'group' : 'listbox'} id={over ? undefined : listId} aria-label={tr('newTab.results')} className={over ? '' : 'border-t border-app-border p-1.5'} data-testid="new-tab-rows">
+      {rows.map(option)}
+    </div>
+  );
+  const group = (id: string, title: string, list: NewTabRow[]) => list.length > 0 && (
+    <div key={id} role="group" aria-label={title} className="mt-3" data-testid={`new-tab-wide-${id}`}>
+      <p className={`${heading} px-2.5`}>{title}</p>
+      {list.map(option)}
+    </div>
+  );
+  const nothing = !empty && asked !== 'file' && asked !== 'files' && choices.length === 0
+    || (asked === 'files' && fileRoots.length > 0 && !!text.trim() && rows.length === 0 && fileRoots.every((r) => r.known));
 
   return (
     <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="browser-new-tab" onPaste={onPaste} aria-busy={busy}>
-      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28">
-        <div className="overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input">
+      <div className={over ? 'w-full pb-4' : 'mx-auto w-full max-w-178 px-3 pb-8 pt-3 @xl/newtab:px-4 @xl/newtab:pt-28'}>
+        <div className={over ? 'sticky top-0 z-10 border-b border-app-border bg-surface' : 'overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input'}>
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className="mt-2.5 flex-shrink-0 text-app-text-muted coarse:mt-3.5" aria-hidden="true" />
             <textarea
@@ -539,12 +635,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
               ))}
             </div>
           )}
-          {!empty && rows.length > 0 && (
-            <div id={listId} role="listbox" aria-label={tr('newTab.results')} className="border-t border-app-border p-1.5" data-testid="new-tab-rows">
-              {rows.map(option)}
-            </div>
-          )}
-          {!empty && rows.length > 2 && canConvert && (
+          {asked === 'history' && <HistoryFilters {...historyFilter} isMobile={isMobile} onChange={(next) => { setHistoryFilter(next); if (!isMobile) focusField(); }} />}
+          {!over && listed}
+          {!over && !empty && rows.length > 2 && canConvert && (
             <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted @max-xl/newtab:hidden" aria-hidden="true">
               <span className="flex items-center gap-1.5"><KeyHint>↑</KeyHint><KeyHint>↓</KeyHint>{tr('newTab.hint.move')}</span>
               <span className="flex items-center gap-1.5"><KeyHint>{MOD}</KeyHint><KeyHint>{tr('newTab.enter')}</KeyHint>{tr('newTab.hint.chat')}</span>
@@ -553,11 +646,39 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           )}
         </div>
         <p className="sr-only" role="status">
-          {!empty && rows.length > 0 ? tr(rows.length === 1 ? 'newTab.count.one' : 'newTab.count', { n: rows.length }) : ''}
+          {!empty && choices.length > 0 ? tr(choices.length === 1 ? 'newTab.count.one' : 'newTab.count', { n: choices.length }) : ''}
         </p>
 
+        {over && !empty && (
+          <div id={listId} role="listbox" aria-label={tr('newTab.results')} className="px-1.5 pt-1.5">
+            {asked === 'history' && <p className={`${heading} px-2.5 pt-1`}>{tr('palette.history')} <span data-testid="palette-history-count" className="font-normal">{rows.length}</span></p>}
+            {listed}
+            {wide.map((g) => group(g.id, tr(WIDE_TITLE[g.id]), g.rows))}
+            {group('messages', tr('palette.section.messages'), said)}
+          </div>
+        )}
+        {asked === 'files' && over?.roots.length === 0 && (
+          <p className="px-4 pt-4 text-center text-compact text-app-text-muted" data-testid="file-search-no-project">{tr('fileSearch.noProject', { keys: shortcut('P', { shift: true }) })}</p>
+        )}
+        {asked === 'files' && fileRoots.some((r) => r.failed) && (
+          <p role="alert" className="px-4 pt-3 text-compact text-app-text-muted" data-testid="file-search-partial">
+            {tr('newTab.filesFailed', { projects: fileRoots.filter((r) => r.failed).map((r) => familyLabelForPath(r.root)).join(', ') })}
+          </p>
+        )}
+        {over && !asked && messages.loading && <p className="px-4 pt-3 text-mini text-app-text-muted" data-testid="new-tab-searching">{tr('newTab.searching')}</p>}
+        {over && !asked && messages.failed && <p role="alert" className="px-4 pt-3 text-compact text-app-text-muted" data-testid="palette-search-error">{tr('palette.searchFailed')}</p>}
+        {nothing && (
+          <EmptyState
+            variant="panel"
+            title={tr(asked === 'history' && index.sources.history.length === 0 ? 'palette.noHistory' : asked === 'history' && filtered ? 'palette.historyFiltered' : 'palette.noResults')}
+            action={asked === 'history' && filtered && index.sources.history.length > 0
+              ? <Button variant="ghost" testId="history-filter-reset" onClick={() => { setHistoryFilter({ kind: undefined, range: 'all' }); focusField(); }}>{tr('palette.historyShowAll')}</Button>
+              : undefined}
+          />
+        )}
+
         {empty && (
-          <div id={listId} role="listbox" aria-label={tr('newTab.results')} className="mt-5 flex flex-col gap-4" data-testid="new-tab-empty">
+          <div id={listId} role="listbox" aria-label={tr('newTab.results')} className={`flex flex-col gap-4 ${over ? 'px-4 pt-4' : 'mt-5'}`} data-testid="new-tab-empty">
             {resume.length > 0 && (
               <div role="group" aria-label={tr('newTab.resume')} data-testid="new-tab-resume">
                 <p className={heading}>{projectName ? tr('newTab.resumeIn', { project: projectName }) : tr('newTab.resume')}</p>

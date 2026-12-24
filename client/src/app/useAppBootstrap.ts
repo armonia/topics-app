@@ -15,7 +15,6 @@ import { runNotificationAction } from '../lib/notify/notificationAction';
 import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
-import { importCommandPalette } from './commandPaletteChunk';
 import { loadNewTabPage } from '../lib/newTabChunk';
 import { prefetchLiveTerminals } from '../components/Shared/liveTerminalsLazy';
 
@@ -92,7 +91,6 @@ export function useAppBootstrap(): ComponentType | null {
   // (no requestIdleCallback) with a setTimeout fallback.
   useEffect(() => {
     const warm = () => {
-      void importCommandPalette().catch(reportLoadFailure);
       // Its first letter must find the field already there (NEWTAB-ARC-01).
       void loadNewTabPage().catch(reportLoadFailure);
       prefetchLiveTerminals();

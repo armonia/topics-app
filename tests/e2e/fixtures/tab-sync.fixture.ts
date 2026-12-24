@@ -49,14 +49,14 @@ export class TabSyncPage {
 
   /** Open a pane type via the add-pane (+) menu */
   async openPaneByType(typeName: string | RegExp): Promise<void> {
-    const addPaneBtn = this.page.getByTitle("Add pane");
+    const addPaneBtn = this.page.locator('[role="main"] [data-testid="new-tab-button"]');
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 
-    const addMenu = this.page.locator('[data-testid="pane-add-menu"]').first();
+    const addMenu = this.page.locator('[data-testid="new-tab-create"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
 
-    const menuButtons = addMenu.locator("button");
+    const menuButtons = addMenu.locator('[role="option"]');
     const count = await menuButtons.count();
     for (let i = 0; i < count; i++) {
       const text = ((await menuButtons.nth(i).textContent()) || "").trim();

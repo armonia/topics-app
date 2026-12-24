@@ -1,0 +1,61 @@
+/**
+ * The new-tab field over the page: ⌘K, ⌘P and ⇧⌘P (NEWTAB-ARC-06). The same
+ * component as in a tab, so the rows, their order and their words cannot differ;
+ * what is chosen opens in a tab of its own and this closes.
+ */
+import { useMemo, useRef } from 'react';
+import { MODAL_LAYER, MODAL_PANEL, MODAL_VEIL } from '../../lib/modalStyles';
+import { useExitGhost } from '../../lib/exitGhost';
+import { fieldDoors } from '../../lib/newTabLaunch';
+import { useMobile } from '../../hooks/useMobile';
+import { useModalDialog } from '../../hooks/useModalDialog';
+import { useT } from '../../hooks/useT';
+import { NewTabPage, type FieldScope } from '../Browser/NewTabPage';
+import { DoorSheet, DoorSheetHeader } from './DoorSheet';
+
+/** Fixed, whatever it lists: sized by its rows the card would jump at every key. */
+const HEIGHT = 'min(76vh, 600px)';
+
+export function FieldOver({ scope, projectPath, roots, onClose }: {
+  scope: FieldScope | null;
+  /** The project in front: a chat is born there, its files and scripts are named. */
+  projectPath?: string;
+  /** Where ⌘P looks: the project in front, then the open ones. */
+  roots: readonly string[];
+  onClose: () => void;
+}) {
+  const tr = useT();
+  const { isMobile } = useMobile();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // The field takes the caret itself, before the first paint.
+  useModalDialog({ open: true, onClose, panelRef });
+  useExitGhost(rootRef, true, 'modal');
+  const seat = useMemo(() => ({ paneId: 'field-over', elsewhere: onClose }), [onClose]);
+  const over = useMemo(() => ({ scope, roots, onClose }), [scope, roots, onClose]);
+  const field = <NewTabPage key={scope ?? 'all'} seat={seat} over={over} projectPath={projectPath} onNavigate={(url) => { onClose(); fieldDoors().openUrl(url); }} />;
+  return (
+    <div
+      ref={rootRef}
+      data-testid="command-palette"
+      data-scope={scope ?? 'all'}
+      className={`fixed inset-0 ${MODAL_LAYER} flex items-start justify-center pt-[12vh]`}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr('palette.sheetTitle')}
+    >
+      <div className={isMobile ? 'fixed inset-0 bg-scrim modal-backdrop-enter' : MODAL_VEIL} data-testid="command-palette-veil" aria-hidden="true" />
+      {isMobile ? (
+        <DoorSheet panelRef={panelRef} ariaLabel={tr('palette.sheetTitle')} testId="command-palette-sheet" onClick={(e) => e.stopPropagation()}>
+          <DoorSheetHeader title={tr('palette.sheetTitle')} onClose={onClose} closeLabel={tr('common.close')} />
+          {field}
+        </DoorSheet>
+      ) : (
+        <div ref={panelRef} className={`relative mx-4 flex w-full max-w-178 flex-col ${MODAL_PANEL}`} style={{ height: HEIGHT }} onClick={(e) => e.stopPropagation()}>
+          {field}
+        </div>
+      )}
+    </div>
+  );
+}

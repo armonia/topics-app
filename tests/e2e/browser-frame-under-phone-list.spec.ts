@@ -75,8 +75,8 @@ test.describe.serial("a browser tab behind the phone's list", () => {
       await resetPaneStore(page.request, []);
       await page.goto("/");
       await page.keyboard.press("Escape");
-      await page.getByTestId("pane-add-menu-trigger").first().click();
-      await page.getByTestId("pane-add-menu-browser").click();
+      await page.getByTestId("new-tab-button").first().click();
+      await page.getByTestId("new-tab-create-browser").click();
       const pane = page.locator("[data-browser-pane]").first();
       await expect(pane).toBeVisible({ timeout: 10_000 });
       const address = pane.getByRole("textbox").first();

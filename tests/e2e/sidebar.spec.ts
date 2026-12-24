@@ -960,7 +960,7 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
         };
       };
       return {
-        piu: read(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
+        piu: read(side.querySelector('[data-testid="new-tab-button"]')),
         cerca: read(side.querySelector('button[aria-label^="Search"]')),
       };
     });
@@ -996,7 +996,7 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
       const r = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : -1);
       const riga = side.querySelector('[role="treeitem"]');
       return {
-        piu: r(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
+        piu: r(side.querySelector('[data-testid="new-tab-button"]')),
         cerca: r(side.querySelector('button[aria-label^="Search"]')),
         riga: r(riga),
       };

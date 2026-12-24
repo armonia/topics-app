@@ -93,16 +93,16 @@ test.describe("Command Palette", () => {
     await expect(commandPalettePage.overlay).toBeVisible();
     await commandPalettePage.searchInput.fill("E2E-Cmd");
     await expect(
-      commandPalettePage.overlay.locator('[data-cmd-idx="1"]')
+      commandPalettePage.overlay.getByRole("option").nth(1)
     ).toBeVisible();
 
     // First item (index 0) should have aria-selected=true
-    const firstItem = commandPalettePage.overlay.locator('[data-cmd-idx="0"]');
+    const firstItem = commandPalettePage.overlay.getByRole("option").nth(0);
     await expect(firstItem).toHaveAttribute("aria-selected", "true");
 
     // Press ArrowDown - second item should become selected
     await page.keyboard.press("ArrowDown");
-    const secondItem = commandPalettePage.overlay.locator('[data-cmd-idx="1"]');
+    const secondItem = commandPalettePage.overlay.getByRole("option").nth(1);
     await expect(secondItem).toHaveAttribute("aria-selected", "true");
     await expect(firstItem).toHaveAttribute("aria-selected", "false");
 
@@ -159,18 +159,14 @@ test.describe("Command Palette", () => {
     await goToApp(page);
 
     // --- Part A: Theme toggle ---
-    // Theme + Settings moved from result options into ActionPill <button>s in
-    // the palette's bottom bar (CommandPalette.tsx). The theme pill (named
-    // after the current theme, hence the test id) cycles
-    // themeMode light→dark→system on each click (useTheme.toggleTheme) and
-    // closes the palette; themeMode persists to localStorage['theme']. Any
-    // single click advances to a distinct mode, so the stored value changes.
+    // The theme is a command found by name: it cycles light, dark, system.
     await commandPalettePage.open();
     await expect(commandPalettePage.overlay).toBeVisible();
     await expect(commandPalettePage.searchInput).toBeFocused();
 
     const themeBefore = await page.evaluate(() => localStorage.getItem("theme"));
-    const themePill = commandPalettePage.overlay.getByTestId("palette-theme-pill");
+    await commandPalettePage.searchInput.fill("cambia tema");
+    const themePill = commandPalettePage.overlay.locator('[data-kind="action"][data-value="theme"]');
     await expect(themePill).toBeVisible();
     await themePill.click();
     await expect(commandPalettePage.overlay).toBeHidden();
@@ -184,11 +180,7 @@ test.describe("Command Palette", () => {
     await commandPalettePage.open();
     await expect(commandPalettePage.overlay).toBeVisible();
 
-    // Le voci di creazione non sono più pill in fondo: sono RIGHE nella sezione
-    // «Crea» (2026-08-06), così frecce e ↵ le raggiungono e si possono cercare
-    // — da una pill la tastiera non ci arrivava. Il testid è il contratto:
-    // l'etichetta è appena cambiata («New Chat» → «Chat») e cambierà ancora.
-    const newChatPill = commandPalettePage.overlay.getByTestId("cmdk-add-new-chat");
+    const newChatPill = commandPalettePage.overlay.getByTestId("new-tab-create-new-chat");
     await expect(newChatPill).toBeVisible();
     await newChatPill.click();
 
@@ -254,21 +246,6 @@ test.describe("Command Palette", () => {
       commandPalettePage.overlay.locator('[role="listbox"]')
     ).toBeVisible();
 
-    // Test 3: Category headers render (localized) — a matched topic sits under
-    // the "Topic" header; file results would sit under a "File" header.
-    await expect(
-      commandPalettePage.overlay.getByText("Topic", { exact: true })
-    ).toBeVisible();
-
-    // The bottom bar keeps the theme pill and no settings pill any more:
-    // each form opens by its own name, where it is used (SETHOME-01).
-    await expect(
-      commandPalettePage.overlay.getByRole("button", { name: /^Tema/ })
-    ).toBeVisible();
-    await expect(
-      commandPalettePage.overlay.getByRole("button", { name: /^Impostazioni/ })
-    ).toHaveCount(0);
-
     // Test 4: Selecting an option closes the palette (same close mechanism for file results)
     await topicOption.click();
     await expect(commandPalettePage.overlay).toBeHidden();
@@ -330,10 +307,10 @@ test.describe("Command Palette", () => {
 
     // Verify both results appear (assistant and user)
     await expect(
-      commandPalettePage.overlay.getByText(/Assistant:/)
+      commandPalettePage.overlay.getByText("Agente", { exact: true })
     ).toBeVisible();
     await expect(
-      commandPalettePage.overlay.getByText(/You:/)
+      commandPalettePage.overlay.getByText("Tu", { exact: true })
     ).toBeVisible();
 
     // Select a message result and verify palette closes
@@ -415,7 +392,8 @@ test.describe("Command Palette", () => {
     for (let i = 0; i < 3; i++) {
       await commandPalettePage.open();
       await expect(commandPalettePage.overlay).toBeVisible();
-      const themePill = commandPalettePage.overlay.getByTestId("palette-theme-pill");
+      await commandPalettePage.searchInput.fill("cambia tema");
+    const themePill = commandPalettePage.overlay.locator('[data-kind="action"][data-value="theme"]');
       await expect(themePill).toBeVisible();
       await themePill.click();
       // Palette close (onClose) and the theme change (onToggleTheme) are batched
@@ -553,12 +531,7 @@ test.describe("Command Palette", () => {
       commandPalettePage.overlay.getByText(/Messaggi/i)
     ).toBeVisible({ timeout: 5000 });
 
-    // Verify category headers are present. Localised: "Azioni"/"Argomenti"
-    // for actions/topics, "Messaggi" for messages.
-    const actionsHeader = commandPalettePage.overlay.getByText(/Azioni|Argomenti/i);
-    const messagesHeader = commandPalettePage.overlay.getByText(/Messaggi/i);
-
-    await expect(messagesHeader).toBeVisible();
+    await expect(commandPalettePage.overlay.getByTestId("new-tab-wide-messages").getByRole("option")).toHaveCount(1);
 
     await commandPalettePage.close();
   });
@@ -697,10 +670,8 @@ test.describe("Command Palette", () => {
     await page.locator('[role="main"] [draggable="true"]').first().click();
     const tabsBefore = await page.locator('[role="main"] [draggable="true"]').count();
 
-    // Palette: the action row renders in the 'action' category… (exact match:
-    // the localized name of the settings pill contains the same word)
+    // The action is what its name leads to.
     await commandPalettePage.search("reimposta");
-    await expect(commandPalettePage.overlay.getByText("Azioni", { exact: true })).toBeVisible({ timeout: 3000 });
     const actionRow = commandPalettePage.overlay
       .getByRole("option")
       .filter({ hasText: "Reimposta pannelli" });
@@ -741,58 +712,6 @@ test.describe("Command Palette", () => {
     );
 
     await page.unroute("**/api/search");
-    await commandPalettePage.close();
-  });
-
-  // CMD-06: the flat keyboard order must follow the VISUAL order — the LEFT
-  // column (Projects) before the RIGHT column (everything else). Regression:
-  // `allItems` led with the right column while the render puts Projects on the
-  // left, so index 0 (initial aria-selected) landed on the top-RIGHT row and
-  // ↑↓ zig-zagged across columns. Guard: every left-section `data-cmd-idx`
-  // precedes every right-section one.
-  test("PALETTE-ORD: left column indices precede right column indices", async ({
-    commandPalettePage,
-    page,
-    request,
-  }) => {
-    test.info().annotations.push({ type: "spec", description: "CMD-06" });
-    // A PROJECT shows in the left column; it is derived from a topic's
-    // projectPath (CommandPalette.tsx:275), whose basename shares the "E2E-Cmd"
-    // prefix with the seeded topics — so one query lights up BOTH columns.
-    const projectHost = await createTopic(request, `E2E-CmdProjHost-${TS}`, {
-      projectPath: canonicalTmpDir("E2E-CmdProj"),
-    });
-    topicIds.push(projectHost.id);
-    await resetPaneStore(request, [...seededPaneIds, projectHost.id]);
-
-    await goToApp(page);
-    await commandPalettePage.open();
-    await commandPalettePage.searchInput.fill("E2E-Cmd");
-
-    const overlay = commandPalettePage.overlay;
-    // Query mode renders a 2-col grid: the projects <section> (no role) on the
-    // left and the results <section role="listbox"> on the right.
-    const left = overlay.locator('section:not([role="listbox"]) [data-cmd-idx]');
-    const right = overlay.locator('section[role="listbox"] [data-cmd-idx]');
-    await expect(left.first()).toBeVisible();
-    await expect(right.first()).toBeVisible();
-
-    const idxOf = (loc: import("@playwright/test").Locator) =>
-      loc.evaluateAll((els: Element[]) =>
-        els.map((e) => Number(e.getAttribute("data-cmd-idx"))),
-      );
-    const leftIdx = await idxOf(left);
-    const rightIdx = await idxOf(right);
-    expect(
-      leftIdx.length,
-      "a project row must be present in the left column",
-    ).toBeGreaterThan(0);
-    expect(
-      rightIdx.length,
-      "a result row must be present in the right column",
-    ).toBeGreaterThan(0);
-    expect(Math.max(...leftIdx)).toBeLessThan(Math.min(...rightIdx));
-
     await commandPalettePage.close();
   });
 });

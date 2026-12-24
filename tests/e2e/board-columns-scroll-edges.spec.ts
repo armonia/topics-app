@@ -83,7 +83,7 @@ async function openBoard(page: Page) {
     // Keep the config's preset and showDone: only the per-board view choices start clean.
     for (const k of Object.keys(localStorage)) if (viewKeys.some((v) => k === v || k.startsWith(`${v}:`))) localStorage.removeItem(k);
   });
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(`[data-task-card="${firstTodo[ID_A]}"]`)).toBeVisible({ timeout: 15000 });

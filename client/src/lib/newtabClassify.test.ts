@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  indexNewTab, mergeLateRows, newTabCandidates, scriptCommand, slugNewTabNoteName,
+  indexNewTab, mergeLateRows, newTabCandidates, openFileCandidates, projectCandidates, scriptCommand, slugNewTabNoteName, wideResults,
   type NewTabSources,
 } from './newtabClassify';
 
@@ -33,6 +33,7 @@ const base: NewTabSources = {
   ],
   historyWords: ['cronologia', 'history'],
   slashCommands: ['/status', '/model'],
+  actions: [{ id: 'theme', label: 'Theme', hint: 'Now: dark' }, { id: 'reset-panels', label: 'Put the panels together', hint: 'The tabs stay open' }],
   agents: [{ id: 'codex', words: ['codex', 'Codex'] }, { id: 'kimi-code', words: ['kimi-code', 'Kimi Code', 'kimi'] }],
   projectPath: P,
   canConvert: true,
@@ -41,6 +42,32 @@ const index = indexNewTab(base);
 const kinds = (text: string, over: Partial<NewTabSources> = {}, opts = {}) =>
   newTabCandidates(text, indexNewTab({ ...base, ...over }), opts).map((c) => c.kind);
 const first = (text: string) => newTabCandidates(text, index)[0];
+
+describe('the wide list over the page', () => {
+  const shownOf = (text: string) => new Set(newTabCandidates(text, index).map((r) => r.key));
+  test('holds what the short one left out, and nothing twice', () => {
+    const many = indexNewTab({ ...base, chats: Array.from({ length: 80 }, (_, i) => ({ id: `n${i}`, name: `Cloud ${i}`, at: i, projectPath: P })) });
+    const shown = new Set(newTabCandidates('cloud', many).map((r) => r.key));
+    const chats = wideResults('cloud', many, shown).find((g) => g.id === 'chats')!;
+    expect(chats.rows).toHaveLength(50);
+    expect(chats.rows.some((r) => shown.has(r.key))).toBe(false);
+  });
+  test('an action is found by its explanation too, and by its name in the short list', () => {
+    expect(wideResults('stay open', index, shownOf('stay open')).find((g) => g.id === 'actions')?.rows).toEqual([{ key: 'action:reset-panels', kind: 'action', id: 'reset-panels' }]);
+    expect(first('panels')).toEqual({ key: 'action:reset-panels', kind: 'action', id: 'reset-panels' });
+    expect(kinds('panels')[1]).toBe('ask');
+    expect(first('panels?').kind).toBe('ask');
+  });
+  test('files by name come from every project at hand, the own ones without a root', () => {
+    const rows = openFileCandidates('store', [{ root: P, files: base.files }, { root: '/work/cloud', files: ['lib/store.go'] }], P);
+    expect(rows.map((r) => (r.kind === 'file' ? [r.root, r.path] : null))).toEqual(expect.arrayContaining([[undefined, 'src/store.ts'], ['/work/cloud', 'lib/store.go']]));
+    expect(openFileCandidates(' ', [{ root: P, files: base.files }], P)).toEqual([]);
+  });
+  test('the projects alone are all there before a letter', () => {
+    expect(projectCandidates('', index)).toHaveLength(2);
+    expect(projectCandidates('gard', index).map((r) => r.key)).toEqual([`project:${P}`]);
+  });
+});
 
 describe('what each text does', () => {
   test('a dollar stuck to a word is a variable of a question, never a command', () => {

@@ -48,7 +48,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 
 const BAR = '[data-testid="mobile-chrome-bar"]';
 const SEARCH = '[data-testid="mobile-chrome-search"]';
-const PENCIL = '[data-testid="pane-add-menu-trigger"]';
+const PENCIL = '[data-testid="new-tab-button"]';
 const WAITING = '[data-testid="mobile-chrome-waiting"]';
 const COLUMN = '[aria-label="Topics sidebar"]';
 const SCROLLER = `${COLUMN} .sidebar-column`;
@@ -379,10 +379,10 @@ test("MOBILE-CHROME-12: tap sulla matita apre la bozza, senza menu", async ({ pa
   await expect(page.locator(COLUMN)).toBeHidden();
   await expect.poll(() => visibleMessages(page)).toBe(0);
   await expect(page.locator('[data-testid="chat-message-input"]')).toBeVisible();
-  await expect(page.locator('[data-testid="pane-add-menu"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="browser-new-tab"]')).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async ({ page }) => {
+test("MOBILE-CHROME-12b: pressione lunga apre il campo della nuova tab, senza chat", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-12" });
   await open(page);
 
@@ -394,7 +394,7 @@ test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async 
   // a real finger (desktop WebKit), and React only needs the event to be named
   // `touchstart` and to carry the touches.
   await page.evaluate(() => {
-    const btn = document.querySelector('[data-testid="pane-add-menu-trigger"]') as HTMLElement;
+    const btn = document.querySelector('[data-testid="new-tab-button"]') as HTMLElement;
     const r = btn.getBoundingClientRect();
     const touch = { identifier: 1, target: btn, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     const touchEvent = (type: string, touches: unknown[], changed: unknown[]) => {
@@ -414,13 +414,9 @@ test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async 
     });
   });
 
-  // The menu is there, populated (the same list as the desktop, not a subset),
-  // and no chat has opened: the drawer is still there.
-  const menu = page.locator('[data-testid="pane-add-menu"]');
-  await expect(menu).toBeVisible();
-  expect(await menu.locator("button").count()).toBeGreaterThanOrEqual(3);
-  await expect(page.locator(COLUMN)).toBeVisible();
-
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
+  // The field of a new tab is there with everything one can create, and no chat has opened.
+  const create = page.locator('[data-testid="new-tab-create"]:visible');
+  await expect(create).toBeVisible();
+  expect(await create.locator('[role="option"]').count()).toBeGreaterThanOrEqual(3);
+  await expect(page.locator('[data-testid="chat-message-input"]:visible')).toHaveCount(0);
 });

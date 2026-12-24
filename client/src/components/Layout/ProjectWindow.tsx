@@ -83,6 +83,8 @@ export interface ProjectWindowPaneProps {
   pendingTerminalSessionId?: string;
   pendingTerminalType?: TerminalAgentType;
   pendingNearPaneId?: string;
+  /** The request itself, by identity: it is served once however many times it is drawn. */
+  pendingPaneRequest?: object | null;
   onPendingPaneConsumed?: () => void;
   // groupId = the tab bar whose "+ new chat" was clicked, so the chat lands there
   onNewChat?: (groupId?: string) => void;
@@ -159,7 +161,7 @@ export function ProjectWindowPane({
   onFocusPanel, onClosePanel: _onClosePanel,
   getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
   sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, onPendingPaneConsumed, onNewChat,
+  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, pendingPaneRequest, onPendingPaneConsumed, onNewChat,
   pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, onPendingFocusConsumed,
   onActiveTopicChange, onOpenPanesChange, onToggleFissato, isFissato, isVisible: windowVisible = true,
   chromeless = false, titleSlot = null, titleTabSlot = null, onTitleTab,
@@ -219,6 +221,7 @@ export function ProjectWindowPane({
     pendingTerminalSessionId,
     pendingTerminalType,
     pendingNearPaneId,
+    pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,

@@ -259,7 +259,7 @@ async function navigateAndOpenTerminal(page: Page, terminalPage: TerminalPage) {
   // Testid e non `getByRole("button")`: dal 2026-08-06 le righe del menu "+"
   // dichiarano `role="menuitem"` (sono dentro un `role="menu"`), quindi il
   // ruolo implicito di bottone non c'è più. Il testid è il contratto stabile.
-  const shellBtn = page.getByTestId("pane-add-menu-shell");
+  const shellBtn = page.getByTestId("new-tab-create-shell");
   await shellBtn.waitFor({ state: "visible", timeout: 5_000 });
   await shellBtn.click();
 

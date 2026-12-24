@@ -134,6 +134,7 @@ export interface UseProjectLayoutArgs {
   pendingTerminalType?: TerminalAgentType;
   /** The pane the pending one lands beside (the chat that asked). */
   pendingNearPaneId?: string;
+  pendingPaneRequest?: object | null;
   onPendingPaneConsumed?: () => void;
   pendingFocusTopicId?: string | null;
   // Group the chat should land in (set when the user clicks a specific tab
@@ -253,6 +254,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     pendingTerminalSessionId,
     pendingTerminalType,
     pendingNearPaneId,
+    pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,
@@ -1411,8 +1413,14 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   handleAddPaneWhenEmptyRef.current = handleAddPaneWhenEmpty;
 
   // --- Pending pane request from sidebar ---
+  // ONE PANE PER REQUEST. The effect runs again on every new group and on every
+  // draw of App (the callback that clears the request is new each time): a draw
+  // between the answer and the clearing opened a second tab for one ⌘T.
+  const servedRequestRef = useRef<object | null>(null);
   useEffect(() => {
     if (pendingPane) {
+      if (pendingPaneRequest && servedRequestRef.current === pendingPaneRequest) return;
+      servedRequestRef.current = pendingPaneRequest ?? null;
       if (pendingPane === 'terminal' && pendingTerminalSessionId) {
         const paneId = createPaneId('terminal', pendingTerminalSessionId);
         const existing = panes.find(p => p.id === paneId);
@@ -1470,6 +1478,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     pendingTerminalSessionId,
     pendingTerminalType,
     pendingNearPaneId,
+    pendingPaneRequest,
     groups,
     focusedGroupId,
     panes,

@@ -16,7 +16,7 @@ interface TopicsMenuPortalProps {
   sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
   splitLayoutAvailable: boolean;
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
+  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
   handleReopenClosedTab: ComponentProps<typeof TopicsMenuItems>['onReopenClosedTab'];

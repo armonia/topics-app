@@ -60,7 +60,7 @@ const HEADER_TOGGLE = '[data-testid="sidebar-collapse"]';
  *  whole below about 302 (`.sidebar-header` in index.css). */
 const WORD_COLUMN = 320;
 const SEARCH = `${SIDEBAR} [aria-label="Search, open the command palette"]`;
-const ADD = `${SIDEBAR} [data-testid="pane-add-menu-trigger"]`;
+const ADD = `${SIDEBAR} [data-testid="new-tab-button"]`;
 const BAR = ".pane-chrome-bar";
 const BAR_TOGGLE = `${BAR} button[aria-label="Toggle sidebar"]`;
 const BAR_FIRST_TAB = `${BAR} [data-testid^="pane-tab-"]`;

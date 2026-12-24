@@ -365,8 +365,7 @@ test.describe("newtab-arc", () => {
     await openNewTab(page, browserProcessPageV2);
     // The seeded tab has a name; the one the app opens has none until it goes somewhere.
     const known = await tabsOf(page);
-    await page.getByTestId("project-window").getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-browser").click();
+    await page.getByTestId("project-window").getByTestId("new-tab-button").first().click();
     await expect.poll(async () => (await tabsOf(page)).length).toBe(known.length + 1);
     const id = (await tabsOf(page)).find((t) => !known.includes(t))!;
     const tab = page.getByTestId("project-window").getByTestId(`pane-tab-${id}`);
@@ -607,4 +606,100 @@ test.describe("newtab-arc", () => {
       )
       .toBe(404);
   });
+  // ── The same field from everywhere (NEWTAB-ARC-06) ────────────────────────
+
+  const over = (page: Page) => page.getByTestId("command-palette");
+  /** What a list says, row by row, without the seat that says it. */
+  const rowsOf = (scope: Locator) => scope.locator('[data-testid="new-tab-rows"] [data-testid="new-tab-row"]')
+    .evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.kind}:${(el as HTMLElement).dataset.value}`));
+
+  test("NEWTAB-ARC-06: ⌘T opens the field here, and no key typed after it is lost", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await openNewTab(page, browserProcessPageV2);
+    const before = await tabsOf(page);
+    await page.keyboard.press("Meta+t");
+    await page.keyboard.type("straight away");
+    await expect.poll(async () => (await tabsOf(page)).length).toBeGreaterThan(before.length);
+    // One press, one tab: it used to be two.
+    await page.keyboard.press("Shift");
+    expect(await tabsOf(page)).toHaveLength(before.length + 1);
+    const id = (await tabsOf(page)).find((t) => !before.includes(t))!;
+    await expect(page.locator(`[data-browser-pane="${id.replace("browser:", "")}"]`).getByTestId("browser-new-tab-input")).toHaveValue("straight away");
+  });
+
+  test("NEWTAB-ARC-06b: ⌘K is the same field over the page, with the same rows for the same text", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    await expect(scope.getByTestId("new-tab-scripts")).toContainText("arc:hello");
+    const input = scope.getByTestId("browser-new-tab-input");
+    for (const text of ["arc:hello", "GUIDE.md", "example.it", "touch arc-ran && ls", "guide"]) {
+      await input.fill(text);
+      await expect(scope.getByTestId("new-tab-row").first()).toBeVisible();
+      if (text === "GUIDE.md") await expect(active(scope)).toHaveAttribute("data-kind", "file");
+      const inTab = await rowsOf(scope);
+      await input.fill("");
+      await page.keyboard.press("Meta+k");
+      await over(page).getByTestId("browser-new-tab-input").fill(text);
+      await expect.poll(() => rowsOf(over(page)), { message: text }).toEqual(inTab);
+      await page.keyboard.press("Escape");
+      await expect(over(page)).toHaveCount(0);
+    }
+  });
+
+  test("NEWTAB-ARC-06c: what is chosen over the page opens in a tab of its own, and the page stays", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await openNewTab(page, browserProcessPageV2);
+    const before = await tabsOf(page);
+    await page.keyboard.press("Meta+p");
+    await expect(over(page)).toHaveAttribute("data-scope", "files");
+    await over(page).getByTestId("browser-new-tab-input").fill("guide");
+    const file = over(page).locator('[data-testid="new-tab-row"][data-kind="file"]');
+    await expect(file.first()).toHaveAttribute("data-value", "GUIDE.md");
+    await page.keyboard.press("Enter");
+    await expect(over(page)).toHaveCount(0);
+    await expect(page.locator('[data-testid="file-pane"] .cm-content')).toContainText("The guide", { timeout: 20_000 });
+    const after = await tabsOf(page);
+    expect(after, "every tab that was there is still there").toEqual(expect.arrayContaining(before));
+    expect(after).toHaveLength(before.length + 1);
+  });
+
+  test("NEWTAB-ARC-06d: over the page a command nobody declared goes to the chat too", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" }, { type: "spec", description: "NEWTAB-ARC-03" });
+    const chat = await recordChat(page);
+    const terminals: string[] = [];
+    page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/terminal/sessions")) terminals.push(r.url()); });
+    await openNewTab(page, browserProcessPageV2);
+    await page.keyboard.press("Meta+k");
+    const input = over(page).getByTestId("browser-new-tab-input");
+    for (const text of ["touch arc-ran && ls", "$this->name fails"]) {
+      await input.fill(text);
+      await expect(active(over(page)), text).toHaveAttribute("data-kind", "ask");
+    }
+    await page.keyboard.press("Enter");
+    await expect.poll(() => chat.sent.length, { timeout: 20_000 }).toBe(1);
+    expect(chat.sent[0]).toContain("$this->name fails");
+    expect(terminals).toEqual([]);
+    await expect(over(page)).toHaveCount(0);
+  });
+
+  test("NEWTAB-ARC-06e: the theme, the layout and every form are found by name", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await openNewTab(page, browserProcessPageV2);
+    await page.keyboard.press("Meta+k");
+    const input = over(page).getByTestId("browser-new-tab-input");
+    const action = (id: string) => over(page).locator(`[data-testid="new-tab-row"][data-kind="action"][data-value="${id}"]`);
+    for (const [text, id] of [["tema", "theme"], ["pannelli", "reset-panels"], ["worktree", "home-worktrees"], ["regole", "home-mailRules"], ["provider", "home-providers"]] as const) {
+      await input.fill(text);
+      await expect(action(id), text).toHaveCount(1);
+    }
+    await input.fill("cambia tema");
+    const hint = action("theme");
+    const was = await hint.textContent();
+    await hint.click();
+    await expect(over(page), "done, and out of the way").toHaveCount(0);
+    await page.keyboard.press("Meta+k");
+    await input.fill("cambia tema");
+    await expect(action("theme"), "the row says the theme that is now on").not.toHaveText(was!);
+  });
+
 });

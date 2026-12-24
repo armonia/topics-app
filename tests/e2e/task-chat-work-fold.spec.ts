@@ -207,8 +207,8 @@ test.describe("Il lavoro dell'agente in una chat di task", () => {
     await goToApp(page);
     // The global board: the card lives on a /tmp project, not on an open
     // project window.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 20_000 });
     // Inside the board: the same text also lives on the chat's task strip,
     // which here sits behind and is not clickable.
