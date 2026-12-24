@@ -136,7 +136,37 @@ export function removeToolGrant(pattern: string): boolean {
   }
 }
 
-/** La decisione, letta dal DB. Il guscio sottile sopra `decideGrant`. */
-export function decideGrantForTool(toolName: string): GrantDecision {
-  return decideGrant({ toolName, patterns: listGrantPatterns() });
+// ─── Project-scoped grants ("Always allow in this project") ───────────
+
+/** Patterns granted for one project only. An empty list when the table is missing. */
+export function listProjectGrantPatterns(projectId: string): string[] {
+  try {
+    const rows = getDatabase()
+      .prepare('SELECT pattern FROM project_tool_grants WHERE project_id = ?')
+      .all(projectId) as { pattern: string }[];
+    return rows.map((r) => r.pattern);
+  } catch {
+    return [];
+  }
+}
+
+/** Writes a project grant. Idempotent, same pattern rules as the global one. */
+export function addProjectToolGrant(projectId: string, pattern: string, sessionKey?: string | null): boolean {
+  const p = pattern.trim();
+  if (!projectId || !p || p === '*') return false;
+  try {
+    getDatabase()
+      .prepare('INSERT OR IGNORE INTO project_tool_grants (project_id, pattern, created_at, created_by_session) VALUES (?, ?, ?, ?)')
+      .run(projectId, p, new Date().toISOString(), sessionKey ?? null);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The decision with the project's own grants added to the global ones. */
+export function decideGrantForToolInProject(toolName: string, projectId: string | null | undefined): GrantDecision {
+  const patterns = listGrantPatterns();
+  if (projectId) patterns.push(...listProjectGrantPatterns(projectId));
+  return decideGrant({ toolName, patterns });
 }

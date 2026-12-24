@@ -173,6 +173,19 @@ describe("the branch is a new chat with the same history, and the original does 
     expect(branch.mcpPolicy ?? null).toBeNull();
   });
 
+  test("a branch of a chat pinned on ask stays ask under a yolo default", async () => {
+    ctx.db.run("UPDATE app_settings SET default_permission_policy = 'yolo' WHERE id = 1");
+    try {
+      const parent = chat(turns(1), { permissionPolicy: "ask", autonomyLevel: "ask" });
+      const res = await fork(parent);
+      expect(res.ok).toBe(true);
+      const branch = (await res.json()) as Topic;
+      expect(ctx.db.prepare("SELECT permission_policy, autonomy_level FROM topics WHERE id = ?").get(branch.id)).toEqual({ permission_policy: "ask", autonomy_level: "ask" });
+    } finally {
+      ctx.db.run("UPDATE app_settings SET default_permission_policy = NULL WHERE id = 1");
+    }
+  });
+
   test("the copy spends nothing: measured cost and tokens do not move, the model and the latency stay", async () => {
     const t = chat([
       { id: "u0", role: "user", content: "hi" },

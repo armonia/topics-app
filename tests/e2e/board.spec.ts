@@ -24,9 +24,9 @@ import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjec
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state left behind by the specs before it. See fixtures/hermetic.ts.
@@ -43,7 +43,7 @@ const BASE = E2E_BASE;
 // OSes.
 const PROJECT_PATH = `${realpathSync("/tmp")}/e2e-board-${Date.now()}`;
 
-const PROJECT_ID = boardIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 
 let projectTopicId: string | null = null;
 const createdTasks: string[] = [];
@@ -53,6 +53,7 @@ async function apiCreateTask(
   body: { text: string; status?: string },
   projectId = PROJECT_ID,
 ): Promise<{ id: string; status: string }> {
+  await ensureBoardProject(request, projectId);
   const res = await request.post(`${BASE}/api/boards/${projectId}/tasks`, { data: body });
   expect(res.ok()).toBe(true);
   const task = (await res.json()) as { id: string; status: string };
@@ -543,7 +544,7 @@ test.describe("Kanban board", () => {
    */
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
-    const OTHER_ID = boardIdForPath(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
+    const OTHER_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
     await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
     await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
 
@@ -779,7 +780,7 @@ test.describe("Kanban board", () => {
   test("BOARD-07: Board generale opens from the standalone + menu and crosses projects", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-06" });
     // Seed tasks on TWO boards: the project one + a second ad-hoc board.
-    const otherId = "otherproj-e2e001";
+    const otherId = boardIdFor(`${canonicalTmpRoot()}/otherproj`);
     const a = `Cross A ${Date.now()}`;
     const b = `Cross B ${Date.now()}`;
     await apiCreateTask(page.request, { text: a, status: "todo" });

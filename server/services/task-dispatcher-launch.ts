@@ -448,7 +448,6 @@ export function createLaunch(ctx: DispatcherCtx) {
       // recovery ends up parking the task, is the worktree GC's job.)
       if (!ctx.runs.ownsRun(taskId, runId)) return;
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       // THE STATS COME BEFORE onTurnEnd. onTurnEnd schedules the continuation
       // nudge on a zero timer, and resume() drops a nudge while this run still
       // holds the slot: with the git stat awaited after it, 8 of 8 first turns

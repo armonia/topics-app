@@ -139,7 +139,8 @@ export type SideCallPurpose =
   | "readable-view"
   | "topics-check"
   | "backlog-triage"
-  | "review-ask-classifier";
+  | "review-ask-classifier"
+  | "permission-reviewer";
 
 export interface CompletionResult {
   content: string;
