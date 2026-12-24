@@ -164,10 +164,11 @@ export function mergePorts(instance: number, deps: AutoMergeDeps, steps: ReturnT
     "messages.neutralize_refused": port(([cwd, neutral]: [string, string]) => neutralizeRefusedMergeMessage(cwd, neutral)),
     "messages.refused": port(([cwd, parent, message]: [string, string, string]) => mergeMessageRefused(cwd, parent, message)),
 
-    "pulls.repo": port(([cwd]: [string]) => gh().repo(cwd)),
-    "pulls.requeue_state": port(([cwd, repo, pr]: [string, string, number]) => {
+    "pulls.requeue_state": port(async ([cwd, pr]: [string, number]) => {
       const github = gh();
-      return github.requeueState && github.enqueuePullRequest ? github.requeueState(cwd, repo, pr) : null;
+      if (!github.requeueState || !github.enqueuePullRequest) return null;
+      const repo = await github.repo(cwd);
+      return github.requeueState(cwd, repo.ok ? repo.value : "", pr);
     }),
     "pulls.enqueue": port(([cwd, id, head]: [string, string, string]) => gh().enqueuePullRequest!(cwd, id, head)),
     "pulls.merge_queue_hold": port(([repo, branch, tip, rearm]: [string, string, string | null, { approvedAt: string | null; forcedAt: string | null }], callback) =>
