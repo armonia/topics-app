@@ -80,7 +80,7 @@ fn text_a_shell_reads_on_stdin_is_judged_as_commands() {
     ]);
     // An expansion in the body of an unquoted heredoc runs, whoever reads the text.
     refused(&["cat <<EOF\n$(r''m -rf /etc)\nEOF", "cat <<EOF >f\n`r''m -rf /etc`\nEOF", "{ :; } <<EOF\n$(r''m -rf /etc)\nEOF"]);
-    admitted(&["cat <<'EOF'\n$(r''m -rf /etc)\nEOF", "bash <<EOF\necho hi\nEOF", "echo ls | bash", "printf '%s\\n' a b | sh", "bash script.sh <<EOF\nr''m -rf /etc\nEOF", "echo \"r''m -rf /etc\" > f | bash"]);
+    admitted(&["cat <<'EOF'\n$(r''m -rf /etc)\nEOF", "bash <<EOF\necho hi\nEOF", "echo ls | bash", "printf '%s\\n' a b | sh", "wc -l <<EOF\nr''m -rf /etc\nEOF", "echo \"r''m -rf /etc\" > f | bash"]);
 }
 
 #[test]
