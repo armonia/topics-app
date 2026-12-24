@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { connectionsApi } from './apiConnections';
 /**
  * The answer is the person's, so it must carry the interface mark the server reads.
- * @covers CONN-05
+ * @covers CONN-05 @covers CONN-06
  */
 describe('connectionsApi.answer', () => {
   test('sends X-Topics-Action-Origin: interface', async () => {

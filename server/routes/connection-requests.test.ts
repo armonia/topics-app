@@ -4,7 +4,7 @@
  * signature passes, and approve runs the renewal once. An agent cannot
  * approve its own access.
  *
- * @covers CONN-05
+ * @covers CONN-05 @covers CONN-06
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
