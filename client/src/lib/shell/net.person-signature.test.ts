@@ -385,14 +385,13 @@ describe('enrollPersonKey', () => {
     expect(sent.every((s) => s.startsWith('GET'))).toBe(true);
   });
 
-  test('off macOS a first software key registers itself, unless somebody would be asked for a code', async () => {
+  test('off macOS a first software key never registers itself: the server asks for the code', async () => {
     answersInTime();
     const sent: string[] = [];
     expect(await key.checkKeyAtStart(server({ enrolled: false, codeChannel: true }, sent))).toBeNull();
     expect(sent).toEqual(['GET /api/person-key']);
-    await key.checkKeyAtStart(server({ enrolled: false, codeChannel: false }, sent));
-    expect(sent.at(-1)).toBe('POST /api/person-key');
-    key.dismissEnrollNeed();
+    expect(await key.checkKeyAtStart(server({ enrolled: false, codeChannel: false }, sent))).toBeNull();
+    expect(sent).toEqual(['GET /api/person-key', 'GET /api/person-key']);
   });
 
   test('a server that takes the request, or refuses it, and never says: a missing key stays an alarm', async () => {

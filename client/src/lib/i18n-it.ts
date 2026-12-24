@@ -323,7 +323,7 @@ const IT: Dict = {
   'personKey.code.send': 'Invia il codice',
   'personKey.code.confirm': 'Conferma',
   'personKey.no_channel.title': 'Non si può registrare da qui',
-  'personKey.no_channel.body': 'Per darti il codice serve un canale verificato, e su questo computer non ce n\'è uno.',
+  'personKey.no_channel.body': 'Per darti il codice serve un canale verificato, e su questo computer non ce n\'è uno. Imposta TOPICS_PERSON_KEY_CODE_COMMAND per il server, poi riprova.',
   'personKey.approve.title': 'Registrare la chiave del Mac?',
   'personKey.approve.body': 'Topics sul Mac chiede di firmare a tuo nome. Approva solo se l\'hai chiesto tu adesso.',
   'personKey.approve.confirm': 'Approva',

@@ -11,7 +11,8 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { topicsHome } from "../services/daemon-state";
-import { enrollPersonKey, PERSON_SIGNATURE_HEADER, rememberRequestBody } from "./person-signature";
+import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "./person-signature";
+import { currentPersonKey, personKeyStore } from "./person-key-store";
 
 export const INTERFACE_MARK = { "X-Topics-Action-Origin": "interface" } as const;
 
@@ -31,8 +32,11 @@ export function newSecureEnclaveKey(): TestKey {
 
 /** Registers `key` as the person's, in the file store of the isolated test home. */
 export async function enrollTestKey(key: TestKey = newKey()): Promise<TestKey> {
-  const outcome = await enrollPersonKey(topicsHome(), key.raw, undefined);
-  if (!outcome.ok) throw new Error(`test key not enrolled: ${outcome.error}`);
+  // The state is written, not enrolled: the first key asks for a code, which only the tests of enrolment need.
+  const current = await currentPersonKey(topicsHome());
+  if (current && current.raw !== key.raw) throw new Error("test key not enrolled: another key is registered");
+  if (!current) await personKeyStore(topicsHome()).write(key.raw, false);
+  await currentPersonKey(topicsHome());
   return key;
 }
 

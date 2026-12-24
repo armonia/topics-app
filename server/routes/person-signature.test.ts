@@ -22,7 +22,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { internalRequest } from "../lib/abort-cause";
 import { hashToken } from "../lib/device-auth";
 import { enrollPersonKey, isVerifiedPerson } from "../lib/person-signature";
-import { resetPersonKeyCodeForTests } from "../lib/person-key-code";
+import { resetPersonKeyCodeForTests, sendPersonKeyCode } from "../lib/person-key-code";
 import { adminPromptInstaller, adminPromptText, keyFingerprint, onPersonKeyChange, setRootAnchorForTests, setRootInstallerForTests, trustFileOwnerForTests } from "../lib/person-key-store";
 import { approvePersonKey, resetPersonKeyApprovalForTests } from "../lib/person-key-approval";
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, newSecureEnclaveKey, personRequest, replaceProof, signatureHeader, type SignOptions } from "../lib/person-signature-test-support";
@@ -174,10 +174,28 @@ describe("PERSON-SIG-03: the server's own calls count as the person, a paired de
   });
 });
 
+/** The first key of a test: the server sends a code on a fake channel (the owner's phone) and it comes back. */
+async function firstKeyByCode(key: { raw: string }) {
+  const saved = process.env.TOPICS_PERSON_KEY_CODE_COMMAND;
+  const dir = mkdtempSync(join(tmpdir(), "person-code-"));
+  const inbox = join(dir, "code");
+  process.env.TOPICS_PERSON_KEY_CODE_COMMAND = `cat > ${inbox}`;
+  resetPersonKeyCodeForTests();
+  try {
+    const sent = await sendPersonKeyCode();
+    if (!sent.ok) throw new Error(sent.error);
+    return await enrollPersonKey(topicsHome(), key.raw, undefined, readFileSync(inbox, "utf8"));
+  } finally {
+    if (saved === undefined) delete process.env.TOPICS_PERSON_KEY_CODE_COMMAND; else process.env.TOPICS_PERSON_KEY_CODE_COMMAND = saved;
+    resetPersonKeyCodeForTests();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => {
-  test("the first key wins; a different one needs the current key's signature; the file is the owner's alone", async () => {
+  test.skipIf(process.platform === "win32")("the first key wins; a different one needs the current key's signature; the file is the owner's alone", async () => {
     const first = newKey(), second = newKey();
-    expect(await enrollPersonKey(topicsHome(), first.raw, undefined)).toEqual({ ok: true, replaced: false });
+    expect(await firstKeyByCode(first)).toEqual({ ok: true, replaced: false });
     expect(await enrollPersonKey(topicsHome(), second.raw, undefined)).toMatchObject({ ok: false, status: 403 });
     expect(await enrollPersonKey(topicsHome(), second.raw, replaceProof(first.privateKey, "nope"))).toMatchObject({ ok: false, status: 403 });
     const proof = replaceProof(first.privateKey, second.raw);
@@ -188,7 +206,7 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
     expect(await enrollPersonKey(topicsHome(), "AAAA", undefined)).toMatchObject({ ok: false, status: 400 });
   });
 
-  test("the route: GET gives the fingerprint and never the key; an agent cannot register; every change is broadcast", async () => {
+  test.skipIf(process.platform === "win32")("the route: GET gives the fingerprint and never the key; an agent cannot register; every change is broadcast", async () => {
     const sent: unknown[] = [];
     const ctx = {
       db,
@@ -214,7 +232,8 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
     expect(await accepted(INTERFACE_MARK)).toBe(false);
     delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
     expect((await call("POST", DAEMON_TOKEN, { publicKey: k.raw })).status).toBe(403);
-    expect((await call("POST", INTERFACE_MARK, { publicKey: k.raw })).status).toBe(200);
+    expect((await call("POST", INTERFACE_MARK, { publicKey: k.raw })).status).toBe(403);
+    expect((await firstKeyByCode(k)).ok).toBe(true);
     const got = await (await call("GET", {})).json() as { enrolled: boolean; fingerprint: string };
     expect(got.enrolled).toBe(true);
     expect(await accepted(INTERFACE_MARK)).toBe(false);
@@ -257,6 +276,20 @@ describe("PERSON-SIG-05: the Secure Enclave key, and a process of the same user 
     expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: se.privateKey }))).toBe(true);
     expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: newSecureEnclaveKey().privateKey }))).toBe(false);
     expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK }))).toBe(false);
+  });
+
+  test("off the root anchor, the interface mark alone never registers the first key: no code, no key, no signature", async () => {
+    setRootAnchorForTests(null); // Linux and Windows: no root-owned file, no administrator prompt
+    delete process.env.TOPICS_PERSON_KEY_CODE_COMMAND;
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    clearTestKey();
+    const mine = newSecureEnclaveKey(); // the local process's own key
+    try {
+      const res = await routeCall("POST", "/api/person-key", INTERFACE_MARK, { publicKey: mine.raw });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toContain("TOPICS_PERSON_KEY_CODE_COMMAND");
+      expect(await verified(await personRequest("PUT", "/x", { headers: INTERFACE_MARK, key: mine.privateKey }))).toBe(false);
+    } finally { setRootAnchorForTests(undefined); clearTestKey(); }
   });
 
   test("off the root anchor, a missing key opens the door unless the requirement is set", async () => {

@@ -1244,16 +1244,21 @@ The server's internal calls (digest replies, the board) SHALL pass without a sig
 
 ### Requirement: PERSON-SIG-04 — Registering the key
 
-The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
+The server keeps the public key in one file of its home. The first key wins; a different one needs the current key's signature over `enroll\n<new key>` or a one-time code sent on the owner's verified channel (PERSON-SIG-05). The first key needs that code too: the interface mark is a header any local process writes, so with no channel configured no key is registered, and the app registers none by itself at start. Every change is broadcast to the person. This describes the home-file store used where the root anchor is off (not macOS); on macOS PERSON-SIG-11 replaces it: no code, the phone approves and the replace signature carries a nonce and an expiry.
 
 #### Scenario: Agent tries to register
 - **GIVEN** no key
 - **WHEN** a request with an agent credential posts a key
 - **THEN** it is refused
 
+#### Scenario: A local process imitating the interface, no channel
+- **GIVEN** no key, no root anchor (Linux, Windows) and no verified channel
+- **WHEN** a request with the interface mark alone posts its own key
+- **THEN** it answers 403 and nothing is registered
+
 ### Requirement: PERSON-SIG-05 — On macOS the key lives in the Secure Enclave and replacing it needs the person
 
-On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (off macOS the opt-out `TOPICS_PERSON_COMPAT=1` exists, and on macOS it is ignored by PERSON-SIG-11), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); with a channel configured the first key needs the code too. With no channel no code can be valid. Where the root anchor is on (PERSON-SIG-11) none of this applies: the phone approves and the replace signature carries a nonce.
+On macOS the person's private key SHALL be a P-256 key in the Secure Enclave whose every signature asks for Touch ID or the Mac password; the server verifies ECDSA SHA-256 against the raw public key (64 bytes). With no key registered the reserved actions are refused (off macOS the opt-out `TOPICS_PERSON_COMPAT=1` exists, and on macOS it is ignored by PERSON-SIG-11), so deleting the key file reopens nothing. Replacing the key needs the current key's signature or a code sent through the command in `TOPICS_PERSON_KEY_CODE_COMMAND` (the code on its stdin, valid 10 minutes, once, 5 tries, one send per 30 s, never returned by the API); the first key needs the code too. With no channel no code can be valid, so no first key is registered. Where the root anchor is on (PERSON-SIG-11) none of this applies: the phone approves and the replace signature carries a nonce.
 
 #### Scenario: A process of the same user without the gesture
 - **GIVEN** a registered key and an agent holding its own key pair

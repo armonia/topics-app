@@ -259,7 +259,7 @@ export type KeyAlarm = Exclude<PersonKeyStatus['state'], 'ok'>;
  * was never finished, and it waits for the person's gesture. The shell cannot tell on its own (on macOS it only
  * knows "a key is here" or not), so the server is asked. When it never answers, a missing key stays an alarm.
  *
- * The one write is off macOS: a first software key that nobody has to approve registers itself, as before.
+ * It writes nothing: a first key needs a gesture everywhere (off macOS the code of the verified channel).
  */
 export async function checkKeyAtStart(send: Send, retry = false): Promise<KeyAlarm | null> {
   const status = await readPersonKeyStatus(retry);
@@ -270,7 +270,6 @@ export async function checkKeyAtStart(send: Send, retry = false): Promise<KeyAla
   const publicKey = server && (await readPublicKey());
   if (!server || !publicKey) return null;
   if (server.enrolled) return server.fingerprint === (await keyFingerprint(publicKey)) ? null : 'mismatch';
-  if (!server.codeChannel && !isSecureEnclaveKey(publicKey)) await enrollPersonKey(send);
   return null;
 }
 

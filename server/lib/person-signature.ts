@@ -197,8 +197,9 @@ function replaceSignatureIsValid(current: KeyObject, next: string, header: unkno
  * Registers the app's public key. The same key again is a no-op. A different key needs the current key's
  * signature over `enroll\n<new key>\n<ts>\n<nonce>` (a gesture, once) or the person's approval of its
  * fingerprint: behind the root anchor (macOS) signed with the phone's passkey (`person-key-approval.ts`), from
- * a code on the owner's verified channel elsewhere. Off macOS the first key needs the code too, so a process
- * that deleted the file cannot enrol its own. Behind the anchor, with a passkey and no approval, the phone is
+ * a code on the owner's verified channel elsewhere. Off macOS the first key needs the code too, channel or
+ * not: the interface mark is a header any local process writes, so without a code nothing tells it from the
+ * person, and with no channel configured no key is registered. Behind the anchor, with a passkey and no approval, the phone is
  * told and the answer is 403. With no passkey nobody could approve: the administrator prompt is the gesture.
  */
 export async function enrollPersonKey(home: string, publicKey: unknown, replaceSignature: unknown, code?: unknown, now: number = Date.now()): Promise<EnrollOutcome> {
@@ -220,11 +221,11 @@ export async function enrollPersonKey(home: string, publicKey: unknown, replaceS
         return { ok: false, status: 403, error: `the key ${fingerprint} needs the approval of the person, signed with the passkey of the phone` };
       }
     } else {
-      const needsCode = !!current || codeChannelConfigured();
-      if (needsCode && !consumePersonKeyCode(code)) {
-        return { ok: false, status: 403, error: current
+      if (!consumePersonKeyCode(code)) {
+        const why = current
           ? "a key is already enrolled: replacing it needs a signature by the current one or a code from the verified channel"
-          : "enrolling a key needs the code sent on the verified channel" };
+          : "enrolling a key needs the code sent on the verified channel";
+        return { ok: false, status: 403, error: codeChannelConfigured() ? why : `${why} (none is configured: set TOPICS_PERSON_KEY_CODE_COMMAND)` };
       }
     }
   }

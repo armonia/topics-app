@@ -384,7 +384,7 @@ const EN = {
   'personKey.code.send': 'Send the code',
   'personKey.code.confirm': 'Confirm',
   'personKey.no_channel.title': 'It cannot be registered from here',
-  'personKey.no_channel.body': 'Sending you the code needs a verified channel, and this computer has none.',
+  'personKey.no_channel.body': 'Sending you the code needs a verified channel, and this computer has none. Set TOPICS_PERSON_KEY_CODE_COMMAND for the server, then try again.',
   'personKey.approve.title': 'Register the key of the Mac?',
   'personKey.approve.body': 'Topics on the Mac asks to sign in your name. Approve only if you asked for it just now.',
   'personKey.approve.confirm': 'Approve',
