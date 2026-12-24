@@ -358,11 +358,8 @@ impl MergeMessages for Remote {
 }
 
 impl QueueDoor for Remote {
-    fn repo(&self, cwd: &str) -> Answer<Got<String>> {
-        got(self.raw("pulls.repo", json!([cwd]))?, "pulls.repo")
-    }
-    fn requeue_state(&self, cwd: &str, repo: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
-        match self.raw("pulls.requeue_state", json!([cwd, repo, pr]))? {
+    fn requeue_state(&self, cwd: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
+        match self.raw("pulls.requeue_state", json!([cwd, pr]))? {
             Value::Null => Ok(None),
             read => got(read, "pulls.requeue_state").map(Some),
         }
@@ -622,13 +619,6 @@ fn merge_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
         "build_client" => {
             let BuildOutcome { code, stdout, stderr, artifact } = merge.build_client(&first)?;
             Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr, "artifact": artifact }))
-        }
-        "when_idle" => {
-            let token: u64 = args.get(1)?;
-            merge.when_idle(&first, move || {
-                let _ = Remote(instance).raw("merge.idle", json!([token]));
-            });
-            Ok(Value::Null)
         }
         "resolve_repo_path" => wire(merge.resolve_repo_path(&first)?),
         "land_repo_path" => wire(merge.land_repo_path(&first)?),
