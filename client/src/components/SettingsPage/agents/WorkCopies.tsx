@@ -111,7 +111,7 @@ export function WorkCopies() {
             options={[['shared', tr('worktrees.page.cargo.shared')], ['per-worktree', tr('worktrees.page.cargo.own')]]}
             onChange={(v) => { void app.patch({ cargoTargetMode: v as AppBehaviorSettings['cargoTargetMode'] }); }}
           />
-          <DeletableFolders app={app} />
+          <ErasableFolders app={app} />
           <FinishedPhrases app={app} />
           <WorktreesMachines />
           <WorktreesPreview />
@@ -196,7 +196,7 @@ function RootFolder({ app, inUse }: { app: App; inUse: string | null }) {
   );
 }
 
-function DeletableFolders({ app }: { app: App }) {
+function ErasableFolders({ app }: { app: App }) {
   const tr = useT();
   const page = usePageRows();
   const [refused, setRefused] = useState(false);
