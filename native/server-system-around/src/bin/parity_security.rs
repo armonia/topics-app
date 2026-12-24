@@ -179,7 +179,8 @@ fn run(state: &mut State, op: &str, a: &Value) -> Value {
         })),
         "merge" => outcome(identities::merge_channel_person(&db(a), s(a, "from"), s(a, "into"), now)),
         "licenseVerify" => {
-            let keys = license::load_keys(&map(&a["env"]), &[]);
+            let built_in: &[&str] = if a["builtIn"] == true { &license::BUILT_IN_KEYS } else { &[] };
+            let keys = license::load_keys(&map(&a["env"]), built_in);
             let e = license::verify_token(s(a, "token"), &keys, s(a, "iid"), now as f64);
             let ask = |r| license::allowed(&e, r);
             json!([
@@ -203,6 +204,63 @@ fn run(state: &mut State, op: &str, a: &Value) -> Value {
                 _ => service.remove(now as f64),
             }
             .on_the_wire()
+        }
+        "licenseSwitch" => {
+            let mut switch = license::LicenseSwitch::default();
+            let log = std::cell::RefCell::new(Vec::new());
+            for step in a["steps"].as_array().into_iter().flatten() {
+                let entitled = step["entitled"] == true;
+                let state = || {
+                    log.borrow_mut().push("asked");
+                    license::Entitlement { remote_access: entitled, ..license::Entitlement::free("i", license::Reason::Valid) }
+                };
+                switch.reconcile(step["available"] == true, state, license::Request::RemoteAccess, || log.borrow_mut().push("start"), || log.borrow_mut().push("stop"));
+                log.borrow_mut().push(if switch.is_on() { "on" } else { "off" });
+            }
+            json!(log.into_inner())
+        }
+        "socketSequence" => {
+            let mut data = access::SocketData { device_id: opt(a, "deviceId").map(str::to_string), principal: None };
+            let steps = a["steps"].as_array().into_iter().flatten();
+            json!(steps.map(|grants| {
+                let may = access::socket_may_receive_frame(&FakeGrants(grants.clone()), &mut data, &a["message"]);
+                json!([may, data.principal.as_ref().map(|p| (p.confined, p.rev))])
+            }).collect::<Vec<_>>())
+        }
+        "secretReal" => {
+            let opts = secrets::AgeOptions {
+                allowlist: secrets::Allowlist::new(strings(&a["names"])),
+                identity: opt(a, "identity").map(str::to_string),
+                identity_path: opt(a, "identityPath").map(PathBuf::from),
+                credentials_dir: opt(a, "credentialsDir").map(PathBuf::from),
+                secrets_path: s(a, "secretsPath").into(),
+            };
+            state.store = Some(Box::new(secrets::AgeStore::new(opts, secrets::system_age_runner(), Arc::new(Files))));
+            state.log = Arc::default();
+            Value::Null
+        }
+        "secretConcurrent" => {
+            use secrets::SecretStore;
+            // Two stores over the same file, packing at once.
+            let store = |path: &Value| {
+                let opts = secrets::AgeOptions {
+                    allowlist: secrets::Allowlist::new(strings(&a["names"])),
+                    identity: opt(a, "identity").map(str::to_string),
+                    secrets_path: path.as_str().unwrap_or("").into(),
+                    ..Default::default()
+                };
+                secrets::AgeStore::new(opts, secrets::system_age_runner(), Arc::new(Files))
+            };
+            let (first, second) = (store(&a["paths"][0]), store(&a["paths"][1]));
+            let entry = |name: &str, value: &str| vec![(name.to_string(), value.to_string())];
+            let names = strings(&a["names"]);
+            let (n0, n1) = (names.first().cloned().unwrap_or_default(), names.get(1).cloned().unwrap_or_default());
+            let _ = first.pack(&entry(&n0, "seed"));
+            std::thread::scope(|scope| {
+                scope.spawn(|| first.pack(&entry(&n0, "one")));
+                scope.spawn(|| second.pack(&entry(&n1, "two")));
+            });
+            outcome(store(&a["paths"][0]).unpack().map(|m| m.into_iter().collect::<std::collections::BTreeMap<_, _>>()))
         }
         "mailConfig" => outcome(outbound_config::read_mail_config(&map(&a["env"]))),
         "pickAccount" => outcome(outbound_config::read_mail_config(&map(&a["env"])).and_then(|c| outbound_config::pick_account(&c, opt(a, "account")).cloned())),
@@ -343,6 +401,9 @@ fn run(state: &mut State, op: &str, a: &Value) -> Value {
                 // SAFETY: no arguments, cannot fail.
                 keys.trusted_owner = unsafe { libc::getuid() };
             }
+            if let Some(owner) = a["owner"].as_u64() {
+                keys.trusted_owner = owner as u32;
+            }
             state.keys = Some(keys);
             Value::Null
         }
@@ -362,6 +423,7 @@ fn run(state: &mut State, op: &str, a: &Value) -> Value {
                 _ => json!(passkey::passkey_assertion_nonce(keys, s(a, "header"), s(a, "payload"), a["ts"].as_f64().unwrap_or(0.0), now as f64).map(|nonce| json!({ "nonce": nonce }))),
             }
         }
+        "rootAnchor" => json!(person_key::root_anchor_path(s(a, "platform"))),
         "codeNew" => {
             state.code = Some(person_key::PersonKeyCode::new(opt(a, "command").map(str::to_string)));
             Value::Null
@@ -392,6 +454,41 @@ fn run(state: &mut State, op: &str, a: &Value) -> Value {
             let rows = connections::run_connections_round(&Files, Path::new(s(a, "file")), &runner, || now, |r| needs.push(r["id"].clone()), |r| back.push(r["id"].clone()));
             let ran = ran.lock().unwrap_or_else(|p| p.into_inner()).clone();
             json!({ "rows": outcome(rows), "needs": needs, "back": back, "ran": ran, "file": std::fs::read_to_string(s(a, "file")).ok() })
+        }
+        "connectionProcess" => {
+            let code = a["renewCode"].as_i64().unwrap_or(0) as i32;
+            let ran: Arc<Mutex<Vec<String>>> = Arc::default();
+            let seen = ran.clone();
+            let runner: connections::Runner = Arc::new(move |argv| {
+                seen.lock().unwrap_or_else(|p| p.into_inner()).push(argv.join(" "));
+                Ok(connections::RunResult { code: if argv.join(" ").starts_with("renew") { code } else { 0 }, stdout: String::new() })
+            });
+            let row = connections::process_connection(&a["row"], &runner, now, a["force"] == true);
+            let ran = ran.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            json!({ "row": row, "ran": ran })
+        }
+        "revocationOverlap" => {
+            struct Slow(std::sync::atomic::AtomicUsize);
+            impl NodeRevoker for Slow {
+                fn revoke_delegated_request(&self, _: &str, _: &str, _: Option<&str>, _: Option<&str>) -> Result<(), String> {
+                    self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(400));
+                    Ok(())
+                }
+            }
+            let (slow, fake, running) = (Slow(Default::default()), Recorder::default(), revocation::Running::default());
+            let clock = move || now;
+            let tick = |delay: u64| {
+                std::thread::sleep(Duration::from_millis(delay));
+                let retry = revocation::RevocationRetry { node: Some(&slow), board: None, notify: &fake, now_ms: &clock, backoff_ms: 10_000 };
+                outcome(retry.tick(&running, &db(a), None, true))
+            };
+            // `Recorder` is shared between the two ticks only through its lock.
+            let (first, second) = std::thread::scope(|scope| {
+                let other = scope.spawn(|| tick(100));
+                (tick(0), other.join().unwrap_or_default())
+            });
+            json!({ "first": first, "second": second, "calls": slow.0.load(std::sync::atomic::Ordering::SeqCst) })
         }
         "connectionsLoad" => json!(connections::load_connections(Path::new(s(a, "file")))),
         "processRunner" => {
