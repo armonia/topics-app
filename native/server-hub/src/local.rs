@@ -462,6 +462,25 @@ impl LocalHub {
         self.fan(None, |_, clients, _| fanout::send_to_device(clients, device_id, message));
     }
 
+    /// `sendToPerson`: every window `of` takes by its device, guests' left out.
+    /// Returns how many it reached.
+    pub fn send_to_windows(&self, message: &Value, of: &dyn Fn(Option<&str>) -> bool) -> usize {
+        let payload = topics_server_core::js::stringify(message);
+        let frame_type = message["type"].as_str().unwrap_or_default().to_string();
+        let reached = std::cell::Cell::new(0);
+        self.fan(None, |rules, clients, _| {
+            let found: Vec<Delivery> = clients
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.open && !rules.is_guest(c) && of(c.device_id.as_deref()))
+                .map(|(client, _)| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() })
+                .collect();
+            reached.set(found.len());
+            found
+        });
+        reached.get()
+    }
+
     /// `closeDeviceSockets`: how many were closed. Only app sockets are held here.
     pub fn close_device_sockets(&self, device_id: &str) -> usize {
         let (code, reason) = fanout::DEVICE_REVOKED;

@@ -50,6 +50,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("worktreeDiskFloorGb", "worktree_disk_floor_gb", false),
     ("cargoTargetMode", "cargo_target_mode", false),
     ("gcForeign", "gc_foreign", false),
+    ("worktreeGcMode", "worktree_gc_mode", false),
     ("worktreeAbandonDays", "worktree_abandon_days", false),
     ("claudeWorktreeHooks", "claude_worktree_hooks", false),
     ("worktreeQuarantineDays", "worktree_quarantine_days", false),
@@ -75,6 +76,7 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("machineHealth", "machine_health_json", false),
     ("processReaper", "process_reaper_json", false),
     ("agentDeletableFolders", "agent_deletable_folders", false),
+    ("defaultPermissionPolicy", "default_permission_policy", false),
     ("memGateCompressorPct", "mem_gate_compressor_pct", false),
     ("memGatePressureLevel", "mem_gate_pressure_level", false),
     ("memGateFreeMb", "mem_gate_free_mb", false),
@@ -82,10 +84,17 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("memGateSwapGrowthMin", "mem_gate_swap_growth_min", false),
 ];
 
+const NEWER_COLUMNS: [&str; 2] = ["worktree_gc_mode", "default_permission_policy"];
+
 /// `readAppSettings`: the single row, all null when it is not there. A read that
 /// fails is an error, never a row of nulls: null means "never touched".
 pub fn read(db: &Connection) -> rusqlite::Result<Map<String, Value>> {
-    let columns: Vec<&str> = FIELDS.iter().map(|f| f.1).collect();
+    // A database from before the newest migrations reads them as never touched.
+    let there = db::rows(db, "SELECT name FROM pragma_table_info('app_settings')", [])?;
+    let columns: Vec<String> = FIELDS
+        .iter()
+        .map(|f| if NEWER_COLUMNS.contains(&f.1) && !there.iter().any(|r| r[0] == f.1) { format!("NULL AS {}", f.1) } else { f.1.to_string() })
+        .collect();
     let row = db::rows(db, &format!("SELECT {} FROM app_settings WHERE id = 1", columns.join(", ")), [])?.pop();
     Ok(FIELDS
         .iter()
@@ -148,4 +157,27 @@ pub fn session_defaults(db: &Connection) -> rusqlite::Result<Value> {
         "subagentModel": subagent,
     });
     Ok(json!({ "app": app, "project": null, "defaults": app }))
+}
+
+#[cfg(test)]
+mod newer_column_tests {
+    use super::*;
+
+    fn database(extra: &str) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        let old: Vec<&str> = FIELDS.iter().map(|f| f.1).filter(|c| !NEWER_COLUMNS.contains(c)).collect();
+        db.execute_batch(&format!("CREATE TABLE app_settings (id INTEGER, updated_at TEXT, {}); INSERT INTO app_settings (id) VALUES (1); {extra}", old.join(", "))).unwrap();
+        db
+    }
+
+    #[test]
+    fn the_newer_columns_are_null_until_their_migration_and_kept_after_it() {
+        let old = read(&database("")).unwrap();
+        assert_eq!((&old["worktreeGcMode"], &old["defaultPermissionPolicy"]), (&Value::Null, &Value::Null));
+        let new = database("ALTER TABLE app_settings ADD COLUMN worktree_gc_mode TEXT; ALTER TABLE app_settings ADD COLUMN default_permission_policy TEXT;");
+        let patch = Map::from_iter([("worktreeGcMode".to_string(), "remove".into()), ("defaultPermissionPolicy".to_string(), "ask".into())]);
+        update(&new, &patch, "2026-01-01T00:00:00.000Z").unwrap();
+        let read = read(&new).unwrap();
+        assert_eq!((&read["worktreeGcMode"], &read["defaultPermissionPolicy"]), (&Value::from("remove"), &Value::from("ask")));
+    }
 }

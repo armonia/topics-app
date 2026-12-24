@@ -282,6 +282,10 @@ impl DiskHost for Disk {
         topics_server_system_around::housekeeping::temp_hygiene::folders(&self.app_data_dir, &tmp)
     }
 
+    async fn read_use(&self) -> Option<topics_server_fleet::api::nodes::MachineUse> {
+        topics_server_fleet::api::nodes::read_machine_use(&wiring::Processes).await
+    }
+
     fn now_ms(&self) -> i64 {
         js::now_ms()
     }

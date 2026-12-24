@@ -29,8 +29,8 @@ pub trait AttentionPorts: Send {
     fn record_row(&self, input: &serde_json::Value) -> Result<Option<serde_json::Value>, String>;
     /// `markGroupNotificationsSeen`.
     fn mark_rows_seen(&self, subject: &str, before: Option<&str>);
-    /// `sendPushToAll`, without waiting for it.
-    fn send_push(&self, payload: serde_json::Value) -> Result<(), String>;
+    /// `sendNotice`, without waiting for it.
+    fn send_push(&self, payload: serde_json::Value, notice: crate::notices::types::NoticeType) -> Result<(), String>;
     /// `SubjectDescription`: `{name, silenced, projectId, question, isAsk, parkState}`.
     fn describe(&self, subject: &str) -> Option<serde_json::Value>;
     /// `buildAnnouncement` of `push-triggers`: `{push: {title, body, url?, …}, record}`.
@@ -131,6 +131,8 @@ pub trait PushPorts: Send + Sync {
     fn legacy_vapid_keys_path(&self) -> Option<std::path::PathBuf>;
     /// `VAPID_SUBJECT`.
     fn vapid_subject(&self) -> Option<String>;
+    /// Runs `work` on the database, to read the notice preferences. `false`: there is none.
+    fn with_db(&self, work: &mut dyn FnMut(&topics_server_core::rusqlite::Connection)) -> bool;
     /// [`crate::notify::devices::deliverable_subscriptions`] on the database.
     fn deliverable_subscriptions(&self) -> Result<Vec<crate::notify::devices::DeliverableSubscription>, String>;
     /// Ask the writer of `push_subscriptions` to delete a gone endpoint.

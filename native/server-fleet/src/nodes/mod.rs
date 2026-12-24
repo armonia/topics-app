@@ -6,6 +6,8 @@ pub mod child_spawn;
 pub mod client;
 pub mod disk_entries;
 pub mod disk_service;
+pub mod disk_target;
+pub mod disk_use;
 pub mod heartbeat;
 pub mod jsval;
 pub mod mem_signal;

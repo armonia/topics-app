@@ -10,6 +10,7 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use tokio::task::block_in_place;
 use topics_server_attention::api::PushService;
+use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::wiring::send_push;
 use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
 use topics_server_chat_around::person_key::{handle_person_key, person_key_changed};
@@ -123,7 +124,7 @@ impl PersonKeyHost for Host {
             eprintln!("[person-key] push not sent, no runtime ({title})");
             return;
         };
-        if let Err(error) = send_push(push, &runtime, json!({ "title": title, "body": body, "tag": tag })) {
+        if let Err(error) = send_push(push, &runtime, json!({ "title": title, "body": body, "tag": tag }), NoticeType::Decide) {
             eprintln!("[person-key] push failed: {error}");
         }
     }

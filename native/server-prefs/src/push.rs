@@ -101,8 +101,9 @@ pub fn subscribe(db: &Connection, s: &Subscription) -> rusqlite::Result<Value> {
     Ok(row.map_or(Value::Null, |r| view(&r, s.device_id.as_deref())))
 }
 
-/// The per-device switch, addressed by `deviceId` or by endpoint. `None`: no such row.
-pub fn set_prefs(db: &Connection, device_id: Option<&str>, endpoint: Option<&str>, enabled: Option<bool>, when_open: Option<&str>) -> rusqlite::Result<Option<Value>> {
+/// The per-device switch, addressed by `deviceId` or by endpoint. `None`: no such
+/// row, or one of another person. `own` is asked with a row's paired device.
+pub fn set_prefs(db: &Connection, device_id: Option<&str>, endpoint: Option<&str>, enabled: Option<bool>, when_open: Option<&str>, own: &dyn Fn(Option<&str>) -> bool) -> rusqlite::Result<Option<Value>> {
     use rusqlite::types::Value as Sql;
     let (mut sets, mut args) = (Vec::new(), Vec::<Sql>::new());
     if let Some(on) = enabled {
@@ -117,6 +118,10 @@ pub fn set_prefs(db: &Connection, device_id: Option<&str>, endpoint: Option<&str
         Some(id) => ("device_id", id),
         None => ("endpoint", endpoint.unwrap_or_default()),
     };
+    let found = db::rows(db, &format!("SELECT auth_device_id FROM push_subscriptions WHERE {column} = ?"), [key])?;
+    if !found.first().is_some_and(|r| own(r[0].as_str())) {
+        return Ok(None);
+    }
     args.push(key.to_string().into());
     db.execute(&format!("UPDATE push_subscriptions SET {} WHERE {column} = ?", sets.join(", ")), rusqlite::params_from_iter(args))?;
     let Some(r) = db::rows(db, &format!("{ROW} WHERE {column} = ?"), [key])?.pop() else { return Ok(None) };
@@ -129,15 +134,38 @@ pub fn unsubscribe(db: &Connection, endpoint: &rusqlite::types::Value) -> rusqli
     Ok(())
 }
 
-/// `GET /api/push/devices`, for a caller with no paired device of its own.
-pub fn devices(db: &Connection, this_device: Option<&str>) -> rusqlite::Result<Value> {
+/// `GET /api/push/devices`: the rows `own` says belong to the person asking.
+pub fn devices(db: &Connection, this_device: Option<&str>, own: &dyn Fn(Option<&str>) -> bool) -> rusqlite::Result<Value> {
     let rows = db::rows(
         db,
-        "SELECT endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at
+        "SELECT endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at, auth_device_id
            FROM push_subscriptions
           ORDER BY datetime(COALESCE(last_seen_at, created_at)) DESC",
         [],
     )?;
-    let devices: Vec<Value> = rows.iter().map(|r| view(r, this_device)).collect();
+    let devices: Vec<Value> = rows.iter().filter(|r| own(r[8].as_str())).map(|r| view(r, this_device)).collect();
     Ok(json!({ "devices": devices }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_person_sees_and_switches_their_own_devices_only() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE push_subscriptions (endpoint TEXT, device_id TEXT, device_label TEXT, enabled INTEGER, when_open TEXT, user_agent TEXT, created_at TEXT, last_seen_at TEXT, auth_device_id TEXT);
+             INSERT INTO push_subscriptions (endpoint, device_id, enabled, auth_device_id) VALUES ('a', 'mine', 1, NULL), ('b', 'theirs', 1, 'guest');",
+        )
+        .unwrap();
+        let own = |auth: Option<&str>| auth.is_none();
+        let listed = devices(&db, None, &own).unwrap();
+        assert_eq!(listed["devices"].as_array().map(Vec::len), Some(1));
+        assert_eq!(listed["devices"][0]["deviceId"], "mine");
+        assert!(set_prefs(&db, Some("theirs"), None, Some(false), None, &own).unwrap().is_none());
+        assert!(set_prefs(&db, Some("mine"), None, Some(false), None, &own).unwrap().is_some());
+        let enabled: Vec<i64> = db.prepare("SELECT enabled FROM push_subscriptions ORDER BY endpoint").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(enabled, [0, 1]);
+    }
 }

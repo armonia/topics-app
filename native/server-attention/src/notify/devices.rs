@@ -85,6 +85,9 @@ pub struct DeliverableSubscription {
     pub keys_auth: String,
     pub when_open: Option<String>,
     pub device_label: Option<String>,
+    /// Whose preferences it follows, and which channel it is (`notices`).
+    pub auth_device_id: Option<String>,
+    pub user_agent: Option<String>,
 }
 
 fn said(row: &rusqlite::Row, column: usize) -> rusqlite::Result<Option<String>> {
@@ -99,7 +102,7 @@ fn said(row: &rusqlite::Row, column: usize) -> rusqlite::Result<Option<String>> 
 /// Who can be reached now: enabled, and not a revoked device.
 pub fn deliverable_subscriptions(db: &Connection) -> rusqlite::Result<Vec<DeliverableSubscription>> {
     let mut statement = db.prepare(
-        "SELECT ps.endpoint, ps.keys_p256dh, ps.keys_auth, ps.when_open, ps.device_label
+        "SELECT ps.endpoint, ps.keys_p256dh, ps.keys_auth, ps.when_open, ps.device_label, ps.auth_device_id, ps.user_agent
            FROM push_subscriptions ps
            LEFT JOIN devices d ON d.id = ps.auth_device_id
           WHERE ps.enabled = 1
@@ -112,6 +115,8 @@ pub fn deliverable_subscriptions(db: &Connection) -> rusqlite::Result<Vec<Delive
             keys_auth: said(row, 2)?.unwrap_or_default(),
             when_open: said(row, 3)?,
             device_label: said(row, 4)?,
+            auth_device_id: said(row, 5)?,
+            user_agent: said(row, 6)?,
         })
     })?;
     rows.collect()
