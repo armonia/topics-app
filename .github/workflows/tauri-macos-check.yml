@@ -4,18 +4,14 @@ on:
 permissions:
   contents: read
 jobs:
-  trial:
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [checks, webkit, load-here, load-main]
+  gates:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ matrix.kind == 'load-main' && '2abade0d5197f1de70d8c94118a415f368e0c693' || github.sha }}
+          ref: efe5b7919ca676a0d86a7c8eee05b5bb2cb8d15d
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
@@ -25,43 +21,9 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts
       - run: bun install --frozen-lockfile
         working-directory: client
-      - name: Checks
-        if: matrix.kind == 'checks'
-        run: |
+      - run: |
           set +e
-          bun run typecheck > tc.txt 2>&1; echo "TRIAL typecheck exit $?"; grep "error TS" tc.txt | sed 's/^/TRIAL /' | head
-          for f in client/src/hooks/subscribeFrame.test.ts client/src/lib/fileEdits.test.ts client/src/lib/projectPanes.test.ts client/src/lib/shell/nativeBrowserViews.test.ts client/src/lib/unsavedText.test.ts client/src/lib/windowTabs.test.ts client/src/state/pane/reducers/spaces.test.ts server/routes/files-save-expected.test.ts; do
-            bun test "$f" > u.txt 2>&1; echo "TRIAL unit exit $? $f $(grep -E '^ *[0-9]+ (pass|fail)' u.txt | tr '\n' ' ')"; grep "(fail)" u.txt | sed 's/^/TRIAL /'
-          done
-          bun run build:client > b.txt 2>&1; echo "TRIAL build exit $?"
-          bun run scripts/check-bundle-size.ts > s.txt 2>&1; echo "TRIAL bundle exit $?"; tail -14 s.txt | sed 's/^/TRIAL /'
-      - if: matrix.kind != 'checks'
-        run: node_modules/.bin/vite build --outDir "$RUNNER_TEMP/bundle" --emptyOutDir > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
-        working-directory: client
-      - if: matrix.kind != 'checks'
-        uses: ./.github/actions/prepare-turn-host
-      - if: matrix.kind != 'checks'
-        run: npx playwright install --with-deps webkit > /dev/null
-      - name: The cases
-        if: matrix.kind != 'checks'
-        env:
-          TOPICS_E2E_BUNDLE_DIR: ${{ runner.temp }}/bundle
-        run: |
-          set +e
-          if [ "${{ matrix.kind }}" = webkit ]; then
-            A="window-restart --project=webkit"
-          else
-            # The same first load on both trees, and nothing of the windows.
-            cat > tests/e2e/chat-running-action-no-jump.spec.ts <<'S'
-          import { test } from "@playwright/test";
-          import { goToApp } from "./helpers";
-          import { hermetic } from "./fixtures/hermetic";
-          hermetic(test);
-          test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
-          test.describe.configure({ timeout: 60_000, retries: 0 });
-          test("first load", async ({ page }) => { await goToApp(page); });
-          S
-            A="chat-running-action-no-jump --project=webkit --repeat-each=150"
-          fi
-          npx playwright test $A --workers=1 --retries=0 --reporter=list > e2e.txt 2>&1; echo "TRIAL exit $?"
-          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|navigating to" | cut -c1-230 | sed 's/^/TRIAL /' | head -40
+          git switch -c topics/window-tear-off-panes
+          bun run gates:deliver > g.txt 2>&1; echo "TRIAL gates exit $? on $(git rev-parse HEAD)"
+          sed 's/\x1b\[[0-9;]*m//g' g.txt | grep -aE "✗|✘|error:|error TS|\(fail\)|exited with" | cut -c1-240 | sed 's/^/TRIAL /' | head -30
+          tail -25 g.txt | cut -c1-240 | sed 's/^/TRIAL /'
