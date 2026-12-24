@@ -114,6 +114,7 @@ const DAY = 24 * 60 * 60_000;
 /** Numbers what two runs cannot share. One instance per recording. */
 class Names {
   private shas: string[] = [];
+  private ids: string[] = [];
   private dirs: string[] = [];
   constructor(private readonly header: Header) {}
 
@@ -127,10 +128,20 @@ class Names {
     return `<sha ${at + 1}, ${text.length} long>`;
   }
 
+  /** `name` ends with the six random characters of `mkdtemp`, or carries `-wt` after them: a worktree made next to it. */
   private dir(name: string): string {
-    let at = this.dirs.indexOf(name);
-    if (at < 0) at = this.dirs.push(name) - 1;
-    return `<tmp>/${name.slice(0, -6)}<${at + 1}>`;
+    const beside = name.endsWith("-wt") ? "-wt" : "";
+    const made = name.slice(0, name.length - beside.length);
+    let at = this.dirs.indexOf(made);
+    if (at < 0) at = this.dirs.push(made) - 1;
+    return `<tmp>/${made.slice(0, -6)}<${at + 1}>${beside}`;
+  }
+
+  /** A random id, whole: left to `sha`, the groups in its middle would stay as they are. */
+  private id(text: string): string {
+    let at = this.ids.indexOf(text);
+    if (at < 0) at = this.ids.push(text) - 1;
+    return `<id ${at + 1}>`;
   }
 
   text(value: string): string {
@@ -141,6 +152,9 @@ class Names {
       .replace(/<tmp>\/([^/\s'"`:)]{7,})/g, (_all, name: string) => this.dir(name))
       .replace(/\.discarded-\d+-[0-9a-z]+/g, ".discarded-<run>")
       .replace(/\b\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)/g, (iso) => (this.isNow(Date.parse(iso)) ? "<time>" : iso))
+      // npm names its log after the clock.
+      .replace(/\b\d{4}-\d\d-\d\dT\d\d_\d\d_\d\d_\d{3}Z-debug/g, "<time>-debug")
+      .replace(/(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![0-9a-f])/g, (uuid) => this.id(uuid))
       .replace(/\b1\d{12}\b/g, (ms) => (this.isNow(Number(ms)) ? "<ms>" : ms))
       .replace(/(?<![A-Za-z0-9<])[0-9a-f]{7,64}(?![A-Za-z0-9])/g, (hex) => this.sha(hex));
   }

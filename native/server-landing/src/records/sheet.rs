@@ -30,9 +30,8 @@ pub struct DeliverySheetData {
     pub uncommitted_files: Option<i64>,
 }
 
+/// The width; the rest of the frame is written out in `sheet.svg`.
 const W: i64 = 1200;
-/// 0.6 of the width: under the limit past which the card crops it.
-const H: i64 = 720;
 const TITLE_Y: i64 = 216;
 const TITLE_STEP: i64 = 60;
 const RULE_Y: i64 = 388;
