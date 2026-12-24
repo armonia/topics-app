@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -20,7 +20,13 @@ use topics_server_fleet::primary::replaced::{node_for_url, retire_on_stale_answe
 use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_fleet::primary::{instance_files, store as lease_store};
 use topics_server_fleet::{machine, wiring};
+use topics_server_system_around::security::services::Secrets as SecretService;
 use topics_server_system_around::security::small::strip_ctrl;
+use topics_server_tasks::side::misc::dedupe;
+use topics_server_tasks::TaskError;
+
+use crate::wire::tasks::Board;
+use crate::App;
 
 /// `isCloudBaseUrl` of `providers/claude-cloud/node.ts`.
 pub fn is_cloud_base_url(base_url: &str) -> bool {
@@ -329,22 +335,101 @@ impl CpuGate for Cpu {
     }
 }
 
-/// The board of the security alerts belongs to the tasks area.
-pub struct Alerts;
+/// The security alert cards, on the board of the tasks area (`machine-security-alerts.ts`).
+pub struct Alerts(pub Weak<App>);
 
-const NO_BOARD: &str = "not wired: tasks::security_alert_cards";
+const ALERT_CREATOR: &str = "cron:machine-security";
+
+impl Alerts {
+    fn board(&self) -> Result<Arc<Board>, String> {
+        self.0.upgrade().and_then(|app| app.services.find::<Board>()).ok_or_else(|| "not wired: tasks::Board".into())
+    }
+}
+
+/// Runs `step` on a blocking thread, as [`Board::write`] asks.
+async fn on_board<T: Send + 'static>(board: Arc<Board>, step: impl FnOnce(&Arc<Board>) -> Result<T, TaskError> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || step(&board)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{}: {}", e.code, e.message))
+}
+
+fn input<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|e| e.to_string())
+}
+
+fn publish_card(board: &Board, project_id: &str, task: impl serde::Serialize) {
+    board.app.ctx.events.publish(json!({ "type": "task:updated", "projectId": project_id, "task": task }));
+}
 
 impl AlertBoard for Alerts {
-    fn open_alert_cards<'a>(&'a self, _: &'a str, _: &'a str) -> Fut<'a, Result<Vec<(String, String)>, String>> {
-        Box::pin(async { Err(NO_BOARD.into()) })
+    fn open_alert_cards<'a>(&'a self, project_id: &'a str, prefix: &'a str) -> Fut<'a, Result<Vec<(String, String)>, String>> {
+        Box::pin(async move {
+            let (project, like) = (project_id.to_string(), format!("{prefix}%"));
+            self.board()?
+                .app
+                .ctx
+                .db
+                .read(move |c| {
+                    c.prepare("SELECT id, claude_task_id FROM tasks WHERE project_id = ? AND claude_task_id LIKE ? AND archived = 0 AND status != 'done'")?
+                        .query_map([project, like], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect()
+                })
+                .await
+                .map_err(|e| e.to_string())
+        })
     }
 
-    fn open_card(&self, _: AlertCard) -> Fut<'_, Result<(), String>> {
-        Box::pin(async { Err(NO_BOARD.into()) })
+    fn open_card(&self, card: AlertCard) -> Fut<'_, Result<(), String>> {
+        Box::pin(async move {
+            // A recurrence of the same cause is a comment on the card that is still open.
+            let request = dedupe::AutomationCardRequest {
+                project_id: card.project_id.clone(),
+                text: card.title.clone(),
+                description: Some(card.detail.clone()),
+                created_by: ALERT_CREATOR.into(),
+                fingerprint: Some(card.fingerprint.clone()),
+                ..Default::default()
+            };
+            // The hub measured this machine, so the card stays on the hub.
+            let new: topics_server_tasks::api::CreateTaskInput = input(json!({
+                "projectId": card.project_id, "text": card.title, "status": "todo", "createdBy": ALERT_CREATOR,
+                "fingerprint": card.fingerprint, "idempotencyKey": card.idempotency_key, "description": card.description,
+                "bar": card.bar, "stayLocal": true, "stayLocalReason": card.stay_local_reason,
+            }))?;
+            let board = self.board()?;
+            let made = on_board(board.clone(), move |b| {
+                b.write(move |svc| {
+                    let verdict = dedupe::gate_automation_card(svc, &request, js::now_ms(), &dedupe::GateEnv::from_env())?;
+                    if matches!(verdict, dedupe::AutomationVerdict::Merged { .. }) {
+                        return Ok(None);
+                    }
+                    svc.create(&new).map(Some)
+                })
+            })
+            .await?;
+            if let Some(task) = made {
+                publish_card(&board, &card.project_id, task);
+            }
+            Ok(())
+        })
     }
 
-    fn close_card<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> Fut<'a, Result<(), String>> {
-        Box::pin(async { Err(NO_BOARD.into()) })
+    fn close_card<'a>(&'a self, project_id: &'a str, task_id: &'a str, comment: &'a str) -> Fut<'a, Result<(), String>> {
+        Box::pin(async move {
+            let note: topics_server_tasks::api::AddCommentArgs =
+                input(json!({ "taskId": task_id, "author": "system", "kind": "service", "content": comment, "projectId": project_id }))?;
+            // Signed as an agent: a close by a person is a decision, this one is the check going green.
+            let done: topics_server_tasks::api::UpdateArgs =
+                input(json!({ "taskId": task_id, "actor": "human", "by": "agent:security-alerts", "projectId": project_id, "patch": { "status": "done" } }))?;
+            let board = self.board()?;
+            let task = on_board(board.clone(), move |b| {
+                b.write(move |svc| {
+                    svc.add_comment(&note)?;
+                    svc.update(&done)
+                })
+            })
+            .await?;
+            publish_card(&board, project_id, task);
+            Ok(())
+        })
     }
 }
 
@@ -369,7 +454,8 @@ impl Host for Server {
     }
 
     fn primary_acquired(&self) {
-        not_wired("agents::resume_gate_primary_acquired");
+        // The chat of this server queues no wake on the gate: the early sweep is all there is to start.
+        topics_server_chat::api::nudge_resume_soon();
     }
 
     fn quiet_mode(&self) -> bool {
@@ -397,15 +483,20 @@ impl InstanceFiles for InstanceList {
     }
 }
 
-/// The secret store of the system area, read by name.
-pub struct SecretFiles;
+/// The secret store of the system area, read by name. Looked up at each read:
+/// that area installs after this one, and without it the lease is never held.
+pub struct SecretFiles(pub Weak<App>);
 
 impl Secrets for SecretFiles {
-    fn read(&self, _name: &str) -> Option<String> {
-        // Without the store the lease is never held: this server does not write
-        // as the primary. Fail closed.
-        not_wired("system-around::secret_store (the primary lease cannot read its credentials)");
-        None
+    fn read(&self, name: &str) -> Option<String> {
+        let Some(store) = self.0.upgrade().and_then(|app| app.services.find::<SecretService>()) else {
+            not_wired("system-around::Secrets (the primary lease cannot read its credentials)");
+            return None;
+        };
+        store.open().read(name).unwrap_or_else(|error| {
+            eprintln!("[primary] the lease credentials could not be read: {}", error.0);
+            None
+        })
     }
 }
 

@@ -16,6 +16,10 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 # Same version and build as the other server crates: one SQLite in the binary.
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# The readers of the health report: agents, memory stores and roles, the channel registry, the rework notes.
+topics-server-agents = { path = "../server-agents" }
+topics-server-prompt = { path = "../server-prompt" }
+topics-server-shared = { path = "../server-shared" }
 ureq = "3"
 
 [target.'cfg(unix)'.dependencies]
