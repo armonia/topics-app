@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
-use rusqlite::types::Value;
-use rusqlite::{params, Connection};
+use rusqlite::types::{Value, ValueRef};
+use rusqlite::{params, Connection, Row};
 
 use crate::{js, split_sql, steps, Env, Result};
 
@@ -133,9 +133,18 @@ pub(crate) fn run_statement(db: &Connection, sql: &str) -> Result<()> {
     Ok(())
 }
 
+/// A cell as `bun:sqlite` hands it over: text that is not UTF-8 gets U+FFFD in
+/// place of the bad bytes. `Row::get` panics on it.
+pub(crate) fn cell(row: &Row, index: usize) -> rusqlite::Result<Value> {
+    Ok(match row.get_ref(index)? {
+        ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+        other => other.into(),
+    })
+}
+
 fn column(db: &Connection, sql: &str) -> Result<Vec<Value>> {
     let mut statement = db.prepare(sql)?;
-    let rows = statement.query_map([], |r| r.get(0))?;
+    let rows = statement.query_map([], |r| cell(r, 0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -158,7 +167,7 @@ fn registry_by_name(db: &Connection, migrations: &[Migration], env: &dyn Env) ->
     transaction(db, || {
         let mut statement = db.prepare("SELECT version, name FROM schema_migrations")?;
         let rows: Vec<(Value, Value)> = statement
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map([], |r| Ok((cell(r, 0)?, cell(r, 1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         drop(statement);
         let mut normalized = 0;
@@ -325,7 +334,7 @@ fn backfill_parent_ids(db: &Connection, env: &dyn Env) -> Result<()> {
         let mut update = db.prepare("UPDATE messages SET parent_id = ? WHERE id = ?")?;
         for session in &sessions {
             let ids: Vec<Value> = select
-                .query_map([session], |r| r.get(0))?
+                .query_map([session], |r| cell(r, 0))?
                 .collect::<rusqlite::Result<_>>()?;
             for pair in ids.windows(2) {
                 update.execute(params![pair[0], pair[1]])?;

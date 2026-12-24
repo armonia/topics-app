@@ -259,7 +259,28 @@ pub(crate) fn parse(text: &str) -> Option<Json> {
     (p.i == p.s.len()).then_some(v)
 }
 
-const MAX_DEPTH: u32 = 512;
+/// Above what `JSON.stringify` of Bun survives in a migration step (it throws
+/// somewhere past 20,000 levels).
+const MAX_DEPTH: u32 = 100_000;
+
+/// A thread with this stack parses, writes and drops [`MAX_DEPTH`] levels.
+const DEEP_STACK: usize = 256 << 20;
+
+/// Runs `f`, which recurses over the JSON of `text`, on a stack deep enough for it.
+pub(crate) fn on_stack_for<T: Send>(text: &str, f: impl FnOnce() -> Option<T> + Send) -> Option<T> {
+    // Brackets inside strings count too: an overestimate only costs a thread.
+    if text.bytes().filter(|b| matches!(b, b'[' | b'{')).count() <= 512 {
+        return f();
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(DEEP_STACK)
+            .spawn_scoped(scope, f)
+            .ok()?
+            .join()
+            .ok()?
+    })
+}
 
 struct Parser<'a> {
     s: &'a [u8],
@@ -474,7 +495,8 @@ mod tests {
         for bad in ["01", "1.", "[1,]", "{a:1}", "\"\u{1}\"", "", "[1] x", "+1"] {
             assert!(parse(bad).is_none(), "{bad:?}");
         }
-        assert!(parse(&"[".repeat(100_000)).is_none());
+        let deep = "[".repeat(200_000);
+        assert!(on_stack_for(&deep, || parse(&deep)).is_none());
     }
 
     #[test]
