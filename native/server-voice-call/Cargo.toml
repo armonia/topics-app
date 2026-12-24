@@ -6,16 +6,18 @@ publish = false
 license = "MIT"
 
 # The voice calls of the Topics server (`server/services/voice-call`) as a
-# library: the state of a call, the audio both ways, the interruption. No
-# transport and no runtime: sockets, HTTP, the database and the clock belong to
-# whoever hosts it.
+# library: the state of a call, the audio both ways, the interruption. The call
+# has no transport and no runtime: HTTP, the database and the clock belong to
+# whoever hosts it. Only `socket` moves the frames of the channel's WebSocket.
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["ws"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", default-features = false, features = ["std", "case-insensitive"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 
 # The parity test replays thousands of audio frames: unoptimised audio loops would be too slow.
 [profile.dev]

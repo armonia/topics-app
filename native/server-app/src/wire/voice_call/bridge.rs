@@ -1,16 +1,13 @@
 //! One call on one socket, run for real: the [`BridgeHost`] of the voice crate
 //! with its lines to Gemini, its HTTP providers, its timers, and the watch on the
-//! device that opened it. The socket is two channels, so whatever upgrades the
-//! request only moves frames: text and binary in, [`Out`] out; dropping the
-//! inbound sender is the socket going away.
-
-// Nothing but the tests opens a call until the upgrade is wired (see `routes.rs`).
-#![cfg_attr(not(test), allow(dead_code))]
+//! device that opened it. The socket is the two channels of
+//! `server-voice-call`'s `socket`: dropping the inbound sender is the socket
+//! going away.
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +21,7 @@ use topics_server_voice_call::fillers::{filler_dir, load_fillers, make_fillers, 
 use topics_server_voice_call::gemini::Cmd;
 use topics_server_voice_call::memory::PreviousCall;
 use topics_server_voice_call::record::{compress, CONVERTER_PATH};
+use topics_server_voice_call::socket::{Frame, Out, Socket};
 use topics_server_voice_call::session::{live_url, Connector, Effect, LiveSession, LiveSocket, SayOnce, SayStep, SessionOptions, OPEN_TIMEOUT_MS, SAY_TIMEOUT_MS};
 use topics_server_voice_call::whisper::{whisper_request, whisper_response};
 use topics_server_voice_call::{brain, Line};
@@ -51,20 +49,6 @@ impl LineDialer for Gemini {
     fn dial(&self, url: String) -> Thread {
         WebSocketDialer.dial(url, String::new())
     }
-}
-
-#[allow(dead_code)]
-pub enum Out {
-    Text(String),
-    Binary(Vec<u8>),
-    Close(u16, String),
-}
-
-/// Where the frames go, and how much audio still waits on the socket: the writer
-/// subtracts from `queued` what it has sent.
-pub struct Socket {
-    pub out: mpsc::UnboundedSender<Out>,
-    pub queued: Arc<AtomicUsize>,
 }
 
 /// Ends one call from outside.
@@ -452,11 +436,6 @@ fn line_message(session: &mut VoiceBridgeSession<Host>, line: Line, conn: u64, e
         Incoming::Closed => live.socket_closed(conn, 0, ""),
     };
     host.effects.push_back((line, effects));
-}
-
-pub enum Frame {
-    Text(String),
-    Binary(Vec<u8>),
 }
 
 fn on_message(session: &mut VoiceBridgeSession<Host>, message: Msg) {
