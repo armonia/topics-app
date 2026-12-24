@@ -4,32 +4,9 @@
  * the same numbers. Reads the server relay of free-router's GET /v1/usage and
  * draws nothing when free-router is not configured (404) or does not answer.
  */
-import { useEffect, useState } from 'react';
 import { useLocale, useT } from '../../../hooks/useT';
-import { apiFetch } from '../../../lib/shell/net';
-import { startVisibleInterval } from '../../../state/documentVisibility';
-import { freeUsageRows, type FreeUsageReport } from '../../../../../shared/free-models';
-
-const POLL_MS = 60_000;
-
-export function useFreeUsage(): FreeUsageReport | null {
-  const [report, setReport] = useState<FreeUsageReport | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const read = async () => {
-      try {
-        const res = await apiFetch('/api/providers/endpoints/free-router/usage');
-        if (!res.ok) { if (alive) setReport(null); return; }
-        const body = await res.json() as { usage?: FreeUsageReport };
-        if (alive) setReport(body.usage ?? null);
-      } catch { if (alive) setReport(null); }
-    };
-    void read();
-    const stop = startVisibleInterval(() => { void read(); }, POLL_MS);
-    return () => { alive = false; stop(); };
-  }, []);
-  return report;
-}
+import { freeUsageRows } from '../../../../../shared/free-models';
+import { useFreeUsage } from './useFreeUsage';
 
 export function FreeUsageNote({ variant }: { variant: 'picker' | 'pane' }) {
   const tr = useT();
