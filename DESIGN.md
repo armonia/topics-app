@@ -395,3 +395,5 @@ barra dei menu.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 24/12 «se è top ux ui ok» (913d0259, card che raccoglie un traguardo del Piano) → si apre nel pannello a destra;
+  il sì vale solo se la qualità è alta: si prova nell'app vera coi dati veri, e non si unisce prima che sia stata vista.

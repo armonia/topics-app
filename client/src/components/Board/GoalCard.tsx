@@ -1,0 +1,40 @@
+/**
+ * One open goal as the board draws it, at the head of «In progress»: title, how
+ * much is done, when it should end, what slows it down, how many wait for you.
+ * It opens in the right panel (`GoalPanel`).
+ */
+import { useLocale, useT } from '../../hooks/useT';
+import { goalState, type Goal, type GoalForecast } from './goals';
+import { GoalDateLine, GoalProgress } from './goalBits';
+
+export function GoalCard({ goal, forecast, showProject, open, onOpen }: {
+  goal: Goal; forecast: GoalForecast | null | undefined; showProject: boolean; open: boolean;
+  onOpen: (key: string) => void;
+}) {
+  const tr = useT();
+  const locale = useLocale();
+  const state = goalState(goal, forecast);
+  const waiting = goal.waiting.length;
+  return (
+    <button
+      type="button" data-testid="goal-card" data-goal-state={state.kind} aria-expanded={open} data-goal-key={goal.key}
+      onClick={() => onOpen(goal.key)}
+      className={`block w-full shrink-0 rounded-lg border border-app-border p-3 text-left shadow-sm hover:bg-black/5 dark:hover:bg-white/5 ${open ? 'bg-black/5 dark:bg-white/10' : 'bg-surface'}`}
+    >
+      {showProject && <span title={goal.projectName} className="block truncate text-mini text-app-text-muted">{goal.projectName}</span>}
+      <span className="block break-words text-title font-semibold leading-snug text-app-text">{goal.title}</span>
+      <GoalProgress done={goal.done} total={goal.total} />
+      <span className="mt-2 block text-body-lg leading-5"><GoalDateLine state={state} locale={locale} /></span>
+      {forecast?.brake && state.kind !== 'finished' && (
+        <span data-testid="goal-brake" className="mt-0.5 block break-words text-compact text-app-text">
+          {tr('board.goal.slowedBy', { what: forecast.brake.label })}
+        </span>
+      )}
+      {waiting > 0 && (
+        <span data-testid="goal-waiting" className="mt-2 inline-flex rounded bg-amber-500/15 px-1.5 py-0.5 text-compact font-medium text-amber-800 dark:text-amber-300">
+          {tr(waiting === 1 ? 'board.goal.waitingOne' : 'board.goal.waitingMany', { count: waiting })}
+        </span>
+      )}
+    </button>
+  );
+}
