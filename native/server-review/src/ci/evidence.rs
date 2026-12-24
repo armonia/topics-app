@@ -134,6 +134,8 @@ pub fn visual_runs<'a>(sha: &str, runs: &'a [GithubRun]) -> Vec<&'a GithubRun> {
     mine
 }
 
+// The answer that stops a reader IS its result: returned once, never kept as an error.
+#[allow(clippy::result_large_err)]
 /// The run a reader looks at, or the answer when there is nothing to read in it.
 fn readable<'a>(sha: &str, runs: &'a [GithubRun], workflow: Option<&str>) -> Result<&'a GithubRun, CiEvidence> {
     let run = latest_ci_run(sha, runs, workflow).ok_or(CiEvidence::Pending { run: None })?;
