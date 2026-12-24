@@ -4,7 +4,7 @@
  */
 
 // ────────────────────────────────────────────────────────────────────────────
-// Goal della chat (3.4)
+// Chat goal (3.4)
 // ────────────────────────────────────────────────────────────────────────────
 
 export const GOAL_STATUSES = ['active', 'achieved', 'abandoned'] as const;
@@ -24,7 +24,7 @@ export type GoalStepStatus = (typeof GOAL_STEP_STATUSES)[number];
 export const GOAL_LOOP_STATES = ['running', 'blocked', 'stopped'] as const;
 export type GoalLoopState = (typeof GOAL_LOOP_STATES)[number];
 
-/** Un passo del piano dichiarato dall'agente, nell'ordine in cui l'ha scritto. */
+/** One step of the plan declared by the agent, in the order it wrote it. */
 export interface GoalStep {
   id: string;
   goalId: string;
@@ -35,22 +35,22 @@ export interface GoalStep {
 }
 
 /**
- * L'obiettivo di una conversazione: l'equivalente in chat di un task di board.
+ * The goal of a conversation: the chat counterpart of a board task.
  *
- * Vive fuori dal transcript apposta — un messaggio verrebbe compattato, editato
- * e ramificato, e finirebbe per esistere in tre versioni. Da qui l'envelope lo
- * inietta come system block a ogni turno, quindi sopravvive alla compattazione:
- * è l'unico pezzo di contesto di cui il modello non perde mai il filo.
+ * It lives outside the transcript on purpose: a message gets compacted, edited
+ * and branched, and would end up existing in three versions. The envelope
+ * injects it from here as a system block on every turn, so it survives
+ * compaction: the one piece of context the model never loses track of.
  */
 export interface TopicGoal {
   id: string;
   topicId: string;
   content: string;
   status: GoalStatus;
-  /** Chi l'ha scritto: 'human' (dettato) o 'agent' (proposto dal suo piano). */
+  /** Who wrote it: 'human' (dictated) or 'agent' (proposed from its plan). */
   createdBy: 'human' | 'agent';
   createdAt: string;
-  /** Quando è passato a uno stato finale; null finché è `active`. */
+  /** When it moved to a final status; null while it is `active`. */
   closedAt: string | null;
   steps: GoalStep[];
   /** Auto-continuations already spent on this goal, consecutive. */
@@ -62,12 +62,12 @@ export interface TopicGoal {
 }
 
 /**
- * Forma del broadcast WS `goal:updated`.
+ * Shape of the `goal:updated` WS broadcast.
  *
- * Porta il goal INTERO, non il solo id: è un oggetto piccolo che cambia di
- * rado, e mandare un puntatore costringerebbe ogni finestra aperta a una GET
- * per un dato che avevamo già in mano. `null` è lo stato legittimo «non c'è un
- * obiettivo attivo» — spegne la barra senza bisogno di un evento a parte.
+ * It carries the WHOLE goal, not just its id: the object is small and changes
+ * rarely, and a pointer would force every open window into a GET for data we
+ * already had in hand. `null` is the legitimate "no active goal" state: it
+ * turns the bar off with no separate event.
  */
 export interface WSGoalUpdatedMessage {
   type: 'goal:updated';
