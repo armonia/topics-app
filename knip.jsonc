@@ -54,6 +54,7 @@
         "scripts/landing-path-report.ts!", // run by hand: bun run scripts/landing-path-report.ts [--days 7]
         "scripts/transcript-dump.ts!", // run by hand: bun run scripts/transcript-dump.ts <provider> <file>
         "scripts/rust-port/probe.ts!", // preloaded by scripts/rust-port/load.ts through BUN_OPTIONS
+        "scripts/rust-port/gate-diff.ts!", // run by hand: bun run scripts/rust-port/gate-diff.ts [requests] [seed]
         "scripts/replay-automation-gate.ts!", // run by hand: bun run scripts/replay-automation-gate.ts <db-copy>
         "scripts/replay-scheduled-review.ts!", // run by hand: bun run scripts/replay-scheduled-review.ts <db-copy> --days 14 --sample 40
         "scripts/offload-guard-hook.ts!", // run by the pre-tool hook entry: bun scripts/offload-guard-hook.ts (env on turn_end and post_tool_feedback)

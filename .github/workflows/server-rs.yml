@@ -5,9 +5,9 @@ name: Rust server
 # changes the crate, on the three systems, and costs the rest of the repo nothing.
 on:
   push:
-    paths: ["server-rs/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/gate/**", ".github/workflows/server-rs.yml"]
   pull_request:
-    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "tests/contract/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
 
 concurrency:
   group: server-rs-${{ github.ref }}
@@ -43,6 +43,10 @@ jobs:
         run: cargo test --release --locked
         working-directory: server-rs
 
+      # The access gate on the truth table of the Bun gate, on the three systems too.
+      - name: Access gate
+        run: cargo test --release --locked --manifest-path native/gate/Cargo.toml
+
       - uses: actions/upload-artifact@v4
         with:
           name: topics-server-rs-${{ runner.os }}
@@ -75,4 +79,5 @@ jobs:
           BIN="$PWD/server-rs/target/release/topics-server-rs"
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun run test:contract
-          TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts --timeout 90000
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"$BIN\"]" bun run test:contract
+          TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
