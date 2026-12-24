@@ -55,6 +55,7 @@ fn cause_text(cause: &str) -> Option<&'static str> {
         "no-project" => "la card non ha un progetto in cui girare",
         "missed-run" => "la corsa programmata è passata senza partire",
         "working-idle" => "lavorazione ferma: nessun run aperto e nessuna attività da ore",
+        "green-unqueued" => "card coi controlli verdi ferme in review senza ordine di unione",
         "unknown" => "nessun turno vivo e nessuna domanda aperta",
         _ => return None,
     })
@@ -122,7 +123,9 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
     let mut parts = Vec::new();
     let mut cause = Some(Value::Null);
     if !stuck.is_empty() {
-        parts.push(format!("{} card ferme", stuck.len()));
+        let green = stuck.iter().filter(|c| string(c, "cause") == "green-unqueued").count();
+        let of_green = if green > 0 { format!(" ({green} verdi da unire)") } else { String::new() }; // allow-italian
+        parts.push(format!("{} card ferme{of_green}", stuck.len()));
         // The most common cause; the first seen wins a tie.
         let mut seen: Vec<(&str, usize)> = Vec::new();
         for c in stuck {
@@ -169,7 +172,7 @@ fn voices(samples: &[Value], s: &Settings) -> Value {
     // (id, samples lost, of which chosen while off)
     let mut lost: Vec<(&str, usize, usize)> = Vec::new();
     for sample in &in_window {
-        if number(sample, "todo") + list(Some(sample), "stuck").len() as f64 == 0.0 {
+        if number(sample, "todo") + list(Some(sample), "stuck").iter().filter(|c| string(c, "status") != "review").count() as f64 == 0.0 {
             continue;
         }
         for m in list(Some(sample), "machines") {
