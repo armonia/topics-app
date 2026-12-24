@@ -3,6 +3,7 @@
  * `ink-latency.spec.ts` and `ink-scale.spec.ts` do not cover.
  *
  *   menu-open   click the add-pane "+" -> its menu rows are painted
+ *   menu-close  press Escape on that menu -> its rows are gone from the screen
  *   pane-open   pick "Dashboard" in that menu -> the new pane is painted
  *   board-open  click the board tab from a chat -> a card's title is readable
  *
@@ -51,10 +52,11 @@ test.describe("INK: click to ink on the everyday gestures", () => {
       };
       const trigger = () => page.getByTestId("pane-add-menu-trigger").first();
 
-      // menu-open: the menu is closed again with Escape between samples.
+      // menu-open, then menu-close: each sample opens the menu and closes it again with Escape.
       await fresh();
       const menuRow = page.getByTestId("pane-add-menu-dashboard");
       const menuOpen: InkSample[] = [];
+      const menuClose: InkSample[] = [];
       for (let i = 0; i < SAMPLES; i++) {
         menuOpen.push(
           await measureInk(page, {
@@ -63,7 +65,13 @@ test.describe("INK: click to ink on the everyday gestures", () => {
             act: () => trigger().click(),
           }),
         );
-        await page.keyboard.press("Escape");
+        menuClose.push(
+          await measureInk(page, {
+            gesture: "keydown",
+            target: { selector: '[data-testid="pane-add-menu-dashboard"]', gone: true },
+            act: () => page.keyboard.press("Escape"),
+          }),
+        );
         await expect(menuRow).toHaveCount(0, { timeout: 10_000 });
       }
 
@@ -148,7 +156,7 @@ test.describe("INK: click to ink on the everyday gestures", () => {
       }
 
       const gestures: Record<string, unknown> = {};
-      for (const [key, samples] of Object.entries({ "menu-open": menuOpen, "pane-open": paneOpen, "board-open": boardOpen })) {
+      for (const [key, samples] of Object.entries({ "menu-open": menuOpen, "menu-close": menuClose, "pane-open": paneOpen, "board-open": boardOpen })) {
         const ms = samples.map((s) => s.ms);
         gestures[key] = {
           samples: ms.map(round1),
