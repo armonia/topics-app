@@ -83,6 +83,12 @@ export interface BoardFamilyLink {
   /** Row ids, for the PATCH that changes the link. */
   rowId: string;
   parentRowId: string;
+  /**
+   * The child is a linked git worktree (or its folder is gone): another checkout
+   * of the same work, not a project of its own inside a folder. Only the server
+   * can tell; absent means unknown, read as a checkout.
+   */
+  linkedCheckout?: boolean;
 }
 
 /** Every child with a live parent, as board ids. Archived rows and dangling parents are left out. */
