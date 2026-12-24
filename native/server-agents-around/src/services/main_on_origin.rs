@@ -206,14 +206,14 @@ mod tests {
     #[test]
     fn pushes_fast_forward_and_respects_the_queue() {
         let dir = crate::services::mac_bridge::tests::Scratch::new("push");
-        let (origin, work) = (dir.0.join("origin.git"), dir.0.join("work"));
+        let work = dir.0.join("work");
         git(&dir.0, &["init", "-q", "--bare", "origin.git"]);
         git(&dir.0, &["init", "-q", "work"]);
         commit(&work, "a", "1");
         let path = work.to_string_lossy().into_owned();
         let repo = RealGit(RefCell::new(QueueMode::Off));
         assert_eq!(push_main_to_origin(&repo, &path, None), Ok(MainPush::Ok { pushed: 0 }), "no origin");
-        git(&work, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        git(&work, &["remote", "add", "origin", "../origin.git"]);
         git(&work, &["push", "-q", "origin", "main"]);
         commit(&work, "b", "2");
         for (mode, word) in [(QueueMode::On, "merge queue attiva"), (QueueMode::Unknown, "sconosciuto")] {
