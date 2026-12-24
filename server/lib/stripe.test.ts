@@ -148,6 +148,14 @@ describe("stripe · la firma del webhook", () => {
       .toEqual({ ok: true });
   });
 
+  it("rejects a timestamp too far in the future with the same tolerance", () => {
+    const signed = TS * 1000;
+    expect(verificaFirmaWebhook(CORPO, header(TS, DIGEST), SEGRETO, signed - TOLLERANZA_MS - 1))
+      .toEqual({ ok: false, motivo: "too_old" });
+    expect(verificaFirmaWebhook(CORPO, header(TS, DIGEST), SEGRETO, signed - TOLLERANZA_MS))
+      .toEqual({ ok: true });
+  });
+
   it("più `v1` (rotazione del segreto): ne basta UNO buono", () => {
     const h = header(TS, "0".repeat(64), DIGEST);
     expect(verificaFirmaWebhook(CORPO, h, SEGRETO, ORA)).toEqual({ ok: true });
