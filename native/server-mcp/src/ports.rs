@@ -24,12 +24,14 @@ pub struct CookieScan {
     pub auth_cookies: f64,
 }
 
-/// A mounted child server (`McpConnection` of `providers/native/mcp-client.ts`).
+/// A mounted child server (`McpConnection` of `providers/native/mcp-client.ts`),
+/// handed over connected and with its tools already listed.
 #[async_trait]
 pub trait McpConnection: Send + Sync {
     /// `tools`: each `{ name, description?, inputSchema? }`.
     fn tools(&self) -> Vec<Value>;
-    async fn call(&self, tool: &str, args: Value) -> Result<String, String>;
+    /// `callTool`: `{ content, images?: [{ data, mediaType }], isError? }`.
+    async fn call(&self, tool: &str, args: Value) -> Result<Value, String>;
     fn close(&self);
 }
 

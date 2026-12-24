@@ -1,7 +1,7 @@
 //! The MCP server (`server/mcp/topics-mcp-server.ts`): JSON-RPC 2.0, one
 //! message per line on stdio.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -262,7 +262,7 @@ impl Bridge {
                 }
             }
         });
-        let running = Mutex::new(tokio::task::JoinSet::new());
+        let mut running = tokio::task::JoinSet::new();
         let mut input = BufReader::new(input);
         let mut buffer = Vec::new();
         loop {
@@ -284,9 +284,8 @@ impl Bridge {
                 }
             };
             let (bridge, out) = (self.clone(), out.clone());
-            let mut set = running.lock().unwrap_or_else(|p| p.into_inner());
-            while set.try_join_next().is_some() {}
-            set.spawn(async move {
+            while running.try_join_next().is_some() {}
+            running.spawn(async move {
                 let notify = out.clone();
                 let emit = move |v: Value| {
                     let _ = notify.send(v);

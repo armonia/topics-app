@@ -10,6 +10,7 @@ mod project;
 mod prompt;
 mod schedule;
 mod view;
+pub use process::format_ports_in_use;
 pub mod login;
 pub mod task_lines;
 
