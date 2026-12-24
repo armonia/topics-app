@@ -199,6 +199,66 @@ async fn a_message_of_owner_naming_nobody_goes_to_the_owner_of_the_channel_only(
     }
 }
 
+/// Il thread dei pagamenti (23/12, #quadra-growth): Jarvis vuole il tag, Visione lì è spenta.
+fn rules_jarvis_alone() -> Rules {
+    let mut r = rules(Era::Now);
+    r.groups.retain(|g| !(g.chat == CHAT && g.account.as_deref() == Some("visione")));
+    r
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Nessun altro agente prende il messaggio del proprietario: lo prende Jarvis, una volta sola, anche senza tag.
+#[tokio::test]
+async fn an_untagged_message_of_owner_nobody_would_take_goes_to_jarvis() {
+    for order in [["default", "visione"], ["visione", "default"]] {
+        let h = harness_with("ok", identities(), rules_jarvis_alone());
+        for a in order {
+            h.queue.receive(&seen_by(a, OWNER_ID, "Ma mandala ora anche con più budget", "p1", &[], None));
+        }
+        h.queue.idle().await;
+        assert_eq!(agents(&h.db), vec!["main"], "arrivo {order:?}");
+    }
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Tutti e due vogliono il tag: ne risponde uno, il proprietario del canale. Con Visione caduta risponde Jarvis.
+#[tokio::test]
+async fn when_every_agent_wants_the_tag_only_one_takes_it() {
+    let mut r = rules(Era::Now);
+    for g in r.groups.iter_mut().filter(|g| g.chat == CHAT) {
+        (g.mention, g.mention_in_threads) = (true, Some(true));
+    }
+    for (visione_up, want) in [(true, "gtm"), (false, "main")] {
+        let ours = identities();
+        ours.set_alive("discord", "visione", visione_up);
+        let h = harness_with("ok", ours, r.clone());
+        for a in if visione_up { vec!["default", "visione"] } else { vec!["default"] } {
+            h.queue.receive(&seen_by(a, OWNER_ID, "??", "p2", &[], None));
+        }
+        h.queue.idle().await;
+        assert_eq!(agents(&h.db), vec![want], "Visione collegata: {visione_up}");
+    }
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Restano fuori un collega senza tag, il proprietario che nomina un'altra persona o le risponde, e un gruppo WhatsApp.
+#[tokio::test]
+async fn the_tag_still_counts_for_others_and_for_people() {
+    const PERSON: &str = "100000000000000077";
+    let mut r = rules_jarvis_alone();
+    r.owners.push("whatsapp:+39331".into());
+    r.groups.push(Group { channel: "whatsapp".into(), chat: "1@g.us".into(), active: true, mention: true, ..Default::default() });
+    let h = harness_with("ok", identities(), r);
+    let mut quiet_reply = seen_by("default", OWNER_ID, "va bene", "q3", &[], Some(PERSON));
+    (quiet_reply.mention_ids, quiet_reply.mentions_others) = (vec![], false);
+    let wa = Inbound { channel: "whatsapp".into(), space: None, chat: "1@g.us".into(), thread: None, user: "39331@s.whatsapp.net".into(), ..seen_by("default", OWNER_ID, "ciao a tutti", "q4", &[], None) };
+    for m in [seen_by("default", PERSON, "io ci sono", "q1", &[], None), seen_by("default", OWNER_ID, "<@100000000000000077> ci sei?", "q2", &[PERSON], None), quiet_reply, wa] {
+        assert!(!h.queue.receive(&m), "{}", m.text);
+    }
+    h.queue.idle().await;
+    assert!(agents(&h.db).is_empty());
+}
+
 /// Nominato Jarvis (menzione o «@Jarvis» scritto): lo prende lui solo, anche dove Visione non vede la menzione altrui.
 #[tokio::test]
 async fn a_message_naming_jarvis_goes_to_jarvis_only() {

@@ -17,7 +17,11 @@
 //   l'autore del messaggio a cui rispondi: «<@Jarvis> rifai tu» scritto in risposta a Visione è per Jarvis;
 // - si cede solo a un bot collegato (`alive`); e chi cede, se dopo `yield_grace` nessun agente ha preso il messaggio
 //   (il bot scelto è caduto senza dirlo, o il messaggio non gli è arrivato), lo prende lui (turn.rs);
-// - i privati non si contendono: ogni bot ha la sua chat.
+// - i privati non si contendono: ogni bot ha la sua chat;
+// - «solo se mi taggano» serve a lasciar rispondere l'altro nostro agente. Se non c'è nessun altro che prende il
+//   messaggio del proprietario, il tag non serve: lo prende uno di quelli che l'avrebbero scartato (`Unclaimed`).
+//   23/12, thread dei pagamenti in #quadra-growth: Visione lì è spenta e Jarvis voleva il tag, 12 messaggi del
+//   proprietario in due giorni scartati senza dirlo a nessuno.
 //
 // La scelta la fa ogni account da solo, con le stesse regole e gli stessi dati: nessuno aspetta l'altro e il
 // risultato non dipende da chi arriva prima. In più `turn.rs` annota il messaggio preso in `seen` per (canale, chat,
@@ -83,6 +87,9 @@ pub fn named(i: &Identity, m: &Inbound) -> bool {
 pub enum Route {
     /// tocca a chi l'ha ricevuto (le regole del gruppo decidono poi se diventa un turno)
     Mine,
+    /// messaggio del proprietario senza tag che nessun nostro agente prenderebbe: tocca a chi l'ha ricevuto, anche se la
+    /// sua regola chiede la menzione
+    Unclaimed,
     /// lo prende un altro nostro account
     Yield(String),
     /// scritto da un altro nostro bot senza nominare questo
@@ -94,6 +101,24 @@ fn as_seen_by(i: &Identity, m: &Inbound) -> Inbound {
     Inbound { account: i.account.clone(), mentioned: named(i, m), mentions_others: m.mention_ids.iter().any(|x| *x != i.id), ..m.clone() }
 }
 
+/// Il messaggio è del proprietario, fermato solo dal tag mancante, e nessun altro nostro bot collegato lo prende. Fra più
+/// bot fermati allo stesso modo vince il proprietario del canale, poi «default»: uno solo, uguale per tutti.
+/// Solo Discord: su WhatsApp e Telegram il tag separa Jarvis dalle persone del gruppo, non da un altro nostro agente.
+fn unclaimed_is_mine(rules: &Rules, ours: &[Identity], m: &Inbound) -> bool {
+    // una risposta a un'altra persona non è per noi, anche se Discord non ne ha messo l'autore fra le menzioni
+    let to_a_person = m.reply_to.as_deref().is_some_and(|r| !ours.iter().any(|i| i.id == r));
+    let stopped_by_tag = |v: &Inbound| !v.mentions_others && rules.admit(v) == Err("senza_menzione");
+    if m.channel != "discord" || !rules.is_owner(m) || to_a_person || !stopped_by_tag(m) {
+        return false;
+    }
+    let others: Vec<Inbound> = ours.iter().filter(|i| i.account != m.account && i.alive).map(|i| as_seen_by(i, m)).collect();
+    if others.iter().any(|v| rules.admit(v).is_ok()) {
+        return false;
+    }
+    let rank = |v: &Inbound| (!rules.binds_chat(v), v.account != "default", v.account.clone());
+    others.iter().filter(|v| stopped_by_tag(v)).all(|v| rank(m) < rank(v))
+}
+
 /// Chi prende `m`. `ours` = i nostri bot sul canale di `m`; `from_ours` = l'ha scritto uno di loro.
 pub fn route(rules: &Rules, ours: &[Identity], m: &Inbound, from_ours: bool) -> Route {
     let me = ours.iter().find(|i| i.account == m.account);
@@ -102,8 +127,11 @@ pub fn route(rules: &Rules, ours: &[Identity], m: &Inbound, from_ours: bool) -> 
         let called = me.map_or(m.mentioned, |i| named_explicitly(i, m));
         return if called { Route::Mine } else { Route::FromOurBot };
     }
-    if m.chat_type == "dm" || rules.admit(m).is_err() {
+    if m.chat_type == "dm" {
         return Route::Mine;
+    }
+    if rules.admit(m).is_err() {
+        return if unclaimed_is_mine(rules, ours, m) { Route::Unclaimed } else { Route::Mine };
     }
     // (account, nominato in chiaro, gli si risponde)
     let mut takers: Vec<(String, bool, bool)> = ours

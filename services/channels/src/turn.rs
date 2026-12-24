@@ -1507,6 +1507,11 @@ impl TurnQueue {
         let ours = self.ours.lock().unwrap().of(&m.channel);
         match crate::route::route(&self.rules, &ours, m, self.from_ours(&ours, m)) {
             crate::route::Route::Mine => {}
+            crate::route::Route::Unclaimed => {
+                note(&self.db, "preso_senza_tag", &format!("{}:{} {}", send_key(&m.channel, &m.account), m.chat, m.msg_id.as_deref().unwrap_or("?")));
+                // vale come nominato: `take` rilegge le regole del gruppo, e lì il tag è l'unica cosa che mancava
+                return self.take(&Inbound { mentioned: true, ..m.clone() });
+            }
             crate::route::Route::FromOurBot => {
                 crate::store::note_max(&self.db, "fermato:da_un_nostro_bot", &format!("{}:{}:{} {}", m.channel, m.account, m.chat, m.user), 700);
                 return false;
@@ -1524,11 +1529,10 @@ impl TurnQueue {
     /// essere caduto senza che lo shard lo dica, o il messaggio non gli è arrivato. Se arriva dopo, la rete `#agenti`
     /// di `take` lo ferma.
     ///
-    /// Cosa NON copre (limite noto, non costruito): (1) cede solo chi sarebbe stato ammesso, quindi dove Jarvis non è
-    /// ammesso senza tag (`route` risponde `Mine` e `take` scarta) un messaggio senza tag che il proprietario del canale
-    /// non prende resta senza risposta, e nessuno lo riprende; (2) «bot caduto» (`Identities::alive`) è lo stato dello
-    /// shard Discord: un collegamento morto con gli heartbeat che falliscono ma lo shard ancora «connesso» non si vede,
-    /// il messaggio viene ceduto a un bot sordo e lo riprende solo la ripresa dopo `yield_grace`, se vale il punto (1).
+    /// Cosa NON copre (limite noto, non costruito): «bot caduto» (`Identities::alive`) è lo stato dello shard Discord. Un
+    /// collegamento morto con gli heartbeat che falliscono ma lo shard ancora «connesso» non si vede: dove Jarvis è
+    /// ammesso senza tag il messaggio ceduto lo riprende dopo `yield_grace`, dove il tag serve resta senza risposta
+    /// (`route::Unclaimed` lo prende solo se nessun altro bot collegato lo prenderebbe).
     fn take_if_left(self: &Arc<Self>, m: Inbound, to: String) {
         let Some(id) = m.msg_id.clone() else { return };
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
