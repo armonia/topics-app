@@ -22,7 +22,7 @@ use topics_server_browser::{ActPayload, BrowserEngine as _, ChromiumEngine, Engi
 use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
 use topics_server_browser_api::snapshot::Snapshot;
 use topics_server_browser_api::{
-    async_trait, handle_stateful, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, NativePanes, PanesHandle, Reply, Resource,
+    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, NativePanes, PanesHandle, Reply, Resource,
     ToolCaches, Vision,
 };
 use topics_server_chat_around::utils::{paths, Roots};
@@ -52,7 +52,12 @@ struct State {
 pub fn install(app: &Arc<App>) {
     let state = Arc::new(State::default());
     let forget = state.clone();
+    let weak = Arc::downgrade(app);
     app.services.put(Arc::new(EngineSupport {
+        resolve_url: Box::new(move |url| match weak.upgrade() {
+            Some(app) => servable_url(url, &Files::new(&app)),
+            None => Ok(None),
+        }),
         forget_context: Box::new(move |id| {
             forget.caches.clear(id);
             forget.vision.reset_counter(id);

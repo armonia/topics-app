@@ -25,7 +25,7 @@ pub use http::post as https_post;
 /// For an adapter that implements the async traits of this crate.
 pub use async_trait::async_trait;
 pub use framing::{is_framable, is_private_ip, FramingProbe};
-pub use local_file::resolve_agent_nav_url;
+pub use local_file::{resolve_agent_nav_url, servable_url};
 pub use routes::{collect_browser_context_ids, handle_stateful};
 pub use states::safe_handle;
 pub use tools::ToolCaches;
@@ -46,6 +46,8 @@ pub fn parse_query(query: &str) -> Vec<(String, String)> {
 pub struct EngineSupport {
     /// A context was torn down: drop its ref cache and vision budget (`onDestroy`).
     pub forget_context: Box<dyn Fn(&str) + Send + Sync>,
+    /// [`servable_url`] over this server's allowlist, for the `resolve_url` hook.
+    pub resolve_url: Box<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>,
 }
 
 /// Hands a read-only connection to Bun's database to the closure; does not call it when there is none.
