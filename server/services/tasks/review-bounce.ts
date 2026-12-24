@@ -110,7 +110,7 @@ function capByRounds<P extends { status?: unknown; stage?: unknown; description?
     }
     return patch;
   }
-  const owner = resolveOwnerNames()[0] ?? "attilio";
+  const owner = resolveOwnerNames()[0] ?? "owner";
   const line = `aspetta: ${owner}${ASK_MARKER} ${verdict.rounds} volte dalla review: come si procede? (${verdict.why})`; // allow-italian: the question a person reads
   const lines = description.split("\n");
   const at = lines.findIndex(isAskLine);

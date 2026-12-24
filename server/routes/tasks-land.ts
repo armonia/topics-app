@@ -45,8 +45,7 @@ import { isHeldByBounceCap } from "../services/tasks/review-bounce";
 import { inspectDelivery } from "../services/scheduled-review-inspect";
 import { buildSensePrompt, deliveryClaimWords, deliveryDiff, diffIsClipped, newSenseNonce, falseMainClaims, isOnMain, runSense, senseModelFor, splitDiff, threadLinesOf } from "../services/scheduled-review-sense";
 import { askIsAgentsOwn, classifyAsk, MAX_TECHNICAL_BOUNCES, openQuestionOf, TECHNICAL_ASK_NOTE, technicalAskNote } from "../services/review-ask-classifier";
-import { isReconcilerOn } from "../services/bounce-rounds";
-import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
+import { isReconcilerOn } from "../services/bounce-rounds"; import { inCiPhase, reviewScheduled, scheduledReviewDue, type ScheduledReviewCard, type ScheduledReviewOutcome, type SenseOptions } from "../services/scheduled-review";
 
 /** What a queued land is asked besides landing. */
 export interface LandRunOpts {
@@ -202,16 +201,13 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     const settings = svc.getBoardSettings(projectId);
     return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: reviewerRuns(projectId), requireVerdict: true };
   };
-  /** Does a reviewer judge every delivery of this board (the scheduled one, or the reconciler's)? */
   const reviewerRuns = (projectId: string): boolean => scheduledMinutes(projectId) > 0 || isReconcilerOn(db, projectId);
   /** A card as the automatic land judges it: with who does each of its steps. */
   const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
     ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
   /** The independent review's pace for this card, 0 = it does not run. */
   const reviewMinutesFor = (t: Task): number => {
-    if (isHeld(db, t.id)) return 0;
-    // One reviewer per delivery: with the reconciler "on" it is the reconciler's.
-    if (isReconcilerOn(db, t.projectId)) return 0;
+    if (isHeld(db, t.id) || isReconcilerOn(db, t.projectId)) return 0; // "on": the one reviewer is the reconciler's
     const owners = cardOwners(db, t.id, svc.getBoardSettings(t.projectId).dispatchAutoMerge);
     if (owners.review === "person") return 0;
     const board = scheduledMinutes(t.projectId);
@@ -695,8 +691,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!ciPhase.pending(t.projectId).includes(t.id)) await ciPhase.returnToCiPhase(t.projectId, t.id);
         continue;
       }
-      // The scheduled review (off unless the board turns it on) judges a green card in the background; its
-      // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
+      // The reviewer's clearing row is what lets the automatic land's verdict say yes, with the label or without.
       const reviewOn = reviewerRuns(t.projectId);
       if (t.checksState === "pass") startScheduledPass(t);
       if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) {

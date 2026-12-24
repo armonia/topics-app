@@ -9,6 +9,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../setup/bun-test-preload";
 import { runMigrations } from "../../server/db";
 import { createTaskService } from "../../server/services/tasks";
 import { MAX_ROUNDS, roundVerdict, otherModel, type BounceKey } from "../../server/services/bounce-rounds";
@@ -195,7 +196,7 @@ describe("the one count of the send-backs", () => {
 describe("the probe runs on the delivery and on its base", () => {
   const repo = mkdtempSync(join(tmpdir(), "reviewer-repo-"));
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo }).stdout.toString().trim();
+  const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: gitEnv() }).stdout.toString().trim();
 
   it("finds the reported case still broken although the delivery's own test is green", async () => {
     git("init", "-q", "-b", "main");

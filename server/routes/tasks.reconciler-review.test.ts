@@ -10,6 +10,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksRouter } from "./tasks";
 import { call, makeCtx } from "./tasks-test-support";
 import { runMigrations } from "../db";
@@ -34,8 +35,8 @@ describe("a delivery reviewed by the reconciler", () => {
 
   function repoAhead(): string {
     const repo = join(cwd, "ahead");
-    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
-    if (!Bun.spawnSync(["git", "init", "-q", "-b", "topics/auto", repo]).success) throw new Error("git init failed");
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env: gitEnv() });
+    if (!Bun.spawnSync(["git", "init", "-q", "-b", "topics/auto", repo], { env: gitEnv() }).success) throw new Error("git init failed");
     git("commit", "-q", "--allow-empty", "-m", "a commit nobody reviewed");
     return repo;
   }
