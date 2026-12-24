@@ -1,6 +1,22 @@
-use serde_json::Value;
+//! The memory gate and its readings.
 
-/// One operation of the parity driver (`src/bin/driver.rs`).
-pub fn drive(op: &str, _args: &Value) -> Result<Value, String> {
-    Err(format!("unknown op {op}"))
-}
+mod available;
+mod dispatch;
+mod drive;
+mod history;
+mod mac_gate;
+mod owners;
+mod peaks;
+#[cfg(test)]
+mod tests;
+mod util;
+mod watch;
+
+pub use available::*;
+pub use dispatch::*;
+pub use drive::drive;
+pub use history::*;
+pub use mac_gate::*;
+pub use owners::*;
+pub use peaks::*;
+pub use watch::*;
