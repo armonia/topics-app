@@ -245,7 +245,10 @@ export const TASKS_DDL = `CREATE TABLE IF NOT EXISTS tasks (
   estimate_revise_at_ms INTEGER,
   estimate_revised_ms INTEGER,
   -- 20261224040000: the card's approval choice (rebuilt to take 'ai_ask', so it moved to the end).
-  auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no', 'ai_ask'))
+  auto_merge_intent TEXT NOT NULL DEFAULT 'board' CHECK (auto_merge_intent IN ('board', 'yes', 'no', 'ai_ask')),
+  -- 20261224131445: the ceiling of the wait before review of a node delivery.
+  review_wait_key TEXT,
+  review_wait_until TEXT
 )`;
 
 /** `task_work_marks`, verbatim from its migration: every turn a harness runs writes here. */

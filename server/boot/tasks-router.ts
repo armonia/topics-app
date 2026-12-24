@@ -246,6 +246,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
+    publishNodeBranch: publishCardBranch,
     nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
       resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
       deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,
