@@ -63,17 +63,18 @@ pub fn start(app: &Arc<App>) {
         }
     });
     loops::start(app, fleet);
-    close_groups_on_shutdown();
+    close_groups_on_shutdown(app.services.get::<Commands>());
 }
 
 /// `reapBoundedGroups` on exit: the groups of bounded spawns do not outlive the
-/// server.
-fn close_groups_on_shutdown() {
+/// server, and a save of the registry still pending is written.
+fn close_groups_on_shutdown(commands: Arc<Commands>) {
     #[cfg(unix)]
-    tokio::spawn(async {
+    tokio::spawn(async move {
         use tokio::signal::unix::{signal, SignalKind};
         let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
         let number = tokio::select! { _ = term.recv() => 15, _ = int.recv() => 2 };
+        commands.flush_state();
         reap_bounded_groups(None);
         // Listening replaced the default action: exit as the signal would have.
         std::process::exit(128 + number);
