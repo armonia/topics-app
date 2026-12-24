@@ -1,0 +1,79 @@
+name: Rust server
+
+# The Rust front (server-rs/) is compiled here and never on the computer of who
+# uses the app. A workflow of its own, on path filters: it runs on the branch that
+# changes the crate, on the three systems, and costs the rest of the repo nothing.
+on:
+  push:
+    paths: ["server-rs/**", ".github/workflows/server-rs.yml"]
+  pull_request:
+    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "tests/contract/**", ".github/workflows/server-rs.yml"]
+
+concurrency:
+  group: server-rs-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    # macOS on the Intel pool, as in ci.yml: the arm64 hosted pool left this job unclaimed (run 51470333966).
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: ${{ matrix.os }}
+
+      - name: Build
+        run: cargo build --release --locked
+        working-directory: server-rs
+
+      - name: Unit tests
+        run: cargo test --release --locked
+        working-directory: server-rs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: topics-server-rs-${{ runner.os }}
+          path: |
+            server-rs/target/release/topics-server-rs
+            server-rs/target/release/topics-server-rs.exe
+          retention-days: 7
+
+      # The contract needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
+      - if: matrix.os == 'ubuntu-latest'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Server dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm rebuild node-pty
+          bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Contract on the Rust binary, then with the setting on
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          BIN="$PWD/server-rs/target/release/topics-server-rs"
+          TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
+          TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun run test:contract
+          TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts --timeout 90000
