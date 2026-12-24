@@ -14,7 +14,7 @@ base64 = "0.22"
 gethostname = "1"
 getrandom = "0.3"
 # Bundled: the same SQL must run on the three systems, whatever SQLite they carry.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 # The one database writer of the server without Bun.

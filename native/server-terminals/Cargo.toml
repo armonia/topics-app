@@ -12,7 +12,7 @@ description = "Terminals of the Topics server (slice S5 of the Rust port): the r
 [dependencies]
 base64 = "0.22"
 md-5 = "0.10"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # `URLSearchParams` of Bun.
 url = "2"
