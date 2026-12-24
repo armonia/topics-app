@@ -42,3 +42,12 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Due server che aprono insieme lo stesso database**: uno muore, e da un file vuoto possono restare tabelle che dovevano sparire. Succede anche in Bun. Nel passaggio il server vecchio va fermato prima che il nuovo apra il file.
 - **Testo non UTF-8**: mandava in panic le migrazioni (corretto). Altri crate che leggono testo con `get::<String>` possono ancora cadere: da cercare sull'albero unito.
 - Non provati: un database vero copiato da un Mac, le migrazioni su macOS e Windows.
+
+## Accesso e segreti, dalla verifica ostile del 24/12
+
+- **Aperto: il server senza Bun non ricorda che un dispositivo è un nodo**, e la stessa credenziale senza quel nome di programma legge tutte le board. Prova: `python3 native/gate/tests/live_parity.py node-memory`.
+- Aperto: un cookie ripetuto in due intestazioni viene letto solo dalla prima.
+- Corretti undici difetti, tutti con la loro prova; 360.000 richieste al cancello senza differenze con Bun.
+- In tutti e due i server: riportando indietro l'orologio una licenza scaduta torna valida, e il token del profilo pubblico non è confrontato a tempo costante.
+- Una mail interrotta a metà invio non va rimandata da una copia con `TOPICS_QUIET=1`: corretto in Bun (#5445), da non riprodurre in Rust. Va chiuso prima di provare il server su una copia del database vero.
+- Non provati: portachiavi vero, permessi su Windows, tutto macOS.
