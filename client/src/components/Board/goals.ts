@@ -14,8 +14,12 @@ export interface GoalForecast {
   firstEta90: string | null;
   computedAt: string | null;
   failed: boolean;
+  /** `label` is the key of the queue that holds the most hours; the screen names it. */
   brake: { label: string; hours: number } | null;
-  trends: { closedPerDay: number[]; lifeHours: number[]; bounceShare: number[] } | null;
+  /** End minus first estimate, in hours; positive = late. */
+  delayHours?: number | null;
+  /** A day with no card closed (or no review exit) has no value. */
+  trends: { closedPerDay: number[]; lifeHours: (number | null)[]; bounceShare: (number | null)[] } | null;
 }
 
 export interface GoalGroup {
@@ -47,7 +51,7 @@ export interface Goal {
   attention: PlanCard[];
 }
 
-export const goalKey = (projectId: string, title: string): string => `${projectId}\u001f${title.trim().toLocaleLowerCase()}`;
+export const goalKey = (projectId: string, title: string): string => `${projectId}\u001f${title.trim().replace(/\s+/g, ' ').toLocaleLowerCase()}`;
 
 const flatten = (cards: readonly PlanCard[]): PlanCard[] => cards.flatMap((c) => [c, ...flatten(c.children ?? [])]);
 
@@ -142,6 +146,6 @@ export function goalState(goal: Pick<Goal, 'done' | 'total'>, forecast: GoalFore
   if (forecast?.failed) return { kind: 'failed', since: forecast.computedAt };
   if (!forecast?.eta90) return { kind: 'computing' };
   const lateMs = forecast.firstEta90 ? Date.parse(forecast.eta90) - Date.parse(forecast.firstEta90) : 0;
-  const lateHours = Math.round(lateMs / 3_600_000);
+  const lateHours = Math.round(forecast.delayHours ?? lateMs / 3_600_000);
   return { kind: lateHours >= 1 ? 'late' : 'on_time', eta: forecast.eta90, lateHours: Math.max(0, lateHours) };
 }
