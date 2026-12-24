@@ -61,7 +61,7 @@ async fn permission_route(app: Arc<App>, ctx: Ctx, request: Request) -> Response
     if path.ends_with("/ask-user") && app.services.find::<AskUserBridge>().is_none() {
         // A refusal that needs no rendez-vous is still Bun's answer.
         if body_of(&body).get("questions").and_then(Value::as_array).is_none_or(Vec::is_empty) {
-            return Reply::error(400, "questions (non-empty array) is required");
+            return Reply::json_status(400, json!({ "error": "questions (non-empty array) is required" }));
         }
         return not_wired("server-shared::AskUserBridge");
     }
@@ -122,7 +122,7 @@ async fn read_move_grant(ctx: Ctx, Path(key): Path<String>) -> Response {
 
 async fn write_move_grant(app: Arc<App>, ctx: Ctx, key: String, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let parsed = body_of(&body);
-    let Some(granted) = parsed.get("granted").and_then(Value::as_bool) else { return Reply::error(400, "granted (boolean) is required") };
+    let Some(granted) = parsed.get("granted").and_then(Value::as_bool) else { return Reply::json_status(400, json!({ "error": "granted (boolean) is required" })) };
     // Only the direction that concedes is the person's: taking a grant away is open to anyone.
     if granted {
         let person = Person::new(&app, &ctx);
