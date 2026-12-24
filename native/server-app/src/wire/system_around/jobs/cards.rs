@@ -1,0 +1,269 @@
+//! The two jobs that write cards on their own: the backlog triage
+//! (`services/backlog-triage.ts`, off per board) and the automatic review of
+//! pull requests (`services/revisione-pr.ts`, off until `REVIEW_PR_REPO` and
+//! `REVIEW_PR_WORKFLOW` are set).
+//!
+//! SECURITY (same as Bun): the review runs `claude -p` with
+//! `--permission-mode bypassPermissions` over the diff of a pull request anyone
+//! may open on the repository. Text in that diff reaches a model that may run any
+//! command as the server's user. Turning the two variables on accepts that.
+
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::{dirs, js};
+use topics_server_providers::api::{ChatMessage, ChatRole, CompletionOptions};
+use topics_server_providers::registry::registry::Registry;
+use topics_server_system_around::integrations::backlog_triage::{cheap_model, run_backlog_triage};
+use topics_server_system_around::integrations::jsx;
+use topics_server_system_around::integrations::ports::{PrReviewDeps, Triage};
+use topics_server_system_around::integrations::revisione_pr::{self as pr, commands, CardRequest, OpenPr, PrReviewConfig};
+use topics_server_system_around::processes::probes::capture_with_deadline;
+use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput, UpdateArgs};
+
+use super::follow::own_connection;
+use super::timers::{every, is_primary};
+use super::{e2e, quiet_skip};
+use crate::wire::tasks::{date_ms, Board};
+use crate::App;
+
+const MODEL_TIMEOUT_MS: u64 = 120_000;
+const FIRST_TRIAGE: Duration = Duration::from_secs(90);
+const TRIAGE_EVERY: Duration = Duration::from_secs(10 * 60);
+const COMMAND_TIMEOUT_MS: u64 = 120_000;
+
+/// Runs a command; its standard output when it left with zero.
+fn output_of(program: &str, args: &[&str], timeout_ms: u64) -> Result<String, String> {
+    let mut argv = vec![program];
+    argv.extend_from_slice(args);
+    let done = capture_with_deadline(&argv, timeout_ms, &[]).ok_or_else(|| format!("{program} did not answer"))?;
+    match done.exit_code {
+        Some(0) => Ok(done.text),
+        code => Err(format!("{program} left with {code:?}")),
+    }
+}
+
+fn board_of(app: &App) -> Result<Arc<Board>, String> {
+    app.services.find::<Board>().ok_or_else(|| "not wired: the board".to_string())
+}
+
+struct Cards {
+    app: Arc<App>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl Triage for Cards {
+    fn now_ms(&self) -> i64 {
+        js::now_ms()
+    }
+    fn date_ms(&self, date: &str) -> Option<i64> {
+        date_ms(date).map(|ms| ms.round() as i64)
+    }
+    fn local_day_and_hour(&self, ms: i64) -> (String, i64) {
+        let found = self.app.ctx.db.read_blocking(|db| {
+            db.query_row(
+                "SELECT strftime('%Y-%m-%d', ?1, 'unixepoch', 'localtime'), CAST(strftime('%H', ?1, 'unixepoch', 'localtime') AS INTEGER)",
+                [ms / 1000],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        });
+        // Hour -1 is before both slots: an unread clock sorts nothing.
+        found.unwrap_or((String::new(), -1))
+    }
+    fn ask(&self, prompt: &str, tier: &str) -> Result<String, String> {
+        let registry = self.app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
+        let provider = registry.try_get(None).filter(|p| p.connected()).ok_or("no model connected")?;
+        let model = cheap_model(provider.name()).filter(|_| tier == "triage").map(str::to_string);
+        let options = CompletionOptions { model, timeout_ms: Some(MODEL_TIMEOUT_MS), isolated: Some(true), purpose: Some("backlog-triage".into()), ..Default::default() };
+        let messages = vec![ChatMessage { role: ChatRole::User, content: prompt.to_string() }];
+        let answer = self.runtime.block_on(provider.complete(messages, options)).map_err(|e| e.to_string())?;
+        answer.error.map_or(Ok(answer.content), Err)
+    }
+    /// The base a land measures against: `origin/main` after a fetch, the local
+    /// `main` where there is no remote copy or the two share no commit.
+    fn commit_on_main(&self, board: &str, sha: &str) -> Result<bool, String> {
+        let path: Option<String> = self
+            .app
+            .ctx
+            .db
+            .read_blocking(|db| db.query_row("SELECT path FROM projects WHERE id = ?", [board], |r| r.get(0)).optional())
+            .map_err(|e| e.to_string())?
+            .flatten();
+        let Some(path) = path.filter(|p| !p.is_empty()) else { return Ok(false) };
+        if !(7..=40).contains(&sha.len()) || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let git = |args: &[&str]| capture_with_deadline(&[&["git", "-C", path.as_str()], args].concat(), 30_000, &[]).and_then(|c| c.exit_code);
+        git(&["fetch", "--no-tags", "origin", "main"]);
+        let remote = git(&["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"]) == Some(0) && git(&["merge-base", "origin/main", "main"]) != Some(1);
+        let base = if remote { "origin/main" } else { "main" };
+        Ok(git(&["merge-base", "--is-ancestor", sha, base]) == Some(0))
+    }
+    fn has_second_model(&self) -> bool {
+        let provider = self.app.services.find::<Registry>().and_then(|r| r.try_get(None));
+        provider.is_some_and(|p| cheap_model(p.name()).is_some())
+    }
+    fn update(&self, change: &Value) -> Result<(), String> {
+        let args: UpdateArgs = serde_json::from_value(change.clone()).map_err(|e| e.to_string())?;
+        board_of(&self.app)?.write(move |s| s.update(&args)).map(drop).map_err(|e| e.to_string())
+    }
+    fn add_comment(&self, comment: &Value) -> Result<(), String> {
+        let args: AddCommentArgs = serde_json::from_value(comment.clone()).map_err(|e| e.to_string())?;
+        board_of(&self.app)?.write(move |s| s.add_comment(&args)).map(drop).map_err(|e| e.to_string())
+    }
+    fn archive(&self, task_id: &str) -> Result<(), String> {
+        let id = task_id.to_string();
+        board_of(&self.app)?.write(move |s| s.archive(&id, None, &[])).map(drop).map_err(|e| e.to_string())
+    }
+}
+
+/// `path.resolve` of an absolute path.
+fn resolved(path: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in Path::new(path).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn is_tooling_dir(path: &str) -> bool {
+    const DOTDIRS: [&str; 12] = [".config", ".cache", ".local", ".npm", ".bun", ".cargo", ".rustup", ".ssh", ".vscode", ".cursor", ".git", ".Trash"];
+    let parts: Vec<&str> = path.split('/').collect();
+    parts.iter().enumerate().skip(1).any(|(i, part)| {
+        DOTDIRS.contains(part) || *part == ".topics" || (*part == ".claude" && parts.get(i + 1).is_none_or(|next| ["", "worktrees", "projects", "plugins", "skills", "agents"].contains(next)))
+    })
+}
+
+/// `listSelectableProjectDirs`: the folders a board can be opened on.
+fn project_dirs(app: &App) -> Vec<String> {
+    let workspace = app.ctx.data_dir.join("workspace");
+    let home = app.ctx.home.clone();
+    let column = |sql: &str| -> Vec<String> {
+        let rows = app.ctx.db.read_blocking(|db| db.prepare(sql)?.query_map([], |r| r.get::<_, Option<String>>(0))?.collect::<Result<Vec<_>, _>>());
+        rows.unwrap_or_default().into_iter().flatten().collect()
+    };
+    let mut all = column("SELECT path FROM projects WHERE archived = 0 ORDER BY updated_at DESC");
+    all.extend(topics_server_chat_api::topics::projects::workspace_projects(&workspace));
+    all.extend(column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''"));
+    all.extend(column("SELECT DISTINCT cwd FROM terminal_sessions"));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|path| {
+        let p = resolved(path);
+        Path::new(path).is_absolute()
+            && seen.insert(p.clone())
+            && p != workspace.join("generale")
+            && !p.starts_with(workspace.join("tasks"))
+            && p != home
+            && !is_tooling_dir(&p.to_string_lossy())
+            && p.exists()
+            && (p == workspace || !p.starts_with(&workspace) || topics_server_chat_api::topics::projects::looks_like_project(&p.to_string_lossy()))
+    });
+    all
+}
+
+struct Reviews {
+    app: Arc<App>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl Reviews {
+    fn project_of(&self, repo: &str) -> Option<String> {
+        let remote_of = |dir: &str| output_of("git", &["-C", dir, "remote", "get-url", "origin"], 5_000).ok().map(|s| s.trim().to_string());
+        pr::find_project_dir_for_repo(repo, &project_dirs(&self.app), &remote_of)
+    }
+
+    fn run(&self, command: (&str, Vec<String>)) -> Result<String, String> {
+        let args: Vec<&str> = command.1.iter().map(String::as_str).collect();
+        output_of(command.0, &args, COMMAND_TIMEOUT_MS)
+    }
+}
+
+impl PrReviewDeps for Reviews {
+    fn list_open_prs(&self, repo: &str) -> Result<Vec<OpenPr>, String> {
+        serde_json::from_str(&self.run(commands::list_open_prs(repo))?).map_err(|e| e.to_string())
+    }
+    fn prepare_refs(&self, clone: &str, repo: &str, open: &OpenPr) -> Result<(String, String), String> {
+        let (steps, head) = commands::prepare_refs(clone, repo, open, Path::new(clone).join("HEAD").exists());
+        let mut last = String::new();
+        for step in steps {
+            last = self.run(step)?;
+        }
+        Ok((last.trim().to_string(), head))
+    }
+    fn run_review(&self, prompt: &str, cwd: &str) -> Result<String, String> {
+        let (program, args) = commands::run_review(prompt);
+        let mut command = tokio::process::Command::new(program);
+        command.args(args).current_dir(cwd).env(commands::REVIEW_ENV.0, commands::REVIEW_ENV.1).stdin(Stdio::null()).kill_on_drop(true);
+        let done = self.runtime.block_on(async move { tokio::time::timeout(Duration::from_millis(pr::REVIEW_TIMEOUT_MS), command.output()).await });
+        let output = done.map_err(|_| "the review ran out of time".to_string())?.map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(format!("claude left with {:?}", output.status.code()));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+    fn has_board(&self, repo: &str) -> Result<bool, String> {
+        Ok(self.project_of(repo).is_some())
+    }
+    fn open_card(&self, card: &CardRequest) -> Result<(), String> {
+        let dir = self.project_of(&card.repo).ok_or_else(|| format!("no project owns {}", card.repo))?;
+        let project_id = topics_server_tasks::pure::board_base::project_id_for_path(&dir);
+        let input: CreateTaskInput = serde_json::from_value(json!({
+            "projectId": project_id, "text": card.title, "description": card.description, "status": "review",
+            "createdBy": "cron:revisione-pr", "idempotencyKey": card.idempotency_key,
+        }))
+        .map_err(|e| e.to_string())?;
+        let task = board_of(&self.app)?.write(move |s| s.create(&input)).map_err(|e| e.to_string())?;
+        self.app.ctx.events.publish(json!({ "type": "task:updated", "projectId": project_id, "task": task }));
+        Ok(())
+    }
+    fn log(&self, message: &str, error: Option<&str>) {
+        eprintln!("[RevisionePR] {message} {}", error.unwrap_or_default());
+    }
+}
+
+/// The model call is paid: the e2e server skips it, and only the server that may
+/// resume runs it.
+fn triage(app: &Arc<App>) {
+    if e2e() || quiet_skip("backlog triage (model call)") {
+        return;
+    }
+    let weak: Weak<App> = Arc::downgrade(app);
+    let runtime = tokio::runtime::Handle::current();
+    every(FIRST_TRIAGE, TRIAGE_EVERY, move || {
+        let Some(app) = weak.upgrade().filter(|app| is_primary(app)) else { return };
+        let round = own_connection(&app).and_then(|db| run_backlog_triage(&db, &Cards { app: app.clone(), runtime: runtime.clone() }));
+        if let Err(error) = round {
+            eprintln!("[backlog-triage] round failed: {error}");
+        }
+    });
+}
+
+fn pr_review(app: &Arc<App>) {
+    if quiet_skip("automatic PR review (GitHub)") {
+        return;
+    }
+    let env: jsx::Env = std::env::vars().collect();
+    let Some(config): Option<PrReviewConfig> = pr::read_pr_review_config(&env, &dirs::app_data_dir()) else { return };
+    let period = Duration::from_millis(config.interval_ms.max(1_000.0) as u64);
+    let deps = Reviews { app: app.clone(), runtime: tokio::runtime::Handle::current() };
+    every(Duration::ZERO, period, move || {
+        if let Err(error) = pr::tick_pr_review(&config, &deps) {
+            deps.log("giro di revisione fallito", Some(&error)); // allow-italian: log line Bun writes
+        }
+    });
+}
+
+pub(super) fn start(app: &Arc<App>) {
+    triage(app);
+    pr_review(app);
+}

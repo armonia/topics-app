@@ -88,7 +88,7 @@ fn anchor(url: &str, label: &str, class: &str) -> String {
 }
 
 fn amount(price: &Value, language: Language) -> Result<String, NotOurs> {
-    format::price(price["amount"].as_f64().ok_or(NotOurs)?, price["currency"].as_str().ok_or(NotOurs)?, language)
+    Ok(format::price(price["amount"].as_f64().ok_or(NotOurs)?, price["currency"].as_str().ok_or(NotOurs)?, language))
 }
 
 fn header(spec: &Value, language: Language) -> String {
@@ -230,7 +230,7 @@ fn cell(value: &Value, column: &Value, language: Language) -> Result<Option<Stri
             let n = n.as_f64().ok_or(NotOurs)?;
             Some(match format_of {
                 Some("duration") => format::minutes(n),
-                Some("price") => format::price(n, column["unit"].as_str().unwrap_or("EUR"), language)?,
+                Some("price") => format::price(n, column["unit"].as_str().unwrap_or("EUR"), language),
                 _ => {
                     let figure = format::number(n, language);
                     unit.map_or(figure.clone(), |u| format!("{figure} {u}"))
