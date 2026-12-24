@@ -272,7 +272,7 @@ describe("the real probe", () => {
       `commit ${head}: \`tasks.ts:2\` \`dispatchIdleMin\`, routes/tasks.ts:3, tasks.ts:99, tasks.ts:0, \`bom.ts:1\` \`first\``,
       `commit ${head}: \`src/routes/tasks.ts:2\` \`dispatchIdleMin\`, src/routes/tasks.ts:3, src/routes/tasks.ts:99, src/routes/tasks.ts:0`,
       `commit ${head.slice(0, 12)} e sha ${"0".repeat(7)}deadbee e ${card}/a.ts e ${card}/nope.ts`,
-      "migration 054 aggiunge `app_settings`; migration 055 `other`; migration 010; migration 099; migration 056",
+      "migration 054 aggiunge `app_settings`; migration 055 `other`; migration 010; migration 011; migration 099; migration 056",
       "migration 054 aggiunge `neverThere`",
       "`worktreeOnlySymbol`",
       "`goneSymbol` e `neverEverWritten`",

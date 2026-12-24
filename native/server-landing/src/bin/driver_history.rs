@@ -380,13 +380,18 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
             released_delivery::commit_in_main(bridge, repo, get("commit")),
             released_delivery::branch_in_main(bridge, repo, get("branch")),
         ]),
+        "forgetPublished" => Value::Null,
         other => json!({ "unknown": other }),
     }
 }
 
 fn main() {
-    let (bridge, memory) = (Bridge::default(), PublishMemory::default());
+    let (bridge, mut memory) = (Bridge::default(), PublishMemory::default());
     while let Some(request) = read_line() {
+        // `resetPublishCachesForTests` of Bun: a new server's memory.
+        if request["fn"] == "forgetPublished" {
+            memory = PublishMemory::default();
+        }
         write_line(&json!({ "result": answer(&bridge, &memory, &request) }));
     }
 }
