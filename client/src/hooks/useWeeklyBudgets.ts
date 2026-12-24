@@ -74,7 +74,9 @@ export async function answerWeeklyBudget(hubProject: string, action: 'continue' 
   try {
     const res = await apiFetch(`/api/usage/weekly-budgets/${encodeURIComponent(hubProject)}/${action}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      // The server takes these answers from the person only: the mark, and a signature when it asks for one.
+      personGesture: true,
+      headers: { 'content-type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(pct != null ? { pct } : {}),
     });
     await read();
