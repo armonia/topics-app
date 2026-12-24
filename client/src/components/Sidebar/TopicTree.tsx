@@ -2730,6 +2730,7 @@ export function TopicTree({
         </div>
       )}
     </div>
+    </QuestionPlacesContext.Provider>
   );
 }
 
@@ -3365,6 +3366,5 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
         </ContextMenuPortal>
       )}
     </div>
-    </QuestionPlacesContext.Provider>
   );
 }
