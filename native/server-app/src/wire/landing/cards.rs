@@ -331,13 +331,14 @@ mod tests {
         let file = topics_server_db::database_file_path(&data, false);
         let bun = topics_server_core::Bun::new(1, "test");
         let ctx = topics_server_core::Ctx {
-            db: topics_server_core::Db::new(Some(file), [topics_server_core::db::SOLE_WRITER.to_string()]),
-            events: topics_server_core::events::Events::new(bun.clone()),
+            db: topics_server_core::Db::new(Some(file), [topics_server_core::SOLE_WRITER.to_string()]),
+            events: topics_server_core::Events::new(bun.clone()),
             bun,
             data_dir: data,
             home: folder.0.join("home"),
+            caller: topics_server_core::Caller::unknown(),
         };
-        let app = Arc::new(App { ctx: ctx.clone(), root: folder.0.clone(), services: crate::Registry::default() });
+        let app = Arc::new(App { ctx: ctx.clone(), root: folder.0.clone(), port: 1, services: crate::Registry::default() });
         app.services.put(Arc::new(Board::new(app.clone())));
         let host = LandingHost { ctx, app: Arc::downgrade(&app), runner: Arc::default(), runtime: tokio::runtime::Handle::try_current().ok() };
         sql(&app, "INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1', 'p1', 'A card', 'review', '2026-01-01', '2026-01-01')");

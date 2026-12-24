@@ -1,5 +1,6 @@
 use std::process::Command;
 
+use topics_server_core::Db;
 use topics_server_worktrees::ports::{CleanupPorts, GcWorktree, NoteKind};
 use topics_server_worktrees::api::{sweep_worktrees, Mode};
 
@@ -36,7 +37,7 @@ fn database(at: &Scratch) -> Db {
          INSERT INTO projects (id, slug, path) VALUES ('p', 'demo', '/nowhere');",
     )
     .unwrap();
-    c.execute_batch(include_str!("../../../../server/db/migrations/017-worktrees.sql")).unwrap();
+    c.execute_batch(include_str!("../../../../../server/db/migrations/017-worktrees.sql")).unwrap();
     c.execute_batch("ALTER TABLE worktrees ADD COLUMN source TEXT; ALTER TABLE worktrees ADD COLUMN session_ref TEXT;").unwrap();
     Db::new(Some(path), ["*".to_string()])
 }
