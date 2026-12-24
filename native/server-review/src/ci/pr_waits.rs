@@ -357,11 +357,17 @@ impl PrReader for GhPrReader {
             return Err(format!("gh api graphql exited {}: {}", r.code, js::cut(js::trim(said), 300)));
         }
         let answer: Value = serde_json::from_str(&r.out).map_err(|e| format!("gh api graphql: unreadable answer ({e})"))?;
+        // `null.data` throws in Bun: the whole answer being `null` is unreadable.
+        if answer.is_null() {
+            return Err("gh api graphql: unreadable answer (null)".into());
+        }
         let pr = &answer["data"]["repository"]["pullRequest"];
         if pr.is_null() {
             return Ok(None);
         }
         let text = |v: &Value| v.as_str().map(str::to_string);
+        // Any other word counts as open. Clippy reads this as `unwrap_or`, which would let it through.
+        #[allow(clippy::manual_unwrap_or)]
         let state = match pr["state"].as_str() {
             Some(state @ ("MERGED" | "CLOSED")) => state,
             _ => "OPEN",
