@@ -50,10 +50,42 @@ use crate::App;
 
 mod jobs;
 
-/// `reconcileDiscordPresence`: one round of the presence now, so a switch turned
-/// in Settings does not wait for the timer. Absent where the presence is not armed.
-/// It opens a socket: call it off the async workers.
-pub struct DiscordReconcile(pub Box<dyn Fn() + Send + Sync>);
+/// The armed Discord presence, absent where it is not. A round may be holding it
+/// while it opens a socket: call both off the async workers.
+pub struct DiscordPresence {
+    /// `reconcileDiscordPresence`: one round now, so a switch turned in Settings
+    /// does not wait for the timer.
+    pub reconcile: Box<dyn Fn() + Send + Sync>,
+    /// The state of the connection and what each detail level would publish.
+    pub report: Box<dyn Fn() -> (Value, [Value; 3]) + Send + Sync>,
+}
+
+const DISCORD_LEVELS: [&str; 3] = ["minimal", "activity", "detailed"];
+
+/// `GET /api/profile/discord` (`routes/profile.ts`). Reads only.
+async fn discord_route(app: Arc<App>, method: Method) -> Response {
+    if method != Method::GET {
+        return not_found();
+    }
+    let settings = match app.ctx.db.read(|db| Ok(app_settings::get_app_settings(db))).await {
+        Ok(settings) => settings,
+        Err(error) => return Reply::error(500, &error.to_string()),
+    };
+    let level = app_settings::resolve_discord_detail_level(&settings);
+    let enabled = app_settings::resolve_discord_presence_enabled(&settings);
+    let (mut status, preview) = match app.services.find::<DiscordPresence>() {
+        Some(presence) => match tokio::task::spawn_blocking(move || (presence.report)()).await {
+            Ok(report) => report,
+            Err(error) => return Reply::error(500, &error.to_string()),
+        },
+        // Not armed: off, with empty previews, so the panel still draws its card.
+        None => (json!({ "connection": "off", "user": null, "lastError": null, "lastPublishedAt": null, "activity": null }), Default::default()),
+    };
+    status["enabled"] = enabled.into();
+    status["level"] = level.into();
+    let preview: serde_json::Map<String, Value> = DISCORD_LEVELS.iter().map(ToString::to_string).zip(preview).collect();
+    Reply::json(json!({ "status": status, "preview": preview }))
+}
 
 // ---- ports ----
 
@@ -571,6 +603,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
+    let discord = app.clone();
+    router = router.route("/api/profile/discord", any(move |method: Method| discord_route(discord.clone(), method)));
     let profile = app.clone();
     router
         .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))

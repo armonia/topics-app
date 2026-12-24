@@ -22,7 +22,7 @@ use topics_server_tasks::side::misc::timer_reads;
 use topics_server_terminals::api::TerminalsHandle;
 
 use super::quiet_skip;
-use crate::wire::system_around::DiscordReconcile;
+use crate::wire::system_around::DiscordPresence;
 use crate::App;
 
 /// The application the card shows up under: public by construction, it sits in
@@ -111,7 +111,14 @@ pub(super) fn start(app: &Arc<App>) {
     let presence = Presence::new(source, config, net_connector());
     let period: Duration = presence.refresh();
     let presence = Arc::new(Mutex::new(presence));
-    let tick = move || presence.lock().unwrap_or_else(PoisonError::into_inner).tick();
-    app.services.put(Arc::new(DiscordReconcile(Box::new(tick.clone()))));
+    let ticked = presence.clone();
+    let tick = move || ticked.lock().unwrap_or_else(PoisonError::into_inner).tick();
+    app.services.put(Arc::new(DiscordPresence {
+        reconcile: Box::new(tick.clone()),
+        report: Box::new(move || {
+            let presence = presence.lock().unwrap_or_else(PoisonError::into_inner);
+            (presence.status(), ["minimal", "activity", "detailed"].map(|level| presence.preview(Some(level)).unwrap_or_default()))
+        }),
+    }));
     super::timers::every(Duration::ZERO, period, tick);
 }
