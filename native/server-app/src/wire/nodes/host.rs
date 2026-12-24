@@ -26,13 +26,13 @@ use topics_server_tasks::api::{AddCommentArgs, CreateTaskInput};
 use topics_server_tasks::pure::task_coding_models::{self as models, ProvidersSnapshot};
 use topics_server_tasks::{TaskError, TaskService};
 use topics_server_tasks_api::{Identity, Request, TasksApi};
-use topics_server_worktrees::cleanup::SummarySource;
+use topics_server_worktrees::cleanup::{to_plan_payload, GcRunner, PlanPayload, SummarySource};
 
 use crate::wire::tasks::Board;
 use crate::App;
 
 const BOARD: &str = "tasks::Board";
-const PLAN: NotWired = NotWired("server-worktrees::plan_worktree_gc");
+const PLAN: &str = "server-worktrees::GcRunner";
 
 /// The tree kill the sweep asks of the system area (`lib/process-tree.ts`).
 struct KillTree(Handle);
@@ -86,6 +86,20 @@ impl NodeHost {
 
     fn service<T: std::any::Any + Send + Sync>(&self, missing: &'static str) -> Result<Arc<T>, NotWired> {
         self.app.upgrade().and_then(|app| app.services.find::<T>()).ok_or(NotWired(missing))
+    }
+
+    /// What a pass would do now, with the names of the projects.
+    fn gc_plan(&self) -> Result<Option<PlanPayload>, NotWired> {
+        let Some(plan) = self.service::<GcRunner>(PLAN)?.plan_worktree_gc(true) else { return Ok(None) };
+        let names: std::collections::HashMap<String, String> = self
+            .db
+            .read_blocking(|db| {
+                let mut query = db.prepare("SELECT id, name FROM projects")?;
+                let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect()
+            })
+            .map_err(|_| NotWired("projects::names"))?;
+        Ok(Some(to_plan_payload(&plan, |id| names.get(id).cloned())))
     }
 
     fn e2e() -> bool {
@@ -271,18 +285,22 @@ impl Host for NodeHost {
 
     // The three below say what a pass does to each folder, which depends on who
     // is inside it (terminals, chats, sub-agents, scripts, outside sessions) and
-    // on the cards with a turn in flight. No `RunnerPorts` answers that here, and
-    // a pass that deletes never runs on a guess.
+    // on the cards with a turn in flight. Only the runner of the worktrees area
+    // can answer that; a pass that deletes never runs on a guess.
     fn worktree_entries(&self) -> Result<Value, NotWired> {
-        Err(PLAN)
+        serde_json::to_value(self.gc_plan()?.map(|plan| plan.entries)).map_err(|_| NotWired(PLAN))
     }
 
     fn worktree_plan(&self) -> Result<Option<Value>, NotWired> {
-        Err(PLAN)
+        self.gc_plan()?.map(|plan| serde_json::to_value(plan).map_err(|_| NotWired(PLAN))).transpose()
     }
 
     fn worktree_gc(&self) -> Result<Result<Value, String>, NotWired> {
-        Err(NotWired("server-worktrees::run_worktree_gc"))
+        let done = self.service::<GcRunner>(PLAN)?.run_worktree_gc();
+        Ok(match done {
+            Some(summary) => serde_json::to_value(summary).map_err(|e| e.to_string()),
+            None => Err("the sweep failed".into()),
+        })
     }
 
     fn forget_worktree_summary(&self) {
