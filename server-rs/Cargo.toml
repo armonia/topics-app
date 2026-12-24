@@ -32,6 +32,7 @@ topics-server-people = { path = "../native/server-people" }
 topics-server-prefs = { path = "../native/server-prefs" }
 topics-server-usage = { path = "../native/server-usage" }
 topics-server-machine = { path = "../native/server-machine" }
+topics-server-terminals = { path = "../native/server-terminals" }
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "signal", "process", "time", "sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
