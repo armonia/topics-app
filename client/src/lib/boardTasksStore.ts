@@ -18,6 +18,7 @@
  * numero.
  */
 import { useSyncExternalStore } from 'react';
+import { cardIsMetered } from './meterReading';
 import { sameJsonValue } from './sameJsonValue';
 import type { BoardTask } from './board';
 import { boardRowsCacheWriter, readBoardRowsCache, serializeBoardRowsCache } from './boardRowsCache';
@@ -243,19 +244,24 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
 
 // One index per list, so the rows of the column that ask share a single pass over it.
 let indexedList: readonly BoardTask[] | null = null;
-let atWorkByTopic: ReadonlyMap<string, BoardTask> = new Map();
+let cardByChat: ReadonlyMap<string, BoardTask> = new Map();
 
-function cardAtWork(topicId: string): BoardTask | null {
+function cardOfChat(topicId: string): BoardTask | null {
   if (indexedList !== tasks) {
     indexedList = tasks;
-    atWorkByTopic = new Map(tasks.flatMap((t) => t.status === 'in_progress' && t.assignedTopicId ? [[t.assignedTopicId, t] as const] : []));
+    const byChat = new Map<string, BoardTask>();
+    // A failed card has let go of its agent: what is left is the chat it worked in (`topicId`).
+    for (const t of tasks) if (t.dispatchState === 'failed' && t.status !== 'done' && t.topicId && cardIsMetered(t)) byChat.set(t.topicId, t);
+    // Work going on wins over an old failure in the same chat.
+    for (const t of tasks) if (t.status === 'in_progress' && t.assignedTopicId) byChat.set(t.assignedTopicId, t);
+    cardByChat = byChat;
   }
-  return atWorkByTopic.get(topicId) ?? null;
+  return cardByChat.get(topicId) ?? null;
 }
 
-/** The card in progress this chat works for, or `null`. Wakes the caller only when that card changes. */
-export function useCardAtWork(topicId: string | undefined): BoardTask | null {
-  const read = () => (topicId ? cardAtWork(topicId) : null);
+/** The card this chat works for, or failed at, or `null`. Wakes the caller only when that card changes. */
+export function useCardOfChat(topicId: string | undefined): BoardTask | null {
+  const read = () => (topicId ? cardOfChat(topicId) : null);
   return useSyncExternalStore(topicId ? subscribeBoardTasks : noSubscription, read, read);
 }
 
