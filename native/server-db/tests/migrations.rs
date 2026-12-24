@@ -180,7 +180,7 @@ INSERT INTO t SELECT x, hex(zeroblob(50)) FROM c;";
         let MigrationSource::Dir(dir) = &source else {
             unreachable!()
         };
-        let mut child = Command::new(env!("CARGO_BIN_EXE_driver"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_driver_db"))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
