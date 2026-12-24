@@ -1,0 +1,63 @@
+//! The other computers: machines, pairing, health, disk space and the primary.
+//!
+//! `services` builds the state, `ports` gives the crate what belongs to other
+//! areas, `routes*` answer HTTP and `timers` run the rounds. What no area gives
+//! yet is named `not wired: <area>::<function>` where it would be used.
+
+mod ports;
+mod routes;
+mod routes_delegated;
+mod routes_primary;
+mod services;
+mod timers;
+mod version;
+
+use std::sync::Arc;
+
+use axum::Router;
+use topics_server_core::Ctx;
+
+use crate::App;
+
+pub fn install(app: &Arc<App>) {
+    services::install(app);
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    match app.services.find::<services::Machines>() {
+        Some(machines) => routes::router(machines),
+        None => Router::new(),
+    }
+}
+
+pub fn start(app: &Arc<App>) {
+    if let Some(machines) = app.services.find::<services::Machines>() {
+        timers::start(&machines);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use topics_server_core::{Db, SOLE_WRITER};
+    use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+    use topics_server_fleet::api::machine::MachineStore;
+
+    /// The `ON DELETE SET NULL` of `topics` and `tasks` reaches the authorizer as
+    /// a write to tables the fleet crate does not own: without Bun this process
+    /// owns every table, and the delete goes through.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_machine_is_deleted_with_the_real_schema_of_the_sole_writer() {
+        let dir = std::env::temp_dir().join(format!("fleet-delete-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::default(), retired: false, fenced: false };
+        let database = Database::open(&options, &SystemEnv).expect("schema");
+        let path = database.opened().path.clone();
+        database.close(&SystemEnv).expect("close");
+
+        let store = MachineStore::new(Db::new(Some(path), [SOLE_WRITER.to_string()]), dir.clone(), std::sync::Arc::new(super::ports::Cpu));
+        let node = store.upsert_node("node.test:3333", "node", "https://node.test:3333", None).await.expect("node");
+        assert!(store.delete(node.id.as_str().expect("id")).await.expect("delete"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

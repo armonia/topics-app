@@ -4,6 +4,7 @@
 #![allow(clippy::regex_creation_in_loops)]
 
 pub mod alerts;
+pub mod calendar;
 pub mod capabilities;
 pub mod cpu;
 pub mod exposure;
@@ -11,10 +12,12 @@ pub mod firewall;
 pub mod health;
 pub mod health_probes;
 pub mod host;
+pub mod inputs;
 pub mod jsdate;
 pub mod local;
 pub mod metrics;
 pub mod parse;
+pub mod providers;
 pub mod security;
 pub mod settings;
 pub mod ssh;

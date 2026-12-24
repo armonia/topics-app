@@ -1,13 +1,19 @@
 //! See `api::commands`. This file is `routes/processes-commands.ts`.
 
+pub(crate) mod detection;
 pub(crate) mod groups;
+pub(crate) mod hooks;
 pub(crate) mod lifecycle;
+pub(crate) mod listening;
 pub(crate) mod output;
 pub(crate) mod persist;
 pub(crate) mod process;
 pub(crate) mod restore;
+pub(crate) mod scripts;
+pub(crate) mod shells;
 pub(crate) mod snapshot;
 pub(crate) mod state;
+pub(crate) mod text;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};

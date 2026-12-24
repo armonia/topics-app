@@ -6,6 +6,7 @@ pub mod exit_wake;
 pub mod liveness;
 pub mod misc;
 pub mod pty_bridge;
+pub mod readout;
 pub mod reaper;
 pub mod reaper_rules;
 pub mod shell_text;

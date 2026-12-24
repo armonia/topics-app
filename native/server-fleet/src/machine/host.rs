@@ -193,3 +193,66 @@ pub fn load_average() -> Option<f64> {
 pub fn load_average() -> Option<f64> {
     None
 }
+
+/// `readVolume`: free gigabytes and used percent of the volume `path` is, or
+/// will be, born on. `None` when nothing can be read: not measured, never zero.
+#[cfg(unix)]
+pub fn volume(path: &std::path::Path) -> Option<(f64, Option<f64>)> {
+    use std::os::unix::ffi::OsStrExt;
+    let found = path.ancestors().find(|p| p.exists())?;
+    let name = std::ffi::CString::new(found.as_os_str().as_bytes()).ok()?;
+    // Safety: `name` is terminated and `stat` is filled only on success.
+    let stat = unsafe {
+        let mut stat = std::mem::zeroed::<libc::statvfs>();
+        (libc::statvfs(name.as_ptr(), &mut stat) == 0).then_some(stat)?
+    };
+    #[allow(clippy::unnecessary_cast)]
+    let (size, available, blocks) = (stat.f_frsize as f64, stat.f_bavail as f64, stat.f_blocks as f64);
+    let total = size * blocks;
+    let pct = (total > 0.0).then(|| ((total - available * size) / total * 100.0).round());
+    Some((size * available / 1e9, pct))
+}
+
+#[cfg(not(unix))]
+pub fn volume(_: &std::path::Path) -> Option<(f64, Option<f64>)> {
+    None
+}
+
+fn private_v4(ip: std::net::Ipv4Addr) -> bool {
+    let [p, q, ..] = ip.octets();
+    p == 10 || p == 127 || (p == 172 && (16..=31).contains(&q)) || (p == 192 && q == 168) || (p == 169 && q == 254) || (p == 100 && (64..=127).contains(&q))
+}
+
+/// The global IPv4 addresses of this machine's interfaces: what a provider
+/// lists as the server's address.
+#[cfg(unix)]
+pub fn public_addresses() -> Vec<String> {
+    let mut out = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // Safety: the list is read until its null end and freed once.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return out;
+        }
+        let mut next = list;
+        while let Some(entry) = next.as_ref() {
+            if let Some(address) = entry.ifa_addr.as_ref() {
+                if i32::from(address.sa_family) == libc::AF_INET {
+                    let v4 = &*entry.ifa_addr.cast::<libc::sockaddr_in>();
+                    let ip = std::net::Ipv4Addr::from(v4.sin_addr.s_addr.to_ne_bytes());
+                    if !private_v4(ip) {
+                        out.push(ip.to_string());
+                    }
+                }
+            }
+            next = entry.ifa_next;
+        }
+        libc::freeifaddrs(list);
+    }
+    out
+}
+
+#[cfg(not(unix))]
+pub fn public_addresses() -> Vec<String> {
+    Vec::new()
+}
