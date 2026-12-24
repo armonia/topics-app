@@ -3,7 +3,7 @@
  * errors included. Every port of the Rust side is answered by the real
  * TypeScript function it stands for.
  *
- *   cargo build --release --manifest-path native/server-system-around/Cargo.toml
+ *   cargo build --manifest-path native/server-system-around/Cargo.toml
  *   bun test ./native/server-system-around/parity_product.test.ts
  *
  * @covers RUSTSRV-01
