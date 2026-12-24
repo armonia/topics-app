@@ -2471,7 +2471,9 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          -- 20261203234414: the class of the question and the review verdict commit.
          human_ask_class = 'decision', human_ask_by = 'agent', ai_review_person_commit = 'abc1234',
          -- 20261204152558: what the card needs from a machine (MACHINE-20).
-         requires = '["os:macos","tool:git"]', agent_id = 'reporter'
+         requires = '["os:macos","tool:git"]', agent_id = 'reporter',
+         -- 20261224131445: the ceiling of the wait before review.
+         review_wait_key = 'run-abc:abc1234', review_wait_until = '2999-01-01T00:00:00.000Z'
        WHERE id = ?`,
       [
         // UNA DESCRIZIONE CON CARATTERI FUORI DAL PIANO BASE. `substr` di SQLite
