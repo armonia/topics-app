@@ -1,0 +1,84 @@
+//! The `proxy` op: the model proxy on its own listener, over a scripted upstream.
+
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use futures_util::FutureExt;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use topics_server_system_around::security::model_proxy::{listen, ModelProxy};
+use topics_server_system_around::security::ports::{bytes_type::Bytes, ModelUpstream, UpstreamResponse};
+
+struct Scripted {
+    script: Value,
+    sent: Mutex<Vec<Value>>,
+}
+
+impl ModelUpstream for Scripted {
+    fn messages_url(&self) -> String {
+        self.script["url"].as_str().unwrap_or("").into()
+    }
+    fn beta_header(&self) -> String {
+        self.script["beta"].as_str().unwrap_or("").into()
+    }
+    fn access_token(&self) -> BoxFuture<'_, Option<String>> {
+        async { self.script["access"].as_str().map(str::to_string) }.boxed()
+    }
+    fn recover_after_401(&self, _stale: String) -> BoxFuture<'_, Option<String>> {
+        async { self.script["renewed"].as_str().map(str::to_string) }.boxed()
+    }
+    fn send(&self, url: String, headers: Vec<(String, String)>, body: Bytes) -> BoxFuture<'_, Result<UpstreamResponse, String>> {
+        async move {
+            let at = {
+                let mut sent = self.sent.lock().unwrap_or_else(|p| p.into_inner());
+                let headers: serde_json::Map<String, Value> = headers.into_iter().map(|(k, v)| (k, v.into())).collect();
+                sent.push(json!({ "url": url, "headers": headers, "body": String::from_utf8_lossy(&body) }));
+                sent.len() - 1
+            };
+            let list = self.script["answers"].as_array().cloned().unwrap_or_default();
+            let step = list.get(at).or(list.last()).cloned().unwrap_or_default();
+            if let Some(error) = step["throw"].as_str() {
+                return Err(error.to_string());
+            }
+            Ok(UpstreamResponse {
+                status: step["status"].as_u64().unwrap_or(200) as u16,
+                headers: step["headers"].as_object().into_iter().flatten().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect(),
+                body: axum::body::Body::from(step["body"].as_str().unwrap_or("").to_string()),
+            })
+        }
+        .boxed()
+    }
+    fn machine_exists(&self, id: &str) -> bool {
+        self.script["machines"].as_array().is_some_and(|a| a.iter().any(|m| m == id))
+    }
+}
+
+pub async fn run(a: &Value) -> Value {
+    let upstream = Arc::new(Scripted { script: a["script"].clone(), sent: Mutex::default() });
+    let proxy = ModelProxy {
+        state_dir: a["stateDir"].as_str().unwrap_or("").into(),
+        upstream: upstream.clone(),
+        max_body_bytes: a["cap"].as_u64().unwrap_or(1024) as usize,
+        reject_stale: None,
+    };
+    let Ok((port, server)) = listen(0, proxy).await else { return json!("no listener") };
+    let client = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new()).build_http::<axum::body::Body>();
+    let mut request = hyper::Request::builder().method(a["method"].as_str().unwrap_or("POST")).uri(format!("http://127.0.0.1:{port}{}", a["path"].as_str().unwrap_or("/")));
+    for (k, v) in a["headers"].as_object().into_iter().flatten() {
+        request = request.header(k, v.as_str().unwrap_or(""));
+    }
+    let Ok(request) = request.body(axum::body::Body::from(a["body"].as_str().unwrap_or("").to_string())) else { return json!("bad request") };
+    let answer = client.request(request).await;
+    server.abort();
+    let Ok(answer) = answer else { return json!("no answer") };
+    let status = answer.status().as_u16();
+    let headers: serde_json::Map<String, Value> = answer
+        .headers()
+        .iter()
+        .filter(|(k, _)| !["date", "content-length", "transfer-encoding", "connection"].contains(&k.as_str()))
+        .map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned().into()))
+        .collect();
+    let body = answer.into_body().collect().await.map(|b| String::from_utf8_lossy(&b.to_bytes()).into_owned()).unwrap_or_default();
+    let sent = upstream.sent.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    json!({ "status": status, "headers": headers, "body": body, "sent": sent })
+}
