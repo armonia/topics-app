@@ -4,6 +4,7 @@
 
 mod host;
 mod loops;
+mod machine_readout;
 mod routes;
 
 use std::sync::atomic::AtomicI64;
@@ -44,7 +45,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     // database while the start holds one, and one pool would deadlock.
     let path = app.ctx.db.read_blocking(|db| Ok(db.path().map(std::path::PathBuf::from))).ok().flatten();
     let own = Db::new(path, []);
-    routes::router(app, fleet, own)
+    routes::router(app, fleet, own).merge(machine_readout::router(app))
 }
 
 pub fn start(app: &Arc<App>) {
