@@ -19,7 +19,8 @@ use crate::turn::woken::WakeTicket;
 /// The answer to a spawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spawned {
-    pub pid: i64,
+    /// `None`: the program could not be started, its `exit` follows.
+    pub pid: Option<i64>,
     /// The daemon handed over a child already running.
     pub resumed: bool,
 }
@@ -83,7 +84,7 @@ pub enum TailClose {
 pub trait CursorRules: Send + Sync {
     /// `admitFrame`: how many leading bytes to skip and the offset of the rest,
     /// or `None` for none of the frame.
-    fn admit_frame(&self, cursor: &mut Cursor, len: usize, offset: u64) -> Option<(usize, u64)>;
+    fn admit_frame(&self, cursor: &mut Cursor, chunk: &[u8], offset: u64) -> Option<(usize, u64)>;
     /// `abandonRewind`.
     fn abandon_rewind(&self, cursor: &mut Cursor);
     fn close_after_tail(&self, cursor: &Cursor, end_offset: Option<u64>) -> TailClose;

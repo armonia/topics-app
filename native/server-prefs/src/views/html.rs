@@ -6,6 +6,10 @@ use serde_json::Value;
 use url::Url;
 
 use super::{format, NotOurs};
+
+/// Turns the path of a photo of this computer into the address the document
+/// carries (a `data:` address), or `None` to leave the photo out.
+pub type LocalImage<'a> = dyn FnMut(&str) -> Option<String> + 'a;
 use crate::js;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,7 +138,7 @@ fn cover(src: &str) -> Result<Option<String>, NotOurs> {
     Ok(Url::parse(src).ok().map(|u| u.origin().ascii_serialization()))
 }
 
-fn compare_body(spec: &Value, language: Language, domains: &mut Vec<String>) -> Result<String, NotOurs> {
+fn compare_body(spec: &Value, language: Language, domains: &mut Vec<String>, mut local: Option<&mut LocalImage<'_>>) -> Result<String, NotOurs> {
     let options = items(spec, "options");
     let mut order: Vec<&str> = Vec::new();
     for label in options.iter().flat_map(|o| items(o, "metrics")).filter_map(|m| m["label"].as_str()) {
@@ -148,12 +152,22 @@ fn compare_body(spec: &Value, language: Language, domains: &mut Vec<String>) -> 
         let first = items(opt, "images").first();
         let mut image = String::new();
         if let Some(src) = first.and_then(|c| c["src"].as_str()) {
-            if let Some(origin) = cover(src)? {
-                if !domains.contains(&origin) {
-                    domains.push(origin);
-                }
+            let web = ["http://", "https://"].iter().any(|p| src.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p)));
+            let address = match local.as_deref_mut() {
+                Some(local) if !web => local(src),
+                _ => match cover(src)? {
+                    Some(origin) => {
+                        if !domains.contains(&origin) {
+                            domains.push(origin);
+                        }
+                        Some(src.to_string())
+                    }
+                    None => None,
+                },
+            };
+            if let Some(address) = address {
                 let alt = first.and_then(|c| c["caption"].as_str()).unwrap_or(title);
-                image = format!(r#"<img src="{}" alt="{}" loading="lazy">"#, escape(src), escape(alt));
+                image = format!(r#"<img src="{}" alt="{}" loading="lazy">"#, escape(&address), escape(alt));
             }
         }
         let mut metrics = String::new();
@@ -341,11 +355,11 @@ fn timeline_body(spec: &Value, language: Language) -> Result<String, NotOurs> {
 }
 
 /// The view's markup and the origins of its photos.
-pub fn fragment(spec: &Value, language: Language, page_url: &str) -> Result<(String, Vec<String>), NotOurs> {
+pub fn fragment(spec: &Value, language: Language, page_url: &str, local: Option<&mut LocalImage<'_>>) -> Result<(String, Vec<String>), NotOurs> {
     let mut domains = Vec::new();
     let kind = spec["view"].as_str().unwrap_or("");
     let body = match kind {
-        "compare" => compare_body(spec, language, &mut domains)?,
+        "compare" => compare_body(spec, language, &mut domains, local)?,
         "table" => table_body(spec, language)?,
         _ => timeline_body(spec, language)?,
     };
