@@ -171,8 +171,12 @@ test("DIALOG-01f: the welcome keeps one width through its two steps", async ({ p
   for (const [viewport, card] of [[1440, 880], [375, 343]] as const) {
     await page.setViewportSize({ width: viewport, height: 812 });
     await goToApp(page);
-    await page.evaluate(() => window.dispatchEvent(new Event("topics:open-first-run")));
     const welcome = page.getByTestId("first-run");
+    // The welcome is a lazy chunk: until it mounts nobody hears the event.
+    await expect(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event("topics:open-first-run")));
+      await expect(welcome).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
     const measure = () => welcome.evaluate((el) => (el as HTMLElement).offsetWidth);
     await expect(welcome).toHaveAttribute("data-step", "intro");
     expect(await measure()).toBe(card);
