@@ -73,7 +73,8 @@ async function shoot(page: Page, name: string, testId: string, reopen?: () => Pr
     await page.setViewportSize({ width, height: 900 });
     const view = page.getByTestId(testId);
     await expect(view).toBeVisible({ timeout: 20_000 });
-    await reopen?.();
+    // The phone width mounts the view again, folded, a moment after the resize: opened until it stays open.
+    if (reopen) await expect(reopen).toPass({ timeout: 20_000 });
     await expect.poll(() => view.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), { message: `${name} overflows at ${width}` }).toBe(true);
     if (width === 3440) expect((await view.boundingBox())!.width).toBeLessThanOrEqual(1024);
     for (const colorScheme of ["light", "dark"] as const) {
@@ -156,13 +157,14 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   await expect(group("once")).toContainText("Rinnovo del dominio");
   const docs = list.getByTestId("automation-row").filter({ hasText: "Indice dei documenti" });
   await expect(docs.getByTestId("automation-when")).toHaveText("ogni giorno alle 9 · Comando");
-  const unfold = async () => { if ((await docs.getAttribute("data-open")) !== "true") await automationHead(docs).click(); await expect(docs.getByTestId("sj-run")).toBeVisible(); };
+  const unfold = async () => { if ((await docs.getAttribute("data-open")) !== "true") await automationHead(docs).click(); await expect(docs.getByTestId("sj-run")).toBeVisible({ timeout: 2_000 }); };
   await unfold();
   // Deleting is one step further than the everyday commands.
   await expect(docs.getByTestId("sj-run")).toBeVisible();
   await expect(page.getByTestId("sj-delete")).toHaveCount(0);
   await docs.getByTestId("sj-more").click();
   await expect(page.getByTestId("sj-delete")).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/agents-more-1440.png` });
   await page.keyboard.press("Escape");
   await axe(page, "automations-pane");
   await shoot(page, "agents-automations", "automations-pane", unfold);
@@ -170,7 +172,7 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   await pane.getByTestId("agents-place-channels").click();
   const launch = pane.locator('[data-testid="channel-row"][data-chat="700"]');
   await expect(launch).toContainText("Marta: La pagina prezzi va bene così?");
-  const look = async () => { if ((await launch.getAttribute("data-open")) !== "true") await launch.getByRole("button").first().click(); await expect(launch.getByTestId("channel-open")).toBeVisible(); };
+  const look = async () => { if ((await launch.getAttribute("data-open")) !== "true") await launch.getByRole("button").first().click(); await expect(launch.getByTestId("channel-open")).toBeVisible({ timeout: 2_000 }); };
   await look();
   await expect(launch.getByTestId("channel-threads")).toHaveText("Prezzi nuovi");
   // One line per setting: its name on the left, its control on the right.

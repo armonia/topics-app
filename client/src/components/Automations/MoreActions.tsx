@@ -4,7 +4,8 @@ import { MoreHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
-import { ObjectMenuItems, type ObjectMenuEntry } from '../Shared/ObjectMenu';
+import type { ObjectMenuEntry } from '../Shared/ObjectMenu';
+import { ObjectMenuItems } from '../Shared/ObjectMenuItems';
 
 export function MoreActions({ testId, items }: { testId: string; items: readonly ObjectMenuEntry[] }) {
   const tr = useT();

@@ -188,5 +188,55 @@
       "3440": "channels-3440.jpg"
     },
     "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/ChannelOpen.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/MoreActions.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ObjectMenuItems.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/settings/Block.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Chip.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
   }
 ]
