@@ -1,5 +1,6 @@
 import type { TopicsData, Topic, CreateTopicRequest, UpdateTopicRequest, LinkTopicRequest, ChatRequest, HistoryRequest, HistoryResponse, HistoryMessage, UploadResponse, SearchResult } from '../types';
 import { serverHttpBase, apiFetch } from './shell/net';
+import type { GestureOptions } from './shell/personGesture';
 import { HISTORY_FIRST_PAGE } from '../../../shared/history-paging';
 import type { ChatFindResult } from '../../../shared/chat-find';
 import type { PromptEntry } from '../../../shared/prompt-index';
@@ -74,8 +75,9 @@ export const topicsApi = {
     await request<{ ok: boolean }>(`/topics/${encodeURIComponent(id)}/side-question`, { method: 'DELETE' });
   },
 
-  async update(id: string, data: UpdateTopicRequest): Promise<Topic> {
+  async update(id: string, data: UpdateTopicRequest, options: GestureOptions = {}): Promise<Topic> {
     return request<Topic>(`/topics/${id}`, {
+      ...options,
       method: 'PATCH',
       // The server lets only the interface change a board agent's model.
       headers: { 'X-Topics-Action-Origin': 'interface' },
@@ -219,6 +221,7 @@ export const chatApi = {
           method: 'POST',
           // allow_always and allow_free loosen a guard: the server takes
           // them only from the person's interface (PERSON-SIG-09).
+          personGesture: true,
           headers: { 'X-Topics-Action-Origin': 'interface' },
           body: JSON.stringify({ toolCallId, decision }),
           signal: ac.signal,
@@ -254,6 +257,7 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; submittedAt: string }>('/chat/tool-response', {
         method: 'POST',
+        personGesture: true,
         // The person's mark: an answer that names board cards is their ok on them only when it comes from the interface.
         headers: { 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ sessionKey, toolCallId, response }),

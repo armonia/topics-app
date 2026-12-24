@@ -413,11 +413,11 @@ export const ROW_INSET = 6;
  * itself would move the scroller down, and nothing would ever pass behind.
  *
  * Two names, one number, and the number is only ever written here: the sidebar
- * declares the property, the scrolling column reads it. On a desktop the row is
- * back in the flow, where it has a ground and nothing passes behind it, and the
- * property is what the header's own air under its buttons leaves of
- * {@link COLUMN_GAP}: 0 with the tabs at the side (34 buttons in a 46 row,
- * already one step), half of it with the strip (34 in its 40 row).
+ * declares the property, the scrolling column reads it. On a desktop the header
+ * floats too (23/12, `.sidebar-float` in index.css), and the property is its
+ * height plus what its own air under its buttons leaves of {@link COLUMN_GAP}:
+ * 0 with the tabs at the side (34 buttons in a 46 row, already one step), half
+ * of it with the strip (34 in its 40 row).
  *
  * On a phone it is the safe area and one {@link COLUMN_GAP}: the home has no
  * top row (MOBILE-CHROME-07), so at rest the first row sits one step under the
@@ -429,8 +429,8 @@ export const SIDEBAR_SCROLL_TOP_PROPERTY = '--sidebar-scroll-top';
  * either (`MobileChromeBar`), so a column that stops where the row begins shows
  * a row sliced in half and nothing ever travels behind the buttons. The room the
  * row needs is therefore a spacer INSIDE the scroller: the last tab clears the
- * buttons at rest, and everything above it passes underneath. `0px` on a
- * desktop, where there is no row.
+ * buttons at rest, and everything above it passes underneath. On a
+ * desktop it is the measured height of the column's foot, which floats as well.
  */
 export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
 /**
@@ -457,13 +457,10 @@ export const NOTICE_RESERVE_PROPERTY = '--mobile-notice-reserve';
 export const NOTICE_LIFT_PROPERTY = '--mobile-notice-lift';
 /** What the notices cover of the transcript, on the chat's own root. */
 export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
-/** The same height past the end of the transcript, from the reader's first scroll on. */
-export const CHAT_NOTICE_ROOM_PROPERTY = '--chat-notice-room';
 /** What the notices cover, for that property: their height, or nothing when they stand elsewhere. */
 export const chatNoticeHeight = (above: boolean): string => above ? 'var(--mobile-transport-h, 0px)' : '0px';
-export const CHAT_NOTICE_ROOM_HEIGHT = `var(${CHAT_NOTICE_ROOM_PROPERTY}, 0px)`;
 /** So far from the pane's foot, and above a notice when there is one. */
-export const aboveChatNotice = (px: number): string => `calc(${px}px + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
+export const aboveChatNotice = (foot: number | string): string => `calc(${typeof foot === 'number' ? `${foot}px` : foot} + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
 /** The buttons' row plus the notices, for every screen but a chat. */
 export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
@@ -699,11 +696,14 @@ export function sectionIsland(open: boolean): string {
 }
 
 /**
- * The card of an OPEN project in the Topics sidebar. Same ground and inset as
- * {@link sectionIsland}, but a ROW's corner (`rounded-lg`, 8px): the project is
- * a row when closed, and opening it must not change its radius (card 61f9d054).
+ * A PROJECT IN THE COLUMN, open or closed: one box that never changes shape
+ * (card 61f9d054; 23/12: "open projects change their radius and should not"). A row's radius,
+ * inset and step, not {@link SECTION_ISLAND}'s panel corner. Only its ground
+ * comes and goes, on a layer under the rows, so it can fade with the fold.
  */
-export const PROJECT_ISLAND = `rounded-lg overflow-hidden mx-1.5 my-[3px] edge-lit ${RESTING_FILL}`;
+export const PROJECT_ISLAND =
+  'edge-lit isolate flex flex-col flex-shrink-0 rounded-lg overflow-hidden mx-1.5 my-[3px] ' +
+  'before:-z-10 before:bg-black/[0.05] dark:before:bg-white/[0.06] before:opacity-0 data-project-island:before:opacity-100';
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 

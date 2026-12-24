@@ -14,7 +14,7 @@ import { promptExcerpt, promptText, type PromptEntry } from "../../shared/prompt
 import { CONTEXT_PREFIX, NOT_PERSON_ROW_SQL, promptNumbers } from "../../shared/prompt-number";
 import { decodeCol } from "../../shared/message-blob";
 import { flushTurnBody } from "../lib/turn-body-flush";
-import { withLiveToolTails } from "../lib/stream-catchup-frame";
+import { asReplayed, withLiveToolTails } from "../lib/stream-catchup-frame";
 import { streamOfRow } from "../lib/live-tool-tail";
 import { withMediaSizes, type MediaFileRules } from "../lib/media-size";
 import { appendChatFind, CHAT_FIND_MAX_HITS, type ChatFindResult } from "../../shared/chat-find";
@@ -309,6 +309,9 @@ export function createHistoryRouter(ctx: AppContext, deps: HistoryDeps): RouteHa
         if (streamContent && m === pageLast && out.role === 'assistant' && out.partial) {
           out.content = streamContent.content;
           if (streamContent.thinking) out.thinking = streamContent.thinking;
+        }
+        if (currentStream && out.role === 'assistant' && out.partial) {
+          out = asReplayed(out, streamOfRow(currentStream, m.id));
         }
         // The running tools' live output, as the catch-up carries it: the row
         // on disk never has it, and a reopening window reads this page AFTER

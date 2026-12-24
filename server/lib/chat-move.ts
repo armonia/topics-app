@@ -31,9 +31,11 @@
  */
 import type { Database } from "bun:sqlite";
 import type { Topic } from "../types";
+import { effectivePolicies, widenedChats } from "./permission-policy";
 import {
   adoptChat, getSubagent, getSubagentBySessionKey, pendingResultsOf, releaseSubagentRow, reparentSubagent,
 } from "./subagent-store";
+import { listIfOnlyProjectChat } from "./project-listing";
 
 type Db = Pick<Database, "query" | "run">;
 
@@ -50,6 +52,7 @@ export type MoveAnswer =
 export interface ChatMoveDeps {
   db: Db;
   getTopicById(id: string): Topic | null;
+  topicIdsInProject(projectPath: string): string[];
   getTopicBySessionKey(sessionKey: string): Topic | null;
   /** Persist a topic whose project changed. */
   saveTopic(topic: Topic): void;
@@ -130,7 +133,7 @@ export function moveRefusal(db: Db, actor: MoveActor, chat: Topic, parentKey: st
   return null;
 }
 
-export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, to: ChatDestination): MoveAnswer {
+export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, to: ChatDestination, opts: { mayWiden?: boolean } = {}): MoveAnswer {
   const { db } = deps;
   const chat = deps.getTopicById(topicId) ?? deps.getTopicBySessionKey(topicId);
   if (!chat) return refuse(404, "chat_not_found", `chat ${topicId} not found`);
@@ -158,6 +161,17 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
   const parentKey = wantParent === undefined ? undefined : parent?.sessionKey ?? null;
   const parentChanges = parentKey !== undefined && parentKey !== before.parent;
 
+  const projectChanges = to.projectPath !== undefined && (to.projectPath ?? null) !== before.projectPath;
+  // A new project can hand the chat a looser policy than the one it had: only a verified person may do that.
+  if (projectChanges && !opts.mayWiden) {
+    const row = { id: chat.id, permission_policy: chat.permissionPolicy ?? null };
+    const was = effectivePolicies(db as never, [{ ...row, project_path: chat.projectPath ?? null }]);
+    const now = effectivePolicies(db as never, [{ ...row, project_path: to.projectPath ?? null }]);
+    if (widenedChats(was, now).length > 0) {
+      return refuse(403, "person_only", "moving this chat would loosen its permissions: only a verified person can do that");
+    }
+  }
+
   // Standing alone, the row goes: a turn at work or a result on its way to the
   // parent would be lost with it. Said, not done.
   if (parentChanges && parentKey === null && row) {
@@ -174,18 +188,19 @@ export function moveChat(deps: ChatMoveDeps, actor: MoveActor, topicId: string, 
     }
   }
 
-  const projectChanges = to.projectPath !== undefined && (to.projectPath ?? null) !== before.projectPath;
   const leavesParent = parentChanges && parentKey === null;
   // Only a child's chat: one that was nobody's child was archived on purpose, and stays so.
   if (leavesParent && chat.archived) deps.reopen(chat.id);
   if (projectChanges || leavesParent) {
     const fresh = deps.getTopicById(chat.id) ?? chat;
-    deps.saveTopic({
-      ...fresh,
-      ...(projectChanges ? { projectPath: to.projectPath ?? undefined } : {}),
+    const projectPath = projectChanges ? to.projectPath ?? undefined : fresh.projectPath;
+    const next: Topic = {
+      ...fresh, projectPath,
       ...(leavesParent ? { listed: true } : {}),
       updatedAt: new Date().toISOString(),
-    });
+    };
+    if (projectChanges) listIfOnlyProjectChat(deps, next);
+    deps.saveTopic(next);
   }
 
   const changed = parentChanges || projectChanges;

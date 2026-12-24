@@ -63,6 +63,7 @@ const NOT_CARRIED: Record<string, string> = {
   "orchestrator-cwd": "a scratch working folder for the orchestrator turns",
   "revisione-pr": "working data of the PR review runs on this machine",
   "temp-hygiene-rule.json": "the temp-folder cleanup rule of this machine: its targets are paths of THIS machine's temp folder",
+  "disk-space.json": "the caches of THIS machine: their weight, which of them clear by themselves and what was cleared. A choice made for one disk must not clear another",
   "media-cleanup-log.json": "the log of what the cleanup moved to the Trash on this machine: meaningless elsewhere",
   "mcp-gateway.json": "the MCP gateway of this machine: child commands and skill folders are paths of THIS machine",
 };

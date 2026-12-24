@@ -24,6 +24,12 @@ const HEALTH_IT: Dict = {
   'health.problem.tool-down.reason': 'Il server di strumenti «{tool}» è giù ({reason}), quindi gli agenti non possono usarlo.',
   'health.problem.persona-file-missing': 'A {agent} manca {files}, che descrive chi è.',
   'health.problem.rules-single-agent': 'Le tue regole stanno solo nell’anima di {agent}: gli altri agenti non le leggono mai. Lancia la migrazione dell’anima per spostarle nelle regole comuni.',
+  'health.problem.project-duplicate': 'Due progetti hanno lo stesso nome o la stessa cartella («{project}»): nella colonna non si distinguono.',
+  'health.problem.project-pin-orphan': 'Nella colonna è fissata una cartella che non è un progetto ({path}).',
+  'health.problem.project-pin-archived': 'Nella colonna è fissato il progetto archiviato «{project}».',
+  'health.problem.notification-ghost-topic': '{count} notifiche non viste puntano a una chat che non esiste più: nessuno può spegnerle.',
+  'health.problem.notification-stale-review': '{count} notifiche «pronta da rivedere» puntano a una card che non è più in revisione.',
+  'health.problem.rework-high': 'Il server ha rimandato indietro il lavoro {count} volte nelle ultime 24 ore, oltre la soglia di {threshold}.',
 };
 
 export default HEALTH_IT;

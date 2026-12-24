@@ -37,7 +37,7 @@ beforeAll(async () => {
   push("u1", "user", "[Attached file: /tmp/foto.png]\nprima domanda");
   push("a1", "assistant", "risposta");
   push("m1", "user", "Objective still open", [{ kind: "goal-nudge", attempt: 1 }]);
-  push("m2", "user", "Il limite d'uso è passato: riprendi esattamente da dove ti eri fermato, senza rifare");
+  push("m2", "user", "[Topics] Your previous turn was cut by an error before it finished. Continue.");
   push("m3", "user", "ho finito io", [{ kind: "agent-message" }]);
   push("u2", "user", `seconda ${"parola ".repeat(60)}fine`);
   push("a2", "assistant", "risposta");

@@ -304,7 +304,7 @@ export function isAwaitingHuman(status: ToolCallStatus | undefined | null): bool
  * tool, e «consentito» e «consentito, e da qui in poi non chiedo più» non sono
  * la stessa cosa da rileggere sei mesi dopo.
  */
-export type PermissionDecision = 'allow' | 'allow_always' | 'deny' | 'allow_free';
+export type PermissionDecision = 'allow' | 'allow_always' | 'allow_always_project' | 'deny' | 'allow_free';
 
 /** Cosa la CLI sta chiedendo di poter fare. Tipato: niente chiavi in prosa. */
 export interface ToolPermissionRequest {
@@ -314,6 +314,8 @@ export interface ToolPermissionRequest {
   input?: Record<string, unknown>;
   /** Quando è stata aperta (epoch ms) — la riga mostra da quanto aspetta. */
   requestedAt: number;
+  /** Why the reviewer ("Approva per me") put this request in front of the person, when it did. */
+  reviewerNote?: string;
 }
 
 /** La decisione presa, persistita sulla riga: chi ha risposto cosa, e quando. */
@@ -1310,6 +1312,14 @@ export interface SubagentResultCard {
 /** Livello di autonomia degli strumenti per una topic. */
 export type AutonomyLevel = 'ask' | 'auto-apply' | 'yolo';
 
+/**
+ * How a chat asks for permission. `review` ("Approva per me") sends every
+ * request to a cheap reviewer and only the flagged ones reach the person. A
+ * topic or project with no policy (null) follows the next level up: topic ->
+ * project -> app setting -> `review`.
+ */
+export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
+
 export interface Topic {
   id: string;
   name: string;
@@ -1382,6 +1392,8 @@ export interface Topic {
   mcpPolicy?: string | null;
   sortOrder?: number;
   autonomyLevel?: AutonomyLevel;
+  /** The topic's own permission policy; null/absent = follows the default. */
+  permissionPolicy?: PermissionPolicy | null;
   disabledContextSources?: string[];
   provider?: string | null;
   /**
@@ -1453,6 +1465,11 @@ export interface Topic {
    */
   forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
   /**
+   * CHAT-FORK-06: the only tools this chat may use, fixed at its birth; empty =
+   * none. Absent = no limit. Read-only: projected from `chat_tool_limits`.
+   */
+  tools?: string[];
+  /**
    * Phase 30 BROWSER-CHAT-01 — last-known browser state for this topic.
    * Populated by BrowserService on every navigation. Restored on server
    * boot via browserService.restoreAllContexts(topics). NULL = topic has
@@ -1494,6 +1511,10 @@ export interface Project {
   publishMode?: PublishMode;
   /** The channel bridge chat shown in the project view; null = none. */
   channelChat?: string | null;
+  /** The project's default permission policy; null/absent = follows the app-wide default. */
+  permissionPolicy?: PermissionPolicy | null;
+  /** Plain-words rules the permission reviewer reads ("ask me before every deploy"). */
+  permissionRules?: string | null;
   createdAt: string;
   updatedAt: string;
 }

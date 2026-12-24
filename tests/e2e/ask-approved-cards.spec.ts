@@ -6,8 +6,8 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 
 hermetic(test);
 
@@ -23,9 +23,9 @@ hermetic(test);
 
 const API = `${E2E_BASE}/api`;
 const REPO = canonicalTmpDir("e2e-ask-approves");
-const BOARD = projectIdForPath(REPO);
+const BOARD = boardIdFor(REPO);
 const OTHER_REPO = canonicalTmpDir("e2e-ask-approves-other");
-const OTHER_BOARD = projectIdForPath(OTHER_REPO);
+const OTHER_BOARD = boardIdFor(OTHER_REPO);
 
 const T_ONE = "Rifare la pagina dei prezzi";
 const T_TWO = "Correggere il menu su telefono";
@@ -53,6 +53,8 @@ test.describe.serial("Le card che un'opzione approva si vedono prima del clic", 
     const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };
     sessionKey = Object.values(topics).find((t) => t.id === topicId)?.sessionKey ?? "";
     expect(sessionKey, "the topic needs a session key").toBeTruthy();
+    await ensureBoardProject(request, BOARD);
+    await ensureBoardProject(request, OTHER_BOARD);
     cards.one = await createCard(request, BOARD, T_ONE);
     cards.two = await createCard(request, BOARD, T_TWO);
     cards.other = await createCard(request, OTHER_BOARD, T_OTHER);

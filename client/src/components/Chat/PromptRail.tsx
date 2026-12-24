@@ -147,7 +147,7 @@ export function PromptRail({ prompts, current, boxRef, bottomInset, onPick, onOp
                 <div
                   data-tick={i}
                   data-current={i === currentBand ? 'true' : undefined}
-                  className={`w-2 h-0.5 rounded-full origin-right transition-[transform,opacity] duration-instant motion-reduce:transition-none ${i === currentBand || i === overBand ? 'bg-app-text' : 'bg-app-text-faint opacity-40 group-hover:opacity-100 group-focus-visible:opacity-100'}`}
+                  className={`w-2 h-0.5 rounded-full origin-right transition-[transform,opacity] duration-instant motion-reduce:transition-none ${i === currentBand || i === overBand ? 'bg-app-text' : 'bg-app-text-faint opacity-80 group-hover:opacity-100 group-focus-visible:opacity-100'}`}
                   style={growth ? { transform: `scaleX(${growth})` } : undefined}
                 />
               </div>

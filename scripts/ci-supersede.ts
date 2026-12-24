@@ -140,15 +140,33 @@ export function eventVerdict(needs: Record<string, Need>, event: string): { stat
  * annotation below (run 49310332852, tauri; run 49291379970, process-groups; 14/12). That
  * is GitHub's arm64 capacity, not the tree: on a merge group such a leg is not a red, and
  * the push of main runs it again (ci-rerun-starved). Only a cancelled macOS leg with no
- * runner, no step and that annotation counts; a human cancel or a leg that started stays red.
+ * runner, no step and that annotation counts, or one frozen in setup (below); a human cancel or a leg that ran a test stays red.
  */
 export const NOT_ACQUIRED = "was not acquired by Runner";
 export type RunJob = { id: number; name: string; conclusion: string | null; runner_name?: string | null; steps?: unknown[] };
 
+/**
+ * A macOS machine that froze while it was being set up: run 51471407320 (24/12), "Setup Node" ran 20
+ * minutes past its own 4 minute ceiling and the job was cut at its limit. No command of ours had
+ * started, so it says nothing about the tree, exactly like a leg that never got a runner.
+ */
+export const JOB_TIMEOUT = "exceeded the maximum execution time";
+const SETUP_STEP = /^(Set up job|Run actions\/checkout|Setup (Bun|Node))/;
+type JobStep = { name?: string; conclusion?: string | null; started_at?: string | null };
+
+function frozeInSetup(j: RunJob, notes: string[]): boolean {
+  const started = ((j.steps ?? []) as JobStep[]).filter((s) => s.started_at);
+  return started.length > 0 && notes.some((m) => m.includes(JOB_TIMEOUT)) && started.every((s) => SETUP_STEP.test(s.name ?? "") && s.conclusion !== "failure");
+}
+
 export function starvedMacosJobs(jobs: RunJob[], annotationsOf: (id: number) => string[]): string[] {
   return jobs
-    .filter((j) => /\(macos-[^)]*\)$/.test(j.name) && j.conclusion === "cancelled" && !j.runner_name && !(j.steps ?? []).length)
-    .filter((j) => annotationsOf(j.id).some((m) => m.includes(NOT_ACQUIRED)))
+    .filter((j) => /\(macos-[^)]*\)$/.test(j.name) && j.conclusion === "cancelled")
+    .filter((j) => {
+      const notes = annotationsOf(j.id);
+      const neverPlaced = !j.runner_name && !(j.steps ?? []).length && notes.some((m) => m.includes(NOT_ACQUIRED));
+      return neverPlaced || frozeInSetup(j, notes);
+    })
     .map((j) => j.name);
 }
 
@@ -392,7 +410,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
       const run = await runJobs(repo, runId, token, fetcher).catch(() => null);
       const starved = run ? starvedMacosJobs(run.jobs, (id) => run.notes.get(id) ?? []) : [];
       for (const name of starved) {
-        const line = `${name}: SKIPPED, NOT GREEN. GitHub found no macOS runner and cancelled it; not a red of this group, the push of main runs it again`;
+        const line = `${name}: SKIPPED, NOT GREEN. GitHub gave it no working macOS runner and it was cancelled; not a red of this group, the push of main runs it again`;
         console.log(`::warning title=macOS leg skipped, no runner::${line}`);
         if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ⚠️ ${line}\n`);
       }

@@ -811,6 +811,12 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **AND** un job fallito su un gate o un test SHALL dare un land fallito che rimanda la card all'agente con job, step, link e coda del log, senza rimetterla in coda
 - **AND** alla seconda uscita per la stessa testa, con un rosso obbligatorio sulla testa, o senza un run `merge_group` da leggere, il land SHALL risultare fallito come sopra
 
+#### Scenario: PR uscita dalla coda, poi approvata
+- **GIVEN** la PR della card è uscita dalla coda con un motivo che non è un rosso dei controlli (a mano, conflitto, coda svuotata, ritiro, protezioni del ramo, motivo non detto), la testa è la punta del ramo e l'approvazione è successiva all'uscita
+- **WHEN** il land riparte
+- **THEN** la board SHALL rimettere in coda la PR una sola volta, se è MERGEABLE e senza controlli obbligatori rossi
+- **AND** altrimenti NON SHALL rimetterla in coda: il land resta in attesa col motivo
+
 #### Scenario: coda attiva, main locale indietro
 - **GIVEN** la merge queue su main e main locale indietro rispetto a origin
 - **WHEN** passa la spazzata dei main non pubblicati
@@ -855,8 +861,8 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 #### Scenario: PR espulsa dalla coda, la board non tocca il ramo
 - **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
 - **WHEN** il land o i check prima della review ripartono
-- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`, salvo il primo rosso su test non toccati (LAND-31)
-- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo, salvo una sola volta per testa nel primo rosso su test non toccati (LAND-31) o nella prima caduta per l'infrastruttura (LAND-33), o dopo un'approvazione più recente dell'uscita: una qualunque se l'uscita non è un rosso dei controlli, solo quella forzata se lo è (LAND-33)
+- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout), un runner perso o un tempo massimo superato è ambientale e il land SHALL restare in attesa
 - **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
 
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no
