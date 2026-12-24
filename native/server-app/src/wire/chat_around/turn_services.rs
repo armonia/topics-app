@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use topics_server_agents_around::agents::subagent_exit::{self, ReportLanguage};
 use topics_server_chat::api::TurnEnded;
 use topics_server_chat_around::channel_recall::{read_recall_command, ChannelRecall, ProcessRunner};
-use topics_server_chat_around::ports::{PanelRef, PortFuture, SavingHoldHost, SubagentHost};
+use topics_server_chat_around::ports::{ExitWake, PanelRef, PortFuture, SavingHoldHost, SubagentHost};
 use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_chat_around::subagent_wake::subagent_result_card;
 use topics_server_chat_around::subagent_watch::{SubagentWatcher, WatcherOptions};
@@ -143,8 +143,16 @@ impl SubagentHost for Server {
     fn result_card(&self, result: &Value) -> Value {
         subagent_result_card(result)
     }
-    // `can_wake` stays false: no `SubagentWake` is wired, so a result is written
-    // on the parent chat at once and the parent is not woken.
+
+    fn can_wake(&self) -> bool {
+        self.0.upgrade().is_some_and(|app| super::wakes::can_wake(&app))
+    }
+
+    fn request_wake(&self, request: ExitWake) {
+        if let Some(app) = self.0.upgrade() {
+            super::wakes::request_wake(&app, request);
+        }
+    }
 }
 
 // ---- the saving-phase hold ----

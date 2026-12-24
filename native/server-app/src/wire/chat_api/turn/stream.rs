@@ -990,12 +990,12 @@ impl StreamPorts for Ports {
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {
-        // The engine says which tasks are live, not that a wake is queued.
-        let running = background::of_process(self, session_key).is_some_and(|w| w["count"].as_u64().is_some_and(|n| n > 0));
-        skipped("server-tasks::sessionAwaitsCardOutcome (a chat waiting on a card is not seen as working)");
+        use crate::wire::chat_around::wakes;
+        let state = wakes::engine_background(&self.app, session_key);
+        let card = if wakes::awaits_card(&self.app, session_key) { "running" } else { "none" };
         let command = background::command_wake(self, session_key, own_wake);
         let subagent = background::subagent_wake(self, session_key);
-        let (work, wake_only) = goal_continuation::background_of_turn(None, running, command, subagent, "none");
+        let (work, wake_only) = goal_continuation::background_of_turn(state, false, command, subagent, card);
         json!({ "backgroundWork": work, "backgroundWakeOnly": wake_only })
     }
 
