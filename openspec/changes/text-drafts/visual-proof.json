@@ -10,6 +10,16 @@
     "reference": "agent-chat-before-1440.jpg"
   },
   {
+    "component": "client/src/components/Automations/AutomationDetail.tsx",
+    "widths": {
+      "375": "automation-note-375.jpg",
+      "768": "automation-note-768.jpg",
+      "1440": "automation-note-1440.jpg",
+      "3440": "automation-note-3440.jpg"
+    },
+    "reference": "automation-note-before-375.jpg"
+  },
+  {
     "component": "client/src/components/Board/TaskFiles.tsx",
     "widths": {
       "375": "diff-note-375.jpg",

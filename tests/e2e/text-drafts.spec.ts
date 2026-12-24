@@ -68,7 +68,10 @@ test.describe("Draft of the free answer to an open question", () => {
     await page.keyboard.press("Escape");
     await openChat(page, chatPage, topicName);
     const field = page.getByTestId("open-question-other");
+    // The composer takes the focus once the chat has opened: a text written in that instant lands there.
+    await expect(chatPage.messageInput.first()).toBeFocused();
     await field.fill("call it harbor");
+    await expect(field).toHaveValue("call it harbor");
 
     await page.reload();
     await expect(field).toHaveValue("call it harbor", { timeout: 15_000 });

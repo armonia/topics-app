@@ -84,6 +84,8 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
   const [htmlPreviewTabs, setHtmlPreviewTabs] = useState<Record<string, boolean>>({});
   const [cursorPos, setCursorPos] = useState({ line: 1, col: 1 });
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const tabsRef = useRef(tabs);
+  useEffect(() => { tabsRef.current = tabs; }, [tabs]);
 
   // The restored tabs still need what their files hold on disk.
   useEffect(() => {
@@ -123,7 +125,9 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
     const mediaType = getMediaType(name);
     const skipFetch = mediaType !== 'text' || isHtmlFile(name);
 
-    let shouldFetch = false;
+    // Read here and not inside the updater: React may run that one later, and the
+    // tab then spins for ever on a file nobody asked for.
+    const shouldFetch = !skipFetch && !tabsRef.current.some(t => t.path === path);
 
     setTabs(prev => {
       const existing = prev.findIndex(t => t.path === path);
@@ -135,9 +139,6 @@ export const EditorTabs = forwardRef<EditorTabsHandle, EditorTabsProps>(function
         }
         return prev;
       }
-
-      // New tab needed — fetch only if it's a text file we can edit
-      shouldFetch = !skipFetch;
 
       // If there's an existing preview tab, replace it
       const previewIndex = prev.findIndex(t => t.preview);
