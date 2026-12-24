@@ -1,17 +1,17 @@
-/** Talks to `src/bin/parity-capacity.rs`, for the parity test. Not a server. */
+/** Talks to `src/bin/parity-capacity.rs`, or to a sibling of it, for the parity tests. Not a server. */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-const NAME = process.platform === "win32" ? "parity-capacity.exe" : "parity-capacity";
-export const DRIVER = join(process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "target"), "debug", NAME);
+const TARGET = join(process.env.CARGO_TARGET_DIR ?? join(import.meta.dir, "target"), "debug");
 
 export type Question = { ask: string } & Record<string, unknown>;
 
-export function startDriver() {
-  if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-capacity/Cargo.toml`);
-  const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
+export function startDriver(name = "parity-capacity") {
+  const path = join(TARGET, process.platform === "win32" ? `${name}.exe` : name);
+  if (!existsSync(path)) throw new Error(`no driver at ${path}: cargo build --manifest-path native/server-capacity/Cargo.toml`);
+  const child = spawn(path, [], { stdio: ["pipe", "pipe", "inherit"] });
   const waiting: Array<(line: string) => void> = [];
   createInterface({ input: child.stdout }).on("line", (line) => waiting.shift()?.(line));
   child.on("exit", (code) => {
