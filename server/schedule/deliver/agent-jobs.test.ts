@@ -4,7 +4,7 @@
  * Not a security fence, a speed bump.
  *
  * @covers SCHED-08
- * @covers PERSON-SIG-13
+ * @covers PERSON-SIG-16
  * @covers PERMPOL-08
  */
 import { beforeEach, describe, expect, test } from "bun:test";

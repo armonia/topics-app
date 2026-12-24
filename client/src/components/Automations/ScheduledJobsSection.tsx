@@ -14,7 +14,7 @@ import { CalendarClock, ChevronDown, ChevronRight, Pause, Repeat, Pencil, Play, 
 import { useLocale, useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
 import { boardApi, type BoardProjectRef } from '../../lib/board';
-import { listedJobs, previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { jobAuthor, listedJobs, previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 import { Segmented } from '../Shared/Segmented';
 import { Select } from '../Shared/Select';
 import { Button, IconButton } from '../../ui/primitives/Button';
@@ -101,6 +101,7 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
   const [converting, setConverting] = useState(false);
   const last = job.lastRun;
   const editable = isEditable(job);
+  const author = jobAuthor(job.createdBy);
   // Same limits as the server: only an agent job that does not run as a registry agent becomes a card.
   const canConvert = !job.shadow && job.action.kind === 'agent' && !job.action.agentId;
   const schedule = job.schedule;
@@ -113,7 +114,9 @@ function JobRow({ job, data, onEdit, onRemove }: { job: ScheduledJob; data: Sche
           <div className="truncate text-compact font-medium text-app-text" data-testid="sj-name">{job.name}</div>
           {/* A waiting job wraps: on a phone the cut fell on the words that say it waits. */}
           <div className={`text-mini text-app-text-muted ${job.waitsForSwitchOn ? '' : 'truncate'}`}>
-            {tr(`sj.action.${job.action.kind}`)} · {rule}
+            {tr(`sj.action.${job.action.kind}`)}
+            {' · '}<span data-testid="sj-author" data-author={author.kind}>{tr(`sj.by.${author.kind}`, { name: author.name })}</span>
+            {' · '}{rule}
             {' · '}{job.waitsForSwitchOn ? <span className={WARNING_TEXT} data-testid="sj-waits">{tr('sj.waits')}</span> : job.shadow ? tr('sj.status.would_run') : job.enabled ? (job.nextRunAt ? tr('sj.next', { when: when(job.nextRunAt) }) : tr('sj.noNext')) : tr('sj.paused')}
           </div>
         </div>

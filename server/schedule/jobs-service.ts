@@ -44,6 +44,8 @@ export interface JobsServiceOptions {
   agentJobMode?: () => "ask" | "auto";
   /** Called once for a job made or rewritten without the person that was put in pause, so they are told. */
   onPausedByAgent?: (job: { id: string; name: string }) => void;
+  /** Called when the jobs switched on without the person reach `AGENT_JOBS_ON_LIMIT`, or one more is held by it. */
+  onAgentLimit?: (limit: number) => void;
   /** Ids an agent job may name (registry agents, known models); absent = any value is accepted. Unknown id = 400 with the name. */
   knownChoices?: KnownAgentChoices;
   /** Called when a job is turned off or deleted, so its last chat can be archived (R20). */
@@ -57,6 +59,15 @@ export const AGENT_CREATOR_PREFIX = "agent:";
 /** Off by the person's own hand, or brought over paused from another scheduler: nobody is waiting on those. */
 const OWN_CREATORS = ["user", "importer"];
 
+/** How many jobs started without the person may be on at once, in the whole installation (PERSON-SIG-16). */
+export const AGENT_JOBS_ON_LIMIT = 20;
+const PERSON_AUTHOR = "user";
+
+/** True when a run's outcome goes nowhere or to the owner's own destination: every other one waits for the person. */
+export function reachesOnlyOwner(deliver: unknown): boolean {
+  return deliver === undefined || deliver === null || (typeof deliver === "object" && (deliver as { to?: unknown }).to === "owner");
+}
+
 export interface CreateInput {
   id?: unknown; name?: unknown; projectId?: unknown; schedule?: unknown; action?: unknown;
   deliver?: unknown; policy?: unknown; enabled?: unknown; createdBy?: unknown; shadow?: unknown; handoverReason?: unknown; handoverBy?: unknown;
@@ -64,9 +75,10 @@ export interface CreateInput {
 /**
  * What the route knows about who is asking. Kept out of the body on purpose: a caller must not be able to write it.
  * `signed: false` = the request did not carry the person's signature, whatever name `createdBy` declares.
+ * `author`: who the request is from, read off its credential and its interface mark; it wins over `createdBy`.
  * `start`: without the signature, the judgement of what would start (PERMPOL-08); absent or about another action, nothing starts.
  */
-export interface CreateCaller { signed: boolean; start?: StartVerdict }
+export interface CreateCaller { signed: boolean; start?: StartVerdict; author?: string }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 export interface PostponeInput { until?: unknown; minutes?: unknown }
 
@@ -197,6 +209,20 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   /** The owner's choice about the jobs agents make, read at every use: it holds from the next request. */
   const agentJobMode = () => options.agentJobMode?.() ?? "ask";
 
+  const authorOf = (caller: CreateCaller) => caller.author ?? (caller.signed ? PERSON_AUTHOR : AGENT_CREATOR_PREFIX + "unknown");
+
+  /** Jobs on now that started without the person, not counting `but`. */
+  const startedByAgents = (but = "") => (db.query("SELECT COUNT(*) AS n FROM scheduled_jobs WHERE enabled = 1 AND deleted_at IS NULL AND unsigned_start IS NOT NULL AND id != ?").get(but) as { n: number }).n;
+  const limitReached = () => {
+    try { options.onAgentLimit?.(AGENT_JOBS_ON_LIMIT); } catch (error) { console.warn("[schedule] limit notice failed:", error); }
+  };
+
+  /** Would the job, after this change, send its outcome somewhere else than to the owner? */
+  function sendsElsewhere(id: string, input: UpdateInput = {}): boolean {
+    const stored = live(id).deliver_json;
+    return !reachesOnlyOwner(input.deliver !== undefined ? input.deliver : stored ? JSON.parse(stored) : null);
+  }
+
   const placed = (action: JobAction, projectId: string | null): StartSubject => ({ action, projectId, projectPath: projectId ? options.projectPath(projectId) : null });
 
   /** Does this change turn the job on: `enabled:true`, or taking a job that is on out of shadow mode, where it only recorded? */
@@ -244,6 +270,9 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   }
 
   const service = {
+    sendsElsewhere,
+    /** The person switched it off: only they switch it back on. */
+    switchedOffByPerson: (id: string): boolean => live(id).switched_off_by === PERSON_AUTHOR,
     postponement,
     startWithoutPerson,
     switchesOn,
@@ -263,7 +292,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const asked = input.enabled === undefined ? true : input.enabled;
       if (typeof asked !== "boolean") throw new JobsError("enabled must be true or false.");
       let enabled: boolean = asked;
-      const createdBy = typeof input.createdBy === "string" && input.createdBy.trim() ? input.createdBy.trim().slice(0, 80) : "user";
+      const declared = typeof input.createdBy === "string" ? input.createdBy.trim().slice(0, 80) : "";
+      const createdBy = caller.author ?? (declared || PERSON_AUTHOR);
       // R26: with `ask`, a job asked ON without the person is born in pause and waits for them; one asked off waits for nobody.
       // The missing signature decides, not only the name: `jarvis-channels` is an agent too. Not a security fence: an agent already has a shell.
       const byAgent = !caller.signed || createdBy.startsWith(AGENT_CREATOR_PREFIX);
@@ -274,7 +304,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       checkWhere(projectId, action);
       // PERMPOL-08: with `auto` too, only what the fixed refusals and the permission policy let through starts without the person.
       const judged = !caller.signed && verdictAllows(caller.start, { action, projectId }) ? caller.start : null;
-      const pausedByAgent = byAgent && enabled && (agentJobMode() === "ask" || (!caller.signed && !judged));
+      const waits = enabled && ((byAgent && (agentJobMode() === "ask" || (!caller.signed && !judged)))
+        || (!caller.signed && !reachesOnlyOwner(input.deliver)));
+      const overLimit = enabled && !waits && !caller.signed && startedByAgents() >= AGENT_JOBS_ON_LIMIT;
+      const pausedByAgent = waits || overLimit;
       if (pausedByAgent) enabled = false;
       const unsignedStart = caller.signed ? null : judged ? startRecord(judged) : UNJUDGED_START;
       let id: string;
@@ -290,11 +323,13 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
       const shadow = shadowOf(input.shadow, false);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow, unsigned_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow, unsigned_start, switched_off_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0, unsignedStart);
-      if (pausedByAgent) options.onPausedByAgent?.({ id, name });
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0, unsignedStart, asked ? null : authorOf(caller));
+      // Held by the limit: one notice for all of them, not a row each.
+      if (waits) options.onPausedByAgent?.({ id, name });
+      if (overLimit || (enabled && !caller.signed && startedByAgents() >= AGENT_JOBS_ON_LIMIT)) limitReached();
       return view(read(id)!);
     },
 
@@ -329,7 +364,12 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // What this request starts, or rewrites, without the signature: judged (PERMPOL-08), or it waits for the person.
       const started = caller.signed ? null : startWithoutPerson(input, id);
       const judged = started && verdictAllows(caller.start, started) ? caller.start : null;
-      const revokeApproval = caller.revokeApproval === true || (started !== null && !judged);
+      const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
+      const shadow = shadowOf(input.shadow, current.shadow);
+      // A switch-on, or the end of a trial, adds one to the jobs started without the person: there is a limit.
+      const joins = !caller.signed && (input.enabled ?? current.enabled) === true && (!current.enabled || (current.shadow && !shadow));
+      const overLimit = joins && startedByAgents(id) >= AGENT_JOBS_ON_LIMIT;
+      const revokeApproval = caller.revokeApproval === true || (started !== null && !judged) || overLimit;
       const actionChanged = !isDeepStrictEqual([action, projectId], [current.action, current.projectId]);
       const unsignedStart = caller.signed ? (actionChanged || switchesOn(id, input) ? null : row.unsigned_start)
         : judged && !revokeApproval ? startRecord(judged) : actionChanged ? UNJUDGED_START : row.unsigned_start;
@@ -348,12 +388,13 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         nextZone = next ? zoneUsedBy(schedule, resolveLocal) : null;
       }
       if (revokeApproval) next = nextZone = null;
-      const deliver = input.deliver === undefined ? row.deliver_json : deliverOf(input.deliver);
       // Only runs that finish after the delivery was added or changed are sent.
       const deliverSince = !deliver ? null : deliver === row.deliver_json ? row.deliver_since : at.toISOString();
       // Turned on (by the person, or by an agent once the setting is `auto`): nothing is waited for any more (R26).
       const awaitingOwner = revokeApproval ? 1 : enabled ? 0 : row.awaiting_owner;
-      const shadow = shadowOf(input.shadow, current.shadow);
+      // Who switched it off, kept until it is on again. A rewrite or a pause by an agent does not take the person's.
+      const author = authorOf(caller);
+      const switchedOffBy = enabled ? null : input.enabled === false && (author === PERSON_AUTHOR || current.enabled) ? author : row.switched_off_by;
       // Leaving shadow turns the job on at the next tick, so it is a declared handover: a named actor and a reason, both recorded.
       const handover = current.shadow && !shadow;
       let handoverActor = "";
@@ -365,13 +406,14 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         handoverReason = typeof input.handoverReason === "string" ? input.handoverReason.trim().slice(0, 500) : "";
         if (!handoverReason) throw new JobsError("Taking a job out of shadow mode needs a handoverReason.", 409);
       }
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=?, unsigned_start=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, unsignedStart, id);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=?, unsigned_start=?, switched_off_by=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, unsignedStart, switchedOffBy, id);
       if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
       // A round already going, or waiting to be tried again, belongs to what the job was before this rewrite.
       if (!caller.signed && (actionChanged || deliver !== row.deliver_json)) options.engine.cancelOpenRuns(id, "The job was rewritten without the person's signature.");
-      if (revokeApproval) options.onPausedByAgent?.({ id, name });
+      if (revokeApproval && !overLimit) options.onPausedByAgent?.({ id, name });
+      if (overLimit || (joins && enabled && startedByAgents() >= AGENT_JOBS_ON_LIMIT)) limitReached();
       return view(read(id)!);
     },
 

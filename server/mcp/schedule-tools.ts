@@ -3,7 +3,7 @@
  *
  * Five tools over `/api/scheduled-jobs`: create, list, run now, pause, delete.
  * Whether a new job starts is the owner's setting `agentJobs`: `auto` starts it
- * at once, a delivery included; `ask` (the default) leaves it paused until the
+ * at once, a delivery to the owner included; `ask` (the default) leaves it paused until the
  * person turns it on. That rule lives in the server (`jobs-service.ts`), keyed
  * on the person's signature and on the creator name written here
  * (`agent:<session>`). No tool here turns an existing job on.
@@ -20,7 +20,7 @@ export const SCHEDULE_TOOLS = [
   {
     name: "create_scheduled_job",
     description:
-      "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with a `deliver` block too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
+      "Create a scheduled job: a command that Topics runs on a schedule and whose output can be delivered to the person outside the app. WHETHER IT STARTS depends on the person's setting «automations created by agents start on their own»: when it is on, the job is born on and runs at its time, with `deliver` {to:'owner'} too, unless the permission policy refuses its command (an error with the reason) or leaves it to the person, its outcome would go to anyone else, or too many jobs of agents are on already (born PAUSED); when it is off (the default) the job is born paused, the person is told and turns it on. The answer says which one happened: when it says PAUSED, tell the person, because nothing runs until then. `schedule` is one of {kind:'cron', expr:'0 9 * * *', tz:'UTC'}, {kind:'every', minutes:30} or {kind:'at', at:'<ISO instant in the future>'}. `command` is an argv (a list of strings, no shell). `deliver` is {to:'owner'} (the destination the person configured) and is optional: with none the outcome stays in Topics. Returns the job with its id.",
     inputSchema: {
       type: "object",
       properties: {

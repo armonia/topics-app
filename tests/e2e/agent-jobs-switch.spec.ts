@@ -9,7 +9,7 @@
  *      the next job of an agent is born on;
  *   3. turned off, the rest of the JSON is still there.
  *
- * @covers PERSON-SIG-13
+ * @covers PERSON-SIG-16
  */
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -23,15 +23,22 @@ hermetic(test);
 const WIDTHS = [{ name: "375", width: 375, height: 812 }, { name: "768", width: 768, height: 1024 }, { name: "1440", width: 1440, height: 900 }, { name: "3440", width: 3440, height: 1440 }];
 const REST = { owner: { channel: "", chat: "e2e-room", thread: "" }, quietHours: { from: "22:00", to: "08:00", tz: "UTC" } };
 
-const setDelivery = (request: APIRequestContext, scheduledDelivery: string | null) => request.put(`${E2E_BASE}/api/app-settings`, { data: { scheduledDelivery } });
+// The owner of the delivery is the person's to set: the request carries the interface mark.
+const setDelivery = async (request: APIRequestContext, scheduledDelivery: string | null) => {
+  const res = await request.put(`${E2E_BASE}/api/app-settings`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { scheduledDelivery } });
+  expect(res.status()).toBe(200);
+};
 async function delivery(request: APIRequestContext): Promise<unknown> {
   return JSON.parse((await (await request.get(`${E2E_BASE}/api/app-settings`)).json()).settings.scheduledDelivery);
 }
 
-/** A job as an agent's tool creates it, deleted at once: only how it was born counts here. */
+/**
+ * A job as an agent's tool creates it, deleted at once: only how it was born counts here. An agent job, not a
+ * command: a command goes through the permission reviewer, whose model does not answer on this bench.
+ */
 async function bornOn(request: APIRequestContext): Promise<boolean> {
   const job = await (await request.post(`${E2E_BASE}/api/scheduled-jobs`, {
-    data: { name: "Report e2e", createdBy: "agent:e2e", schedule: { kind: "cron", expr: "0 9 1 1 *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
+    data: { name: "Report e2e", createdBy: "agent:e2e", schedule: { kind: "cron", expr: "0 9 1 1 *", tz: "UTC" }, action: { kind: "agent", prompt: "report" } },
   })).json() as { id: string; enabled: boolean };
   await request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`);
   return job.enabled;
@@ -53,7 +60,7 @@ for (const w of WIDTHS) {
     test.beforeEach(async ({ request }) => { await setDelivery(request, JSON.stringify(REST)); });
     test.afterEach(async ({ request }) => { await setDelivery(request, null).catch(() => {}); });
 
-    test("PERSON-SIG-13: spento di default, acceso fa partire i lavori degli agenti e conserva il resto", async ({ page, request }, testInfo) => {
+    test("PERSON-SIG-16: spento di default, acceso fa partire i lavori degli agenti e conserva il resto", async ({ page, request }, testInfo) => {
       let toggle = await openSwitch(page);
       await expect(toggle).toHaveAttribute("aria-checked", "false");
       expect(await bornOn(request)).toBe(false);

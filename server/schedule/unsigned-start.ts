@@ -1,5 +1,5 @@
 /**
- * A scheduled job that starts without the person's signature (`agentJobs: "auto"`, PERSON-SIG-13) goes
+ * A scheduled job that starts without the person's signature (`agentJobs: "auto"`, PERSON-SIG-16) goes
  * through the same two controls as a `run_command` of its author (PERMPOL-08):
  *  - before it is switched on, the fixed refusals and the permission policy judge it. What a rule or the
  *    reviewer refuses does not start; what they would show to the person waits for the person;

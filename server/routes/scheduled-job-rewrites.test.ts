@@ -4,7 +4,7 @@
  * engine (`tests/helpers/scheduled-job-harness.ts`).
  *
  * @covers PERMPOL-08
- * @covers PERSON-SIG-13
+ * @covers PERSON-SIG-16
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { INTERFACE_MARK } from "../lib/person-signature-test-support";
@@ -90,7 +90,7 @@ describe("PERMPOL-08 the end of a trial is a start", () => {
   });
 });
 
-describe("PERSON-SIG-13 the signature covers what it switches on", () => {
+describe("PERSON-SIG-16 the signature covers what it switches on", () => {
   const REWRITE = { action: commandJob("auto-apply", ["echo", "other"]).action };
 
   test("a job rewritten while the person confirms is not switched on; read again, it is", async () => {
@@ -124,7 +124,7 @@ describe("PERSON-SIG-13 the signature covers what it switches on", () => {
   });
 });
 
-describe("PERSON-SIG-13 another hour is another approval", () => {
+describe("PERSON-SIG-16 another hour is another approval", () => {
   const LATER = { schedule: { kind: "at", at: "2026-01-01T10:00:00.000Z" } };
   const doors: Array<[string, string, string, Record<string, unknown>]> = [["a change of the schedule", "PATCH", "", LATER], ["a postponement", "POST", "/postpone", { minutes: 60 }]];
 

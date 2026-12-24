@@ -1,4 +1,4 @@
-/** @covers SCHED-15, PERSON-SIG-13 */
+/** @covers SCHED-15, PERSON-SIG-16 */
 import { describe, expect, test } from 'bun:test';
 import { listedJobs, scheduledJobsApi, shownVersion } from './scheduledJobs';
 

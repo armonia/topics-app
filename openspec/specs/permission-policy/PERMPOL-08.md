@@ -1,6 +1,6 @@
 ### Requirement: PERMPOL-08 - Un lavoro programmato che parte senza la persona segue gli stessi divieti e la stessa policy
 
-Con `agentJobs` su `auto` (PERSON-SIG-13) un lavoro a comando che una richiesta senza firma accende, riscrive da acceso, sposta a un altro orario, toglie dalla prova (`shadow: false`) o fa girare da spento SHALL essere giudicato prima di partire, come un `run_command`: prima i divieti fissi di PERMPOL-03, sul comando con le sue variabili, su ciò che una shell riceve con `-c` o da stdin e nella cartella in cui parte; poi la policy. La policy SHALL essere la più stretta fra quella del progetto, quella della cartella indicata e, se la richiesta porta la credenziale di una chat, quella della chat. Una cartella SHALL valere per il posto in cui porta davvero, collegamenti e `..` seguiti, anche quando è il progetto a essere scritto con un collegamento.
+Con `agentJobs` su `auto` (PERSON-SIG-16) un lavoro a comando che una richiesta senza firma accende, riscrive da acceso, sposta a un altro orario, toglie dalla prova (`shadow: false`) o fa girare da spento SHALL essere giudicato prima di partire, come un `run_command`: prima i divieti fissi di PERMPOL-03, sul comando con le sue variabili, su ciò che una shell riceve con `-c` o da stdin e nella cartella in cui parte; poi la policy. La policy SHALL essere la più stretta fra quella del progetto, quella della cartella indicata e, se la richiesta porta la credenziale di una chat, quella della chat. Una cartella SHALL valere per il posto in cui porta davvero, collegamenti e `..` seguiti, anche quando è il progetto a essere scritto con un collegamento.
 
 Un divieto fisso o un deny del revisore SHALL rispondere 403 con la ragione e non scrivere niente. Con la policy `ask`, o se il revisore segnala o non risponde, il lavoro SHALL restare spento in attesa della persona, che viene avvisata; far girare un lavoro spento SHALL rispondere 403. Dall'interfaccia la stessa richiesta SHALL rispondere `person_only`, così l'app la firma. Ciò che la persona firma SHALL partire come prima.
 
@@ -8,7 +8,7 @@ A ogni avvio il server SHALL riapplicare i divieti fissi, e SHALL NOT avviare un
 
 Un giro SHALL conservare l'azione con cui è partito, e i suoi nuovi tentativi SHALL mandare quella. Una riscrittura senza firma dell'azione, del progetto o della consegna SHALL chiudere i giri aperti (`cancelled`), con `ask` e con `auto`.
 
-Un lavoro o una card accesi dalla persona, o esistenti prima di questa regola, SHALL continuare a partire senza essere giudicati finché nessuno li tocca senza firma. Una modifica senza firma, anche del solo orario, SHALL seguire PERSON-SIG-13: con `ask`, e per una card sempre, li spegne in attesa della persona.
+Un lavoro o una card accesi dalla persona, o esistenti prima di questa regola, SHALL continuare a partire senza essere giudicati finché nessuno li tocca senza firma. Una modifica senza firma, anche del solo orario, SHALL seguire PERSON-SIG-16: con `ask`, e per una card sempre, li spegne in attesa della persona.
 
 #### Scenario: comando vietato
 - **GIVEN** `agentJobs` su `auto` e un progetto con qualunque policy tranne `yolo`
