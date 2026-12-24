@@ -1,7 +1,7 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
-import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
+import { cardOwners, deliveryWaitsOnPerson, isHeld, landOwners, markConflictForPerson, markPersonLook, reviewChosenOnCard } from "../services/step-owners";
 import { branchHead, syncBranchHead } from "../services/branch-head";
 import { sameCommitPrefix } from "../../shared/step-owners";
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
