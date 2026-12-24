@@ -118,6 +118,9 @@ pub fn inflates_fragments_badly(user_agent: &str) -> bool {
     user_agent.contains("AppleWebKit/") && !["Chrome", "Chromium", "HeadlessChrome"].iter().any(|n| versioned(n))
 }
 
+/// One broadcast as a window hears it, by the device behind the window.
+pub type OwnFrame<'a> = Box<dyn FnMut(Option<&str>) -> Value + 'a>;
+
 /// What the hub asks to the rest of the server. No method may call the hub back:
 /// some are asked while its sockets are locked.
 pub trait World: Send + Sync + 'static {
@@ -141,6 +144,11 @@ pub trait World: Send + Sync + 'static {
     fn has_grant(&self, principals: &[Grantee], resource_type: &str, resource_id: &str) -> bool;
 
     // --- the fan-outs.
+    /// `ownFrame` of `broadcastToAll`: `None` when everybody hears the same frame.
+    /// Same type as the frame; never asked for a guest. Asked with the sockets locked.
+    fn own_frames(&self, _message: &Value) -> Option<OwnFrame<'_>> {
+        None
+    }
     fn topic_id_of_session(&self, session_key: &str) -> Option<String>;
     /// The topic of a frame with its server-owned marker; `None` leaves it.
     fn present_topic(&self, topic: &Value) -> Option<Value>;
@@ -433,7 +441,19 @@ impl LocalHub {
 
     /// `broadcastToAll`: what `ctx.events.publish` reaches.
     pub fn broadcast_to_all(&self, message: Value) {
-        self.fan(None, |rules, clients, _| fanout::broadcast_to_all(rules, clients, message));
+        let own = self.inner.world.own_frames(&message);
+        self.fan(None, |rules, clients, _| {
+            let mut deliveries = fanout::broadcast_to_all(rules, clients, message);
+            if let Some(mut own) = own {
+                for delivery in &mut deliveries {
+                    let client = &clients[delivery.client];
+                    if !rules.is_guest(client) {
+                        delivery.payload = js::stringify(&own(client.device_id.as_deref()));
+                    }
+                }
+            }
+            deliveries
+        });
     }
 
     /// `broadcastToTopic`: the windows with the topic in front.
