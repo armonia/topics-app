@@ -1,7 +1,8 @@
 //! The parts of the crate joined: what the engine calls in access, tools and
-//! MCP, and what the tools call in the turn host. The permission gate is not
-//! joined: every verdict is a refusal until the guards are.
+//! MCP, what the tools call in the turn host, and the guards in front of both.
 
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -9,12 +10,13 @@ use base64::Engine as _;
 use serde_json::{Map, Value};
 
 use crate::access::{base_url, Access};
-use crate::api::{AbortSignal, AgentMessage, ToolContext, ToolResult, ToolSpec};
+use crate::api::{AbortSignal, AgentMessage, AutonomyLevel, ToolContext, ToolResult, ToolSpec};
+use crate::guard::{self, ToolDecision, TurnScope};
 use crate::engine::deps::{AgentDeps, AuthError, ImageNotes, NormalizedImage};
 use crate::mcp::{is_mcp_tool, McpFleet};
-use crate::ports::{CommandRegistry, HeavySlots, ProviderMemo, ServerAddress, TopicsHandlers};
+use crate::ports::{CommandRegistry, HeavySlots, HostFacts, LiveCheckout, ProcessTree, ProtectedRoots, ProviderMemo, ServerAddress, TopicsHandlers};
 use crate::session::Detached;
-use crate::tools::deps::ClosedGuards;
+use crate::tools::deps::{Guards, SearchRoot};
 use crate::tools::image_normalize::{normalize_image, path_from_image_caption, NormalizeOutcome};
 use crate::tools::topics::{execute_topics_tool, is_topics_tool, TopicsToolContext};
 use crate::tools::{self, deferral, shape, ToolDeps};
@@ -26,19 +28,58 @@ pub struct ToolPorts {
     pub commands: Arc<dyn CommandRegistry>,
     pub memo: Arc<dyn ProviderMemo>,
     pub server: Arc<dyn ServerAddress>,
+    pub processes: Arc<dyn ProcessTree>,
 }
 
-/// The tools' dependencies with the turn host as their runner. The guards stay
-/// closed: no command runs and nothing outside the workspace is written.
-pub fn tool_deps(ports: ToolPorts, turns: Detached) -> ToolDeps {
+/// What the guards read from the server.
+#[derive(Clone)]
+pub struct GuardPorts {
+    pub facts: Arc<dyn HostFacts + Send + Sync>,
+    pub protected: Arc<dyn ProtectedRoots + Send + Sync>,
+    /// `None`: with a production checkout, no `git` command passes.
+    pub live: Option<Arc<dyn LiveCheckout>>,
+}
+
+struct RealGuards(GuardPorts);
+
+impl Guards for RealGuards {
+    fn guarded_command(&self, command: &str, workspace: &Path) -> Option<String> {
+        guard::guarded_command(command, &workspace.to_string_lossy()).ok()
+    }
+
+    fn resolve_search_root(&self, workspace: &Path, root: &Path) -> SearchRoot {
+        match guard::resolve_search_root(&workspace.to_string_lossy(), &root.to_string_lossy(), self.0.protected.as_ref()) {
+            guard::SearchRoot::Ok { root, home } => SearchRoot::Ok { root: root.into(), home },
+            guard::SearchRoot::Refused { reason, missing } => SearchRoot::Refused { reason, missing },
+        }
+    }
+
+    fn write_roots(&self, workspace: &Path) -> Option<Vec<String>> {
+        Some(guard::load_write_roots(&workspace.to_string_lossy(), &guard::default_write_roots_file()))
+    }
+}
+
+/// A name for this turn's scratch folder that no other turn has.
+fn turn_id() -> String {
+    let mut bytes = [0u8; 16];
+    // Without randomness the clock still tells turns apart.
+    if getrandom::fill(&mut bytes).is_err() {
+        bytes = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default().to_le_bytes();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The tools' dependencies with the turn host as their runner.
+pub fn tool_deps(ports: ToolPorts, guards: GuardPorts, turns: Detached) -> ToolDeps {
     ToolDeps {
-        guards: Arc::new(ClosedGuards),
+        guards: Arc::new(RealGuards(guards)),
         turns: Arc::new(turns),
         topics: ports.topics,
         heavy: ports.heavy,
         commands: ports.commands,
         memo: ports.memo,
         server: ports.server,
+        processes: ports.processes,
     }
 }
 
@@ -48,6 +89,7 @@ pub struct Wiring {
     /// `None` = no MCP tool.
     pub fleet: Option<&'static McpFleet>,
     pub tools: ToolDeps,
+    pub guards: GuardPorts,
 }
 
 impl ImageNotes for Wiring {
@@ -163,6 +205,23 @@ impl AgentDeps for Wiring {
         }
     }
 
-    // `turn_scope`, `decide` and `record_turn_created_paths` keep the trait's
-    // closed answers until the guards are joined.
+    fn turn_scope(&self) -> TurnScope {
+        let facts = self.guards.facts.as_ref();
+        TurnScope {
+            temp_dir: Some(guard::turn_temp_dir(&turn_id())),
+            live_checkout: facts.production_root(),
+            worktree_root: Some(facts.worktree_root()),
+            deletable_folders: guard::split_erasable_folders(facts.deletable_folders_setting().as_deref()),
+            live_guard: self.guards.live.clone(),
+            ..TurnScope::default()
+        }
+    }
+
+    fn decide(&self, tool: &str, input: &Map<String, Value>, level: AutonomyLevel, scope: &TurnScope) -> ToolDecision {
+        guard::decide(tool, input, level, Some(scope))
+    }
+
+    fn record_turn_created_paths(&self, created: &mut HashSet<String>, tool: &str, input: &Map<String, Value>, workspace: &str) {
+        guard::record_turn_created_paths(created, tool, input, workspace);
+    }
 }

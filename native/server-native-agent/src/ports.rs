@@ -53,6 +53,12 @@ pub trait ChatCheckouts: Send + Sync {
 
 // ---- tools -----------------------------------------------------------------
 
+/// `killProcessTree` of `server/lib/process-tree.ts`.
+pub trait ProcessTree: Send + Sync {
+    /// Stops the command and everything it started, without blocking.
+    fn kill_tree(&self, pid: u32);
+}
+
 /// The Topics tools (`server/mcp/topics-mcp-server.ts`).
 #[async_trait::async_trait]
 pub trait TopicsHandlers: Send + Sync {
@@ -387,6 +393,7 @@ pub struct SubagentPolicy {
 
 /// What the provider calls in files outside this crate. Each method names the
 /// TypeScript function it stands for.
+#[async_trait::async_trait]
 pub trait SessionHost: Send + Sync {
     // lib/topics-agent-prompt.ts, lib/delegation-policy.ts, services/app-settings.ts, lib/native-parity.ts
     /// `CLAUDE_NEWEST.sonnet`, the model a turn found again is priced with when nobody knows it.
@@ -408,7 +415,7 @@ pub trait SessionHost: Send + Sync {
     /// `sessionWorkspace(bound, sessionKey, PRODUCTION_CHECKOUT_ROOT)`.
     fn session_workspace(&self, bound: Option<&str>, session_key: &str) -> Option<String>;
     /// `ensureIsolatedWorkspace`; `Err` is the message of what it threw.
-    fn ensure_isolated_workspace(&self, bound: Option<&str>, session_key: &str) -> Result<(), String>;
+    async fn ensure_isolated_workspace(&self, bound: Option<&str>, session_key: &str) -> Result<(), String>;
     /// `hostGuards()` as the spec carries it.
     fn host_guards(&self) -> serde_json::Value;
     /// `levelFor`.

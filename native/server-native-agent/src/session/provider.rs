@@ -671,7 +671,7 @@ impl NativeProvider {
             return true;
         }
         // Every turn: a checkout removed while the session lives is made again.
-        if let Err(error) = deps.host.ensure_isolated_workspace(self.bound_workspace(session_key).as_deref(), session_key) {
+        if let Err(error) = deps.host.ensure_isolated_workspace(self.bound_workspace(session_key).as_deref(), session_key).await {
             handler.event("onError", vec![error.into()]);
             return true;
         }
