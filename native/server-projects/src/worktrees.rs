@@ -62,6 +62,11 @@ impl Ports {
     }
 }
 
+/// `portForPath`: the port of one checkout, known or not.
+pub fn port_for_path(db: &Connection, path: &str) -> rusqlite::Result<u32> {
+    Ok(Ports::new(db)?.of(path))
+}
+
 const STATUSES: [&str; 3] = ["pending", "ready", "error"];
 
 pub fn list(db: &Connection, request: &Request) -> Answer {

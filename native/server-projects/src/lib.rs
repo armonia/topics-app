@@ -27,6 +27,7 @@ mod turns;
 mod visibility;
 mod worktrees;
 pub use roots::worktree_root;
+pub use worktrees::port_for_path;
 mod writes;
 
 pub use writes::session_defaults_put;

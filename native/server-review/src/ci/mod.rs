@@ -10,6 +10,9 @@ mod fail_log;
 mod fault;
 mod gate;
 mod github;
+mod integration_queue;
+#[cfg(test)]
+mod integration_queue_tests;
 mod js;
 mod main_ci;
 mod phase;
@@ -18,6 +21,7 @@ mod port;
 mod pr_checks;
 mod pr_waits;
 mod quarantine;
+mod related_specs;
 mod rerun_ask;
 mod rollup;
 mod rows;

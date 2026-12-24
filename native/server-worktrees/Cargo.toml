@@ -11,6 +11,7 @@ license = "MIT"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 

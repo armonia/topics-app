@@ -194,11 +194,11 @@ impl CleanupPorts for Host {
     fn resolve_task(&self, _: &str) -> Result<Option<TaskRef>, String> {
         Ok(self.task.map(|(status, archived)| TaskRef { task_id: "t".into(), status, archived }))
     }
-    fn is_busy(&self, _: &str) -> bool {
-        self.busy
+    fn is_busy(&self, _: &str) -> Result<bool, String> {
+        Ok(self.busy)
     }
-    fn live_inside(&self, _: &GcWorktree) -> bool {
-        self.live
+    fn live_inside(&self, _: &GcWorktree) -> Result<bool, String> {
+        Ok(self.live)
     }
     fn foreign(&self, _: &GcWorktree) -> bool {
         self.foreign

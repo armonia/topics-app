@@ -1,14 +1,11 @@
 //! `native/server-worktrees` in the server without Bun: the routes of
-//! `server/routes/worktrees.ts` that are not the two plain reads (`projects.rs`).
+//! `server/routes/worktrees.ts` that are not the two plain reads (`projects.rs`),
+//! and the [`Manager`] every other area makes and removes worktrees with:
+//! `app.services.find::<topics_server_worktrees::api::Manager>()`.
 //!
-//! Served for real: the rename, the refusals of every route, the token door and
-//! `unregister`. What needs the lifecycle, branch or collector code that
-//! `server-worktrees` does not have yet answers 501 with the missing function.
-//!
-//! THE CLEANUP TIMERS ARE NOT ARMED, and `POST /api/worktrees/gc` is 501: who is
-//! inside a folder (terminals, sub-agents, chats, scripts, outside sessions) and
-//! which card has a turn in flight cannot be asked of anybody yet, and neither
-//! can the acts (delete, free, archive, slim, park).
+//! THE CLEANUP TIMERS ARE NOT ARMED. A pass asked by hand runs, and keeps every
+//! worktree, saying why: no dispatcher can tell which card has a turn in flight,
+//! and no census says which outside session works in a folder.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,25 +19,48 @@ use axum::routing::{any, get, patch, post};
 use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::{dirs, js, Ctx, Db, DbError, Reply, Role};
+use topics_server_core::{dirs, js, Ctx, Reply, Role};
 use topics_server_system_around::security::small;
-use topics_server_worktrees::api::is_valid_worktree_name;
+use topics_server_worktrees::api::{
+    branch_inventory, check_relocation, forget_worktree, is_valid_worktree_name, placement_for, preview_plan, register_worktree, run_relocation,
+    sweep_scratch, sweep_worktrees, CreateInput, DeleteOptions, LifecycleError, Manager, Worktree, SWEPT_KINDS,
+};
+use topics_server_worktrees::ports::LifecyclePorts;
 
 use crate::App;
+
+mod cleanup;
+mod store;
+#[cfg(test)]
+mod tests;
+mod ui_state;
+
+use cleanup::Host;
+use store::Store;
 
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
 const MODES: [&str; 3] = ["branch", "reuse", "detached"];
 const BASE_REF_MAX: usize = 200;
 const RELOCATE_ACTIONS: [&str; 5] = ["adopt", "move", "remove", "quarantine", "restore"];
-/// `WORKTREE_CREATORS` without `topics`, which may not register itself.
-const OTHER_CREATORS: [&str; 7] = ["claude-code", "claude-desktop", "codex", "jcode", "muse", "workflow", "adopted"];
 const BAD_NAME: &str = "name must match /^[a-z][a-z0-9-]{0,63}$/";
 
-pub fn install(_app: &Arc<App>) {}
+pub fn install(app: &Arc<App>) {
+    let events = app.ctx.events.clone();
+    let store = Store {
+        db: app.ctx.db.clone(),
+        env: app.services.get::<topics_server_projects::Env>(),
+        app: Arc::downgrade(app),
+        runtime: tokio::runtime::Handle::current(),
+        publish: Arc::new(move |frame| events.publish(frame)),
+    };
+    app.services.put(Arc::new(Manager::new(Box::new(store.clone()))));
+    app.services.put(Arc::new(store));
+}
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    let projects = app.services.get::<topics_server_projects::Env>();
+    let manager = app.services.get::<Manager>();
+    let store = app.services.get::<Store>();
     let token_file = dirs::topics_home().join("claude-hooks").join("hook-token");
     let legacy = [dirs::home().join(".claude/topics-app/hook-token"), dirs::home().join(".claude/topics-hook-token")];
     // Bun writes the token at boot: the hook scripts read it before their first call.
@@ -48,7 +68,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 
     let handle = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
         let token = token.clone();
-        let projects = projects.clone();
+        let (manager, store) = (manager.clone(), store.clone());
         async move {
             let asked = Asked {
                 method: &method,
@@ -59,9 +79,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
                 guest: ctx.caller.role == Some(Role::Guest),
                 token: token.as_deref(),
                 body: &body,
-                projects,
+                manager,
+                store,
             };
-            let (response, frames) = answer(&ctx.db, &asked).await;
+            let (response, frames) = answer(&asked).await;
             for frame in frames {
                 ctx.events.publish(frame);
             }
@@ -82,9 +103,23 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
-/// Bun arms the collector here. It stays off: see the header.
-pub fn start(_app: &Arc<App>) {
-    eprintln!("[solo] worktree cleanup not armed: its protections are not wired (who is inside a folder, turns in flight)");
+/// The throwaway checkouts a cut land left behind go now, before anything of this
+/// process is in flight. Bun arms the collector here too: see the header.
+pub fn start(app: &Arc<App>) {
+    let manager = app.services.get::<Manager>();
+    let spawned = std::thread::Builder::new().name("scratch-sweep".into()).spawn(move || match manager.host().root() {
+        Ok(root) => {
+            let gone = sweep_scratch(&root, &SWEPT_KINDS);
+            if !gone.is_empty() {
+                eprintln!("[scratch] {} throwaway checkouts of the process before, removed", gone.len());
+            }
+        }
+        Err(why) => eprintln!("[scratch] boot sweep skipped: {why}"),
+    });
+    if let Err(error) = spawned {
+        eprintln!("[scratch] boot sweep skipped: {error}");
+    }
+    eprintln!("[solo] worktree cleanup timers not armed: {}", cleanup::MISSING);
 }
 
 struct Asked<'a> {
@@ -96,7 +131,8 @@ struct Asked<'a> {
     guest: bool,
     token: Option<&'a str>,
     body: &'a [u8],
-    projects: Arc<topics_server_projects::Env>,
+    manager: Arc<Manager>,
+    store: Arc<Store>,
 }
 
 type Answered = (Response, Vec<Value>);
@@ -109,41 +145,42 @@ fn refuse(status: u16, message: &str) -> Answered {
     plain(Reply::error(status, message))
 }
 
-fn not_wired(asked: &Asked<'_>, function: &str) -> Answered {
-    eprintln!("[solo] not ported: {} {}", asked.method, asked.path);
-    refuse(501, &format!("not wired: {function}"))
+fn refuse_with(status: u16, body: Value) -> Answered {
+    // `errorResponse` with its extra fields: no `cache-control`.
+    let mut response = Reply::json_status(status, body);
+    response.headers_mut().remove(header::CACHE_CONTROL);
+    plain(response)
 }
 
-fn failed(asked: &Asked<'_>, error: DbError) -> Answered {
+fn failed(asked: &Asked<'_>, error: impl std::fmt::Display) -> Answered {
     eprintln!("[worktrees] {} {}: {error}", asked.method, asked.path);
     refuse(500, "Internal Server Error")
+}
+
+/// Git, the disk and the database block: off the async threads.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
 fn frame(kind: &str, worktree: Value) -> Value {
     json!({ "type": kind, "worktree": worktree, "payload_version": 1 })
 }
 
-async fn answer(db: &Db, asked: &Asked<'_>) -> Answered {
+async fn answer(asked: &Asked<'_>) -> Answered {
     match (asked.method.as_str(), asked.path) {
-        ("GET", "/api/worktrees/branches") => {
-            if url_param(asked.query, "project_path").filter(|p| !p.is_empty()).is_none() {
-                return refuse(400, "project_path richiesto");
-            }
-            not_wired(asked, "server-worktrees::scan_branches_outside_base")
-        }
-        ("GET", "/api/worktrees/gc/plan") => not_wired(asked, "server-worktrees::preview_pass"),
-        ("POST", "/api/worktrees/relocate") => relocate(asked),
-        (_, "/api/worktrees/register" | "/api/worktrees/placement" | "/api/worktrees/unregister") => registration(db, asked).await,
-        ("POST", "/api/worktrees/gc") => not_wired(asked, "server-worktrees::run_worktree_gc"),
-        ("POST", "/api/worktrees") => create(db, asked).await,
+        ("GET", "/api/worktrees/branches") => inventory(asked).await,
+        ("GET", "/api/worktrees/gc/plan") => plan(asked).await,
+        ("POST", "/api/worktrees/relocate") => relocate(asked).await,
+        (_, "/api/worktrees/register" | "/api/worktrees/placement" | "/api/worktrees/unregister") => registration(asked).await,
+        ("POST", "/api/worktrees/gc") => collect(asked).await,
+        ("POST", "/api/worktrees") => create(asked).await,
         (method, path) => {
             // Everything else under `/api/worktrees/` is Bun's `:id` route.
             let raw = path.strip_prefix("/api/worktrees/").unwrap_or("");
             let Some(id) = decode(raw).filter(|_| !raw.contains('/')) else { return refuse(500, "Internal Server Error") };
             match method {
-                "PATCH" => rename(db, asked, id).await,
-                "DELETE" => delete(db, asked, id).await,
-                "GET" | "HEAD" => missing_or(db, asked, id, "server-worktrees::port_for_path").await,
+                "PATCH" => rename(asked, id).await,
+                "DELETE" => delete(asked, id).await,
                 _ => refuse(404, "Not Found"),
             }
         }
@@ -229,7 +266,7 @@ fn row_of(db: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     .optional()
 }
 
-async fn rename(db: &Db, asked: &Asked<'_>, id: String) -> Answered {
+async fn rename(asked: &Asked<'_>, id: String) -> Answered {
     let Some(body) = read_body(asked.body) else { return refuse(400, "body required") };
     let Some(wanted) = body.get("name") else {
         return refuse(400, "no mutable field provided (only `name` is editable in this phase)");
@@ -238,7 +275,9 @@ async fn rename(db: &Db, asked: &Asked<'_>, id: String) -> Answered {
     let now = js::iso_time(js::now_ms());
     // A name already taken is a 500, as in Bun: its 409 looks for the index name,
     // which SQLite does not put in the message of a column index.
-    let written = db
+    let written = asked
+        .store
+        .db
         .write(move |c| {
             c.execute("UPDATE worktrees SET name = ?, updated_at = ? WHERE id = ?", [&name, &now, &id])?;
             row_of(c, &id)
@@ -251,20 +290,51 @@ async fn rename(db: &Db, asked: &Asked<'_>, id: String) -> Answered {
     }
 }
 
-/// 404 for a row that is not there, else the function that would act on it.
-async fn missing_or(db: &Db, asked: &Asked<'_>, id: String, function: &str) -> Answered {
-    match db.read(move |c| row_of(c, &id)).await {
-        Ok(Some(_)) => not_wired(asked, function),
-        Ok(None) => refuse(404, "Worktree not found"),
-        Err(error) => failed(asked, error),
+async fn delete(asked: &Asked<'_>, id: String) -> Answered {
+    let (manager, store) = (asked.manager.clone(), asked.store.clone());
+    let done = blocking(move || {
+        let Some(row) = store.worktree(&id)? else { return Ok(Ok(None)) };
+        let removed = match manager.delete(&id, DeleteOptions { discard: true, ..DeleteOptions::default() }) {
+            Ok(removed) => removed,
+            Err(LifecycleError::Store(why)) => return Err(why),
+            Err(refused) => return Ok(Err(refused)),
+        };
+        if !removed {
+            return Ok(Ok(None));
+        }
+        store.unwatch(&row.abs_path);
+        Ok(Ok(Some((id.clone(), store.purge_ui_state(&id)))))
+    });
+    match done.await {
+        Ok(Ok(Some((id, Ok(mut frames))))) => {
+            frames.push(frame("worktree:deleted", json!({ "id": id })));
+            (Reply::json(json!({ "ok": true })), frames)
+        }
+        Ok(Ok(Some((_, Err(why))))) => refuse_with(500, json!({ "error": "Failed to purge ui_state references", "details": why })),
+        Ok(Ok(None)) => refuse(404, "Worktree not found"),
+        // The folder or its lock said no: the row is still there.
+        Ok(Err(LifecycleError::Failed { message, stderr })) => refuse_with(409, json!({ "error": message, "details": first(&stderr, 1000) })),
+        Ok(Err(other)) => refuse(409, &other.to_string()),
+        Err(why) => failed(asked, why),
     }
 }
 
-async fn delete(db: &Db, asked: &Asked<'_>, id: String) -> Answered {
-    missing_or(db, asked, id, "server-worktrees::delete").await
+/// `String.slice(0, max)`.
+fn first(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
 }
 
-async fn create(db: &Db, asked: &Asked<'_>) -> Answered {
+/// The row as the routes and the frames show it, the empty fields included.
+fn shown(row: &Worktree) -> Value {
+    let mut out = serde_json::to_value(row).unwrap_or(Value::Null);
+    if let Some(fields) = out.as_object_mut() {
+        fields.entry("source").or_insert_with(|| "topics".into());
+        fields.entry("sessionRef").or_insert(Value::Null);
+    }
+    out
+}
+
+async fn create(asked: &Asked<'_>) -> Answered {
     let Some(body) = read_body(asked.body) else { return refuse(400, "body required") };
     let either = |snake: &str, camel: &str| {
         let key = if body.get(snake).is_some_and(|v| !v.is_null()) { snake } else { camel };
@@ -281,36 +351,102 @@ async fn create(db: &Db, asked: &Asked<'_>) -> Answered {
     if body.get("name").is_some_and(|v| !v.is_null()) && !text(&body, "name").is_some_and(|n| is_valid_worktree_name(&n)) {
         return refuse(400, BAD_NAME);
     }
-    let wanted = project.clone();
-    let path = db.read(move |c| c.query_row("SELECT path FROM projects WHERE id = ?", [wanted], |r| r.get::<_, String>(0)).optional()).await;
-    let path = match path {
-        Ok(Some(path)) => path,
-        Ok(None) => return refuse(400, &format!("Project not found: {project}")),
-        Err(error) => return failed(asked, error),
+    let mode = text(&body, "mode").unwrap_or_default();
+    let name = if body.get("name").is_some_and(|v| !v.is_null()) { text(&body, "name") } else { None };
+    let input = CreateInput { project_id: project, name, mode, base_ref: base, resume_branch: None };
+    let (manager, store) = (asked.manager.clone(), asked.store.clone());
+    // `worktree:new` goes out before the `worktree:updated` of the finished checkout.
+    let announce = move |row: &Worktree| (store.publish)(frame("worktree:new", shown(row)));
+    match blocking(move || Ok(manager.create(input, announce))).await {
+        Ok(Ok(row)) => plain(Reply::json_status(202, shown(&row))),
+        Ok(Err(LifecycleError::Refused(why))) => refuse(400, &why),
+        Ok(Err(taken @ LifecycleError::PathTaken(_))) => refuse(409, &taken.to_string()),
+        Ok(Err(LifecycleError::Failed { message, stderr })) => {
+            refuse_with(500, json!({ "error": format!("git failed: {message}"), "details": first(&stderr, 1000) }))
+        }
+        Ok(Err(LifecycleError::Store(why))) | Err(why) => failed(asked, why),
+    }
+}
+
+async fn inventory(asked: &Asked<'_>) -> Answered {
+    let Some(path) = url_param(asked.query, "project_path").filter(|p| !p.is_empty()) else { return refuse(400, "project_path richiesto") };
+    let store = asked.store.clone();
+    match blocking(move || branch_inventory(Path::new(&path), &store.cards_with_branches(&path)?)).await {
+        Ok(body) => plain(Reply::json(body)),
+        Err(why) => refuse(500, &why),
+    }
+}
+
+fn host_of(asked: &Asked<'_>) -> Host {
+    Host::new(&asked.store, &asked.manager)
+}
+
+async fn plan(asked: &Asked<'_>) -> Answered {
+    let weigh = url_param(asked.query, "weigh").as_deref() == Some("1");
+    let (manager, store, host) = (asked.manager.clone(), asked.store.clone(), host_of(asked));
+    match blocking(move || preview_plan(&manager, &host, &host, store.max_per_project(), weigh, js::now_ms())).await {
+        Ok(plan) => plain(Reply::json(json!({ "plan": plan }))),
+        Err(why) => {
+            eprintln!("[worktree-gc] preview: {why}");
+            refuse(500, "the preview could not be built")
+        }
+    }
+}
+
+/// One pass by hand. What nobody can tell keeps the folder, and the summary says so.
+async fn collect(asked: &Asked<'_>) -> Answered {
+    let (store, host) = (asked.store.clone(), host_of(asked));
+    let pass = move || {
+        let rows: Vec<_> = store.worktrees()?.iter().filter_map(cleanup::collectable).collect();
+        let summary = sweep_worktrees(&host, &rows, js::now_ms());
+        let reasons: Map<String, Value> = summary.kept_reasons.iter().map(|(why, n)| (why.clone(), json!(n))).collect();
+        let mut out = serde_json::to_value(&summary).map_err(|e| e.to_string())?;
+        out["keptReasons"] = Value::Object(reasons);
+        Ok(out)
     };
-    let dot_git = Path::new(&path).join(".git");
-    if !dot_git.exists() {
-        return refuse(400, &format!("Project path is not a git repository: {path}"));
+    match blocking(pass).await {
+        Ok(summary) => plain(Reply::json(json!({ "ok": true, "summary": summary }))),
+        Err(why) => failed(asked, why),
     }
-    if dot_git.is_file() {
-        return refuse(400, &format!("Cannot create worktrees from inside an existing worktree ({path}). Pick the original repository instead."));
-    }
-    not_wired(asked, "server-worktrees::create")
 }
 
-fn relocate(asked: &Asked<'_>) -> Answered {
+async fn relocate(asked: &Asked<'_>) -> Answered {
     let body = read_body(asked.body).unwrap_or(Value::Null);
-    if !text(&body, "path").is_some_and(|p| Path::new(&p).is_absolute()) {
-        return refuse(400, "path must be an absolute path");
-    }
-    if !text(&body, "action").is_some_and(|a| RELOCATE_ACTIONS.contains(&a.as_str())) {
+    let Some(path) = text(&body, "path").filter(|p| Path::new(p).is_absolute()) else { return refuse(400, "path must be an absolute path") };
+    let Some(action) = text(&body, "action").filter(|a| RELOCATE_ACTIONS.contains(&a.as_str())) else {
         return refuse(400, &format!("action must be one of: {}", RELOCATE_ACTIONS.join(", ")));
-    }
+    };
     let dry = body["dryRun"] == true;
-    not_wired(asked, if dry { "server-worktrees::check_relocation" } else { "server-worktrees::run_relocation" })
+    let (manager, store, host) = (asked.manager.clone(), asked.store.clone(), host_of(asked));
+    let work = move || {
+        let at = Path::new(&path);
+        if dry {
+            return Ok((json!({ "check": check_relocation(&manager, &host, &action, at)? }), Vec::new()));
+        }
+        let result = run_relocation(&manager, &host, &action, at)?;
+        let mut frames = Vec::new();
+        if result["ok"] == true {
+            // The watchers are keyed by path: the old one would watch a folder that is gone.
+            if action != "adopt" {
+                store.unwatch(&path);
+            }
+            if let Some(id) = result["rowId"].as_str() {
+                if action == "remove" {
+                    frames.push(frame("worktree:deleted", json!({ "id": id })));
+                } else if let Some(row) = store.worktree(id)? {
+                    frames.push(frame(if action == "adopt" { "worktree:new" } else { "worktree:updated" }, shown(&row)));
+                }
+            }
+        }
+        Ok((result, frames))
+    };
+    match blocking(work).await {
+        Ok((body, frames)) => (Reply::json(body), frames),
+        Err(why) => failed(asked, why),
+    }
 }
 
-async fn registration(db: &Db, asked: &Asked<'_>) -> Answered {
+async fn registration(asked: &Asked<'_>) -> Answered {
     // Who may use the door: a process of this machine holding the hook token.
     if asked.guest {
         return refuse(403, "not available to a guest");
@@ -323,7 +459,7 @@ async fn registration(db: &Db, asked: &Asked<'_>) -> Answered {
     }
     let method = asked.method.as_str();
     if method == "GET" && asked.path == "/api/worktrees/placement" {
-        return placement(db, asked).await;
+        return placement(asked).await;
     }
     if method != "POST" {
         return refuse(405, "method not allowed");
@@ -331,128 +467,68 @@ async fn registration(db: &Db, asked: &Asked<'_>) -> Answered {
     let Some(body) = read_body(asked.body).filter(|b| b.is_object() || b.is_array()) else {
         return refuse(400, "body must be a JSON object");
     };
-    match asked.path {
-        "/api/worktrees/unregister" => unregister(db, asked, &body["path"]).await,
-        "/api/worktrees/register" => match register_refusal(&body) {
-            Some(why) => plain(Reply::json_status(400, json!({ "error": why }))),
-            None => not_wired(asked, "server-worktrees::register_worktree"),
-        },
-        _ => refuse(405, "method not allowed"),
-    }
-}
-
-fn absolute(value: &Value) -> Option<&str> {
-    value.as_str().filter(|p| Path::new(p).is_absolute())
-}
-
-/// The shape checks of `registerWorktree`, before it asks anything of the disk.
-fn register_refusal(body: &Value) -> Option<&'static str> {
-    if absolute(&body["path"]).is_none() {
-        return Some("path must be an absolute path");
-    }
-    if !body["creator"].as_str().is_some_and(|c| OTHER_CREATORS.contains(&c)) {
-        return Some("creator must name the tool that made the worktree (not topics)");
-    }
-    let session = &body["session"];
-    if !session.is_null() {
-        let id_fits = session["id"].as_str().is_some_and(|id| !id.is_empty() && id.encode_utf16().count() <= 1024 && !id.chars().any(|c| c < ' '));
-        let transcript = &session["transcript"];
-        let transcript_fits = transcript.is_null() || absolute(transcript).is_some_and(|t| t.encode_utf16().count() <= 1024);
-        if !id_fits || !transcript_fits {
-            return Some("session must be {id, transcript?} with an absolute transcript path");
+    let register = match asked.path {
+        "/api/worktrees/unregister" => false,
+        "/api/worktrees/register" => true,
+        _ => return refuse(405, "method not allowed"),
+    };
+    let (manager, store) = (asked.manager.clone(), asked.store.clone());
+    let work = move || {
+        let (status, body) = if register {
+            register_worktree(&manager, &|path| store.project_of(path), &host_name(), &body)?
+        } else {
+            forget_worktree(&manager, &body["path"])?
+        };
+        let mut frames = Vec::new();
+        if status == 200 && body["removed"] == true {
+            frames.push(frame("worktree:deleted", json!({ "id": body["id"] })));
         }
+        if status == 200 && body["created"] == true {
+            let row = body["id"].as_str().map(|id| store.worktree(id)).transpose()?.flatten();
+            frames.extend(row.map(|row| frame("worktree:new", shown(&row))));
+        }
+        Ok((status, body, frames))
+    };
+    match blocking(work).await {
+        Ok((status, body, frames)) => (Reply::json_status(status, body), frames),
+        Err(why) => failed(asked, why),
     }
-    let branch = &body["branch"];
-    let branch_fits = |b: &str| (1..=200).contains(&b.len()) && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c));
-    (!branch.is_null() && !branch.as_str().is_some_and(branch_fits)).then_some("branch contains invalid characters")
 }
 
-async fn placement(db: &Db, asked: &Asked<'_>) -> Answered {
+/// `hostname()`.
+fn host_name() -> String {
+    #[cfg(unix)]
+    {
+        let named = std::process::Command::new("hostname").output().ok().filter(|out| out.status.success());
+        named.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned()).unwrap_or_default()
+    }
+    #[cfg(not(unix))]
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+async fn placement(asked: &Asked<'_>) -> Answered {
     let refused = |status: u16, why: &str| plain(Reply::json_status(status, json!({ "error": why })));
     let Some(wanted) = url_param(asked.query, "project") else {
-        if !url_param(asked.query, "repo").is_some_and(|r| Path::new(&r).is_absolute()) {
-            return refused(400, "repo must be an absolute path");
-        }
-        return not_wired(asked, "server-worktrees::placement_for");
+        let repo = url_param(asked.query, "repo");
+        let (manager, store) = (asked.manager.clone(), asked.store.clone());
+        return match blocking(move || placement_for(&manager, &|path| store.project_of(path), repo.as_deref())).await {
+            Ok((status, body)) => plain(Reply::json_status(status, body)),
+            Err(why) => failed(asked, why),
+        };
     };
     let wanted = wanted.trim().to_owned();
     if wanted.is_empty() || wanted.encode_utf16().count() > 200 {
         return refused(400, "project must be a slug or an id");
     }
-    // `projectByRef`, then `roots()[0]`: the current root of `server-projects`.
-    let env = asked.projects.clone();
-    let found = db
-        .read(move |c| {
-            let project = c
-                .query_row("SELECT id, slug, path FROM projects WHERE slug = ?1 OR id = ?1", [wanted], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-                })
-                .optional()?;
-            Ok(project.map(|(id, slug, repo)| json!({ "root": topics_server_projects::worktree_root(&env, c), "slug": slug, "projectId": id, "repo": repo })))
-        })
-        .await;
-    match found {
+    let store = asked.store.clone();
+    let found = blocking(move || {
+        let project = store.projects()?.into_iter().find(|p| p.slug == wanted || p.id == wanted);
+        project.map(|p| Ok(json!({ "root": store.root()?, "slug": p.slug, "projectId": p.id, "repo": p.path }))).transpose()
+    });
+    match found.await {
         Ok(Some(body)) => plain(Reply::json_status(200, body)),
         Ok(None) => refused(404, "no such project"),
-        Err(error) => failed(asked, error),
-    }
-}
-
-/// `canonicalPath`: links resolved as far as the path exists.
-fn canonical(path: &Path) -> PathBuf {
-    let clean = topics_server_core::paths::resolve(path);
-    let mut tail = Vec::new();
-    let mut head = clean.as_path();
-    loop {
-        if let Ok(real) = std::fs::canonicalize(head) {
-            return tail.iter().rev().fold(real, |at, part| at.join(part));
-        }
-        let (Some(parent), Some(name)) = (head.parent(), head.file_name()) else { return clean };
-        tail.push(name);
-        head = parent;
-    }
-}
-
-/// Drops the root ledger's entry of `{root}/{slug}/{name}` (`forgetFolderOwned`),
-/// where `{root}` proves with its sentinel that Topics uses it.
-fn forget_owned(path: &Path) {
-    let (Some(name), Some(slug_dir)) = (path.file_name(), path.parent()) else { return };
-    let (Some(slug), Some(root)) = (slug_dir.file_name(), slug_dir.parent()) else { return };
-    if root.join(".topics-worktree-root").is_file() {
-        // Nothing to forget is the common case.
-        let _ = std::fs::remove_file(root.join(".topics-owned").join(slug).join(name));
-    }
-}
-
-/// `forgetWorktree`: only the row of another tool's checkout whose folder is gone.
-async fn unregister(db: &Db, asked: &Asked<'_>, path: &Value) -> Answered {
-    let Some(path) = absolute(path) else {
-        return plain(Reply::json_status(400, json!({ "error": "path must be an absolute path" })));
-    };
-    let path = canonical(Path::new(path));
-    let done = db
-        .write(move |c| {
-            let wanted = path.to_string_lossy().into_owned();
-            let id: Option<String> = c.query_row("SELECT id FROM worktrees WHERE abs_path = ?", [wanted], |r| r.get(0)).optional()?;
-            let Some(id) = id else { return Ok((200, json!({ "removed": false, "id": null }))) };
-            let row = row_of(c, &id)?.unwrap_or_default();
-            if row["source"] == "topics" {
-                return Ok((409, json!({ "error": "a worktree Topics made is removed by Topics, not unregistered" })));
-            }
-            if path.exists() {
-                return Ok((409, json!({ "error": "the folder is still there: remove it first, or let the GC judge it" })));
-            }
-            forget_owned(&path);
-            let removed = c.execute("DELETE FROM worktrees WHERE id = ?", [&id])? > 0;
-            Ok((200, json!({ "removed": removed, "id": id })))
-        })
-        .await;
-    match done {
-        Ok((status, body)) => {
-            let frames = if body["removed"] == true { vec![frame("worktree:deleted", json!({ "id": body["id"] }))] } else { Vec::new() };
-            (Reply::json_status(status, body), frames)
-        }
-        Err(error) => failed(asked, error),
+        Err(why) => failed(asked, why),
     }
 }
 
@@ -491,450 +567,4 @@ fn random_token() -> Option<String> {
     let mut bytes = [0u8; 32];
     std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut bytes).ok()?;
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-/// The collector's ports as far as this server can answer them. Not used by a
-/// route or a timer yet (see the header): kept, and tested, so that wiring the
-/// missing services starts from answers that keep every worktree.
-#[cfg_attr(not(test), allow(dead_code))]
-mod cleanup {
-    use std::path::Path;
-    use std::sync::Arc;
-
-    use topics_server_core::rusqlite::{Connection, OptionalExtension};
-    use topics_server_core::Db;
-    use topics_server_tasks::{AddCommentArgs, TaskService};
-    use topics_server_worktrees::ports::{CleanupPorts, Dirt, GcWorktree, NoteKind, TaskRef};
-    use topics_server_worktrees::api::{git, real_dirt_paths, worktree_has_no_git, worktree_registration_lost, BranchState, TaskStatus};
-
-    use super::super::review::{on_board, updated_frame};
-    use super::super::tasks::Board;
-
-    pub struct Host {
-        pub db: Db,
-        /// `None` without a board: the notes and the stamp are refused.
-        pub board: Option<Arc<Board>>,
-    }
-
-    impl Host {
-        /// One write on a card, then the card as it is now to the open boards.
-        fn on_card(&self, task_id: &str, change: impl FnOnce(&TaskService) -> topics_server_tasks::Result<()> + Send + 'static) -> Result<(), String> {
-            let board = self.board.clone().ok_or_else(|| missing("server-tasks::TaskService (no board)"))?;
-            let id = task_id.to_string();
-            let events = board.app.ctx.events.clone();
-            let found = on_board(board, move |svc| {
-                change(svc)?;
-                svc.get(&id, None)
-            })?;
-            if let Some(found) = found {
-                events.publish(updated_frame(&found.task));
-            }
-            Ok(())
-        }
-    }
-
-    /// `taskOfWorktree`: through the topic, else the latest attempt not discarded.
-    fn task_of(c: &Connection, worktree: &str) -> topics_server_core::rusqlite::Result<Option<(String, Option<String>, bool)>> {
-        let read = |r: &topics_server_core::rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0));
-        let topic: Option<String> = c.query_row("SELECT id FROM topics WHERE worktree_id = ? LIMIT 1", [worktree], |r| r.get(0)).optional()?;
-        if let Some(topic) = topic {
-            let found = c.query_row("SELECT id, status, archived FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic], read).optional()?;
-            if found.is_some() {
-                return Ok(found);
-            }
-        }
-        c.query_row(
-            "SELECT t.id, t.status, t.archived FROM task_attempts a JOIN tasks t ON t.id = a.task_id \
-             WHERE a.worktree_id = ? AND a.state <> 'discarded' ORDER BY a.created_at DESC LIMIT 1",
-            [worktree],
-            read,
-        )
-        .optional()
-    }
-
-    fn missing(function: &str) -> String {
-        format!("not wired: {function}")
-    }
-
-    impl CleanupPorts for Host {
-        fn resolve_task(&self, worktree_id: &str) -> Result<Option<TaskRef>, String> {
-            let found = self.db.read_blocking(|c| task_of(c, worktree_id)).map_err(|e| e.to_string())?;
-            let Some((task_id, status, archived)) = found else { return Ok(None) };
-            let status = match status.as_deref().unwrap_or("todo") {
-                "backlog" => TaskStatus::Backlog,
-                "todo" => TaskStatus::Todo,
-                "in_progress" => TaskStatus::InProgress,
-                "review" => TaskStatus::Review,
-                "done" => TaskStatus::Done,
-                other => return Err(format!("unknown task status '{other}'")),
-            };
-            Ok(Some(TaskRef { task_id, status, archived }))
-        }
-        // Turns in flight and whoever is inside a folder: nobody to ask.
-        fn is_busy(&self, _task_id: &str) -> bool {
-            true
-        }
-        fn live_inside(&self, _wt: &GcWorktree) -> bool {
-            true
-        }
-        // The owned roots need the root setting (`server-projects::worktree_root`).
-        fn foreign(&self, _wt: &GcWorktree) -> bool {
-            true
-        }
-        /// A lock that is not Topics' own, or a list nobody can read. The
-        /// `claude-code:` lift rule is not ported, so that lock holds too.
-        fn locked_by_others(&self, wt: &GcWorktree) -> bool {
-            let listed = git(Path::new(&wt.abs_path), &["worktree", "list", "--porcelain"]);
-            if !listed.ok() {
-                return true;
-            }
-            let Ok(own) = std::fs::canonicalize(&wt.abs_path) else { return true };
-            let block = listed.stdout.split("\n\n").find(|block| {
-                let path = block.lines().find_map(|l| l.strip_prefix("worktree "));
-                path.is_some_and(|p| std::fs::canonicalize(p).is_ok_and(|p| p == own))
-            });
-            let Some(block) = block else { return true };
-            block.lines().any(|l| l.strip_prefix("locked").is_some_and(|why| !why.trim_start().starts_with("topics:")))
-        }
-        fn disk_present(&self, abs_path: &str) -> bool {
-            // What cannot be looked at counts as there.
-            Path::new(abs_path).try_exists().unwrap_or(true)
-        }
-        /// `worktreeDirtProbe`.
-        fn real_dirt(&self, abs_path: &str) -> Result<Dirt, String> {
-            let path = Path::new(abs_path);
-            if worktree_registration_lost(path) {
-                return Ok(Dirt { unregistered: true, ..Dirt::default() });
-            }
-            if worktree_has_no_git(path) {
-                return Ok(Dirt { no_git: true, ..Dirt::default() });
-            }
-            let status = git(path, &["status", "--porcelain"]);
-            Ok(if status.ok() { Dirt { ok: true, paths: real_dirt_paths(&status.stdout), ..Dirt::default() } } else { Dirt::default() })
-        }
-        fn branch_status(&self, _wt: &GcWorktree) -> Result<BranchState, String> {
-            Err(missing("server-worktrees::branch_status"))
-        }
-        fn head_status(&self, _wt: &GcWorktree) -> Result<BranchState, String> {
-            Err(missing("server-worktrees::head_status"))
-        }
-        /// Unknown: the age of a card's transcript cannot be read (`CardPorts::transcript_file`),
-        /// and without it a card looks older than it is.
-        fn idle_days(&self, _task_id: &str) -> Option<f64> {
-            None
-        }
-        fn abandon_after_days(&self) -> f64 {
-            0.0
-        }
-        fn can_abandon(&self) -> bool {
-            false
-        }
-        // `release` is there; the removal that must follow it is not, and a card
-        // is not parked for a folder that would stay.
-        fn abandon(&self, _task_id: &str, _wt: &GcWorktree, _reason: &str) -> Result<bool, String> {
-            Err(missing("server-worktrees::delete"))
-        }
-        fn can_unbind(&self) -> bool {
-            false
-        }
-        fn unbind(&self, _task_id: &str, _wt: &GcWorktree, _reason: &str, _landed: bool) -> Result<bool, String> {
-            Err(missing("server-worktrees::delete"))
-        }
-        fn delivery_landed(&self, _task_id: &str, _wt: &GcWorktree) -> Result<Option<bool>, String> {
-            Ok(None)
-        }
-        fn archive_branch(&self, _task_id: &str, _wt: &GcWorktree) -> Result<bool, String> {
-            Err(missing("server-worktrees::archive_branch_ref"))
-        }
-        fn reap(&self, _worktree_id: &str) -> Result<bool, String> {
-            Err(missing("server-worktrees::delete"))
-        }
-        fn can_free_checkout(&self) -> bool {
-            false
-        }
-        fn free_checkout(&self, _worktree_id: &str) -> Result<bool, String> {
-            Err(missing("server-worktrees::delete"))
-        }
-        fn own_ignored(&self, _wt: &GcWorktree) -> Result<Option<String>, String> {
-            Err(missing("server-worktrees::own_ignored_at"))
-        }
-        fn note_on_task(&self, task_id: &str, message: &str, kind: NoteKind) {
-            let once = matches!(kind, NoteKind::ServiceOnce);
-            let args = AddCommentArgs {
-                task_id: task_id.into(),
-                author: "system".into(),
-                content: message.into(),
-                kind: once.then(|| "service".into()),
-                once: once.then_some(true),
-                ..Default::default()
-            };
-            if let Err(error) = self.on_card(task_id, move |svc| svc.add_comment(&args).map(drop)) {
-                eprintln!("[worktree-gc] noteOnTask failed: {error}: {message}");
-            }
-        }
-        fn stamp_delivery_branch(&self, task_id: &str, branch: &str) -> Result<(), String> {
-            let (id, branch) = (task_id.to_string(), branch.to_string());
-            self.on_card(task_id, move |svc| svc.set_delivery_branch(&id, &branch))
-        }
-        fn slim(&self, _wt: &GcWorktree) -> Result<u64, String> {
-            Err(missing("server-worktrees::slim_worktree"))
-        }
-        // It writes a commit, and nothing can say the folder is still.
-        fn can_commit_residue(&self) -> bool {
-            false
-        }
-        fn commit_residue(&self, _wt: &GcWorktree) -> Result<bool, String> {
-            Ok(false)
-        }
-        fn log(&self, message: &str) {
-            println!("{message}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-
-    use topics_server_worktrees::ports::{CleanupPorts, GcWorktree, NoteKind};
-    use topics_server_worktrees::api::{sweep_worktrees, Mode};
-
-    use super::*;
-
-    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
-
-    /// A folder of its own, removed when dropped.
-    struct Scratch(PathBuf);
-
-    impl Scratch {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(std::fs::canonicalize(dir).unwrap())
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn database(at: &Scratch) -> Db {
-        let path = at.0.join("t.db");
-        let c = Connection::open(&path).unwrap();
-        c.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE schema_migrations (version INTEGER, name TEXT, applied_at TEXT);
-             CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT, path TEXT);
-             INSERT INTO projects VALUES ('p', 'demo', '/nowhere');",
-        )
-        .unwrap();
-        c.execute_batch(include_str!("../../../../server/db/migrations/017-worktrees.sql")).unwrap();
-        c.execute_batch("ALTER TABLE worktrees ADD COLUMN source TEXT; ALTER TABLE worktrees ADD COLUMN session_ref TEXT;").unwrap();
-        Db::new(Some(path), ["*".to_string()])
-    }
-
-    async fn add_row(db: &Db, id: &str, name: &str, path: &Path, source: Option<&str>) {
-        let (id, name, path, source) = (id.to_owned(), name.to_owned(), path.to_string_lossy().into_owned(), source.map(str::to_owned));
-        db.write(move |c| {
-            c.execute(
-                "INSERT INTO worktrees (id, project_id, name, mode, abs_path, status, created_at, updated_at, source)
-                 VALUES (?, 'p', ?, 'reuse', ?, 'ready', 't', 't', ?)",
-                rusqlite::params![id, name, path, source],
-            )
-        })
-        .await
-        .unwrap();
-    }
-
-    async fn call(db: &Db, method: &str, path: &str, auth: bool, body: Value) -> (u16, Value, Vec<Value>) {
-        let method = Method::from_bytes(method.as_bytes()).unwrap();
-        let (path, query) = path.split_once('?').unwrap_or((path, ""));
-        let bearer = format!("Bearer {TOKEN}");
-        let body = serde_json::to_vec(&body).unwrap();
-        let asked = Asked {
-            method: &method,
-            path,
-            query,
-            host: Some("127.0.0.1:1"),
-            authorization: auth.then_some(bearer.as_str()),
-            guest: false,
-            token: Some(TOKEN),
-            body: &body,
-            projects: Arc::new(topics_server_projects::Env {
-                home: "/nowhere".into(),
-                topics_home: "/nowhere/.topics".into(),
-                worktrees_dir: Some("/nowhere/worktrees".into()),
-                state_dir: "/nowhere/state".into(),
-            }),
-        };
-        let (response, frames) = answer(db, &asked).await;
-        let status = response.status().as_u16();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap(), frames)
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn placement_of_a_project_by_slug() {
-        let at = Scratch::new("placement");
-        let db = database(&at);
-        let (status, body, _) = call(&db, "GET", "/api/worktrees/placement?project=nobody", true, Value::Null).await;
-        assert_eq!((status, body), (404, json!({ "error": "no such project" })));
-        db.write(|c| {
-            c.execute("INSERT INTO projects (id, slug, path) VALUES ('pl', 'pl-slug', '/nowhere/repo')", [])
-        })
-        .await
-        .unwrap();
-        let (status, body, _) = call(&db, "GET", "/api/worktrees/placement?project=pl-slug", true, Value::Null).await;
-        assert_eq!((status, body), (200, json!({ "root": "/nowhere/worktrees", "slug": "pl-slug", "projectId": "pl", "repo": "/nowhere/repo" })));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn rename_and_refusals() {
-        let at = Scratch::new("rename");
-        let db = database(&at);
-        add_row(&db, "a", "first", &at.0.join("a"), None).await;
-        add_row(&db, "b", "second", &at.0.join("b"), None).await;
-        let (status, body, frames) = call(&db, "PATCH", "/api/worktrees/a", false, json!({ "name": "renamed" })).await;
-        assert_eq!((status, body["name"].as_str(), body["source"].as_str()), (200, Some("renamed"), Some("topics")));
-        assert_eq!(frames[0]["type"], "worktree:updated");
-        assert_eq!(call(&db, "PATCH", "/api/worktrees/a", false, json!({ "name": "Not A Name" })).await.0, 400);
-        assert_eq!(call(&db, "PATCH", "/api/worktrees/a", false, json!({})).await.0, 400);
-        assert_eq!(call(&db, "PATCH", "/api/worktrees/zz", false, json!({ "name": "x" })).await.0, 404);
-        assert_eq!(call(&db, "PATCH", "/api/worktrees/b", false, json!({ "name": "renamed" })).await.0, 500);
-        assert_eq!(call(&db, "DELETE", "/api/worktrees/zz", false, Value::Null).await.0, 404);
-        let (status, body, _) = call(&db, "DELETE", "/api/worktrees/a", false, Value::Null).await;
-        assert_eq!((status, body["error"].as_str()), (501, Some("not wired: server-worktrees::delete")));
-        let (status, body, _) = call(&db, "POST", "/api/worktrees", false, json!({ "mode": "branch" })).await;
-        assert_eq!((status, body["error"].as_str()), (400, Some("project_id required")));
-        let good = json!({ "project_id": "p", "mode": "branch", "base_ref": "main" });
-        let (status, body, _) = call(&db, "POST", "/api/worktrees", false, good).await;
-        assert_eq!((status, body["error"].as_str()), (400, Some("Project path is not a git repository: /nowhere")));
-        let (status, body, _) = call(&db, "POST", "/api/worktrees/relocate", false, json!({ "path": "relative", "action": "adopt" })).await;
-        assert_eq!((status, body["error"].as_str()), (400, Some("path must be an absolute path")));
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn unregister_forgets_only_a_gone_folder_of_another_tool() {
-        let at = Scratch::new("unregister");
-        let db = database(&at);
-        let root = at.0.join("root");
-        let folder = root.join("demo/theirs");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::create_dir_all(root.join(".topics-owned/demo")).unwrap();
-        std::fs::write(root.join(".topics-worktree-root"), "{}").unwrap();
-        let marker = root.join(".topics-owned/demo/theirs");
-        std::fs::write(&marker, "{}").unwrap();
-        add_row(&db, "t", "theirs", &folder, Some("codex")).await;
-        add_row(&db, "o", "ours", &at.0.join("gone-ours"), None).await;
-        let ask = json!({ "path": folder });
-
-        let url = "/api/worktrees/unregister";
-        assert_eq!(call(&db, "POST", url, false, ask.clone()).await.0, 401);
-        assert_eq!(call(&db, "POST", url, true, ask.clone()).await.0, 409);
-        assert_eq!(call(&db, "POST", url, true, json!({ "path": at.0.join("gone-ours") })).await.0, 409);
-        std::fs::remove_dir(&folder).unwrap();
-        let (status, body, frames) = call(&db, "POST", url, true, ask.clone()).await;
-        assert_eq!((status, body), (200, json!({ "removed": true, "id": "t" })));
-        assert_eq!(frames[0], json!({ "type": "worktree:deleted", "worktree": { "id": "t" }, "payload_version": 1 }));
-        assert!(!marker.exists());
-        assert_eq!(call(&db, "POST", url, true, ask).await.1, json!({ "removed": false, "id": null }));
-    }
-
-    #[test]
-    fn the_token_is_kept_and_a_legacy_one_adopted() {
-        let at = Scratch::new("token");
-        let own = at.0.join("claude-hooks/hook-token");
-        let made = hook_token(&own, &[]).unwrap();
-        assert_eq!((made.len(), hook_token(&own, &[])), (64, Some(made)));
-        let old = at.0.join("old");
-        std::fs::write(&old, TOKEN).unwrap();
-        assert_eq!(hook_token(&at.0.join("other/hook-token"), &[old]), Some(TOKEN.to_owned()));
-    }
-
-    fn git_in(dir: &Path, args: &[&str]) {
-        let out = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-    }
-
-    /// An app on a database with the real schema.
-    fn app(at: &Scratch) -> Arc<App> {
-        let data = at.0.join("data");
-        let options = topics_server_db::OpenOptions { data_dir: data.clone(), migrations: topics_server_db::MigrationSource::Embedded, retired: false, fenced: false };
-        drop(topics_server_db::Database::open(&options, &topics_server_db::SystemEnv).unwrap());
-        let bun = topics_server_core::Bun::new(1, "test");
-        let ctx = Ctx {
-            db: Db::new(Some(topics_server_db::database_file_path(&data, false)), [topics_server_core::SOLE_WRITER.to_string()]),
-            home: at.0.join("home"),
-            data_dir: data,
-            caller: topics_server_core::Caller::unknown(),
-            events: topics_server_core::Events::new(bun.clone()),
-            bun,
-        };
-        App::build(ctx, at.0.clone(), 1)
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_collectors_notes_and_the_branch_stamp_reach_the_card() {
-        let at = Scratch::new("notes");
-        let app = app(&at);
-        let file = topics_server_db::database_file_path(&app.ctx.data_dir, false);
-        let db = Connection::open(&file).unwrap();
-        db.execute_batch("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t1','p','x','review','x','x');").unwrap();
-        let host = cleanup::Host { db: app.ctx.db.clone(), board: Some(app.services.get::<super::super::tasks::Board>()) };
-        host.note_on_task("t1", "kept: unsaved work", NoteKind::ServiceOnce);
-        host.note_on_task("t1", "kept: unsaved work", NoteKind::ServiceOnce);
-        host.stamp_delivery_branch("t1", "topics/work").unwrap();
-        let notes: (i64, String, String) =
-            db.query_row("SELECT COUNT(*), author, kind FROM task_comments WHERE task_id = 't1'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
-        assert_eq!(notes, (1, "system".into(), "service".into()));
-        let branch: String = db.query_row("SELECT delivery_branch FROM tasks WHERE id = 't1'", [], |r| r.get(0)).unwrap();
-        assert_eq!(branch, "topics/work");
-        // The card is not parked while its folder cannot be removed.
-        let wt = GcWorktree { id: "w".into(), project_id: "p".into(), abs_path: "/nowhere".into(), branch_name: None, mode: Mode::Branch, source: None, created_at_ms: None };
-        assert_eq!(host.abandon("t1", &wt, "idle"), Err("not wired: server-worktrees::delete".into()));
-        assert!(!host.can_abandon() && !host.can_unbind());
-    }
-
-    #[test]
-    fn a_pass_over_these_ports_removes_nothing_and_the_facts_are_real() {
-        let at = Scratch::new("sweep");
-        let repo = at.0.join("repo");
-        std::fs::create_dir(&repo).unwrap();
-        git_in(&repo, &["init", "-q", "-b", "main"]);
-        git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
-        let tree = at.0.join("tree");
-        git_in(&repo, &["worktree", "add", "-q", "-b", "work", tree.to_str().unwrap()]);
-        std::fs::write(tree.join("unsaved.txt"), "work").unwrap();
-        let host = cleanup::Host { db: database(&at), board: None };
-        let wt = GcWorktree {
-            id: "w".into(),
-            project_id: "p".into(),
-            abs_path: tree.to_string_lossy().into_owned(),
-            branch_name: Some("work".into()),
-            mode: Mode::Branch,
-            source: None,
-            created_at_ms: None,
-        };
-        let summary = sweep_worktrees(&host, std::slice::from_ref(&wt), js::now_ms());
-        assert_eq!((summary.kept, summary.reaped, summary.freed), (1, 0, 0));
-        assert_eq!(std::fs::read_to_string(tree.join("unsaved.txt")).unwrap(), "work");
-
-        assert_eq!(host.real_dirt(&wt.abs_path).unwrap().paths, ["unsaved.txt"]);
-        assert!(!host.locked_by_others(&wt));
-        git_in(&repo, &["worktree", "lock", "--reason", "topics:work", tree.to_str().unwrap()]);
-        assert!(!host.locked_by_others(&wt));
-        git_in(&repo, &["worktree", "unlock", tree.to_str().unwrap()]);
-        git_in(&repo, &["worktree", "lock", "--reason", "someone", tree.to_str().unwrap()]);
-        assert!(host.locked_by_others(&wt));
-        // No tables to read the card from: an error, which keeps the worktree.
-        assert!(host.resolve_task("w").is_err());
-    }
 }

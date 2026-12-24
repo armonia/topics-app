@@ -11,6 +11,7 @@ pub use super::gate::{
     RemoteSpawn, BULK_MARK, QUEUE_FULL_CODE,
 };
 pub use super::github::*;
+pub use super::integration_queue::{create_integration_queue, DEFAULT_COLLECT_MS, DEFAULT_MAX_BATCH};
 pub use super::main_ci::*;
 pub use super::phase::{BounceAs, CiMode, CiPhase, CiPhaseDeps, MainCi, MakeQueue, Phase, Publish, Returned};
 pub use super::pictures::{collect_evidence_files, pick_evidence_preview, CardPictures, Fetched, CARD_EVIDENCE_MAX_BYTES, CARD_EVIDENCE_MAX_FILES};
@@ -18,6 +19,7 @@ pub use super::port::{other_holds_screenshot_label, repo_from_remote, Gh, CI_BAS
 pub use super::pr_checks::*;
 pub use super::pr_waits::*;
 pub use super::quarantine::{quarantine_alarms, quarantine_entries, Entry, MAX_AGE_DAYS, MAX_ENTRIES, RELEASE_AFTER_GREENS};
+pub use super::related_specs::related_specs;
 pub use super::rerun_ask::CiRerunAsk;
 pub use super::rollup::{commit_ci_green, judge_rollup, read_pr_checks_now, rerun_failed, PrChecksNow, Rollup};
 pub use super::rows::*;

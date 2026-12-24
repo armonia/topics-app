@@ -5,6 +5,7 @@
 pub mod approval_merge_group;
 pub mod approval_merge_group_gate;
 pub mod approve_delivery_guard;
+pub mod card_pull_request;
 mod gh;
 pub mod land_gate;
 pub mod land_merge_queue;
