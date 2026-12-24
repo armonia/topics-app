@@ -4,11 +4,13 @@
 use std::collections::HashSet;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::Value;
-use tokio::runtime::Handle;
+use tokio::runtime::{Handle, RuntimeFlavor};
 use topics_server_chat::api::{HeldTurns, KeptPartials, TurnLedger, TurnSource};
 use topics_server_chat::ports::{BackgroundCommand, ConversationRow, ProviderHoldNow, RecordedEnd, ResendChain, ResumeHost, ResumeRole, RouteHead, TopicRef};
+use topics_server_chat::resume::boot_native_turns::{classify_native_boot_sessions, NativeBrokerSession};
 use topics_server_chat::resume::resume_gate::ResumeRefusal;
 use topics_server_chat::resume::resume_sweep_clock::{register_resume_nudge, ResumeSweepClock, RESUME_NUDGE, RESUME_SWEEP};
 use topics_server_chat::resume::ripresa_boot::{resume_interrupted_turns, Ceilings, ResumeSweeper, Sweep};
@@ -16,8 +18,11 @@ use topics_server_chat::turn::turn_gate::project_folder_of_topic;
 use topics_server_chat_around::steered_row::NOT_STEERED_ROW;
 use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
+use topics_server_claude_code::bridge::client::AiBridgeClient;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, Connection};
+use topics_server_native_agent::session::detached::{native_detached_enabled, session_key_of_broker_id};
+use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::background_notice::{is_background_notice_row, rows_back};
@@ -32,6 +37,9 @@ use super::ports::{CutNotices, MessageColumns, Role, Topics};
 use super::route;
 use super::state::{lock, set_turn, TurnEnds};
 use crate::App;
+
+/// How long one question to the daemon is waited for at boot.
+const BROKER_ANSWER: Duration = Duration::from_secs(5);
 
 /// The texts the boot writes on the tools it finds orphaned (`lib/orphan-tool-sweep.ts`).
 const ORPHAN_ERRORS: [&str; 2] = [
@@ -50,9 +58,19 @@ pub(crate) fn open_connection(app: &App) -> Result<Connection, String> {
         .filter(|p| !p.is_empty())
         .ok_or("the database has no file")?;
     let db = Connection::open(path).map_err(|e| e.to_string())?;
-    db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    db.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
     db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
     Ok(db)
+}
+
+/// `openRowSince`: when the session's half-written row was started.
+fn open_row_since(db: &Connection, session_key: &str) -> Option<f64> {
+    db.query_row(
+        "SELECT COALESCE((julianday(timestamp) - 2440587.5) * 86400000.0, 0.0) FROM messages WHERE session_key = ? AND partial = 1 ORDER BY sort_order DESC LIMIT 1",
+        [session_key],
+        |r| r.get(0),
+    )
+    .ok()
 }
 
 /// What the passes keep between them, and who they speak for.
@@ -73,15 +91,6 @@ impl Resume {
     /// One pass, on the calling thread (never a runtime one). `only` limits it
     /// to one session.
     pub(crate) fn pass(self: &Arc<Self>, only: Option<&str>) {
-        // Nothing is judged while the route that resends is missing: a refusal
-        // would be written on the chats as if the turn had been tried.
-        match self.handle.block_on(route::post(&self.app, "/api/chat", "{}".to_string())) {
-            Ok(answer) if ![404, 405, 501].contains(&answer.status().as_u16()) => {}
-            _ => {
-                eprintln!("[solo] not wired: server-chat-api::POST /api/chat, the cut turns are not resumed");
-                return;
-            }
-        }
         let db = match open_connection(&self.app) {
             Ok(db) => db,
             Err(error) => {
@@ -113,20 +122,61 @@ impl Resume {
             lock(&self.boot_holds).insert(session.clone());
             set_turn(&self.app, session, TurnSource::Boot, true);
         }
-        // A `direct-*` turn lived inside the old process: it is gone for sure.
-        // Every other engine runs a child that may outlive the server, and
-        // nothing here can list those children yet.
-        let may_live: HashSet<String> = sessions
-            .iter()
-            .filter(|(_, provider)| !provider.as_deref().is_some_and(topics_server_shared::shared::direct_endpoints::is_direct_provider_name))
-            .map(|(session, _)| session.clone())
-            .collect();
-        if !may_live.is_empty() {
-            eprintln!("[solo] not wired: server-providers::live_broker_sessions, {} half-written chat(s) are kept as they are", may_live.len());
-        }
+        // Only a turn the broker confirms dead is closed; with no confirmed
+        // list every half-written row is kept (`boot/boot-sweeps.ts`).
+        let (confirmed, may_live) = self.broker_sessions(&db);
         let kept = self.app.services.get::<KeptPartials>();
-        let swept = kept.run_boot_partial_sweep(&db, true, &may_live).map_err(|e| e.to_string())?;
+        let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
         Ok((swept.cleared, swept.kept))
+    }
+
+    /// The sessions whose turn the ai-bridge daemon still holds, and whether it
+    /// said so. A native turn that ended while no server listened counts: its
+    /// ending is in the store for the reattach. Other native stores are dropped.
+    fn broker_sessions(&self, db: &Connection) -> (bool, HashSet<String>) {
+        let mut live = HashSet::new();
+        // No daemon to ask: no detached turn can have survived.
+        let Some(broker) = self.app.services.find::<AiBridgeClient>() else { return (true, live) };
+        // Called from inside the runtime, before the first request.
+        if self.handle.runtime_flavor() != RuntimeFlavor::MultiThread {
+            return (false, live);
+        }
+        let listed = tokio::task::block_in_place(|| {
+            self.handle.block_on(async {
+                for _ in 0..4 {
+                    let ask = async {
+                        broker.ensure_connected().await?;
+                        broker.list_sessions().await
+                    };
+                    if let Ok(Ok(sessions)) = tokio::time::timeout(BROKER_ANSWER, ask).await {
+                        return Some(sessions);
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                None
+            })
+        });
+        let Some(sessions) = listed else {
+            eprintln!("[ripresa] ai-bridge list() unavailable: every half-written row is kept");
+            return (false, live);
+        };
+        live.extend(sessions.iter().filter(|s| s.alive && s.id.starts_with("topic:")).map(|s| s.id.clone()));
+        let native: Vec<NativeBrokerSession> = sessions
+            .iter()
+            .filter_map(|s| {
+                let session_key = session_key_of_broker_id(&s.id)?.to_string();
+                Some(NativeBrokerSession { id: s.id.clone(), session_key, alive: s.alive, end_offset: s.end_offset as f64, created_at: Some(s.created_at as f64) })
+            })
+            .collect();
+        let env = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
+        let boot = classify_native_boot_sessions(&native, native_detached_enabled(&env), |session| open_row_since(db, session));
+        live.extend(boot.alive);
+        live.extend(boot.ended_while_down);
+        for id in boot.kill {
+            eprintln!("[ripresa] forgetting native turn {id}");
+            broker.kill_session(&id);
+        }
+        (true, live)
     }
 
     /// Arms the periodic sweep and the early one, and runs the pass of the boot.
@@ -211,10 +261,16 @@ impl ResumeHost for Host {
         Vec::new()
     }
 
-    fn abandon_cut(&self, session_key: &str, _failure: Option<&str>) {
+    fn abandon_cut(&self, session_key: &str, failure: Option<&str>) {
+        if let Some(natives) = self.app().services.find::<NativeSubagents>() {
+            // The report to the parent is a task of the runtime.
+            let _inside = self.0.handle.enter();
+            natives.abandon_cut_turn(session_key, failure);
+            return;
+        }
         let child = self.app().ctx.db.read_blocking(|db| Ok(get_subagent_by_session_key(db, session_key).is_some())).unwrap_or(false);
         if child {
-            eprintln!("[solo] not wired: server-native-agent::abandon_cut_turn, the parent of {session_key} is not told its turn is lost");
+            eprintln!("[solo] not wired: server-native-agent::NativeSubagents, the parent of {session_key} is not told its turn is lost");
         }
     }
 

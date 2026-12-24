@@ -14,6 +14,7 @@ use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 
 use super::resume::open_connection;
+use crate::wire::review::ChatWiring;
 use crate::App;
 
 const TRANSCRIPT_KEEP_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -40,8 +41,13 @@ impl SideHost for Side {
         self.handle.block_on(provider.reset_session(session_key)).map_err(|e| e.to_string())
     }
 
+    /// The command processes of the chat and its preview.
     fn stop_processes(&self, topic_id: &str) {
-        eprintln!("[solo] not wired: server-terminals::stop_topic_processes, the processes of {topic_id} are left running");
+        if let Some(chats) = self.app.services.find::<ChatWiring>() {
+            // The preview is torn down on a task of the runtime.
+            let _inside = self.handle.enter();
+            chats.stop_topic_processes_and_preview(topic_id);
+        }
     }
 
     fn topic(&self, db: &Connection, id: &str) -> Option<SideTopic> {
