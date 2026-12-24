@@ -101,7 +101,7 @@ pub fn flatten_content(result: &Value) -> (String, Option<Vec<ToolImage>>) {
         match (field("type"), field("text"), field("data"), field("mimeType")) {
             (Some("text"), Some(text), _, _) => parts.push(text.to_string()),
             (Some("image"), _, Some(data), Some(mime)) => {
-                images.push(ToolImage { media_type: mime.to_string(), data: data.to_string() })
+                images.push(ToolImage { media_type: mime.to_string(), data: data.to_string(), label: String::new() })
             }
             _ => {
                 if let Some(kind) = kind {
