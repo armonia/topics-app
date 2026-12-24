@@ -131,10 +131,8 @@ an example in the place of the value, SHALL open as any other. The list of a fol
 NOT read the files in it.
 
 What Topics keeps of a file while it saves or copies it has a neutral name and may be the
-text of an `.env`: it SHALL lie in a folder of the kind that holds Topics' credentials, open
-to this account alone (0700, files 0600). No read, shell line, search or listing of an agent
-SHALL pass there without the reviewer, the native engine and the routes of the projects SHALL
-refuse it, and a search that starts above it SHALL reach the reviewer.
+text of an `.env`: it SHALL lie in the kind of folder Topics keeps for itself (RT-11,
+PERMPOL-03), open to this account alone (0700, files 0600).
 
 Topics' own credentials SHALL NOT open at all, and SHALL NOT be copied, moved, thrown
 away or written from here, alone or inside a folder.

@@ -45,15 +45,10 @@ describe("PERMPOL-03 fixed rules come before the model and cannot be overruled",
     expect(res.verdict).toBe("deny");
   });
 
-  test("a search that names no folder, from a chat with none, starts in the home folder: the model reads it", async () => {
-    const m = model("FLAG\nreads the whole home folder");
-    expect(await reviewPermission({ toolName: "Grep", input: { pattern: "x" } }, { ask: m.ask })).toMatchObject({ verdict: "flag", source: "model" });
-  });
-
   test("read-only tools and Topics' own tools pass without a model call", async () => {
     const m = model(new Error("must not be called"));
     for (const toolName of ["Read", "Grep", "Glob", "mcp__topics__update_task"]) {
-      const res = await reviewPermission({ toolName, input: {}, cwd: "/work/repo" }, { ask: m.ask });
+      const res = await reviewPermission({ toolName, input: {} }, { ask: m.ask });
       expect(res).toMatchObject({ verdict: "allow", source: "fixed" });
     }
     expect(m.calls).toHaveLength(0);

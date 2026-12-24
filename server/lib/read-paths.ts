@@ -7,10 +7,8 @@
  */
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import { homeDir } from "./broad-cwd";
-import { isInsideDir } from "./path-containment";
-import { isTopicsSecretPath, TOPICS_SECRET_FOLDER } from "./topics-secret-path";
+import { resolve, sep } from "node:path";
+import { isTopicsSecretPath } from "./topics-secret-path";
 
 /** One component of a path that says it holds a secret. A false match costs a model call, nothing else. */
 const SECRET_NAME = new RegExp(
@@ -41,18 +39,12 @@ export function opensOwnPath(path: string, agentFolder: string | null, onlyFiles
   const places = [agentFolder, "/tmp"].flatMap((p) => (p ? [{ written: p, real: realPath(p) }] : []));
   const inside = places.map((p) => (p.real === null ? null : below(real, p.real))).find((rest) => rest !== null);
   const written = places.map((p) => below(path, p.written) ?? below(path, p.real ?? p.written)).find((rest) => rest !== null) ?? path;
-  // The whole path, not only the part below: the agent's folder may be inside one of Topics' own.
+  // The whole path, not only the part below the agent's folder.
   return inside !== undefined && inside !== null && !isTopicsSecretPath(real) && !namesSecret(inside) && !namesSecret(written) && (!onlyFiles || statSync(real).isFile());
 }
 
 /** A `glob` of the Grep tool that can only match source files: a pattern on a name also opens hidden files. */
 const SOURCE_GLOB = /^([\w-][\w.-]*\/|\*{1,2}\/)*\*?[\w.-]*\.(\{(ts|tsx|js|jsx|mjs|cjs|rs|css|html|md|sql|sh|py|ps1)(,(ts|tsx|js|jsx|mjs|cjs|rs|css|html|md|sql|sh|py|ps1))*\}|ts|tsx|js|jsx|mjs|cjs|rs|css|html|md|sql|sh|py|ps1)$/;
-
-/** Whether a search that starts in `folder` goes through the texts Topics keeps of the person's files. */
-function searchMeetsKeptTexts(folder: string): boolean {
-  const home = realPath(homeDir()) ?? homeDir();
-  return isInsideDir(join(home, ".topics", "unfinished-saves", TOPICS_SECRET_FOLDER), folder);
-}
 
 /** Whether a call of the CLI's own read tools opens, or may open, something the reviewer has to see. */
 export function readToolNeedsReview(tool: string, input: Record<string, unknown>, agentFolder?: string | null): boolean {
@@ -63,9 +55,8 @@ export function readToolNeedsReview(tool: string, input: Record<string, unknown>
 
   const home = realPath(homedir()) ?? homedir();
   const root = agentFolder ? realPath(agentFolder) ?? resolve(agentFolder) : null;
-  // A search that names no folder starts in the agent's own, and opens hidden files too. The kept texts have no
-  // extension, so a glob that got this far cannot match them.
-  if (tool === "Grep" && glob === null && text("path") === null && (root === null || searchMeetsKeptTexts(root) || isTopicsSecretPath(root))) return true;
+  // A search that names no folder starts in the agent's own.
+  if ((tool === "Grep" || tool === "Glob") && text("path") === null && root !== null && isTopicsSecretPath(root)) return true;
   return [text("file_path"), text("notebook_path"), text("path")].some((given) => {
     if (given === null) return false;
     const path = resolve(agentFolder ?? sep, given.trim().replace(/^~(?=\/|$)/, homedir()));
@@ -73,7 +64,6 @@ export function readToolNeedsReview(tool: string, input: Record<string, unknown>
     const own = root === null ? null : below(real ?? path, root);
     // A search over a folder elsewhere opens files nobody named.
     if (tool === "Grep" && own === null && (real === null || statSync(real).isDirectory())) return true;
-    if (tool === "Grep" && glob === null && searchMeetsKeptTexts(real ?? path)) return true;
     return [path, real ?? path].some((p) => {
       const inOwn = (root === null ? null : below(p, root)) ?? (agentFolder ? below(p, resolve(agentFolder)) : null);
       return isTopicsSecretPath(p) || namesSecret(inOwn ?? p) || HOME_STATE.test(below(p, home) ?? below(p, homedir()) ?? "");

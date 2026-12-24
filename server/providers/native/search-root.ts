@@ -20,7 +20,7 @@
  * the text of the path.
  */
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, parse, resolve } from "node:path";
 import { homeDir } from "../../lib/broad-cwd";
 import { isInsideDir } from "../../lib/path-containment";
 import { isProtectedRoot } from "../../lib/protected-app-data";
@@ -50,9 +50,10 @@ type Followed = { path: string } | { refused: true } | { error: "missing" | "unr
 
 /** `p` with every link resolved by `lstat` + `readlink`, refused as soon as a prefix is one `stop` names. */
 function followLinks(p: string, stop: (prefix: string) => boolean): Followed {
-  const abs = resolve(p);
+  // Not `resolve`d when it is whole already: a `..` after a link is the kernel's to take (see above).
+  const abs = isAbsolute(p) ? p : resolve(p);
   let cur = parse(abs).root;
-  let rest = relative(cur, abs).split(sep).filter(Boolean);
+  let rest = abs.slice(cur.length).split(TARGET_SEP).filter(Boolean);
   let hops = 0;
   while (rest.length > 0) {
     const part = rest.shift()!;
@@ -80,6 +81,15 @@ function followLinks(p: string, stop: (prefix: string) => boolean): Followed {
   return { path: cur };
 }
 
+/** Does this path, with its links and its `..` followed, go through the folder Topics keeps for itself? */
+export function reachesTopicsFolder(path: string): boolean {
+  const there = (prefix: string): boolean => {
+    if (!isTopicsSecretPath(prefix)) return false;
+    try { return lstatSync(prefix, { throwIfNoEntry: false }) !== undefined; } catch { return true; }
+  };
+  return "refused" in followLinks(path, there);
+}
+
 /** Our own folders (workspace, HOME): never inside another app's data unless chosen so. */
 function realOrSelf(p: string): string {
   try {
@@ -99,7 +109,6 @@ export function resolveSearchRoot(workspace: string, root: string): SearchRoot {
       ? { ok: false, reason: `no such folder: ${root}`, missing: true }
       : { ok: false, reason: `cannot read: ${root}` };
   }
-  if (isTopicsSecretPath(followed.path)) return { ok: false, reason: `a private folder of Topics, not searched: ${root}` };
   if (!isInsideDir(followed.path, ws)) return { ok: false, reason: `outside the workspace once its links are followed: ${root}` };
   return { ok: true, root: followed.path, home };
 }

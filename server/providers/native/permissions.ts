@@ -30,6 +30,8 @@
  * of configuration must not be able to run `rm -rf`.
  */
 
+import { homeDir } from "../../lib/broad-cwd";
+import { folderGuardReason } from "./folder-guard";
 import { killGuardReason } from "./kill-guard";
 import { REASON_PUSH } from "./push-guard";
 import { rmGuardRefusal } from "./rm-guard";
@@ -189,6 +191,8 @@ export function decide(
   if (tool === "bash") {
     const killReason = killGuardReason(String(input.command ?? ""));
     if (killReason) return { allow: false, reason: killReason };
+    const folderReason = folderGuardReason(String(input.command ?? ""), scope?.cwd ?? homeDir());
+    if (folderReason) return { allow: false, reason: folderReason };
     if (scope?.productionRoot && scope.cwd) {
       const liveReason = liveCheckoutRefusal(String(input.command ?? ""), scope.cwd, scope.productionRoot);
       if (liveReason) return { allow: false, reason: `${liveReason} (${scope.productionRoot} is the checkout the Topics server runs from.)` };

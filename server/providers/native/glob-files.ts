@@ -21,7 +21,6 @@ import { readdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { HEAVY_DIRS } from "../../lib/file-tree";
 import { isProtectedFromWalk } from "../../lib/protected-app-data";
-import { isTopicsSecretPath } from "../../lib/topics-secret-path";
 import { resolveSearchRoot } from "./search-root";
 
 const GLOB_CHARS = /[*?[\]{}]/;
@@ -112,7 +111,7 @@ export async function globFiles(root: string, pattern: string, opts: GlobOptions
         if (!recursive && (level >= lastLevel || !segMatchers[head + level]!.match(entry.name))) continue;
         if (SKIPPED_DIRS.has(entry.name) && !named.has(entry.name)) { skipped.add(entry.name); continue; }
         const full = join(dir, entry.name);
-        if (isTopicsSecretPath(entry.name) || isProtectedFromWalk(full, base, home)) continue;
+        if (isProtectedFromWalk(full, base, home)) continue;
         await walk(full, path, level + 1);
         if (truncated) return;
       } else if (!dirsOnly && (entry.isFile() || entry.isSymbolicLink()) && whole.match(path)) {

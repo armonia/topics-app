@@ -4,7 +4,7 @@
  * @covers BROWSER-CHAT-04
  */
 import { describe, it, expect } from 'bun:test';
-import { isFramable, isPrivateIpv4, isPrivateIpv6, isSafePublicUrl, type HeaderGetter } from './browser-framing';
+import { isFramable, isPrivateIpv4, isPrivateIpv6, isSafePublicUrl, probeFraming, type HeaderGetter } from './browser-framing';
 
 // Pure decision: can a third-party origin (us) frame this response? Conservative
 // — any restriction to specific origins counts as NOT framable, because we're
@@ -115,5 +115,52 @@ describe('SSRF guard', () => {
   it('DNS failure → unsafe', async () => {
     const fail = async () => { throw new Error('ENOTFOUND'); };
     expect(await isSafePublicUrl('https://nope.example/', fail)).toBe(false);
+  });
+});
+
+/** @covers BROWSER-SSRF-01 */
+describe('the framing probe connects to the address it checked', () => {
+  type Sent = { url: string; host: string | null; serverName: string | undefined };
+  const record = (sent: Sent[], answers: (url: string, hostHeader: string | null) => Response) =>
+    (async (url: string, init: RequestInit & { tls?: { serverName?: string } }) => {
+      const host = new Headers(init.headers).get('host');
+      sent.push({ url, host, serverName: init.tls?.serverName });
+      return answers(url, host);
+    }) as unknown as typeof fetch;
+  // `.test` never resolves outside the injected answers (RFC 6761).
+  const resolveFrom = (table: Record<string, string[]>) => async (host: string) =>
+    (table[host] ?? []).map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+
+  it('sends every hop to the checked address, keeping the name for Host and TLS', async () => {
+    const sent: Sent[] = [];
+    const resolver = resolveFrom({ 'first.test': ['93.184.216.34'], 'second.test': ['2606:4700::1111'] });
+    const framable = await probeFraming('https://first.test/a?b=1', record(sent, (_url, host) =>
+      host === 'first.test'
+        ? new Response(null, { status: 302, headers: { location: 'http://second.test:8080/c' } })
+        : new Response('ok')), resolver);
+    expect(sent).toEqual([
+      { url: 'https://93.184.216.34/a?b=1', host: 'first.test', serverName: 'first.test' },
+      { url: 'http://[2606:4700::1111]:8080/c', host: 'second.test:8080', serverName: undefined },
+    ]);
+    expect(framable).toBe(true);
+  });
+
+  it('never sends a request towards a name that resolves private, redirects included', async () => {
+    const sent: Sent[] = [];
+    const resolver = resolveFrom({ 'open.test': ['93.184.216.34'], 'inner.test': ['93.184.216.34', '127.0.0.1'] });
+    const fetchImpl = record(sent, () => new Response(null, { status: 302, headers: { location: 'https://inner.test/' } }));
+    expect(await probeFraming('https://open.test/redirect', fetchImpl, resolver)).toBe(false);
+    expect(sent.map((s) => s.host)).toEqual(['open.test']);
+  });
+
+  it('tries the next checked address when one does not connect, IPv4 first', async () => {
+    const sent: Sent[] = [];
+    const resolver = resolveFrom({ 'two.test': ['2606:4700::1111', '93.184.216.34'] });
+    const fetchImpl = record(sent, (url) => {
+      if (url.includes('93.184.216.34')) throw new Error('ECONNREFUSED');
+      return new Response('ok');
+    });
+    expect(await probeFraming('https://two.test/', fetchImpl, resolver)).toBe(true);
+    expect(sent.map((s) => s.url)).toEqual(['https://93.184.216.34/', 'https://[2606:4700::1111]/']);
   });
 });
