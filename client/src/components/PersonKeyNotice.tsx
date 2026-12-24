@@ -104,7 +104,7 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
   const [need, setNeed] = useState<EnrollNeed>(null);
   // The dialog is open only after a gesture: `null` is closed.
   const [enrolling, setEnrolling] = useState<'working' | 'failed' | null>(null);
-  // The fingerprint a key asks this device to approve (`person-key:enroll-requested`).
+  // The fingerprint this device is asked to approve (`person-key:enroll-requested`).
   const [request, setRequest] = useState<string | null>(null);
   // The frame handler outlives a render: it reads the latest of these.
   const say = useRef({ tr, info });
@@ -132,16 +132,15 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
       },
       { types: ['person-key:changed'] },
     );
-    // The desktop app that registers the key is the one asking: only another device approves it.
-    const offRequest = isTauri
-      ? () => {}
-      : subscribeFrames(
-          (frame) => {
-            const fingerprint = (frame as { fingerprint?: unknown }).fingerprint;
-            if (typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)) setRequest(fingerprint);
-          },
-          { types: ['person-key:enroll-requested'] },
-        );
+    // Each side approves the other: the phone the key of the Mac, the desktop app a passkey of the phone.
+    const offRequest = subscribeFrames(
+      (frame) => {
+        const { fingerprint, kind } = frame as { fingerprint?: unknown; kind?: unknown };
+        if ((kind === 'passkey') !== isTauri) return;
+        if (typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)) setRequest(fingerprint);
+      },
+      { types: ['person-key:enroll-requested'] },
+    );
     // A window that missed the frame reads it again when it comes back to the front.
     const onFront = () => void dropOfferIfRegistered(apiFetch);
     window.addEventListener('focus', onFront);
@@ -162,15 +161,17 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
   const close = () => { setEnrolling(null); dismissEnrollNeed(); };
 
   if (request != null) {
+    // The desktop app is only ever asked about a passkey, any other screen only about the key of the Mac.
+    const asked = isTauri ? 'personKey.passkey' : 'personKey.approve';
     return (
       <ConfirmDialog
-        title={tr('personKey.approve.title')}
-        body={<>{tr('personKey.approve.body')}<Fingerprint value={request} label={tr('personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" /></>}
+        title={tr(`${asked}.title`)}
+        body={<>{tr(`${asked}.body`)}<Fingerprint value={request} label={tr(isTauri ? 'personKey.fingerprint.onPhone' : 'personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" /></>}
         confirmLabel={tr('personKey.approve.confirm')}
         cancelLabel={tr('personKey.approve.reject')}
         onConfirm={() => {
           setRequest(null);
-          void approvePersonKey(apiFetch, request).then((ok) => info(tr(ok ? 'personKey.approve.done' : 'personKey.approve.failed'), CHANGED_MS));
+          void approvePersonKey(apiFetch, request, isTauri ? 'passkey' : undefined).then((ok) => info(tr(ok ? `${asked}.done` : `${asked}.failed`), CHANGED_MS));
         }}
         // Nothing to tell the server: without the approval the app's wait runs out by itself.
         onCancel={() => setRequest(null)}
