@@ -257,6 +257,19 @@ export function holdsProjectRow(t: Topic): boolean {
 }
 
 /**
+ * Does this sub-agent's chat live under its parent's row, with no tab of its
+ * own? Not when it holds a project's row, nor when its parent has no row to
+ * offer (archived, or gone from the list): its tab is then the only way back to
+ * it, and closing it at load lost the chat (23/12, TOPIC-LISTED-02). A parent
+ * that is a terminal (its key is no `topic:`) is not in the topics: it counts.
+ */
+export function nestsUnderParent(t: Topic | undefined, topics: Record<string, Topic>): boolean {
+  if (!t?.subagentOf || holdsProjectRow(t)) return false;
+  const parent = topicBySessionKey(topics, t.subagentOf);
+  return parent ? !parent.archived : !t.subagentOf.startsWith('topic:');
+}
+
+/**
  * Is this topic an agent's session? Its own folder says so, or the folder of
  * the chat that spawned it (a sub-agent may work elsewhere), unless it holds a
  * project's row. The sidebar's normal list leaves these out: they are reached

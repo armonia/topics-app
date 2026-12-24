@@ -1027,6 +1027,24 @@ describe("buildSidebarItems — native sub-agents nest under their parent", () =
     expect(projectChildren(items)[0].subAgents).toBeUndefined();
   });
 
+  // 23/12: the tab was open and the sidebar had no row for it. TOPIC-LISTED-02
+  test("a child whose parent is archived has its row in the project while its tab is open", () => {
+    const opts = {
+      ...base,
+      topics: { orch: chat("orch", { archived: true }), kid: chat("kid", { subagentOf: "topic:orch" }) },
+      terminalSessions: [],
+      projectOpenPanes: {},
+    };
+    const open = projectChildren(buildSidebarItems({ ...opts, openPanels: [projectPaneId, "kid"] }));
+    expect(open.map((c) => c.id)).toEqual(["kid"]);
+    // With the tab closed it stays out: a finished child is not a row to keep.
+    expect(projectChildren(buildSidebarItems({ ...opts, openPanels: [projectPaneId] }))).toEqual([]);
+    // With the archived rows shown the parent has a row again, and nests it.
+    const all = projectChildren(buildSidebarItems({ ...opts, showArchived: true, openPanels: [projectPaneId, "orch", "kid"] }));
+    expect(all.map((c) => c.id)).toEqual(["orch"]);
+    expect(all[0].subAgents?.map((s) => s.id)).toEqual(["kid"]);
+  });
+
   test("a child whose parent is not loaded falls back to a normal chat row", () => {
     const items = buildSidebarItems({
       ...base,

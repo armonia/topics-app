@@ -44,6 +44,7 @@ import {
   isProjectSingletonPaneType,
 } from '../../../state/pane/adapters';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
+import { nestsUnderParent } from '../../../lib/agentSessions';
 import { projectFocusActions } from '../../../state/projectFocus';
 import {
   agentBrowserPaneIds,
@@ -240,9 +241,10 @@ export function useProjectChatSync(
       markChatSyncDone();
 
       // The saved layout seeds its chat panes before this runs, sub-agent chats included
-      // (tabs saved before they lived in the sidebar): close those once, at load.
+      // (tabs saved before they lived in the sidebar): close those once, at load. Only the ones
+      // their parent's row shows: any other keeps its tab (TOPIC-LISTED-02).
       for (const p of curPanes) {
-        if (p.type === 'chat' && p.topicId && topics[p.topicId]?.subagentOf && !removeSet.has(p.id)) {
+        if (p.type === 'chat' && p.topicId && nestsUnderParent(topics[p.topicId], topics) && !removeSet.has(p.id)) {
           remove.push(p.id);
           removeSet.add(p.id);
           survivingChatTopicIds.delete(p.topicId);
@@ -254,11 +256,14 @@ export function useProjectChatSync(
       // before the rule are taken off the bar once. Their topics stay open and
       // in their section; the active chat the user was on is kept.
       const parkAgentTabs = shouldParkAgentTabs(projectPath, typeof localStorage === 'undefined' ? null : localStorage);
+      // The marker is per project: in a new one the first load is always the
+      // migration, so a sub-agent's chat with no parent row must be spared here too.
+      const canPark = (t: Topic | undefined) => isAgentOwnedTopic(t) && (!t?.subagentOf || nestsUnderParent(t, topics));
       if (parkAgentTabs) {
         for (const p of curPanes) {
           if (p.type !== 'chat' || !p.topicId || removeSet.has(p.id)) continue;
           if (p.topicId === persisted?.activeChatTopicId) continue;
-          if (isAgentOwnedTopic(topics[p.topicId])) {
+          if (canPark(topics[p.topicId])) {
             remove.push(p.id);
             removeSet.add(p.id);
             survivingChatTopicIds.delete(p.topicId);
@@ -285,8 +290,8 @@ export function useProjectChatSync(
         if (survivingChatTopicIds.has(tid)) continue;
         // A sub-agent's chat lives nested under its parent in the sidebar, never as a tab:
         // a tab persisted before that rule is not restored.
-        if (openSet.has(tid) && !topics[tid]?.subagentOf
-          && !(parkAgentTabs && isAgentOwnedTopic(topics[tid]) && tid !== persisted?.activeChatTopicId)) {
+        if (openSet.has(tid) && !nestsUnderParent(topics[tid], topics)
+          && !(parkAgentTabs && canPark(topics[tid]) && tid !== persisted?.activeChatTopicId)) {
           const topic = topics[tid];
           add.push({
             id: createPaneId('chat', tid),
@@ -487,7 +492,7 @@ export function useProjectChatSync(
           if (!ftopic && firstSyncPathRef.current !== projectPath) deferredOpenRef.current.add(tid);
           if (!ftopic || ftopic.archived || ftopic.projectPath !== projectPath) continue;
           // A sub-agent lives in the sidebar under its parent: a saved snapshot never reopens it as a tab.
-          if (ftopic.subagentOf) continue;
+          if (nestsUnderParent(ftopic, topics)) continue;
           stubs.push({
             id: createPaneId('chat', tid),
             type: 'chat' as PaneType,

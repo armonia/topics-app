@@ -384,3 +384,6 @@ barra dei menu.
 - 23/12 «la tray ora ha il dropdown ma ha spazio vuoto a destra mi sa sbagliato» → il menu è largo
   quanto le sue schede: nessuna riga lo allarga, nessun vuoto a destra. Un testo lungo si accorcia coi
   puntini, il riepilogo va a capo, e i numeri finiscono tutti sullo stesso bordo destro.
+- 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
+  ricarico: la tab di un sotto-agente si chiude da sola solo se la sua riga si vede sotto chi l'ha
+  lanciato (TOPIC-LISTED-02).

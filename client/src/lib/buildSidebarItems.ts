@@ -454,6 +454,13 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   // back to the normal grouping, so it is still reachable.
   const { hasChat } = topicIndex;
   const terminalIds = new Set(terminalSessions.map((ts) => ts.id));
+  // An archived parent draws no row unless archived rows are shown or it is
+  // pinned: nesting under it hid the child even with its tab open.
+  const hasParentRow = (sessionKey: string): boolean => {
+    if (!hasChat(sessionKey)) return false;
+    const parent = topicBySessionKey(opts.topics, sessionKey);
+    return !!parent && (!parent.archived || !!showArchived || pinnedIds.has(parent.id));
+  };
   const chatChildrenByParent = new Map<string, Topic[]>();
   // A chat nests under the chat that spawned it, or the one a person (or an
   // allowed agent) moved it under by hand (`adoptedBy`, card 43ff321b).
@@ -465,7 +472,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
   for (const t of topicIndex.nestCandidates) {
     const parent = nestParentOf(t);
     if (!parent) continue;
-    if (!hasChat(parent) && !terminalIds.has(parent)) continue;
+    if (!hasParentRow(parent) && !terminalIds.has(parent)) continue;
     const arr = chatChildrenByParent.get(parent) || [];
     arr.push(t);
     chatChildrenByParent.set(parent, arr);

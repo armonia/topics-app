@@ -188,6 +188,61 @@ describe('useProjectChatSync, sub-agent tabs the saved layout seeded', () => {
   });
 });
 
+// 23/12: a sub-agent's chat with no parent row to sit under lost its tab at
+// every load, and with it its place in the sidebar. TOPIC-LISTED-02
+describe('useProjectChatSync, sub-agent chats with no parent row to sit under', () => {
+  const sub = (over: Partial<Topic>): Topic => ({ ...topic('S', 1), subagentOf: 'topic:P', ...over } as Topic);
+  const parent = (over: Partial<Topic> = {}): Topic => ({ ...topic('P', 0), sessionKey: 'topic:P', ...over } as Topic);
+  const CASES: Array<[string, Record<string, Topic>, boolean]> = [
+    ['holds the project row', { P: parent(), S: sub({ listed: true }) }, true],
+    ['its parent is archived', { P: parent({ archived: true }), S: sub({}) }, true],
+    ['its parent is gone from the list', { S: sub({}) }, true],
+    ['its parent is on screen', { P: parent(), S: sub({}) }, false],
+    ['its parent is a terminal', { S: sub({ subagentOf: 'term-1' }) }, false],
+  ];
+  /** Mount with these panes, then hand over a server snapshot that lists S as open. */
+  const load = (topics: Record<string, Topic>, panes: Pane[]) => {
+    const applied: ChatReconciliation[] = [];
+    const box: { hydrate: ((fresh: { nonChatPanes: Pane[]; openChatTopicIds?: string[] }) => void) | null } = { hydrate: null };
+    function Probe() {
+      const sync = useProjectChatSync({
+        projectPath: PROJECT,
+        topics,
+        initial: { nonChatPanes: [], openChatTopicIds: ['S'], activeChatTopicId: undefined },
+        panes,
+        groups: [],
+        focusedGroupId: null,
+        applyChatReconciliation: (r) => { applied.push(r); },
+        reopenChatPane: () => {},
+        gateRefs: { initialChatsSyncedRef: { current: false } },
+        markChatSyncDone: () => {},
+      });
+      useEffect(() => { box.hydrate = sync.onServerHydrate; });
+      return null;
+    }
+    const h = mount(createElement(Probe));
+    try {
+      if (!box.hydrate) throw new Error('useProjectChatSync did not mount');
+      const atLoad = applied.splice(0);
+      box.hydrate({ nonChatPanes: [], openChatTopicIds: ['S'] });
+      return { atLoad, hydrated: applied };
+    } finally {
+      h.unmount();
+    }
+  };
+  const added = (rs: ChatReconciliation[]) => rs.some(r => r.add.some(p => p.topicId === 'S'));
+
+  for (const [name, topics, keeps] of CASES) {
+    test(`${name}: the tab ${keeps ? 'stays and is restored' : 'is closed and not restored'}`, () => {
+      const pane: Pane = { id: 'chat:S', type: 'chat', topicId: 'S', title: 'S', preview: false };
+      expect(load(topics, [pane]).atLoad.some(r => r.remove.includes('chat:S'))).toBe(!keeps);
+      const bare = load(topics, []);
+      expect(added(bare.atLoad)).toBe(keeps);
+      expect(added(bare.hydrated)).toBe(keeps);
+    });
+  }
+});
+
 describe('useProjectChatSync, topics that arrive after the layout', () => {
   test('restores the saved chats and opens none of the closed ones', () => {
     const chatA: Pane = { id: 'chat:A', type: 'chat', topicId: 'A', title: 'A', preview: false };
