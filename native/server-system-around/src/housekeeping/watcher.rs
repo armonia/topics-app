@@ -1,0 +1,239 @@
+//! `file-change-debouncer.ts` and `file-watcher.ts`: the project tree stops
+//! being a snapshot.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use notify::{RecursiveMode, Watcher};
+use serde_json::{json, Value};
+use topics_server_core::js::{iso_time, now_ms};
+
+use super::ports::ProjectWatchHost;
+
+pub const SETTLE_MS: u64 = 50;
+pub const DEBOUNCE_MS: u64 = 300;
+/// A memory cap: past it a slot is freed.
+pub const MAX_WATCHERS: usize = 24;
+
+const NOISY: [&str; 15] = [
+    ".git", "node_modules", "dist", "build", ".next", "target", "coverage", ".turbo", ".vercel", ".output", ".cache", ".nyc_output", ".parcel-cache",
+    "__pycache__", ".DS_Store",
+];
+
+pub fn is_noisy(relative: &str) -> bool {
+    relative.split(['\\', '/']).any(|segment| NOISY.contains(&segment))
+}
+
+/// One early refresh, and one final one when the burst goes on past it. Pure:
+/// the caller passes the clock and fires what is due.
+#[derive(Debug)]
+pub struct Debouncer {
+    settle_ms: u64,
+    debounce_ms: u64,
+    generation: u64,
+    changed: bool,
+    active: bool,
+    settle: Option<u64>,
+    quiet: Option<u64>,
+}
+
+impl Debouncer {
+    pub fn new(settle_ms: u64, debounce_ms: u64) -> Self {
+        Self { settle_ms, debounce_ms, generation: 0, changed: false, active: false, settle: None, quiet: None }
+    }
+
+    /// `generation` is what the cache invalidation of this event returned.
+    pub fn change(&mut self, now: u64, generation: u64) {
+        self.generation = generation;
+        self.changed = true;
+        if !self.active {
+            self.active = true;
+            self.settle = Some(now + self.settle_ms);
+        }
+        self.quiet = Some(now + self.debounce_ms);
+    }
+
+    pub fn next_due(&self) -> Option<u64> {
+        [self.settle, self.quiet].into_iter().flatten().min()
+    }
+
+    /// The generations to refresh with, for the timers due at `now`, in order.
+    pub fn fire(&mut self, now: u64) -> Vec<u64> {
+        let mut out = Vec::new();
+        while let Some(due) = self.next_due().filter(|due| *due <= now) {
+            if self.settle == Some(due) {
+                self.settle = None;
+                self.changed = false;
+                out.push(self.generation);
+            } else {
+                self.quiet = None;
+                self.active = false;
+                if std::mem::take(&mut self.changed) {
+                    out.push(self.generation);
+                }
+            }
+        }
+        out
+    }
+}
+
+struct Watched {
+    path: String,
+    // Dropping the watcher and the sender ends the debounce thread.
+    _watcher: notify::RecommendedWatcher,
+}
+
+#[derive(Default)]
+struct Registry {
+    /// Eviction order: the one listed longest ago first.
+    watched: Vec<Watched>,
+    errors: HashMap<String, (String, String)>,
+}
+
+pub struct ProjectWatchers<H: ProjectWatchHost + 'static> {
+    host: Arc<H>,
+    on_invalidate: Arc<dyn Fn(&str, Option<bool>) + Send + Sync>,
+    registry: Arc<Mutex<Registry>>,
+}
+
+enum Signal {
+    Change(u64),
+}
+
+fn debounce_thread<H: ProjectWatchHost>(path: String, host: Arc<H>, signals: mpsc::Receiver<Signal>) {
+    let start = Instant::now();
+    let now = move || start.elapsed().as_millis() as u64;
+    let mut debouncer = Debouncer::new(SETTLE_MS, DEBOUNCE_MS);
+    loop {
+        let wait = debouncer.next_due().map(|due| Duration::from_millis(due.saturating_sub(now())));
+        let received = match wait {
+            Some(wait) => signals.recv_timeout(wait),
+            None => signals.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match received {
+            Ok(Signal::Change(generation)) => debouncer.change(now(), generation),
+            Err(RecvTimeoutError::Timeout) => {}
+            // Closed: pending refreshes are cancelled.
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        for generation in debouncer.fire(now()) {
+            host.broadcast(json!({ "type": "files:changed", "projectPath": path }));
+            host.refresh_git_status(&path, generation);
+        }
+    }
+}
+
+impl<H: ProjectWatchHost + 'static> ProjectWatchers<H> {
+    /// `on_tree(path, None)` drops the cached tree; `Some(active)` tells whether it is watched.
+    pub fn new(host: Arc<H>, on_tree: impl Fn(&str, Option<bool>) + Send + Sync + 'static) -> Self {
+        Self { host, on_invalidate: Arc::new(on_tree), registry: Arc::default() }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.registry.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn start(&self, path: &str) -> notify::Result<notify::RecommendedWatcher> {
+        let (send, receive): (Sender<Signal>, _) = mpsc::channel();
+        let (host, on_tree, root) = (self.host.clone(), self.on_invalidate.clone(), path.to_owned());
+        let registry = Arc::downgrade(&self.registry);
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
+            Ok(event) => {
+                if event.kind.is_access() {
+                    return;
+                }
+                let quiet = !event.paths.is_empty()
+                    && event.paths.iter().all(|p| is_noisy(&p.strip_prefix(&root).unwrap_or(p).to_string_lossy()));
+                if quiet {
+                    return;
+                }
+                let generation = host.invalidate_git_cache(&root);
+                on_tree(&root, None);
+                let _ = send.send(Signal::Change(generation));
+            }
+            Err(error) => {
+                if let Some(registry) = registry.upgrade() {
+                    let mut registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
+                    registry.errors.insert(root.clone(), (error.to_string(), iso_time(now_ms())));
+                }
+            }
+        })?;
+        watcher.watch(Path::new(path), RecursiveMode::Recursive)?;
+        let (host, root) = (self.host.clone(), path.to_owned());
+        std::thread::spawn(move || debounce_thread(root, host, receive));
+        Ok(watcher)
+    }
+
+    /// Idempotent: called on every listing of a project's files.
+    pub fn watch(&self, path: &str) {
+        {
+            let mut registry = self.lock();
+            if let Some(i) = registry.watched.iter().position(|w| w.path == path) {
+                let entry = registry.watched.remove(i);
+                registry.watched.push(entry);
+                return;
+            }
+        }
+        if self.host.reaches_protected_app_data(path) {
+            return;
+        }
+        self.make_room();
+        match self.start(path) {
+            Ok(watcher) => {
+                let mut registry = self.lock();
+                registry.watched.push(Watched { path: path.to_owned(), _watcher: watcher });
+                registry.errors.remove(path);
+                drop(registry);
+                (self.on_invalidate)(path, Some(true));
+                self.host.set_git_status_watcher(path, true);
+            }
+            // No watcher: no `files:changed`; the refresh button stays.
+            Err(error) => {
+                self.lock().errors.insert(path.to_owned(), (error.to_string(), iso_time(now_ms())));
+            }
+        }
+    }
+
+    /// Folders that are gone first, then the one listed longest ago.
+    fn make_room(&self) {
+        if self.lock().watched.len() < MAX_WATCHERS {
+            return;
+        }
+        for path in self.watched_paths() {
+            if !Path::new(&path).exists() {
+                self.unwatch(&path);
+            }
+        }
+        if self.lock().watched.len() < MAX_WATCHERS {
+            return;
+        }
+        if let Some(oldest) = self.watched_paths().first() {
+            self.unwatch(oldest);
+        }
+    }
+
+    pub fn unwatch(&self, path: &str) {
+        let removed = {
+            let mut registry = self.lock();
+            registry.errors.remove(path);
+            registry.watched.iter().position(|w| w.path == path).map(|i| registry.watched.remove(i))
+        };
+        (self.on_invalidate)(path, Some(false));
+        self.host.set_git_status_watcher(path, false);
+        // Outside the lock: the watcher's thread may be reporting an error.
+        drop(removed);
+    }
+
+    pub fn watched_paths(&self) -> Vec<String> {
+        self.lock().watched.iter().map(|w| w.path.clone()).collect()
+    }
+
+    /// The latest failure, `{projectPath, message, at}`.
+    pub fn last_error(&self) -> Option<Value> {
+        let registry = self.lock();
+        registry.errors.iter().max_by(|a, b| a.1 .1.cmp(&b.1 .1)).map(|(path, (message, at))| json!({ "projectPath": path, "message": message, "at": at }))
+    }
+}
