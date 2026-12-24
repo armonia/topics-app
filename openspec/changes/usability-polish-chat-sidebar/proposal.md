@@ -105,7 +105,7 @@ grafica nuova rispetto a quelle già coperte (tab parent in 165d3ac3, bordo e co
 
 ## Impact
 
-- Specs (delta): `chat/` (ADDED CHAT-USAB-01…05, 07…18), `layout/` (ADDED LAYOUT-USAB-01…12),
+- Specs (delta): `chat/` (ADDED CHAT-USAB-01…04, 07…18; la 05 vive già in `openspec/specs/chat/CHAT-USAB-05.md`), `layout/` (ADDED LAYOUT-USAB-01…12),
   `files/` (ADDED FILES-USAB-01).
 - Codice toccato dalle sottocard: `client/src/components/Chat/` (MessageBubble, ToolCallRow,
   toolDetail, ReasoningRow, TaskWorkAccordion, ChangedFilesStrip, ToolCards, MessageMetaFooter),

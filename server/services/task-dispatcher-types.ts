@@ -28,8 +28,7 @@ export interface DispatcherDeps {
   /** False on a server that is not the primary: tick, resume, reconcile and the todo go-ahead act only on mirror cards (`node-run:`). */
   isActive?: () => boolean;
   svc: TaskService;
-  /** Points of an account's week per dollar of list price, for the cap sentences; unset or `null` = they say tokens. */
-  quotaPointsPerUsd?: () => number | null;
+  quotaPointsPerUsd?: () => number | null; // points of an account's week per list dollar; `null` or unset: the caps say tokens
   /** Where `task:unowned` leaves its activity_log row (the real writer when unset). */
   recordActivity?: (entry: ActivityLogEntry) => void;
   /** Stop command process groups when an automated landing closes a card. */
