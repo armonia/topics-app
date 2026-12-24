@@ -129,7 +129,7 @@ fn loop_lag() {
 
 fn bundle(app: &Arc<App>) {
     let probe = app.services.get::<Mutex<BundleProbe>>();
-    let public = app.root.join("public");
+    let public = app.public_dir();
     every(Duration::ZERO, Duration::from_millis(PROBE_EVERY_MS as u64), move || {
         let line = probe.lock().unwrap_or_else(PoisonError::into_inner).check(bundle_breakage_reason(&public), js::now_ms());
         if let Some(line) = line {

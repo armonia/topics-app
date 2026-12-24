@@ -90,7 +90,7 @@ pub fn command_argv(command: &str, exit_path: &str, stop_path: &str, platform: P
         "_topics_watchdog=".to_string()
     };
     let script = format!(
-        "{DRAIN}\n{watchdog}\ntrap ':' TERM\ntrap 'rc=$?; trap - EXIT; [ -z \"$_topics_watchdog\" ] || kill \"$_topics_watchdog\" 2>/dev/null; {DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf \"%s\\n\" \"$rc\" > \"$3\"; exit \"$rc\"' EXIT; {START_UNLESS_STOPPING} \"$4\" \"$1\" -c \"$2\"; exit \"$?\""
+        "{DRAIN}\n_topics_stop=$4\n{watchdog}\ntrap ':' TERM\ntrap 'rc=$?; trap - EXIT; [ -z \"$_topics_watchdog\" ] || kill \"$_topics_watchdog\" 2>/dev/null; {DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf \"%s\\n\" \"$rc\" > \"$3\"; exit \"$rc\"' EXIT; {START_UNLESS_STOPPING} \"$4\" \"$1\" -c \"$2\"; exit \"$?\""
     );
     let mut argv = strings(&[shell, "-c", &script, "_", shell, command, exit_path, stop_path]);
     if let (true, Some(cap)) = (seconds > 0, cap) {
