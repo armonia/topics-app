@@ -2,12 +2,12 @@
 //!
 //! What this puts in the registry, for the neighbours that report facts:
 //! `Mutex<AttentionStore>` (turns, waits, background work, terminals),
-//! `PushService` and `Mutex<WaitingStore>`. A store method reads and writes the
+//! `Mutex<WaitingStore>` (`PushService` comes from the prefs wiring). A store
+//! method reads and writes the
 //! database: call it off the async threads.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
@@ -18,11 +18,11 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{
-    badge_count, collect_needs_you, device_label_from_user_agent, is_attention_subject, parse_notification_input, parse_when_open, resolve_dock_count,
-    resolve_finished_seen_after_hours, terminal_id_of_subject, to_device_view, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup,
-    DeliverableSubscription, HttpTransport, NotificationRecordInput, OutgoingPushPayload, PushDeviceRow, PushService, PushTransport, WaitingStore,
+    badge_count, collect_needs_you, is_attention_subject, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
 };
-use topics_server_attention::ports::{AttentionPorts, NotificationPorts, PushPorts};
+use topics_server_attention::notify::delivery::PushTransport;
+use topics_server_attention::api::HttpTransport;
+use topics_server_attention::ports::{AttentionPorts, NotificationPorts};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, settings, Caller, Ctx, Reply, Role};
 use topics_server_db::{notification_log as log_table, SystemEnv};
@@ -118,49 +118,10 @@ impl NotificationPorts for Log {
     }
 }
 
-struct Push {
-    db: Arc<Mutex<Connection>>,
-    root: PathBuf,
-}
-
-impl PushPorts for Push {
-    fn quiet_skip(&self, what: &str) -> bool {
-        quiet_skip(what)
-    }
-
-    fn vapid_keys_path(&self) -> PathBuf {
-        dirs::state_dir(&self.root).join(".state").join("vapid-keys.json")
-    }
-
-    fn legacy_vapid_keys_path(&self) -> Option<PathBuf> {
-        let folder = ["TOPICS_DATA_DIR", "DATA_DIR"].iter().find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()));
-        Some(folder.map(PathBuf::from).unwrap_or_else(|| self.root.join("server")).join("vapid-keys.json"))
-    }
-
-    fn vapid_subject(&self) -> Option<String> {
-        std::env::var("VAPID_SUBJECT").ok()
-    }
-
-    fn deliverable_subscriptions(&self) -> Result<Vec<DeliverableSubscription>, String> {
-        topics_server_attention::api::deliverable_subscriptions(&locked(&self.db)).map_err(|e| e.to_string())
-    }
-
-    fn remove_subscription(&self, endpoint: &str) {
-        if let Err(error) = locked(&self.db).execute("DELETE FROM push_subscriptions WHERE endpoint = ?", [endpoint]) {
-            eprintln!("[push] an expired subscription was not removed: {error}");
-        }
-    }
-
-    fn transport(&self) -> Arc<dyn PushTransport> {
-        Arc::new(HttpTransport)
-    }
-}
-
 struct StorePorts {
     app: Weak<App>,
     db: Arc<Mutex<Connection>>,
     log: Log,
-    push: Arc<PushService>,
     runtime: tokio::runtime::Handle,
 }
 
@@ -230,7 +191,9 @@ impl AttentionPorts for StorePorts {
     }
 
     fn send_push(&self, payload: Value) -> Result<(), String> {
-        topics_server_attention::wiring::send_push(self.push.clone(), &self.runtime, payload)
+        // Installed by the prefs wiring, after this one: asked when a push goes out.
+        let push = self.app.upgrade().and_then(|app| app.services.find::<PushService>()).ok_or("not wired: server-prefs::PushService")?;
+        topics_server_attention::wiring::send_push(push, &self.runtime, payload)
     }
 
     fn describe(&self, subject: &str) -> Option<Value> {
@@ -302,18 +265,14 @@ struct Notices {
 }
 
 pub fn install(app: &Arc<App>) {
-    let (Some(store_db), Some(push_db), Some(log_db), Some(own_db)) = (open_connection(app), open_connection(app), open_connection(app), open_connection(app))
+    let (Some(store_db), Some(log_db), Some(own_db)) = (open_connection(app), open_connection(app), open_connection(app))
     else {
         return;
     };
-    let push = Arc::new(PushService::new(Arc::new(Push { db: Arc::new(Mutex::new(push_db)), root: app.root.clone() })));
-    app.services.put(push.clone());
-
     let ports = StorePorts {
         app: Arc::downgrade(app),
         db: Arc::new(Mutex::new(store_db)),
         log: Log { db: Arc::new(Mutex::new(log_db)) },
-        push,
         runtime: tokio::runtime::Handle::current(),
     };
     app.services.put(Arc::new(Mutex::new(AttentionStore::new(Box::new(ports)))));
@@ -346,113 +305,6 @@ async fn off_thread<T: Send + 'static>(step: impl FnOnce() -> T + Send + 'static
 /// `readJSON`: `None` when there is no JSON to read, or nothing truthy in it.
 fn body(bytes: &Bytes) -> Option<Value> {
     serde_json::from_slice::<Value>(bytes).ok().filter(|v| !matches!(v, Value::Null | Value::Bool(false)) && v != &json!(0) && v != &json!(""))
-}
-
-const DEVICE_COLUMNS: &str = "endpoint, device_id, device_label, enabled, when_open, user_agent, created_at, last_seen_at";
-
-fn device_row(r: &rusqlite::Row) -> rusqlite::Result<PushDeviceRow> {
-    Ok(PushDeviceRow {
-        device_id: r.get(1)?,
-        device_label: r.get(2)?,
-        enabled: r.get(3)?,
-        when_open: r.get(4)?,
-        user_agent: r.get(5)?,
-        created_at: r.get(6)?,
-        last_seen_at: r.get(7)?,
-    })
-}
-
-fn subscribe(db: &Connection, caller: &Caller, agent: Option<&str>, bytes: &Bytes) -> rusqlite::Result<Response> {
-    let Some(body) = body(bytes) else { return Ok(Reply::json_status(400, json!({ "error": "Invalid JSON" }))) };
-    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
-    let (Some(endpoint), Some(p256dh), Some(auth)) = (text(&body["endpoint"]), text(&body["keys"]["p256dh"]), text(&body["keys"]["auth"])) else {
-        return Ok(Reply::json_status(400, json!({ "error": "Invalid subscription" })));
-    };
-    let agent = agent.filter(|a| !a.is_empty());
-    let label = text(&body["label"]).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).map(|l| l.chars().take(60).collect::<String>());
-    let label = label.unwrap_or_else(|| device_label_from_user_agent(agent).to_string());
-    let id = text(&body["deviceId"]).map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).map(|d| d.chars().take(64).collect::<String>());
-    // The paired device comes from the identity of the request, never from the body.
-    let paired = caller.device.clone();
-    if let Some(id) = &id {
-        db.execute("DELETE FROM push_subscriptions WHERE device_id = ? AND endpoint != ?", params![id, endpoint])?;
-    }
-    db.execute(
-        "INSERT INTO push_subscriptions (endpoint, keys_p256dh, keys_auth, user_agent, device_id, device_label, auth_device_id, last_seen_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))
-         ON CONFLICT(endpoint) DO UPDATE SET
-           keys_p256dh = ?2, keys_auth = ?3, user_agent = ?4, device_id = ?5, device_label = ?6, auth_device_id = ?7, last_seen_at = datetime('now')",
-        params![endpoint, p256dh, auth, agent, id, label, paired],
-    )?;
-    let row = db.query_row(&format!("SELECT {DEVICE_COLUMNS} FROM push_subscriptions WHERE endpoint = ?"), [&endpoint], device_row).optional()?;
-    let device = row.map(|row| serde_json::to_value(to_device_view(&row, id.as_deref())).unwrap_or(Value::Null));
-    Ok(Reply::json(json!({ "ok": true, "device": device })))
-}
-
-fn preferences(db: &Connection, bytes: &Bytes) -> rusqlite::Result<Response> {
-    let refuse = |status: u16, why: &str| Ok(Reply::json_status(status, json!({ "error": why })));
-    let Some(body) = body(bytes) else { return refuse(400, "Invalid JSON") };
-    let (device, endpoint) = (body["deviceId"].as_str(), body["endpoint"].as_str());
-    let Some(key) = device.or(endpoint) else { return refuse(400, "deviceId or endpoint required") };
-    let enabled = body["enabled"].as_bool();
-    let mut when_open = None;
-    if body.get("whenOpen").is_some() {
-        let Some(parsed) = body["whenOpen"].as_str().and_then(parse_when_open) else { return refuse(400, "whenOpen must be 'native' or 'in-app'") };
-        when_open = serde_json::to_value(parsed).ok().and_then(|v| v.as_str().map(str::to_string));
-    }
-    if enabled.is_none() && when_open.is_none() {
-        return refuse(400, "nothing to update");
-    }
-    let column = if device.is_some() { "device_id" } else { "endpoint" };
-    db.execute(
-        &format!("UPDATE push_subscriptions SET enabled = COALESCE(?, enabled), when_open = COALESCE(?, when_open) WHERE {column} = ?"),
-        params![enabled.map(i64::from), when_open, key],
-    )?;
-    let row = db.query_row(&format!("SELECT {DEVICE_COLUMNS} FROM push_subscriptions WHERE {column} = ?"), [key], device_row).optional()?;
-    let Some(row) = row else { return refuse(404, "device not found") };
-    let this = device.map(str::to_string).or_else(|| row.device_id.clone());
-    Ok(Reply::json(json!({ "ok": true, "device": to_device_view(&row, this.as_deref()) })))
-}
-
-fn unsubscribe(db: &Connection, bytes: &Bytes) -> rusqlite::Result<Response> {
-    let Some(body) = body(bytes) else { return Ok(Reply::json_status(400, json!({ "error": "Invalid JSON" }))) };
-    let Some(endpoint) = body["endpoint"].as_str().filter(|e| !e.is_empty()) else { return Ok(Reply::json_status(400, json!({ "error": "endpoint required" }))) };
-    db.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", [endpoint])?;
-    Ok(Reply::json(json!({ "ok": true })))
-}
-
-fn record(app: &App, notices: &Notices, owner: bool, bytes: &Bytes) -> Response {
-    let body = body(bytes).unwrap_or(Value::Null);
-    let Some(input) = parse_notification_input(&body) else { return Reply::json_status(400, json!({ "error": "Invalid notification" })) };
-    let wants_push = body["push"] == Value::Bool(true);
-    // A push reaches every device: only the owner may ask for one.
-    if wants_push && !owner {
-        return Reply::json_status(403, json!({ "error": "owner required", "code": "owner_required" }));
-    }
-    let row = serde_json::to_value(&input).ok().and_then(|value| locked(&app.services.get::<Mutex<AttentionStore>>()).record_history_row(&value));
-    if row.is_some() && wants_push {
-        let push = app.services.get::<PushService>();
-        let payload = OutgoingPushPayload {
-            title: input.title.clone(),
-            body: input.body.clone().unwrap_or_default(),
-            tag: Some(input.dedupe_key.clone()),
-            url: Some("/".into()),
-            ..Default::default()
-        };
-        tokio::runtime::Handle::current().spawn(async move {
-            if let Err(error) = push.send_to_all(payload).await {
-                eprintln!("[notifications] push failed: {error}");
-            }
-        });
-    }
-    let keys: Vec<Value> = log_table::unseen_snapshot(&locked(&notices.db), &SystemEnv)
-        .into_iter()
-        .filter_map(|key| match key {
-            rusqlite::types::Value::Text(t) => Some(Value::from(t)),
-            _ => None,
-        })
-        .collect();
-    Reply::json(json!({ "ok": true, "recorded": row.is_some(), "row": row, "unseen": keys.len(), "unseenKeys": keys }))
 }
 
 fn seen(app: &App, bytes: &Bytes) -> Response {
@@ -595,36 +447,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     if app.services.find::<Notices>().is_none() {
         return Router::new();
     }
-    let on_db = |app: Arc<App>, step: Box<dyn FnOnce(&Connection) -> rusqlite::Result<Response> + Send>| async move {
-        let notices = app.services.get::<Notices>();
-        answer_or_500(off_thread(move || step(&locked(&notices.db)).map_err(|e| e.to_string())).await.and_then(|r| r))
-    };
+    // Push devices and the notification log are served by the prefs wiring.
     Router::new()
-        .route(
-            "/api/push/subscribe",
-            post({
-                let app = app.clone();
-                move |ctx: Ctx, headers: axum::http::HeaderMap, bytes: Bytes| {
-                    let agent = headers.get("user-agent").and_then(|v| v.to_str().ok()).map(str::to_string);
-                    on_db(app.clone(), Box::new(move |db| subscribe(db, &ctx.caller, agent.as_deref(), &bytes)))
-                }
-            }),
-        )
-        .route("/api/push/devices/prefs", post({ let app = app.clone(); move |bytes: Bytes| on_db(app.clone(), Box::new(move |db| preferences(db, &bytes))) }))
-        .route("/api/push/unsubscribe", post({ let app = app.clone(); move |bytes: Bytes| on_db(app.clone(), Box::new(move |db| unsubscribe(db, &bytes))) }))
-        .route(
-            "/api/notifications",
-            post({
-                let app = app.clone();
-                move |ctx: Ctx, bytes: Bytes| {
-                    let app = app.clone();
-                    async move {
-                        let owner = ctx.caller.is_owner() || (ctx.caller.role.is_none() && ctx.caller.is_loopback() && !ctx.caller.via_tunnel);
-                        answer_or_500(off_thread(move || record(&app, &app.services.get::<Notices>(), owner, &bytes)).await)
-                    }
-                }
-            }),
-        )
         .route("/api/attention/seen", post({ let app = app.clone(); move |bytes: Bytes| {
             let app = app.clone();
             async move { answer_or_500(off_thread(move || seen(&app, &bytes)).await) }
@@ -651,15 +475,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub fn start(app: &Arc<App>) {
-    let (Some(store), Some(notices), Some(push)) =
-        (app.services.find::<Mutex<AttentionStore>>(), app.services.find::<Notices>(), app.services.find::<PushService>())
-    else {
+    let (Some(store), Some(notices)) = (app.services.find::<Mutex<AttentionStore>>(), app.services.find::<Notices>()) else {
         return;
     };
-    // The keys exist from boot, as `GET /api/push/vapid-public-key` expects them.
-    if let Err(error) = push.init_vapid() {
-        eprintln!("[push] no VAPID keys: {error}");
-    }
     let badge = notices.clone();
     locked(&store).set_badge_source(Some(Box::new(move || {
         // The lit count is the store's own; asked from inside it, the store answers it itself.
