@@ -19,22 +19,40 @@ pub trait TurnEndPorts: Send + Sync {
     fn is_delivery_sheet_path(&self, path: &str) -> bool;
 }
 
+/// A scripted row of the real functions, keyed by the end (`end|cause|detail`).
+#[cfg(any(test, feature = "fake"))]
+fn scripted(fake: &crate::fake::Fake, end: &Value) -> Option<Value> {
+    let part = |key: &str| end.get(key).and_then(Value::as_str).unwrap_or("");
+    let key = format!("{}|{}|{}", part("end"), part("cause"), part("detail"));
+    fake.script("ends").get(key).cloned()
+}
+
 #[cfg(any(test, feature = "fake"))]
 impl TurnEndPorts for crate::fake::Fake {
     fn describe_turn_end(&self, end: &Value) -> String {
+        if let Some(text) = scripted(self, end).and_then(|r| r["describe"].as_str().map(str::to_string)) {
+            return text;
+        }
         format!("Turn ended ({})", end["end"].as_str().unwrap_or(""))
     }
     fn consumes_attempt(&self, end: &Value) -> bool {
-        end["cause"] != "user"
+        scripted(self, end).and_then(|r| r["consumes"].as_bool()).unwrap_or(end["cause"] != "user")
     }
     fn should_resume(&self, end: &Value) -> bool {
-        end["end"] != "refusal"
+        scripted(self, end).and_then(|r| r["resume"].as_bool()).unwrap_or(end["end"] != "refusal")
     }
     fn needs_human(&self, end: &Value) -> bool {
-        end["end"] == "refusal"
+        scripted(self, end).and_then(|r| r["human"].as_bool()).unwrap_or(end["end"] == "refusal")
     }
-    fn set_board_hold_from_reset(&self, _detail: Option<&str>) -> bool {
-        false
+    fn set_board_hold_from_reset(&self, detail: Option<&str>) -> bool {
+        let hold = detail.and_then(|d| self.script("resets").get(d).cloned());
+        match hold {
+            Some(hold) => {
+                self.set_hold("claude-board", hold);
+                true
+            }
+            None => false,
+        }
     }
     fn is_agent_author(&self, author: Option<&str>) -> bool {
         author == Some("agent")
