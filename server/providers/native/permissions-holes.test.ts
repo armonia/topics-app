@@ -57,6 +57,7 @@ describe("1. only what did not exist before is the turn's own", () => {
     for (const [command, effect, rm] of [
       ["ln -s src alias && mkdir -p alias/sub", () => symlinkSync(join(project, "src"), join(project, "alias")), "rm -rf alias/sub"],
       ["mv src lib && mkdir -p lib", () => renameSync(join(project, "src"), join(project, "lib")), "rm -rf lib"],
+      ["mv src/* lib && mkdir -p lib", () => renameSync(join(project, "src"), join(project, "lib")), "rm -rf lib"],
       ["mv src a && mv a b && mkdir -p b", () => renameSync(join(project, "src"), join(project, "b")), "rm -rf b"],
     ] as const) {
       mkdirSync(join(project, "src", "sub"), { recursive: true });
@@ -103,6 +104,15 @@ describe("2. links and moves made by the same command", () => {
     `sudo mv src ${tmp}/x && rm -rf ${tmp}/x*`,
     `mv src/* ${tmp}/ && rm -f ${tmp}/keep.txt`,
     `cd ${tmp}/old-link && find . -delete`,
+    `mv src ${tmp}/$NAME && rm -rf ${tmp}`,
+    `mv src ${tmp}/src-$(date +%s) && rm -rf ${tmp}`,
+    `mv src "${tmp}/backup-$STAMP"; rm -rf ${tmp}`,
+    `mv src notes.txt ${tmp}/$D/ && rm -rf ${tmp}`,
+    `mv src ${tmp}/b-$ID && rm -rf ${tmp}/b-*`,
+    `ln -s ${project} ${tmp}/$NAME && rm -rf ${tmp}/*`,
+    `mv src/keep-$V.txt ${tmp}/q && rm -rf ${tmp}/q`,
+    `find src -type f -exec mv {} ${tmp}/$D/ \\; && rm -rf ${tmp}`,
+    `mv src/* ${tmp}/lib && mkdir -p x && rm -rf ${tmp}/lib`,
     `find src -name '*.txt' -exec mv {} ${tmp}/q/ \\; && rm -rf ${tmp}/q`,
     `find src -type f -exec mv -t ${tmp}/q {} + && rm -rf ${tmp}/q`,
     `find . -maxdepth 1 -name src -exec sudo mv {} ${tmp}/q \\; && rm -rf ${tmp}/q`,
@@ -121,6 +131,15 @@ describe("2. links and moves made by the same command", () => {
       `mv notes.txt notes.old && rm -rf ${tmp}/x`,
       `find ${tmp}/logs -name '*.log' -exec mv {} ${tmp}/q/ \\; && rm -rf ${tmp}/q`,
       "find . -name '*.orig' -exec mv {} /tmp/orig/ \\;",
+      `mv ${tmp}/tool-$(uname -m) ${tmp}/tool && rm -rf ${tmp}`,
+      `cd ${tmp} && mv tool-$VERSION tool && rm -rf ${tmp}`,
+      `mv ${tmp}/file-$(date +%s) ${tmp}/latest && rm -rf ${tmp}`,
+      `mv "${tmp}/app-$VER" ${tmp}/app && ls ${tmp}/app && rm -rf ${tmp}/app`,
+      `mv ${tmp}/out-$ID.log ${tmp}/out.log && find ${tmp} -delete`,
+      `for v in a b; do mv ${tmp}/$v.txt ${tmp}/all/; done; rm -rf ${tmp}`,
+      "mv /tmp/build-* /tmp/out-guard/ && rm -rf /tmp/out-guard",
+      "mv /tmp/x-$ID /tmp/y-guard && rm -rf /tmp/y-guard",
+      "mv notes.txt /tmp/notes-$(date +%s) && rm -rf /tmp/work-guard",
     ]) expect(allows(command), command).toBe(true);
   });
 });

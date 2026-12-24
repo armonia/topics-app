@@ -10,6 +10,13 @@ pub struct Move {
     pub dest: String,
     pub src: Option<String>,
     pub link: bool,
+    /// A destination whose name is only partly known: what starts it, inside `dest`.
+    pub prefix: Option<String>,
+}
+
+/// A name only partly known is written `dir/pre*`.
+fn unnamed(path: &str) -> bool {
+    basename(path).ends_with('*')
 }
 
 fn absolute(path: &str, from: Option<&str>) -> Option<String> {
@@ -82,21 +89,23 @@ pub fn moves_of(name: &str, values: &[Option<String>], cwd: Option<&str>, fed: b
     let Some(last) = last else { return Vec::new() };
     let Some(target) = absolute(&last, cwd) else { return Vec::new() };
     let folder = |p: &str| Path::new(p).is_dir();
-    let as_folder = had_into || operands.len() > 1 || last.ends_with('/') || folder(&target);
+    let partial = unnamed(&target).then(|| basename(&target).trim_end_matches('*').to_string());
+    let into_dir = if partial.is_some() { crate::js_path::dirname(&target) } else { target.clone() };
+    let as_folder = partial.is_none() && (had_into || operands.len() > 1 || last.ends_with('/') || folder(&target));
     if fed {
-        return vec![Move { dest: target, src: None, link }];
+        return vec![Move { dest: into_dir, src: None, link, prefix: partial }];
     }
     operands
         .into_iter()
         .map(|source| {
             let dest = match &source {
-                Some(s) if as_folder && folder(&target) => join(&target, &[basename(s)]),
-                _ => target.clone(),
+                Some(s) if as_folder && !unnamed(s) && folder(&into_dir) => join(&into_dir, &[basename(s)]),
+                _ => into_dir.clone(),
             };
             // A relative link target is read from the folder that holds the link.
             let holder = crate::js_path::dirname(&dest);
             let src = source.filter(|s| !s.contains("{}")).and_then(|s| absolute(&s, if link { Some(&holder) } else { cwd }));
-            Move { dest, src, link }
+            Move { dest, src, link, prefix: partial.clone() }
         })
         .collect()
 }
@@ -107,6 +116,15 @@ fn below(path: &str, folder: &str) -> bool {
 
 /// `reachedThrough`: the paths a delete of `abs` also reaches through `mv`.
 pub fn reached_through(mv: &Move, abs: &str, follow: bool) -> Vec<Option<String>> {
+    if let Some(prefix) = mv.prefix.as_deref().filter(|_| below(abs, &mv.dest)) {
+        // What was moved is one entry of `dest`: only a path through a name it can have reaches it.
+        let rel = relative(&mv.dest, abs);
+        let (first, rest) = rel.split_once('/').unwrap_or((&rel, ""));
+        if !first.starts_with(prefix) || (mv.link && rest.is_empty() && !follow) {
+            return Vec::new();
+        }
+        return vec![mv.src.as_ref().map(|s| join(s, &[rest]))];
+    }
     if below(abs, &mv.dest) || (abs == mv.dest && (!mv.link || follow)) {
         let rel = relative(&mv.dest, abs);
         return vec![mv.src.as_ref().map(|s| join(s, &[&rel]))];
@@ -126,6 +144,10 @@ pub fn missing(path: &Path) -> bool {
 /// `heldByMove`: whether an earlier link or move of the command already holds something at `path`.
 pub fn held_by_move(path: &str, moves: &[Move]) -> bool {
     moves.iter().enumerate().any(|(i, mv)| {
-        reached_through(mv, path, true).iter().any(|src| src.as_deref().is_none_or(|s| !missing(Path::new(s)) || held_by_move(s, &moves[..i])))
+        reached_through(mv, path, true).iter().any(|src| {
+            // An unknown name is looked for as its folder.
+            let at = src.as_deref().map(|s| s.split('/').filter(|c| !c.ends_with('*')).collect::<Vec<_>>().join("/"));
+            at.is_none_or(|s| !missing(Path::new(&s)) || held_by_move(&s, &moves[..i]))
+        })
     })
 }

@@ -54,6 +54,8 @@ function owned(path: string, scope?: TurnScope, includeCreated = true): boolean 
   if (!includeCreated) return false;
   for (const created of scope?.createdPaths ?? []) {
     if (created === path || realTarget(created, false) === path) return true;
+    // `made/*` as the source of a move: what is inside a folder the turn made.
+    if (basename(path).endsWith("*") && created === dirname(path)) return true;
   }
   return false;
 }
