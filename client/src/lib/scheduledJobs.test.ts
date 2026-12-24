@@ -1,6 +1,6 @@
-/** @covers SCHED-15 */
+/** @covers SCHED-15, PERSON-SIG-13 */
 import { describe, expect, test } from 'bun:test';
-import { listedJobs } from './scheduledJobs';
+import { listedJobs, scheduledJobsApi, shownVersion } from './scheduledJobs';
 
 const job = (name: string, waitsForSwitchOn = false) => ({ name, waitsForSwitchOn });
 const names = (list: Array<{ name: string }>) => list.map((j) => j.name);
@@ -17,5 +17,25 @@ describe('listedJobs', () => {
     expect(names(listedJobs(jobs, '  REPORT '))).toEqual(['Weekly report']);
     expect(names(listedJobs(jobs, 'tender'))).toEqual(['Tenders and registers', 'Tender alerts']);
     expect(listedJobs(jobs, 'nothing')).toEqual([]);
+  });
+});
+
+describe('what the person starts names the version on screen', () => {
+  test('switching on, running and converting send the digest the list holds', async () => {
+    const list = [{ id: 'j1', contentDigest: 'v1' }, { id: 'j2', contentDigest: 'v2' }];
+    const seen = shownVersion(list, 'j2');
+    const sent: Array<[string, unknown]> = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push([String(url).split('/').pop()!, JSON.parse(String(init.body))]);
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    try {
+      await scheduledJobsApi.update('j2', { enabled: true }, seen);
+      await scheduledJobsApi.runNow('j2', seen);
+      await scheduledJobsApi.convertToCard('j2', 'board', seen);
+    } finally { globalThis.fetch = original; }
+    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }], ['convert-to-card', { projectId: 'board', seen: 'v2' }]]);
+    expect(shownVersion(null, 'j2')).toBeUndefined();
   });
 });

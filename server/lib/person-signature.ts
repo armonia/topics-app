@@ -144,6 +144,11 @@ function noKeyRefuses(): boolean {
   return process.env.TOPICS_REQUIRE_PERSON_SIGNATURE === "1";
 }
 
+/** Does the request carry a signature or a passkey, whatever it is worth? What it signs is then the request's own bytes. */
+export function carriesPersonSignature(req: Request): boolean {
+  return !!req.headers.get(PERSON_SIGNATURE_HEADER)?.trim() || !!req.headers.get(PASSKEY_HEADER)?.trim();
+}
+
 /** One verdict per request: a second look would find the nonce already spent. */
 const verdicts = new WeakMap<Request, Promise<boolean>>();
 

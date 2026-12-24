@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { startVisibleInterval } from '../../state/documentVisibility';
-import { scheduledJobsApi, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
+import { scheduledJobsApi, shownVersion, type JobInput, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 
 const REFRESH_MS = 4000;
 
@@ -60,13 +60,16 @@ export function useScheduledJobs(): ScheduledJobsData {
   const runs = useCallback((id: string) => scheduledJobsApi.runs(id).catch(() => [] as JobRun[]), []);
   const clearError = useCallback(() => setError(null), []);
 
+  /** The version on screen when the person acts: a job rewritten since is refused, not switched on. */
+  const seen = (id: string) => shownVersion(jobs, id);
+
   return {
     jobs, failing, error,
     create: (input) => write(() => scheduledJobsApi.create(input)),
-    update: (id, input) => write(() => scheduledJobsApi.update(id, input)),
+    update: (id, input) => write(() => scheduledJobsApi.update(id, input, seen(id))),
     remove: (id) => write(() => scheduledJobsApi.remove(id)),
-    runNow: (id) => write(() => scheduledJobsApi.runNow(id)),
-    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId)),
+    runNow: (id) => write(() => scheduledJobsApi.runNow(id, seen(id))),
+    convertToCard: (id, projectId) => write(() => scheduledJobsApi.convertToCard(id, projectId, seen(id))),
     runs,
     clearError,
   };

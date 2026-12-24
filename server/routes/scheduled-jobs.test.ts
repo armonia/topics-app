@@ -273,7 +273,10 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
   });
   afterEach(() => clearTestKey());
 
-  const convert = async (body: unknown, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+  const convert = async (input: Record<string, unknown>, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+    const at = new URL("http://topics.test/api/scheduled-jobs/j1");
+    const seen = ((await (await personRouter(new Request(at), at, at.pathname, "GET"))!.json()) as { contentDigest: string }).contentDigest;
+    const body = { ...input, seen };
     const req = await personRequest("POST", "/api/scheduled-jobs/j1/convert-to-card", { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
     const url = new URL(req.url);
     const res = (await personRouter(req, url, url.pathname, "POST"))!;
