@@ -9,6 +9,7 @@
  * The page has a TITLE and a line saying what it is for: that is what tells a
  * page apart from a box in the middle of a scroll.
  */
+import '../../lib/i18n-settings-words';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
 import { IdentitySection } from './IdentitySection';

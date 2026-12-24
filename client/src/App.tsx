@@ -62,6 +62,7 @@ import { ErrorBoundary } from './components/Shared/ErrorBoundary';
 import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
+import { edgeStripHandlers } from './lib/scrollbarGrip';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
 import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
 import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
@@ -942,16 +943,16 @@ function App() {
           line is added down there, and it would be wrong in silence. */}
       {!isMobile && !sidebarCollapsed && (
         <div
-          className="group fixed z-50 cursor-col-resize"
-          style={{ left: sidebarWidth - 8, width: 10, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
-          onMouseDown={handleSidebarResizeStart}
-          onDoubleClick={handleSidebarDoubleClick}
+          className="edge-strip group fixed z-50 cursor-col-resize"
+          // Half on the column's margin, half past its edge: 12px to grab, and no card under it.
+          style={{ left: sidebarWidth - ROW_INSET, width: 2 * ROW_INSET, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
+          {...edgeStripHandlers(handleSidebarResizeStart, handleSidebarDoubleClick)}
         >
           {/* No resting visuals, the sidebar's own shadow separates it from the
               content (a visible edge line was rejected as "not right"). The handle
               paints only on hover. */}
           <div className="absolute inset-0 group-hover:bg-primary/25" />
-          <div className="absolute inset-y-0 right-0.25 w-0.75 group-hover:bg-primary" />
+          <div className="absolute inset-y-0 right-1.25 w-0.75 group-hover:bg-primary" />
         </div>
       )}
 

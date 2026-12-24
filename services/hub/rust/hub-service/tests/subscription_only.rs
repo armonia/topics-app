@@ -37,7 +37,7 @@ fn rig(name: &str, subscription_only: bool) -> Rig {
     if subscription_only {
         cmd.arg("--subscription-only");
     }
-    let s = Proc(cmd.spawn().unwrap());
+    let s = Proc(spawn(&mut cmd));
     wait_up(port);
     Rig { port, fake, tmp, _procs: vec![f, s] }
 }

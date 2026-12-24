@@ -5,6 +5,7 @@
  * must look at). The columns are `shared/workflow.ts`, the rules the board's
  * `/workflow` answer: the same data the kanban and the settings panel read.
  */
+import '../../lib/i18n-board-words';
 import { CheckCircle2, ChevronDown, ChevronRight, GitMerge, Inbox, ListTodo, Settings2, UserRound, Bot } from 'lucide-react';
 import { useMemo } from 'react';
 import { useT } from '../../hooks/useT';

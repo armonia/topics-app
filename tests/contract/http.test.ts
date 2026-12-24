@@ -11,8 +11,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startTarget, REPO, type Target } from "./target";
-import { scenarios, writeFixtureRepo, SWEEP_SKIPPED, SWEEP_KEYS_ONLY, type Case } from "./cases";
-import { normalize, normalizeString, shapeOf } from "./normalize";
+import { scenarios, writeFixtureRepo, SWEEP_SKIPPED, SWEEP_KEYS_ONLY, SWEEP_INSTALLED, type Case } from "./cases";
+import { headersOf, normalize, normalizeString, shapeOf, sortLists, maskInstalled } from "./normalize";
 
 const GOLDEN = join(import.meta.dir, "golden.json");
 const record = process.env.TOPICS_CONTRACT_RECORD === "1";
@@ -28,8 +28,6 @@ const sweep: string[] = (() => {
     .filter((path) => !SWEEP_SKIPPED[path]).sort();
 })();
 
-const HEADERS = ["content-type", "cache-control", "content-encoding", "access-control-allow-origin"];
-
 let target: Target;
 let repo: string;
 
@@ -37,13 +35,12 @@ async function answer(c: Case): Promise<unknown> {
   const abort = new AbortController();
   const res = await fetch(target.base + c.path, {
     method: c.method,
-    headers: c.body === undefined ? {} : { "content-type": "application/json" },
+    headers: { ...(c.body === undefined ? {} : { "content-type": "application/json" }), ...c.headers },
     body: c.body === undefined ? undefined : typeof c.body === "string" ? c.body : JSON.stringify(c.body),
     redirect: "manual",
     signal: abort.signal,
   });
-  const headers = Object.fromEntries(HEADERS.flatMap((name) => (res.headers.has(name) ? [[name, res.headers.get(name)!]] : [])));
-  if (res.headers.has("etag")) headers.etag = "present";
+  const headers = headersOf(res);
   const type = headers["content-type"] ?? "";
   const scratch = [repo, target.home, target.dataDir, join(target.home, "..")];
   let body: unknown;
@@ -53,7 +50,7 @@ async function answer(c: Case): Promise<unknown> {
   } else if (type.includes("json")) {
     const parsed = await res.json();
     c.keep?.(parsed);
-    body = c.match === "value" ? normalize(parsed, scratch) : c.match === "shape" ? shapeOf(parsed) : Object.keys(parsed).sort();
+    body = c.match === "value" ? normalize(c.unordered ? sortLists(parsed) : parsed, scratch) : c.match === "shape" ? shapeOf(parsed) : Object.keys(parsed).sort();
   } else {
     const text = await res.text();
     body = c.match === "value" ? normalizeString(text, scratch) : text ? "<text>" : "";
@@ -99,7 +96,19 @@ describe("scenarios", () => {
 describe("every exact GET route, without parameters", () => {
   for (const path of sweep) {
     test(path, async () => {
-      check(`sweep GET ${path}`, await answer({ name: path, method: "GET", path, match: SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape" }));
+      const got = await answer({ name: path, method: "GET", path, match: SWEEP_KEYS_ONLY.has(path) ? "keys" : "shape" });
+      maskInstalled((got as { body: unknown }).body, SWEEP_INSTALLED[path] ?? []);
+      check(`sweep GET ${path}`, got);
     }, 30_000);
   }
 });
+
+// The figures of each subsystem follow what the machine is doing: what a client draws does not.
+test("health names every subsystem, with a state and a reason", async () => {
+  const { subsystems } = (await (await fetch(`${target.base}/api/system/health`)).json()) as { subsystems: Array<{ id: string; state: string; reason: string }> };
+  expect(subsystems.map((s) => s.id).sort()).toEqual(["ai-bridge", "browser-engines", "claude-cli", "database", "pty-bridge", "relay", "server", "watcher"]);
+  for (const s of subsystems) {
+    expect(["ok", "warn", "error", "off"]).toContain(s.state);
+    expect(s.reason).toBeString();
+  }
+}, 30_000);
