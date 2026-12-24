@@ -38,6 +38,7 @@ pub fn all() -> Vec<Box<dyn Slice>> {
 mod machine;
 
     vec![Box::new(files_slice::Files::default()), Box::new(machine::Machine::default())]
+    vec![Box::new(files_slice::Files::default()), Box::new(topics_server_agents::slice::Agents)]
 }
 
 pub struct Enabled {
