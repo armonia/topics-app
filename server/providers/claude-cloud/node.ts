@@ -5,16 +5,16 @@
 // This file translates the four NodeDeps calls into those of the sessions API.
 
 import type { CloudAccountRotation } from "./accounts";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { BundleResult, CreateRunBody, NodeRunComment, NodeRunReport } from "../../services/node-client";
 import { CloudQuotaError, CloudWaitError, createCloudSlots, isQuotaRefusal, measureCloudSlots } from "./slots";
 import { createAccountLoad } from "./account-load";
 import { sessionPrompt } from "./session-prompt";
 import { createRepoRefusals, type RepoRefusal } from "./repo-refusals";
 import { CloudApi, CloudRepoAccessError, CloudSetupError, cloudApiIsReal, type CloudEvent, type CloudSource } from "./api";
+import { deliveryBundle } from "./delivery-bundle";
 import { isPermissionAsk } from "./events";
 import { watchPush, type PushWatch } from "./push-refusal";
 import { decideCloudPermission } from "./permission-policy";
@@ -298,38 +298,6 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     runs.delete(sid);
     forget(sid);
     try { await deps.api.stopSession(sid, pin); } catch { /* already closed */ }
-  }
-
-  /**
-   * The bundle of the delivered branch, against a commit the checkout ALREADY has: the base is the
-   * merge-base between the branch tip and the checkout's HEAD, not origin's HEAD at launch
-   * (a checkout behind origin would not have it, and the plumbing would refuse).
-   * Temporary bare repo with the checkout's objects borrowed: the checkout is left untouched.
-   */
-  async function prepareBundle(run: CloudRun, branch: string): Promise<{ base: string; result: BundleResult }> {
-    const repo = deps.repoPathOfTask(run.taskId);
-    if (!repo) throw new Error("questo progetto non ha un checkout su questa macchina");
-    const dir = await mkdtemp(join(tmpdir(), "topics-cloud-bundle-"));
-    try {
-      const must = async (args: string[], cwd: string, what: string) => {
-        const r = await git(args, cwd);
-        if (r.code !== 0) throw new Error(`${what}: ${r.stderr.trim() || `exit ${r.code}`}`);
-        return r.stdout.trim();
-      };
-      const objects = await must(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, "checkout illeggibile");
-      const localHead = await must(["rev-parse", "HEAD"], repo, "HEAD del checkout");
-      await must(["init", "--bare", "-q", dir], tmpdir(), "repo temporaneo");
-      await writeFile(join(dir, "objects/info/alternates"), join(objects, "objects") + "\n");
-      await must(["fetch", "-q", run.originUrl, `+refs/heads/${branch}:refs/heads/${branch}`], dir, `fetch del ramo ${branch}`);
-      const base = await must(["merge-base", `refs/heads/${branch}`, localHead], dir, "il ramo non ha storia in comune col checkout");
-      const tip = await must(["rev-parse", `refs/heads/${branch}`], dir, "punta del ramo");
-      if (tip === base) return { base, result: { empty: true } };
-      const file = join(dir, "out.bundle");
-      await must(["bundle", "create", file, `refs/heads/${branch}`, `^${base}`], dir, "bundle");
-      return { base, result: { empty: false, bytes: new Uint8Array(await readFile(file)) } };
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
   }
 
   function apply(run: CloudRun, ev: CloudEvent) {
@@ -790,7 +758,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
           : `la sessione non ha spinto il ramo \`${run.branch}\` su origin`, ...EMPTY };
       }
       try {
-        run.bundle = await prepareBundle(run, branch);
+        run.bundle = await deliveryBundle({ repo: deps.repoPathOfTask(run.taskId), originUrl: run.originUrl, branch, git });
         run.finished = true;
         runs.set(input.runId, run); // only for fetchBundle, which comes right after
       } catch (err) {
