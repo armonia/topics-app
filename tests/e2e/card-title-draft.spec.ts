@@ -4,7 +4,7 @@
  *
  * @covers WINDOW-08
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { deleteTask } from "./helpers/api-fixtures";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
@@ -145,4 +145,42 @@ test("a card closed while its title is being saved does not open in edit in anot
   await expect.poll(() => onServer(other)).toBe(MINE);
   await expect(heading(other)).toHaveText(MINE, { timeout: 15_000 });
   expect(await other.evaluate(() => (window as unknown as { edits: number }).edits)).toBe(0);
+});
+
+/** A key pressed while a character is being chosen: Chromium sends it with the
+ *  flag on, WebKit after the end of the composition, with only the code 229. */
+const composing = (at: Locator, key: string) => at.evaluate((el, k) => {
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
+}, key);
+
+test("choosing a character with Enter does not save the title, nor does Escape throw it away", async ({ page }) => {
+  await open(page);
+  const written: string[] = [];
+  page.on("request", (r) => { if (r.method() === "PATCH" && r.url().endsWith(id)) written.push(r.postData() ?? ""); });
+  await write(page);
+  await composing(field(page), "Enter");
+  await expect(field(page)).toHaveValue(MINE);
+  await composing(field(page), "Escape");
+  await expect(field(page)).toHaveValue(MINE);
+  expect(written).toEqual([]);
+  await field(page).press("Enter");
+  await expect.poll(() => onServer(page)).toBe(MINE);
+  expect(written).toHaveLength(1);
+});
+
+test("choosing a character with Enter does not add the subtask", async ({ page }) => {
+  await open(page);
+  const added: string[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && /\/tasks$/.test(new URL(r.url()).pathname)) added.push(r.postData() ?? ""); });
+  await card(page).getByTestId("task-options-menu").click();
+  await page.getByRole("menuitem", { name: /sottotask/i }).click();
+  const sub = card(page).getByPlaceholder(/sottotask/i);
+  await sub.fill("Scrivere i testi");
+  await composing(sub, "Enter");
+  await expect(sub).toHaveValue("Scrivere i testi");
+  await expect(sub).toBeEnabled();
+  expect(added).toEqual([]);
+  await sub.press("Enter");
+  await expect.poll(() => added.length).toBe(1);
+  await expect(sub).toHaveValue("");
 });
