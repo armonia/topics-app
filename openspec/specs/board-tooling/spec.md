@@ -307,7 +307,7 @@ Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando i
 
 ### Requirement: CI-DYNAMIC-01 — Il secondo server della CI nasce con la coda lunga, dentro un budget mensile rigido
 
-Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti) o le PR in coda sono almeno `CI_DYNAMIC_QUEUE_DEPTH` (4), cancellato a coda vuota solo quando l'ora già pagata sta per finire, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
+Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti) o le PR in coda sono almeno `CI_DYNAMIC_QUEUE_DEPTH` (4), cancellato a coda vuota solo quando l'ora già pagata sta per finire, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Quando l'ora successiva non ci sta, negli ultimi `CI_DYNAMIC_DRAIN_MIN` minuti (35) dell'ora pagata i suoi runner perdono le etichette: finiscono i lavori presi e non ne ricevono di nuovi, e la cancellazione resta allo stesso orario. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
 
 #### Scenario: attesa sotto e sopra soglia
 - **WHEN** l'attesa più lunga è sotto, poi sopra la soglia
@@ -324,6 +324,10 @@ Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga i
 #### Scenario: tetto rigido e server già presente
 - **WHEN** un'altra ora non sta nel budget del mese o nella quota del giorno, oppure un server esiste già
 - **THEN** non si crea nulla; un server acceso si cancella prima dell'ora che non ci sta
+
+#### Scenario: drenaggio prima dell'ultima ora
+- **WHEN** l'ora successiva non ci sta e mancano 40, poi 30, poi 5 minuti alla fine di quella pagata
+- **THEN** a 40 il server prende lavori, a 30 (e a ogni giro dopo) i suoi runner restano senza etichette e il server resta acceso, a 5 si cancella; il log dice motivo, minuti che mancano e lavori ancora in corso, e alla creazione dice fino a che ora prenderà lavori
 
 #### Scenario: ripiego e cancellazione
 - **WHEN** il tipo preferito non è disponibile, poi la coda si svuota e l'ora pagata sta per finire

@@ -1,7 +1,7 @@
 /**
  * @covers CI-DYNAMIC-01
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
   cloudInit,
   configFromEnv,
   decide,
+  drainRunners,
   removeRunners,
   resolveTypes,
   timerUnit,
@@ -39,6 +40,7 @@ const cfg: Config = {
   thresholdMin: 45,
   queueDepth: 4,
   tickMin: 5,
+  drainMin: 35,
   repo: "o/r",
   runnerPrefix: "ci-dynamic",
   rawBase: "https://raw.example/o/r/main",
@@ -167,6 +169,103 @@ describe("rigid monthly cap", () => {
   });
 });
 
+describe("drain before the last paid hour ends", () => {
+  // Today's quota is spent: the hour after the running one does not fit.
+  const tight: Ledger = { month: "2026-12", spent: 1300, day: "2026-12-10", daySpent: 1300, closed: 0 };
+  const at = (leftMin: number, ledger = tight, queue = queueWaiting(NOW, 90)) =>
+    decide({ queue, servers: [mkServer(3, NOW - (60 - leftMin) * M)], ledger, now: NOW, cfg });
+
+  test("40 minutes left: it still takes jobs", () => {
+    expect(at(40).kind).toBe("none");
+  });
+  test("30 minutes left: drain, and every later round says it again", () => {
+    expect(at(30)).toEqual({ kind: "drain", id: 3, reason: "daily quota spent, drain: 30 min left in the paid hour" });
+    expect(at(25).kind).toBe("drain");
+    expect(at(15).kind).toBe("drain");
+  });
+  test("5 minutes left: deleted at the same time as before", () => {
+    expect(at(5)).toEqual({ kind: "delete", id: 3, reason: "daily quota spent" });
+  });
+  test("a quota that fits the next hour never drains", () => {
+    expect(at(30, empty).kind).toBe("none");
+  });
+  test("an empty queue drains only when the next hour does not fit either", () => {
+    expect(at(30, tight, []).kind).toBe("drain");
+    expect(at(30, empty, [])).toEqual({ kind: "none", reason: "queue empty, hour already paid" });
+  });
+  test("a paid hour that ends after midnight UTC is judged on the new day's quota, as the delete will be", () => {
+    const now = T("2026-12-10T23:40:00Z");
+    const a = decide({ queue: queueWaiting(now, 90), servers: [mkServer(3, T("2026-12-10T23:10:00Z"))], ledger: tight, now, cfg });
+    expect(a.kind).toBe("none");
+  });
+});
+
+/** Runs `fn` and returns what it wrote on stdout. */
+async function logged(fn: () => Promise<unknown>): Promise<string> {
+  const lines: string[] = [];
+  const spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.join(" ")));
+  try {
+    await fn();
+  } finally {
+    spy.mockRestore();
+  }
+  return lines.join("\n");
+}
+
+describe("draining the runners", () => {
+  const box = { id: 55, labels: { "topics-ci-ledger": "1", month: "2026-12", spent: "1300", day: "2026-12-10", day_spent: "1300" } };
+  const runners = [
+    { id: 1, name: "ci-dynamic-1", status: "online", busy: true, labels: [{ name: "permanent" }] },
+    { id: 2, name: "ci-dynamic-light-1", status: "offline", labels: [{ name: "permanent-light" }] },
+    { id: 3, name: "ci-dynamic-merge-1", status: "online", labels: [] },
+    { id: 4, name: "topics-permanent-node-1", status: "online", labels: [{ name: "permanent" }] },
+  ];
+  const writes = (calls: Call[]) => calls.filter((x) => x.method === "DELETE").map((x) => x.url.replace("https://api.github.com/repos/o/r", ""));
+
+  test("every custom label goes, only from our runners that still carry one", async () => {
+    const api = fakeApi({ runners });
+    expect(await drainRunners(cfg, "gh", api.f)).toBe(2);
+    expect(writes(api.calls)).toEqual(["/actions/runners/1/labels", "/actions/runners/2/labels"]);
+  });
+  test("a second round on bare runners writes nothing", async () => {
+    const api = fakeApi({ runners: runners.map((r) => ({ ...r, labels: [] })) });
+    expect(await drainRunners(cfg, "gh", api.f)).toBe(0);
+    expect(writes(api.calls)).toEqual([]);
+  });
+  test("a refused label removal is an error, after the other runners were tried", async () => {
+    const api = fakeApi({ runners });
+    const f = (async (u: string | URL | Request, i?: RequestInit) => {
+      const r = await api.f(u, i);
+      return String(u).endsWith("/runners/1/labels") ? new Response("{}", { status: 500 }) : r;
+    }) as unknown as typeof fetch;
+    await expect(drainRunners(cfg, "gh", f)).rejects.toThrow("500");
+    expect(writes(api.calls)).toContain("/actions/runners/2/labels");
+  });
+  test("tick drains the runners, keeps the server and says why", async () => {
+    const api = fakeApi({ servers: [mkServer(8, NOW - 30 * M)], box, queue: longWait(NOW), runners });
+    const out = await logged(async () => expect((await tick(cfg, "gh", NOW, false, api.f)).kind).toBe("drain"));
+    expect(writes(api.calls)).toEqual(["/actions/runners/1/labels", "/actions/runners/2/labels"]);
+    expect(out).toContain("30 min left");
+    expect(out).toContain("1 job(s) still running");
+  });
+  test("a dry run drains nothing", async () => {
+    const api = fakeApi({ servers: [mkServer(8, NOW - 30 * M)], box, queue: longWait(NOW), runners });
+    expect((await tick(cfg, "gh", NOW, true, api.f)).kind).toBe("drain");
+    expect(writes(api.calls)).toEqual([]);
+  });
+  test("the delete log names the jobs it cuts", async () => {
+    const api = fakeApi({ servers: [mkServer(8, NOW - 55 * M)], box, queue: longWait(NOW), runners });
+    const out = await logged(() => tick(cfg, "gh", NOW, false, api.f));
+    expect(out).toContain("daily quota spent; 5 min left in the paid hour; 1 job(s) still running (ci-dynamic-1)");
+  });
+  test("the creation log says when it will stop taking jobs", async () => {
+    // 31.51 over 22 days left is 1.432 a day: 8 hours of 0.177 from 12:00, so 20:00, and the drain 35 minutes before.
+    const out = await logged(() => tick(cfg, "gh", NOW, false, fakeApi({ queue: longWait(NOW) }).f));
+    expect(out).toContain("8 paid hour(s)");
+    expect(out).toContain("stops taking new jobs at 19:25 UTC");
+  });
+});
+
 describe("a server that crosses the month start", () => {
   const newMonth = T("2027-02-01T00:20:00Z");
   const created = T("2027-01-31T23:10:00Z"); // 70 minutes: two started hours, one of them in January
@@ -203,7 +302,7 @@ const PRICE_LIST = {
   },
 };
 type Call = { method: string; url: string; body?: unknown };
-function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; createLimit?: boolean; deleteFails?: boolean; pricingFails?: boolean; runners?: { id: number; name: string; status?: string }[] } = {}) {
+function fakeApi(opts: { servers?: HServer[]; box?: { id: number; labels: Record<string, string> } | null; queue?: string[]; createFailsFor?: string[]; createLimit?: boolean; deleteFails?: boolean; pricingFails?: boolean; runners?: { id: number; name: string; status?: string; busy?: boolean; labels?: { name: string }[] }[] } = {}) {
   const calls: Call[] = [];
   const created: unknown[] = [];
   const f = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -378,8 +477,8 @@ describe("the shut-down window follows the real rhythm of the scheduler", () => 
   test("a run 63 minutes after the previous one deletes while the hour still has 50 minutes", () => {
     expect(run(10, 63).kind).toBe("delete");
   });
-  test("with a fast scheduler the same server is left alone far from the hour end", () => {
-    expect(run(30, 5).kind).toBe("none");
+  test("with a fast scheduler the same server is not deleted far from the hour end, only drained", () => {
+    expect(run(30, 5).kind).toBe("drain");
   });
 });
 
