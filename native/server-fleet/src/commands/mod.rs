@@ -2,7 +2,9 @@
 
 pub(crate) mod detection;
 pub(crate) mod groups;
+pub(crate) mod hooks;
 pub(crate) mod lifecycle;
+pub(crate) mod listening;
 pub(crate) mod output;
 pub(crate) mod persist;
 pub(crate) mod process;
