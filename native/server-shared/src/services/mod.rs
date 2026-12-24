@@ -5,6 +5,7 @@ pub mod daemon_state;
 pub mod image_shape;
 pub mod lifecycle_hooks;
 pub mod profile_stats;
+pub mod permission_policy;
 pub mod project_path_resolver;
 pub mod project_pause;
 pub mod project_store;

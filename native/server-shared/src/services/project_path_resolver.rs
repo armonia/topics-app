@@ -437,7 +437,7 @@ pub fn scaffold_new_project(
         let derived = format!("{base}-{}", hash.rsplit('-').next().unwrap_or(""));
         for slug in [base, derived] {
             let input = project_store::NewProject { name: Some(safe_name.into()), slug, path: Some(dir.clone()), ..Default::default() };
-            if project_store::create(db, &input).is_ok() {
+            if project_store::create_keeping_policies(db, &input).is_ok() {
                 break;
             }
         }

@@ -3,6 +3,7 @@
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Row};
 use serde_json::{Map, Value};
+use topics_server_shared::services::permission_policy::is_permission_policy;
 
 use crate::js;
 
@@ -39,7 +40,11 @@ pub fn project(row: &Row<'_>) -> rusqlite::Result<Value> {
     out.insert("mergeMode".into(), if text_is(row, "merge_mode", "separa") { "separa" } else { "accorpa" }.into());
     let publish = ["publish-script", "none"].into_iter().find(|m| text_is(row, "publish_mode", m)).unwrap_or("github");
     out.insert("publishMode".into(), publish.into());
-    out.insert("channelChat".into(), optional(row, "channel_chat"));
+    // Filled by [`projects`]; here so that the key keeps its place.
+    out.insert("channelChats".into(), Value::Array(Vec::new()));
+    let policy = Some(optional(row, "permission_policy")).filter(|p| p.as_str().is_some_and(is_permission_policy));
+    out.insert("permissionPolicy".into(), policy.unwrap_or(Value::Null));
+    out.insert("permissionRules".into(), optional(row, "permission_rules"));
     out.insert("createdAt".into(), column(row, "created_at")?);
     out.insert("updatedAt".into(), column(row, "updated_at")?);
     Ok(Value::Object(out))
@@ -80,4 +85,22 @@ pub fn query(
     let mut statement = db.prepare(sql)?;
     let rows = statement.query_map(params, map)?.collect();
     rows
+}
+
+/// The `projects` rows of a query, each with its channels.
+pub fn projects(db: &Connection, sql: &str, params: &[&dyn rusqlite::ToSql]) -> rusqlite::Result<Vec<Value>> {
+    let mut found = query(db, sql, params, project)?;
+    if found.is_empty() {
+        return Ok(found);
+    }
+    let mut statement = db.prepare("SELECT project_id, chat FROM project_channels ORDER BY created_at, rowid")?;
+    let links = statement
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for project in &mut found {
+        let id = project["id"].clone();
+        let chats = links.iter().filter(|(owner, _)| id == owner.as_str()).map(|(_, chat)| Value::from(chat.as_str())).collect();
+        project["channelChats"] = Value::Array(chats);
+    }
+    Ok(found)
 }

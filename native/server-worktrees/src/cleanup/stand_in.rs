@@ -15,6 +15,7 @@ use super::root_gc::NewRow;
 use crate::api::git;
 use crate::git::{worktree_has_no_git, worktree_registration_lost};
 use crate::lifecycle::worktree_admin_dir;
+use crate::cleanup::{ProcessCwd, ProcessRead};
 use crate::ports::*;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,6 +109,12 @@ pub struct ScriptedHost {
     pub delete_refused: bool,
     #[serde(default)]
     pub release_error: Option<String>,
+    /// The processes of the machine, as (command, folder).
+    #[serde(default)]
+    pub processes: Vec<(String, String)>,
+    /// Why they cannot be read.
+    #[serde(default)]
+    pub processes_unread: Option<String>,
     #[serde(skip)]
     pub acts: Mutex<Vec<String>>,
 }
@@ -139,7 +146,15 @@ impl RunnerPorts for ScriptedHost {
     fn names_of_project(&self, _: &str) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
-    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool) -> Result<bool, String> {
+    fn read_processes(&self) -> ProcessRead {
+        let all = || self.processes.iter().map(|(command, cwd)| ProcessCwd { command: command.clone(), cwd: cwd.clone() }).collect();
+        self.processes_unread.clone().map_or_else(|| Ok(all()), Err)
+    }
+    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool, String> {
+        if let Some(why) = held_now() {
+            self.act(format!("held {id} {why}"));
+            return Ok(false);
+        }
         self.act(format!("delete {id} branch={delete_branch} foreign={include_foreign}"));
         self.delete_error.clone().map_or(Ok(!self.delete_refused), Err)
     }

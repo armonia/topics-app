@@ -125,4 +125,8 @@ pub trait Host: Send + Sync {
     fn validate_settings(&self, body: Map<String, Value>) -> Result<(Map<String, Value>, Vec<SettingError>), NotWired>;
     /// `updateAppSettings(patch)`.
     fn apply_settings(&self, patch: Map<String, Value>) -> Result<(), NotWired>;
+    /// `isVerifiedPerson(req)`.
+    fn is_verified_person(&self, call: &crate::serve::Call) -> Result<bool, NotWired>;
+    /// `personOnlyBody(what)`.
+    fn person_only_body(&self, what: &str) -> Result<Value, NotWired>;
 }

@@ -130,7 +130,10 @@ impl Neighbours {
     pub fn gc_settings(&self) -> wt::GcSettings {
         let settings = self.settings();
         let foreign = settings.gc_foreign.as_deref().filter(|m| wt::GC_FOREIGN_MODES.contains(m)).unwrap_or(wt::DEFAULT_GC_FOREIGN_MODE);
+        // A failed read is not "never set": the environment does not decide then.
+        let stored = self.db.read_blocking(|c| Ok(get_app_settings(c))).map_or(Some("list".to_owned()), |s| s.worktree_gc_mode);
         wt::GcSettings {
+            list_only: wt::resolve_worktree_gc_mode(stored.as_deref(), &process_env) == wt::GcMode::List,
             abandon_days: self.abandon_days(),
             gc_foreign: if foreign == "off" { wt::GcForeign::Off } else { wt::GcForeign::Merged },
             max_per_project: clamp_into(settings.worktree_max_per_project.as_ref().and_then(Value::as_f64), wt::MAX_PER_PROJECT) as usize,
@@ -440,6 +443,15 @@ fn discard(repo: Option<&Path>, path: &Path) {
 /// `refs/topics/archive/` and the tags of the Claude Code hook.
 const ARCHIVE_PREFIXES: [&str; 2] = ["refs/topics/archive/", "refs/tags/archive/wt-"];
 
+pub fn find_own_ignored(worktree: &Path, main: Option<&Path>) -> OwnIgnored {
+    use topics_server_system_around::housekeeping::own_ignored as found;
+    match found::find_own_ignored_file(worktree, main) {
+        found::OwnIgnored::Unreadable => OwnIgnored::Unreadable,
+        found::OwnIgnored::Found(None) => OwnIgnored::None,
+        found::OwnIgnored::Found(Some(file)) => OwnIgnored::File(file),
+    }
+}
+
 /// What the cleanup asks about one checkout.
 pub struct Checkouts(pub Arc<Neighbours>);
 
@@ -448,12 +460,7 @@ impl WorktreePorts for Checkouts {
         topics_server_system_around::housekeeping::own_ignored::is_precious(name)
     }
     fn own_ignored(&self, worktree: &Path, main: Option<&Path>) -> OwnIgnored {
-        use topics_server_system_around::housekeeping::own_ignored as found;
-        match found::find_own_ignored_file(worktree, main) {
-            found::OwnIgnored::Unreadable => OwnIgnored::Unreadable,
-            found::OwnIgnored::Found(None) => OwnIgnored::None,
-            found::OwnIgnored::Found(Some(file)) => OwnIgnored::File(file),
-        }
+        find_own_ignored(worktree, main)
     }
     /// False when git cannot tell.
     fn already_archived(&self, repo: &Path, sha: &str) -> bool {
