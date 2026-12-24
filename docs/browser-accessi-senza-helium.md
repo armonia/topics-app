@@ -19,6 +19,19 @@ Trovato in prova:
 - Lo user agent della WKWebView non ha `Version/… Safari/…`. Ipotesi, da provare: Google lo rifiuta.
 - La pagina ha mostrato un avviso «sei offline» con `navigator.onLine` vero; un secondo invio è passato.
 
+Secondo giro, 24/12 sera, schermo del Mac bloccato e carico alto (37-99):
+
+| Passo | Esito |
+|---|---|
+| Montare il riquadro nativo da una card | Riesce, ma la pagina è `hidden` |
+| Login guidato via mail | La mail col link arriva; il riquadro cade (502) prima di aprirlo |
+| Tenere il riquadro collegato | No: si scollega e ricollega di continuo |
+
+Con lo schermo bloccato il login da solo non regge: lo risolve la card 6221856c (riquadro nativo in
+background). Lo script ora ripete le navigazioni e chiude con un messaggio, senza traceback.
+Altro guasto visto: la scheda di card non si apre per un errore di ripristino di IndexedDB
+(card 46ca9344).
+
 ## 1. Cosa può far fallire la prova
 
 | # | Fatto nel codice | Effetto possibile | Dove |
@@ -91,12 +104,12 @@ con scelta salvata per camera e 3 per microfono. Passkey non contate.
 | Buco | Stato nel codice | Card proposta |
 |---|---|---|
 | Comandi agente sui popup di accesso | Mancano (R3) | Sì, se la prova 4 serve guidata |
-| Riquadro visibile alla pagina durante un accesso guidato | Solo mentre l'agente lavora (R1, R2) | Sì, se le prove 2 o 3 falliscono |
+| Riquadro visibile alla pagina durante un accesso guidato | Solo mentre l'agente lavora (R1, R2) | 6221856c |
 | Passkey dei siti | L'app ha solo l'entitlement JIT, non quello da browser per le credenziali | Sì, se ci sono account solo passkey |
 | Password salvate e riempimento | Nessuno | Da decidere coi conteggi |
 | Estensioni | Solo nel motore Chromium di riserva, non nel riquadro nativo | Da decidere coi conteggi |
 | `alert` / `confirm` / `prompt` | Mancano (R6) | Sì |
-| Permessi camera e microfono | Nessun consenso per sito dentro Topics | Sì |
+| Permessi camera e microfono | Nessun consenso per sito dentro Topics | 82eab094 |
 
 ## 5. Documenti da correggere dopo le prove
 
