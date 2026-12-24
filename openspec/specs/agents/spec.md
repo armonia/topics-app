@@ -396,24 +396,45 @@ resume half of this requirement stands.
 - **WHEN** `read_agent` or `send_to_agent` is called with an id shaped like a CLI `Agent` task id (`a` followed by 16 hex)
 - **THEN** the 404 SHALL say that the id belongs to the CLI's own `Agent` tool, not to `spawn_agent`
 
-### Requirement: SUBAGENT-15 — Limits are counted from persisted rows, with a machine-wide cap
+### Requirement: SUBAGENT-15 — Limits are depth and the room of the machine that runs the child
 
 Spawning SHALL be refused (429) past any of these limits:
 
 - depth 2: a child may spawn, a grandchild may not (choice 3 of
   `subagent-nativi`);
-- 5 live children per parent;
-- across the machine, no fixed number: a child SHALL be refused only when the
-  dispatcher's admission, priced for one sub-agent, holds it on memory (the
-  RAM/disk floor or the free-memory quota). The CPU axis SHALL NOT hold a
-  child. Changed on 15/11 (Attilio: «rimuoverlo e farlo dinamico»): the fixed 6
-  dated from CLI children of ~300 MB, and six native children of 40-60 MB were
-  refusing every spawn with 22 GB free.
+- no fixed number of live children while this machine's memory is measured;
+- a child that runs on this machine SHALL be refused when the dispatcher's
+  admission, priced for one sub-agent, holds it on memory (the RAM/disk floor or
+  memory pressure). The CPU axis and the free-memory quota SHALL NOT hold a
+  child. The floor's first-seat exemption SHALL count as our own work the live
+  local sub-agents and the newborn ones: with no card running, the first child
+  goes through below the floor and the next one does not;
+- every local admission (a spawn or a resume) SHALL reserve one child's price for
+  2 minutes, the memory window, since the reading does not show it yet. The
+  reservation is taken when the gate says yes, before the child exists, it is one
+  list for the machine (grandchildren included), and it is added to the reserve
+  the dispatcher already keeps for its cards. A native child is priced at
+  `NATIVE_CHILD_PRICE_GB` (0.5 GB, a declared price: no per-child measure
+  exists), a CLI one like a card with no local check;
+- with no usable reading (no gate, no probe, a window still warming up) each
+  parent SHALL be held to 5 local children, live or starting. Never no brake;
+- a memory refusal SHALL say how many GB are missing and in how many seconds to
+  retry;
+- a child that goes to a paired node SHALL take a free seat on that node's
+  `machines.slots` (SUBAGENT-27), not this machine's memory.
 
-The first two SHALL be counted from the persisted sub-agent rows joined with the
-live PTYs, so a restart does not reset them. The depth walk SHALL cross native
-children through the session key of their chat. A retired child counts toward
-none of them; a native child holds a slot only while its turn runs.
+What this brake is: a forecast that holds for 2 minutes, then the memory reading.
+Children that grow later than that, or weigh more than the price, are seen only
+by the reading, which refuses the next one and stops none already running. The
+reservations live in memory: a restart drops them, and the empty window that
+follows falls back to the cap of 5.
+
+The fixed numbers (6 machine-wide, removed on 15/11; 5 per parent, removed on
+23/12, Attilio: «non ha senso sto limite») dated from CLI children of ~300 MB.
+
+The depth SHALL be counted from the persisted sub-agent rows joined with the
+live PTYs, so a restart does not reset it. The depth walk SHALL cross native
+children through the session key of their chat.
 
 A child at the depth cap on the engine SHALL NOT be offered the five
 sub-agent tools (`spawn_agent`, `send_to_agent`, `read_agent`, `list_agents`,
@@ -422,8 +443,7 @@ sub-agent tools (`spawn_agent`, `send_to_agent`, `read_agent`, `list_agents`,
 The memory refusal SHALL say which memory clause held and with what numbers. The board refusals (`boardSpawnRefusal`) SHALL keep running
 first and unchanged.
 
-Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1); scelta 4
-di `subagent-tool-standard` (il tetto globale).
+Dove cambiarla: scelta 3 di `subagent-nativi` (profondità 2 contro 1).
 
 #### Scenario: a grandchild cannot delegate
 - **GIVEN** a chat, its native child, and that child's native child
@@ -431,21 +451,25 @@ di `subagent-tool-standard` (il tetto globale).
 - **THEN** the route SHALL answer 429 with `depth limit (2)`
 - **AND** the grandchild's turn SHALL NOT declare `spawn_agent`, while the child's does
 
-#### Scenario: native children working hold slots
-- **GIVEN** a parent with 5 native children in the middle of their turns
+#### Scenario: a chat is not held to a number of children
+- **GIVEN** a chat with 11 live sub-agents and memory to spare
 - **WHEN** it calls `spawn_agent` again
-- **THEN** the route SHALL answer 429
+- **THEN** the child SHALL start
 
-#### Scenario: the machine-wide cap refuses the seventh
-- **GIVEN** 6 live sub-agents under 3 different chats
-- **WHEN** a fourth chat calls `spawn_agent`
-- **THEN** the route SHALL answer 429, listing the 6 holders by parent and name
-- **AND** no create frame SHALL reach the bridge
+#### Scenario: no memory holds a chat's next child
+- **GIVEN** memory below the floor, no card running and one live local sub-agent
+- **WHEN** a chat calls `spawn_agent`
+- **THEN** the route SHALL answer 429 with the memory reason
 
-#### Scenario: the per-parent count survives a restart
-- **GIVEN** a parent with 5 live children and a server restart that reattaches them
-- **WHEN** it calls `spawn_agent` again
-- **THEN** the route SHALL answer 429
+#### Scenario: a burst is held by what it will take
+- **GIVEN** 20 GB held free, no card running and a native engine
+- **WHEN** 250 `spawn_agent` calls arrive at once
+- **THEN** 37 children SHALL start and the rest SHALL be refused with the missing GB and the retry delay
+
+#### Scenario: unmeasured memory is not no brake
+- **GIVEN** no usable memory reading
+- **WHEN** a chat asks for 60 children at once
+- **THEN** 5 SHALL start
 
 ### Requirement: SUBAGENT-16 — A `spawn_agent` call has the sub-agent card in chat
 
@@ -644,7 +668,7 @@ index as offset.
 
 `stop_agent` SHALL cancel the running turn through the chat's own Stop; the
 result SHALL be `stopped` by the parent, which wakes nobody, and the child's
-chat SHALL be archived. A person's Stop on the parent chat SHALL also stop
+chat SHALL be archived, unless it holds a project's row (TOPIC-LISTED-01). A person's Stop on the parent chat SHALL also stop
 its live children, without archiving their chats. Both stops SHALL reach the
 whole live tree, whatever the runtime of each node: children waiting on their
 own children, and those children, under a native child or under a CLI one.
@@ -727,6 +751,11 @@ path did (the status written with its name), not the row's `endReason`:
 - **WHEN** the parent calls `stop_agent`
 - **THEN** the result SHALL be `stopped`, `stoppedByParent`, with the half answer as partial text
 - **AND** the row SHALL be `stopped` and the child chat archived
+
+#### Scenario: stopped by the parent while holding a project
+- **GIVEN** a native child whose chat is listed in a project it created
+- **WHEN** the parent calls `stop_agent`
+- **THEN** the row SHALL be `stopped`, and the child chat SHALL stay unarchived
 
 #### Scenario: a person's Stop reaches the children
 - **GIVEN** a native child in the middle of its turn
@@ -877,7 +906,7 @@ Attilio, 05/10: «pulisci anche quelli che non servono più, dovrebbero chiuders
 il cui turno finisce da solo (esito `completed`, già consegnato al padre) SHALL archiviare la sua
 chat, e con lei i suoi segnali di attenzione, come i figli del tool Agent di Claude Code. NON SHALL
 archiviarsi un figlio fermato (si legge cosa ha fatto) né uno che la persona ha aperto o messo
-davanti (SUBAGENT-21). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
+davanti (SUBAGENT-21), né una chat che tiene la riga di un progetto nella barra (TOPIC-LISTED-01). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
 (`archiveTopicFully`). Un figlio con nipoti ancora al lavoro o lavoro in background che lo
 risveglierà NON è finito: SHALL restare `running` e in vista, e il turno del suo risveglio SHALL
 arrivare al padre come turno successivo (SUBAGENT-19). `send_to_agent` lo riporta in vista, e
@@ -944,12 +973,17 @@ Before a `spawn_agent` child can run on a paired node, `decideRemoteSpawn` (`ser
 
 ### Requirement: SUBAGENT-27 — A child on a node takes the first free seat and is stopped, read and refused like a node run
 
-A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
+A child that may go remote SHALL take the first online paired node with a free seat on `machines.slots` (`pickNodeForChild`, `server/lib/subagent-remote-run.ts`), else stay on this Mac. A run still starting SHALL hold its seat, so spawns arriving together take no more seats than the node has. Its run SHALL start through the same `createRun` door a card uses, and the child row SHALL record the node and run (`subagents.remote_machine_id`, `remote_run_id`, both or neither). On such a child `stop_agent` SHALL cancel the run on the node and mark the child stopped here even when the node cannot be reached, `read_agent` SHALL return the node's report on the run, and `send_to_agent` SHALL be refused with 409, since a node run takes no input mid-run.
 
 #### Scenario: Every node is full
 - **GIVEN** two online nodes whose children already fill their slots
 - **WHEN** a seat is picked for a new child
 - **THEN** none is picked and the child stays on this Mac
+
+#### Scenario: A burst takes no more seats than there are
+- **GIVEN** a node with 2 free seats
+- **WHEN** 6 `spawn_agent` calls for a node arrive at once
+- **THEN** 2 runs SHALL start and the other 4 SHALL be refused
 
 #### Scenario: Stop while the node is down
 - **GIVEN** a remote child whose node does not answer
@@ -1014,7 +1048,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1131,6 +1165,8 @@ One gesture, "Sposta", SHALL move a chat to one of three places, through one ser
 - **into another project**: its project changes and, unless a parent is named too, it leaves its parent, so it shows in that project;
 - **on its own**: its row goes, refused with 409 while it works a turn for its parent or a result of it is still owed.
 
+A child that leaves its parent, into a project or on its own, SHALL be from then on a person's chat: archived at the end of its last turn, it SHALL be open again after the move, it SHALL be listed in its project even with no tab holding it (`listed`), and no rule about sub-agents' chats SHALL archive it, an archive already waiting for a busy database included. A chat that was nobody's child and is archived SHALL stay archived when moved.
+
 A move SHALL never delete or rewrite a message, the chat's session key or a card pointing at it, and every answer SHALL carry the move that puts the chat back (`undo`). A person SHALL move any chat; a person is the signature `resolveRequestSigner` reads, so a request with no valid agent credential and no interface mark SHALL answer 403 (`person_only`) instead of moving as a person. An agent SHALL move only a chat that is its own (its session, or one below it) under a chat that is its own; anything else SHALL answer 403, unless a person granted that session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant`, accepted only with the person's signature from `resolveRequestSigner` and refused with 403 otherwise: to an agent credential and to a request with no credential and no interface mark). A chat SHALL never go under itself or under a chat below it (400), nor under an archived chat (409), and the global coordinator SHALL never be moved.
 
 #### Scenario: An agent moves a chat that is not its own
@@ -1148,6 +1184,11 @@ A move SHALL never delete or rewrite a message, the chat's session key or a card
 - **WHEN** it is detached, and the answer's `undo` is sent back
 - **THEN** it stood alone with every message, and is under the same parent again
 
+#### Scenario: A finished sub-agent is moved into a project
+- **GIVEN** a sub-agent whose turn ended, so its chat was archived
+- **WHEN** it is moved into a project
+- **THEN** its chat is open and listed in that project, and it stays open after a restart and after the sweep of ended sub-agents' chats
+
 ### Requirement: CHAT-MOVE-02 — "Sposta" is in the chat's menu and in the sidebar drag, with an undo
 
 The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a project, "Stacca" when it has a parent), and dropping a chat row on the middle of another chat row in the sidebar SHALL place it under that chat. An adopted chat SHALL nest under its parent's row like a sub-agent. After a move the window SHALL show a notice with "Annulla", which sends the answer's `undo`. A refused move SHALL be said in that notice, never ignored.
@@ -1160,9 +1201,11 @@ The chat's menu SHALL offer "Sposta" with the three places (under a chat, into a
 ### Requirement: PERSON-SIG-01 — Only the controls over the agents are the person's, and no key means the old mark
 
 Reserved to the person is ONLY the direction that concedes or approves, where an agent doing it alone would dodge a review or grant itself a permission. Inventory (the direction that concedes; revoking, switching off, Annulla and an ok on a card not in review stay open to every agent):
-- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the confirmation of a mail or a Google write (panel or card thread); the approval of a card named in a question panel's answer.
+- (c) person only: loosening `claudeCodePermissionMode` or `codexApprovalMode` through `PUT /api/app-settings` (tightening and every other key stay open); granting a session the right to move chats (`PUT /api/sessions/:sessionKey/move-grant` with `granted:true`); switching a scheduled job or scheduled card on (create, `PATCH enabled:true`); `delegateSightOk:true` on the board settings; the sight-ok on a card in review; the approval of a card named in a question panel's answer.
 - (b) agents with an independent signed reviewer: the sight-ok when the board delegates it.
 - (a) everything else, with the agent's own token.
+
+The confirmation of a mail or a Google write (panel or card thread) is NOT in this inventory and SHALL ask for no signature, key registered or not: the click from the interface is enough. A request carrying an agent credential, or no interface mark, SHALL NOT count as that yes (403 on the panel, a plain note in the card thread), and without a yes nothing is sent (OUTBOUND-03).
 
 With no key registered, the interface mark alone passes off macOS (web, headless, fresh install) unless `TOPICS_REQUIRE_PERSON_SIGNATURE=1`; on macOS no key means the reserved actions are refused (PERSON-SIG-05). A credential of an agent never passes, with or without the mark. The refusal is a 403 saying only the person can do it.
 
@@ -1170,6 +1213,11 @@ With no key registered, the interface mark alone passes off macOS (web, headless
 - **GIVEN** a key is registered
 - **WHEN** a reserved action carries the interface mark and no signature
 - **THEN** it answers 403, and the same request signed by the app passes
+
+#### Scenario: A send is confirmed with one click
+- **GIVEN** a key is registered and a mail or a Google write waiting for its confirmation
+- **WHEN** «Conferma» arrives from the interface with no signature
+- **THEN** it passes and the message leaves; before that answer, or with an agent credential, nothing leaves
 
 #### Scenario: An agent cannot sign
 - **GIVEN** an agent with the daemon token and the interface mark
@@ -1224,12 +1272,17 @@ On macOS the person's private key SHALL be a P-256 key in the Secure Enclave who
 
 ### Requirement: PERSON-SIG-06 — Each reserved route refuses the mark alone
 
-Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on.
+Every route in the PERSON-SIG-01 inventory SHALL answer 403 to the mark alone and pass when signed; a job or scheduled card created without the signature is born off, and a PATCH that omits `enabled` never switches one on. A scheduled card born off this way SHALL also be waiting for the person: it reads `awaitingOwner`, the bell gets one row naming it, and only switching it on ends the wait.
 
 #### Scenario: Unsigned job
 - **GIVEN** a registered key
 - **WHEN** a job is created asking to be on, with no signature
 - **THEN** it is created off
+
+#### Scenario: Unsigned scheduled card
+- **GIVEN** a registered key
+- **WHEN** a scheduled card is created with no signature
+- **THEN** it is off, it reads as waiting and a bell row says so, and an unsigned edit leaves it waiting
 
 ### Requirement: PERSON-SIG-07 — The direction that does not concede stays open
 
@@ -1265,6 +1318,13 @@ A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` 
 #### Scenario: A standing permission is asked unsigned
 - **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
 - **THEN** it answers 403 and a plain `allow` of the same request still passes
+
+No other write SHALL leave a chat looser than it was without that signature: archived chats count, because a card's chat is born archived. A write nobody can sign (an automatic project registration, a card moved to another board, auto-naming) SHALL go through and leave each chat it would loosen on the policy it had.
+
+#### Scenario: A card moves to a looser board
+- **GIVEN** a card whose chat follows a project at `ask`
+- **WHEN** the card is moved to a board whose project says `yolo`
+- **THEN** the chat moves with it and stays at `ask`
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 

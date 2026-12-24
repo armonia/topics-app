@@ -18,6 +18,11 @@ import { buildStreamCatchupFrame } from "../lib/stream-catchup-frame";
 import { flushTurnBody } from "../lib/turn-body-flush";
 import { createVoiceRouter } from "../routes/voice";
 import { createMediaRouter } from "../routes/media";
+import { createDiskSpaceRouter } from "../routes/disk-space";
+import { spaceEntries } from "../lib/disk-space-entries";
+import { createDiskSpaceService } from "../services/disk-space-service";
+import { tempHygieneFolders } from "../services/temp-hygiene-service";
+import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
 import { createBranchesRouter } from "../routes/branches";
 import { createFilesRouter } from "../routes/files";
 import { createBrowserRouter } from "../routes/browser";
@@ -106,6 +111,13 @@ export function bootRoutersFirst(scope: AfterTracker) {
   const voiceRouter = createVoiceRouter(ctx);
 
   const mediaRouter = createMediaRouter(ctx);
+
+  const diskSpace = createDiskSpaceService({
+    dataDir: ctx.APP_DATA_DIR,
+    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR) }),
+    lowBelowGb: () => resolveWorktreeDiskFloorGb(),
+  });
+  const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);
 
   const branchesRouter = createBranchesRouter(ctx);
 
@@ -523,5 +535,5 @@ export function bootRoutersFirst(scope: AfterTracker) {
     } catch (err) { console.warn("[finished-session] sweep failed:", (err as Error)?.message || err); }
   }, 5 * 60_000).unref();
 
-  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
+  return { DISPATCH_WORKSPACE_DIR, accountRouter, authRouter, billingRouter, branchesRouter, browserRouter, checkpointsRouter, contextPreviewRouter, contextRouter, cronRouter, dashboardRouter, diskSpace, diskSpaceRouter, dispatchExtraPaths, filesRouter, goalsRouter, hubRouter, identityByRequest, licenseRouter, licenzaSvc, listSelectableProjectDirs, mcpRouter, mediaRouter, memoryRouter, needsYouList, nudgeResumeSweep, orchestratorSessionsRouter, peopleRouter, planRouter, processesRouter, resumeSweepClock, retirementConsequences, sessionEnvironmentRouter, statusRouter, streamCatchupFrames, terminalRouter, topicsRouter, usageRouter, needsYouRouter, voiceBrainDoor, voiceRouter, webrtcBridge };
 }

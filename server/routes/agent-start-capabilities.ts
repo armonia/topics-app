@@ -1,3 +1,4 @@
+import { GLOBAL_SETTINGS_KEY } from "../services/tasks/shared";
 import type { AppContext } from "../types";
 import { actingPersonId } from "../lib/orgs";
 import { subjectRejection } from "../lib/recipients";
@@ -113,7 +114,10 @@ export async function routeAgentStartCapabilities(
           WHERE project_id IN (${projectAliasPlaceholders(project)})
           ORDER BY CASE WHEN project_id = ? THEN 0 ELSE 1 END LIMIT 1`)
         .get(...project.aliases, project.boardId) as { dispatch_model: string | null } | null;
-      if (row?.dispatch_model && taskModels.includes(row.dispatch_model)) projectModel = row.dispatch_model;
+      // Same inheritance as `getBoardSettings`: no own value, the global default.
+      const model = row?.dispatch_model || (db.query("SELECT dispatch_model FROM board_settings WHERE project_id = ?")
+        .get(GLOBAL_SETTINGS_KEY) as { dispatch_model: string | null } | null)?.dispatch_model;
+      if (model && taskModels.includes(model)) projectModel = model;
     } catch { /* A reduced schema can still list existing capabilities. */ }
     const modelOptions = taskModels.map((id) => ({ id }));
     const computers = machines

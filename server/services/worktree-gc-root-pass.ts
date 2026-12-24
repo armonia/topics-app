@@ -51,7 +51,10 @@ export interface RootPassDeps {
   store: { list(): StoredWorktree[]; create?: RegisterStore["create"]; update?: RegisterStore["update"]; listNamesForProject?: RegisterStore["listNamesForProject"] };
   projects: () => KnownProject[];
   git: GitRunner;
-  liveInside: (absPath: string) => boolean;
+  /** Somebody is in the folder, as of the pass's read; a string says who. */
+  liveInside: (absPath: string) => boolean | string | null;
+  /** The same question read again, right before a folder is moved or deleted; a string = it stays. */
+  heldNow?: (absPath: string) => Promise<string | null>;
   log: (msg: string) => void;
   now?: () => number;
   /** Told, on every read of git's lists, which worktrees carry a lock no rule lets Topics lift. */
@@ -159,7 +162,7 @@ export async function runRootPass(deps: RootPassDeps): Promise<RootPassResult | 
         deps.log(`[worktree-gc] cartella orfana registrata: ${p.absPath} (riga ${row.id})`);
       } else if (p.action === "quarantine") {
         // Re-asked at the last moment: somebody may have walked in since the scan.
-        if (deps.liveInside(p.absPath)) continue;
+        if (deps.liveInside(p.absPath) || await deps.heldNow?.(p.absPath)) continue;
         const root = g.roots.find((x) => isInsideDir(p.absPath, canonicalPath(x)));
         const to = root ? quarantineGhostFolder(root, p.absPath, new Date(g.now)) : null;
         if (to) {
@@ -172,7 +175,7 @@ export async function runRootPass(deps: RootPassDeps): Promise<RootPassResult | 
     }
   }
   let purged = 0;
-  for (const root of g.roots) purged += await purgeQuarantine(root, g.quarantineDays, g.now).catch(() => 0);
+  for (const root of g.roots) purged += await purgeQuarantine(root, g.quarantineDays, g.now, undefined, deps.heldNow).catch(() => 0);
   if (purged) deps.log(`[worktree-gc] ${purged} quarantined folders deleted after ${g.quarantineDays} days`);
   const lifted = new Set<string>();
   const pruned = await pruneKnownRepos(deps.git, g.byRepo, new Set(g.rows.map((r) => canonicalPath(r.absPath))), lifted).catch(() => 0);
@@ -200,6 +203,8 @@ export interface ForeignDeps {
   held: (row: { id: string; absPath: string }) => boolean;
   /** Why the folder must stay for its own ignored files (`server/lib/own-ignored-file.ts`), or null. */
   ownIgnored: (row: ForeignRow) => Promise<string | null>;
+  /** Why somebody still holds the folder, read right before it goes, or null. */
+  heldNow?: (row: ForeignRow) => Promise<string | null>;
   /** Told when a merged, clean row stays anyway: the plan shows the reason. */
   onKept?: (id: string, reason: string) => void;
   remove: (id: string) => Promise<boolean>;
@@ -222,7 +227,8 @@ export async function removeMergedForeign(rows: readonly ForeignRow[], d: Foreig
       if (d.held(w)) continue;
       if (!(await d.mergedAndClean(w))) continue;
       // `git worktree remove` deletes ignored files without a word: check before, every time.
-      const own = await d.ownIgnored(w);
+      const own = await d.ownIgnored(w)
+        ?? await d.heldNow?.(w);
       if (own) { d.onKept?.(w.id, own); d.log(`[worktree-gc] worktree esterno ${w.absPath} tenuto: ${own}`); continue; }
       if (await d.remove(w.id)) { removed++; d.log(`[worktree-gc] worktree esterno già su main, rimosso: ${w.absPath}`); }
     } catch (err) {

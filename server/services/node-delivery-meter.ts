@@ -62,6 +62,8 @@ interface NodeDeliveryMeterDeps {
     legMs: number,
     checkout: (target?: string) => Promise<{ cwd: string; commit: string | null } | null>,
   ): Promise<ChecksLeg>;
+  /** Ends the gate's live run of this card (a queued one never starts); resolves when it is over, so its checkout can go. */
+  cancelGate?: (taskId: string) => Promise<void>;
   /** Snapshot the delivery again: the realign moved the tip and the labels follow it. */
   recapture(taskId: string): Promise<unknown>;
   tryLand(projectId: string, taskId: string): Promise<unknown>;
@@ -81,6 +83,15 @@ interface NodeDeliveryMeterDeps {
   /** Seam for the test: whether a path is on disk right now. */
   existsSync?: (path: string) => boolean;
 }
+
+/** Being delivered: with its agent, or in front of a reviewer. Anywhere else nobody waits for the verdict. */
+const inDelivery = (task: { status: string } | undefined): boolean => task?.status === "in_progress" || task?.status === "review";
+
+/**
+ * Legs in a row a card must be seen out of delivery before its measure is dropped. Two, not one: a card put
+ * back to work within a leg (a move undone, a re-dispatch on the same commit) keeps the measure it has.
+ */
+const AWAY_LEGS = 2;
 
 /** A measure waiting for its slot: whoever asks for the same card meanwhile joins it. */
 interface QueuedMeasure {
@@ -154,6 +165,23 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   async function legPending(taskId: string, projectId: string, at: () => Promise<{ cwd: string; commit: string | null }>): Promise<boolean> {
     const out = await deps.runGate(taskId, projectId, legMs, at);
     return !!out && "pending" in out;
+  }
+
+  /**
+   * Asked after every pending leg: true once the card has left its delivery, with its run already ended. The
+   * slot is then free for the next card (23/12/2026, card b1e75300: back in todo, it kept one of the three for
+   * its whole measure). The run ends BEFORE the caller releases the checkout, or a queued one would start later
+   * on a folder that is gone, or that another card has taken over.
+   */
+  function abandonment(taskId: string): () => Promise<boolean> {
+    let away = 0;
+    return async () => {
+      away = inDelivery(deps.readTask(taskId)) ? 0 : away + 1;
+      if (away < AWAY_LEGS) return false;
+      log(`[node-meter] ${taskId.slice(0, 8)}: card no longer in delivery, measure dropped and slot freed`);
+      await deps.cancelGate?.(taskId);
+      return true;
+    };
   }
 
   const KIND_LABEL: Record<QueuedMeasure["kind"], string> = { review: "in review", beforeReview: "prima della review" };
@@ -239,12 +267,16 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       try {
         const task = deps.readTask(taskId);
         if (!task || !task.deliveryBranch || !task.deliveryCommit) return null;
+        // It left its delivery while it queued for the slot: no checkout, no run.
+        if (!inDelivery(task)) return undefined;
         const lease = await checkout(taskId);
         if (!lease) return null;
         try {
           const at = reattachingAt(taskId, () => lease);
+          const abandoned = abandonment(taskId);
           for (let leg = 0; leg < maxLegs; leg++) {
             if (!(await legPending(taskId, task.projectId, at))) break;
+            if (await abandoned()) return undefined;
           }
         } finally { await lease.release().catch(() => undefined); }
         await deps.recapture(taskId);
@@ -275,6 +307,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
         if (!lease) { giveUp(taskId, "nessun checkout su cui misurare"); return undefined; }
         try {
           const at = reattachingAt(taskId, () => lease!);
+          const abandoned = abandonment(taskId);
           for (let leg = 0; leg < maxLegs; leg++) {
             // The cwd can be gone under the measure (a process before tore the
             // checkout down before releasing its own lease): launching a command
@@ -289,6 +322,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
               continue;
             }
             if (!(await legPending(taskId, task.projectId, at))) break;
+            if (await abandoned()) return undefined;
           }
         } finally {
           await lease.release().catch(() => undefined);

@@ -166,6 +166,24 @@ describe("a delivery that needs no one lands itself", () => {
     expect(after.task.status).toBe("review");
   }, 30_000);
 
+  // A green card the cap refused to send back: the sweep must not read "still in review and green" as "land it".
+  // @covers KANBAN-REVIEW-BOUNCE-01
+  for (const [name, priorBounces, lands] of [["under the cap", 0, true], ["held by the bounce cap", 3, false]] as const) {
+    test(`the sweep and a green card ${name}: ${lands ? "it lands" : "it is not merged"}`, async () => {
+      const d = await deliver({ autoMerge: false });
+      for (let i = 0; i < priorBounces; i++) {
+        db.prepare("INSERT INTO task_comments (id, task_id, author, content, kind, created_at) VALUES (?, ?, 'agent:x', 'review→in_progress', 'status', ?)")
+          .run(`bounce-${i}`, d.id, "2026-11-09T10:00:00.000Z");
+      }
+      if (priorBounces) expect(svc.reviewDecision({ taskId: d.id, by: "agent:x", decision: "reject" }).status).toBe("review");
+      svc.updateBoardSettings(d.read().task.projectId, { dispatchAutoMerge: true });
+      await sweep!();
+      await Bun.sleep(80);
+      expect(merges.map((m) => m.taskId)).toEqual(lands ? [d.id] : []);
+      expect(d.read().task.status).toBe(lands ? "done" : "review");
+    }, 30_000);
+  }
+
   test("a delivery that touches only documents is a decision: it stays in review", async () => {
     const d = await deliver({ files: [{ path: "docs/piano.md", added: true }] });
     expect(merges).toEqual([]);

@@ -20,6 +20,7 @@
  * learns which servers get deleted: that rule lives in the hub's
  * `hetzner-tetto spegni` (only `offload` and `gh-runner` labels).
  */
+import { hubFetch } from '../state/hubLive';
 import { apiFetch } from './shell/net';
 
 export interface HubMachineAction {
@@ -115,7 +116,7 @@ export function remoteHubMachines(list: unknown): HubMachine[] {
 /** `null` when the hub did not answer: the caller then shows no hub rows. */
 export async function readHubMachines(): Promise<HubMachine[] | null> {
   try {
-    const r = await apiFetch('/api/hub/machines', { credentials: 'same-origin', cache: 'no-store' });
+    const r = await hubFetch('/api/hub/machines', { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) return null;
     return remoteHubMachines(await r.json());
   } catch {

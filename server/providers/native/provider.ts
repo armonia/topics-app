@@ -73,6 +73,7 @@ import { topicsHome } from "../../services/daemon-state";
 import { issueSessionTokenFile } from "../../lib/session-token";
 import {
   nativeDetachedEnabled,
+  nativeTurnsInServer,
   runDetachedTurn,
   reattachDetachedTurn,
   abortDetachedTurn,
@@ -86,9 +87,10 @@ import {
   type DetachedTurnResult,
   type ReattachOutcome,
 } from "./detached-turn";
-import type { TurnSpec } from "./turn-host";
-import type { RustHostExtras } from "./turn-spec";
+import type { TurnSpec } from "./turn-spec";
+import { TurnHostStartError } from "./turn-host-binary";
 import { hostGuards } from "./host-guards";
+import { pingFromHost, runHostedCompletion } from "./hosted-calls";
 import { deadStoreIsOpenRowsTurn } from "../../lib/boot-native-turns";
 import { deliverStrayAnswer, finalTextOfHistory } from "../../lib/stray-turn-answer";
 import type { RoundUsage } from "./turn-journal";
@@ -287,6 +289,11 @@ interface NativeSession {
    */
   turn?: Promise<{ runId?: string }>;
   model?: string;
+  /**
+   * The shared context of the last turn that brought one. Kept so that a send
+   * without it (`/compact` from the context ceiling) keeps the same prefix.
+   */
+  stableContext?: string;
   /** Quando questa sessione è stata toccata l'ultima volta. Serve allo sfratto. */
   lastUsedAt: number;
   /** Measured chars-per-token. On the SESSION and not on the turn: the turn
@@ -671,6 +678,8 @@ export class NativeProvider implements AIProvider {
        * still starts with the command (see `ProviderPayload.slashContext`).
        */
       slashContext?: string;
+      /** Context shared by every chat on the project: it goes in the system prompt (see `ProviderPayload.stableContext`). */
+      stableContext?: string;
       /** The turn's name: it rides on every end recorded here, so a late end is never taken for the next turn's. */
       turnId?: string;
       /** The message continues work already started (a resume, a nudge): an agent's compaction ceiling skips this turn. */
@@ -780,6 +789,7 @@ export class NativeProvider implements AIProvider {
     // A new turn ends the old keep-alive, whatever way this one ends.
     endKeepAlive(session);
     if (options?.model) session.model = options.model;
+    if (options?.stableContext !== undefined) session.stableContext = options.stableContext;
     const turn = this.driveTurn(sessionKey, session, handler, options, abort);
     session.turn = turn;
     return turn;
@@ -979,10 +989,13 @@ export class NativeProvider implements AIProvider {
         // registry-backed coordinator is different: it intentionally has no
         // workspace and only its five board tools, so adding that ordinary
         // note would falsely advertise web/file capabilities.
-        system: nativeSystemPrompt({
-          base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
-          delegate: !!topics && !subagentPolicy?.noDelegation,
-        }),
+        system: [
+          nativeSystemPrompt({
+            base: options?.systemPrompt, workspace: !!workspace, globalOrchestrator: !!globalOrchestrator,
+            delegate: !!topics && !subagentPolicy?.noDelegation,
+          }),
+          session.stableContext,
+        ].filter(Boolean).join("\n\n"),
         reminder: languageReminder(),
         history: session.history,
         // Passed by REFERENCE: every turn restarts from what the previous
@@ -1049,8 +1062,8 @@ export class NativeProvider implements AIProvider {
       };
       let requestedAt = Date.now();
       turnOpts.onRequestStart = () => { requestedAt = Date.now(); };
-      if (nativeDetachedEnabled()) {
-        const spec: TurnSpec & RustHostExtras = {
+      if (!nativeTurnsInServer()) {
+        const spec: TurnSpec = {
           v: 1,
           sessionKey,
           model: turnModel,
@@ -1081,26 +1094,23 @@ export class NativeProvider implements AIProvider {
         const r = await this.runDetached(sessionKey, session, spec, handler, abort, turnModel, () => {
           steer.forwardTo((item) => steerDetachedTurn(sessionKey, item));
         });
-        if (r) {
-          // The conversation comes back whole: compaction and the language
-          // reminder rewrite it in place inside the turn.
-          if (r.end) {
-            const kept = endHistory(r.end);
-            if (kept) session.history = kept;
-            if (r.end.calibration) session.calibration = r.end.calibration as Calibration;
-            if (r.end.delegation) session.delegation = createDelegationTracker(undefined, r.end.delegation);
-            // No conversation came back: the session keeps its own, and a ping on it would be a guess.
-            if (kept) this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
-          } else {
-            // No `end`: the process died and its history went with it. The
-            // next turn rebuilds the conversation from the DB.
-            detachedJournalLost = true;
-            this.sessions.delete(sessionKey);
-          }
-          recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
-          return {};
+        // The conversation comes back whole: compaction and the language
+        // reminder rewrite it in place inside the turn.
+        if (r.end) {
+          const kept = endHistory(r.end);
+          if (kept) session.history = kept;
+          if (r.end.calibration) session.calibration = r.end.calibration as Calibration;
+          if (r.end.delegation) session.delegation = createDelegationTracker(undefined, r.end.delegation);
+          // No conversation came back: the session keeps its own, and a ping on it would be a guess.
+          if (kept) this.keepCacheWarm(sessionKey, session, { model: turnModel, effort: turnEffort, maxTokens: turnMaxTokens, system: turnOpts.system, history: session.history, tools: turnOpts.tools }, r.lastRequestAt ?? requestedAt);
+        } else {
+          // No `end`: the process died and its history went with it. The
+          // next turn rebuilds the conversation from the DB.
+          detachedJournalLost = true;
+          this.sessions.delete(sessionKey);
         }
-        // null = the broker could not start it: the turn runs here, as before.
+        recordTurnEnd(sessionKey, { ...detachedTurnEnd(r), turnId: options?.turnId });
+        return {};
       }
       const out = await runAgentTurn(turnOpts, handler);
       // Only what a request body is made of: the turn's handler and signal
@@ -1166,8 +1176,10 @@ export class NativeProvider implements AIProvider {
    * lasciarle raccontare una bugia plausibile.
    */
   /**
-   * The turn in its own process. Null when the broker could not start it, so
-   * the caller runs it in-process instead of failing a turn for the broker.
+   * The turn in its own process, the only place a turn runs in when native
+   * turns are detached. A process that cannot start, for its binary
+   * (`TurnHostStartError`) or for the broker, throws: the turn fails in the chat
+   * with the reason, never moves into the server.
    */
   private async runDetached(
     sessionKey: string,
@@ -1177,7 +1189,7 @@ export class NativeProvider implements AIProvider {
     abort: AbortController,
     model: string,
     onStarted?: () => void,
-  ): Promise<DetachedTurnResult | null> {
+  ): Promise<DetachedTurnResult> {
     session.detached = true;
     this.detachedLive.add(sessionKey);
     try {
@@ -1189,8 +1201,10 @@ export class NativeProvider implements AIProvider {
         onStarted,
       });
     } catch (err) {
-      console.warn(`[native] ${sessionKey}: could not start the turn in its own process, running it in the server:`, err instanceof Error ? err.message : err);
-      return null;
+      const why = err instanceof Error ? err.message : String(err);
+      console.error(`[native] ${sessionKey}: ${why}`);
+      if (err instanceof TurnHostStartError) throw err;
+      throw new Error(`The turn could not start: the process that hosts the turns did not answer (${why}). Try again in a minute. If it keeps happening, that process is stuck: end the one with "ai-bridge" in its command line and Topics starts a new one at the next message. Restarting the server does not replace it.`);
     } finally {
       session.detached = false;
       // `stop()` clears the set on shutdown: a turn still running stays in
@@ -1336,20 +1350,23 @@ export class NativeProvider implements AIProvider {
     // so the sum of the rounds is the bill, the price of their total is not.
     // Null as soon as one round cannot be priced.
     const priced: { usd: number | null } = { usd: 0 };
-    const out = await runAgentTurn(
+    const signal = options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined;
+    const onRoundUsage = (round: RoundUsage) => {
+      const usd = apiCallCostUsd(model, round);
+      priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
+    };
+    const workspace = this.config.defaultWorkspace ?? "";
+    const out = !nativeTurnsInServer() ? await runHostedCompletion({ purpose: options?.purpose, history, model, effort: options?.reasoningEffort, workspace, signal }, onRoundUsage) : await runAgentTurn(
       {
         model,
         effort: options?.reasoningEffort,
-        signal: options?.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined,
+        signal,
         history,
         tools: () => [],
         // Sent once, never continued: no cache write on the last message.
         cacheMode: "oneShot",
-        toolContext: { workspace: this.config.defaultWorkspace ?? "" },
-        onRoundUsage: (round) => {
-          const usd = apiCallCostUsd(model, round);
-          priced.usd = priced.usd === null || usd === null ? null : priced.usd + usd;
-        },
+        toolContext: { workspace },
+        onRoundUsage,
       },
       {
         onTextDelta: (c) => { text += c; },
@@ -1433,7 +1450,7 @@ export class NativeProvider implements AIProvider {
         const token = await getAccessToken();
         if (!token || !waiting() || expired()) return;
         const startedAt = Date.now();
-        const u = await pingPromptCache(opts, token, session.workspace);
+        const u = !nativeTurnsInServer() ? await pingFromHost(opts, session.workspace) : await pingPromptCache(opts, token, session.workspace);
         touchedAt = startedAt;
         pings++;
         console.log(
@@ -1559,9 +1576,16 @@ function readTopicAutonomy(sessionKey: string): string | null {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the database module is loaded at the first call, not when the provider registers
     const { getDatabase } = require("../../db");
     const row = getDatabase()
-      .prepare("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1")
-      .get(sessionKey) as { autonomy_level?: string | null } | undefined;
-    return row?.autonomy_level ?? null;
+      .prepare("SELECT autonomy_level, permission_policy, project_path FROM topics WHERE session_key = ? LIMIT 1")
+      .get(sessionKey) as { autonomy_level?: string | null; permission_policy?: string | null; project_path?: string | null } | undefined;
+    if (!row) return null;
+    // The permission policy (topic, project, app default) sits above the level.
+    // «Approva per me» has no reviewer channel in this engine: it keeps the
+    // topic's own level, which already carries the engine's fixed refusals.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded at the first call, like the database
+    const { effectivePolicyForTopic, legacyAutonomyForPolicy } = require("../../lib/permission-policy");
+    // The stored level can lag the policy (a leftover «yolo» under a stricter default): the policy decides.
+    return legacyAutonomyForPolicy(effectivePolicyForTopic(getDatabase(), row));
   } catch {
     return null;
   }

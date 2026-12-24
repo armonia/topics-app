@@ -125,6 +125,9 @@ process.env.TOPICS_USAGE_HISTORY_DIR = join(tmpdir(), "quota-history");
  */
 delete process.env.TOPICS_AI_BRIDGE;
 delete process.env.TOPICS_AI_BRIDGE_SOCKET;
+// With the broker on by default a provider under test would start a real turn
+// process; a file that wants one deletes this.
+process.env.TOPICS_NATIVE_DETACHED = "0";
 
 /**
  * 30s: sei volte il default di bun. Il numero e' una misura, non un gusto. Col

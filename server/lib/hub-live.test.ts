@@ -126,6 +126,23 @@ describe("HUBBR-02: hub live data on the WebSocket", () => {
     expect(snap.pc!.data).toBeUndefined();
   });
 
+  test("the frames of a hub that answers nothing say it is down; one unreadable topic does not", async () => {
+    const h = harness();
+    await h.live.tick();
+    h.frames.length = 0;
+    h.setDown(true);
+    await h.live.tick();
+    expect(h.frames.map((f) => f.down)).toEqual(Array(N).fill(true));
+    h.setDown(false);
+    h.answers.mac = undefined; // no JSON body: this topic alone cannot be read
+    h.frames.length = 0;
+    await h.live.tick();
+    const mac = h.frames.find((f) => f.topic === "mac")!;
+    expect(typeof mac.error).toBe("string");
+    expect(mac.down).toBeUndefined();
+    expect(h.frames.filter((f) => f.data !== undefined).length).toBe(N - 1);
+  });
+
   test("the forecast keeps the sentence and whether it runs out within a day; the PC keeps its state alone", async () => {
     const h = harness();
     await h.live.tick();

@@ -8,17 +8,18 @@
  * - Build a minimal `AppContext` mock exposing only the methods/properties
  *   `assembleTopicContext` actually consumes.
  * - Each test owns its own tmpdir; cleanup in `afterAll`.
- * @covers CTX-GOAL-01, GLOBAL-ORCHESTRATOR-CONTEXT-01, HISTBUILD-01
+ * @covers CTX-GOAL-01, CTX-REPLY-01, GLOBAL-ORCHESTRATOR-CONTEXT-01, HISTBUILD-01
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
 import type { AppContext, StoredMessage, Topic, TopicsData, TopicsFilter } from "../types";
-import { assembleTopicContext } from "./assemble";
+import { assembleTopicContext, REPLY_SHAPE_LINE } from "./assemble";
+import { composeSystemSlots } from "./adapt";
 import { replaceSteps, setGoal } from "../services/goals";
 import { initDatabase, closeDatabase } from "../db";
 import { updateAppSettings } from "../services/app-settings";
@@ -1240,5 +1241,23 @@ describe("assembleTopicContext — la lingua delle risposte", () => {
     updateAppSettings({ outputLanguage: "en" });
     const block = assemble().systemBlocks.find((b) => b.id === "synthetic:output-language")!;
     expect(block.content).toBe(languageDirective("en"));
+  });
+});
+
+describe("the reply shape line (CTX-REPLY-01)", () => {
+  it("reaches a provider with no control tools, after composition", () => {
+    const baseDir = mkdtempSync(join(tmpdir(), "reply-shape-"));
+    try {
+      const topic = makeTopic({ id: "reply-shape", sessionKey: "topic:reply-shape" });
+      const env = assembleTopicContext(
+        makeMockCtx({ baseDir, appDataDir: baseDir, topic, messages: [] }),
+        { sessionKey: topic.sessionKey, providerName: "codex", providerStrategy: "history-aware" },
+      );
+      const slot = composeSystemSlots(env.systemBlocks).find((s) => s.slot === "reply-shape");
+      expect(slot?.content).toBe(REPLY_SHAPE_LINE);
+      expect(REPLY_SHAPE_LINE).not.toContain("\u2014");
+    } finally {
+      rmSync(baseDir, { recursive: true, force: true });
+    }
   });
 });

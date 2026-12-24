@@ -277,7 +277,8 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     expect(git(origin, "rev-parse", BRANCH)).toBe(tip);
 
     // Environmental, or any other reason (a `manual` removal, the last one of #4143 live): the board
-    // does not realign, push or re-arm. The land waits; putting it back in the queue is not its business.
+    // does not realign or push. The land waits; only a proven infrastructure fall asks GitHub to take
+    // the head back, once (here the port refuses, so nothing is enqueued).
     for (const [json, jobs] of [[ejected(tip), [nodeHung]], [ejected(tip, "manual"), []], [ejected(tip, "manual"), [demoRed]], [ejected(tip, "failed_checks", 2), [nodeHung]]] as const) {
       const wait = await board(json, [...jobs]).tryMerge("t-demo", "Demo della landing");
       expect(wait).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
@@ -289,8 +290,8 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
 
     // Control: once the agent commits a fix the tip is past the ejected head, and the branch is realigned as before.
     git(dir, "switch", "-q", BRANCH); commit(dir, "demo-fix.txt"); git(dir, "switch", "-q", "main");
-    // Nothing above, the red case and the four waiting cases included, reached GitHub to re-arm or change the PR.
-    expect(calls).toEqual([]);
+    // Nothing above, the red case and the four waiting cases included, re-armed or changed the PR.
+    expect(calls.filter((c) => !/^(repo|requeueState)\(/.test(c))).toEqual([]);
     const fixed = await board(ejected(tip), [demoRed]).realign("t-demo");
     expect(fixed).toMatchObject({ ok: true, commit: expect.any(String) });
   }, WITH_REAL_GIT);
@@ -318,5 +319,78 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const after = await board("2026-12-21T07:00:00Z").tryMerge("t-demo", "Demo");
     expect(after).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
     expect(calls).toEqual(["requeueState(4959)", `enqueue(PR_4959, ${tip})`]);
+  }, WITH_REAL_GIT);
+
+  // One case per removal an approval puts back in the queue (LAND-23): narrowing the rule turns one red.
+  const approvalBoard = (reason: string, approvals: { approvedAt: string; forcedAt?: string }, mergeable = "MERGEABLE") => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    const calls: string[] = [];
+    const port = {
+      repo: async () => ({ ok: true as const, value: "o/r" }),
+      requeueState: async () => ({ ok: true as const, value: { id: "PR_4959", headRefOid: tip, mergeable, requiredRed: [] } }),
+      enqueuePullRequest: async (_c: string, id: string, head: string) => { calls.push(`enqueue(${id}, ${head})`); return { ok: true as const, value: "enqueued" as const }; },
+    } as unknown as GithubPort;
+    const removed = JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4959, state: "OPEN", headRefOid: tip,
+      timelineItems: { nodes: [{ __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason, createdAt: "2026-12-21T02:32:00Z" }] },
+    });
+    const land = () => landOn(dir, { cardPullRequest: github(removed), githubPort: () => port, staticGates: async () => null,
+      approvedAt: () => approvals.approvedAt, forcedAt: () => approvals.forcedAt ?? null }).tryMerge("t-demo", "Demo");
+    return { land, calls, enqueued: `enqueue(PR_4959, ${tip})` };
+  };
+  const BEFORE = "2026-12-21T02:00:00Z";
+  const AFTER = "2026-12-21T07:00:00Z";
+
+  test.each(["merge_conflict", "queue_cleared", "roll_back", "branch_protections", ""])(
+    "(e) removal '%s', mergeable again: a later approval re-arms it, an earlier one does not", async (reason) => {
+      const early = approvalBoard(reason, { approvedAt: BEFORE });
+      expect(await early.land()).toMatchObject({ status: "skipped", code: "pull-request-waiting-ci" });
+      expect(early.calls).toEqual([]);
+      const late = approvalBoard(reason, { approvedAt: AFTER });
+      expect(await late.land()).toMatchObject({ code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
+      expect(late.calls).toEqual([late.enqueued]);
+    }, WITH_REAL_GIT);
+
+  test("(e) a forced approval after a removal by hand re-arms it too", async () => {
+    const forced = approvalBoard("manual", { approvedAt: BEFORE, forcedAt: AFTER });
+    expect(await forced.land()).toMatchObject({ note: expect.stringContaining("rimessa in coda") });
+    expect(forced.calls).toEqual([forced.enqueued]);
+  }, WITH_REAL_GIT);
+
+  test("(e) a pull request still in conflict is not enqueued, and the land says why", async () => {
+    const stuck = approvalBoard("merge_conflict", { approvedAt: AFTER }, "CONFLICTING");
+    expect(await stuck.land()).toMatchObject({ code: "pull-request-waiting-ci", reason: expect.stringContaining("CONFLICTING") });
+    expect(stuck.calls).toEqual([]);
+  }, WITH_REAL_GIT);
+
+  test("(e) failed checks: a plain approval never re-arms, one forced over the red does, once", async () => {
+    const { dir } = behindRepo();
+    const tip = git(dir, "rev-parse", BRANCH);
+    const calls: string[] = [];
+    const port = {
+      repo: async () => ({ ok: true as const, value: "o/r" }),
+      requeueState: async () => ({ ok: true as const, value: { id: "PR_4965", headRefOid: tip, mergeable: "MERGEABLE", requiredRed: [] } }),
+      enqueuePullRequest: async (_c: string, id: string, head: string) => { calls.push(`enqueue(${id}, ${head})`); return { ok: true as const, value: "enqueued" as const }; },
+    } as unknown as GithubPort;
+    const red: GithubJob = { id: 9301, name: "e2e (6)", status: "completed", conclusion: "failure",
+      steps: [{ name: "Run E2E tests (Playwright)", status: "completed", conclusion: "failure" }] };
+    const thrownOut = JSON.stringify({
+      mergeCommit: null, mergeQueueEntry: null, mergedAt: null, number: 4965, state: "OPEN", headRefOid: tip,
+      timelineItems: { nodes: [{ __typename: "AddedToMergeQueueEvent" }, { __typename: "RemovedFromMergeQueueEvent", reason: "failed_checks", createdAt: "2026-12-22T10:06:00Z" }] },
+    });
+    const board = (forcedAt: string | null) => landOn(dir, { cardPullRequest: github(thrownOut), githubPort: () => port, staticGates: async () => null,
+      approvedAt: () => "2999-01-01T00:00:00Z", forcedAt: () => forcedAt,
+      ejection: { repo: async () => ({ ok: true as const, value: "o/r" }), evidence: async (): Promise<{ ok: true; value: EjectionEvidence }> => ({ ok: true, value: {
+        run: { id: 1, html_url: "u" }, jobs: [red], log: async () => "", pullRequest: async () => ({ ok: true as const, value: { touched: [], green: false } }),
+      } }) } });
+
+    await board(null).tryMerge("t-demo", "Demo");
+    expect(calls).toEqual([]);
+    expect(await board("2999-01-01T00:00:00Z").tryMerge("t-demo", "Demo")).toMatchObject({ code: "pull-request-waiting-ci", note: expect.stringContaining("rimessa in coda") });
+    expect(calls).toEqual([`enqueue(PR_4965, ${tip})`]);
+    // Forced BEFORE the removal: the removal stands.
+    await board("2000-01-01T00:00:00Z").tryMerge("t-demo", "Demo");
+    expect(calls).toHaveLength(1);
   }, WITH_REAL_GIT);
 });

@@ -11,7 +11,7 @@
  * offers a message to it (`offerSteer`); the agent loop takes what is waiting
  * at its next round boundary (after the tool results, before the next model
  * call) and appends it to the history as the person's words. A detached turn
- * (`turn-host.ts`) gets the message, with what the server needs to write its
+ * (the Rust turn host, `native/turn-host`) gets the message, with what the server needs to write its
  * row, over its control channel, and names on its journal what it took and,
  * at its end, what it left: so a server that restarted while the host ran
  * still writes the row, or still sends the message on.

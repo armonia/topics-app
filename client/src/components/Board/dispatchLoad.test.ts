@@ -44,6 +44,7 @@ const machine = (over: Partial<DispatchCapacity> = {}): DispatchCapacity => ({
 const stateWith = (running: number, over: Partial<GlobalDispatchCapState> = {}): GlobalDispatchCapState => ({
   cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 },
   checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB,
+  defaults: null,
   capacity: machine({ running }),
   saving: false,
   spend: null,
@@ -75,7 +76,7 @@ describe('dispatchLoadReading', () => {
   });
 
   test('no probe yet in auto: nothing is drawn as full, and nothing is invented', () => {
-    const r = dispatchLoadReading({ cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 }, capacity: null, saving: false, spend: null, checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB });
+    const r = dispatchLoadReading({ cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 }, capacity: null, saving: false, spend: null, checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB, defaults: null });
     expect(r.loading).toBe(true);
     expect(r.fill).toBe(0);
     expect(loadWordKey(r)).toBe('board.gauge.reading');

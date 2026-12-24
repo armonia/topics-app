@@ -19,9 +19,10 @@ test('a POST acknowledgement appears immediately and an earlier GET cannot erase
   const task = await created.json();
   tasks.push(task.id);
   const detailPath = `/api/boards/${projectId}/tasks/${task.id}`;
+  // `forPerson`: an agent comment is otherwise a note folded under «Details», and these rows must fill the thread.
   for (let index = 0; index < 12; index++) {
     const response = await request.post(`${detailPath}/comments`, {
-      data: { content: `Earlier discussion ${index + 1}. ${'The source editor needs a clear relationship between the table and the chart. '.repeat(8)}`, quiet: true },
+      data: { content: `Earlier discussion ${index + 1}. ${'The source editor needs a clear relationship between the table and the chart. '.repeat(8)}`, quiet: true, forPerson: true },
     });
     expect(response.ok()).toBe(true);
   }
@@ -121,7 +122,7 @@ test('another client updates the open conversation through the task broadcast', 
   const drawer = page.getByTestId('task-detail-drawer');
   await expect(drawer.getByText('Shared task conversation', { exact: true }).first()).toBeVisible();
   const reply = 'Comment from the other collaborator';
-  const response = await request.post(`/api/boards/${projectId}/tasks/${task.id}/comments`, { data: { content: reply, quiet: true } });
+  const response = await request.post(`/api/boards/${projectId}/tasks/${task.id}/comments`, { data: { content: reply, quiet: true, forPerson: true } });
   expect(response.ok()).toBe(true);
   await expect(drawer.getByText(reply, { exact: true })).toBeVisible();
   await expect(drawer.getByText(reply, { exact: true })).toHaveCount(1);

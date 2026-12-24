@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { Globe2, ShieldCheck, UserPlus } from 'lucide-react';
 import { useT } from '@/hooks/useT';

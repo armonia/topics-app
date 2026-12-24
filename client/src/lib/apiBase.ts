@@ -1,4 +1,5 @@
 import { apiFetch } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
 import type { HealthSubsystem } from '../../../shared/system-health';
 
 // Relative on web/PWA/Electron (same-origin). Under the Tauri desktop shell the
@@ -73,7 +74,7 @@ export function apiErrorCode(err: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
-async function send(endpoint: string, options: RequestInit): Promise<Response> {
+async function send(endpoint: string, options: GestureInit): Promise<Response> {
   const headers = {
     'Content-Type': 'application/json',
     ...options.headers,
@@ -101,7 +102,7 @@ async function jsonOrThrow<T>(response: Response): Promise<T> {
   return response.json();
 }
 
-export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(endpoint: string, options: GestureInit = {}): Promise<T> {
   return jsonOrThrow<T>(await send(endpoint, options));
 }
 

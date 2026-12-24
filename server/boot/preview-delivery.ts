@@ -28,7 +28,7 @@ import { resolveDeliveryReference } from "../services/task-delivery-reference";
 import { cardOwnBranchesOf } from "../services/card-own-branches";
 import { subagentBranchesOf } from "../lib/subagent-store";
 import { getDatabase } from "../db";
-import { lastApprovalAt } from "../services/landing-path";
+import { lastApprovalAt, lastForcedApprovalAt } from "../services/landing-path";
 import { resolveDeliveryBranch, type DeliveryBranchDeps } from "../services/delivery-branch-ref";
 import { buildProjectCandidates, resolveProjectPath } from "../services/project-path-resolver";
 import { ownBranchFiles, ownCommitFiles } from "../routes/tasks";
@@ -377,6 +377,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
     defaultBranchOf: integrationBranchSync,
     // The clock of a real approval (the review route writes it): a re-delivery of the same commit is not one.
     approvedAt: (taskId) => lastApprovalAt(ctx.db, taskId),
+    forcedAt: (taskId) => lastForcedApprovalAt(ctx.db, taskId),
     resolveTaskMerge: (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt || wt.mode !== "branch" || !wt.branchName) return null;

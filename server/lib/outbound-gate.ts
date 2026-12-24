@@ -207,6 +207,25 @@ export function findWaitingToolRow(
   return null;
 }
 
+/**
+ * How long a confirmation waits for the row of its own tool. The turn runs in
+ * another process: the tool's call can reach this route before the journal
+ * event that writes its row, and on a busy machine it often does. Reading "not
+ * there yet" as "nobody to ask" refused one send in two.
+ */
+const ROW_WAIT_MS = 10_000;
+const ROW_POLL_MS = 50;
+
+/** The row of the waiting tool, given a limited time to land. Null = there is none, and nobody can be asked on it. */
+async function waitForToolRow(deps: OutboundGateDeps, request: ConfirmRequest): Promise<WaitingToolRow | null> {
+  const deadline = Date.now() + Math.min(ROW_WAIT_MS, request.legMs);
+  for (;;) {
+    const target = findWaitingToolRow(deps.lastToolRow(request.sessionKey, request.toolName), request.toolName);
+    if (target || Date.now() >= deadline) return target;
+    await new Promise((r) => setTimeout(r, ROW_POLL_MS));
+  }
+}
+
 export interface OutboundGateDeps {
   db: Database;
   /** Writes the quick-reply comment in a card thread. */
@@ -529,6 +548,28 @@ async function confirmHeld(
   // ours to close and nothing of anybody else's to touch.
   if (busy && !asked) return { state: "refused", reason: CARD_HELD_REASON };
 
+  // The row of the tool that is waiting, for the chat panel. BEFORE the
+  // rendez-vous: until there is a question on screen this request has opened
+  // nothing that another could join or cut. On a card the question is already
+  // in the thread, so its row is only looked for once.
+  const legStarted = Date.now();
+  const target = asked
+    ? findWaitingToolRow(deps.lastToolRow(request.sessionKey, request.toolName), request.toolName)
+    : await waitForToolRow(deps, request);
+
+  if (!asked && !target) {
+    // Neither road exists: no card thread and no row to paint on. Waiting on
+    // would be a question nobody can see, held open for nothing, so it is
+    // refused, with the reason, which is the only honest answer. Only an
+    // earlier leg of this request can have a rendez-vous to close: one opened
+    // by somebody else while this waited is not touched.
+    if (request.hold) cancelAsk(request.sessionKey, "nowhere to ask");
+    return {
+      state: "refused",
+      reason: "there is no card thread and no visible tool row to ask on: nobody could confirm",
+    };
+  }
+
   // No expiry here: the rendez-vous has none (29/09). A confirmation left
   // unanswered is bounded by its own leg budget (`outbound-tools.ts`), which
   // refuses the send with its reason: for an irreversible action, silence is
@@ -537,25 +578,11 @@ async function confirmHeld(
 
   const schema = schemaFor(request);
 
-  // The chat panel, on the row of the tool that is waiting.
-  const target = findWaitingToolRow(deps.lastToolRow(request.sessionKey, request.toolName), request.toolName);
   if (target) {
-    asked = true;
     hold.toolCallId = target.toolCallId;
     if (!target.alreadyWaiting) {
       deps.paint({ sessionKey: request.sessionKey, toolCallId: target.toolCallId, schema, rowId: target.rowId });
     }
-  }
-
-  if (!asked) {
-    // Neither road exists: no card thread and no row to paint on. Waiting here
-    // would be a question nobody can see, held open for nothing — so it is
-    // refused NOW, with the reason, which is the only honest answer.
-    cancelAsk(request.sessionKey, "nowhere to ask");
-    return {
-      state: "refused",
-      reason: "there is no card thread and no visible tool row to ask on: nobody could confirm",
-    };
   }
 
   try {
@@ -567,7 +594,8 @@ async function confirmHeld(
     // generic question left unanswered. `target` is the row this confirmation is
     // drawn on, which is the identity `/api/chat/tool-response` carries back.
     const answers = await waitForAnswer(request.sessionKey, {
-      timeoutMs: request.legMs,
+      // The wait for the row is part of this leg: the caller's own limit counts from the request.
+      timeoutMs: Math.max(1, request.legMs - (Date.now() - legStarted)),
       ...(target ? { toolCallId: target.toolCallId } : {}),
     });
     // THIS QUESTION IS OVER, whatever the answer says, and the card has to say
