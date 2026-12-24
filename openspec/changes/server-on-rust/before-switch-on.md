@@ -13,6 +13,7 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 - **Push.** L'invio ignora `HTTP(S)_PROXY`.
 
 - **Dispositivi abbinati.** HEAD, richieste firmate e richieste che il cancello deve annotare (`touch`, `markNode`) finiscono nel 501: un telefono abbinato smetterebbe di funzionare. Sta in `server-rs`, letto nel codice e in parte non provato.
+- **Allarme della pagina.** Il controllo dell'app servita guarda `server-rs/public` invece di `TOPICS_PUBLIC_DIR`: dà l'allarme anche quando la pagina risponde.
 - **Eventi ai client.** `ctx.events` va collegato a `server-hub`, altrimenti gli aggiornamenti dal vivo si perdono.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
