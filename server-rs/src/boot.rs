@@ -193,10 +193,29 @@ fn boot_commit(root: &Path) -> Option<String> {
     (sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some(sha)
 }
 
+/// `probePort`, which knows Topics by the shape of `/api/system/presence`.
+/// While that route is not ported, a Topics without Bun says so in its 501, and
+/// that answer is Topics too: without this the start would call itself a
+/// stranger.
+async fn who_answers(port: u16) -> topics_server_mcp::squatter::PortVerdict {
+    use topics_server_mcp::squatter::{probe_port, PortVerdict, ProbePortDeps, RealProbeDeps, PROBE_ROUTE};
+    let deps = RealProbeDeps { own_pid: std::process::id().into() };
+    let outcome = probe_port(port, &deps).await;
+    if !matches!(outcome, PortVerdict::Stranger { .. }) {
+        return outcome;
+    }
+    for scheme in ["https", "http"] {
+        if let Ok(Some(answer)) = deps.ask(&format!("{scheme}://127.0.0.1:{port}{PROBE_ROUTE}")).await {
+            return if answer.body.contains(&format!("not ported: GET {PROBE_ROUTE}")) { PortVerdict::Ours } else { outcome };
+        }
+    }
+    outcome
+}
+
 /// The listeners, with Bun's answer to a taken port: a confirmed stranger earns
 /// an ephemeral one, another Topics or an unknown holder ends the start.
 async fn bind(config: &mut Config) -> Result<listen::Listeners, Error> {
-    use topics_server_mcp::squatter::{probe_port, PortVerdict, RealProbeDeps};
+    use topics_server_mcp::squatter::PortVerdict;
     use topics_server_shared::ports::PortVerdict as Said;
     let error = match listen::bind(config).await {
         Ok(listeners) => return Ok(listeners),
@@ -206,7 +225,7 @@ async fn bind(config: &mut Config) -> Result<listen::Listeners, Error> {
     if configured == 0 || error.downcast_ref::<listen::PortInUse>().is_none_or(|taken| taken.port != configured) {
         return Err(error);
     }
-    let outcome = match probe_port(configured, &RealProbeDeps { own_pid: std::process::id().into() }).await {
+    let outcome = match who_answers(configured).await {
         PortVerdict::Stranger { pid, command } => {
             eprintln!(
                 "[Daemon] port {configured} is held by a foreign process (pid {}, {}): moving to an ephemeral port",
@@ -278,10 +297,8 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     // Who really answers on our port: a more specific IPv4 bind of another
     // program takes the connections without any bind failing. Said, never killed.
     tokio::spawn(async move {
-        use topics_server_mcp::squatter::{probe_port, verdict_message, RealProbeDeps};
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let outcome = probe_port(port, &RealProbeDeps { own_pid: std::process::id().into() }).await;
-        if let Some(message) = verdict_message(port, &outcome) {
+        if let Some(message) = topics_server_mcp::squatter::verdict_message(port, &who_answers(port).await) {
             eprintln!("{message}");
         }
     });
