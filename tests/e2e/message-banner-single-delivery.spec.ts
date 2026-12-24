@@ -34,6 +34,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { runChatTurn } from "./helpers/attention";
 import { hermetic } from "./fixtures/hermetic";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -163,7 +164,7 @@ test.describe.serial("un annuncio — una consegna per epoca, non per finestra",
 
     test.info().annotations.push({ type: "spec", description: "CHAT-BANNER-01" });
     const ctx = await browser.newContext({
-      recordVideo: { dir: VIDEO_DIR, size: { width: 1280, height: 800 } },
+      ...recordVideoIfAllowed({ dir: VIDEO_DIR, size: { width: 1280, height: 800 } }),
     });
     const topicName = `Banner Once ${Date.now()}`;
     const topic = await createTopic(request, topicName, { provider: "claude-code" });

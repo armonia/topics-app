@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { fakeTauriShell } from './helpers/fake-tauri-shell';
 import { hermetic } from './fixtures/hermetic';
 import { resetPaneStore } from './helpers/api-fixtures';
+import { serviceWorkerActivated } from './helpers/service-worker';
 import { E2E_BASE } from './helpers/test-server';
 import { OPEN_IN_APP_PATH } from '../../shared/desktop-handoff';
 
@@ -177,7 +178,7 @@ test.describe('from the second visit on, with the service worker in control', ()
     // First visit: boot.js installs the worker, the reload hands it the page.
     await page.goto('/');
     await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 15_000 });
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await serviceWorkerActivated(page);
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
 
