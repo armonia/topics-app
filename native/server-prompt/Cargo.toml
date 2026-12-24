@@ -1,0 +1,18 @@
+[package]
+name = "topics-server-prompt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The context handed to an agent: assembly, per-provider shaping, message thread, memory stores and the memory gate."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+sha2 = "0.10"
+unicode-normalization = "0.1.25"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
