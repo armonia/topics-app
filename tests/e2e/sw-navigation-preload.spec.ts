@@ -150,14 +150,18 @@ test('a server that restarts serves the new page, one that stays down the offlin
   await expect(page.locator('#root')).toHaveText('second build');
 });
 
-test('with the server down the app never opens in pieces: whole after two visits, not at all after one', async ({ page }) => {
+test('with the server down the app never opens in pieces: whole after two visits, not at all after one', async ({ context, page }) => {
   // Each navigation waits out the worker's retries, about 7 s.
   test.slow();
   server.scripted = true;
   await visitOnce(page);
   await expect(page.locator('#root')).toHaveText('first build');
   server.down = true;
-  await expect(page.goto(`${server.origin}/task/any`)).rejects.toThrow();
+  // In a tab of its own: Chromium loads its error page after the failure, and that
+  // would interrupt the next navigation of the same tab.
+  const tab = await context.newPage();
+  await expect(tab.goto(`${server.origin}/task/any`)).rejects.toThrow();
+  await tab.close();
 
   server.down = false;
   await page.goto(server.origin);
