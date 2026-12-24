@@ -111,8 +111,28 @@ mod terminals;
 mod browser_api;
 mod hub;
 
+/// What the routes get without Bun: this process writes every table.
+pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, secret: &str) -> Ctx {
+    let bun = Bun::new(port, secret);
+    Ctx {
+        db: Db::new(Some(database), [topics_server_core::SOLE_WRITER.to_string()]),
+        home: dirs::home(),
+        data_dir: dirs::data_dir(&config.root),
+        caller: Asker::unknown(),
+        events: Events::new(bun.clone()),
+        bun,
+    }
+}
+
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
+    if let Some(solo) = &app.solo {
+        let ported = solo.router();
+        // A layer on a router without routes is a panic.
+        if ported.has_routes() {
+            routes = routes.merge(ported.with_state(solo.ctx.clone()).route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
+        }
+    }
     if let Some(enabled) = &app.slices {
         for slice in &enabled.slices {
             // The app socket needs the proxy and no guard: Bun decides who opens it.
