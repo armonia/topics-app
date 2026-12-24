@@ -2,7 +2,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
 const BINARY = process.platform === "win32" ? "parity_product.exe" : "parity_product";
 export const DRIVER = process.env.TOPICS_PRODUCT_DRIVER ?? join(import.meta.dir, "target/debug", BINARY);
@@ -16,12 +15,19 @@ export function startDriver(env: Record<string, string | undefined> = process.en
   let ports: Ports = {};
   let done: ((reply: Reply) => void) | null = null;
   const send = (message: unknown) => child.stdin!.write(`${JSON.stringify(message)}\n`);
-  createInterface({ input: child.stdout! }).on("line", (line) => {
+  // Split on \n alone: a line reader would also cut at U+2028 inside a JSON string.
+  const onLine = (line: string) => {
     const message = JSON.parse(line);
     if (!message.call) return done?.(message);
     const port = ports[message.call];
     if (!port) throw new Error(`no fake port ${message.call}`);
     send({ ret: port(...message.args) ?? null });
+  };
+  let pending = "";
+  child.stdout!.setEncoding("utf8").on("data", (data: string) => {
+    const lines = (pending + data).split("\n");
+    pending = lines.pop()!;
+    lines.forEach(onLine);
   });
   child.on("exit", (code) => done?.({ err: `driver exited with ${code}` }));
   return {
