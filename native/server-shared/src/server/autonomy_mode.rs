@@ -10,6 +10,9 @@ pub fn permission_mode_for_autonomy(level: Option<&str>) -> &'static str {
     match level {
         Some("ask") => "plan",
         Some("auto-apply") => "acceptEdits",
+        // «Approva per me»: the CLI asks for everything that is not read-only,
+        // Bash included, because every request goes to the reviewer.
+        Some("review") => "default",
         _ => DEFAULT_PERMISSION_MODE,
     }
 }

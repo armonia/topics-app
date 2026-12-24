@@ -26,6 +26,7 @@ pub mod native_parity;
 pub mod orgs;
 pub mod outbound_gate;
 pub mod path_containment;
+pub mod permission_policy;
 pub mod person_signature;
 pub mod principals;
 pub mod project_identity;

@@ -1,9 +1,9 @@
 //! Port of `unbash/dist/lexer.js`, function by function.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::{ansi_c, arith, blown, enter, slice, trim, u, Arith, Param, ParseError, Part, Region, Src, Sub, Word, U};
+use super::{ansi_c, arith, blown, enter, slice, trim, u, Arith, HeredocBody, Param, ParseError, Part, Region, Src, Sub, Word, U};
 
 pub const MAX_SYNTAX_NESTING: u32 = 256;
 
@@ -148,7 +148,7 @@ struct HereDoc {
     delimiter: U,
     strip: bool,
     quoted: bool,
-    target: Option<Rc<RefCell<Option<U>>>>,
+    target: Option<(Rc<RefCell<Option<U>>>, Rc<Cell<Option<HeredocBody>>>)>,
 }
 
 /// What `readDollar` and `readBacktickExpansion` leave behind.
@@ -935,10 +935,31 @@ impl Lexer {
         Sub::new(text, operator, region)
     }
 
-    pub fn register_heredoc_target(&mut self, target: Rc<RefCell<Option<U>>>) {
+    pub fn register_heredoc_target(&mut self, content: Rc<RefCell<Option<U>>>, body: Rc<Cell<Option<HeredocBody>>>) {
         if let Some(hd) = self.pending.iter_mut().find(|h| h.target.is_none()) {
-            hd.target = Some(target);
+            hd.target = Some((content, body));
         }
+    }
+
+    /// `buildHereDocParts`, expansions only: quotes are plain text in a body.
+    pub fn build_heredoc_expansions(&mut self, from: usize, to: usize) -> Vec<Part> {
+        self.build_parts = true;
+        let mut found = Vec::new();
+        let mut i = from;
+        while i < to && !blown() {
+            let ch = self.at(i);
+            if ch == BACKSLASH && i + 1 < to && matches!(self.at(i + 1), DOLLAR | BACKTICK | BACKSLASH) {
+                i += 2;
+            } else if ch == DOLLAR || ch == BACKTICK {
+                self.pos = i;
+                let part = if ch == DOLLAR { self.read_dollar().part } else { self.read_backtick().part };
+                found.extend(part.filter(|p| !matches!(p, Part::Literal { .. })));
+                i = self.pos.max(i + 1);
+            } else {
+                i += 1;
+            }
+        }
+        found
     }
 
     pub fn read_test_regex_word(&mut self) -> (usize, usize) {
@@ -1475,8 +1496,9 @@ impl Lexer {
         for hd in std::mem::take(&mut self.pending) {
             let from = self.pos;
             let to = self.skip_heredoc_body(&hd.delimiter, hd.strip, false, false);
-            if let Some(target) = hd.target {
-                *target.borrow_mut() = Some(self.slice(from, to));
+            if let Some((content, body)) = hd.target {
+                *content.borrow_mut() = Some(self.slice(from, to));
+                body.set(Some(HeredocBody { from, to, quoted: hd.quoted }));
             }
         }
     }

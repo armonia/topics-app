@@ -62,6 +62,38 @@ pub fn list_grant_patterns(db: &Connection) -> Vec<String> {
     list_tool_grants(db).iter().filter_map(|g| g["pattern"].as_str().map(str::to_string)).collect()
 }
 
+/// The rules granted for one project only; empty when the table is missing.
+pub fn list_project_grant_patterns(db: &Connection, project_id: &str) -> Vec<String> {
+    let read = || -> rusqlite::Result<Vec<String>> {
+        let mut statement = db.prepare("SELECT pattern FROM project_tool_grants WHERE project_id = ?")?;
+        let rows = statement.query_map([project_id], |row| row.get(0))?;
+        rows.collect()
+    };
+    read().unwrap_or_default()
+}
+
+/// «Always allow in this project»: same pattern rules as the global one.
+pub fn add_project_tool_grant(db: &Connection, project_id: &str, pattern: &str, session_key: Option<&str>, now_ms: i64) -> bool {
+    let p = js_trim(pattern);
+    if project_id.is_empty() || p.is_empty() || p == "*" {
+        return false;
+    }
+    db.execute(
+        "INSERT OR IGNORE INTO project_tool_grants (project_id, pattern, created_at, created_by_session) VALUES (?, ?, ?, ?)",
+        params![project_id, p, iso_time(now_ms), session_key],
+    )
+    .is_ok()
+}
+
+/// The decision with the project's own grants added to the global ones.
+pub fn decide_grant_in_project(db: &Connection, tool_name: &str, project_id: Option<&str>) -> &'static str {
+    let mut patterns = list_grant_patterns(db);
+    if let Some(project_id) = project_id.filter(|p| !p.is_empty()) {
+        patterns.extend(list_project_grant_patterns(db, project_id));
+    }
+    decide_grant(tool_name, &patterns)
+}
+
 /// Writes a rule; a second "always allow" changes nothing.
 pub fn add_tool_grant(db: &Connection, pattern: &str, session_key: Option<&str>, now_ms: i64) -> bool {
     let p = js_trim(pattern);
