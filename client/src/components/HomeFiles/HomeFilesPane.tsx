@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
-  Copy, CopyPlus, Download, FileText, Film, Folder, FolderOpen, FolderPlus, FolderSearch, HardDrive, House, Image, MessageSquarePlus, Monitor, Music, Pencil, Plus, Search, Trash2,
+  Copy, CopyPlus, Download, FileText, Film, Folder, FolderOpen, FolderPlus, FolderSearch, HardDrive, House, Image, MessageSquarePlus, Monitor, Music, Pencil, Pin, PinOff, Plus, Search, Trash2,
   type LucideIcon,
 } from 'lucide-react';
 import { addCatalogue } from '../../lib/i18n';
@@ -31,7 +31,7 @@ import { startDragPreview, endDragPreview } from '../../lib/dragPreview';
 import { POPOVER_DIVIDER } from '../../lib/popoverStyles';
 import type { HomeEntry } from '../../../../shared/home-files';
 import {
-  askAboutFiles, codeOf, folderOf, freeName, homeFilesApi, homeFilesHere, HomeFilesError, joinPath, LAST_FOLDER, nameOf, openHomeFile,
+  askAboutFiles, codeOf, folderOf, freeName, homeFilesApi, homeFilesHere, HomeFilesError, joinPath, LAST_FOLDER, nameOf, openHomeFile, placeLabels, togglePin,
   pathOf, sortEntries, typedRow, useHomeSession, type HomePlaceId, type HomeSession, type Sort, type SortKey,
 } from '../../lib/homeFiles';
 import { commandOf, keep, NOTHING, select, selectAll, type FileCommand, type SelectMode, type Selection } from '../../lib/homeFilesSelection';
@@ -46,7 +46,10 @@ addCatalogue('en', HOME_FILES_EN);
 const MAC = /mac/i.test(navigator.platform);
 const SORT_KEY = 'home-files:sort';
 const HIDDEN_KEY = 'home-files:dotfiles';
+const PINNED_KEY = 'home-files:pinned';
 const UNDO_MS = 8_000;
+/** Folders kept as they were last seen, to draw them again at once. */
+const SEEN_MAX = 20;
 /** Letters typed one after the other name one file; after a pause they start another. */
 const TYPED_MS = 700;
 
@@ -62,6 +65,13 @@ function storedSort(): Sort {
   return key === 'mtime' || key === 'size' || key === 'name' ? { key, down: way === 'down' } : { key: 'name', down: false };
 }
 
+function storedPins(): string[] {
+  try {
+    const list: unknown = JSON.parse(stored(PINNED_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
+  } catch { return []; }
+}
+
 export function HomeFilesPane() {
   const session = useHomeSession();
   if (!homeFilesHere()) return <ElsewhereCard />;
@@ -70,7 +80,8 @@ export function HomeFilesPane() {
 
 type Undo = { kind: 'trash'; ids: string[] } | { kind: 'move'; pairs: { from: string; to: string }[] };
 interface FolderState { path: string; entries: HomeEntry[] }
-interface MenuAt { x: number; y: number; on: 'rows' | 'folder' }
+/** `on`: the selected rows, the open folder, or the place whose path it is. */
+interface MenuAt { x: number; y: number; on: 'rows' | 'folder' | { place: string } }
 
 /** The folder where most of the person's projects are, when it is not already among the places. */
 function useProjectsPlace(session: HomeSession): string | null {
@@ -105,6 +116,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
   const [large, setLarge] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [pinned, setPinned] = useState(storedPins);
   const [found, setFound] = useState<{ q: string; entries: HomeEntry[] } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -117,6 +129,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
   const newButton = useRef<HTMLDivElement>(null);
   const trail = useRef<{ back: string[]; forward: string[] }>({ back: [], forward: [] });
   const asked = useRef<AbortController | null>(null);
+  const seen = useRef(new Map<string, FolderState>());
   const undos = useRef<Undo[]>([]);
   const clipboard = useRef<string[]>([]);
   const typed = useRef({ text: '', at: 0 });
@@ -137,19 +150,31 @@ function HomeFiles({ session }: { session: HomeSession }) {
     asked.current?.abort();
     const abort = new AbortController();
     asked.current = abort;
+    const show = (next: FolderState) => {
+      seen.current.delete(next.path);
+      seen.current.set(next.path, next);
+      if (seen.current.size > SEEN_MAX) seen.current.delete(seen.current.keys().next().value!);
+      setFolder(next);
+      setNow(Date.now());
+      setFailure(null);
+    };
+    // A folder already seen is drawn as it was, at once, while the disk is asked again.
+    const known = path === shownRef.current ? undefined : seen.current.get(path);
+    if (known) {
+      show(known);
+      if (pick) setSelection({ selected: new Set(pick), anchor: -1, cursor: -1 });
+    }
     for (;;) {
       try {
         // By name a large folder can be drawn before its dates and sizes are known; one already on the screen has them.
-        const next = await homeFilesApi.list(path, abort.signal, sortRef.current.key === 'name' && path !== shownRef.current);
+        const next = await homeFilesApi.list(path, abort.signal, sortRef.current.key === 'name' && !known && path !== shownRef.current);
         if (abort.signal.aborted) return false;
-        setFolder(next);
-        setNow(Date.now());
-        setFailure(null);
-        if (pick) setSelection({ selected: new Set(pick), anchor: -1, cursor: -1 });
+        show(next);
+        if (pick && !known) setSelection({ selected: new Set(pick), anchor: -1, cursor: -1 });
         store(LAST_FOLDER, next.path);
         if (next.rough) {
           const whole = await homeFilesApi.list(path, abort.signal);
-          if (!abort.signal.aborted) setFolder(whole);
+          if (!abort.signal.aborted) show(whole);
         }
         return true;
       } catch (error) {
@@ -437,15 +462,24 @@ function HomeFiles({ session }: { session: HomeSession }) {
 
   // ── The page ──
 
-  const places: { path: string; label: string; icon: LucideIcon }[] = [
+  const pin = (path: string) => {
+    const next = togglePin(pinned, path);
+    setPinned(next);
+    store(PINNED_KEY, JSON.stringify(next));
+  };
+  const own = new Set([...session.places.map((p) => p.path), projectsPlace]);
+  const places = placeLabels<{ path: string; label: string; icon: LucideIcon }>([
     ...session.places.map((p) => ({ path: p.path, label: tr(`homeFiles.place.${p.id}`), icon: PLACE_ICON[p.id] })),
     ...(projectsPlace ? [{ path: projectsPlace, label: nameOf(projectsPlace), icon: Folder }] : []),
-  ];
+    ...pinned.filter((path) => !own.has(path)).map((path) => ({ path, label: nameOf(path), icon: Folder })),
+  ]);
   const here = places.filter((p) => current === p.path || (p.path !== session.home && (current.startsWith(`${p.path}/`) || current.startsWith(`${p.path}\\`)))).sort((a, b) => b.path.length - a.path.length)[0];
   const revealLabel = tr(revealLabelKey(navigator.platform));
   const item = (icon: LucideIcon, label: string, act: () => void, testId?: string): ReactNode => (
     <RowMenuItem icon={icon} label={label} testId={testId} onClick={() => { setMenu(null); act(); }} />
   );
+  const pinItem = (path: string): ReactNode => !own.has(path)
+    && item(pinned.includes(path) ? PinOff : Pin, tr(pinned.includes(path) ? 'homeFiles.unpin' : 'homeFiles.pin'), () => pin(path), 'home-files-menu-pin');
   const readable = chosen.length > 0 && chosen.every((e) => e.kind === 'file' && !e.secret);
 
   return (
@@ -465,6 +499,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
           value={query}
           onChange={setQuery}
           testId="home-files-search"
+          verbatim
           placeholder={tr('homeFiles.search')}
           onKeyDown={(e) => {
             if (e.key === 'Escape') { e.stopPropagation(); setQuery(''); root.current?.querySelector<HTMLElement>('[role=grid]')?.focus(); }
@@ -485,7 +520,8 @@ function HomeFiles({ session }: { session: HomeSession }) {
       <div className="flex min-h-0 flex-1">
         <nav aria-label={tr('homeFiles.places')} className="hidden w-44 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-app-border-light p-2 @2xl/home:flex">
           {places.map(({ path, label, icon }) => (
-            <PlaceRow key={path} icon={icon} label={label} current={here?.path === path} target={target === path} onOpen={() => go(path)} onDragOver={(e) => onDragOver(e, path)} onDrop={(e) => onDrop(e, path)} />
+            <PlaceRow key={path} icon={icon} label={label} current={here?.path === path} target={target === path} onOpen={() => go(path)} onDragOver={(e) => onDragOver(e, path)} onDrop={(e) => onDrop(e, path)}
+              onMenu={own.has(path) ? undefined : (e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, on: { place: path } }); }} />
           ))}
         </nav>
 
@@ -520,11 +556,12 @@ function HomeFiles({ session }: { session: HomeSession }) {
       </div>
 
       <ContextMenuPortal open={menu !== null} x={menu?.x ?? 0} y={menu?.y ?? 0} onClose={() => setMenu(null)} minWidth={200} testId="home-files-menu">
-        {menu?.on === 'rows' ? (
+        {typeof menu?.on === 'object' ? pinItem(menu.on.place) : menu?.on === 'rows' ? (
           <>
             {chosen.length === 1 && chosen[0]!.kind !== 'link' && item(chosen[0]!.kind === 'folder' ? FolderOpen : FileText, tr(chosen[0]!.kind === 'folder' ? 'homeFiles.openFolder' : 'homeFiles.openHere'), () => open(chosen[0]!))}
             {readable && item(MessageSquarePlus, tr(chosen.length === 1 ? 'homeFiles.ask' : 'homeFiles.askMany'), () => ask(chosenPaths))}
             {chosen.length === 1 && item(FolderSearch, revealLabel, () => showOutside(chosenPaths[0]!, false))}
+            {chosen.length === 1 && chosen[0]!.kind === 'folder' && pinItem(chosenPaths[0]!)}
             {(chosen.length === 1 || readable) && <div className={POPOVER_DIVIDER} />}
             {chosen.length === 1 && item(Pencil, tr('homeFiles.rename'), () => run('rename'), 'home-files-menu-rename')}
             {item(CopyPlus, tr('homeFiles.duplicate'), () => run('duplicate'))}
@@ -539,6 +576,7 @@ function HomeFiles({ session }: { session: HomeSession }) {
             {clipboard.current.length > 0 && item(Copy, tr('homeFiles.paste'), () => run('paste'))}
             <div className={POPOVER_DIVIDER} />
             {item(HardDrive, revealLabel, () => showOutside(current, true))}
+            {pinItem(current)}
             {item(Search, tr(systemFiles ? 'homeFiles.dotfiles.hide' : 'homeFiles.dotfiles.show'), () => run('hidden'))}
           </>
         )}

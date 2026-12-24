@@ -9,6 +9,8 @@ import type { Dict } from './i18n-types';
 const HOME_FILES_EN: Dict = {
   'homeFiles.where': 'Where you are',
   'homeFiles.places': 'Places',
+  'homeFiles.pin': 'Pin to places',
+  'homeFiles.unpin': 'Remove from places',
   'homeFiles.place.home': 'Home',
   'homeFiles.place.desktop': 'Desktop',
   'homeFiles.place.documents': 'Documents',

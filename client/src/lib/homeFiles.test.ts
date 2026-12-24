@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { HomeEntry } from '../../../shared/home-files';
-import { freeName, joinPath, levelsOf, nameOf, folderOf, sizeLabel, sortEntries, stemLength, typedRow, visibleRange, whenLabel } from './homeFiles';
+import { freeName, joinPath, levelsOf, nameOf, folderOf, placeLabels, togglePin, sizeLabel, sortEntries, stemLength, typedRow, visibleRange, whenLabel } from './homeFiles';
 import { commandOf, keep, NOTHING, select, selectAll } from './homeFilesSelection';
 import { isUtilityPanelType, parseUtilityPanelType, utilityPanelId, utilityPanelName, utilityPanelSubject } from '../state/pane/adapters/utilityPanelId';
 
@@ -110,12 +110,29 @@ describe('names and paths', () => {
   });
 });
 
+describe('the places', () => {
+  test('a folder is pinned once, taken out again, and the others keep their order', () => {
+    const two = togglePin(togglePin([], '/h/b'), '/h/a');
+    expect(two).toEqual(['/h/b', '/h/a']);
+    expect(togglePin(two, '/h/b')).toEqual(['/h/a']);
+  });
+  test('two places with the same name say which folder they are in, the others do not', () => {
+    expect(placeLabels([{ path: '/h', label: 'Inizio' }, { path: '/h/one/docs', label: 'docs' }, { path: '/h/two/docs', label: 'docs' }]).map((p) => p.label))
+      .toEqual(['Inizio', 'docs · one', 'docs · two']);
+  });
+});
+
 describe('a file of the computer is a tab of its own', () => {
+  test('two files with the same name are two names', () => {
+    const [one, two] = ['/h/atelier/README.md', '/h/shop/README.md'].map((p) => utilityPanelName(utilityPanelId('home-file', p), 'File'));
+    expect([one, two]).toEqual(['README.md · atelier', 'README.md · shop']);
+    expect(utilityPanelName(utilityPanelId('home-file', 'C:\\Users\\me\\a.txt'), 'File')).toBe('a.txt · me');
+  });
   const path = '/h/me/città: note/a__b.txt';
   const id = utilityPanelId('home-file', path);
-  test('its id carries the path and gives it back whole, and its name is the file\'s', () => {
+  test('its id carries the path and gives it back whole, and its name says the file and its folder', () => {
     expect(id.startsWith('__home-file:')).toBe(true);
-    expect([parseUtilityPanelType(id), utilityPanelSubject(id), utilityPanelName(id, 'File')]).toEqual(['home-file', path, 'a__b.txt']);
+    expect([parseUtilityPanelType(id), utilityPanelSubject(id), utilityPanelName(id, 'File')]).toEqual(['home-file', path, 'a__b.txt · città: note']);
     expect(isUtilityPanelType('home-file')).toBe(true);
   });
   test('the pages there is one of stay as they were', () => {
