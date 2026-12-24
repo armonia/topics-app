@@ -240,6 +240,9 @@ fn header_map(req: &topics::Request) -> HeaderMap {
 pub(in crate::wire::chat_api) struct Ports<'a>(pub &'a Host);
 
 impl TopicsPorts for Ports<'_> {
+    fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
+        self.0.read(|db| Ok(crate::wire::chat_api::effective_policy(db, topic))).flatten()
+    }
     fn now_ms(&self) -> i64 {
         topics_server_core::js::now_ms()
     }

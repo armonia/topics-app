@@ -10,6 +10,9 @@ pub fn permission_mode_for_autonomy(level: Option<&str>) -> &'static str {
     match level {
         Some("ask") => "plan",
         Some("auto-apply") => "acceptEdits",
+        // «Approva per me»: the CLI must ask for everything that is not read-only (Bash included,
+        // which `acceptEdits` lets through unseen), because every request goes to the reviewer.
+        Some("review") => "default",
         _ => DEFAULT_PERMISSION_MODE,
     }
 }
@@ -29,4 +32,15 @@ pub fn permission_mode_asks(mode: Option<&str>) -> bool {
 
 pub fn plan_mode_for(turn_flag: Option<bool>, autonomy: Option<&str>) -> bool {
     turn_flag == Some(true) || autonomy == Some("ask")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reviewed_chat_is_never_spawned_without_asking() {
+        assert_eq!(permission_mode_for_autonomy(Some("review")), "default");
+        assert!(permission_mode_asks(Some("default")));
+    }
 }

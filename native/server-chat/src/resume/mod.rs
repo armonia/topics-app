@@ -2,6 +2,7 @@ pub mod boot_native_turns;
 pub mod boot_partial_sweep;
 pub mod native_chat_lock;
 pub mod native_chat_sweep;
+pub mod worktree_salvage;
 pub mod open_questions;
 pub mod permission_bridge;
 pub mod permission_paint;

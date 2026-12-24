@@ -166,7 +166,8 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Map<String, Value>, r
     if let Some(order) = row.get("sort_order") {
         topic.insert("sortOrder".into(), order.clone());
     }
-    for (column, property) in [("autonomy_level", "autonomyLevel"), ("provider", "provider"), ("model", "model")] {
+    // NULL (absent here) follows the project or app default (`lib/permission-policy.ts`).
+    for (column, property) in [("autonomy_level", "autonomyLevel"), ("permission_policy", "permissionPolicy"), ("provider", "provider"), ("model", "model")] {
         set_if(&mut topic, column, property);
     }
     let routing = get("topics_routing");
@@ -334,9 +335,16 @@ pub fn save_single_topic(db: &Connection, topic: &Value) -> rusqlite::Result<()>
         or_null("initialMessage"), flag("standalone"), flag("listed"), or_null("mcpPolicy"), browser, flag("archived"),
         get("createdAt"), get("updatedAt"),
     ];
-    let marks = vec!["?"; UPSERT_COLUMNS.len()].join(", ");
-    let updates: Vec<String> = UPSERT_COLUMNS[1..].iter().map(|c| format!("{c} = excluded.{c}")).collect();
-    let sql = format!("INSERT INTO topics ({}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET {}", UPSERT_COLUMNS.join(", "), updates.join(", "));
+    let mut columns = UPSERT_COLUMNS.to_vec();
+    let mut values = values.to_vec();
+    // A database the permission migration has not reached has no such column.
+    if transaction.prepare("SELECT permission_policy FROM topics LIMIT 0").is_ok() {
+        columns.push("permission_policy");
+        values.push(or_null("permissionPolicy"));
+    }
+    let marks = vec!["?"; columns.len()].join(", ");
+    let updates: Vec<String> = columns[1..].iter().map(|c| format!("{c} = excluded.{c}")).collect();
+    let sql = format!("INSERT INTO topics ({}) VALUES ({marks}) ON CONFLICT(id) DO UPDATE SET {}", columns.join(", "), updates.join(", "));
     transaction.execute(&sql, rusqlite::params_from_iter(values.iter().map(sql_of)))?;
 
     let id = sql_of(&get("id"));

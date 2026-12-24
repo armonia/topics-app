@@ -28,6 +28,17 @@ impl ChatStream {
         self.ports.row_carries_work(&row)
     }
 
+    /// Thinking alone is not an answer: a tool or a block of another kind is.
+    fn answered_after_merge(&self) -> bool {
+        if !self.tracked.is_empty() || self.blocks.iter().any(|b| b["kind"] != "thinking") {
+            return true;
+        }
+        let mut row = self.ports.read_row_body(&self.row_id).unwrap_or_else(|| json!({ "toolCallsJson": null, "blocksJson": null }));
+        row["content"] = json!("");
+        row["blocksJson"] = without_thinking_blocks(&row["blocksJson"]);
+        self.ports.row_carries_work(&row)
+    }
+
     fn announce_error(&self, error: &str) {
         if self.topic.is_some() {
             let frame = self.frame("stream:error", [("error", json!(error))]);
@@ -66,10 +77,6 @@ impl ChatStream {
         });
         let end = end_info["end"].as_str().unwrap_or_default().to_string();
         let cause = end_info["cause"].as_str().map(str::to_string);
-        // Deposited before the SSE closes: a headless driver reads it at `[DONE]`.
-        let mut deposit = end_info.clone();
-        js::spread(&mut deposit, &object([("turnId", self.turn_id.clone().map_or(Value::Null, Value::String))]));
-        ports.record_turn_end(&session_key, deposit);
         let wanted_by_machine = reason == "aborted" && ports.is_machine_stop(cause.as_deref());
 
         let error_text = error_message.clone().filter(|m| reason == "error" && !m.is_empty());
@@ -92,7 +99,7 @@ impl ChatStream {
 
         // A plan the model proposed and could not hand over: the app asks.
         let pending_plan = ports.find_plan_awaiting_approval(&self.blocks);
-        let autonomy = self.topic.as_ref().and_then(|t| t["autonomyLevel"].as_str());
+        let autonomy = self.topic.as_ref().and_then(|t| ports.effective_policy(t).or(t["autonomyLevel"].as_str()));
         let mode = ports.permission_mode(autonomy);
         let asking_plan = ports.should_ask_plan_approval(reason, &mode, pending_plan.as_ref());
         let plan_id = pending_plan.as_ref().filter(|_| asking_plan).and_then(|p| p["toolCallId"].as_str()).map(str::to_string);
@@ -178,14 +185,23 @@ impl ChatStream {
         } else {
             None
         };
-        if reason == "done"
+        // On a sub-agent's results reading them may be all there is to do.
+        let empty_response = reason == "done"
             && cut_notice.is_none()
             && js::trim(&self.content).is_empty()
-            && !self.row_has_work()
+            && !(if truthy(&self.input.body["subagentResults"]) { self.row_has_work() } else { self.answered_after_merge() })
             && !asking_plan
             && !only_compaction
-            && !(self.input.is_reattach && !self.reused_row)
-        {
+            && !(self.input.is_reattach && !self.reused_row);
+        // Deposited before the SSE closes, and after the merge: an empty response is not a finished turn.
+        let mut deposit = if empty_response && !self.input.is_woken {
+            json!({ "end": "error", "cause": "provider-error", "detail": "empty response: no text and no tool call" })
+        } else {
+            end_info.clone()
+        };
+        js::spread(&mut deposit, &object([("turnId", self.turn_id.clone().map_or(Value::Null, Value::String))]));
+        ports.record_turn_end(&session_key, deposit);
+        if empty_response {
             self.content = EMPTY_REPLY.to_string();
             self.blocks.push(json!({ "kind": "error", "text": EMPTY_REPLY_BLOCK }));
             turn_error = Some(EMPTY_REPLY.to_string());
@@ -392,4 +408,13 @@ impl ChatStream {
             self.content = notice.to_string();
         }
     }
+}
+
+/// The persisted blocks minus the thinking ones; unreadable JSON is left as it is.
+fn without_thinking_blocks(stored: &Value) -> Value {
+    let Some(Ok(Value::Array(blocks))) = stored.as_str().map(serde_json::from_str::<Value>) else {
+        return stored.clone();
+    };
+    let kept: Vec<Value> = blocks.into_iter().filter(|b| b["kind"] != "thinking").collect();
+    Value::String(Value::Array(kept).to_string())
 }
