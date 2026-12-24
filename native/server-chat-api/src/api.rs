@@ -9,3 +9,9 @@ pub use crate::session_status::session_status;
 
 /// No table has Rust as its one writer yet: every write goes through a port.
 pub const OWNED_TABLES: &[&str] = &[];
+pub use crate::approvals::permission::{permission_label, UNANNOUNCED_PERMISSION_GRACE_MS};
+pub use crate::approvals::Answer;
+pub use crate::terminal::bridge_messages::BridgeMessages;
+pub use crate::terminal::session_create::{
+    auto_name_claude_session, auto_name_codex_session, auto_name_opencode_session, auto_name_sweeps, create_session, SessionRequest,
+};
