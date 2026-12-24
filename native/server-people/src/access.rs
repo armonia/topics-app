@@ -378,7 +378,7 @@ fn shares(db: &Connection, req: &Request) -> Result<Option<Reply>> {
 
 /// `leggiAccountUrl`: only an `http` or `https` address configures the service.
 fn account_configured(raw: Option<&str>) -> bool {
-    let raw = raw.map(str::trim).unwrap_or("");
+    let raw = raw.map(js::trim).unwrap_or("");
     url::Url::parse(raw).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
 

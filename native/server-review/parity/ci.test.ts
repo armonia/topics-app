@@ -9,8 +9,11 @@
  * wrapped: every call they make is recorded and then repeated on Rust, with the
  * same answers to the same port calls. Seeded random inputs go the same way.
  * No call ever reaches GitHub: `gh` and `git` of the port blocks are fakes.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, mock, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeTools, callList, clean, isRecording, normalize, recorder, replay, same, seeded, startDriver, Tally, type Entry, type Reply } from "./ci-support";
 
@@ -632,7 +635,9 @@ describe("the real port on fake gh and git", () => {
     const capped = await spawned(["sh", "-c", "sleep 30 & echo $!; echo partial >&2; wait"], w, 1_000, "spawn: cap expired", pid);
     const held = await spawned(["sh", "-c", "echo ok; sleep 20 & echo $! >&2; exit 0"], w, 15_000, "spawn: child left on the pipe", (r) => ({ ...r, err: r.err.replace(/\d+/, "PID") }));
     await Bun.sleep(500);
-    const alive = (text: string) => { try { process.kill(Number(text.trim()), 0); return true; } catch { return false; } };
+    // A killed orphan stays a zombie where PID 1 does not reap (some containers): it is dead.
+    const zombie = (id: number) => { try { return /^State:\s+Z/m.test(readFileSync(`/proc/${id}/status`, "utf8")); } catch { return false; } };
+    const alive = (text: string) => { try { process.kill(Number(text.trim()), 0); return !zombie(Number(text.trim())); } catch { return false; } };
     tally.check("spawn: the group dies with the cap", null, alive(capped[0].out), alive(capped[1].out));
     tally.check("spawn: the left-over child dies", null, alive(held[0].err), alive(held[1].err));
     // The words of these two errors come from each runtime, and Bun says them through `nice`: codes only.
