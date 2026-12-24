@@ -518,6 +518,7 @@ impl discord_presence::PresenceSource for Source {
 #[derive(Default)]
 struct Kept {
     presence: Option<(Source, discord_presence::Presence<Source>)>,
+    #[cfg(unix)]
     webrtc: Option<webrtc_bridge::Bridge>,
     events: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
     main_release: release_deploy::MainRelease,
@@ -811,10 +812,12 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             fake.done(json!(after_stop))
         }
         "socketPath" => json!(webrtc_bridge::socket_path(&env(&i["env"]), &s(&i["cwd"]), i["dataDir"].as_str())),
+        #[cfg(unix)]
         "webrtcNew" => {
             kept.webrtc = Some(webrtc_bridge::Bridge::with_answer_timeout(i["bin"].as_str().map(PathBuf::from), s(&i["sock"]).into(), Duration::from_millis(1500)));
             json!(null)
         }
+        #[cfg(unix)]
         "webrtcDo" => {
             let bridge = kept.webrtc.as_ref().ok_or("no bridge")?;
             let peer = s(&i["peer"]);
