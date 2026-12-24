@@ -12,12 +12,9 @@ use unicode_normalization::UnicodeNormalization;
 use crate::openai::compatible_config::DirectEndpointConfig;
 use crate::openai::ports::EndpointStore;
 
-const MAX_LABEL: usize = 60;
+use super::trim;
 
-/// `String.prototype.trim`.
-fn trim(s: &str) -> &str {
-    s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
-}
+const MAX_LABEL: usize = 60;
 
 pub fn slugify(label: &str) -> String {
     let folded: String = label.to_lowercase().nfd().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).collect();
