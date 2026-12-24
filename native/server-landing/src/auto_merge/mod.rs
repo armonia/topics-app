@@ -33,7 +33,7 @@ mod words;
 mod tests;
 
 pub use crate::api::{same_commit, touches_server};
-pub use auto_land::{AutoLandOptions, AutoLandOutcome, AutoLander};
+pub use auto_land::{Arrival, AutoLandOptions, AutoLandOutcome, AutoLander};
 pub use dirt::{amend_with_staged_rewrite, worktree_dirt_probe, worktree_real_dirt};
 pub use fallout::{land_fallout, CardStatus, FalloutContext, LandFallout};
 pub use gates::run_static_gates;
