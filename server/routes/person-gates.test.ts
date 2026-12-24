@@ -9,6 +9,7 @@
  * @covers PERSON-SIG-01
  * @covers PERSON-SIG-06
  * @covers PERSON-SIG-07
+ * @covers PERSON-SIG-16
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
@@ -41,7 +42,11 @@ afterEach(() => { clearTestKey(); _resetRoutedAsks(); });
 
 /** One request into a router, as the front door hands it over: signed with the app's key only when `signed`. */
 async function enter(router: RouteHandler, method: string, target: string, opts: { body?: unknown; signed?: boolean; headers?: Record<string, string> } = {}): Promise<Response> {
-  const req = await personRequest(method, target, { body: opts.body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
+  // What the app signs about an existing job names the version it read (PERSON-SIG-16).
+  const job = opts.signed ? /^\/api\/scheduled-jobs\/[^/]+/.exec(target)?.[0] : undefined;
+  const read = job && await router(new Request(`http://topics.test${job}`), new URL(`http://topics.test${job}`), job, "GET");
+  const body = read ? { ...(opts.body as object | undefined), seen: ((await read.json()) as { contentDigest: string }).contentDigest } : opts.body;
+  const req = await personRequest(method, target, { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
   const url = new URL(req.url);
   return (await router(req, url, url.pathname, method))!;
 }
@@ -88,18 +93,23 @@ describe("PERSON-SIG-06: letting a session move chats concedes, taking it back d
 describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the person", () => {
   let db: Database;
   let router: RouteHandler;
+  let mode: "ask" | "auto";
+  let told: string[];
   beforeEach(() => {
     db = migratedDb();
+    mode = "ask";
+    told = [];
     const clock = { now: new Date("2026-01-01T08:50:00.000Z") };
     const built = buildEngine(db, fakeRunner().runner, clock);
-    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] } });
+    const jobs = createJobsService(db, { engine: built.engine, now: () => clock.now, projectPath: () => null, knownChoices: { agents: () => [] }, agentJobMode: () => mode, onPausedByAgent: (job) => told.push(job.id) });
     router = createScheduledJobsRouter({ db, json: (data: unknown, status = 200) => Response.json(data, { status }) } as unknown as AppContext, jobs, {
       pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
-    }) as RouteHandler;
+    }, undefined, { reviewAsk: async () => "ALLOW\nnormal work" }) as RouteHandler;
   });
   const NEW_JOB = { name: "Daily", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["echo", "hi"], cwd: "/work/dir" } };
+  /** `signed`: the person's app; otherwise an agent. */
   const create = async (signed: boolean, extra: Record<string, unknown> = {}) =>
-    (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed })).json()) as { id: string; enabled: boolean };
+    (await (await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, ...extra }, signed, ...(signed ? {} : { headers: DAEMON_TOKEN }) })).json()) as { id: string; enabled: boolean };
 
   test("an agent's job is born off, even when it asks to be on; a signed one is on", async () => {
     const agent = await enter(router, "POST", "/api/scheduled-jobs", { body: { ...NEW_JOB, enabled: true }, headers: DAEMON_TOKEN });
@@ -122,8 +132,9 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
   test("PATCH enabled:true needs the signature; enabled:false and an edit that says nothing about it do not", async () => {
     const job = await create(false, { enabled: false });
     const patch = (body: unknown, signed = false) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, signed });
+    // From the app without the signature, and from an agent.
     expect((await patch({ enabled: true })).status).toBe(403);
-    expect((await patch({ enabled: true }, false)).status).toBe(403);
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { enabled: true }, headers: DAEMON_TOKEN })).status).toBe(403);
     // An edit with no `enabled` leaves it as it was: off stays off.
     const renamed = await patch({ name: "Renamed" });
     expect(renamed.status).toBe(200);
@@ -134,6 +145,159 @@ describe("PERSON-SIG-06: a scheduled job is born off and is switched on by the p
     // Open direction: anyone switches a job off, and a later edit keeps it on or off as it was.
     const off = await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { enabled: false }, headers: DAEMON_TOKEN });
     expect(((await off.json()) as { enabled: boolean }).enabled).toBe(false);
+  });
+
+  const waiting = (id: string) => (db.query("SELECT awaiting_owner FROM scheduled_jobs WHERE id = ?").get(id) as { awaiting_owner: number }).awaiting_owner;
+
+  test("with ask, an unsigned job asked on waits for the owner and they are told; one asked off does not", async () => {
+    const asked = await create(false, { createdBy: "jarvis-channels" });
+    expect(waiting(asked.id)).toBe(1);
+    expect(told).toEqual([asked.id]);
+    const off = await create(false, { createdBy: "jarvis-channels", enabled: false });
+    expect(waiting(off.id)).toBe(0);
+    expect(told).toEqual([asked.id]);
+    // The person's signature is the answer it waited for.
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${asked.id}`, { body: { enabled: true }, signed: true })).status).toBe(200);
+    expect(waiting(asked.id)).toBe(0);
+  });
+
+  const OTHER = { kind: "command", argv: ["echo", "other"], cwd: "/work/dir" };
+  const onDisk = (id: string) => db.query("SELECT enabled, awaiting_owner, next_run_at, action_json FROM scheduled_jobs WHERE id = ?").get(id) as { enabled: number; awaiting_owner: number; next_run_at: string | null; action_json: string };
+
+  test("with ask, an unsigned change of what an approved job runs, when or where takes the approval away", async () => {
+    const changes = [{ action: OTHER }, { schedule: { kind: "cron", expr: "*/5 * * * *", tz: "UTC" } }, { deliver: { to: "owner" } }];
+    for (const change of changes) {
+      const job = await create(true);
+      told = [];
+      expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: change, headers: DAEMON_TOKEN })).status).toBe(200);
+      expect(onDisk(job.id)).toMatchObject({ enabled: 0, awaiting_owner: 1, next_run_at: null });
+      expect(told).toEqual([job.id]);
+      expect((await enter(router, "POST", `/api/scheduled-jobs/${job.id}/run`, { headers: DAEMON_TOKEN })).status).not.toBe(202);
+    }
+  });
+
+  test("the approval stays for a signed change, a rename, the same content sent again, and with auto", async () => {
+    const job = await create(true);
+    const patch = (body: unknown) => enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body, headers: DAEMON_TOKEN });
+    expect((await patch({ ...NEW_JOB, name: "Renamed" })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    // From the app: unsigned it is refused and nothing moves, so the app signs and sends it again.
+    const first = await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { action: OTHER } });
+    expect([first.status, ((await first.json()) as { code: string }).code]).toEqual([403, "person_only"]);
+    expect(onDisk(job.id).action_json).not.toContain("other");
+    expect((await enter(router, "PATCH", `/api/scheduled-jobs/${job.id}`, { body: { action: OTHER }, signed: true })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    mode = "auto";
+    expect((await patch({ action: NEW_JOB.action })).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+  });
+
+  test("with ask, a one-time job created off is not run by an unsigned request", async () => {
+    const job = await create(false, { enabled: false, schedule: { kind: "at", at: "2026-01-02T09:00:00.000Z" } });
+    const run = (signed: boolean) => enter(router, "POST", `/api/scheduled-jobs/${job.id}/run`, { signed, headers: signed ? INTERFACE_MARK : DAEMON_TOKEN });
+    expect((await run(false)).status).toBe(403);
+    expect(db.query("SELECT COUNT(*) AS n FROM scheduled_job_runs WHERE job_id = ?").get(job.id)).toEqual({ n: 0 });
+    expect((await run(true)).status).toBe(202);
+  });
+
+  /** The three askers of PERSON-SIG-16 on one job: what each gets from a change, a run and a deletion. */
+  const ask = (method: string, path: string, body: unknown, who: "key" | "app" | "agent") =>
+    enter(router, method, `/api/scheduled-jobs${path}`, { body, signed: who === "key", ...(who === "agent" ? { headers: DAEMON_TOKEN } : {}) });
+  const later = { kind: "at", at: "2026-01-02T09:00:00.000Z" };
+  const actions: Array<[string, (id: string) => [string, string, unknown]]> = [
+    ["a new command", (id) => ["PATCH", `/${id}`, { action: OTHER }]],
+    ["a new hour", (id) => ["PATCH", `/${id}`, { schedule: { kind: "cron", expr: "*/5 * * * *", tz: "UTC" } }]],
+    ["a new delivery", (id) => ["PATCH", `/${id}`, { deliver: { to: "owner" } }]],
+  ];
+
+  test.each(actions)("%s on a job that is on: signed with a key, a click without one, never an agent's approval", async (_what, request) => {
+    const job = await create(true);
+    expect((await ask(...request(job.id), "app")).status).toBe(403);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    expect((await ask(...request(job.id), "key")).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    clearTestKey();
+    const other = await create(false, { enabled: false });
+    expect((await ask("PATCH", `/${other.id}`, { enabled: true }, "app")).status).toBe(200);
+    expect((await ask(...request(other.id), "app")).status).toBe(200);
+    expect(onDisk(other.id)).toMatchObject({ enabled: 1, awaiting_owner: 0 });
+    await ask(...request(other.id).slice(0, 2) as [string, string], { name: "Daily", action: NEW_JOB.action, schedule: NEW_JOB.schedule, deliver: null }, "agent");
+    expect(onDisk(other.id)).toMatchObject({ enabled: 0, awaiting_owner: 1 });
+  });
+
+  test("with no key the click creates, switches on, postpones a one-time job and runs one that is off; an agent does none", async () => {
+    clearTestKey();
+    const on = await ask("POST", "", { ...NEW_JOB, schedule: later }, "app");
+    const job = (await on.json()) as { id: string; enabled: boolean };
+    expect(job.enabled).toBe(true);
+    expect((await ask("POST", `/${job.id}/postpone`, { minutes: 60 }, "app")).status).toBe(200);
+    expect(onDisk(job.id)).toMatchObject({ enabled: 1, next_run_at: "2026-01-02T10:00:00.000Z" });
+    expect((await ask("PATCH", `/${job.id}`, { enabled: false }, "app")).status).toBe(200);
+    expect((await ask("POST", `/${job.id}/run`, {}, "agent")).status).toBe(403);
+    expect((await ask("POST", `/${job.id}/run`, {}, "app")).status).toBe(202);
+    expect((await create(false)).enabled).toBe(false);
+  });
+
+  test("with a key the app's unsigned creation, run and deletion are refused, so the app signs them", async () => {
+    const refused = await ask("POST", "", NEW_JOB, "app");
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "person_only"]);
+    expect(db.query("SELECT COUNT(*) AS n FROM scheduled_jobs").get()).toEqual({ n: 0 });
+    const job = await create(true, { enabled: false });
+    expect((await ask("POST", `/${job.id}/run`, {}, "app")).status).toBe(403);
+    expect((await ask("DELETE", `/${job.id}`, undefined, "app")).status).toBe(403);
+  });
+
+  const gone = (id: string) => (db.query("SELECT deleted_at FROM scheduled_jobs WHERE id = ?").get(id) as { deleted_at: string | null }).deleted_at !== null;
+
+  test.each(["ask", "auto"] as const)("%s: a job the person switched off is deleted by the person only", async (choice) => {
+    mode = choice;
+    for (const who of ["key", "app"] as const) {
+      if (who === "app") clearTestKey();
+      const job = await create(true);
+      expect((await ask("PATCH", `/${job.id}`, { enabled: false }, who)).status).toBe(200);
+      expect((await ask("DELETE", `/${job.id}`, undefined, "agent")).status).toBe(403);
+      expect(gone(job.id)).toBe(false);
+      expect((await ask("DELETE", `/${job.id}`, undefined, who)).status).toBe(200);
+      expect(gone(job.id)).toBe(true);
+    }
+  });
+
+  test("an agent still deletes a job that is on, or that it switched off itself", async () => {
+    mode = "auto";
+    const running = await create(false);
+    expect((await ask("DELETE", `/${running.id}`, undefined, "agent")).status).toBe(200);
+    const paused = await create(false);
+    await ask("PATCH", `/${paused.id}`, { enabled: false }, "agent");
+    expect((await ask("DELETE", `/${paused.id}`, undefined, "agent")).status).toBe(200);
+  });
+
+  test("the body cannot declare itself signed", async () => {
+    expect((await create(false, { signed: true, caller: { signed: true } })).enabled).toBe(false);
+  });
+
+  test("with auto, an unsigned job starts as asked, with a delivery too", async () => {
+    mode = "auto";
+    for (const extra of [{}, { enabled: true }, { deliver: { to: "owner" } }]) {
+      const job = await create(false, { createdBy: "jarvis-channels", ...extra });
+      expect(job.enabled).toBe(true);
+      expect(waiting(job.id)).toBe(0);
+    }
+    expect((await create(false, { enabled: false })).enabled).toBe(false);
+    expect(told).toEqual([]);
+  });
+
+  test("with auto, an unsigned PATCH turns a job on, a waiting one included, and never a scheduled card", async () => {
+    const job = await create(false);
+    mode = "auto";
+    const patch = (id: string) => enter(router, "PATCH", `/api/scheduled-jobs/${id}`, { body: { enabled: true }, headers: DAEMON_TOKEN });
+    const on = await patch(job.id);
+    expect(on.status).toBe(200);
+    expect(((await on.json()) as { enabled: boolean }).enabled).toBe(true);
+    expect(waiting(job.id)).toBe(0);
+
+    const card = createScheduledCardsService(db).create({ projectId: PID, text: "Weekly report", status: "todo", labels: [], cron: "0 9 * * 1", timeZone: "UTC", enabled: false });
+    expect((await patch(card.id)).status).toBe(403);
+    expect((db.query("SELECT enabled FROM scheduled_jobs WHERE id = ?").get(card.id) as { enabled: number }).enabled).toBe(0);
   });
 });
 

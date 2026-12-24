@@ -91,12 +91,23 @@ describe("the fixed refusals hold when the command starts", () => {
 });
 
 describe("create", () => {
-  test("behind the root anchor with no key registered, the app's job is saved, switched off", async () => {
+  test("behind the root anchor with no key registered, the app's job is saved, switched on as asked", async () => {
     setRootAnchorForTests("/nonexistent/person-key.pub");
     try {
       const { status, data } = await create();
-      expect([status, data.enabled]).toEqual([201, false]);
+      expect([status, data.enabled]).toEqual([201, true]);
     } finally { setRootAnchorForTests(undefined); }
+  });
+
+  test("with no key and a signature demanded all the same, the app's job is saved and waits for the person", async () => {
+    const before = process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    try {
+      const { status, data } = await create();
+      expect([status, data.enabled, data.waitsForSwitchOn]).toEqual([201, false, true]);
+    } finally {
+      if (before === undefined) delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE; else process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = before;
+    }
   });
 
   test("writes the time limit and the zone on the job, and computes the next run", async () => {
@@ -317,7 +328,10 @@ describe("SCHED-12: converting an agent job into a card is the person's, on a bo
   });
   afterEach(() => clearTestKey());
 
-  const convert = async (body: unknown, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+  const convert = async (input: Record<string, unknown>, opts: { signed?: boolean; headers?: Record<string, string> } = {}) => {
+    const at = new URL("http://topics.test/api/scheduled-jobs/j1");
+    const seen = ((await (await personRouter(new Request(at), at, at.pathname, "GET"))!.json()) as { contentDigest: string }).contentDigest;
+    const body = { ...input, seen };
     const req = await personRequest("POST", "/api/scheduled-jobs/j1/convert-to-card", { body, headers: opts.headers ?? INTERFACE_MARK, ...(opts.signed ? { key } : {}) });
     const url = new URL(req.url);
     const res = (await personRouter(req, url, url.pathname, "POST"))!;

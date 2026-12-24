@@ -57,11 +57,13 @@ async function fakeChannels(page: Page, { registry = REGISTRY as unknown, turns 
 
 async function cleanJobs(page: Page) {
   const { jobs } = await (await page.request.get(`${E2E_BASE}/api/scheduled-jobs`)).json() as { jobs: Array<{ id: string }> };
-  await Promise.all(jobs.map((job) => page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`)));
+  await Promise.all(jobs.map((job) => page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } })));
 }
 
 async function makeJob(page: Page, name: string, extra: object = {}) {
   const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+    // Made as the person makes it: without the mark the row would wait for them.
+    headers: { "X-Topics-Action-Origin": "interface" },
     data: { name, createdBy: "user", enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" }, ...extra },
   });
   expect(response.ok(), await response.text()).toBe(true);

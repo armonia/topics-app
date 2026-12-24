@@ -8,6 +8,7 @@ import { useT } from '../../hooks/useT';
 import type { AutomationItem, ItemKind } from '../../lib/automationList';
 import { failStreak } from '../../lib/automations';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { jobAuthor } from '../../lib/scheduledJobs';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { RowButton } from '../../ui/primitives/Button';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -49,6 +50,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
   const blocked = actions.blocked(item);
   const note = brake ?? item.hub?.warn ?? null;
   const who = item.agent ?? (item.job ? tr(`sj.action.${item.job.action.kind}`) : item.hub?.where ?? null);
+  const author = item.job ? jobAuthor(item.job.createdBy) : null;
   const next = !item.enabled ? tr('auto.off') : item.hub ? nextRunWords(item.hub, now, clock) : item.next !== null ? clock.dayTime(item.next) : tr('sj.noNext');
   const menu = useObjectMenu({
     label: item.title,
@@ -79,7 +81,10 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
           <Lead size={16} className={tone} aria-hidden="true" />
           <span className="min-w-0">
             <span className="flex min-w-0 items-center gap-1.5 font-medium text-app-text" data-testid="automation-name"><ProjectMark project={item.hub?.project ?? null} /><span className="truncate">{item.title}</span></span>
-            <span className="block truncate text-mini text-app-text-secondary first-letter:uppercase" data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
+            <span className="block truncate text-mini text-app-text-secondary first-letter:uppercase">
+              <span data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
+              {author && <> · <span data-testid="sj-author" data-author={author.kind}>{tr(`sj.by.${author.kind}`, { name: author.name }).trim()}</span></>}
+            </span>
             {note && <span className={`block truncate text-mini ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
             <span className="hidden text-mini text-app-text-secondary first-letter:uppercase @max-3xl:block" aria-hidden="true"><Outcome item={item} clock={clock} ran={ran} /></span>
           </span>
