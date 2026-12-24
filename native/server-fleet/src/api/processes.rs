@@ -1,7 +1,29 @@
 //! Process tree, liveness, bounded spawns, reapers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
+
+pub use crate::processes::census::{census_once, format_census, Runner as OrphanCensusRunner};
+pub use crate::processes::executable::{probe_binary_path, ProbeResult};
+pub use crate::processes::exit_wake::{
+    cap_stop_text, process_exit_last_line, process_exit_text, wake_delivered, wake_owed_at_exit, Delivery as WakeDelivery, ExitFacts, Outcome as WakeOutcome,
+    Request as WakeRequest, Wakes, WAKE_TAIL_LINES,
+};
+pub use crate::processes::liveness::{system as liveness, ExitWatch, Watched};
+pub use crate::processes::misc::{
+    format_terminal_kill_log, kill_agent_process_tree, record_server_spawn, recorded_exit_code, server_spawn_counts, sweep_fleet_nice, TERMINAL_KILL_REASONS,
+};
+pub use crate::processes::pty_bridge::{identify_bridge_process, with_bridge_process, ActiveBridge, BridgeProcess};
+pub use crate::processes::reaper::{start_process_reaper, Server as ReaperServer};
+pub use crate::processes::reaper_rules::{normalize_setting as normalize_process_reaper_setting, parse_settings as parse_process_reaper_settings};
+pub use crate::processes::shell_text::shell_exec_text;
+pub use crate::processes::snapshot::{read_process_states, read_process_table, read_start_times};
+pub use crate::processes::spawn::{reap_bounded_groups, run_bounded, set_spawn_env_hook, spawn_bounded, BoundedProcess, Launch, Signal};
+pub use crate::processes::tree::{descendant_pids, kill_process_tree, pid_start_times, read_proc_table_text, PROC_TABLE_DEADLINE};
+pub use crate::processes::wait::{
+    await_process, clamp_wait_timeout, close_watches_of_session, compile_until, is_watched_by_session, open_watch, watches_for_process, WaitOutcome,
+    WaitSlice, WallClock, WAIT_DEFAULT_TIMEOUT_MS, WAIT_POLL_MS,
+};
 
 /// `SPAWN_TIMEOUT` of `bounded-spawn.ts`.
 pub mod spawn_timeout {
@@ -32,27 +54,12 @@ pub struct BoundedResult {
     pub spawn_error: Option<String>,
 }
 
-/// `runBounded`.
-pub async fn run_bounded(_argv: &[String], _options: SpawnOptions) -> BoundedResult {
-    unimplemented!()
-}
-
-/// `getDescendantPids`.
-pub async fn descendant_pids(_pid: u32, _fresh: bool) -> HashSet<u32> {
-    unimplemented!()
-}
-
-/// `getPidStartTimes`.
-pub async fn pid_start_times(_pids: &[u32]) -> HashMap<u32, String> {
-    unimplemented!()
-}
-
-/// `killProcessTree`.
-pub async fn kill_process_tree(_pid: u32, _grace: Duration, _group: bool) {
-    unimplemented!()
-}
-
 /// `isPidAlive`.
-pub fn is_pid_alive(_pid: u32) -> bool {
-    unimplemented!()
+pub fn is_pid_alive(pid: u32) -> bool {
+    liveness().is_pid_alive(pid)
+}
+
+/// `livePids`.
+pub async fn live_pids(pids: &[u32]) -> Vec<u32> {
+    liveness().live_pids(pids).await
 }
