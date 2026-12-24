@@ -1,0 +1,25 @@
+[package]
+name = "topics-server-prefs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Settings, notifications, calendar and views of the Topics server (part of slice S6 of the Rust port)."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = { version = "0.10", features = ["case-insensitive"] }
+getrandom = "0.3"
+iana-time-zone = "0.1"
+# Root collation, the order `localeCompare` gives two event titles.
+icu_collator = "2"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# The calendar feed, the one request of these routes that leaves the machine.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "http2", "charset", "system-proxy"] }
+# The same SQLite as the gate: two bundled copies cannot be linked together.
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
