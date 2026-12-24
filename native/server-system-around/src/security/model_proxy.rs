@@ -58,7 +58,16 @@ pub fn mint_model_token(state_dir: &Path, machine_id: &str) -> Result<String, St
     let io = |e: std::io::Error| e.to_string();
     fs::create_dir_all(&dir).map_err(io)?;
     set_mode(&dir, 0o700).map_err(io)?;
-    fs::write(&file, format!("{}\n", js::hex(&Sha256::digest(&token)))).map_err(io)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    // Private from the start, as `writeFileSync` with a mode.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let line = format!("{}\n", js::hex(&Sha256::digest(&token)));
+    options.open(&file).and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes())).map_err(io)?;
     set_mode(&file, 0o600).map_err(io)?;
     Ok(token)
 }

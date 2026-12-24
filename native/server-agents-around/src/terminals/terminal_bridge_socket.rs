@@ -558,6 +558,7 @@ mod tests {
         assert!(plain.starts_with("/tmp/topics-pty-bridge-") && plain.ends_with(".sock") && plain.len() == 36);
         assert_ne!(plain, socket_path(&env(&[("DATA_DIR", "/d")]), "/w", "linux"));
         assert_eq!(socket_path(&env(&[("TOPICS_PTY_SOCKET", "/s")]), "/w", "linux"), "/s");
+        #[cfg(unix)]
         assert_eq!(bridge_log_path("/tmp/a.sock", "linux", "/t"), "/tmp/a.log");
         assert!(is_pty_bridge_disabled(&env(&[("TOPICS_EMBEDDED", "1")])));
         assert!(!is_pty_bridge_disabled(&env(&[("TOPICS_EMBEDDED", "1"), ("TOPICS_PTY_BRIDGE_BIN", "/b")])));
