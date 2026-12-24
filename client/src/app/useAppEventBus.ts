@@ -3,7 +3,6 @@ import { selectDirectory } from '../lib/shell/app';
 import { openTaskInApp } from '../lib/openTaskLink';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { Topic } from '../types';
-import { saveDraftAttachments } from '../state/draftAttachments';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
 
@@ -94,14 +93,8 @@ export function useAppEventBus({
   // ChatInput just for a button that shows above 90% of the context.
   useEffect(() => {
     const handler = (e: Event) => {
-      const files = (e as CustomEvent<{ files?: File[] } | null>).detail?.files;
-      void Promise.resolve(handleQuickCreateTopic()).then(async (chat) => {
-        const topicId = typeof chat === 'string' ? chat : chat?.id;
-        if (!topicId || !files?.length) return;
-        // Kept with the draft for a chat about to mount, and told to one already on the screen.
-        await saveDraftAttachments(topicId, [], files);
-        window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId, files } }));
-      });
+      const opened = (e as CustomEvent<{ opened?: (topicId?: string) => void } | null>).detail?.opened;
+      void Promise.resolve(handleQuickCreateTopic()).then((chat) => opened?.(typeof chat === 'string' ? chat : chat?.id));
     };
     window.addEventListener('topics:new-chat', handler);
     return () => window.removeEventListener('topics:new-chat', handler);

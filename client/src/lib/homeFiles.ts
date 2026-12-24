@@ -8,7 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import type { HomeEntry } from '../../../shared/home-files';
 import { apiFetch, serverHttpBase } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
 import { shellKind } from './shell';
+import { saveDraftAttachments } from '../state/draftAttachments';
 import { revealOffered } from './revealInFinder';
 
 export type HomePlaceId = 'home' | 'desktop' | 'documents' | 'downloads' | 'pictures' | 'music' | 'videos';
@@ -58,7 +60,7 @@ export const homeFilesHere = (): boolean => revealOffered(shellKind, serverHttpB
 
 // ── The calls ──────────────────────────────────────────────────────────────
 
-async function call(path: string, init: RequestInit = {}): Promise<Response> {
+async function call(path: string, init: GestureInit = {}): Promise<Response> {
   const grant = currentHomeSession()?.grant;
   const res = await apiFetch(`/api/home-files/${path}`, {
     ...init,
@@ -86,7 +88,9 @@ export interface HomeText { path: string; content: string; version: string }
 
 export const homeFilesApi = {
   /** The person's gesture: the shell signs this request, and only this one. */
-  async unlock(): Promise<void> { setSession(await post<HomeSession>('unlock', {})); },
+  async unlock(): Promise<void> {
+    setSession(await (await call('unlock', { method: 'POST', body: '{}', personGesture: true })).json() as HomeSession);
+  },
   /** `quick`: a large folder may answer at once with `rough` entries, without their dates and sizes. */
   async list(path: string, signal?: AbortSignal, quick = false): Promise<HomeListing> {
     return (await call(at('list', path, quick ? '&quick=1' : ''), { signal })).json() as Promise<HomeListing>;
@@ -270,5 +274,11 @@ export async function askAboutFiles(paths: string[]): Promise<void> {
     const blob = await homeFilesApi.raw(path);
     return new File([blob], nameOf(path), { type: blob.type });
   }));
-  window.dispatchEvent(new CustomEvent('topics:new-chat', { detail: { files } }));
+  const topicId = await new Promise<string | undefined>((opened) => {
+    window.dispatchEvent(new CustomEvent('topics:new-chat', { detail: { opened } }));
+  });
+  if (!topicId) return;
+  // Kept with the draft for a chat about to mount, and told to one already on the screen.
+  await saveDraftAttachments(topicId, [], files);
+  window.dispatchEvent(new CustomEvent('topics:seed-composer', { detail: { topicId, files } }));
 }
