@@ -17,6 +17,7 @@
  * Both go through the service's projectId guard, so a caller can only touch
  * tasks on the project it named/owns (no cross-project IDOR).
  */
+import { createLedger } from "../services/reconciler/ledger";
 import { existsSync } from "node:fs";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../lib/wait-after-failed-land";
 import { basename } from "node:path";
@@ -581,6 +582,9 @@ export function createTasksRouter(ctx: AppContext, dispatcher?: TaskDispatcher, 
         nodes,
       });
     }
+
+    // GET /api/all-boards/to-merge: ready pull requests no card carries, on the boards whose reconciler is not off.
+    if (pathname === "/api/all-boards/to-merge" && method === "GET") return json({ items: createLedger(ctx.db).pulls() });
 
     // GET /api/all-boards/publish-status — per-project "commits not yet pushed"
     // summary that feeds the board's Publish control (primarily the GLOBAL board,

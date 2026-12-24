@@ -29,7 +29,26 @@ export type ChecksFact = {
   commit: string | null;
   /** CI run attempt on that commit: the round number of a CI rerun. */
   attempt: number;
+  /** Set when this verdict is read from the pull request's CI: the commit those runs are about. */
+  head?: string;
+  /** When the failed run ended, epoch ms. */
+  failedAt?: number | null;
+  /** What broke, when it was the machine. */
+  why?: string;
 };
+
+/** What closes a delivery that carries no commit, or why it is not closed. */
+export type NoCodeFact = { verdict: "close" | "wait" | "person"; why: string };
+
+/** An open pull request no card of the board carries, ready to be merged. */
+export interface ReadyPull {
+  number: number;
+  title: string;
+  url: string;
+  /** Who looks at it: a login. */
+  owner: string;
+  next: "review" | "merge" | "fix_review";
+}
 
 export type ReviewFact = { state: "none" | "running" | "pass" | "reject"; commit: string | null };
 
@@ -73,6 +92,8 @@ export interface CardFacts {
   /** `merged` means a merged pull request that carries the delivered commit. */
   pr: Fact<{ state: "none" | "open" | "merged" | "closed"; conflicting: boolean; behind: boolean }>;
   checks: Fact<ChecksFact>;
+  /** Read for a card in review with no commit. */
+  noCode?: Fact<NoCodeFact>;
   review: Fact<ReviewFact>;
   land: Fact<"idle" | "queued">;
   /** Why the last land of this card did not reach main, when known. */
