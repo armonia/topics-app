@@ -31,6 +31,14 @@ pub struct Gate {
     allowed_origins: Vec<String>,
 }
 
+/// What the gate found, for the routes a slice answers here.
+#[derive(Clone)]
+pub struct Judged {
+    pub caller: topics_server_core::Caller,
+    /// Nothing is left for Bun to refuse or to write: a slice may answer.
+    pub local: bool,
+}
+
 /// The header Bun reads the decision from.
 #[derive(Clone)]
 pub struct Verdict(pub HeaderValue);
@@ -130,6 +138,11 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
         return refused(&outcome);
     }
     let Some(verdict) = verdict(&method, &pathname, &gate.db_path, &outcome) else { return plain(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    let judged = Judged {
+        caller: topics_server_core::Caller::new(outcome.identity.as_ref(), caller.addr.ip(), caller.via == Via::Tunnel),
+        local: outcome.refusal.is_none() && outcome.effects == Default::default(),
+    };
+    req.extensions_mut().insert(judged);
     req.extensions_mut().insert(Verdict(verdict));
     next.run(req).await
 }

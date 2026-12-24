@@ -1,30 +1,102 @@
-//! Where a ported slice plugs in.
+//! The registry of the ported slices.
 //!
-//! A slice adds a module and merges its `Router` here. Every path and method no
-//! router claims falls through to the bundle and then to Bun.
+//! A slice implements `topics_server_core::Slice` and is listed in [`all`]. It
+//! is off by default; the `rustSlices` setting or `TOPICS_RUST_SLICES` switches
+//! it on by id (`all` for every one), read at start. Every path and method no
+//! switched-on slice claims goes to the bundle and then to Bun.
 //!
-//! The access gate (slice S2, `gate.rs`) is layered in front of the routers, but
-//! only when it is switched on: a slice that answers a gated path (`/api/`,
-//! `/ws`, `/media/`, `/uploads/`, `/preview/`) must do so only while
-//! `app.gate` is there, and leave it to Bun otherwise.
+//! A claimed route still goes to Bun when the gate has something left to refuse
+//! or to write, on a gated path while the gate is off, for `HEAD`, and for a
+//! request signed by a person (Bun checks the signature).
+//!
+//! The access gate (slice S2, `gate.rs`) is layered in front of all of it.
 
+use std::collections::HashMap;
+use std::io::Write;
 use std::sync::Arc;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, State};
+use axum::middleware::Next;
 use axum::Router;
-use hyper::{Request, Response};
+use hyper::header::{self, HeaderMap, HeaderValue};
+use hyper::{Method, Request, Response};
+use serde_json::Value;
+use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, Slice};
 
-use crate::channel::Caller;
-use crate::{gate, App};
+use crate::channel::{Caller, Via};
+use crate::config::Config;
+use crate::gate::Judged;
+use crate::{files_slice, gate, App};
+
+/// Every slice this binary has: one line each.
+pub fn all() -> Vec<Box<dyn Slice>> {
+    vec![Box::new(files_slice::Files::default())]
+}
+
+pub struct Enabled {
+    slices: Vec<Box<dyn Slice>>,
+    ctx: Ctx,
+}
+
+/// `info` is Bun's answer to `/__front/gate`, where the database is named.
+pub fn switch_on(available: Vec<Box<dyn Slice>>, config: &Config, info: Option<&Value>, port: u16, secret: &str) -> Option<Enabled> {
+    let database = info.and_then(|i| i["db"].as_str()).map(std::path::PathBuf::from);
+    let env = std::env::var("TOPICS_RUST_SLICES").ok();
+    let settings = match Db::new(database.clone(), []).read_blocking(settings::read) {
+        Ok(settings) => settings,
+        Err(error) => {
+            if env.is_none() {
+                eprintln!("[front] no settings, no slice is on: {error}");
+            }
+            Default::default()
+        }
+    };
+    let ids = settings::slice_ids(env.as_deref(), &settings);
+    for id in ids.iter().filter(|id| *id != "all" && !available.iter().any(|s| s.id() == *id)) {
+        eprintln!("[front] no slice is called {id}");
+    }
+    let slices: Vec<Box<dyn Slice>> = available.into_iter().filter(|s| ids.iter().any(|id| id == "all" || id == s.id())).collect();
+    if slices.is_empty() {
+        return None;
+    }
+    let mut owners = HashMap::new();
+    for slice in &slices {
+        for table in slice.owned_tables() {
+            if let Some(other) = owners.insert(*table, slice.id()) {
+                // A programming mistake that must not reach a database.
+                panic!("table {table} is claimed by both {other} and {}", slice.id());
+            }
+        }
+    }
+    eprintln!("[front] slices on: {}", slices.iter().map(|s| s.id()).collect::<Vec<_>>().join(", "));
+    let bun = Bun::new(port, secret);
+    let ctx = Ctx {
+        db: Db::new(database, owners.keys().map(|t| t.to_string())),
+        home: dirs::home(),
+        data_dir: dirs::data_dir(&config.root),
+        caller: Asker::unknown(),
+        events: Events::new(bun.clone()),
+        bun,
+    };
+    Some(Enabled { slices, ctx })
+}
 
 pub fn router(app: Arc<App>) -> Router {
-    let routes = Router::new()
-        // .merge(files::router())
-        .fallback(front_door)
-        // A claimed path asked with another method is still Bun's to answer.
-        .method_not_allowed_fallback(front_door)
-        .with_state(app.clone());
+    let mut routes: Router = Router::new();
+    if let Some(enabled) = &app.slices {
+        for slice in &enabled.slices {
+            let router = slice.router().with_state(enabled.ctx.clone());
+            routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
+        }
+    }
+    // What no slice claims, and a claimed path asked with another method, is Bun's.
+    let routes = routes
+        .fallback_service(Router::new().fallback(front_door).with_state(app.clone()))
+        .method_not_allowed_fallback({
+            let app = app.clone();
+            move |ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>| front_door(State(app.clone()), ConnectInfo(caller), req)
+        });
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     Router::new().fallback_service(routes).layer(axum::middleware::from_fn_with_state(app, gate::layer))
 }
@@ -34,5 +106,108 @@ async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInf
     match app.assets.answer(req.method(), uri.path(), uri.query(), req.headers()).await {
         Some(res) => res,
         None => app.proxy.forward(req, caller).await,
+    }
+}
+
+/// In front of every route a slice claims: may it answer this request?
+async fn guard(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, mut req: Request<Body>, next: Next) -> Response<Body> {
+    let judged = req.extensions().get::<Judged>().cloned();
+    let allowed = match &judged {
+        Some(judged) => judged.local,
+        None => !topics_gate::is_origin_gated_path(req.uri().path()),
+    };
+    let signed = req.headers().contains_key("x-topics-person-signature") || req.headers().contains_key("x-topics-passkey");
+    if !allowed || signed || req.method() == Method::HEAD {
+        return app.proxy.forward(req, caller).await;
+    }
+    let asker = judged.map(|j| j.caller).unwrap_or_else(|| Asker::new(None, caller.addr.ip(), caller.via == Via::Tunnel));
+    let remote = !asker.is_loopback();
+    let asked = req.headers().clone();
+    let line = format!("{} {}", req.method(), req.uri().path());
+    req.extensions_mut().insert(asker);
+    let mut response = next.run(req).await;
+    if response.status().is_client_error() || response.status().is_server_error() {
+        eprintln!("[front] {line} - {}", response.status().as_u16());
+    }
+    desktop_cors(&asked, &mut response);
+    if remote {
+        response = compress(&asked, response).await;
+    }
+    response
+}
+
+/// `applyDesktopCors`: the desktop shell serves the UI itself and calls across origins.
+fn desktop_cors(asked: &HeaderMap, response: &mut Response<Body>) {
+    let shell = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"];
+    let Some(origin) = asked.get(header::ORIGIN).filter(|o| o.to_str().is_ok_and(|o| shell.contains(&o))) else { return };
+    response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+    response.headers_mut().insert(header::VARY, HeaderValue::from_static("Origin"));
+}
+
+/// Below one packet compressing saves no round trip (`server/lib/compress-json.ts`).
+const MIN_COMPRESS_BYTES: usize = 1400;
+
+/// `pickEncoding`: brotli before gzip, a weight of zero or an unreadable one refuses.
+fn pick_encoding(accept: &str) -> Option<&'static str> {
+    let weights: HashMap<String, f64> = accept
+        .split(',')
+        .filter_map(|part| {
+            let mut params = part.split(';');
+            let token = params.next()?.trim().to_ascii_lowercase();
+            let weight = params.filter_map(|p| p.split_once('=')).filter(|(k, _)| k.trim().eq_ignore_ascii_case("q")).map(|(_, v)| v.trim().parse().unwrap_or(0.0)).next_back().unwrap_or(1.0);
+            (!token.is_empty()).then_some((token, weight))
+        })
+        .collect();
+    ["br", "gzip"].into_iter().find(|e| weights.get(*e).or_else(|| weights.get("*")).is_some_and(|q| *q > 0.0))
+}
+
+/// Bun compresses a JSON answer toward whoever is not on this computer.
+async fn compress(asked: &HeaderMap, response: Response<Body>) -> Response<Body> {
+    let json = response.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.to_ascii_lowercase().starts_with("application/json"));
+    let encoding = asked.get(header::ACCEPT_ENCODING).and_then(|v| v.to_str().ok()).and_then(pick_encoding);
+    let bodyless = matches!(response.status().as_u16(), 101 | 204 | 205 | 304);
+    let (Some(encoding), true, false, false) = (encoding, json, bodyless, response.headers().contains_key(header::CONTENT_ENCODING)) else { return response };
+    let (mut head, body) = response.into_parts();
+    let Ok(raw) = axum::body::to_bytes(body, usize::MAX).await else { return crate::proxy::plain(hyper::StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    if raw.len() < MIN_COMPRESS_BYTES {
+        return Response::from_parts(head, Body::from(raw));
+    }
+    let Ok(Ok(packed)) = tokio::task::spawn_blocking(move || pack(encoding, &raw)).await else { return crate::proxy::plain(hyper::StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error") };
+    head.headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
+    head.headers.remove(header::CONTENT_LENGTH);
+    let vary = match head.headers.get(header::VARY).and_then(|v| v.to_str().ok()) {
+        None => Some("Accept-Encoding".to_string()),
+        Some(v) if !v.to_ascii_lowercase().contains("accept-encoding") => Some(format!("{v}, Accept-Encoding")),
+        Some(_) => None,
+    };
+    if let Some(vary) = vary.and_then(|v| HeaderValue::from_str(&v).ok()) {
+        head.headers.insert(header::VARY, vary);
+    }
+    Response::from_parts(head, Body::from(packed))
+}
+
+fn pack(encoding: &str, raw: &Bytes) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if encoding == "br" {
+        let params = brotli::enc::BrotliEncoderParams { quality: 4, size_hint: raw.len(), ..Default::default() };
+        brotli::BrotliCompress(&mut raw.as_ref(), &mut out, &params)?;
+    } else {
+        let mut gzip = flate2::write::GzEncoder::new(&mut out, flate2::Compression::new(6));
+        gzip.write_all(raw)?;
+        gzip.finish()?;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_encoding_is_the_one_bun_would_pick() {
+        assert_eq!(pick_encoding("gzip, br"), Some("br"));
+        assert_eq!(pick_encoding("br;q=0, gzip"), Some("gzip"));
+        assert_eq!(pick_encoding("*"), Some("br"));
+        assert_eq!(pick_encoding("identity"), None);
     }
 }
