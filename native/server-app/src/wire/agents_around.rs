@@ -19,7 +19,9 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use tokio::runtime::Handle;
+use topics_server_agents_around::agents::reasoning_default::{resolve_reasoning_target, ReasoningDefault};
 use topics_server_agents_around::agents::subagent_births::ChildRoom;
+use topics_server_agents_around::ports::Reasoning;
 use topics_server_agents_around::subagents::{authorized, Answer, Call, Gate, Launcher, Pending, Refusal, Server, Subagents, Term, Terminals, Verb};
 use topics_server_chat::checks::session_defaults::resolve_subagent_model_for;
 use topics_server_chat::checks::shared_session_defaults::SessionDefaults;
@@ -33,7 +35,10 @@ use topics_server_metering::money::ports::Workspace;
 use topics_server_metering::money::project_quota::project_id_of_folder;
 use topics_server_native_agent::subagent::types::ExitInfo;
 use topics_server_native_agent::subagent::NativeSubagents;
+use topics_server_shared::services::app_settings::get_app_settings;
 use topics_server_system_around::api::{LiveTerminal, LiveTerminals};
+use topics_server_system_around::integrations::ports::Sentences;
+use topics_server_system_around::integrations::reasoning_translation::{AppleTranslator, SqliteStore, TranslationService, TranslationStore};
 use topics_server_system_around::processes::live_terminals::{ChangeLog, Outside, SystemRunner};
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 use topics_server_terminals::api::{TerminalInfo, TerminalsHandle};
@@ -489,6 +494,89 @@ async fn live_send(app: Arc<App>, live: Arc<Live>, id: Result<Segments<String>, 
     }
 }
 
+// ── Reasoning translation ───────────────────────────────────────────────────
+
+/// A reasoning block is a few thousand characters; anything past this is not one.
+const MAX_REASONING_CHARS: usize = 100_000;
+
+struct Translation {
+    service: TranslationService,
+    apple: AppleTranslator,
+}
+
+/// `reasoning-translation/default.ts`: built on first use, never at boot.
+#[derive(Default)]
+struct Reasoner(Mutex<ReasoningDefault<Mutex<Translation>>>);
+
+/// The settings the chat language is read from.
+struct ChatLanguage<'a>(&'a Ctx);
+
+impl Reasoning for ChatLanguage<'_> {
+    fn output_language(&self) -> Option<String> {
+        self.0.db.read_blocking(|c| Ok(get_app_settings(c))).ok().and_then(|s| s.output_language)
+    }
+    fn ui_state(&self, key: &str) -> Option<String> {
+        self.0.db.read_blocking(|c| c.query_row("SELECT value FROM ui_state WHERE key = ?", [key], |r| r.get::<_, Option<String>>(0))).ok().flatten()
+    }
+}
+
+/// The sentence cache, read by the pool and written by the one writer.
+struct Sentenced<'a> {
+    ctx: &'a Ctx,
+    runtime: Handle,
+}
+
+impl TranslationStore for Sentenced<'_> {
+    fn get(&self, source_hash: &str, target: &str) -> Result<Option<String>, String> {
+        self.ctx.db.read_blocking(|c| Ok(SqliteStore { db: c }.get(source_hash, target))).map_err(|e| e.to_string())?
+    }
+    fn put(&self, source_hash: &str, target: &str, source_language: &str, text: &str) -> Result<(), String> {
+        let (hash, to, from, text) = (source_hash.to_string(), target.to_string(), source_language.to_string(), text.to_string());
+        self.runtime
+            .block_on(self.ctx.db.write(move |c| Ok(SqliteStore { db: c }.put(&hash, &to, &from, &text))))
+            .map_err(|e| e.to_string())?
+    }
+}
+
+struct Split;
+
+impl Sentences for Split {
+    fn split(&self, text: &str) -> Vec<String> {
+        topics_server_shared::shared::reasoning_sentences::split_sentences(text).into_iter().map(str::to_string).collect()
+    }
+    fn is_translatable(&self, sentence: &str) -> bool {
+        topics_server_shared::shared::reasoning_sentences::is_translatable_sentence(sentence)
+    }
+}
+
+impl Reasoner {
+    fn current(&self) -> Arc<Mutex<Translation>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).service(&dirs::app_data_dir(), |cache, helper| {
+            Mutex::new(Translation { service: TranslationService::default(), apple: AppleTranslator::new(cache, helper.map(PathBuf::from)) })
+        })
+    }
+}
+
+async fn translate(reasoner: Arc<Reasoner>, ctx: Ctx, body: Bytes) -> Response {
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let text = body.get("text").and_then(Value::as_str).filter(|t| !t.is_empty() && t.encode_utf16().count() <= MAX_REASONING_CHARS);
+    let Some(text) = text.map(str::to_string) else { return Reply::error(400, "text must be a non-empty string of at most 100000 characters") };
+    let runtime = Handle::current();
+    let done = tokio::task::spawn_blocking(move || {
+        let target = resolve_reasoning_target(&ChatLanguage(&ctx));
+        let translation = reasoner.current();
+        let mut guard = translation.lock().unwrap_or_else(|p| p.into_inner());
+        let Translation { service, apple } = &mut *guard;
+        service.translate_text(apple, &Sentenced { ctx: &ctx, runtime }, &Split, &text, target)
+    })
+    .await;
+    match done {
+        Ok(Ok(answer)) => Reply::json(answer),
+        Ok(Err(error)) => Reply::error(500, &error),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
 // ── Routes ──────────────────────────────────────────────────────────────────
 
 fn respond(answer: Answer) -> Response {
@@ -524,6 +612,7 @@ pub fn install(app: &Arc<App>) {
     let boards = Arc::new(Boards { ctx: app.ctx.clone() });
     let server = Arc::new(Neighbours { app: Arc::downgrade(app), boards });
     let ptys = Arc::new(Ptys(Arc::downgrade(app)));
+    app.services.put(Arc::new(Reasoner::default()));
     app.services.put(Subagents::new(app.ctx.db.clone(), app.ctx.home.clone(), ptys, server, Handle::current()));
 }
 
@@ -550,6 +639,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route(&format!("{base}/{{agentId}}/read"), get(route(Verb::Read)))
         .route(&format!("{base}/{{agentId}}/stop"), post(route(Verb::Stop)))
         .route(&format!("{base}/{{agentId}}/wait"), get(route(Verb::Wait)))
+        .route("/api/reasoning/translate", {
+            let reasoner = app.services.get::<Reasoner>();
+            post(move |ctx: Ctx, body: Bytes| translate(reasoner.clone(), ctx, body))
+        })
         .route("/api/live-terminals", list)
         .route("/api/live-terminals/{id}/screen", screen)
         .route("/api/live-terminals/{id}/send", send)
@@ -560,6 +653,19 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// sweep once their roster is reconciled: before, it would report living
 /// children lost.
 pub fn start(app: &Arc<App>) {
+    // The translation helper leaves after a while without work (`IDLE_EXIT_MS`).
+    if let Some(reasoner) = app.services.find::<Reasoner>() {
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                every.tick().await;
+                let built = reasoner.current();
+                if let Ok(mut translation) = built.try_lock() {
+                    translation.apple.stop_if_idle();
+                };
+            }
+        });
+    }
     let Some(subagents) = app.services.find::<Subagents>() else { return };
     subagents.start();
     let Some(terminals) = app.services.find::<TerminalsHandle>() else {
