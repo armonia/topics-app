@@ -4,8 +4,11 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 const HEX = /\b[0-9a-f]{7,64}\b/g;
 const ISO = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g;
 
-/** A date keeps its form and loses its value: "T" or a space, the fraction and the zone are part of the contract. */
-const timeForm = (date: string): string => `<time ${date.replace(/\d/g, "d")}>`;
+/**
+ * A date keeps its form and loses its value: "T" or a space, the fraction and the zone are part of the contract.
+ * UTC is one form: git writes it `+00:00` or `Z` depending on its version, not on the server being judged.
+ */
+const timeForm = (date: string): string => `<time ${date.replace(/\+00:00$/, "Z").replace(/\d/g, "d")}>`;
 
 export function normalizeString(value: string, scratch: string[]): string {
   let out = value;
