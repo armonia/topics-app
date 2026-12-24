@@ -41,7 +41,7 @@ const FROM_BUN_LIMIT: usize = 256 * 1024 * 1024;
 enum State {
     Connecting,
     On,
-    /// Bun said the hub is switched off.
+    /// Bun refused the channel.
     Off,
 }
 
@@ -245,12 +245,6 @@ impl Hub {
         matches!(answered, Ok(Ok(state)) if *state == State::On)
     }
 
-    /// A frame of a ported slice for the windows: Bun fans it out (`broadcastToAll`),
-    /// with its guest rules and whatever watches the frames go by.
-    pub fn publish(&self, frame: &Value) {
-        self.inner.publish(frame);
-    }
-
     /// Runs an upgraded socket to its end. `data` is Bun's admission, `deflate`
     /// whether the extension was negotiated.
     pub async fn serve<S>(&self, stream: S, data: String, deflate: bool)
@@ -422,9 +416,7 @@ async fn channel(inner: Arc<Inner>, port: u16, secret: String) {
                 }
             }
             Ok((_, status, _)) => {
-                if status != 404 {
-                    eprintln!("[hub] Bun refused the channel ({status}): the app sockets stay Bun's");
-                }
+                eprintln!("[hub] Bun refused the channel ({status}): the app sockets stay Bun's");
                 inner.state.send_replace(State::Off);
                 return;
             }

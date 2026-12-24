@@ -12,9 +12,9 @@ import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
-import { answerFrontHub, enableFrontHub } from "../lib/front-hub";
-import { adoptFrontCaller, answerFrontGate, answerFrontPing, askedByFront, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
-import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, rustHubEnabled, startRustFront } from "../lib/rust-front";
+import { answerFrontHub } from "../lib/front-hub";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, askedByFront, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
+import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
@@ -136,8 +136,6 @@ export async function bootListen(scope: AfterFront) {
     allowedOrigins: process.env.TOPICS_ALLOWED_ORIGINS ?? "",
   });
 
-  enableFrontHub(rustHubEnabled(process.env, frontSetting()));
-
   /**
    * A replaced primary is refused BEFORE authentication on the main port too, as
    * on the tunnel ports below. After a claim (track T9) this server runs on the
@@ -147,7 +145,8 @@ export async function bootListen(scope: AfterFront) {
    * nothing, and only a primary sends that header.
    */
   const fetchMain = async function (this: unknown, req: Request, srv: Server<WSData>) {
-    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo);
+    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo)
+      ?? answerFrontPublish(req, (frame) => ctx.broadcastToAll(frame as Parameters<typeof ctx.broadcastToAll>[0]));
     if (ping) return ping;
     const hub = answerFrontHub(req, askedByFront(req, "/__front/hub"), srv as never);
     if (hub) return hub.response;
