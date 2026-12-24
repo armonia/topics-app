@@ -195,10 +195,14 @@ export function createConflictStep(deps: ConflictStepDeps) {
      * True = something on the card changed.
      */
     async settle(taskId: string): Promise<boolean> {
-      const task = svc.get(taskId)?.task;
-      if (!task || task.status !== "review" || !task.deliveryBranch || !task.deliveryCommit) return false;
-      const commit = task.deliveryCommit;
+      // The row and the log first: the sweep asks every review card, and reading one loads its whole thread.
+      const row = db.query("SELECT status, delivery_branch AS branch, delivery_commit AS commitSha FROM tasks WHERE id = ?").get(taskId) as
+        { status: string; branch: string | null; commitSha: string | null } | null;
+      if (row?.status !== "review" || !row.branch || !row.commitSha) return false;
+      const commit = row.commitSha;
       if (rows(db, taskId, "delivery_settled").some((r) => r.quote === commit)) return false;
+      const task = svc.get(taskId)?.task;
+      if (!task) return false;
       const repo = await deps.repoOf(taskId);
       if (!repo) return false;
       let changed = false;
