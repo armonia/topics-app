@@ -447,7 +447,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     if (!waited?.pictures.length || taken.current) return;
     taken.current = true;
     void addPictures(waited.pictures).finally(() => setReading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at the mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- pictures pasted before the mount are read once, a new render must not add them again
   }, []);
   const paid = useRef(false);
   useEffect(() => {

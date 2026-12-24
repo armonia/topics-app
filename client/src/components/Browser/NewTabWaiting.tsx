@@ -11,13 +11,10 @@
  */
 import { flushSync } from 'react-dom';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { warm, warmed } from '../../lib/lazyWarm';
-import { loadedNewTabPage, loadNewTabPage } from '../../lib/newTabChunk';
 import { isEditable, keepText, keptProject, keptText, leaveForPage, picturesOf, type WaitedInput } from '../../lib/newTabDraft';
 import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
-import { loadBrowser } from '../../state/pane/panePreload';
 import { useT } from '../../hooks/useT';
 import { NewTabFrame, NewTabProjectButton, useFieldHeight } from './NewTabFrame';
 
@@ -41,10 +38,6 @@ export function NewTabGate({ isReady, blank = true, children, ...waiting }: Omit
   if (!blank && !open) setOpen(true);
   return open || !blank ? children : <NewTabWaiting {...waiting} onReady={() => setOpen(true)} />;
 }
-
-/** For the gate in front of the whole browser panel. */
-export const blankPanelReady = (): boolean => !!warmed(loadBrowser) && !!loadedNewTabPage();
-export const loadBlankPanel = (): Promise<unknown> => Promise.all([warm(loadBrowser), loadNewTabPage()]);
 
 function NewTabWaiting({ load, seat, projectPath, active, onReady }: WaitingProps) {
   const tr = useT();
