@@ -55,7 +55,7 @@ la si carica solo con un riavvio deciso da una persona.
    proprietario ogni telefono della rete. La fetta 1 deve consegnare a Bun
    l'indirizzo vero del chiamante su un canale che solo il front può usare. Il
    contratto lo controlla: contro `tests/contract/naive-front.ts` diventano rossi
-   gli 8 casi LAN.
+   gli 11 casi LAN.
 3. **Durante la migrazione la RAM sale, non scende.** Ci sono Bun e Rust insieme;
    il risparmio arriva quando Bun esce. Fa eccezione il ponte PTY in Node (43-48
    MB misurati): il ponte Rust esiste già e si accende con l'impostazione

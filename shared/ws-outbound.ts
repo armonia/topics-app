@@ -336,6 +336,9 @@ const streamCatchupSchema = z.looseObject({
     at: z.number(),
   })),
   slow: z.optional(z.boolean()),
+  // A turn re-adopted after a restart: the frame replaces the bubble, its
+  // empty fields included (`ActiveStream.replayedBlocks`).
+  reattached: z.optional(z.boolean()),
 }); // toolCalls, blocks, content, thinking, isThinking are optional rich fields.
 
 // ---- Project events --------------------------------------------------------
