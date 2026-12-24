@@ -10,9 +10,9 @@
 //! writer), the landing columns through `server-landing` (`landing::records`).
 //!
 //! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`],
-//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (no land and
-//! no resume: a card entered in it would never leave; [`ci_run`] builds one for
-//! the watch of main alone) and `ReviewSweep` (no checks round can be started).
+//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (no resume: a
+//! card sent back from it would have no agent; [`ci_run`] builds one for the
+//! watch of main alone) and `ReviewSweep` (no checks round can be started).
 //!
 //! No route: every route that reaches this crate is in the router of
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
@@ -181,7 +181,7 @@ impl ReviewHost {
 
     /// The CI phase, once somebody puts it in the registry.
     fn phase(&self) -> Result<Arc<ci_api::CiPhase>, String> {
-        self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired("server-review::CiPhase (needs server-landing::LandingDesk::land_direct and server-dispatcher resume)"))
+        self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired("server-review::CiPhase (needs server-dispatcher resume: a card sent back would have no agent)"))
     }
 
     /// One write of the board, from a synchronous port.
@@ -848,10 +848,6 @@ impl ci::Integration for ReviewHost {
     });
 }
 
-/// `landDirect` of the CI phase: not `enqueue_land`, which enters the phase again.
-const LAND_DIRECT: &str = "server-landing::LandingDesk::land_direct";
-const AUTO_LAND: &str = "server-landing::LandingDesk::try_auto_land";
-
 /// `landing-path.ts`.
 const STALL_MINUTES: i64 = 60;
 
@@ -889,8 +885,21 @@ impl ci::Lands for ReviewHost {
     asynk!(fn turn_is_live<'a>(&'z self, _task: &'a ci::Task) -> bool {
         true
     });
-    asynk!(fn land_direct<'a, 'b, 'c>(&'z self, _project_id: &'a str, _task_id: &'b str, _options: &'c ci::LandOptions) -> Value {
-        json!({ "error": not_wired(LAND_DIRECT) })
+    // The answer of `landDirect`: the ticket of the queued land, or why nothing was queued.
+    asynk!(fn land_direct<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, options: &'c ci::LandOptions) -> Value {
+        let (project, task, force, automatic) = (project_id.to_string(), task_id.to_string(), options.force, options.recheck);
+        let queued = self
+            .desk(move |desk| {
+                // The automatic land carries its last look, which needs the open turns counted.
+                if automatic {
+                    desk.try_auto_land(&project, &task)?;
+                }
+                desk.land_direct(&project, &task, force, "")
+            })
+            .await
+            .and_then(|ticket| ticket)
+            .and_then(|ticket| serde_json::to_value(ticket).map_err(|e| e.to_string()));
+        queued.unwrap_or_else(|error| json!({ "error": error }))
     });
     asynk!(fn mark_land_pending<'a>(&'z self, task_id: &'a str) -> () {
         let id = task_id.to_string();
@@ -911,8 +920,9 @@ impl ci::Lands for ReviewHost {
         let phase = serde_json::to_value(ticket.phase).ok().and_then(word)?;
         Some(ci::LandStatus { phase, outcome: ticket.outcome.and_then(|o| serde_json::to_value(o).ok()).and_then(word) })
     });
-    asynk!(fn try_auto_land<'a, 'b>(&'z self, _project_id: &'a str, _task_id: &'b str) -> ci::Got<()> {
-        refuse(AUTO_LAND)
+    asynk!(fn try_auto_land<'a, 'b>(&'z self, project_id: &'a str, task_id: &'b str) -> ci::Got<()> {
+        let (project, task) = (project_id.to_string(), task_id.to_string());
+        self.desk(move |desk| desk.try_auto_land(&project, &task)).await?
     });
     asynk!(fn integration_repo<'a>(&'z self, task_id: &'a str) -> Option<String> {
         let task_id = task_id.to_string();
@@ -1803,7 +1813,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, capture_delivery, measure_node_delivery and the CI phase); auto-land sweep (not wired: server-landing::LandingDesk::sweep_auto_land); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
+const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, capture_delivery, measure_node_delivery, server-dispatcher resume, and so no CI phase); auto-land sweep (not wired: server-landing::LandingDesk::sweep_auto_land); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();

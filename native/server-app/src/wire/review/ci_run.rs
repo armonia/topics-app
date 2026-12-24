@@ -242,9 +242,9 @@ impl ci_api::MainCi for ReviewHost {
     });
 }
 
-/// The CI phase over this host. It is not in the registry: the land of a card and
-/// the resume of its agent are not wired, so a card entered in it would never
-/// leave. Only its watch of main is armed.
+/// The CI phase over this host. It is not in the registry: the resume of an agent
+/// is not wired, so a card it sends back would have nobody on it. Only its watch
+/// of main is armed.
 pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
     let shared = Arc::new(host.clone());
     let events = host.0.ctx.events.clone();
