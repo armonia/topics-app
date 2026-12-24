@@ -52,6 +52,8 @@ pub struct Machines {
     pub app_data_dir: PathBuf,
     pub secrets_dir: PathBuf,
     pub data_dir: PathBuf,
+    /// The checkout or bundle the server runs from.
+    pub root: PathBuf,
     pub database: PathBuf,
     pub tooling_dir: PathBuf,
     pub store: MachineStore,
@@ -95,7 +97,7 @@ fn secrets_dir(state_dir: &Path) -> PathBuf {
 }
 
 /// `SERVER_VERSION`.
-fn server_version(root: &Path) -> String {
+pub(super) fn server_version(root: &Path) -> String {
     let pinned = std::env::var("TOPICS_PINNED_APP_VERSION").unwrap_or_default().trim().to_string();
     if !pinned.is_empty() {
         return pinned;
@@ -219,6 +221,7 @@ fn build(app: &Arc<App>) -> Result<Machines, String> {
         events: app.ctx.events.clone(),
         secrets_dir: secrets_dir(&state_dir),
         data_dir: dirs::data_dir(&app.root),
+        root: app.root.clone(),
         state_dir,
         app_data_dir,
         database,
