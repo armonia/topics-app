@@ -61,13 +61,18 @@ mod fake_impl {
             false
         }
         fn has_resume_probe(&self) -> bool {
-            false
+            !self.script("probe").is_null()
         }
-        fn resume_probe(&self, _project_store_id: &str, _worktree_id: &str, _branch: &str, _base_branch: &str) -> PortFuture<PortResult<Option<Value>>> {
-            Box::pin(async { Ok(None) })
+        fn resume_probe(&self, project_store_id: &str, worktree_id: &str, branch: &str, base_branch: &str) -> PortFuture<PortResult<Option<Value>>> {
+            self.note("resumeProbe", serde_json::json!({ "projectStoreId": project_store_id, "worktreeId": worktree_id, "branch": branch, "baseBranch": base_branch }));
+            let facts = self.script("probe");
+            crate::fake::later(match facts.get("throw") {
+                Some(fail) => Err(crate::fake::thrown(fail)),
+                None => Ok(Some(facts).filter(Value::is_object)),
+            })
         }
         fn has_revive_worktree(&self) -> bool {
-            false
+            !self.script("revive").is_null()
         }
     }
 }
