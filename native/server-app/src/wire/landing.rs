@@ -6,26 +6,27 @@
 //! merges and never deletes.
 //!
 //! In the registry: [`LandingDesk`], what the rest of the server asks about lands.
+//! [`records`] is what the other wirings call for the landing columns of a card.
 //!
 //! What no land can do yet, and why:
 //! - `enqueueLand` (`routes/tasks-land*.ts`) is translated in no crate;
 //! - a card's delivery cannot be resolved: `carriedBranch`, `isPlainBranchName`,
 //!   `integrationBranch`, `resolveLandingBaseFresh` and the own-commit questions
 //!   (`own-commits.ts`, `branch-status.ts`) are public nowhere;
-//! - the records and the history write `tasks`, and `server-tasks` gives no writer
-//!   (`TaskBoard`, `AuditBoard`, `LandedCards`, `BootPasses`);
 //! - so the auto-lander (`AutoLandDeps`, `ThreadRules`), the pull request land
-//!   (`GithubPulls`) and the publisher are not built.
+//!   (`GithubPulls`), the publisher and the history passes (`AuditBoard`,
+//!   `LandedCards`, `BootPasses`) are not built.
 //!
 //! No route: `POST|GET /api/boards/:projectId/tasks/:taskId/land` are in
 //! `server-tasks-api`.
 //!
 //! Of Bun's landing timers only the production checkout check is armed: it asks
-//! git alone. The auto-land sweep, the landing audit, the merged pull requests and
-//! the unpushed lands all write cards or need `enqueueLand`.
+//! git alone. The auto-land sweep needs `enqueueLand`; the landing audit, the
+//! merged pull requests and the unpushed lands need the branch questions of
+//! `server-worktrees`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use axum::Router;
@@ -51,6 +52,7 @@ use topics_server_review::api::ci::{github_gate, github_lane, is_github_call, re
 use topics_server_shared::server::{boot_timer_delay::boot_timer_delay, project_scripts, quiet_mode::quiet_skip};
 use topics_server_shared::shared::spec_duplicate_ids as spec;
 
+use super::tasks::Board;
 use crate::App;
 
 const NOT_ENQUEUE: &str = "server-landing::enqueueLand";
@@ -145,6 +147,8 @@ impl Runner for BoundedRunner {
 #[derive(Clone)]
 pub(crate) struct LandingHost {
     ctx: Ctx,
+    /// Weak: the desk holding this host lives in the registry of the app.
+    app: Weak<App>,
     runner: Arc<BoundedRunner>,
 }
 
@@ -260,8 +264,11 @@ impl CommitFacts for LandingHost {
     fn count_own_commits(&self, _repo: &str, _branch: &str, _main: &str, _others: &[String]) -> Answer<Option<i64>> {
         refuse(NOT_OWN)
     }
-    fn landed_merge_exists(&self, _repo: &str, _task_id: &str, _main: &str) -> Answer<bool> {
-        refuse("server-tasks::side::runs::landed_merge_range (no RunPorts)")
+    fn landed_merge_exists(&self, repo: &str, task_id: &str, main: &str) -> Answer<bool> {
+        let Some(board) = self.app.upgrade().and_then(|app| app.services.find::<Board>()) else {
+            return refuse("server-tasks::side::runs::landed_merge_range (no board)");
+        };
+        Ok(topics_server_tasks::side::runs::diff_range::landed_merge_range(&*board, repo, task_id, Some(main)).is_some())
     }
     fn migration_collision(&self, _repo: &str, _branch: &str, _main: &str) -> Answer<Option<String>> {
         refuse("server-system-around::integrations::realign_collisions (no CollisionRules)")
@@ -335,10 +342,10 @@ impl QueueDoor for LandingHost {
         Ok(None)
     }
     fn enqueue(&self, _cwd: &str, _id: &str, _head: &str) -> Answer<Got<String>> {
-        refuse("server-tasks::CardPorts::enqueue_pull_request")
+        refuse("server-landing::enqueue_pull_request (GitHub merge queue)")
     }
     fn merge_queue_hold(&self, _repo: &str, _branch: &str, _tip: Option<&str>, _rearm: &Rearm<'_>) -> Answer<Option<QueueHold>> {
-        refuse("server-tasks::side::cards::pull_request::merge_queue_hold (no CardPorts)")
+        refuse("server-landing::decide_ejection (merge_queue_hold would read an ejected pull request as free)")
     }
     fn merged_of(&self, cwd: &str, branch: &str) -> Answer<Got<Vec<QueuedPullRequest>>> {
         let slug = match QueueDoor::repo(self, cwd)? {
@@ -514,9 +521,9 @@ pub(crate) struct LandingDesk {
 // `server-tasks-api` and `server-dispatcher`, which are not wired yet.
 #[allow(dead_code)]
 impl LandingDesk {
-    fn new(ctx: Ctx, state_dir: &Path) -> Self {
+    fn new(ctx: Ctx, app: Weak<App>, state_dir: &Path) -> Self {
         let runner = Arc::new(BoundedRunner::default());
-        let host = LandingHost { ctx, runner: runner.clone() };
+        let host = LandingHost { ctx, app, runner: runner.clone() };
         let shared = Arc::new(host.clone());
         let signing: Arc<dyn Runner> = Arc::new(SigningRunner { runner: runner.clone(), identity: shared.clone() });
         let auto_merge = TaskAutoMerge::new(MergePorts {
@@ -583,17 +590,221 @@ impl LandingDesk {
     }
 }
 
+// ---- the landing columns of a card ----
+
+/// The functions of `server-landing` that write a card. They read on a reader
+/// and write through the board's one writer, so: never inside `Board::write`.
+pub(super) mod records {
+    use std::sync::Arc;
+
+    use serde_json::Value;
+    use topics_server_core::rusqlite::{params_from_iter, types::Value as Sql};
+    use topics_server_landing::ports::{BoardRules, BoardWrite, BounceVerdict, NewComment, StatusEvent, TaskBoard};
+    use topics_server_landing::records::path::{record_path_event, PathEvent, PATH_CATEGORY};
+    use topics_server_landing::records::{RecordError, Records};
+    use topics_server_shared::shared::media_kind;
+    use topics_server_tasks::ports::Clock;
+    use topics_server_tasks::pure::{board_base, comment_author};
+
+    use super::super::review::on_board;
+    use super::super::tasks::Board;
+
+    fn sql(value: &Value) -> Sql {
+        match value {
+            Value::Null => Sql::Null,
+            Value::Bool(b) => Sql::Integer(i64::from(*b)),
+            Value::Number(n) => n.as_i64().map_or_else(|| Sql::Real(n.as_f64().unwrap_or(0.0)), Sql::Integer),
+            Value::String(text) => Sql::Text(text.clone()),
+            other => Sql::Text(other.to_string()),
+        }
+    }
+
+    /// What `set_land_intent`, `retire_preview` and `record_path_event` ask of
+    /// the board. The rest of the port belongs to reviews and merges, which the
+    /// board does itself (`TaskService`): nothing here answers for them.
+    struct Cards(Arc<Board>);
+
+    fn unused(what: &str) {
+        eprintln!("[landing] not wired: server-landing::TaskBoard::{what}");
+    }
+
+    impl Cards {
+        fn statement(&self, change: &BoardWrite<'_>) -> Result<(String, Vec<Sql>), String> {
+            match change {
+                BoardWrite::Card { id, set, only_if } => {
+                    let columns = set.iter().map(|(c, _)| format!("{c} = ?")).collect::<Vec<_>>().join(", ");
+                    let held: String = only_if.iter().map(|(c, _)| format!(" AND {c} IS ?")).collect();
+                    let mut values: Vec<Sql> = set.iter().map(|(_, v)| sql(v)).collect();
+                    values.push(Sql::Text((*id).to_string()));
+                    values.extend(only_if.iter().map(|(_, v)| sql(v)));
+                    Ok((format!("UPDATE tasks SET {columns} WHERE id = ?{held}"), values))
+                }
+                BoardWrite::PathMark { task_id, event, at } => Ok((
+                    "INSERT INTO activity_log (id, timestamp, category, level, title, entity_type, entity_id) VALUES (?, ?, ?, 'info', ?, 'task', ?)".into(),
+                    [self.0.uuid().as_str(), at, PATH_CATEGORY, event, task_id].iter().map(|v| Sql::Text((*v).to_string())).collect(),
+                )),
+                other => Err(format!("not wired: server-landing::BoardWrite {other:?}")),
+            }
+        }
+    }
+
+    impl TaskBoard for Cards {
+        fn write(&self, changes: &[BoardWrite<'_>]) -> Result<Vec<usize>, String> {
+            let statements = changes.iter().map(|c| self.statement(c)).collect::<Result<Vec<_>, _>>()?;
+            on_board(self.0.clone(), move |svc| {
+                svc.db.execute_batch("SAVEPOINT landing_write")?;
+                let done: Result<Vec<usize>, _> = statements.into_iter().map(|(sql, values)| svc.db.execute(&sql, params_from_iter(values))).collect();
+                if done.is_err() {
+                    svc.db.execute_batch("ROLLBACK TO landing_write")?;
+                }
+                svc.db.execute_batch("RELEASE landing_write")?;
+                Ok(done?)
+            })
+        }
+        /// Read on the writer: the caller holds a reader already.
+        fn card(&self, id: &str) -> Option<Value> {
+            let id = id.to_string();
+            let found = on_board(self.0.clone(), move |svc| svc.get(&id, None)).map_err(|e| eprintln!("[landing] card: {e}")).ok()??;
+            serde_json::to_value(found.task).ok()
+        }
+        fn card_with_counts(&self, id: &str) -> Option<Value> {
+            self.card(id)
+        }
+        fn card_in_full(&self, id: &str) -> Option<Value> {
+            self.card(id)
+        }
+        fn rejected_previews(&self, raw: Option<&str>) -> Vec<String> {
+            topics_server_review::api::evidence::rejected_paths(raw)
+        }
+        fn add_comment(&self, _comment: &NewComment<'_>) -> Result<(), String> {
+            unused("add_comment");
+            Err("not wired: server-landing::TaskBoard::add_comment".into())
+        }
+        fn log_status(&self, _event: &StatusEvent<'_>) {
+            unused("log_status");
+        }
+        fn ask_parked_children(&self, _id: &str) -> Option<Value> {
+            unused("ask_parked_children");
+            None
+        }
+        /// True: a card is never closed over steps nobody looked at.
+        fn has_active_children(&self, _id: &str) -> bool {
+            unused("has_active_children");
+            true
+        }
+        fn child_left_flight(&self, _parent: &str, _by: &str) {
+            unused("child_left_flight");
+        }
+        fn release_waits_on(&self, _blocker: &str, _at: &str) {
+            unused("release_waits_on");
+        }
+        fn cap_review_bounce(&self, _id: &str, _to: &str, _by: &str) -> Result<BounceVerdict, String> {
+            unused("cap_review_bounce");
+            Err("not wired: server-landing::TaskBoard::cap_review_bounce".into())
+        }
+        fn agent_ask_on_thread(&self, _id: &str) -> Option<String> {
+            unused("agent_ask_on_thread");
+            None
+        }
+        fn write_system_delivery_ask(&self, _id: &str, _ask: Option<&str>, _fallback: Option<&str>) {
+            unused("write_system_delivery_ask");
+        }
+        fn promote_review_preview(&self, _id: &str) {
+            unused("promote_review_preview");
+        }
+        fn ensure_delivery_sheet(&self, _id: &str) {
+            unused("ensure_delivery_sheet");
+        }
+        fn duplicate_preview_of(&self, _id: &str, _preview: &str) -> Option<String> {
+            unused("duplicate_preview_of");
+            None
+        }
+        fn notifications_seen(&self, _id: &str) {
+            unused("notifications_seen");
+        }
+        fn late_note_written(&self, _id: &str, _project: Option<&str>) {
+            unused("late_note_written");
+        }
+    }
+
+    struct Rules(String);
+
+    impl BoardRules for Rules {
+        fn agent_author_sql(&self) -> &str {
+            &self.0
+        }
+        fn status_event_enters(&self, content: &str, status: &str) -> bool {
+            board_base::status_event_enters(content, status)
+        }
+        fn recorded_human(&self, by: &str) -> &'static str {
+            if comment_author::recorded_actor("human", Some(by)) == "human" { "human" } else { "agent" }
+        }
+        fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
+            board_base::is_agent_working(dispatch_state)
+        }
+        /// Only the review decision reads it, and that one is `TaskService`'s.
+        fn snapshot_columns(&self) -> &'static [&'static str] {
+            &[]
+        }
+        fn is_delivery_sheet(&self, path: &str) -> bool {
+            media_kind::is_delivery_sheet_path(Some(path))
+        }
+        fn is_auto_preview(&self, path: &str) -> bool {
+            media_kind::is_auto_captured_preview(Some(path))
+        }
+        /// Only the question pass reads it, which nothing here runs.
+        fn question_to_prose(&self, content: &str) -> String {
+            content.to_string()
+        }
+    }
+
+    fn run<T>(board: &Arc<Board>, ask: impl FnOnce(&Records) -> Result<T, RecordError>) -> Result<T, String> {
+        let cards = Cards(board.clone());
+        let rules = Rules(comment_author::agent_author_sql("author"));
+        let now = || board.now();
+        board
+            .app
+            .ctx
+            .db
+            .read_blocking(|db| Ok(ask(&Records { db, board: &cards, rules: &rules, now: &now }).map_err(|e| e.to_string())))
+            .map_err(|e| e.to_string())?
+    }
+
+    /// Who decided to land the card, or nobody any more. The card as it is after.
+    pub(crate) fn set_land_intent(board: &Arc<Board>, task_id: &str, who: Option<&str>, in_ci: bool) -> Result<Value, String> {
+        run(board, |records| records.set_land_intent(task_id, who, in_ci))
+    }
+
+    pub(crate) fn retire_preview(board: &Arc<Board>, task_id: &str, reason: &str) -> Result<Value, String> {
+        run(board, |records| records.retire_preview(task_id, reason))
+    }
+
+    /// One mark of the landing path. Best effort, as in Bun.
+    pub(crate) fn path_mark(board: &Arc<Board>, task_id: &str, event: &str) -> Result<(), String> {
+        let event = match event {
+            "entered" => PathEvent::Entered,
+            "ci_green" => PathEvent::CiGreen,
+            "landed" => PathEvent::Landed,
+            "approved" => PathEvent::Approved,
+            "approved_over_red" => PathEvent::ApprovedOverRed,
+            other => return Err(format!("unknown landing path event '{other}'")),
+        };
+        record_path_event(&Cards(board.clone()), task_id, event);
+        Ok(())
+    }
+}
+
 // ---- wiring ----
 
 pub fn install(app: &Arc<App>) {
-    app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), &dirs::state_dir(&app.root))));
+    app.services.put(Arc::new(LandingDesk::new(app.ctx.clone(), Arc::downgrade(app), &dirs::state_dir(&app.root))));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {
     Router::new()
 }
 
-const NOT_ARMED: &str = "[landing] not armed: auto-land sweep (not wired: server-landing::enqueueLand); landing audit, merged pull requests and unpushed lands (not wired: server-tasks has no writer of tasks for server-landing)";
+const NOT_ARMED: &str = "[landing] not armed: auto-land sweep (not wired: server-landing::enqueueLand); landing audit, merged pull requests and unpushed lands (not wired: server-worktrees branch and own-commit questions)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
@@ -715,6 +926,23 @@ mod tests {
         git(dir, &["switch", "-qc", "topics/card"]);
         commit(dir, "card.txt", "card\n");
         git(dir, &["switch", "-q", "main"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_landed_merge_is_found_in_the_history() {
+        let folder = Folder::new("landed-merge");
+        let app = app(&folder);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        let desk = app.services.get::<LandingDesk>();
+        let dir = repo.to_string_lossy().into_owned();
+        let found = |id: &'static str| {
+            let (desk, dir) = (desk.clone(), dir.clone());
+            tokio::task::spawn_blocking(move || CommitFacts::landed_merge_exists(&desk.host, &dir, id, "main").map_err(|t| t.0))
+        };
+        assert_eq!(found("abcdef12-0000").await.unwrap(), Ok(false));
+        git(&repo, &["merge", "--no-ff", "-qm", "merge task abcdef12-0000: A card", "topics/card"]);
+        assert_eq!(found("abcdef12-0000").await.unwrap(), Ok(true));
     }
 
     fn unsaved(dir: &Path) {
