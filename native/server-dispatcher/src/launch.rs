@@ -43,6 +43,16 @@ impl<T: Unpin> Future for Started<T> {
     }
 }
 
+impl Started<()> {
+    /// `void call()`: the rest goes on by itself. Spawned as it is: polled here
+    /// again, it would run past its first await before the caller goes on.
+    pub(crate) fn run_on(self) {
+        if self.pending.is_some() {
+            tokio::task::spawn_local(self);
+        }
+    }
+}
+
 /// Runs `future` now up to its first await. The caller awaits or spawns what
 /// comes back at once: a second poll registers the real waker.
 pub(crate) fn start<T: 'static>(future: impl Future<Output = T> + 'static) -> Started<T> {
