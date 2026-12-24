@@ -90,16 +90,6 @@
     "reference": "unsaved-1440.jpg"
   },
   {
-    "component": "client/src/components/Editor/UnsavedNotice.tsx",
-    "widths": {
-      "375": "unsaved-375.jpg",
-      "768": "unsaved-768.jpg",
-      "1440": "unsaved-1440.jpg",
-      "3440": "unsaved-3440.jpg"
-    },
-    "reference": "unsaved-1440.jpg"
-  },
-  {
     "component": "client/src/components/System/SystemMemory.tsx",
     "widths": {
       "375": "unsaved-375.jpg",
@@ -118,5 +108,25 @@
       "3440": "unsaved-3440.jpg"
     },
     "reference": "unsaved-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/DiffViewer.tsx",
+    "widths": {
+      "375": "compare-375.jpg",
+      "768": "compare-768.jpg",
+      "1440": "compare-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "compare-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Editor/UnsavedNotice.tsx",
+    "widths": {
+      "375": "compare-375.jpg",
+      "768": "compare-768.jpg",
+      "1440": "compare-1440.jpg",
+      "3440": "unsaved-3440.jpg"
+    },
+    "reference": "compare-1440.jpg"
   }
 ]
