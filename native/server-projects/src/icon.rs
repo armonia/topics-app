@@ -2,10 +2,11 @@
 //! `server/routes/projects.ts` that serve it, and their allowlist
 //! (`services/known-project-dirs.ts`).
 //!
-//! Bun also watches the folders of the icons it served and pushes
-//! `project:icon`; nothing here does.
+//! What these routes resolve is handed to [`crate::IconWatch`], which pushes
+//! `project:icon` when it changes.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -14,7 +15,7 @@ use topics_server_files::paths;
 use topics_server_system_around::api::known_project_dirs;
 use topics_server_system_around::product::ports::ProjectDirSources;
 
-use crate::{Env, Outcome, Raw, Reply, Request};
+use crate::{Env, IconSeen, Outcome, Raw, Reply, Request};
 
 const ICON_VERSIONS_MAX_PATHS: usize = 512;
 const INLINE_MAX_BYTES: usize = 256 * 1024;
@@ -176,10 +177,17 @@ fn data_uri(uri: &str) -> Option<Icon> {
     (!bytes.is_empty() && bytes.len() <= INLINE_MAX_BYTES).then_some(Icon::Inline(kind, bytes))
 }
 
+fn pattern(cell: &'static OnceLock<Option<regex::Regex>>, source: &str) -> Option<&'static regex::Regex> {
+    cell.get_or_init(|| regex::Regex::new(source).ok()).as_ref()
+}
+
 fn icon_href(html: &str) -> Option<String> {
-    let link = regex::Regex::new(r"(?i)<link\b").ok()?;
-    let rel = regex::Regex::new(r#"(?is)^[^>]{0,600}?rel\s*=\s*["'](?:shortcut\s+)?icon["']"#).ok()?;
-    let href = regex::Regex::new(r#"(?is)^[^>]{0,600}?href\s*=\s*(?:"([^"]*)"|'([^']*)')"#).ok()?;
+    static LINK: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    static REL: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    static HREF: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    let link = pattern(&LINK, r"(?i)<link\b")?;
+    let rel = pattern(&REL, r#"(?is)^[^>]{0,600}?rel\s*=\s*["'](?:shortcut\s+)?icon["']"#)?;
+    let href = pattern(&HREF, r#"(?is)^[^>]{0,600}?href\s*=\s*(?:"([^"]*)"|'([^']*)')"#)?;
     for found in link.find_iter(html) {
         let rest = &html[found.start()..];
         let window = rest.char_indices().nth(8192).map_or(rest, |(end, _)| &rest[..end]);
@@ -236,14 +244,15 @@ fn target(referrer: &Path, src: &str) -> PathBuf {
 }
 
 fn fuzzy(dir: &Path) -> Option<PathBuf> {
-    let pattern = regex::Regex::new(r"(?i)^(favicon|icon|logo)[\w.-]*\.(svg|png|ico|jpg|jpeg|webp|gif)$").ok()?;
+    static NAME: OnceLock<Option<regex::Regex>> = OnceLock::new();
+    let name = pattern(&NAME, r"(?i)^(favicon|icon|logo)[\w.-]*\.(svg|png|ico|jpg|jpeg|webp|gif)$")?;
     for sub in FUZZY_DIRS {
         let folder = if sub.is_empty() { dir.to_path_buf() } else { dir.join(sub) };
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         let mut ranked: Vec<(u8, usize, String, String)> = entries
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
-            .filter(|n| pattern.is_match(n))
+            .filter(|n| name.is_match(n))
             .map(|n| {
                 let lower = n.to_lowercase();
                 let rank = if lower.starts_with("favicon") { 0 } else if lower.starts_with("icon") { 1 } else { 2 };
@@ -306,6 +315,11 @@ fn resolve(dir: &Path) -> Option<Icon> {
     names.iter().map(|n| apps.join(n)).filter(|d| d.is_dir()).find_map(|d| scan(&d))
 }
 
+/// The version of what a folder shows now; `None` when it has no icon.
+pub(crate) fn current_version(dir: &Path) -> Option<String> {
+    resolve(dir).as_ref().and_then(version)
+}
+
 /// `projectIconVersion`.
 fn version(icon: &Icon) -> Option<String> {
     let mut hash = Sha1::new();
@@ -335,7 +349,7 @@ fn version(icon: &Icon) -> Option<String> {
 // ── The routes ──────────────────────────────────────────────────────────────
 
 fn empty(status: u16, headers: Vec<(&'static str, String)>) -> Outcome {
-    Outcome { reply: Reply::json(status, Value::Null), frames: Vec::new(), raw: Some(Raw { headers, bytes: Vec::new() }) }
+    Outcome { raw: Some(Raw { headers, bytes: Vec::new() }), ..Reply::json(status, Value::Null).into() }
 }
 
 /// The real path of an existing directory.
@@ -354,8 +368,12 @@ pub(crate) fn get(env: &Env, db: &Connection, request: &Request) -> Outcome {
     if !known_dirs(env, db).contains(&real) {
         return empty(403, Vec::new());
     }
-    let Some(icon) = resolve(&real) else { return empty(204, vec![("cache-control", "no-cache".into())]) };
-    let version = version(&icon);
+    let icon = resolve(&real);
+    let version = icon.as_ref().and_then(version);
+    let seen = vec![IconSeen { real: real.clone(), asked: asked.clone(), version: version.clone() }];
+    let Some(icon) = icon else {
+        return Outcome { icons: seen, ..empty(204, vec![("cache-control", "no-cache".into())]) };
+    };
     let current = version.is_some() && request.param("v") == version;
     let cache = if current { "public, max-age=31536000, immutable" } else { "no-cache" };
     let (kind, bytes) = match icon {
@@ -379,7 +397,7 @@ pub(crate) fn get(env: &Env, db: &Connection, request: &Request) -> Outcome {
     headers.push(("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox".into()));
     headers.push(("x-content-type-options", "nosniff".into()));
     headers.push(("content-disposition", "inline; filename=\"icon\"".into()));
-    Outcome { reply: Reply::ok(Value::Null), frames: Vec::new(), raw: Some(Raw { headers, bytes }) }
+    Outcome { raw: Some(Raw { headers, bytes }), icons: seen, ..Reply::ok(Value::Null).into() }
 }
 
 /// `POST /api/projects/icon-versions`.
@@ -395,6 +413,7 @@ pub(crate) fn versions(env: &Env, db: &Connection, request: &Request) -> Outcome
         .collect();
     let known = known_dirs(env, db);
     let mut out = Map::new();
+    let mut seen = Vec::new();
     for path in asked {
         let Some(real) = directory(path) else {
             out.insert(path.to_owned(), Value::Null);
@@ -402,10 +421,12 @@ pub(crate) fn versions(env: &Env, db: &Connection, request: &Request) -> Outcome
         };
         // Outside the known projects: left out of the answer.
         if known.contains(&real) {
-            out.insert(path.to_owned(), resolve(&real).as_ref().and_then(version).map_or(Value::Null, Value::from));
+            let version = current_version(&real);
+            out.insert(path.to_owned(), version.clone().map_or(Value::Null, Value::from));
+            seen.push(IconSeen { real, asked: path.to_owned(), version });
         }
     }
-    Reply::ok(json!({ "versions": out })).into()
+    Outcome { icons: seen, ..Reply::ok(json!({ "versions": out })).into() }
 }
 
 #[cfg(test)]
