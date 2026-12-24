@@ -83,7 +83,7 @@ function WorkLine({ work, size, onFill = false, className = '' }: LineProps) {
           <span data-testid="work-line-spent" className={`font-semibold text-app-text ${detail ? 'text-title' : ''}`}>{text.bare && line ? bareMinutes(reading.workedMin) : text.spent}</span>
           {line && <>
             {` ${tr('meter.of')} `}
-            {line.revised && <span className="@max-[14rem]:hidden">{text.bare ? line.firstMin : text.first}<ArrowRight size={10} className="mx-0.5 inline-block align-[-1px]" /></span>}
+            {line.revised && <span className="meter-first-figure">{text.bare ? line.firstMin : text.first}<ArrowRight size={10} className="mx-0.5 inline-block align-[-1px]" /></span>}
             {text.total}
           </>}
         </span>
@@ -120,20 +120,20 @@ function Rail({ line, state, size, onFill = false }: { line: NonNullable<MeterRe
   const amber = onFill ? 'bg-current' : 'bg-amber-500';
   const onTime = Math.min(line.now, line.first);
   const stripe = { height: s.line, marginTop: -s.line / 2 };
-  const mark = (at: number) => ({ left: `${at}%`, height: s.mark, marginTop: -s.mark / 2 });
+  const mark = (at: number) => ({ left: `${at}%`, height: s.mark, marginTop: -s.mark / 2, borderRadius: 1 });
   const hollow = state === 'still';
-  const dot = state === 'failed' ? `bg-current ${onFill ? '' : STATUS_INK.danger}` : hollow ? 'border-[1.5px] border-current' : line.late ? amber : 'bg-current';
+  const dot = state === 'failed' ? `bg-current ${onFill ? '' : STATUS_INK.danger}` : hollow ? 'border-current' : line.late ? amber : 'bg-current';
   return (
     <span aria-hidden="true" className="relative block w-full [contain:layout_style]" style={{ height: s.mark }}>
       <span className="absolute left-0 top-1/2 rounded-l-full bg-current opacity-25" style={{ ...stripe, width: `${line.mark}%` }} />
       {/* Past the estimate the road goes on, dotted. Finished work has no road left. */}
-      {state !== 'done' && <span className="absolute right-0 top-1/2 opacity-35" style={{ ...stripe, left: `${line.mark}%`, backgroundImage: 'repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px)' }} />}
+      {state !== 'done' && <span data-part="road" className="meter-road absolute right-0 top-1/2 opacity-35" style={{ ...stripe, left: `${line.mark}%` }} />}
       {/* A hollow dot shows the line through itself: the stretch ends at its edge. */}
-      <span data-part="spent" className="absolute left-0 top-1/2 rounded-l-full bg-current" style={{ ...stripe, width: hollow && !line.late ? `max(0px, calc(${onTime}% - ${s.dot / 2}px))` : `${onTime}%` }} />
+      <span data-part="spent" className="absolute left-0 top-1/2 rounded-l-full bg-current" style={{ ...stripe, width: hollow && !line.late ? `max(0%, calc(${onTime}% - ${s.dot / 2}px))` : `${onTime}%` }} />
       {line.late && <span data-part="late" className={`absolute top-1/2 ${amber}`} style={{ ...stripe, left: `${line.first}%`, width: `${line.now - line.first}%` }} />}
-      {line.revised && <span data-part="first" className="absolute top-1/2 -ml-0.5 w-1 rounded-[1px] border border-current bg-[var(--meter-ground,transparent)]" style={mark(line.first)} />}
-      <span data-part="mark" className="absolute top-1/2 -ml-px w-0.5 rounded-[1px] bg-current" style={mark(line.mark)} />
-      {state !== 'done' && <span data-part="now" className={`absolute top-1/2 rounded-full ${dot}`} style={{ left: `${line.now}%`, width: s.dot, height: s.dot, marginTop: -s.dot / 2, marginLeft: -s.dot / 2 }} />}
+      {line.revised && <span data-part="first" className="absolute top-1/2 -ml-0.5 w-1 border border-current" style={mark(line.first)} />}
+      <span data-part="mark" className="absolute top-1/2 -ml-px w-0.5 bg-current" style={mark(line.mark)} />
+      {state !== 'done' && <span data-part="now" className={`absolute top-1/2 rounded-full ${dot}`} style={{ left: `${line.now}%`, width: s.dot, height: s.dot, marginTop: -s.dot / 2, marginLeft: -s.dot / 2, borderWidth: hollow ? 1.5 : 0 }} />}
     </span>
   );
 }

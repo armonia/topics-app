@@ -185,6 +185,15 @@
   margin-block: -0.15em;
 }
 
+/* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
+@utility meter-road {
+  background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);
+}
+/* On a narrow card the first figure leaves the words: its hollow mark still says it on the line. */
+@utility meter-first-figure {
+  @container (max-width: 14rem) { display: none; }
+}
+
 /* ── CENTRARE UNA CIFRA SULLA SUA MAIUSCOLA, NON SULLA SCATOLA DEL FONT ─────
  *
  * `items-center` centra la LINE BOX, e dentro la line box il motore posa il

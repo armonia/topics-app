@@ -70,7 +70,7 @@ describe('the drawing', () => {
   test('finished work has no dot and no road left', () => {
     const out = html(worked(27, { state: 'done' }));
     expect(out).not.toContain('data-part="now"');
-    expect(out).not.toContain('repeating-linear-gradient');
+    expect(out).not.toContain('data-part="road"');
   });
 
   test('nothing on it moves by itself', () => {

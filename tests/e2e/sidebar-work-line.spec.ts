@@ -105,7 +105,7 @@ test.describe("the column with twenty pieces of work", () => {
   }
 
   const boxes = (sidebar: Locator) => sidebar.evaluate((root, ids) => ids.map((id) => {
-    const row = root.querySelector(`[data-order-id="${id}"]`)!;
+    const row = root.querySelector(`[data-order-id="${id}"] .row-card`)!;
     const r = row.getBoundingClientRect();
     const name = row.querySelector('[data-row-name="chat"]')!.getBoundingClientRect();
     return { height: r.height, x: name.x - r.x, y: name.y - r.y };
@@ -203,7 +203,7 @@ test.describe("the column with twenty pieces of work", () => {
         await page.screenshot({ path: `${SHOTS}/column-page-${width}-${scheme}.png` });
         // Nothing of a line runs out of its row.
         const out = await sidebar.getByTestId("work-line").evaluateAll((els) => els.filter((e) => {
-          const row = e.closest("[data-order-id]")!.getBoundingClientRect();
+          const row = e.closest(".row-card")!.getBoundingClientRect();
           return [...e.querySelectorAll("[data-part]")].some((p) => { const b = p.getBoundingClientRect(); return b.left < row.left || b.right > row.right || b.top < row.top || b.bottom > row.bottom; });
         }).length);
         expect(out).toBe(0);
