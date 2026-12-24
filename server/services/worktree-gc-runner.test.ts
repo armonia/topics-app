@@ -16,6 +16,7 @@
  *
  * @covers WORKTREE-09, WORKTREE-14
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -37,6 +38,7 @@ function fakeDeps(over: Partial<WorktreeGcDeps> = {}): { deps: WorktreeGcDeps; t
     db,
     broadcast: (msg) => { annunci.push(msg); },
     worktreeStore: { list: () => [] },
+    trash: fakeTrash,
     worktreeManager: { delete: async (id) => { toccati.push(`delete:${id}`); return null; } },
     projectStore: { get: () => ({ path: "/tmp/non-esiste" }) },
     getTopicBySessionKey: () => null,

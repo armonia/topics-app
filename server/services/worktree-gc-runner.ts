@@ -689,7 +689,7 @@ export function createWorktreeGcRunner(deps: WorktreeGcDeps): WorktreeGcRunner {
     abandonDays: () => readSettings().abandonDays,
     liveInside: (absPath) => holders.seen(absPath, rowIdAt(absPath)),
     heldNow: (absPath) => holders.heldNow(absPath, rowIdAt(absPath)),
-    savedOnly: gate.savedOnly,
+    savedOnly: gate.savedOnly, trash: deps.trash,
     log: (msg) => console.log(msg),
   });
   const canScanRoot = (): boolean => (!!deps.roots || !!deps.worktreeManager.worktreesDir) && !!deps.projectStore.list && !!deps.worktreeStore.create;

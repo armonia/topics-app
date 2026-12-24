@@ -16,6 +16,7 @@
  * A row without a folder is not closed here: the sweep owns that, because
  * closing it also has to look at the task bound to it. This pass only counts it.
  */
+import type { TrashResult } from "../lib/trash";
 import { existsSync } from "node:fs";
 import type { GitRunner } from "./own-commits";
 import {
@@ -46,7 +47,7 @@ export interface RootPassDeps {
    * before. Null when the host cannot name one (then there is no pass).
    */
   roots: () => { root: string; extraRoots: string[] } | null;
-  /** Days a quarantined folder is kept before it is deleted. */
+  /** Days a quarantined folder is kept before it goes to the Trash. */
   quarantineDays?: () => number;
   store: { list(): StoredWorktree[]; create?: RegisterStore["create"]; update?: RegisterStore["update"]; listNamesForProject?: RegisterStore["listNamesForProject"] };
   projects: () => KnownProject[];
@@ -59,6 +60,8 @@ export interface RootPassDeps {
   now?: () => number;
   /** `worktree_gc_mode = saved`: a folder without `.git` cannot prove it is saved, so nothing is quarantined, purged or pruned. */
   savedOnly?: () => boolean;
+  /** The system's Trash: an expired quarantine goes there, and stays where there is none. */
+  trash?: (path: string) => Promise<TrashResult>;
   /** Told, on every read of git's lists, which worktrees carry a lock no rule lets Topics lift. */
   onLocks?: (lockedByOthers: Set<string>) => void;
   /** Days of silence after which a `claude-code:` session counts as over (the `worktree_abandon_days` setting). */
@@ -70,7 +73,7 @@ export interface RootPassResult {
   registered: number;
   /** Ghosts moved to the quarantine on this pass. */
   ghostsQuarantined: number;
-  /** Quarantined folders deleted on this pass (older than the setting). */
+  /** Quarantined folders moved to the Trash on this pass (older than the setting). */
   purged: number;
   pruned: number;
   /** Counts of what the scan found BEFORE acting. */
@@ -178,8 +181,9 @@ export async function runRootPass(deps: RootPassDeps): Promise<RootPassResult | 
   }
   if (deps.savedOnly?.()) return { scanMs: g.scanMs, registered, ghostsQuarantined, purged: 0, pruned: 0, found, plan: g.plan };
   let purged = 0;
-  for (const root of g.roots) purged += await purgeQuarantine(root, g.quarantineDays, g.now, undefined, deps.heldNow).catch(() => 0);
-  if (purged) deps.log(`[worktree-gc] ${purged} quarantined folders deleted after ${g.quarantineDays} days`);
+  const { trash } = deps;
+  if (trash) for (const root of g.roots) purged += await purgeQuarantine(root, g.quarantineDays, g.now, async (p) => (await trash(p)).ok, deps.heldNow).catch(() => 0);
+  if (purged) deps.log(`[worktree-gc] ${purged} quarantined folders moved to the Trash after ${g.quarantineDays} days`);
   const lifted = new Set<string>();
   const pruned = await pruneKnownRepos(deps.git, g.byRepo, new Set(g.rows.map((r) => canonicalPath(r.absPath))), lifted).catch(() => 0);
   // A lock lifted here no longer holds its row: the sweep of this same pass closes it.

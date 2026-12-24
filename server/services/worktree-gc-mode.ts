@@ -37,8 +37,8 @@ export function worktreeGcModeLoosens(before: Stored, after: Stored, env: NodeJS
 const ANNOUNCED_FILE = "announced.json";
 /** The mode the server's own environment asks for: the nightly command runs in another one and cannot see it. */
 const SERVER_ENV_FILE = "server-env.json";
-/** Longer than the gap between the first rounds of the other roads, shorter than the GC's 30 minutes: its second round removes. */
-export const FIRST_ROUND_MS = 20 * 60_000;
+/** From the notice to the first folder that goes, counted from the time on disk: a restart neither restarts it nor shortens it. */
+const NOTICE_WAIT_MS = 24 * 60 * 60_000;
 
 function writeState(dir: string, name: string, value: unknown): void {
   mkdirSync(dir, { recursive: true });
@@ -51,17 +51,22 @@ export function markAnnounced(dir: string, facts: { folders: number; bytes: numb
   writeState(dir, ANNOUNCED_FILE, { at: new Date(now).toISOString(), ...facts });
 }
 
+/** Told, on a system without a Trash, that nothing goes. It opens no way: a Trash that appears later gets its own notice. */
+const NO_TRASH_FILE = "announced-no-trash.json";
+export const toldNoTrash = (dir: string): boolean => existsSync(join(dir, NO_TRASH_FILE));
+export const markNoTrash = (dir: string): void => writeState(dir, NO_TRASH_FILE, { at: new Date().toISOString() });
+
 /** Written at every boot of the server that runs the cleanup. */
 export function recordServerEnvMode(dir: string, env: NodeJS.ProcessEnv = process.env): void {
   writeState(dir, SERVER_ENV_FILE, { mode: clean(env.TOPICS_WORKTREE_GC_MODE) || null });
 }
 
-/** `never`: the person has not been told. `lately`: told a moment ago. */
+/** `never`: the person has not been told. `lately`: told less than a day ago, or in the future of a clock set back. */
 export function announcement(dir: string, now: number = Date.now()): "never" | "lately" | "done" {
   try {
     const at = Date.parse((JSON.parse(readFileSync(join(dir, ANNOUNCED_FILE), "utf8")) as { at: string }).at);
     if (!Number.isFinite(at)) return "never";
-    return now - at < FIRST_ROUND_MS ? "lately" : "done";
+    return now - at < NOTICE_WAIT_MS ? "lately" : "done";
   } catch { return "never"; }
 }
 
@@ -92,7 +97,7 @@ export function cleanupMode(dir: string, chosen: WorktreeGcMode = resolveWorktre
   if (serverEnvSaysList(dir)) return list("TOPICS_WORKTREE_GC_MODE=list nell'ambiente del server");
   if (chosen === "saved") {
     const told = announcement(dir, now);
-    if (told !== "done") return list("primo giro: elenca e avvisa", told === "never");
+    if (told !== "done") return list("primo giro: avvisa, e per 24 ore elenca soltanto", told === "never");
   }
   return { mode: chosen, chosen, held: null, firstRound: false };
 }

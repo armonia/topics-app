@@ -56,7 +56,7 @@ import { guardBranchDelete, worktreeHasUncommitted } from "./branch-custody";
 import { dropWorktreeJunk, removeFolderOurselves, WorktreeOperationError } from "./worktree-folder-removal";
 
 export { WorktreeOperationError };
-import { lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
+import { keepingLock, lockLiftRule, markOwned, unlockOwned } from "./worktree-owner";
 import { salvageRow } from "./worktree-gc-salvage";
 import { restoreCheckout } from "./archived-worktree";
 import { resolveWorktreeAbandonDays } from "./app-settings";
@@ -610,7 +610,7 @@ export function createWorktreeManager(
     if (!wt) return false;
     const project = deps.projectStore.get(wt.projectId);
     // Even if project is gone (defensive), proceed with row delete.
-    return chainOnProjectQueue(wt.projectId, async () => {
+    return chainOnProjectQueue(wt.projectId, () => keepingLock(defaultRunGit, project?.path, wt.absPath, async () => {
       if (!opts.discard && deps.worktreeStore.get(id)?.archivedCheckoutRef) return false;
       // «Ours» is any root Topics used (current, default, past): a root moved twice still counts.
       const ownRoot = ownedRootsOfStores(deps).find((root) => isInsideDir(wt.absPath, root));
@@ -709,7 +709,7 @@ export function createWorktreeManager(
       if (!existsSync(wt.absPath)) forgetFolderOwned(ownRoot, wt.absPath);
       // Caller is responsible for the WS broadcast.
       return removed;
-    });
+    }));
   }
 
   async function awaitMaterialisation(

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { readServerSource } from "../../tests/helpers/server-source";
 import { slackMs } from "../../tests/helpers/time-slack";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
@@ -18,12 +19,13 @@ import type { AppContext, Worktree } from "../types";
 import { announceCleanup } from "./cleanup-announce";
 import { createCleanupGate, type CleanupRoad } from "./cleanup-gate";
 import { hasTrash, moveToTrashDir } from "../lib/trash";
-import { cleanupMode, FIRST_ROUND_MS, recordServerEnvMode, worktreeGcModeLoosens } from "./worktree-gc-mode";
+import { cleanupMode, recordServerEnvMode, worktreeGcModeLoosens } from "./worktree-gc-mode";
 import { defaultRunGit, type GitRunner } from "./own-commits";
 import type { ProjectStore } from "./project-store";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
 import { createWorktreeManager } from "./worktree-manager";
 import { runSessionReapRound } from "./worktree-session-reap";
+import { readLockOffDisk } from "./worktree-owner";
 import type { WorktreeStore } from "./worktree-store";
 
 setDefaultTimeout(slackMs(60_000));
@@ -76,7 +78,7 @@ afterEach(() => {
 });
 
 const gate = (over: Partial<Parameters<typeof createCleanupGate>[0]> = {}) =>
-  createCleanupGate({ road: "gc", mode: () => "saved", db, readProcesses: async () => [], ...over });
+  createCleanupGate({ road: "gc", mode: () => "saved", db, readProcesses: async () => [], trash: fakeTrash, ...over });
 const own = (rel: string): void => { mkdirSync(dirname(join(wt, rel)), { recursive: true }); writeFileSync(join(wt, rel), "only here"); };
 const ask = (over: Parameters<typeof gate>[0] = {}) => gate(over).unsaved({ path: wt, repo, branch: "topics/own" });
 /** Real git, except for the commands `wrong` picks, which fail. */
@@ -190,14 +192,14 @@ describe("the timed roads in saved mode", () => {
       worktreeManager: createWorktreeManager({ broadcastToAll: () => {} } as unknown as AppContext, { projectStore, worktreeStore: store }, {}),
       getTopicBySessionKey: () => null, resolveTopicCwd: () => null, svc: { get: () => null }, broadcast: () => {}, isInFlight: () => false,
       worktreeOfTask: () => null, deliveryIsOnMain: async () => null, previewList: () => [], previewTeardown: async () => {},
-      readProcesses: async () => [], liveCwds: () => [], reportDir: reports,
+      readProcesses: async () => [], liveCwds: () => [], reportDir: reports, trash: fakeTrash,
       settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50, savedOnly: true }),
       ...over,
     });
   }
-  const sessionEnd = (readProcesses = async (): Promise<{ command: string; cwd: string }[]> => []) => {
+  const sessionEnd = (readProcesses = async (): Promise<{ command: string; cwd: string }[]> => [], over: Parameters<typeof gate>[0] = {}) => {
     db.run("INSERT INTO subagents VALUES ('s', ?, 'stopped', 'k', ?)", [wt, new Date(Date.now() - 48 * HOUR).toISOString()]);
-    const g = gate({ road: "session-end", reportDir: reports, readProcesses });
+    const g = gate({ road: "session-end", reportDir: reports, readProcesses, ...over });
     return runSessionReapRound({ db, listOnly: g.listOnly, gate: g, roots: [join(root, "worktrees")], probeOpenPaths: () => [], stopInside: async () => { stopped++; }, env: {}, switchDir: join(root, "switch") });
   };
   let stopped = 0;
@@ -284,58 +286,108 @@ describe("the timed roads in saved mode", () => {
     try { expect(await ask({ reportDir: reports })).toContain("rapporto non scrivibile"); } finally { chmodSync(reports, 0o700); }
   });
 
-  test("with a Trash the whole folder is in it, counted there and not as freed; without one the report says so", async () => {
+  test("the whole folder is in the Trash, counted there and not as freed", async () => {
     const bin = join(root, "Trash");
     await runner({ trash: async (path) => moveToTrashDir(path, bin, false) }).runWorktreeGc();
     expect(existsSync(wt)).toBe(false);
     expect(readFileSync(join(bin, "wt", "a.txt"), "utf8")).toBe("a\n");
     const report = readReport("gc");
-    expect(report).toMatchObject({ trash: "used", deletedBytes: 0, removed: [{ path: wt, to: "trash" }] });
+    expect(report).toMatchObject({ trash: "used", removed: [{ path: wt, to: "trash" }] });
     expect(report.inTrashBytes).toBeGreaterThan(0);
-    expect(git(repo, "worktree", "add", "-q", wt, "topics/own").code).toBe(0);
-    await runner().runWorktreeGc();
-    expect(readReport("gc")).toMatchObject({ trash: "absent", inTrashBytes: 0, removed: [{ path: wt, to: "deleted" }] });
-    expect(hasTrash("linux", { HOME: root }, () => false)).toBe(false);
-    expect([hasTrash("darwin", {}), hasTrash("linux", { HOME: root, DISPLAY: ":0" }, () => false), hasTrash("win32", { HOME: root }, () => true)]).toEqual([true, true, false]);
+    expect([hasTrash("darwin", {}), hasTrash("linux", { HOME: root, DISPLAY: ":0" }, () => false), hasTrash("linux", { HOME: root }, () => false), hasTrash("win32", { HOME: root }, () => true)]).toEqual([true, true, false, false]);
   });
 
-  test("a Trash that refuses keeps the folder: it is never deleted instead", async () => {
-    await runner({ trash: async () => ({ ok: false, error: "disk" }) }).runWorktreeGc();
-    expect(existsSync(join(wt, "a.txt"))).toBe(true);
-    expect(JSON.stringify(readReport("gc").kept)).toContain("Cestino: disk");
-  });
+  const REFUSES = async () => ({ ok: false, error: "disk" });
+  for (const savedOnly of [true, false]) {
+    const mode = savedOnly ? "saved" : "remove";
+    const settings = () => ({ abandonDays: 7, gcForeign: "off" as const, maxPerProject: 50, savedOnly });
+    const BOTH: [CleanupRoad, (trash: WorktreeGcDeps["trash"]) => Promise<unknown>][] = [
+      ["gc", (trash) => runner({ trash, settings }).runWorktreeGc()],
+      ["session-end", (trash) => sessionEnd(undefined, { trash, mode: () => mode })],
+    ];
+    for (const [road, run] of BOTH) {
+      test(`${road}, ${mode}: where there is no Trash the folder stays, nobody inside is stopped, no ref is written`, async () => {
+        reflogOnly();
+        const refs = git(repo, "for-each-ref").out;
+        await run(undefined);
+        expect(readFileSync(join(wt, "a.txt"), "utf8")).toBe("a\n");
+        expect([git(repo, "for-each-ref").out, stopped]).toEqual([refs, 0]);
+        const report = readReport(road);
+        expect(report).toMatchObject({ trash: "absent", inTrashBytes: 0, removed: [] });
+        expect(JSON.stringify(report.kept)).toContain("nessun Cestino");
+      });
+
+      test(`${road}, ${mode}: a Trash that refuses keeps the folder, under the same lock with the same reason`, async () => {
+        expect(git(repo, "worktree", "lock", "--reason", "topics:a name of its own", wt).code).toBe(0);
+        await run(REFUSES);
+        expect(existsSync(join(wt, "a.txt"))).toBe(true);
+        expect(JSON.stringify(readReport(road).kept)).toContain("Cestino: disk");
+        expect(readLockOffDisk(wt)).toMatchObject({ locked: true, lockReason: "topics:a name of its own" });
+      });
+    }
+  }
 
   describe("the first round", () => {
     const notices: { title: string; body: string }[] = [];
     const at = (ms: number) => { now = Date.now() + ms; };
     let now = 0;
-    const started = () => {
+    const started = (trash: WorktreeGcDeps["trash"] | null = fakeTrash, notify = (n: { title: string; body: string }): boolean => { notices.push(n); return true; }) => {
       const held = () => cleanupMode(reports, "saved", {}, now);
       return runner({
+        trash: trash ?? undefined,
         settings: () => { const m = held(); return { abandonDays: 7, gcForeign: "off", maxPerProject: 50, listOnly: m.mode === "list", savedOnly: true, held: m.held, firstRound: m.firstRound }; },
-        announce: (paths) => announceCleanup(paths, { dir: reports, language: null, notify: (n) => { notices.push(n); }, weigh: async () => new Map([[wt, 2e9]]) }),
+        announce: (paths) => announceCleanup(paths, { dir: reports, language: null, trash: !!trash, now: () => now, notify, weigh: async () => new Map([[wt, 2e9]]) }),
       });
     };
     beforeEach(() => { notices.length = 0; at(0); });
 
-    test("lists and tells once, restarts included; the second round removes with no click", async () => {
+    test("tells once and removes nothing for 24 hours, restarts included; then it goes with no click", async () => {
       await started().runWorktreeGc();
       expect(existsSync(wt)).toBe(true);
       expect(notices).toHaveLength(1);
-      expect(notices[0]!.body).toMatch(/1 cartella va nel Cestino \(fino a 2,0 GB.*worktreeGcMode su list.*disabled/);
+      expect(notices[0]!.body).toMatch(/almeno 24 ore.*1 cartella va nel Cestino \(fino a 2,0 GB.*worktreeGcMode su list.*disabled/);
       expect(readReport("gc").held).toContain("primo giro");
-      at(FIRST_ROUND_MS / 2);
-      await started().runWorktreeGc();
-      expect([existsSync(wt), notices.length]).toEqual([true, 1]);
-      at(FIRST_ROUND_MS + 60_000);
+      // Every call is a server that has just started: only the file on disk carries the time.
+      for (const wait of [30 * 60_000, 12 * HOUR, 24 * HOUR - 60_000]) {
+        at(wait);
+        await started().runWorktreeGc();
+        expect([existsSync(wt), notices.length], `${wait} ms`).toEqual([true, 1]);
+      }
+      at(24 * HOUR + 60_000);
       await started().runWorktreeGc();
       expect([existsSync(wt), notices.length]).toEqual([false, 1]);
     });
 
-    test("a notice that cannot be written keeps every later round on the list", async () => {
-      expect(await announceCleanup([wt], { dir: reports, language: "en", notify: () => { throw new Error("db"); }, weigh: async () => new Map() })).toBe(false);
-      at(24 * HOUR);
+    test("a clock set back only makes it wait longer", async () => {
+      await started().runWorktreeGc();
+      for (const back of [-48 * HOUR, -24 * HOUR, 0]) {
+        at(back);
+        expect(cleanupMode(reports, "saved", {}, now)).toMatchObject({ mode: "list", firstRound: false });
+      }
+    });
+
+    test("a notice that was not written, silently or with an error, does not start the count", async () => {
+      await started(fakeTrash, () => false).runWorktreeGc();
+      await started(fakeTrash, () => { throw new Error("db"); }).runWorktreeGc();
+      at(48 * HOUR);
       expect(cleanupMode(reports, "saved", {}, now)).toMatchObject({ mode: "list", firstRound: true });
+      await started().runWorktreeGc();
+      expect([existsSync(wt), notices.length]).toEqual([true, 1]);
+    });
+
+    test("where there is no Trash the notice says that nothing goes, once; a Trash that appears later is told anew, with its 24 hours", async () => {
+      await started(null).runWorktreeGc();
+      at(48 * HOUR);
+      await started(null).runWorktreeGc();
+      expect(existsSync(wt)).toBe(true);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]!.body).toMatch(/non viene tolto niente.*non c'è un Cestino/);
+      expect(notices[0]!.body).not.toContain("nel Cestino");
+      await started().runWorktreeGc();
+      expect([existsSync(wt), notices.length]).toEqual([true, 2]);
+      at(48 * HOUR + 24 * HOUR + 60_000);
+      await started().runWorktreeGc();
+      expect(existsSync(wt)).toBe(false);
     });
   });
 

@@ -682,7 +682,7 @@ export async function runIdleSweep(entries: readonly WorktreeEntry[], deps: Swee
           restoreLock = null;
           report.removed.count++;
           report.removed.bytes += bytes;
-          if (byGate && deps.gate!.usesTrash) report.removed.inTrashBytes = (report.removed.inTrashBytes ?? 0) + bytes;
+          if (byGate) report.removed.inTrashBytes = (report.removed.inTrashBytes ?? 0) + bytes;
           report.removed.paths.push(e.path);
           log(`removed ${e.path} (${bytes} bytes), branch ${e.branch ?? "(detached)"} kept`);
         } else {

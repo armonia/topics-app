@@ -134,7 +134,7 @@ describe.skipIf(process.platform === "win32")("worktree-orphans --apply and work
       for (const r of report.removed) expect(r.archiveRefs.length, r.path).toBeGreaterThan(0);
       // Whole, in the Trash, and counted there instead of as freed.
       expect(existsSync(join(base, "bin-trash", "side")) && existsSync(join(base, "bin-trash", "idle"))).toBe(true);
-      expect(report).toMatchObject({ trash: "used", deletedBytes: 0 });
+      expect(report).toMatchObject({ trash: "used" });
       expect(report.inTrashBytes).toBeGreaterThan(0);
       expect(git(repo, "worktree", "list").out.split("\n")).toHaveLength(1);
     });

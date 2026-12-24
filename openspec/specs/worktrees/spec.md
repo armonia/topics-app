@@ -367,13 +367,17 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where nobody could empty it (a headless Linux) git removes the folder and the
-report SHALL say there is no Trash.
+never as freed. Where there is no Trash (a headless Linux) the folder SHALL stay, nothing being
+written or stopped for it, and the report SHALL say so: no timed road deletes a folder for good,
+an expired quarantine included. A folder that stays after its lock was lifted SHALL get it back
+with the same reason.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
-notices, restarts included, how many folders, how much space and how to switch it off; from
-the next GC round it removes without a click. A notice that could not be written keeps
-everything. `list` SHALL win wherever it is written: the setting, the environment of whoever
+notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
+remove nothing for 24 hours after that, counted from the time kept on disk: a restart neither
+restarts nor shortens them, a clock set back only lengthens them. A notice that was not written
+does not start them. Where there is no Trash the notice SHALL say that nothing goes, and why; a
+Trash that appears later gets a notice and 24 hours of its own. `list` SHALL win wherever it is written: the setting, the environment of whoever
 runs, the server's environment for the nightly command. The switch-off file
 (`~/.topics/worktree-sweep/disabled`) SHALL hold every road.
 
@@ -430,7 +434,11 @@ server down with it.
 
 #### Scenario: the first round
 - **GIVEN** nobody chose a mode and nobody has been told
-- **THEN** the round SHALL remove nothing and leave one notice; a restart SHALL NOT add another; the next GC round SHALL remove
+- **THEN** the round SHALL remove nothing and leave one notice; a restart SHALL NOT add another; the first round 24 hours after the notice SHALL remove
+
+#### Scenario: the Trash refuses, or there is none
+- **GIVEN** a folder that may go, under the lock `topics:<name>`, and a Trash that answers with an error or does not exist
+- **THEN** the folder SHALL stay whole under the same lock with the same reason, and the report SHALL name the cause
 
 #### Scenario: an agent clears the person's list
 - **GIVEN** `worktree_gc_mode` set to `list` and an unsigned request that sets it to null, `saved` or `remove`

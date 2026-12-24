@@ -730,7 +730,7 @@ export function bootDispatchPrep(scope: AfterRouters1) {
     trash: hasTrash() ? (path) => moveToTrash(path) : undefined,
     // The e2e server never tells, so it never gets past the first round.
     announce: process.env.TOPICS_E2E === "1" ? undefined
-      : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, notify: recordSystemNotice }),
+      : (paths) => announceCleanup(paths, { dir: sweepReportDir(), language: getAppSettings().outputLanguage, trash: hasTrash(), notify: recordSystemNotice }),
     worktreeStore: ctx.worktreeStore,
     worktreeManager: ctx.worktreeManager,
     projectStore: ctx.projectStore,

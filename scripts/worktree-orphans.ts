@@ -255,7 +255,7 @@ if (import.meta.main && process.argv.includes("--check")) {
         ?? await salvageCheckout(facts.path, repo, defaultRunGit) ?? await gate.unsaved(folder);
       if (why) { console.log(`kept ${short(facts.path)}: ${why}`); continue; }
       const stayed = await gate.remove(folder);
-      console.log(stayed ? `kept ${short(facts.path)}: ${stayed}` : `${gate.usesTrash ? "trashed" : "deleted (no Trash here)"} ${short(facts.path)}`);
+      console.log(stayed ? `kept ${short(facts.path)}: ${stayed}` : `trashed ${short(facts.path)}`);
     }
     if (orphans.length && !gate.savedOnly()) git(["worktree", "prune"], repo);
   }
