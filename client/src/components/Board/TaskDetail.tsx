@@ -29,6 +29,7 @@ import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
+import { useTitleEdit } from './useTitleEdit';
 import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
@@ -170,17 +171,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
   }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
-  const keptSub = useUnsavedField(`task:${taskId}:subtask`, (text) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
+  const keptSub = useUnsavedField(`task:${taskId}:subtask`, ({ text }) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
   // Inline title/description editing (works for subtasks too — the drawer IS
   // the edit surface at every depth). Esc cancels via the ref so the blur-save
   // that follows becomes a no-op.
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
-  const keptTitle = useUnsavedField(`task:${taskId}:title`, (text) => { setTitleDraft(text); setEditingTitle(true); });
-  const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
   // case: swallowing it made the click look dead.
@@ -365,7 +362,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
    * nobody had a reason to close and reopen, which was the only way out. With a
    * `task` already on screen the drawer is showing data from BEFORE the failed
    * refresh, and this is the tail of every mutation (`decide`, `doLand`, `send`,
-   * `saveTitle`, `changeStatus`, `toggleLabel`): the action landed on the
+   * `titleEdit`, `changeStatus`, `toggleLabel`): the action landed on the
    * server and the drawer would keep the old row without saying so.
    */
   const [loadFailed, setLoadFailed] = useState<string | null>(null);
@@ -688,23 +685,12 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     finally { setAddingSub(false); }
   };
 
-  const saveField = async (patch: UpdateTaskBody, written?: () => void) => {
-    try { await boardApi.update(projectId, taskId, patch); written?.(); setError(null); await load(); onChanged(); }
-    catch (e) { showError(e); }
+  const saveField = async (patch: UpdateTaskBody): Promise<boolean> => {
+    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); return true; }
+    catch (e) { showError(e); return false; }
   };
-  const editTitle = (v: string) => { setTitleDraft(v); keptTitle.typed(task?.text ?? '', v); };
+  const titleEdit = useTitleEdit(taskId, task?.text, (text) => saveField({ text }));
   const editSub = (v: string) => { setSubDraft(v); keptSub.typed('', v); };
-  const saveTitle = async () => {
-    setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; keptTitle.settle(); return; }
-    const v = titleDraft.trim();
-    if (!task) return;
-    if (!v || v === task.text) { keptTitle.settle(); return; }
-    await saveField({ text: v }, keptTitle.settle);
-  };
-  const cancelKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
-  };
 
   // Status selector (header chip): the drawer can move the task directly, with
   // the same server guards as the drag (open_subtasks…) AND the same client
@@ -1377,13 +1363,13 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         <div className="flex min-h-0 flex-1 flex-col">
           {initialTitle != null && <div className="shrink-0" data-testid="task-brief-header">
             <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
-              blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks} cancelKey={cancelKey}
+              blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
               currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
-              editingTitle={editingTitle} initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask}
+              initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask}
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
-              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
-              setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr} />
+              projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened}
+              setBlockerMenuOpen={setBlockerMenuOpen} setProjMenuOpen={setProjMenuOpen}
+              task={task} titleEdit={titleEdit} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1393,12 +1379,12 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0" data-testid="task-brief-header">
         <IdentityCard blockedChip={blockedChip} blockerAnchorRef={blockerAnchorRef} blockerCandidates={blockerCandidates}
-          blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks} cancelKey={cancelKey}
-          currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject} editingTitle={editingTitle}
+          blockerChipRef={blockerChipRef} blockerMenuOpen={blockerMenuOpen} boardTasks={boardTasks}
+          currentProject={currentProject} doCreateProject={doCreateProject} doMove={doMove} doOpenProject={doOpenProject}
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
-          projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr} />
+          projects={moveTargets} reopened={reopened} setBlockerMenuOpen={setBlockerMenuOpen}
+          setProjMenuOpen={setProjMenuOpen} task={task} titleEdit={titleEdit} tr={tr} />
       </div>
       {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>

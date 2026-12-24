@@ -116,7 +116,20 @@ test("inside a project the zone goes out too", async ({ page, request }) => {
   await page.mouse.up();
 });
 
-test("nothing blinks: inside the signal never moves, and each crossing of the edge moves it once", async ({ page }) => {
+test("on the column no zone of the panes stays lit, and the card in hand does", async ({ page }) => {
+  await goToApp(page);
+  await rowOf(page, NAMES[1]!).click();
+  await lift(page, rowOf(page, NAMES[0]!));
+  await reach(page, SIDES.left.near);
+  await expect.poll(() => painted(page)).toContain("left");
+  await reach(page, [120, 500]);
+  await expect.poll(() => painted(page), { timeout: 3_000 }).toEqual(["data-drag-preview"]);
+  await reach(page, SIDES.left.near);
+  await expect.poll(() => painted(page)).toContain("left");
+  await page.mouse.up();
+});
+
+test("nothing blinks: the signal moves once at each border, and never in between", async ({ page }) => {
   await goToApp(page);
   await rowOf(page, NAMES[1]!).click();
   await lift(page, rowOf(page, NAMES[0]!));
@@ -126,14 +139,21 @@ test("nothing blinks: inside the signal never moves, and each crossing of the ed
     new MutationObserver((all) => { w.turns += all.length; }).observe(document.documentElement, { attributeFilter: ["data-drag-outside"] });
   });
   const turns = () => page.evaluate(() => (window as unknown as { turns: number }).turns);
-  // Column, tab strip, message field, and along the edge itself.
-  for (const [x, y] of [[120, 400], [700, 20], [850, 500], [1438, 300], [1438, 700], [850, 898], [2, 500], [850, 2]] as const) await page.mouse.move(x, y, { steps: 10 });
-  expect(await turns()).toBe(0);
+  // Tab strip, message field, and along the edge itself.
+  await page.mouse.move(700, 20, { steps: 10 });
+  const from = await turns();
+  for (const [x, y] of [[850, 500], [1438, 300], [1438, 700], [850, 898], [850, 2]] as const) await page.mouse.move(x, y, { steps: 10 });
+  expect(await turns()).toBe(from);
+  // Up and down the column is one move, and coming back another.
+  for (const [x, y] of [[120, 300], [120, 700], [2, 500], [120, 60]] as const) await page.mouse.move(x, y, { steps: 10 });
+  expect(await turns()).toBe(from + 1);
+  await page.mouse.move(1380, 450, { steps: 10 });
+  expect(await turns()).toBe(from + 2);
   for (let i = 1; i <= 3; i++) {
     await page.mouse.move(1500, 450, { steps: 4 });
-    await expect.poll(turns).toBe(2 * i - 1);
+    await expect.poll(turns).toBe(from + 1 + 2 * i);
     await page.mouse.move(1380, 450, { steps: 4 });
-    await expect.poll(turns).toBe(2 * i);
+    await expect.poll(turns).toBe(from + 2 + 2 * i);
   }
   await page.mouse.up();
 });
