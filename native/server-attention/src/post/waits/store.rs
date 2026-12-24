@@ -10,7 +10,7 @@ use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, 
 
 use super::wake_text::{wake_text, WakeFacts};
 use crate::api::WaitOwnerKind;
-use crate::post::address_shim::{domain_of, sender_address_of};
+use crate::inbox::address::{domain_of, sender_address_of};
 use crate::post::js;
 
 pub const MAX_WAIT_DAYS: i64 = 30;

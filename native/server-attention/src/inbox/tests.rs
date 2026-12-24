@@ -92,7 +92,7 @@ struct Hooks {
 }
 
 impl InboxHooks for Hooks {
-    fn on_stored(&self, db: &Connection, mailbox: &Value, fresh: &[Value]) -> Result<(), String> {
+    fn on_stored(&self, db: &Connection, mailbox: &crate::inbox::mailboxes::Mailbox, fresh: &[crate::inbox::store::StoredMessage]) -> Result<(), String> {
         if *self.fail.lock().unwrap() {
             return Err("the matcher broke".into());
         }
@@ -102,7 +102,7 @@ impl InboxHooks for Hooks {
             .and_then(|mut s| s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? == 1)))?.collect())
             .map_err(|e| e.to_string())?;
         for (id, name, own) in stored {
-            if !own && mailbox["rulesEnabled"] == true {
+            if !own && mailbox.rules_enabled {
                 db.execute("INSERT OR IGNORE INTO mail_rule_owed VALUES (?, ?, 'now')", topics_server_core::rusqlite::params![id, name]).map_err(|e| e.to_string())?;
             }
         }

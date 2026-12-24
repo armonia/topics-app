@@ -12,7 +12,7 @@ use super::js::{date_parse, str_of};
 use super::mailboxes::{self, Mailbox};
 use super::rules::{chat_text, client_jobs, prefilter, store as rules};
 use super::{address, gmail, imap, read, store};
-use crate::ports::inbox::{BoxFuture, BridgeThreads, Gws, ImapRawMessage, ImapSession, PecVerify, WaitWords};
+use crate::ports::inbox::{BoxFuture, BridgeThreads, Gws, ImapRawMessage, ImapSession, PecVerify};
 
 fn run<T>(future: impl std::future::Future<Output = T>) -> Result<T, String> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
@@ -23,23 +23,6 @@ struct Bridge(HashMap<String, String>);
 impl BridgeThreads for Bridge {
     fn session_key_of_bridge_thread(&self, id: &str) -> Option<String> {
         self.0.get(id).cloned()
-    }
-}
-
-/// Stand-in for the waits' helpers, good for short plain values only.
-struct PlainWords;
-impl WaitWords for PlainWords {
-    fn sender_fits(&self, _: &str, _: &str) -> bool {
-        false
-    }
-    fn sender_verified(&self, _: Option<&str>, _: &str, _: &str) -> bool {
-        false
-    }
-    fn flat(&self, value: &str, _: usize) -> String {
-        value.to_string()
-    }
-    fn fence_for(&self, _: &[String]) -> String {
-        "```".into()
     }
 }
 
@@ -235,7 +218,7 @@ pub fn drive(op: &str, input: &Value) -> Result<Value, String> {
                 verified: input["verified"] == Value::Bool(true),
                 brief: input["brief"].as_str(),
             };
-            Ok(json!(chat_text::chat_mail_text(&PlainWords, &facts)))
+            Ok(json!(chat_text::chat_mail_text(&crate::wiring::PostWords, &facts)))
         }
         "clientJobs" => {
             let jobs = client_jobs::legacy_table_to_jobs(&input["table"])?;

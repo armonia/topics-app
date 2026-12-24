@@ -44,9 +44,11 @@ pub struct ImapWatch<'a> {
 async fn session(options: &ImapWatch<'_>, slot: &mut Option<Arc<dyn ImapWatchConnection>>) -> Result<(), String> {
     let connection = (options.connect)().await?;
     *slot = Some(connection.clone());
-    connection.open().await?;
+    // Listened to before the folder opens: the server may announce a new mail
+    // right behind the answer, and a callback set afterwards would miss it.
     let changed = options.changed.clone();
     connection.on_exists(Box::new(move || changed()));
+    connection.open().await?;
     let mut ended = connection.closed();
     if connection.supports_idle() {
         tokio::select! {
@@ -147,6 +149,8 @@ struct Io {
     writer: Writer,
     tag: u32,
     exists: Option<u64>,
+    /// Off until the folder is open: the count EXAMINE reports is not news.
+    armed: bool,
     bell: Arc<Bell>,
 }
 
@@ -206,7 +210,7 @@ impl Io {
     fn untagged(&mut self, line: &str) {
         let count = line.strip_prefix("* ").and_then(|l| l.split_once(' ')).filter(|(_, word)| word.eq_ignore_ascii_case("EXISTS")).and_then(|(n, _)| n.parse::<u64>().ok());
         let Some(count) = count else { return };
-        if self.exists.replace(count) != Some(count) {
+        if self.exists.replace(count) != Some(count) && self.armed {
             if let Some(ring) = self.bell.ring.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
                 ring();
             }
@@ -281,6 +285,7 @@ async fn serve(mut io: Io, folder: String, idle: bool, mut commands: mpsc::Recei
                 Some(Command::Open(done)) => {
                     let answer = io.command(&format!("EXAMINE {}", quoted(&folder_name(&folder))?)).await;
                     open = answer.is_ok();
+                    io.armed = open;
                     let _ = done.send(answer.map(|_| ()));
                 }
                 Some(Command::Noop(done)) => {
@@ -352,7 +357,7 @@ pub async fn connect_imap(target: ImapWatchTarget, dial: Dial) -> Result<Arc<dyn
         let (read, writer) = tokio::io::split(stream);
         let lines = BufReader::new(read).lines();
         let bell = Arc::new(Bell::default());
-        let mut io = Io { lines, writer, tag: 0, exists: None, bell: bell.clone() };
+        let mut io = Io { lines, writer, tag: 0, exists: None, armed: false, bell: bell.clone() };
         let greeting = io.line().await?;
         if !greeting.starts_with("* OK") && !greeting.starts_with("* PREAUTH") {
             return Err(format!("unexpected greeting: {greeting}"));

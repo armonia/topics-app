@@ -246,7 +246,7 @@ pub mod inbox {
     /// The hooks of the waits track on the receiving round.
     pub trait InboxHooks: Send + Sync {
         /// Runs inside the transaction of the round, on the new rows only.
-        fn on_stored(&self, db: &Connection, mailbox: &Value, fresh: &[Value]) -> Result<(), String>;
+        fn on_stored(&self, db: &Connection, mailbox: &crate::inbox::mailboxes::Mailbox, fresh: &[crate::inbox::store::StoredMessage]) -> Result<(), String>;
         /// When the first open wait of the mailbox expires (epoch ms).
         fn next_wait_expiry(&self, mailbox: &str) -> Option<i64>;
         fn open_waits(&self, mailbox: &str) -> i64;
