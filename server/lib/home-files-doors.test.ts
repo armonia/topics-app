@@ -21,6 +21,7 @@ import { makeCopyFolder } from "./home-files-copies";
 import { performHomeOp } from "./home-files-disk";
 import { writeHomeText } from "./home-files-save";
 import { fixedVerdict } from "./permission-reviewer";
+import { TOPICS_SECRET_CLI_RULE, TOPICS_SECRET_FOLDER } from "./topics-secret-path";
 
 const MARK = "fixture-private-marker";
 const envKeys = ["HOME", "DATA_DIR", "TOPICS_DATA_DIR", "APP_DATA_DIR", "TOPICS_HOME", "GATEWAY_TOKEN"] as const;
@@ -87,27 +88,23 @@ describe("HOME-FILE-06: the texts kept while saving or copying", () => {
     expect(verdict("Read", { file_path: join(home, "Projects", "shop", "plain.txt") }, home)).toBe("model");
   });
 
-  test("shell: no listed read opens them, from any folder", () => {
+  test("shell: a line that names them is refused, from any folder", () => {
     for (const path of [kept, copied]) {
       for (const cwd of [home, join(home, ".topics"), join(home, "Projects", "shop"), dirname(path)]) {
         for (const read of ["cat", "head -5", "grep -n SHOP", "sed -n 1p", "ls -la", "stat"]) {
           const line = `cd ${cwd} && ${read} ${relative(cwd, path)}`;
-          expect([line, verdict("Bash", { command: line }, cwd)]).toEqual([line, "model"]);
-          expect([read, verdict("mcp__topics__run_command", { command: `${read} ${path}` }, cwd)]).toEqual([read, "model"]);
+          expect([line, verdict("Bash", { command: line }, cwd)]).toEqual([line, "deny"]);
+          expect([read, verdict("mcp__topics__run_command", { command: `${read} ${path}` }, cwd)]).toEqual([read, "deny"]);
         }
       }
     }
   });
 
-  test("search: one that starts above them, named or not, reaches the reviewer; one in a project does not", () => {
-    for (const root of [home, join(home, ".topics"), dirname(home), dirname(kept)]) {
-      expect([root, verdict("Grep", { pattern: "SHOP" }, root)]).toEqual([root, "model"]);
-      expect([root, verdict("Grep", { pattern: "SHOP", path: root }, root)]).toEqual([root, "model"]);
-    }
-    const card = join(home, ".topics", "worktrees", "shop");
-    mkdirSync(card, { recursive: true });
-    expect(verdict("Grep", { pattern: "SHOP" }, card)).toBe("allow");
-    expect(verdict("Grep", { pattern: "SHOP", glob: "*.ts" }, home)).toBe("allow");
+  test("search: from above it passes, and the CLI skips them by its rule; from inside it reaches the reviewer", () => {
+    for (const root of [home, join(home, ".topics")]) expect([root, verdict("Grep", { pattern: "SHOP" }, root)]).toEqual([root, "allow"]);
+    expect(verdict("Grep", { pattern: "SHOP" }, dirname(kept))).toBe("model");
+    for (const path of [kept, copied]) expect(path).toContain(`/${TOPICS_SECRET_FOLDER}/`);
+    expect(TOPICS_SECRET_CLI_RULE).toBe(`Read(//**/${TOPICS_SECRET_FOLDER}/**)`);
   });
 
   test("listing: their folder reaches the reviewer", () => {
