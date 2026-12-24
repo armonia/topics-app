@@ -18,13 +18,14 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_attention::api::{is_attention_subject, topic_subject};
 use topics_server_attention::attention::store::{AttentionStore, Focus};
+use topics_server_attention::notices::person_announce::announce_for_each_person;
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
 use topics_server_chat::api::TurnLedger;
 use topics_server_chat::ports::AgentActions;
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
 use topics_server_core::rusqlite::{params_from_iter, Connection, OptionalExtension};
-use topics_server_core::Ctx;
-use topics_server_hub::local::{Grantee, LocalHub, Principals, World};
+use topics_server_core::{js, Ctx};
+use topics_server_hub::local::{Grantee, LocalHub, OwnFrame, Principals, World};
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_shared::ports::BoardIds;
@@ -159,6 +160,17 @@ impl World for AppWorld {
         package
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()?["version"].as_str().map(str::to_string))
             .unwrap_or_else(|| "0.0.0-unknown".into())
+    }
+
+    /// The notice preferences of the person behind each window (`announceForEachPerson`).
+    fn own_frames(&self, message: &Value) -> Option<OwnFrame<'_>> {
+        let mut announce = announce_for_each_person(message, js::now_ms())?;
+        let env = topics_server_machine::Env::from_process();
+        let zone = self.read("time zone", |db| Ok(topics_server_machine::time::device_zone(Some(db), &env)))?;
+        let zone = zone.iana_name().unwrap_or("UTC").to_string();
+        let message = message.clone();
+        // A database that cannot be read leaves the frame as it is: everywhere, with the usual sound.
+        Some(Box::new(move |device| self.read("notice preferences", |db| Ok(announce.of(db, device, &zone))).unwrap_or_else(|| message.clone())))
     }
 
     /// In Bun's order. The frozen trees and the memory pressure have no holder

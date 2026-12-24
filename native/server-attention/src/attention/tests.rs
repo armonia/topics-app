@@ -103,3 +103,15 @@ fn a_reader_that_fails_is_reported() {
     let mut store = AttentionStore::new(Box::new(Fake::default()));
     assert_eq!(store.recompose_on_boot(&Broken), Err("no table".to_string()));
 }
+
+#[test]
+fn an_announce_says_which_group_of_the_bell_it_belongs_to() {
+    let failed = |subject: &str| json!({ "op": "turnEnded", "subject": subject, "end": { "turnId": "m1", "outcome": "error", "detail": "x" } });
+    let trace = run(json!({}), json!([done("topic:a", "m1"), failed("topic:b")]));
+    let types: Vec<Value> = trace
+        .iter()
+        .flat_map(|t| t["effects"].as_array().cloned().unwrap_or_default())
+        .filter_map(|e| e[1]["announce"]["noticeType"].as_str().map(|t| json!(t)))
+        .collect();
+    assert_eq!(types, ["finished", "broken"]);
+}
