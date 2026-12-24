@@ -13,6 +13,7 @@
  * Le RIGHE del pannello stanno un gradino piu' sotto, in `BoardSettingsSections.tsx`:
  * questo file tiene la struttura e le sezioni, non i singoli interruttori.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Laptop, PauseCircle, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';

@@ -3,6 +3,7 @@
  * list, cards), the grouping («group by» and «then by») and whether the Done
  * column is shown. Out of `KanbanBoardPane` so the pane keeps its size budget.
  */
+import '../../lib/i18n-board-words';
 import { AlignJustify, CheckCircle2, Columns3, Equal, List, RectangleVertical, SquareKanban, Table2, UsersRound, Workflow } from 'lucide-react';
 import { useRef } from 'react';
 import { useT } from '../../hooks/useT';

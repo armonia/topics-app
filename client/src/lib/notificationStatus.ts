@@ -19,6 +19,7 @@
  * banner, l'assenza dalle Impostazioni di sistema) è informazione utile, e sta
  * in `hint`: nel testo, non nel tono.
  */
+import './i18n-settings-words';
 import type { NativeNotificationStatus } from './shell/app';
 
 export type NotificationHealth = 'ok' | 'degraded' | 'broken' | 'unknown';

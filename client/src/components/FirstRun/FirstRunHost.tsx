@@ -1,3 +1,4 @@
+import '../../lib/i18n-first-run-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, ExternalLink, FolderTree, Globe2, KeyRound, Monitor, UserRound, WandSparkles } from 'lucide-react';
 import { useT } from '@/hooks/useT';
