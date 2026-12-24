@@ -246,6 +246,10 @@ export interface TasksRouterOpts {
     /** Ask for a card's land again, through the door of whoever decided it (automatic land or CI phase). */
     relaunchLand: (projectId: string, taskId: string) => Promise<void>;
     autoLandIsWaiting: (taskId: string) => boolean;
+    /** The reconciler's reviewer rejected a delivery: it goes back to its author. */
+    reviewBounce: (projectId: string, taskId: string, why: string) => boolean;
+    /** The reconciler's reviewer cleared a delivery: offer it to the automatic land's verdict. */
+    tryAutoLand: (projectId: string, taskId: string) => Promise<unknown>;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
     startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;

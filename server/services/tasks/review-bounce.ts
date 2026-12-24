@@ -3,6 +3,7 @@ import { readWorkflowRules } from "../board-workflow";
 import { resolveOwnerNames } from "../app-settings";
 import { recordedActor } from "../../../shared/comment-author";
 import type { TaskService } from "../tasks";
+import { bounceKeyOf, isReconcilerOn, priorBounces, recordBounce, resetBounces, roundVerdict, switchCardModel } from "../bounce-rounds";
 
 /** Sends back from review to work a card may take before the next one goes to a person. */
 const MAX_REVIEW_BOUNCES = 3;
@@ -46,12 +47,16 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
   patch: P,
   actor: string,
   by: string | null | undefined,
+  /** The sender's words, when the door has them: they tell one cause from another. */
+  reason?: string | null,
 ): P {
   if (row.parent_task_id || current !== "review" || !patch.status || patch.status === "review") return patch;
   const description = patch.description ?? row.description ?? "";
   const isPerson = recordedActor(actor, by) === "human" && !NOT_A_PERSON.has((by ?? "").trim());
   // A person who moves the card out of review, wherever to, has answered the question.
+  const single = isReconcilerOn(db, row.project_id);
   if (isPerson) {
+    if (single) resetBounces(db, taskId);
     const lines = description.split("\n");
     if (!lines.some(isAskLine)) return patch;
     try {
@@ -60,6 +65,8 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
     return { ...patch, description: lines.filter((l) => !isAskLine(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim() };
   }
   if (patch.status !== "in_progress") return patch;
+  // Reconciler "on": one count for every sender replaces the cap below (KANBAN-RECON-06).
+  if (single) return capByRounds(svc, db, taskId, patch, description, by ?? actor, reason);
   // A board whose reviewer covers classes never turns a red-CI send-back (signed "system") into a question for a person:
   // that path has its own cap of rounds and the log goes back to the agent. Regia and agents stay under this cap.
   let exemptSystem = false;
@@ -84,6 +91,34 @@ export function capReviewBounce<P extends { status?: unknown; stage?: unknown; d
     } catch { /* best-effort */ }
   }
   // A card that waits for a person must not reach main on a decision taken before the refusal.
+  svc.setLandIntent({ taskId, who: null });
+  return { ...patch, status: undefined, stage: undefined, description: lines.join("\n") };
+}
+
+/** The single count (`bounce-rounds.ts`): send, send on another model, or stop with one question. */
+function capByRounds<P extends { status?: unknown; stage?: unknown; description?: string | null }>(
+  svc: TaskService, db: Database, taskId: string, patch: P, description: string, actor: string, reason: string | null | undefined,
+): P {
+  const key = bounceKeyOf(db, taskId, reason);
+  const verdict = roundVerdict(priorBounces(db, taskId, svc.get(taskId)?.comments ?? []), key);
+  const note = (content: string) => { try { svc.addComment({ taskId, author: "system", kind: "service", content }); } catch { /* best-effort */ } };
+  if (verdict.kind === "send") {
+    recordBounce(db, taskId, key, actor);
+    if (verdict.switchModel) {
+      const model = switchCardModel(db, taskId, null);
+      note(`Third send-back for the same cause (${key.cause}: ${key.object || "not named"}): the next round runs on ${model}, in a new session. The three attempts are in this thread.`);
+    }
+    return patch;
+  }
+  const owner = resolveOwnerNames()[0] ?? "attilio";
+  const line = `aspetta: ${owner}${ASK_MARKER} ${verdict.rounds} volte dalla review: come si procede? (${verdict.why})`; // allow-italian: the question a person reads
+  const lines = description.split("\n");
+  const at = lines.findIndex(isAskLine);
+  if (at >= 0) lines[at] = line;
+  else {
+    lines.push(...(description ? ["", line] : [line]));
+    note(`No more send-backs: ${verdict.why}. The card waits for ${owner}.`);
+  }
   svc.setLandIntent({ taskId, who: null });
   return { ...patch, status: undefined, stage: undefined, description: lines.join("\n") };
 }

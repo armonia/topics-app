@@ -24,6 +24,7 @@ import { createStaleChecksNoter } from "../services/stale-checks-note";
 import { isPersonWord, INHERITED_RED_WAIT, INHERITED_RED_WINDOW_MS, MAIN_RED_NOTE, MAX_AUTO_BOUNCES, redExhaustedMessage, inheritedRed, inheritedRedCheck, mainShowsCheckRed, bouncesSinceHuman, redBounceMessage, redBounceVerdict, scheduledBounceMessage } from "../services/red-bounce";
 import { claimedMainShas, commitsSinceMain, deliveryClaimWords, landIsDeniedInWords, falseMainClaims, mainClaimReviewNote } from "../services/scheduled-review-sense";
 import { gateAutomationCard } from "../services/card-dedupe";
+import { isReconcilerOn } from "../services/bounce-rounds";
 import { formatChecksComment } from "../services/review-checks";
 import { failLinesOf } from "../services/same-red-redelivery";
 import type { TaskDispatcher } from "../services/task-dispatcher";
@@ -167,7 +168,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     const verdict = redBounceVerdict(
       { status: t.status, archived: !!row?.archived, checksState: t.checksState ?? null, checksCommit: t.checksCommit ?? null, deliveryCommit: t.deliveryCommit ?? null, humanAsk: t.humanAsk ?? null, failedCheck: t.checks?.find((r) => !r.ok)?.name ?? null },
       got.comments,
-      { turnLive: deps.cardTurnIsLive(t) },
+      { turnLive: deps.cardTurnIsLive(t), uncapped: isReconcilerOn(deps.db, projectId) },
     );
     if (!verdict.bounce) {
       if (verdict.exhausted && !t.humanAsk && reviewerOwnsCiOutcomes(projectId)) {
@@ -201,7 +202,7 @@ export function createCiPhase(deps: CiPhaseDeps) {
     if (!got || got.task.status !== "review" || deps.cardTurnIsLive(got.task)) return false;
     if (!answering && (got.task.humanAsk ?? "").trim()) return false;
     const done = bouncesSinceHuman(got.comments);
-    if (!verbatim && done >= MAX_AUTO_BOUNCES) return false;
+    if (!verbatim && done >= MAX_AUTO_BOUNCES && !isReconcilerOn(deps.db, projectId)) return false;
     const message = verbatim ? why : how.as === "scheduled" ? scheduledBounceMessage(done + 1, why) : redBounceMessage(done + 1, why);
     return sendBackToAgent(projectId, taskId, message);
   }
