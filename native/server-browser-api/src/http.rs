@@ -129,3 +129,31 @@ pub async fn post(url: &str, headers: &[(&str, &str)], body: &str, timeout: Dura
     };
     tokio::time::timeout(timeout, work).await.unwrap_or_else(|_| Err("The operation timed out.".into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn a_resource_is_fetched_with_its_referer_through_a_redirect() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let mut heads = Vec::new();
+            for answer in ["302 Found\r\nlocation: /b\r\ncontent-length: 0", "404 Not Found\r\ncontent-type: image/png\r\ncontent-length: 2"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut head = vec![0; 2048];
+                let n = socket.read(&mut head).await.unwrap();
+                heads.push(String::from_utf8_lossy(&head[..n]).into_owned());
+                let body = if answer.starts_with("404") { "ok" } else { "" };
+                socket.write_all(format!("HTTP/1.1 {answer}\r\nconnection: close\r\n\r\n{body}").as_bytes()).await.unwrap();
+            }
+            heads
+        });
+        let found = get_resource(&format!("http://127.0.0.1:{port}/a"), Some("http://localhost/page")).await.unwrap();
+        assert_eq!((found.status, found.content_type.as_str(), found.body.as_slice()), (404, "image/png", &b"ok"[..]));
+        let heads = server.await.unwrap();
+        assert!(heads[1].starts_with("GET /b ") && heads[1].contains("referer: http://localhost/page"));
+    }
+}
