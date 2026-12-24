@@ -18,3 +18,9 @@ topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util", "io-std", "process"] }
 url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
+strip = true
