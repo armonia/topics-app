@@ -1,10 +1,11 @@
 //! What the parity driver can call: `area.function` with JSON arguments. One
 //! module per area, so each area adds its own names.
 
+mod cards;
 mod comments;
 mod pure;
 mod query;
-mod side;
+mod runs;
 mod status;
 mod worktree;
 mod write;
@@ -66,7 +67,8 @@ impl Session {
                 "write" => write::call(&svc, function, args),
                 "status" => status::call(&svc, function, args),
                 "worktree" => worktree::call(&svc, function, args),
-                "side" => side::call(&svc, function, args),
+                "cards" => cards::call(&svc, function, args),
+                "runs" => runs::call(&svc, function, args),
                 _ => None,
             };
             *ids = ports.ids.load(Ordering::SeqCst);
