@@ -29,7 +29,6 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import type { Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
 import { groupProjectChildrenByWorktree, worktreeChipFor, type WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { WorktreeSection } from './WorktreeSection';
-import { EntryIncognito } from './EntryIncognito';
 import { ClaudeIcon } from '@/components/Shared/ClaudeIcon';
 import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
@@ -497,6 +496,13 @@ export interface TopicTreeProps {
 const EMPTY_ORDER: readonly string[] = [];
 
 // ── Main Component ─────────────────────────────────────────────────────────────
+
+/** The hub's section of the project menu: in its place when the hub is known as the menu opens, at the end (`late`) when it is heard after. */
+function HubSection({ present, late = false, projectPath, onClose }: { present: boolean; late?: boolean; projectPath: string; onClose: () => void }) {
+  const [knownAtOpening] = useState(present);
+  if (!present || knownAtOpening === late) return null;
+  return <Suspense fallback={null}><ProjectHubMenu projectPath={projectPath} onClose={onClose} /></Suspense>;
+}
 
 export function TopicTree({
   topics,
@@ -1285,11 +1291,12 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
-      // collapses the two `my-[3px]` into 3).
-      <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
+      // collapses the two `my-[3px]` into 3). Around a chat with no children
+      // too: wrapped only once its cards arrived, the row was mounted again and
+      // a finger holding it at that moment lost its menu.
+      <div key={item.id} className="flex flex-col" data-chat-children={toggle && (toggle.open ? 'open' : 'closed')}>
         {row}
         {/* The children unroll under the row and roll back into it (17/12:
             "the passage is smooth, with no jumps"): the transcript's own fold,
@@ -1297,10 +1304,10 @@ export function TopicTree({
             changes shape. Closed, they leave the tree: the chips on the row
             are all that is left of them. A flex column inside too, or the
             first child's margin would escape the clip and land at the end. */}
-        <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
           {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1387,14 +1394,14 @@ export function TopicTree({
           : undefined}
       />
     );
-    if (!toggle) return row;
     // Sub-agents (orchestrator-spawned) render nested one level deeper, opened from the row's chevron.
+    // Wrapped with none too, so the first one to arrive does not mount the row again.
     return (
       <div key={item.id} className="flex flex-col">
         {row}
-        <DisclosureBody open={toggle.open} className="flex flex-col" followContent={false}>
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" followContent={false}>
           {() => subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -2598,11 +2605,6 @@ export function TopicTree({
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
             <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
           </button>
-          <EntryIncognito
-            projectPath={projectContextMenu.projectPath}
-            onDone={() => setProjectContextMenu(null)}
-          />
-          <ProjectFamilyMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
           )}
@@ -2621,9 +2623,13 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
-          <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
-          <div className="border-t border-app-border px-2 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          <HubSection key={`hub:${projectContextMenu.projectPath}`} present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
+          <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          {/* Last, always: what is read after the menu opens is added at the end. */}
+          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
+            <HubSection key={`hub-late:${projectContextMenu.projectPath}`} late present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}
 
