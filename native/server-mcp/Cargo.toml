@@ -8,6 +8,8 @@ description = "The tools Topics offers to agents over MCP, the gateway, the list
 
 [dependencies]
 async-trait = "0.1"
+base64 = "0.22"
+futures-core = "0.3"
 getrandom = "0.3"
 axum = { version = "0.8", default-features = false }
 regex = "1"
@@ -15,7 +17,16 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-chat-around = { path = "../server-chat-around" }
 topics-server-files = { path = "../server-files" }
+topics-server-fleet = { path = "../server-fleet" }
+topics-server-metering = { path = "../server-metering" }
+topics-server-prompt = { path = "../server-prompt" }
+topics-server-relay = { path = "../server-relay" }
+topics-server-review = { path = "../server-review" }
+topics-server-system-around = { path = "../server-system-around" }
+topics-server-tasks = { path = "../server-tasks" }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util", "io-std", "process"] }
 url = "2"
 

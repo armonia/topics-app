@@ -21,7 +21,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn is_public_key(raw_base64: &str) -> bool {
     let raw = js::base64_lenient(js::trim(raw_base64));
     match raw.len() {
-        32 => true,
+        // A point of small order would verify a fixed signature over anything.
+        32 => <[u8; 32]>::try_from(raw).is_ok_and(|b| ed25519_dalek::VerifyingKey::from_bytes(&b).map_or(true, |k| !k.is_weak())),
         64 => p256::ecdsa::VerifyingKey::from_sec1_bytes(&[&[4u8][..], &raw].concat()).is_ok(),
         _ => false,
     }

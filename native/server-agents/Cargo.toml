@@ -10,6 +10,7 @@ license = "MIT"
 
 [dependencies]
 axum = { version = "0.8", default-features = false }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }

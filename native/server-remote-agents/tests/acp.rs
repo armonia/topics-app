@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{deps, sql, FakeHost, Heard, Scratch};
+use common::{deps, sql, Heard, Scratch};
 use serde_json::{json, Value};
 use topics_server_providers::api::{AbortReason, ChatMessage, ChatRole, CompletionOptions, Provider, SendOptions};
 use topics_server_remote_agents::acp::Limits;
@@ -27,6 +27,7 @@ while IFS= read -r line; do
       echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":$version,\"agentCapabilities\":{\"loadSession\":true}}}" ;;
     *'"method":"session/new"'*)
       echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"s1\",\"configOptions\":[{\"id\":\"model\",\"currentValue\":\"small\",\"options\":[{\"value\":\"small\"},{\"value\":\"big\"}]}]}}"
+      sleep 0.2 # After the answer has been taken in, as a real agent does.
       echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"model"}]}}}' ;;
     *'"method":"session/load"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}" ;;
     *'"method":"session/set_model"'*) echo "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"no\"}}" ;;
@@ -59,8 +60,8 @@ fn log(scratch: &Scratch) -> String {
     std::fs::read_to_string(scratch.path("log")).unwrap_or_default()
 }
 
-fn provider(scratch: &Scratch, config: Value) -> (Arc<Adapter>, topics_server_remote_agents::host::Deps) {
-    let deps = deps(scratch, FakeHost::default());
+fn provider(scratch: &Scratch, config: Value) -> (Arc<Adapter>, topics_server_remote_agents::adapter::Deps) {
+    let deps = deps(scratch);
     let limits = Limits { previous_prompt: Duration::from_secs(3), kill_grace: Duration::from_millis(500), ..Limits::default() };
     (Arc::new(Adapter::acp(acp_provider(&config, deps.clone(), limits).unwrap())), deps)
 }

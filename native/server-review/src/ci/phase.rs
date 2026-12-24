@@ -487,6 +487,9 @@ impl Phase {
                 let kept = if of == MeasureOf::Landed { self.read_after(id).await.and_then(|m| m.repo) } else { None };
                 match kept {
                     Some(repo) => Some(repo),
+                    // Bun defect, reproduced: before the land it calls the door without
+                    // asking whether there is one, and the measure fails.
+                    None if of != MeasureOf::Landed && !self.d.lands.offers().integration_repo => return Err("deps.integrationRepo is not a function".into()),
                     None => self.integration_repo(id).await,
                 }
             }
