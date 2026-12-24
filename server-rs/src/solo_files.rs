@@ -14,10 +14,7 @@ use crate::{files_slice, App};
 /// Routes with their state and guard already applied.
 pub fn router(app: &Arc<App>) -> Router {
     let Some(solo) = &app.solo else { return Router::new() };
-    let (Some(host), Some(watchers)) = (solo.services.find::<ServerHost>(), solo.services.find::<Watchers>()) else {
-        eprintln!("[solo] not wired: server-app::wire::files::install");
-        return Router::new();
-    };
+    let (host, watchers) = (solo.services.get::<ServerHost>(), solo.services.get::<Watchers>());
     files_slice::Files::alone(host, watchers)
         .router()
         .with_state(solo.ctx.clone())
