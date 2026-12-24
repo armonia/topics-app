@@ -319,6 +319,7 @@ impl Runtime {
     // ── Results ─────────────────────────────────────────────────────────────
 
     /// The result of one turn of a child, from its row first.
+    #[allow(clippy::too_many_arguments)]
     fn result_of(&self, id: &str, name: &str, cwd: &str, row: Option<&SubagentRow>, turn: i64, outcome: Outcome, facts: Option<(Option<String>, Option<i64>)>) -> SubAgentResult {
         let (model, duration_ms) = facts.unwrap_or_default();
         SubAgentResult {
