@@ -12,6 +12,14 @@ indexmap = "2"
 md-5 = "0.10"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 ryu-js = "1"
+topics-native = { path = "..", default-features = false }
+topics-server-files = { path = "../server-files" }
+unicode-normalization = "0.1.25"
+aes = "0.8"
+cbc = "0.1"
+pbkdf2 = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
 rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
