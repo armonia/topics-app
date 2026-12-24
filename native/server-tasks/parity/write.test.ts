@@ -182,6 +182,24 @@ describe("archive, detach, restore, move", () => {
     w.close();
   });
 
+  // The last moving step leaves: the parent asks about the parked ones (a status change).
+  test("archiving a step whose siblings are parked", async () => {
+    let asked = 0;
+    for (const parent of ["todo", "in_progress", "review"] as const) {
+      const w = await open((db) => {
+        card(db, "parent", { status: parent });
+        card(db, "parked", { parent_task_id: "parent", status: "backlog" });
+        card(db, "moving", { parent_task_id: "parent", status: "todo" });
+      });
+      await w.same("archive", { taskId: "moving" }, (s) => s.archive({ taskId: "moving" }));
+      w.sameRows();
+      asked += (w.pair.dump("rust").task_comments ?? []).length;
+      w.close();
+    }
+    // Not vacuous: at least one parent was really asked.
+    expect(asked).toBeGreaterThan(0);
+  });
+
   test("detach the open children", async () => {
     const w = await open(board);
     await w.same("detachOpenChildren", { taskId: "nope" }, (s) => s.detachOpenChildren({ taskId: "nope" }));
