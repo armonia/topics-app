@@ -28,21 +28,19 @@ fn post(port: u16, token: &str) -> Reply {
 
 /// A service with the proxy switched off: every request takes the "proxy-disabled" passthrough branch, the one
 /// that forwards the caller's own token and gives back whatever Anthropic answered.
-fn rig(name: &str) -> (u16, std::path::PathBuf, Vec<Proc>) {
+fn rig(name: &str) -> (u16, TmpDir, Vec<Proc>) {
     let tmp = tmp_dir(name);
     let (f, fake) = fake_anthropic();
     write(&tmp.join("config.json"), r#"{"proxyEnabled":false}"#);
     write(&tmp.join("account-state.json"), "{}");
     let port = free_port();
-    let s = Proc(
+    let s = Proc(spawn(
         Command::new(env!("CARGO_BIN_EXE_hub-service"))
             .args(["--port", &port.to_string(), "--state"])
             .arg(&tmp)
             .args(["--upstream", &format!("http://127.0.0.1:{fake}"), "--oauth-url", &format!("http://127.0.0.1:{fake}/v1/oauth/token")])
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+            .stderr(Stdio::null()),
+    ));
     wait_up(port);
     (port, tmp, vec![f, s])
 }
@@ -57,7 +55,6 @@ fn credit_400_from_a_passthrough_branch_becomes_a_429_with_retry_after() {
     assert!(!r.body.to_lowercase().contains("credit balance"), "{}", r.body);
     let log = std::fs::read_to_string(tmp.join("activity-log.json")).unwrap_or_default();
     assert!(log.contains("credit-400-to-429") && log.contains("passthrough:proxy-disabled"), "the conversion must say which branch it came from: {log}");
-    let _ = std::fs::remove_dir_all(&tmp);
 }
 
 #[test]
@@ -66,5 +63,4 @@ fn a_400_that_is_not_about_credit_passes_unchanged() {
     let r = post(port, "tok-badreq");
     assert_eq!(r.status, 400, "{} {}", r.status, r.body);
     assert!(r.body.contains("messages: field required"), "{}", r.body);
-    let _ = std::fs::remove_dir_all(&tmp);
 }

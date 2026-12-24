@@ -695,6 +695,8 @@ export default defineConfig({
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // A project a sub-agent made stays in the column: the desktop shell is WebKit.
+        "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
@@ -873,6 +875,9 @@ export default defineConfig({
         // An empty turn the machine stopped: one neutral line, no Riprova,
         // live and after a reload. Filmed on the engine that ships.
         "**/machine-stop-no-retry.spec.ts",
+        // A new chat asks nobody for a signature: the notice belongs to the
+        // desktop app, whose engine is this one.
+        "**/new-chat-person-signature.spec.ts",
         // A chat inside a project pane, or one opened mid-turn, shows the whole
         // turn without a reload: a real server turn from a fake CLI, read in
         // the DOM of the engine that ships.
@@ -952,6 +957,7 @@ export default defineConfig({
         // a longer run. It runs in `chromium` too (its heap and listener ratios): the
         // gate picks one with `--project`, see scripts/check-session-growth.ts.
         "**/long-session-growth.spec.ts",
+        "**/pane-unsaved-work.spec.ts",
       ],
       use: {
         browserName: "webkit",

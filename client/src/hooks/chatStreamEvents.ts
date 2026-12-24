@@ -621,6 +621,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
                 thinking: event.thinking,
                 toolCalls: event.toolCalls,
                 blocks: event.blocks,
+                reattached: event.reattached,
               },
               generateMessageId,
               new Date().toISOString(),
