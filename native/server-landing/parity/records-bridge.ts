@@ -53,6 +53,8 @@ function receive(): Json {
     if (end >= 0) {
       const line = rest.slice(0, end);
       rest = rest.slice(end + 1);
+      // The crate logs to stdout as Bun does; a message of the protocol is an object.
+      if (!line.startsWith("{")) { process.stderr.write(`${line}\n`); continue; }
       return JSON.parse(line);
     }
     const n = readSync(open().read, chunk);
@@ -115,10 +117,11 @@ export function applyWrites(db: Database, writes: Json[], shared: Json): number[
           shared.uuid(), w.taskId, w.fromStatus, w.at,
         );
       case "settleApprovals":
-        return run(
+        // Best effort, as `settleReviewApproval`: accounting never fails the transition.
+        try { return run(
           "UPDATE approvals SET status = ?, reviewed_by = ?, review_comment = COALESCE(?, review_comment), reviewed_at = ? WHERE task_id = ? AND approval_type = 'review' AND status = 'pending'",
           w.outcome, w.by, w.comment, w.at, w.taskId,
-        );
+        ); } catch { return 0; }
       case "pathMark":
         return run("INSERT INTO activity_log (id, timestamp, category, level, title, entity_type, entity_id) VALUES (?, ?, 'landing-path', 'info', ?, 'task', ?)", crypto.randomUUID(), w.at, w.event, w.taskId);
       default: throw new Error(`unknown write ${w.write}`);

@@ -358,11 +358,8 @@ impl MergeMessages for Remote {
 }
 
 impl QueueDoor for Remote {
-    fn repo(&self, cwd: &str) -> Answer<Got<String>> {
-        got(self.raw("pulls.repo", json!([cwd]))?, "pulls.repo")
-    }
-    fn requeue_state(&self, cwd: &str, repo: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
-        match self.raw("pulls.requeue_state", json!([cwd, repo, pr]))? {
+    fn requeue_state(&self, cwd: &str, pr: u64) -> Answer<Option<Got<RequeueFacts>>> {
+        match self.raw("pulls.requeue_state", json!([cwd, pr]))? {
             Value::Null => Ok(None),
             read => got(read, "pulls.requeue_state").map(Some),
         }
@@ -623,18 +620,22 @@ fn merge_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
             let BuildOutcome { code, stdout, stderr, artifact } = merge.build_client(&first)?;
             Ok(json!({ "code": code, "stdout": stdout, "stderr": stderr, "artifact": artifact }))
         }
-        "when_idle" => {
-            let token: u64 = args.get(1)?;
-            merge.when_idle(&first, move || {
-                let _ = Remote(instance).raw("merge.idle", json!([token]));
-            });
-            Ok(Value::Null)
-        }
         "resolve_repo_path" => wire(merge.resolve_repo_path(&first)?),
         "land_repo_path" => wire(merge.land_repo_path(&first)?),
         "landed_pull_request_proof" => wire(merge.landed_pull_request_proof(&first, &args.text(1)?)?),
         _ => Err(thrown(format!("driver: unknown call merge.{op}"))),
     }
+}
+
+/// `lander.try_land` takes its place on the thread that reads the calls: in the
+/// order they were sent, which is the order Bun starts them in.
+fn arrived(op: &str, instance: u64, args: &Args) -> Option<(AutoLander, Arrival)> {
+    if op != "lander.try_land" {
+        return None;
+    }
+    let lander = lock(state()).landers.get(&instance).cloned()?;
+    let arrival = lander.arrive(&args.text(1).ok()?);
+    Some((lander, arrival))
 }
 
 fn lander_op(op: &str, instance: u64, args: &Args) -> Answer<Value> {
@@ -776,10 +777,18 @@ fn begin(from: &Arc<Channel>, message: Value) {
     let answering = Arc::clone(from);
     let what = message["op"].as_str().unwrap_or("").to_owned();
     let op = what.clone();
+    let arrival = arrived(&what, message["instance"].as_u64().unwrap_or(0), &Args::of(&message));
     std::thread::spawn(move || {
         ASKER.with(|asker| *asker.borrow_mut() = Some(Asker { channel: Arc::clone(&answering), op: id }));
         let instance = message["instance"].as_u64().unwrap_or(0);
-        let answer = catch_unwind(AssertUnwindSafe(|| run(&op, instance, &Args::of(&message)))).unwrap_or_else(|panic| {
+        let work = || match arrival {
+            Some((lander, arrival)) => {
+                let args = Args::of(&message);
+                wire(lander.answer(arrival, &args.text(0)?, args.get(2)?)?)
+            }
+            None => run(&op, instance, &Args::of(&message)),
+        };
+        let answer = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| {
             let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
             Err(thrown(why.unwrap_or_else(|| "driver: panic".into())))
         });

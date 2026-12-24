@@ -5,6 +5,7 @@
 mod auto_merge;
 mod github;
 pub mod history;
+pub mod flow;
 mod process;
 mod records;
 

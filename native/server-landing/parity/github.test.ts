@@ -9,15 +9,16 @@
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failedTestsOf, readApprovalCi } from "../../../server/services/approval-merge-group";
 import { createApprovalCiGate } from "../../../server/services/approval-merge-group-gate";
-import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe, earlierBranchesOf } from "../../../server/services/approve-delivery-guard";
-import { passQueueGate } from "../../../server/services/land-gate";
+import { approveDeliveryGuard, createGitDeliveryProbe, createGitPriorWorkProbe, earlierBranchesOf, ghPullsOfBranch } from "../../../server/services/approve-delivery-guard";
+import { gateThenLoadBeforeLand, passQueueGate } from "../../../server/services/land-gate";
+import { githubMergeQueueMode, readQueueMode } from "../../../server/services/land-merge-queue";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../../../server/services/land-stall";
 import { landViaPullRequest, MERGE_GROUP_RED_INSTRUCTION, requeueNote } from "../../../server/services/land-via-pull-request";
 import { lastLook } from "../../../server/services/landing-last-look";
@@ -31,6 +32,9 @@ import { createPersonOkLand } from "../../../server/services/person-ok-land";
 import { citedFiles, failLinesOf, sameRedGate, sameRedRefusal } from "../../../server/services/same-red-redelivery";
 import { isMergeWaitAfterFailedLand, MERGE_WAIT_REFUSED } from "../../../server/lib/wait-after-failed-land";
 import { dice, Script, sorted, startDriver, type Json } from "./github-driver";
+
+// Thousands of cases per test, each a round trip to the driver: five seconds are not enough.
+setDefaultTimeout(300_000);
 
 let driver: ReturnType<typeof startDriver>;
 const root = mkdtempSync(join(tmpdir(), "landing-github-parity-"));
@@ -599,3 +603,80 @@ test("the visual proof of a node delivery, on real worktrees", async () => {
   }
 });
 
+
+test("the gates of a land and the card loaded after them", async () => {
+  const seen = new Set<number | string>();
+  const queues: Json[] = [null, ...[false, true].flatMap((refused) => [false, true].flatMap((forced) => [null, "w"].map((warning) => ({ refused, forced, warning }))))];
+  for (const queue of queues) for (const checksRed of [false, true]) for (const force of [false, true]) for (const card of [null, { id: "t" }]) {
+    const calls: Json[] = [];
+    const bun: Json = await gateThenLoadBeforeLand({
+      checksRedGate: (_p, _t, f) => { calls.push(["checks", f]); return checksRed && f !== true ? respond({ error: "checks" }, 409) : null; },
+      ...(queue ? { queueGate: async (_p: string, _t: string, f: unknown) => { calls.push(["queue", f]); return { response: queue.refused ? respond({ error: "queue" }, 409) : null, warning: queue.warning, queueRedForced: queue.forced }; } } : {}),
+      svc: { get: () => (card ? { task: card as Json } : null) }, json: respond,
+    }, "p", "t", force);
+    const answer = "response" in bun ? { response: await answerOf(bun.response) } : bun;
+    const got = await driver.ask({ op: "gateLoad", script: { cards: { t: card } }, queue, checksRed, force });
+    expect({ queue, checksRed, force, card, ...got }).toEqual({ queue, checksRed, force, card, answer, calls });
+    seen.add(answer.response ? answer.response.status : "through");
+  }
+  expect([...seen].map(String).sort()).toEqual(["404", "409", "through"]);
+});
+
+/** `gh` of the queue question, first on PATH for the Bun side. */
+async function withFakeGh<T>(script: string, run: () => Promise<T>): Promise<T> {
+  const bin = join(root, "fake-gh");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(bin, "gh"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try { return await run(); } finally { process.env.PATH = path; }
+}
+
+test("the queue mode of the repo behind a card, fresh for the pre-review gate and not for the land", async () => {
+  const { repo } = repoPair(join(root, "mode"));
+  git(repo, "remote", "set-url", "origin", "https://github.com/o/r.git");
+  const bare = join(root, "mode-no-origin");
+  git(root, "init", "-q", bare);
+  const line = 'gh api graphql -f query=query($o:String!,$n:String!){repository(owner:$o,name:$n){mergeQueue(branch:"main"){url}}} -f o=o -f n=r';
+  const answers = [['{"data":{"repository":{"mergeQueue":{"url":"u"}}}}', 0], ['{"data":{"repository":{"mergeQueue":null}}}', 0], ["", 1]] as const;
+  const seen = new Set<string>();
+  for (const [out, code] of answers) for (const saved of [null, true, false]) for (const path of [repo, bare, null]) for (const fresh of [false, true]) {
+    let left: Json = saved === null ? {} : { "o/r": { on: saved, at: 5 } };
+    const file = { repos: plain(left) };
+    setMergeQueueStore({ load: () => plain(left), save: (all) => { left = all; } });
+    resetMergeQueueCache();
+    const bun = await withFakeGh(`printf '%s' '${out}'\nexit ${code}`, () =>
+      fresh ? readQueueMode({ integrationRepo: async () => path }, "t") : githubMergeQueueMode(async () => path)("t"));
+    const got = await driver.ask({ op: "cardQueueMode", path, fresh, file, repo: path === bare ? err("no origin") : ok("o/r"), script: { [line]: { code, out, err: "" } } });
+    expect({ out, saved, path, fresh, got }).toEqual({ out, saved, path, fresh, got: bun });
+    seen.add(`${fresh} ${bun}`);
+  }
+  expect([...seen].sort()).toEqual(["false off", "false on", "false unknown", "true off", "true on", "true unknown"]);
+});
+
+test("the pull requests of a branch, as GitHub lists them", async () => {
+  const asked = join(root, "asked.txt"), body = join(root, "body.json");
+  const rows = [{ number: 1, state: "open", merged_at: null, head: { sha: H } }, { number: 2, state: "closed", merged_at: "2026-01-01T00:00:00Z", head: {} }, { number: 3, state: "closed", merged_at: "" }];
+  const answers = [[JSON.stringify(rows), 0], ["[]", 0], ["{}", 0], ["[null]", 0], ["<html>", 0], ["", 0], [JSON.stringify(rows), 1]] as const;
+  for (const [out, code] of answers) for (const branch of ["topics/a", "topics/à b&c=#1"]) {
+    writeFileSync(body, out);
+    const bun = await withFakeGh(`printf '%s' "$*" > '${asked}'\ncat '${body}'\nexit ${code}`, () => ghPullsOfBranch(root, "o/r", branch));
+    const line = `gh ${readFileSync(asked, "utf8")}`;
+    const got = await driver.ask({ op: "branchPulls", branch, script: { [line]: { code, out, err: "" } } });
+    expect({ out, code, ...got }).toEqual({ out, code, pulls: bun, calls: [line] });
+  }
+});
+
+test("the delivery probes when git cannot tell: no checkout, no origin", async () => {
+  const { repo } = repoPair(join(root, "probes-offline"));
+  const head = git(repo, "rev-parse", "HEAD");
+  git(repo, "remote", "set-url", "origin", "/nowhere");
+  for (const path of [repo, ""]) for (const branch of ["main", "topics/none"]) for (const sha of [head, "e".repeat(40)]) {
+    const query = { deliveryBranch: branch, earlierBranches: ["topics/none"], priorCommit: sha };
+    const facts = await createGitDeliveryProbe(() => path)("p", branch, sha);
+    const place = await createGitPriorWorkProbe(() => path, undefined, async () => [])("p", query);
+    const got = await driver.ask({ op: "probes", repo: path, branch, commit: sha, query, pulls: {} });
+    expect({ path, query, facts: got.facts, place: got.place }).toEqual({ path, query, facts, place: place?.where ?? null });
+  }
+});
