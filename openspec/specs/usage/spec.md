@@ -1013,6 +1013,11 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 - **WHEN** the ranking is built
 - **THEN** their tokens SHALL be summed on one row
 
+#### Scenario: A message that starts with a dash stays a message
+- **GIVEN** a listed session that is not open anywhere
+- **WHEN** the owner sends it a text that starts with `--`
+- **THEN** the CLI SHALL receive it after the end of options, as the prompt
+
 ### Requirement: USAGE-33 — Project budgets held by the usage hub brake the weekly spend
 
 The weekly brake SHALL read the project budgets published by the usage hub, refuse a start when a project is over its share, and register a chat's new project on the hub with low priority and a small default share.
@@ -1021,6 +1026,11 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **GIVEN** a hub snapshot where a project has spent more than its weekly share
 - **WHEN** a session of that project asks to start
 - **THEN** the start SHALL be refused with a reason naming the project
+
+#### Scenario: An agent cannot lift its own brake
+- **GIVEN** a project stopped by the weekly brake
+- **WHEN** an agent or a guest answers it on `POST /api/usage/weekly-budgets/:project/continue`, `raise` or `leave`, also from this computer
+- **THEN** the answer SHALL be refused and the cap SHALL stay as it was
 
 ### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
 
