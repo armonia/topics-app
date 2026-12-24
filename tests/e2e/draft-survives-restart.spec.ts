@@ -9,10 +9,11 @@ import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe.serial("Draft survives a restart", () => {
   let topicId = "";
