@@ -132,7 +132,7 @@ pub(crate) fn call(svc: &TaskService, name: &str, args: &Value) -> Answer {
 }
 
 fn auto_model_snapshot(value: &Value) -> Option<crate::side::runs::coding_models::Snapshot> {
-    crate::side::runs::coding_models::Snapshot::from_value(value)
+    crate::side::runs::coding_models::snapshot_from(value)
 }
 
 fn blob(reply: diff_file::BlobReply) -> Value {
