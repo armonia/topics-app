@@ -57,6 +57,7 @@
         "server/providers/native/permissions-regression.test.ts",
         "server/providers/native/permissions-proof.test.ts",
         "server/providers/native/permissions-holes.test.ts",
+        "server/providers/native/rm-guard-words.test.ts",
         "tests/unit/native-permissions-rm-temp.test.ts"
       ],
       "threshold": 0.9,
