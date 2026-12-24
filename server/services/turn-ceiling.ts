@@ -99,7 +99,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   let timer: unknown = null;
 
   /** Open turns plus admissions not open yet. */
-  function occupied(): Set<string> {
+  function takenPlaces(): Set<string> {
     const open = new Set(deps.activeSessions());
     const t = now();
     for (const [sk, at] of reserved) {
@@ -111,7 +111,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   }
 
   function full(): string | null {
-    const n = occupied().size;
+    const n = takenPlaces().size;
     if (n === 0) return null;
     if (n >= config.maxActive) return `${n} turns already working (ceiling ${config.maxActive})`;
     const load = deps.loadPerCore();
@@ -131,7 +131,7 @@ export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConf
   }
 
   /** A session already open or already admitted takes no new place. */
-  const holdsPlace = (sessionKey: string): boolean => occupied().has(sessionKey);
+  const holdsPlace = (sessionKey: string): boolean => takenPlaces().has(sessionKey);
 
   function pump(): void {
     while (line.length > 0) {

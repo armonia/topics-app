@@ -47,15 +47,15 @@ export const readEnvSessionKey: (pid: number) => string | null = (() => {
     const lib = dlopen("/usr/lib/libSystem.dylib", {
       sysctl: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.u64], returns: FFIType.i32 },
     });
-    const CTL_KERN = 1, KERN_PROCARGS2 = 49;
-    const buf = new Uint8Array(256 * 1024);
+    const MIB_KERNEL = 1, KERN_PROCARGS2 = 49;
+    const buffer = new Uint8Array(256 * 1024);
     return (pid: number): string | null => {
       try {
-        const mib = new Int32Array([CTL_KERN, KERN_PROCARGS2, pid]);
-        const size = new BigUint64Array([BigInt(buf.length)]);
-        if (lib.symbols.sysctl(ptr(mib), 3, ptr(buf), ptr(size), null, 0n) !== 0) return null;
+        const mib = new Int32Array([MIB_KERNEL, KERN_PROCARGS2, pid]);
+        const size = new BigUint64Array([BigInt(buffer.length)]);
+        if (lib.symbols.sysctl(ptr(mib), 3, ptr(buffer), ptr(size), null, 0n) !== 0) return null;
         // argc, executable path, argv and environment: all NUL separated, and only the environment has the marker.
-        return sessionKeyInEnv(new TextDecoder().decode(buf.subarray(4, Number(size[0]))));
+        return sessionKeyInEnv(new TextDecoder().decode(buffer.subarray(4, Number(size[0]))));
       } catch { return null; }
     };
   } catch {

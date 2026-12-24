@@ -40,17 +40,17 @@ export const readChildCpuSeconds: (pid: number) => number | null = (() => {
       mach_timebase_info: { args: [FFIType.ptr], returns: FFIType.i32 },
     });
     // The times are in mach units, not nanoseconds: 125/3 on Apple silicon, 1/1 on Intel.
-    const timebase = new Uint32Array(2);
-    lib.symbols.mach_timebase_info(timebase);
-    const nanosPerUnit = timebase[1] ? timebase[0]! / timebase[1] : 1;
-    const buf = new BigUint64Array(64);
-    const view = new DataView(buf.buffer);
+    const timeBase = new Uint32Array(2);
+    lib.symbols.mach_timebase_info(timeBase);
+    const nsPerUnit = timeBase[1] ? timeBase[0]! / timeBase[1] : 1;
+    const buffer = new BigUint64Array(64);
+    const view = new DataView(buffer.buffer);
     return (pid: number): number | null => {
       try {
         // rusage_info_v2: ri_child_user_time at 96, ri_child_system_time at 104.
-        if (lib.symbols.proc_pid_rusage(pid, 2, buf) !== 0) return null;
+        if (lib.symbols.proc_pid_rusage(pid, 2, buffer) !== 0) return null;
         const units = view.getBigUint64(96, true) + view.getBigUint64(104, true);
-        return (Number(units) * nanosPerUnit) / 1e9;
+        return (Number(units) * nsPerUnit) / 1e9;
       } catch { return null; }
     };
   } catch {
