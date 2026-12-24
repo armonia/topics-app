@@ -1,0 +1,12 @@
+/home/user/topics-app/native/server-prompt/target/debug/deps/napi_build-c2c97520e9c1b508.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/android.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/emscripten.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/windows.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi_heap_sync_exports.o
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libnapi_build-c2c97520e9c1b508.rlib: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/android.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/emscripten.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/windows.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi_heap_sync_exports.o
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libnapi_build-c2c97520e9c1b508.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/android.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/emscripten.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/windows.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi_heap_sync_exports.o
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/android.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/emscripten.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/windows.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/napi-build-2.8.0/src/wasi_heap_sync_exports.o:
