@@ -1,0 +1,74 @@
+/**
+ * An agent's page belongs to its chat even when that chat is not on screen: it
+ * goes into the chat's window, minimised, instead of becoming a pane of its own.
+ * The chats that are on screen take it through their own door; this is the
+ * answer for all the others (TOPIC-BROWSER-06).
+ */
+import { registerUnmountedChatFiler, openInTopicWindow } from '../../lib/topicWindowDoor';
+import { resolveBrowserNavigateUrl } from '../../lib/browserNavUrl';
+import { loadTopicWindowStore } from './topicBrowserWindowLazy';
+import { releaseArrivedSheetFromLayout } from './reclaimFromLayout';
+
+export interface AgentPageDeps {
+  /** Too narrow for a chat window: the page stays a tab. */
+  isMobile: boolean;
+  topics: Record<string, { projectPath?: string | null; archived?: boolean } | undefined>;
+  /** A layout already shows this page: it is not filed a second time. */
+  layoutHolds: (contextId: string) => boolean;
+}
+
+export function installUnmountedChatFiler(deps: () => AgentPageDeps): () => void {
+  return registerUnmountedChatFiler((topicId, sheet) => {
+    const { isMobile, topics, layoutHolds } = deps();
+    const topic = topics[topicId];
+    if (isMobile || !topic || topic.archived || layoutHolds(sheet.contextId)) return false;
+    void loadTopicWindowStore().then(async (s) => {
+      await s.ensureTopicWindowLoaded(topicId);
+      s.topicBrowserWindow.open(topicId, { contextId: sheet.contextId, url: sheet.url, openedBy: 'agent' }, sheet.mode);
+    });
+    return true;
+  });
+}
+
+/** Where a page the server could not mount belongs: true when a chat took it. */
+export function claimAgentPage(
+  page: { contextId: string; url: string; hostTopicId?: string },
+  deps: AgentPageDeps,
+): boolean {
+  const chatId = page.hostTopicId ?? (deps.topics[page.contextId] ? page.contextId : undefined);
+  if (!chatId || deps.layoutHolds(page.contextId)) return false;
+  return openInTopicWindow(chatId, {
+    contextId: page.contextId,
+    url: resolveBrowserNavigateUrl(page.url),
+    openedBy: 'agent',
+  });
+}
+
+/** The agent closed its page: its sheet goes too, wherever the window is. */
+export async function closeAgentSheet(contextId: string, hostTopicId?: string): Promise<void> {
+  const s = await loadTopicWindowStore();
+  const owner = hostTopicId ?? contextId;
+  await s.ensureTopicWindowLoaded(owner);
+  const holder = s.findTopicHoldingSheet(contextId, owner);
+  if (holder) s.topicBrowserWindow.close(holder, contextId);
+}
+
+/**
+ * A page saved both as a pane and as a sheet of its chat goes back to the
+ * window alone, moved and not reloaded. The pane in front of the person waits.
+ */
+export async function reuniteDoubledPages(
+  paneIds: string[],
+  now: { topics: AgentPageDeps['topics']; focusedPaneId: string | null },
+  done: Set<string>,
+  release: (contextId: string) => boolean = releaseArrivedSheetFromLayout,
+): Promise<void> {
+  for (const paneId of paneIds) {
+    const contextId = paneId.startsWith('browser:') ? paneId.slice('browser:'.length) : '';
+    if (!contextId || !now.topics[contextId] || paneId === now.focusedPaneId || done.has(contextId)) continue;
+    done.add(contextId);
+    const s = await loadTopicWindowStore();
+    await s.ensureTopicWindowLoaded(contextId);
+    if (s.findTopicHoldingSheet(contextId, contextId)) release(contextId);
+  }
+}

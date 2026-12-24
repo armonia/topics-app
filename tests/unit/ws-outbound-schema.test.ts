@@ -208,6 +208,7 @@ describe('outbound registry contract', () => {
       'board:global-cap',
       'board:settings',
       'browser:close-pane',
+      'browser:file-sheet',
       'browser:focus-pane',
       'browser:force-open',
       'browser:login-done',
@@ -479,8 +480,10 @@ describe('outbound registry contract', () => {
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
   // 119 -> 120: `turn:queued`, a chat in line under the machine's turn ceiling (`server/services/turn-ceiling.ts`).
-  test('all 120 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(120);
+  // 120 -> 121: `browser:file-sheet`, an agent-owned chat's page filed in a
+  // chat window (TOPIC-BROWSER-06).
+  test('all 121 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(121);
   });
 });
 

@@ -27,12 +27,17 @@ export type OpenPaneSurface = "agent" | "card" | "terminal";
  */
 export const SURFACE_NOTES: Record<OpenPaneSurface, string> = {
   agent:
-    "Nobody is looking at this chat's pane. To show the person what you opened, return its file path to whoever launched you so it reaches them in a message.",
+    "Nobody is looking at this page: it is filed, minimized, in the window of a chat. To show the person what you opened, return its file path to whoever launched you so it reaches them in a message.",
   card:
     "This is a card session: the pane is a tab of the task, not a message. To show the reviewer a file or a screenshot, attach it (update_task preview_image, comment_task media).",
   terminal:
     "This is a terminal session: there is no message to carry the image, only the pane next to the terminal.",
 };
+
+/** The chat whose window takes an agent's page: a sub-agent's is its parent's. */
+export function filingChatOf<T extends { id: string; subagentOf?: string | null }>(topic: T, hostOf?: (topic: T) => string | null | undefined): string {
+  return (topic.subagentOf ? hostOf?.(topic) : null) ?? topic.id;
+}
 
 /** Files a pane shows as themselves; anything else is a page and gets a photo. */
 const SHOWN_FILE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".webm", ".mov", ".pdf"]);
@@ -103,6 +108,8 @@ export interface OpenPaneFlowOptions {
    * failure in `warning` instead, which is the same information without the lie.
    */
   navigationFatal?: boolean;
+  /** The parent chat of a sub-agent: where a forced page is filed. */
+  hostTopicId?: string;
   /** The surface, when it does not write where the person reads: its note goes back to the agent. */
   surface?: OpenPaneSurface;
   /** Told what the navigation threw, before the 500 goes out: the route logs it. */
@@ -133,8 +140,8 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
    * (both the native and the web pane open it), so no new protocol has to live
    * untested next to this one.
    */
-  async function forceOpenAndWait(contextId: string, url: string): Promise<boolean> {
-    broadcastToAll({ type: "browser:force-open", contextId, url });
+  async function forceOpenAndWait(contextId: string, url: string, hostTopicId?: string): Promise<boolean> {
+    broadcastToAll({ type: "browser:force-open", contextId, url, ...(hostTopicId ? { hostTopicId } : {}) });
     return waitForAttachedPane(contextId, PANE_WAIT_MS);
   }
 
@@ -224,7 +231,7 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
         ? true
         : opts.forceOpen === false
           ? false
-          : await forceOpenAndWait(contextId, resolvedUrl);
+          : await forceOpenAndWait(contextId, resolvedUrl, opts.hostTopicId);
     const media = navError ? undefined : await shownMedia({ url, contextId, service, dispatch });
     const portWarning = await portOwnershipWarning(resolvedUrl, projectPath);
     const warning = [navError ? `navigation failed: ${navError}` : "", portWarning ?? ""]

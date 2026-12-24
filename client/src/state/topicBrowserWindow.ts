@@ -455,7 +455,7 @@ if (typeof window !== 'undefined') {
 
 const cache = new Map<string, TopicBrowserWindowState>();
 const loaded = new Set<string>();
-const loading = new Set<string>();
+const loading = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -491,11 +491,20 @@ subscribeRestoredProjectBrowserPanes((contextIds) => {
 });
 
 /** Lazily hydrate a topic's window from ui-state (once). Safe to call often. */
-export async function ensureTopicWindowLoaded(topicId: string): Promise<void> {
-  if (!topicId || loaded.has(topicId) || loading.has(topicId)) return;
-  loading.add(topicId);
+export function ensureTopicWindowLoaded(topicId: string): Promise<void> {
+  if (!topicId || loaded.has(topicId)) return Promise.resolve();
+  // Every caller waits for the same read: one that went ahead would write onto
+  // a window that does not have the server's sheets yet.
+  let pending = loading.get(topicId);
+  if (!pending) {
+    pending = hydrate(topicId).finally(() => loading.delete(topicId));
+    loading.set(topicId, pending);
+  }
+  return pending;
+}
+
+async function hydrate(topicId: string): Promise<void> {
   const read = await uiGet<unknown>(keyFor(topicId));
-  loading.delete(topicId);
   loaded.add(topicId);
   // Don't clobber writes that landed while the GET was in flight.
   if (!cache.has(topicId)) {
