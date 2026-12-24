@@ -242,6 +242,8 @@ export function createUsageRouter(ctx: AppContext, deps: { waiting?: WaitingStor
 
     // The hub's weekly budgets and the three answers to their brake (USAGE-33).
     if (pathname.startsWith("/api/usage/weekly-budgets")) {
+      // Guests only read; the route also asks the writes for the person.
+      if (method === "POST" && !senderAllowed(ctx.requestIdentity?.(_req) ?? null)) return json({ error: "owner only" }, 403);
       const res = await weeklyBudgetsRoute(db, _req, method, pathname);
       if (res) return res;
     }

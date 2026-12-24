@@ -34,6 +34,8 @@ Il server SHALL applicare le stesse regole fisse anche all'avvio di un `run_comm
 
 I divieti fissi SHALL valere prima di ogni consenso salvato, globale o di progetto, in chat e nelle card, qualunque sia la policy; in una chat libera SHALL restare quelli che il motore nativo applica a ogni livello. Con la policy `review` un consenso su uno di questi strumenti o su `Read` SHALL NOT saltare il revisore, perché nomina lo strumento e non il comando.
 
+La CLI di Claude lanciata da Topics, in chat e in un terminale, SHALL ricevere la regola che esclude la cartella che Topics tiene per sé dai suoi strumenti di lettura e di ricerca, in ogni modalità. Una ricerca che parte più in alto SHALL quindi passare senza revisore. Una riga di shell che nomina quella cartella SHALL essere un divieto fisso.
+
 #### Scenario: consenso salvato su Bash
 - **GIVEN** «consenti sempre» su `Bash`, globale o di progetto
 - **WHEN** arriva un push che riscrive un ramo, o un cambio di ramo nel checkout da cui gira il server

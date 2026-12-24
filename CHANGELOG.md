@@ -2,6 +2,20 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 2.5.164 — 2026-12-23
+
+### Correzioni
+- Su un computer molto carico Topics non blocca più per qualche secondo altre app, per esempio Discord (#5359)
+
+### Prestazioni
+- Ricevere il lavoro di una sessione cloud non riempie più il computer di processi (#5344)
+
+### Sotto il cofano
+- fix(tray): read the theme and the time zone inside the app
+- fix(tray): take the CPU of each process from the service, not from ps
+- Cloud delivery test: give its git spawn the isolated environment
+- Cloud delivery test: rename a helper to an English name
+
 ## 2.5.163 — 2026-12-23
 
 ### Novità

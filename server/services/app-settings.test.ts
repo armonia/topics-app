@@ -15,7 +15,7 @@ import { describe, expect, test, beforeAll, afterAll, beforeEach } from "bun:tes
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { initDatabase, closeDatabase } from "../db";
+import { initDatabase, closeDatabase, getDatabase } from "../db";
 import { DEFAULT_AGENT_RUNTIME } from "../../shared/types";
 import {
   getAppSettings,
@@ -317,6 +317,16 @@ describe("worktree settings (worktree-standard T1)", () => {
     expect(resolveWorktreeGcMode(undefined, {})).toBe("remove");
     updateAppSettings({ worktreeGcMode: "junk" });
     expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("list");
+  });
+
+  test("settings that cannot be read are not «never set»: the env cannot turn the removal on", () => {
+    updateAppSettings({ worktreeGcMode: "list" });
+    getDatabase().run("ALTER TABLE app_settings RENAME TO app_settings_away");
+    try {
+      expect(resolveWorktreeGcMode(undefined, { TOPICS_WORKTREE_GC_MODE: "remove" })).toBe("list");
+    } finally {
+      getDatabase().run("ALTER TABLE app_settings_away RENAME TO app_settings");
+    }
   });
 
   test("a root written by hand that is relative, empty or in /tmp is ignored", () => {

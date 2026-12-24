@@ -44,9 +44,10 @@ import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { openProfileMenu } from "./helpers/open-perf-panel";
 import { removeTmpDir } from "./helpers/file-project";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 const STAMP = Date.now();
 const NAME = { working: `E2E-Lavora-${STAMP}`, pending: `E2E-Aspetta-${STAMP}`, waiting: `E2E-ServeTe-${STAMP}` };

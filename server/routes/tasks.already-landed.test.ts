@@ -12,7 +12,7 @@ import { createTasksRouter } from "./tasks";
 import { createTaskService } from "../services/tasks";
 import { freshDb, makeCtx, call } from "./tasks-test-support";
 
-async function setup(proof: string | null, times = 1) {
+async function setup(proof: string | null, times = 1, outside: string | null = null) {
   const db = freshDb(); const broadcasts: unknown[] = [];
   const merges: string[] = [];
   const autoMerge = {
@@ -23,6 +23,7 @@ async function setup(proof: string | null, times = 1) {
   const router = createTasksRouter(makeCtx(db, broadcasts), undefined, {
     autoMerge,
     alreadyLandedProof: async () => proof,
+    branchOutsideMain: async () => outside,
     stampLanding: async (taskId, verdict) => {
       createTaskService(db).recordLandingState({ taskId, state: verdict as any, checkedAt: new Date().toISOString() });
     },
@@ -60,6 +61,14 @@ describe("il land chiude senza misura quando il commit è già su main", () => {
     const { after, said, merges } = await setup(null);
     expect(after.task.status).toBe("review");
     expect(said).toContain("accodato la barra");
+    expect(merges).toEqual([]);
+  });
+
+  test("secondo commit del ramo fuori da main → la card non si chiude e non fonde da sola", async () => {
+    const { after, said, merges } = await setup("bdfcf0cbaa0011", 1, "a11fee0000aa");
+    expect(after.task.status).toBe("review");
+    expect(after.task.landingState).not.toBe("landed");
+    expect(said).toContain("a11fee0000");
     expect(merges).toEqual([]);
   });
 

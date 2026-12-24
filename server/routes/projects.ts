@@ -55,6 +55,7 @@ import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView,
 import { listProviders } from "../providers";
 import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { worldRefusal } from "../lib/permission-widening";
+import { channelsPatch } from "../lib/project-channels-patch";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -599,13 +600,10 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChat?: string | null; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
-          if (body.channelChat !== undefined) {
-            if (body.channelChat !== null && (typeof body.channelChat !== "string" || !/^[\w.:-]{1,64}$/.test(body.channelChat))) {
-              return errorResponse(400, "channelChat must be null or a chat id");
-            }
-            patch.channelChat = body.channelChat;
-          }
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChats?: string[]; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
+          const channels = channelsPatch(body);
+          if ("error" in channels) return errorResponse(channels.status, channels.error);
+          Object.assign(patch, channels);
           if (body.publishMode !== undefined) {
             if (body.publishMode !== "github" && body.publishMode !== "publish-script" && body.publishMode !== "none") {
               return errorResponse(400, "publishMode must be github, publish-script or none");

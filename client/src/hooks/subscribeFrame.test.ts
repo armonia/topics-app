@@ -70,7 +70,10 @@ describe('the subscribe frame', () => {
   test('the hook sends the union, not the panes alone', () => {
     expect(subscribeFrame).toContain('subscribedTopicIds');
     expect(subscribeFrame).not.toContain('presenceTopicIds');
-    expect(src).toContain('withExtraTopics(presenceTopicIds, extraTopicIds)');
+    // Every chat of the store, not only the ones this window shows: the presence
+    // narrowed to those (WINDOW-03), the streams did not.
+    expect(src).toContain('withExtraTopics(openTopicIds, extraTopicIds)');
+    expect(src).toContain('() => openTopicIds.filter((id) => visiblePanels.includes(id))');
   });
 
   test('the effect refires when the extra set changes', () => {
