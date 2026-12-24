@@ -25,12 +25,79 @@ pub trait Clock: Sync {
 // Reading cards (service/query.rs).
 // ---------------------------------------------------------------------------
 pub trait QueryPorts: Clock {
+    // Settings and other core modules.
+    /// `resolveOwnerNames()` (app settings).
+    fn owner_names(&self) -> Vec<String>;
+    /// `waitOnPerson(input, comments, { ownerNames })` (`shared/waits-on-person.ts`).
+    fn wait_on_person(&self, input: &Value, comments: &Value, owner_names: &[String]) -> Option<Value>;
+    /// `agentAskInThread(comments)` (`shared/workflow.ts`).
+    fn agent_ask_in_thread(&self, comments: &Value) -> Option<String>;
+    /// `waitsLineAsk(description, ownerNames)` (`shared/waits-on-person.ts`).
+    fn waits_line_ask(&self, description: Option<&str>, owner_names: &[String]) -> Option<String>;
+    /// `channelPlaceOf(topicName)`: `None` when the bridge says nothing.
+    fn channel_place_of(&self, topic_name: &str) -> Option<Value>;
+    /// `projectIsPaused(db, projectId)`.
+    fn project_is_paused(&self, db: &Connection, project_id: Option<&str>) -> bool;
+
+    // Review slice.
+    /// `previewOf`: the card preview of a description (or of its head).
+    fn preview_of(&self, description: &str) -> String;
+    /// `previewImagesFor(ids)`: the slides of each card that has some.
+    fn preview_images_for(&self, db: &Connection, ids: &[String]) -> HashMap<String, Vec<String>>;
+    /// `parseChecksJson(checks_json)`: `Null` when there is none.
+    fn parse_checks_json(&self, raw: Option<&str>) -> Value;
+    /// `parseChecksProgress(checks_json)`.
+    fn parse_checks_progress(&self, raw: Option<&str>) -> Option<Value>;
+    /// `parseChecksCi(checks_json)`.
+    fn parse_checks_ci(&self, raw: Option<&str>) -> Option<Value>;
+    /// `parseReviewChecks(review_checks)` of a board: always a list.
+    fn parse_review_checks(&self, raw: Option<&str>) -> Value;
+
+    // Landing slice.
+    /// `settleReviewApproval`: closes the pending review approval of a card.
+    fn settle_review_approval(&self, db: &Connection, task_id: &str, outcome: &str, by: &str, at: &str, comment: Option<&str>);
+    /// `markReopened`: who sent a delivered or closed card back.
+    fn mark_reopened(&self, db: &Connection, task_id: &str, from: &str, to: &str, actor: &str, by: &str, at: &str);
+    /// `hasFreshAgentComment`: the agent spoke in the current turn.
+    fn has_fresh_agent_comment(&self, db: &Connection, task_id: &str) -> bool;
+    /// `noteDuplicatePreview(taskId, path)` (review slice).
+    fn note_duplicate_preview(&self, db: &Connection, task_id: &str, path: &str) -> bool;
+
+    // Capacity, dispatcher and nodes.
+    /// `deriveQueueReason(card, context)`; `None` is Bun's `null`.
+    fn derive_queue_reason(&self, card: &Value, context: &Value) -> std::result::Result<Value, ()>;
+    /// What the dispatcher is holding in memory about one card
+    /// (`dispatch-block-signal`): `dispatchBlock`, `nodeWaking`, `cloudPaceHold`,
+    /// `cloudRefusal`, `memoryWait`, each `null` when silent.
+    fn dispatch_signals(&self, task_id: &str, in_queue: bool, held_resume: bool, dispatch_error: Option<&str>) -> Value;
+    /// `readQueueCards(db, ids)`.
+    fn queue_cards(&self, db: &Connection, ids: &[String]) -> Vec<Value>;
+    /// `requiresFromColumn(requires)`.
+    fn requires_from_column(&self, raw: Option<&str>) -> Option<Vec<String>>;
+
+    // Elsewhere in this crate, wired by the director once both are in.
+    /// `readElsewhere(db, rows)` (`side/runs`): cards worked outside this machine,
+    /// by id. `rows` carry the columns of the card row.
+    fn read_elsewhere(&self, db: &Connection, rows: &[Value]) -> HashMap<String, Value>;
+    /// `readWorkflowRules(db, projectId).scheduledReviewMinutes` (`side/cards`).
+    fn scheduled_review_minutes(&self, db: &Connection, project_id: &str) -> i64;
+    /// `checkStage(readWorkflowRules(db, projectId).columns, stage, status)`:
+    /// the stage to store, or why it is refused (`side/cards`).
+    fn check_stage(&self, db: &Connection, project_id: &str, stage: &str, status: Option<&str>) -> std::result::Result<Option<String>, String>;
 }
 
 // ---------------------------------------------------------------------------
 // Comments (service/comments.rs).
 // ---------------------------------------------------------------------------
 pub trait CommentPorts: Clock {
+    /// `gateNudge` (`server/services/nudge-gate.ts`): `claim` is
+    /// `{ at, fingerprint, repeats }`; answers `{ text, claim }`.
+    fn gate_nudge(&self, claim: &Value, text: &str, now: &str, task_id: &str) -> Value;
+    /// `promoteReviewPreview(taskId)` (review slice).
+    fn promote_review_preview(&self, db: &Connection, task_id: &str);
+    /// `annotateDeliveryClaims` (landing slice): deletes the old claim note and
+    /// answers the `addComment` arguments to write, if any.
+    fn delivery_claim_notes(&self, db: &Connection, task_id: &str, project_id: Option<&str>) -> Vec<Value>;
 }
 
 // ---------------------------------------------------------------------------
@@ -49,6 +116,8 @@ pub trait StatusPorts: Clock {
 // Sessions and worktrees of a card (service/worktree.rs).
 // ---------------------------------------------------------------------------
 pub trait WorktreePorts: Clock {
+    /// `markSystemChat(db, topicId, origin)` (`server/lib/wake-adoption.ts`).
+    fn mark_system_chat(&self, db: &Connection, topic_id: &str, origin: &str);
 }
 
 // ---------------------------------------------------------------------------

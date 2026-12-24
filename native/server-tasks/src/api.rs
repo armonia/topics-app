@@ -454,6 +454,11 @@ impl<'a> TaskService<'a> {
 
 /// Each method is implemented in the module of the same area under `service`.
 impl TaskService<'_> {
+    /// What a person (or another agent) said after sending the card back and the
+    /// card's agent has not been handed yet.
+    pub fn pending_reopen(&self, task_id: &str) -> Result<Option<Value>> {
+        crate::service::comments::pending_reopen(self, task_id)
+    }
     pub fn get(&self, task_id:&str, project_id:Option<&str>) -> Result<Option<TaskDetail>> {
         crate::service::query::get(self, task_id, project_id)
     }

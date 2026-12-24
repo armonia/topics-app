@@ -7,7 +7,7 @@
  */
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -56,6 +56,8 @@ export function outcomeOf(run: () => unknown): Outcome {
 
 /** The same seeded database twice: `bun` in this process, `rustPath` for the driver. */
 export function twins(seed: Database) {
+  // A Bun test earlier in the same run may have pointed TMPDIR at a folder it removed.
+  mkdirSync(tmpdir(), { recursive: true });
   const dir = mkdtempSync(join(tmpdir(), "tasks-parity-"));
   const bytes = seed.serialize();
   const bunPath = join(dir, "bun.db");
