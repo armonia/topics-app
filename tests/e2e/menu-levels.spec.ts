@@ -627,7 +627,7 @@ test("MENU-02f: the arrows reach every step of the limit, on both lines, and wal
     const writes: unknown[] = [];
     page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/api/projects/quota-limit")) writes.push(r.postDataJSON().limit); });
     // Down the menu to the control, through its second line, and out of it.
-    await page.getByRole("menuitem", { name: "Archivia il progetto" }).focus();
+    await page.getByRole("button", { name: "Archivia il progetto" }).focus();
     await page.keyboard.press("ArrowDown");
     await expect(step("10%")).toBeFocused();
     await page.keyboard.press("ArrowDown");
