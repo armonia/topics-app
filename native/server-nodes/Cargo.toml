@@ -1,0 +1,28 @@
+[package]
+name = "topics-server-nodes"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# Machines and nodes of the Topics server (part of slice S9 of the Rust port), with
+# no transport: whoever listens hands over a `Request` and writes back the `Answer`,
+# or forwards the request to Bun when there is none.
+
+[dependencies]
+base64 = "0.22"
+gethostname = "1"
+getrandom = "0.3"
+# Bundled: the same SQL must run on the three systems, whatever SQLite they carry.
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+# The WHATWG parser, the one behind `new URL()`: remotes and queries read as Bun reads them.
+url = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
