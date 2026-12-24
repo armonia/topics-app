@@ -4,13 +4,12 @@
  * command and agent actions. Only the reviewer's model, the process launch and the chat route are stubs.
  */
 import { spawnSync } from "node:child_process";
-import type { KeyObject } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { insertProject, insertTopic, openPolicyTestDb } from "./permission-policy-db";
 import { gitEnv } from "../setup/bun-test-preload";
-import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../../server/lib/person-signature-test-support";
+import { clearTestKey, enrollTestKey, INTERFACE_MARK, newKey, personRequest } from "../../server/lib/person-signature-test-support";
 import { createAgentAction } from "../../server/schedule/agent-action";
 import { createAgentChatDoor } from "../../server/schedule/agent-chat-door";
 import { buildAgentJobTopic } from "../../server/schedule/agent-job-topic";
@@ -46,7 +45,8 @@ export async function openJobsHarness(prefix: string) {
     insertProject(t.db, { id: `p-${policy}`, path: join(root, policy), policy, rules: "ask me before every deploy" });
   }
   insertTopic(t.db, { id: "topic-strict", sessionKey: "topic:strict", projectPath: join(root, "auto-apply"), policy: "ask" });
-  const key: KeyObject = (await enrollTestKey()).privateKey;
+  const registered = await enrollTestKey(newKey());
+  const key = registered.privateKey;
   const projectPath = (id: string | null) => (id ? join(root, id.replace(/^p-/, "")) : null);
   let engine: ReturnType<typeof createScheduleEngine>;
   let agents: ReturnType<typeof createAgentAction>;
@@ -99,6 +99,10 @@ export async function openJobsHarness(prefix: string) {
         pauseStarts() {}, resumeStarts() {}, isPaused: () => false, inFlight: () => 0,
       }, undefined, { productionRoot: live, reviewAsk: async (prompt) => { h.asked.push(prompt); return h.modelSays; } }) as RouteHandler;
     },
+
+    /** The installation with no key registered, and back. */
+    dropKey: () => clearTestKey(),
+    restoreKey: () => enrollTestKey(registered),
 
     /** One request through the route: an agent's, unless `signed` or other headers are given. A signed change says which version it saw. */
     async call(method: string, path: string, body: Record<string, unknown>, opts: { signed?: boolean; headers?: Record<string, string> } = {}): Promise<Answer> {

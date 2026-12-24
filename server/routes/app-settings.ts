@@ -8,7 +8,7 @@ import { resolveWorktreeGcMode } from "../services/worktree-gc-mode";
 import { DEFAULT_PERMISSION_MODE } from "../lib/autonomy-mode";
 import { CODEX_MODE_RANK, claudeModeLoosens, modeRank } from "../lib/agent-guard-rank";
 import { parseDeliverySettings } from "../schedule/deliver/settings";
-import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonForOwnSetting, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { recomputeDefault, getDefaultProviderName, listProviders } from "../providers";
 import { getSnapshotManager } from "../providers/snapshot-manager";
 import { reconcileDiscordPresence } from "../services/discord-presence";
@@ -94,6 +94,21 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
     if (next.adapter && !isDeepStrictEqual(next.adapter, was.adapter)) return true;
   }
   return false;
+}
+
+/**
+ * Does this patch take away a delivery setting the person wrote: all of it, its receiver or its sending command?
+ * The same rule as deleting a job they switched off: what they set is not an agent's to remove.
+ */
+function removesDelivery(patch: Partial<AppSettings>): boolean {
+  if (!("scheduledDelivery" in patch)) return false;
+  const before = getAppSettings().scheduledDelivery;
+  const after = patch.scheduledDelivery ?? null;
+  if (!before) return false;
+  if (!after) return true;
+  const was = parseDeliverySettings(before);
+  const next = parseDeliverySettings(after);
+  return (!!was.owner && !next.owner) || (!!was.adapter && !next.adapter);
 }
 
 /**
@@ -542,6 +557,9 @@ export function createAppSettingsRouter(ctx: AppContext, host: RootCheckHost = {
       // otherwise grant itself the permissions (card 8a595bf8). Tightening and neutral keys stay open.
       if (loosensAgentGuard(patch) && !(await isVerifiedPerson(req, ctx.db))) {
         return json(personOnlyBody("loosening an agent permission, approval mode, deletable folders, the worktree cleanup or the jobs agents may start"), 403);
+      }
+      if (removesDelivery(patch) && !(await isPersonForOwnSetting(req, ctx.db))) {
+        return json(personOnlyBody("removing the delivery settings"), 403);
       }
       updateAppSettings(patch);
       // Direct API defaults apply on the next turn. Push the same model into

@@ -271,8 +271,11 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
 
   const service = {
     sendsElsewhere,
-    /** The person switched it off: only they switch it back on. */
-    switchedOffByPerson: (id: string): boolean => live(id).switched_off_by === PERSON_AUTHOR,
+    /** The person switched it off and it is still off: only they switch it back on, or delete it. */
+    switchedOffByPerson: (id: string): boolean => {
+      const row = live(id);
+      return !row.enabled && row.switched_off_by === PERSON_AUTHOR;
+    },
     postponement,
     startWithoutPerson,
     switchesOn,
