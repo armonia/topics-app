@@ -2,7 +2,22 @@
 //! read from their arguments. A word that is not literal is none.
 
 const GLOBAL_VALUE_OPTIONS: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"];
-const WHOLE_TREE: &[&str] = &[".", "./", ":/", ":/.", "*", ":(top)"];
+/// Path segments that name no file in particular.
+const ANY_SEGMENT: &[&str] = &["", ".", "..", "*", "**", ".*"];
+
+/// `wholeTree`: whether a pathspec means "everything".
+fn whole_tree(pathspec: &str) -> bool {
+    pathspec == ":(top)" || (!pathspec.is_empty() && pathspec.strip_prefix(":/").unwrap_or(pathspec).split('/').all(|s| ANY_SEGMENT.contains(&s)))
+}
+
+/// `unreadPathspec`: what a word that is not literal still says as a pathspec.
+pub fn unread_pathspec(text: &str) -> Option<String> {
+    let bare = text.strip_prefix('"').unwrap_or(text);
+    if matches!(bare.strip_suffix('"').unwrap_or(bare), "$PWD" | "${PWD}") {
+        return Some(".".to_string());
+    }
+    whole_tree(text).then(|| text.to_string())
+}
 
 struct Args<'a> {
     longs: Vec<&'a str>,
@@ -61,14 +76,18 @@ pub fn refusal(values: &[Option<String>]) -> Option<&'static str> {
     match values[at].as_deref()? {
         "clean" => {
             let args = read_args(rest, &["-e", "--exclude"]);
-            let forced = args.shorts.contains('f') || has_long(&args, "force", 1);
+            let unforced = values[..at].windows(2).any(|w| {
+                let off = |v: &str| v.to_ascii_lowercase().strip_prefix("clean.requireforce=").is_some_and(|n| matches!(n, "false" | "no" | "off" | "0"));
+                w[0].as_deref() == Some("-c") && w[1].as_deref().is_some_and(off)
+            });
+            let forced = unforced || args.shorts.contains('f') || has_long(&args, "force", 1);
             let dry = args.shorts.contains('n') || has_long(&args, "dry-run", 2);
             (forced && !dry).then_some("git clean -f")
         }
         "reset" => has_long(&read_args(rest, &[]), "hard", 2).then_some("git reset --hard"),
         "checkout" => {
             let args = read_args(rest, &["-b", "-B", "--orphan"]);
-            if args.operands.iter().any(|o| WHOLE_TREE.contains(o)) {
+            if args.operands.iter().any(|o| whole_tree(o)) {
                 return Some("git checkout -- .");
             }
             (!args.dashes && (args.shorts.contains('f') || has_long(&args, "force", 1))).then_some("git checkout -f")
@@ -80,7 +99,7 @@ pub fn refusal(values: &[Option<String>]) -> Option<&'static str> {
         "restore" => {
             let args = read_args(rest, &["-s", "--source"]);
             let index_only = (args.shorts.contains('S') || has_long(&args, "staged", 2)) && !(args.shorts.contains('W') || has_long(&args, "worktree", 1));
-            (!index_only && args.operands.iter().any(|o| WHOLE_TREE.contains(o))).then_some("git restore .")
+            (!index_only && args.operands.iter().any(|o| whole_tree(o))).then_some("git restore .")
         }
         "stash" => match read_args(rest, &[]).operands.first() {
             Some(&"clear") => Some("git stash clear"),
