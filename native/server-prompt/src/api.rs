@@ -224,3 +224,6 @@ pub struct AdaptOptions<'a> {
 
 /// Shared by the slot maps of this crate.
 pub type SlotHashes = HashMap<String, String>;
+
+// Memory gate.
+pub use crate::memory_gate::*;
