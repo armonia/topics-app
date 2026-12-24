@@ -14,6 +14,7 @@ import { existsSync, realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
+import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 
@@ -476,9 +477,10 @@ function judgeCommand(command: Command, state: ShellState): string | null {
   const nested = judgeNested(words, state) ?? judgeArrayArguments(command.suffix, state) ?? (evaluated ? REASON_UNPARSED : null);
   if (nested) return nested;
   if (!command.name) return null;
+  if (!state.scope?.leasedPushIsReviewed && rewritesRemote([command.name, ...command.suffix].map((w) => w.value))) return REASON_PUSH;
   const nameValue = literalWord(command.name, state);
-  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive.
-  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : judgeOpaqueRun(command.suffix, state, state.cwd);
+  // A command word that is not a literal ($(…), backticks, a variable, a glob) can be anything, rm included: asked when it mentions rm or its arguments look destructive; a lone `[` is `test`.
+  if (nameValue === null) return /\brm\b/.test(state.source.slice(command.pos, command.end)) ? REASON_UNRESOLVED : command.name.text === "[" ? null : judgeOpaqueRun(command.suffix, state, state.cwd);
   const name = basename(nameValue);
   const args = command.suffix;
   if (name === "cd" || name === "pushd" || name === "popd") { changeDir(args, state, name); return null; }

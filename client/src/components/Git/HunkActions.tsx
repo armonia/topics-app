@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useEffect, useCallback } from 'react';
 import { Plus, Minus, Undo2 } from 'lucide-react';
 import { gitApi } from '../../lib/api';

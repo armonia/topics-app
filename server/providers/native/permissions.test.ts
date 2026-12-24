@@ -81,6 +81,11 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
     expect(decide("bash", { command: "rm nota.txt" }, "auto-apply").allow).toBe(true);
   });
 
+  test("a refused push does not carry the advice about files on /tmp", () => {
+    const d = decide("bash", { command: ["git", "push", "--mirror"].join(" ") }, "auto-apply");
+    expect(d.allow === false && d.reason).toMatch(/git push che forza o cancella rami remoti.*chiedilo all'utente\.$/);
+  });
+
   // IL TEST CHE GIUSTIFICA IL FILE. Ognuna di queste righe è una cosa che non
   // si annulla, ed è l'unico criterio con cui la lista cresce.
   test("le operazioni che non si annullano vengono fermate", () => {
@@ -99,6 +104,9 @@ describe("`auto-apply`: lavora, ma non fa danni irreversibili", () => {
       const d = decide("bash", { command: cmd }, "auto-apply");
       expect(d.allow, `doveva essere bloccato: ${cmd}`).toBe(false);
       expect(d.allow === false && d.reason).toContain("non si annulla");
+      // A leased push that a reviewer judges lifts the forced-push rule alone.
+      const reviewed = decide("bash", { command: cmd }, "auto-apply", { leasedPushIsReviewed: true });
+      expect([cmd, reviewed.allow]).toEqual([cmd, cmd.startsWith("git push")]);
     }
   });
 

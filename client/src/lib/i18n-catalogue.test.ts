@@ -57,9 +57,9 @@ describe('permission panel: every decision has both languages', () => {
     // instead of one.
     const key = PERMISSION_HINT_KEY.allow_free;
     expect(both(key).it).toContain('senza chiedere'); // allow-italian: the Italian copy IS what is asserted
-    expect(both(key).it).toContain('autonomia'); // allow-italian: the Italian copy IS what is asserted
+    expect(both(key).it).toContain('impostazioni'); // allow-italian: the Italian copy IS what is asserted
     expect(both(key).en).toContain('without asking');
-    expect(both(key).en).toContain('autonomy');
+    expect(both(key).en).toContain('settings');
   });
 });
 

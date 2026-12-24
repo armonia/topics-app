@@ -13,21 +13,22 @@ import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { auditSurface } from "./helpers/usability-audit";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 test.use({ hasTouch: true, isMobile: true });
 
 const STAMP = `tt${Date.now().toString(36)}`;
-const PROJECT_ID = projectIdForPath(`${canonicalTmpRoot()}/e2e-board-targets-${STAMP}`);
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-targets-${STAMP}`);
 const MIN_TAP = 44;
 const taskIds: string[] = [];
 
 test.beforeAll(async ({ request }) => {
   for (const [text, status] of [[`${STAMP} backlog`, "backlog"], [`${STAMP} todo`, "todo"]]) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status, priority: 2, description: "Touch target audit." } });
     expect(res.ok(), await res.text()).toBe(true);
     taskIds.push(((await res.json()) as { id: string }).id);

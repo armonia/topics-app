@@ -668,7 +668,7 @@ index as offset.
 
 `stop_agent` SHALL cancel the running turn through the chat's own Stop; the
 result SHALL be `stopped` by the parent, which wakes nobody, and the child's
-chat SHALL be archived. A person's Stop on the parent chat SHALL also stop
+chat SHALL be archived, unless it holds a project's row (TOPIC-LISTED-01). A person's Stop on the parent chat SHALL also stop
 its live children, without archiving their chats. Both stops SHALL reach the
 whole live tree, whatever the runtime of each node: children waiting on their
 own children, and those children, under a native child or under a CLI one.
@@ -751,6 +751,11 @@ path did (the status written with its name), not the row's `endReason`:
 - **WHEN** the parent calls `stop_agent`
 - **THEN** the result SHALL be `stopped`, `stoppedByParent`, with the half answer as partial text
 - **AND** the row SHALL be `stopped` and the child chat archived
+
+#### Scenario: stopped by the parent while holding a project
+- **GIVEN** a native child whose chat is listed in a project it created
+- **WHEN** the parent calls `stop_agent`
+- **THEN** the row SHALL be `stopped`, and the child chat SHALL stay unarchived
 
 #### Scenario: a person's Stop reaches the children
 - **GIVEN** a native child in the middle of its turn
@@ -901,7 +906,7 @@ Attilio, 05/10: «pulisci anche quelli che non servono più, dovrebbero chiuders
 il cui turno finisce da solo (esito `completed`, già consegnato al padre) SHALL archiviare la sua
 chat, e con lei i suoi segnali di attenzione, come i figli del tool Agent di Claude Code. NON SHALL
 archiviarsi un figlio fermato (si legge cosa ha fatto) né uno che la persona ha aperto o messo
-davanti (SUBAGENT-21). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
+davanti (SUBAGENT-21), né una chat che tiene la riga di un progetto nella barra (TOPIC-LISTED-01). L'archiviazione SHALL passare dalla stessa porta di ogni archivio
 (`archiveTopicFully`). Un figlio con nipoti ancora al lavoro o lavoro in background che lo
 risveglierà NON è finito: SHALL restare `running` e in vista, e il turno del suo risveglio SHALL
 arrivare al padre come turno successivo (SUBAGENT-19). `send_to_agent` lo riporta in vista, e
@@ -1043,7 +1048,7 @@ A command an agent runs, through the native `bash` tool or `run_command`, SHALL 
 
 ### Requirement: SUBAGENT-32 — The chat of an ended sub-agent leaves the sidebar on its own
 
-A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
+A native child whose row is no longer `running` (`retired`, `stopped`, `lost`) SHALL have its chat archived, through the same door as every archive, as soon as its parent's chat is archived, or once it ended more than 24 hours ago (the resume window of SUBAGENT-14), whatever way its last turn ended and whether or not a person engaged with it. The sweep SHALL run once after the boot's adoption of the surviving children and then every hour, so a restart loses none. A `running` child SHALL never be archived by it, nor a chat with a turn open, being driven or reported, or someone writing in it, nor one whose last turn started within the 24 hours and was never reported (after a restart, the boot's resume may still send it). Neither this sweep, `stop_agent` nor the end of a turn SHALL archive a chat that holds a project's row (listed, in a project: TOPIC-LISTED-01). Archiving is reversible: `send_to_agent` within the window and the unarchive bring the chat back.
 
 #### Scenario: A failed child stays a day, then leaves
 - **GIVEN** a native child whose last turn failed, its parent's chat still open
@@ -1313,6 +1318,13 @@ A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` 
 #### Scenario: A standing permission is asked unsigned
 - **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
 - **THEN** it answers 403 and a plain `allow` of the same request still passes
+
+No other write SHALL leave a chat looser than it was without that signature: archived chats count, because a card's chat is born archived. A write nobody can sign (an automatic project registration, a card moved to another board, auto-naming) SHALL go through and leave each chat it would loosen on the policy it had.
+
+#### Scenario: A card moves to a looser board
+- **GIVEN** a card whose chat follows a project at `ask`
+- **WHEN** the card is moved to a board whose project says `yolo`
+- **THEN** the chat moves with it and stays at `ask`
 
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
