@@ -503,6 +503,15 @@ pub trait AutoNameHost: Send + Sync {
     fn is_orchestrator_topic(&self, id: &str) -> bool;
     fn local_messages(&self, session_key: &str) -> Result<Vec<Value>, Thrown>;
     fn detect_project_path(&self, messages: &[Value]) -> Option<String>;
+    /// The one binding gateway: nobody signs this bind, so it never loosens the chat.
+    /// The default is the plain write, for a host with no gateway.
+    fn bind_topic_to_project(&self, mut topic: Value, dir: &str) -> Result<(), Thrown> {
+        topic["projectPath"] = dir.into();
+        topic["updatedAt"] = topics_server_core::js::iso_time(self.now_ms()).into();
+        self.save_topic(&topic)?;
+        self.broadcast(serde_json::json!({ "type": "topic:updated", "topic": topic }));
+        Ok(())
+    }
     fn readable_answers(&self, content: &str) -> String;
     fn slugify(&self, name: &str) -> String;
     fn save_topic(&self, topic: &Value) -> Result<(), Thrown>;
@@ -548,8 +557,8 @@ pub trait LiveWorkHost {
     fn live_work_rows(&self, input: Value) -> Vec<Value>;
     fn native_child_weight(&self, child: &Value) -> Option<Value>;
     fn cli_child_weight(&self, child: &Value) -> Option<Value>;
-    /// `{departureMs, historyMs}`.
-    fn child_estimate(&self, runtime: &str) -> Option<Value>;
+    /// `{firstMs, reviseAtMs, revisedMs}`, written when the sub-agent was born.
+    fn subagent_plan(&self, id: &str) -> Option<Value>;
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value>;
 }
 

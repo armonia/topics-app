@@ -62,7 +62,7 @@ describe("the root pass of the worktree GC, on real git", () => {
     db = new Database(":memory:");
     db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, updated_at TEXT, assigned_topic_id TEXT)");
     db.run("CREATE TABLE task_comments (id TEXT PRIMARY KEY, task_id TEXT, kind TEXT, created_at TEXT)");
-    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT)");
+    db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, worktree_id TEXT, project_path TEXT, archived INTEGER NOT NULL DEFAULT 1)");
     db.run("CREATE TABLE messages (session_key TEXT, timestamp TEXT)");
   });
   afterEach(() => {
@@ -113,6 +113,7 @@ describe("the root pass of the worktree GC, on real git", () => {
       deliveryIsOnMain: async () => null,
       previewList: () => [],
       previewTeardown: async () => undefined,
+      readProcesses: async () => [],
       liveCwds: () => live,
       git: defaultRunGit,
       settings: () => ({ abandonDays: 7, gcForeign: "off", maxPerProject: 50 }),
@@ -538,7 +539,7 @@ describe("the root pass of the worktree GC, on real git", () => {
     });
     const summary = await gc.runWorktreeGc();
     expect(summary!.foreignRemoved).toBe(1);
-    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true } }]);
+    expect(removed).toEqual([{ id: "adopted", opts: { deleteBranch: false, includeForeign: true, heldNow: expect.any(Function) } }]);
   });
 
   test("gc_foreign=merged keeps one with uncommitted work", async () => {

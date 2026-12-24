@@ -1,4 +1,5 @@
 use std::io::{Read, Write};
+use crate::notices::types::NoticeType;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -194,6 +195,9 @@ impl PushPorts for Ports {
     fn deliverable_subscriptions(&self) -> Result<Vec<DeliverableSubscription>, String> {
         Ok(self.subscriptions.clone())
     }
+    fn with_db(&self, work: &mut dyn FnMut(&topics_server_core::rusqlite::Connection)) -> bool {
+        topics_server_core::rusqlite::Connection::open(self.folder.join("topics.db")).map(|db| work(&db)).is_ok()
+    }
     fn remove_subscription(&self, endpoint: &str) {
         self.removed.lock().unwrap().push(endpoint.into());
     }
@@ -206,12 +210,12 @@ impl PushPorts for Ports {
 async fn a_push_reaches_each_device_with_its_own_preference() {
     let (base, seen) = fake_service();
     let sub = subscriber();
-    let row = |path: &str, when: &str| DeliverableSubscription { endpoint: format!("{base}{path}"), keys_p256dh: encode(&sub.p256dh), keys_auth: encode(&sub.auth), when_open: Some(when.into()), device_label: None };
+    let row = |path: &str, when: &str| DeliverableSubscription { endpoint: format!("{base}{path}"), keys_p256dh: encode(&sub.p256dh), keys_auth: encode(&sub.auth), when_open: Some(when.into()), device_label: None, ..Default::default() };
     let folder = folder("send");
     let ports = Arc::new(Ports { folder: folder.clone(), quiet: false, subscriptions: vec![row("/ok/a", "in-app"), row("/gone/b", "strange")], removed: Mutex::default() });
     let service = super::service::PushService::new(ports.clone());
     let payload = OutgoingPushPayload { title: "t".into(), body: "b".into(), badge: Some(3), ..Default::default() };
-    let summary = service.send_to_all(payload.clone()).await.unwrap();
+    let summary = service.send_notice(NoticeType::Finished, payload.clone(), None).await.unwrap();
     assert_eq!((summary.delivered, summary.expired.len()), (1, 1));
     assert_eq!(*ports.removed.lock().unwrap(), [format!("{base}/gone/b")]);
     let body = seen.lock().unwrap().iter().find(|(p, _, _)| p == "/ok/a").map(|(_, _, b)| b.clone()).unwrap();
@@ -219,7 +223,7 @@ async fn a_push_reaches_each_device_with_its_own_preference() {
     assert_eq!(service.public_key().unwrap(), service.init_vapid().unwrap().public_key);
 
     let quiet = Arc::new(Ports { folder: folder.clone(), quiet: true, subscriptions: vec![row("/ok/quiet", "native")], removed: Mutex::default() });
-    super::service::PushService::new(quiet).send_to_all(payload).await.unwrap();
+    super::service::PushService::new(quiet).send_notice(NoticeType::Finished, payload, None).await.unwrap();
     assert!(!seen.lock().unwrap().iter().any(|(p, _, _)| p == "/ok/quiet"));
 }
 
@@ -251,10 +255,10 @@ fn a_switched_off_or_revoked_device_receives_nothing() {
     let db = topics_server_core::rusqlite::Connection::open_in_memory().unwrap();
     db.execute_batch(
         "CREATE TABLE devices (id TEXT, revoked_at TEXT);
-         CREATE TABLE push_subscriptions (endpoint TEXT, keys_p256dh TEXT, keys_auth TEXT, when_open TEXT, device_label TEXT, enabled INTEGER, auth_device_id TEXT);
+         CREATE TABLE push_subscriptions (endpoint TEXT, keys_p256dh TEXT, keys_auth TEXT, when_open TEXT, device_label TEXT, enabled INTEGER, auth_device_id TEXT, user_agent TEXT);
          INSERT INTO devices VALUES ('live', NULL), ('dead', '2026-01-01');
-         INSERT INTO push_subscriptions VALUES ('a','k','s',NULL,NULL,1,NULL), ('b','k','s',NULL,NULL,1,'live'), ('c','k','s',NULL,NULL,1,'dead'),
-                                               ('d','k','s',NULL,NULL,0,NULL), ('e','k','s',NULL,NULL,1,'unknown');",
+         INSERT INTO push_subscriptions VALUES ('a','k','s',NULL,NULL,1,NULL,NULL), ('b','k','s',NULL,NULL,1,'live',NULL), ('c','k','s',NULL,NULL,1,'dead',NULL),
+                                               ('d','k','s',NULL,NULL,0,NULL,NULL), ('e','k','s',NULL,NULL,1,'unknown',NULL);",
     )
     .unwrap();
     let who: Vec<String> = deliverable_subscriptions(&db).unwrap().into_iter().map(|s| s.endpoint).collect();
@@ -297,4 +301,73 @@ fn a_hook_refusal_neutralizes_the_merge_message_and_settling_counts() {
         "ancestors": { "c1": true, "c2": false }, "merges": { "d": true },
     }));
     assert_eq!(settled, json!({ "counts": { "landed": 2, "unlanded": 1, "unknown": 1 }, "calls": [["a", true], ["b", false], ["d", true]] }));
+}
+
+/// The type and the preferences of each device's person decide who is written to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_push_follows_the_preferences_of_each_persons_channel() {
+    let (base, seen) = fake_service();
+    let sub = subscriber();
+    let row = |path: &str, agent: &str, device: Option<&str>| DeliverableSubscription {
+        endpoint: format!("{base}{path}"),
+        keys_p256dh: encode(&sub.p256dh),
+        keys_auth: encode(&sub.auth),
+        user_agent: Some(agent.into()),
+        auth_device_id: device.map(str::to_string),
+        ..Default::default()
+    };
+    let folder = folder("send-preferences");
+    let db = topics_server_core::rusqlite::Connection::open(folder.join("topics.db")).unwrap();
+    db.execute_batch(crate::notices::tests::SCHEMA).unwrap();
+    db.execute_batch(
+        "INSERT INTO installation_owners VALUES ('ada', 1);
+         INSERT INTO devices (id, person_id) VALUES ('d-bob', 'bob');
+         INSERT INTO notice_preferences (person_id, type, phone, updated_at) VALUES ('ada', 'finished', 0, 'now');",
+    )
+    .unwrap();
+    let subscriptions = vec![
+        row("/ok/ada-phone", "Mozilla/5.0 (iPhone; like Mac OS X)", None),
+        row("/ok/ada-mac", "Mozilla/5.0 (Macintosh)", None),
+        row("/ok/bob-phone", "Mozilla/5.0 (Android)", Some("d-bob")),
+    ];
+    let ports = Arc::new(Ports { folder, quiet: false, subscriptions, removed: Mutex::default() });
+    let service = super::service::PushService::new(ports);
+    let payload = OutgoingPushPayload { title: "t".into(), body: "b".into(), ..Default::default() };
+    let posted = || {
+        let mut paths: Vec<String> = seen.lock().unwrap().drain(..).map(|(p, _, _)| p).collect();
+        paths.sort();
+        paths
+    };
+    service.send_notice(NoticeType::Finished, payload.clone(), None).await.unwrap();
+    assert_eq!(posted(), ["/ok/ada-mac", "/ok/bob-phone"]);
+    service.send_notice(NoticeType::Decide, payload.clone(), None).await.unwrap();
+    assert_eq!(posted(), ["/ok/ada-mac", "/ok/ada-phone", "/ok/bob-phone"]);
+    let to = super::service::NoticeAudience { person_id: "bob".into(), channel: crate::notices::types::NoticeDeviceChannel::Phone };
+    let summary = service.send_notice(NoticeType::Finished, payload, Some(to)).await.unwrap();
+    assert_eq!((summary.delivered, posted()), (1, vec!["/ok/bob-phone".to_string()]));
+}
+
+/// As `fetch` of Bun: the proxy variables carry the push. In a process of its
+/// own, so that no other test reads them.
+#[test]
+fn a_push_goes_through_the_proxy_of_the_environment() {
+    const CHILD: &str = "TOPICS_TEST_PUSH_PROXY_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let request = super::webpush::PushRequest { endpoint: "http://push.invalid/ok/a".into(), method: "POST", headers: Vec::new(), body: None };
+        let answer = runtime.block_on(HttpTransport.send(request)).unwrap();
+        // The stand-in refuses the absolute request target a proxy is sent: the answer is its own.
+        assert_eq!(answer.status, 403);
+        return;
+    }
+    let (proxy, seen) = fake_service();
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "notify::tests::a_push_goes_through_the_proxy_of_the_environment"])
+        .env_clear()
+        .env(CHILD, "1")
+        .env("HTTP_PROXY", &proxy)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+    assert_eq!(seen.lock().unwrap().iter().map(|(p, _, _)| p.clone()).collect::<Vec<_>>(), ["http://push.invalid/ok/a"]);
 }

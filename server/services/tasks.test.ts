@@ -2383,6 +2383,8 @@ describe("la lista e il dettaglio dicono la stessa cosa, campo per campo", () =>
          created_by_topic_id = 'top-1', plan_comment_id = 'id-9', done_actor = 'human',
          reopened_at = ?, reopened_by = 'il-reviewer', reopened_actor = 'human',
          landing_witnessed = 1, wait_streak = 2, wait_reason = 'aspetto il gate',
+         work_since = '2026-12-23T10:00:00.000Z', work_held_at = '2026-12-23T10:05:00.000Z', work_hold_reason = 'load',
+         estimate_first_ms = 2400000, estimate_revise_at_ms = 1800000, estimate_revised_ms = 3900000,
          wait_since = ?, preview_retired_at = ?, preview_retired_reason = 'sostituita',
          -- 20260823210000: paths the retirement rejected, so the automatic
          -- promotion does not fish them back from the thread on restart.

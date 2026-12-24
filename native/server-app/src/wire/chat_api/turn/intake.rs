@@ -67,6 +67,10 @@ fn object(value: Value) -> serde_json::Map<String, Value> {
 }
 
 impl IntakePort for Ports {
+    fn effective_policy(&self, topic: &Value) -> Option<&'static str> {
+        self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
+    }
+
     fn is_internal(&self) -> bool {
         self.internal
     }

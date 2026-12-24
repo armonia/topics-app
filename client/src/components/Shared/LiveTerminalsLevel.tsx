@@ -45,8 +45,6 @@ export function LiveTerminalsLevel({ onClose }: { onClose: () => void }) {
       icon={SquareTerminal}
       label={tr('liveTerminals.trigger')}
       testId="live-terminals"
-      minWidth={260}
-      maxWidth={360}
     >
       <LiveTerminalsList onClose={onClose} />
     </SubmenuItem>
@@ -108,8 +106,7 @@ function LiveTerminalsList({ onClose }: { onClose: () => void }) {
               tail={<span className="truncate text-mini text-app-text-muted">{liveTerminalDetail(t)}</span>}
               testId={`live-terminals-row-${t.id}`}
               levelRole="dialog"
-              minWidth={420}
-              maxWidth={560}
+              width="panel"
             >
               <TerminalPeek terminal={t} />
             </SubmenuItem>

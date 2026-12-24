@@ -115,7 +115,10 @@ impl SubagentStore for Store {
             tools: row.tools.clone(),
             runtime_reason: Some(row.runtime_reason.clone()).filter(|r| !r.is_empty()),
         };
-        self.change(move |c, wait| rows::insert_subagent(c, wait, &row, &at));
+        self.change(move |c, wait| {
+            rows::insert_subagent(c, wait, &row, &at);
+            crate::estimate::write_estimate(c, &row.id, row.runtime.as_deref());
+        });
     }
 
     fn move_to_engine(&self, id: &str, session_key: &str, tools: Option<&[String]>, model: Option<&str>) {

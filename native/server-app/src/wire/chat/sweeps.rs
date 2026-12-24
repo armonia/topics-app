@@ -112,9 +112,12 @@ struct Folders {
 }
 
 impl Checkouts for Folders {
+    fn salvage(&self, path: &Path, repo: &Path) -> Option<String> {
+        topics_server_worktrees::api::salvage_checkout(path, repo)
+    }
     fn git(&self, cwd: &Path, args: &[&str]) -> GitOut {
-        // `worktree remove` writes: not the read-only door.
-        if args.first() == Some(&"worktree") {
+        // `worktree remove` and the salvage write: not the read-only door.
+        if args.iter().any(|a| matches!(*a, "worktree" | "commit-tree" | "update-ref")) {
             return match std::process::Command::new("git").arg("-C").arg(cwd).args(args).output() {
                 Ok(out) => GitOut { code: out.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&out.stdout).into_owned() },
                 Err(error) => GitOut { code: -1, stdout: error.to_string() },
@@ -202,7 +205,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
                 Ok(db) => {
                     let folders = Folders { scratch: scratch_dir(&db) };
                     let live = || busy_sessions(&app);
-                    if let Some(report) = sweeper.maybe_sweep(&folders, &locks, &live, SweepOptions::default()) {
+                    if let Some(report) = sweeper.maybe_sweep(&folders, &locks, &live, SweepOptions { list_only: Arc::new(lists_only(&app)), ..SweepOptions::default() }) {
                         eprintln!("[native-chat-sweep] {report:?}");
                     }
                 }
@@ -211,6 +214,17 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             std::thread::sleep(CHECKOUTS_TICK);
         }
     });
+}
+
+/// `resolveWorktreeGcMode() === "list"`, read again at every question. A failed
+/// read is not "never set": the environment does not decide then.
+fn lists_only(app: &Arc<App>) -> impl Fn() -> bool + Send + Sync {
+    use topics_server_worktrees::api::{resolve_worktree_gc_mode, GcMode};
+    let db = app.ctx.db.clone();
+    move || {
+        let stored = db.read_blocking(|c| Ok(get_app_settings(c))).map_or(Some("list".to_owned()), |s| s.worktree_gc_mode);
+        resolve_worktree_gc_mode(stored.as_deref(), &|name| std::env::var(name).ok()) == GcMode::List
+    }
 }
 
 #[cfg(test)]

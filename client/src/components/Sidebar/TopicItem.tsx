@@ -15,6 +15,7 @@ import { useTopicRunningServices } from '@/state/runningServices';
 import { ServerSign } from './ServerSign';
 import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { TopicSubline } from '@/components/Shared/SessionActivity';
+import { useTopicSecondLineShown } from '@/hooks/useTopicSecondLineShown';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { TopicStreamingSpinner } from '@/components/Layout/StreamingIndicator';
 import { SwapIce } from '@/components/Shared/SwapIce';
@@ -37,6 +38,8 @@ import { CHANNEL_MARKS } from '@/lib/brandIcons';
 import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
+import { RenameField } from '@/components/Shared/RenameField';
+import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 
 /* L'altezza della riga NON è più dichiarata qui: è {@link ROW_H} in
  * `lib/selectionStyles`, importata sopra. Stava in questo file come costante di
@@ -176,6 +179,8 @@ export const TopicItem = memo(function TopicItem({
   const servers = useTopicRunningServices(topic.id);
   /** Topics is holding a command of this chat stopped: the row frosts over. */
   const swapFreeze = useSwapFreeze({ topicId: topic.id });
+  const secondLineShown = useTopicSecondLineShown(topic.id);
+  const hasSecondLine = !!swapFreeze || secondLineShown;
   // Attention TIER: amber 'needs-you' (a question, a permission, a plan), red
   // 'error', blue 'done', or null. The server's attention state, the same one
   // the chat tab reads, so the sidebar row and the tab can't drift (tabbar ≡
@@ -214,6 +219,7 @@ export const TopicItem = memo(function TopicItem({
   // The row's own drag never went through here and has not changed: mouse via
   // `draggable` + `handleDragStart`, finger via `useLongPress`/`useTouchDrag`.
   const sortableStyle = { marginLeft };
+  const saveName = useInlineRename(topic.id);
 
   // Tieni premuto = tasto destro. Su touch il menu contestuale non aveva altra
   // porta, e quella che c'era — il «...» con dentro Fissa e Archivia — era un
@@ -351,7 +357,7 @@ export const TopicItem = memo(function TopicItem({
       // solo `handleDragStart`. Trascinare una chat nella
       // griglia diventava impossibile con il mouse, su una macchina che il mouse
       // ce l'ha. Con `hasHover` il dito ha il suo gesto e il mouse il suo.
-      draggable={(hasHover || !isTouch) && !archived}
+      draggable={(hasHover || !isTouch) && !archived && !saveName}
       onDragStart={handleDragStart}
       onDragOver={nestDrop ? handleNestOver : undefined}
       onDragLeave={nestDrop ? () => { if (nestHover) setNestHover(false); } : undefined}
@@ -441,7 +447,7 @@ export const TopicItem = memo(function TopicItem({
           there put 16px of air before a chat with nothing to expand, and the
           row read as a child of the project above it (card 7a60e80e). */}
       {subagents ? (
-        <SubagentsToggle state={subagents} />
+        <SubagentsToggle state={subagents} onFill={onFill} />
       ) : hasChildren ? (
         <button
           onClick={(e) => { e.stopPropagation(); onToggle(); }}
@@ -511,13 +517,22 @@ export const TopicItem = memo(function TopicItem({
         style: onFill ? undefined : { color: topic.color },
       })}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-        <span data-row-name="chat" title={topic.name} className={cn(
+        {saveName ? (
+          // Taller than the line it replaces, by as much as its margins take back.
+          <RenameField
+            value={topic.name}
+            onSave={saveName}
+            onDone={() => endInlineRename(topic.id)}
+            ariaLabel={tr('ctx.renameTopic')}
+            className="-my-0.75 -ml-1 h-5 w-full"
+          />
+        ) : <span data-row-name="chat" title={topic.name} className={cn(
           "truncate-tight",
           onFill && cn("font-semibold", ON_FILL_TEXT),
           !onFill && notificationCount > 0 && !isFocused && "font-semibold text-app-text"
         )}>
           {topic.name}
-        </span>
+        </span>}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
@@ -569,7 +584,12 @@ export const TopicItem = memo(function TopicItem({
           occupants for one position, and the slot changed width with every
           state (the ink of the time, then 36, then 28), so the button turned up
           at a different x every time. */}
-      <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0`}>
+      {/* LAYOUT-USAB-08: the trail rides the NAME line. With one line the row's
+          own centring does it; with two, the block's first line starts a little
+          below the top edge and the trail follows it there. Decided here and not
+          with `:has` on the block: WebKit kept the two-line style after the
+          second line had left, 5 to 7 px off the name. */}
+      <div className={`${ROW_TRAIL} flex items-center ${hasSecondLine ? 'self-start h-3.5 mt-1.75 md:mt-0.5 coarse:mt-1.75' : ''} ${ROW_GAP} flex-shrink-0`}>
         {trailDot}
         {/* Notification badge — hidden when focused so the user doesn't see a
             count for the topic they're actively looking at. */}

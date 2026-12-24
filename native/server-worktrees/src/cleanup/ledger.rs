@@ -135,10 +135,16 @@ pub fn list_quarantine(root: &Path) -> Vec<QuarantinedFolder> {
 
 /// Deletes what has been in quarantine for `days`. Links and files are left alone.
 pub fn purge_quarantine(root: &Path, days: i64, now_ms: i64) -> Result<usize, String> {
+    purge_quarantine_unless(root, days, now_ms, &|_| false)
+}
+
+/// The same, keeping a folder somebody holds: a process that worked in it when it
+/// was moved followed it here.
+pub fn purge_quarantine_unless(root: &Path, days: i64, now_ms: i64, held: &dyn Fn(&Path) -> bool) -> Result<usize, String> {
     let mut purged = 0;
-    for held in list_quarantine(root) {
-        let path = Path::new(&held.path);
-        if now_ms - held.since_ms < days * DAY_MS || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+    for folder in list_quarantine(root) {
+        let path = Path::new(&folder.path);
+        if now_ms - folder.since_ms < days * DAY_MS || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) || held(path) {
             continue;
         }
         fs::remove_dir_all(path).map_err(|error| error.to_string())?;

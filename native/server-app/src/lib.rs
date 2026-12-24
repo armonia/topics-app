@@ -34,6 +34,12 @@ impl App {
         app
     }
 
+    /// Where the client bundle is served from: `TOPICS_PUBLIC_DIR`, as Bun and
+    /// `server-rs` read it, or `public/` under the root.
+    pub fn public_dir(&self) -> PathBuf {
+        public_dir_of(&self.root, std::env::var_os("TOPICS_PUBLIC_DIR"))
+    }
+
     /// Every route of the port. What is missing here is answered 501 by `server-rs`.
     pub fn router(self: &Arc<Self>) -> axum::Router<Ctx> {
         wire::router(self)
@@ -42,5 +48,21 @@ impl App {
     /// Timers and watchers: after the listeners are bound.
     pub fn start(self: &Arc<Self>) {
         wire::start(self)
+    }
+}
+
+fn public_dir_of(root: &std::path::Path, set: Option<std::ffi::OsString>) -> PathBuf {
+    set.filter(|v| !v.is_empty()).map_or_else(|| root.join("public"), PathBuf::from)
+}
+
+#[cfg(test)]
+mod public_dir_tests {
+    #[test]
+    fn the_variable_wins_over_the_folder_of_the_checkout() {
+        let root = std::path::Path::new("/app/server-rs");
+        let run = std::path::PathBuf::from("/run/public");
+        assert_eq!(super::public_dir_of(root, Some(run.clone().into_os_string())), run);
+        assert_eq!(super::public_dir_of(root, Some("".into())), root.join("public"));
+        assert_eq!(super::public_dir_of(root, None), root.join("public"));
     }
 }

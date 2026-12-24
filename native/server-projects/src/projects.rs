@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 use crate::{js, rows, visibility, Answer, Reply, Request};
@@ -12,7 +12,7 @@ use crate::{js, rows, visibility, Answer, Reply, Request};
 const NOT_FOUND: &str = "Project not found";
 
 fn by(db: &Connection, column: &str, value: &str) -> rusqlite::Result<Option<Value>> {
-    db.query_row(&format!("SELECT * FROM projects WHERE {column} = ?"), [value], rows::project).optional()
+    Ok(rows::projects(db, &format!("SELECT * FROM projects WHERE {column} = ?"), &[&value])?.into_iter().next())
 }
 
 pub fn list(db: &Connection, request: &Request) -> Answer {
@@ -23,7 +23,7 @@ pub fn list(db: &Connection, request: &Request) -> Answer {
         return Ok(Some(Reply::ok(project.unwrap_or(Value::Null))));
     }
     let archived = i64::from(request.param("archived").as_deref() == Some("true"));
-    let mut projects = rows::query(db, "SELECT * FROM projects WHERE archived = ? ORDER BY updated_at DESC", &[&archived], rows::project)?;
+    let mut projects = rows::projects(db, "SELECT * FROM projects WHERE archived = ? ORDER BY updated_at DESC", &[&archived])?;
     projects.retain(|p| viewer.sees(p));
     Ok(Some(Reply::ok(json!({ "projects": projects }))))
 }
@@ -191,7 +191,7 @@ pub fn resolve_open(db: &Connection, request: &Request) -> Answer {
     let marked = |markers: &[&str]| -> Vec<String> {
         ancestors.iter().filter(|dir| markers.iter().any(|m| Path::new(dir).join(m).exists())).cloned().collect()
     };
-    let mut known = rows::query(db, "SELECT * FROM projects WHERE archived = 0 ORDER BY updated_at DESC", &[], rows::project)?;
+    let mut known = rows::projects(db, "SELECT * FROM projects WHERE archived = 0 ORDER BY updated_at DESC", &[])?;
     known.retain(|p| viewer.sees(p));
     let known: Vec<String> = known.iter().filter_map(|p| p["path"].as_str().map(str::to_owned)).collect();
     let root = deepest_containing(&known, &path)

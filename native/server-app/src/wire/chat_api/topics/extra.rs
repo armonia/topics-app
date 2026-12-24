@@ -39,6 +39,11 @@ impl AutoNameHost for Naming<'_> {
     fn detect_project_path(&self, messages: &[Value]) -> Option<String> {
         TopicsPorts::detect_project_path(&self.ports(), messages)
     }
+    fn bind_topic_to_project(&self, topic: Value, dir: &str) -> Result<(), Thrown> {
+        let id = topic["id"].as_str().unwrap_or_default();
+        topics_server_chat_api::topics::projects::bind_topic_to_project(&self.ports(), id, dir, false, false);
+        self.host.failure().map_or(Ok(()), |(_, why)| Err(Thrown(why)))
+    }
     fn readable_answers(&self, content: &str) -> String {
         TopicsPorts::readable_answers(&self.ports(), content)
     }

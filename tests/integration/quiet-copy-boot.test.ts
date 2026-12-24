@@ -428,11 +428,12 @@ describe("a started copy of the production DB", () => {
   test("d) CONTROL: without quiet the same cleanups remove what a) keeps", async () => {
     // Auto-dispatch off keeps d about the GC: the dispatcher would otherwise start the seeded cards.
     const r = await scenario("gc-control", { [BOOT_TIMER_ENV]: String(QUIET_TIMER_MS) }, {
-      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0",
+      watchMs: QUIET_WATCH_MS, outside: true, sql: "UPDATE app_settings SET auto_dispatch = 0, worktree_gc_mode = 'remove'",
     });
     const o = r.outside!;
     expect(o.before.worktreeRow).not.toBeNull();
     expect(o.before.deliveryRef && o.before.carryRef && o.before.offloadRound).toBe(true);
+    if (o.after.worktreeFolder) console.log(r.log.split("\n").filter((l) => /\[(worktree-gc|process-cwds)/.test(l)).join("\n"));
     expect(o.after.worktreeFolder).toBe(false);
     expect(o.after.worktreeRow).toBeNull();
     expect(o.after.scratch).toEqual([{ folder: false, registered: false }, { folder: false, registered: false }]);

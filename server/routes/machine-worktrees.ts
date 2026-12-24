@@ -16,6 +16,7 @@ import type { AppContext, RouteHandler } from "../types";
 import type { Machine } from "../../shared/types";
 import type { MachineWorktreeLine, MachineWorktreeReport, WorktreeSummary } from "../../shared/worktree-summary";
 import { isNodeError, type NodeClient } from "../services/node-client";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
 import { parsePolicyShape } from "../services/worktree-policy";
 import { authorizeNodeWorktreeCall } from "./nodes-worktrees";
 
@@ -72,6 +73,11 @@ export function createMachineWorktreesRouter(ctx: AppContext, deps: () => Machin
     // Shape before anything else: an out-of-schema policy never leaves this machine.
     const shape = policy ? parsePolicyShape(await readJSON(req)) : null;
     if (shape && !shape.ok) return json({ error: "invalid worktree policy", code: "invalid_input", errors: shape.errors }, 400);
+
+    // The node trusts its primary, so the person is asked for here.
+    if (shape?.ok && !shape.dryRun && shape.policy.gcMode === "remove" && !(await isVerifiedPerson(req, ctx.db))) {
+      return json(personOnlyBody("letting a machine's cleanup remove worktrees"), 403);
+    }
 
     const local = d.local().machine;
     if (local?.id === machineId) {

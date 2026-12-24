@@ -41,9 +41,7 @@ pub struct LiveAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<WorkWeight>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub estimate_ms: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub estimate_history_ms: Option<Vec<f64>>,
+    pub estimate: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

@@ -103,6 +103,8 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
   seed.run("ALTER TABLE board_settings ADD COLUMN deploy_command TEXT");
   seed.run("CREATE TABLE grants (subject_type TEXT, subject_id TEXT, resource_type TEXT, resource_id TEXT, level TEXT, granted_at TEXT)");
   seed.run("CREATE TABLE IF NOT EXISTS messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+  // A board with no folder is a destination only when somebody configured it.
+  seed.run("INSERT OR IGNORE INTO board_settings (project_id, max_agents) VALUES ('contract', 3)");
   writeFileSync(dbPath, seed.serialize());
   const db = new Database(dbPath);
   db.run("PRAGMA foreign_keys = ON");

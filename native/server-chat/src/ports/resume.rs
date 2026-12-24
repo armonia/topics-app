@@ -265,6 +265,9 @@ pub trait Checkouts {
     fn scratch_dir(&self) -> std::path::PathBuf;
     fn scratch_id(&self, session_key: &str) -> String;
     fn worktree_repo_of(&self, path: &std::path::Path) -> Option<std::path::PathBuf>;
+    /// `salvageCheckout`: puts the commits only the folder reaches under a ref;
+    /// `Some(why)` when it cannot, and the folder stays.
+    fn salvage(&self, path: &std::path::Path, repo: &std::path::Path) -> Option<String>;
 }
 
 /// The lease and the quiet switch (`lib/quiet-mode.ts`, `lib/primary-role.ts`).

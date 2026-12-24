@@ -3,6 +3,7 @@
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use topics_server_chat::checks::permission_policy::{legacy_autonomy_for_policy, permission_policy, policy_looseness, PERMISSION_POLICY_VALUES};
 use topics_server_core::js::iso_time;
 
 use super::{js, Answer, Request};
@@ -135,6 +136,9 @@ pub fn patch(ports: &dyn TopicsPorts, db: &Connection, req: &Request, id: &str) 
     if field("archived").is_some() {
         return Ok(Answer::coded(400, "usa DELETE /api/topics/:id con {archived:true|false}", "wrong_route"));
     }
+    // The policy in force BEFORE any assignment of this request: loosening is judged
+    // on the effective policy before and after, never on the raw fields.
+    let policy_before = ports.effective_policy(&topic);
     if let Some(path) = field("projectPath") {
         if js::truthy(path) {
             let path = js::to_string(path);
@@ -158,11 +162,49 @@ pub fn patch(ports: &dyn TopicsPorts, db: &Connection, req: &Request, id: &str) 
             Value::Null => Some("auto-apply"),
             v => v.as_str(),
         };
-        if rank(Some(next)) > rank(current) && !ports.is_verified_person(req) {
+        // With policies the loosening is judged once, below.
+        if policy_before.is_none() && rank(Some(next)) > rank(current) && !ports.is_verified_person(req) {
             return Ok(Answer::status(403, ports.person_only_body("loosening the autonomy of a chat")));
         }
         spawn_changed |= topic["autonomyLevel"] != next;
+        // The explicit level wins over the default only when it differs from the level the
+        // effective policy already maps to: a client echoing it back pins nothing.
+        if policy_before.is_some_and(|before| next != legacy_autonomy_for_policy(before)) {
+            js::set(&mut topic, "permissionPolicy", Some(json!(next)));
+            spawn_changed = true;
+        }
         js::set(&mut topic, "autonomyLevel", Some(json!(next)));
+    }
+    if let Some(policy_before) = policy_before {
+        // `null` puts the chat back on the project or app default.
+        if let Some(value) = field("permissionPolicy") {
+            let next = value.as_str().and_then(permission_policy);
+            if next.is_none() && !value.is_null() {
+                let all = PERMISSION_POLICY_VALUES.join(", ");
+                return Ok(Answer::coded(400, &format!("permissionPolicy must be null or one of {all}"), "invalid_permission_policy"));
+            }
+            if next != topic["permissionPolicy"].as_str() {
+                spawn_changed = true;
+                js::set(&mut topic, "permissionPolicy", Some(value.clone()));
+                if let Some(next) = next {
+                    js::set(&mut topic, "autonomyLevel", Some(json!(legacy_autonomy_for_policy(next))));
+                }
+            }
+        }
+        if ["autonomyLevel", "permissionPolicy", "projectPath"].iter().any(|key| field(key).is_some()) {
+            // The level never drifts from the policy: a chat on the default carries the level it maps to.
+            if !js::truthy(&topic["permissionPolicy"]) {
+                if let Some(default) = ports.effective_policy(&topic) {
+                    js::set(&mut topic, "autonomyLevel", Some(json!(legacy_autonomy_for_policy(default))));
+                }
+            }
+            if let Some(after) = ports.effective_policy(&topic) {
+                if policy_looseness(after) > policy_looseness(policy_before) && !ports.is_verified_person(req) {
+                    return Ok(Answer::status(403, ports.person_only_body("loosening the permissions of a chat")));
+                }
+                spawn_changed |= after != policy_before;
+            }
+        }
     }
     for key in ["provider", "model"] {
         if let Some(value) = field(key) {

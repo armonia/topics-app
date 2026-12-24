@@ -344,4 +344,7 @@ fn dates_are_read_as_date_parse_reads_them() {
     assert_eq!(js::date_parse("2026-02-30", 0), js::date_parse("2026-03-02", 0));
     assert_eq!(js::date_parse("2026-13-01", 0), None);
     assert_eq!(js::date_parse("soon", 0), None);
+    let noon = js::date_parse("2026-11-28T10:00:00.000Z", 0);
+    assert_eq!(js::date_parse("Sat, 28 Nov 2026 12:00:00 +0200", 0), noon);
+    assert_eq!(js::date_parse("28 November 2026 10:00:00 GMT", 0), noon);
 }

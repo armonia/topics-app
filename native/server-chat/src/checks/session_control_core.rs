@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::permission_policy::legacy_autonomy_for_policy;
 use super::util::{text, truthy};
 use crate::ports::SessionControlHost;
 
@@ -119,8 +120,14 @@ fn new_topic(spec: NewTopic, host: &dyn SessionControlHost) -> serde_json::Map<S
 /// A new chat titled `title`, in `current`'s project, and the view switched to it.
 pub fn create_topic_core(current: &Value, title: &str, host: &dyn SessionControlHost) -> Result<Value, String> {
     let mut map = new_topic(NewTopic { name: title, archived: false, system_prompt: "" }, host);
-    if let Some(path) = text(current, "projectPath").filter(|p| !p.is_empty()) {
+    let project = text(current, "projectPath").filter(|p| !p.is_empty());
+    if let Some(path) = project {
         map.insert("projectPath".into(), path.into());
+    }
+    // A chat made from a chat never outranks it: pinned to the creator's policy when that is tighter than the default.
+    if let Some(pin) = host.child_policy_pin(text(current, "permissionPolicy"), project, project) {
+        map.insert("permissionPolicy".into(), pin.into());
+        map.insert("autonomyLevel".into(), legacy_autonomy_for_policy(pin).into());
     }
     let topic = Value::Object(map);
     host.save_topic(&topic)?;

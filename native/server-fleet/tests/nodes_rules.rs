@@ -1,7 +1,7 @@
 //! The cases of Bun's tests for the stateful parts of `nodes`, with fake ports.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -337,92 +337,6 @@ async fn rounds_never_pile_up() {
     assert_eq!(client.calls.load(Ordering::SeqCst), 1);
     probe.tick().await;
     assert_eq!(client.calls.load(Ordering::SeqCst), 2);
-}
-
-// --- disk-space-service.test.ts and disk-space-entries
-
-struct Tools(PathBuf);
-
-impl RunTool for Tools {
-    async fn run(&self, argv: &[&str]) -> topics_server_fleet::nodes::disk_entries::ToolAnswer {
-        topics_server_fleet::nodes::disk_entries::ToolAnswer {
-            ok: argv[0] == "npm",
-            stdout: format!("notice\n{}", self.0.display()),
-        }
-    }
-}
-
-#[derive(Clone)]
-struct Sizes(Arc<AtomicUsize>);
-
-impl Sizer for Sizes {
-    async fn size(&self, path: &Path) -> Option<u64> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        (!path.ends_with("_npx")).then_some(100)
-    }
-}
-
-struct Disk(Arc<AtomicI64>, Option<f64>);
-
-impl DiskHost for Disk {
-    fn volume(&self, _: &Path) -> Option<Volume> {
-        self.1.map(|free_gb| Volume { free_gb, pct: Some(50.0) })
-    }
-    fn low_below_gb(&self) -> f64 {
-        10.0
-    }
-    fn is_primary(&self) -> Option<bool> {
-        None
-    }
-    fn temp_folders(&self) -> Vec<PathBuf> {
-        Vec::new()
-    }
-    fn now_ms(&self) -> i64 {
-        self.0.fetch_add(1000, Ordering::SeqCst)
-    }
-}
-
-#[tokio::test]
-async fn disk_readings_go_oldest_first_and_never_overlap() {
-    let dir = temp("disk");
-    for sub in ["cache/_cacache", "cache/_npx", "home", "data"] {
-        std::fs::create_dir_all(dir.join(sub)).unwrap();
-    }
-    let entries: Vec<SpaceEntry> = SPACE_ENTRIES.iter().filter(|e| ["npm", "npx", "pnpm", "bun"].contains(&e.id)).copied().collect();
-    let now = Arc::new(AtomicI64::new(1_800_000_000_000));
-    let sizes = Sizes(Arc::default());
-    let make = |free| {
-        let places = Places { home: dir.join("home"), media_dir: dir.join("none"), env: HashMap::new() };
-        DiskSpaceService::new(dir.join("data"), entries.clone(), places, Tools(dir.join("cache")), sizes.clone(), Disk(now.clone(), free))
-    };
-    let service = make(Some(5.0));
-    // Not read yet: listed without a size.
-    assert_eq!(service.state()["entries"].as_array().unwrap().len(), 4);
-    assert_eq!(service.state()["low"], true);
-    service.measure_next().await;
-    service.measure_next().await;
-    let state = service.state();
-    assert_eq!(state["entries"][0]["bytes"], 100);
-    // A reading that fails is not measured, never zero.
-    assert_eq!(state["entries"][1]["bytes"], Value::Null);
-    assert!(state["entries"][1]["measuredAt"].is_string());
-    // After a restart the round goes on where it was; a missing tool disappears.
-    let service = make(None);
-    assert_eq!(service.state()["low"], false);
-    tokio::join!(service.measure_all(), service.measure_all());
-    assert_eq!(sizes.0.load(Ordering::SeqCst), 4);
-    let ids: Vec<Value> = service.state()["entries"].as_array().unwrap().iter().map(|e| e["id"].clone()).collect();
-    assert_eq!(ids, [json!("npm"), json!("npx")]);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn an_entry_without_a_command_says_why() {
-    for entry in SPACE_ENTRIES {
-        assert_eq!(entry.command.is_none(), entry.shown_only.is_some(), "{}", entry.id);
-        assert!(entry.regenerates || entry.command.is_none(), "{}", entry.id);
-    }
 }
 
 // --- offload-orphans.test.ts

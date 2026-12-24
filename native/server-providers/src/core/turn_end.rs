@@ -64,6 +64,16 @@ impl TurnEnds {
         }
     }
 
+    /// For the engine, after its loop returned: whoever finalized the turn inside `onDone`
+    /// may know more than the loop (an `end_turn` with no text and no tool is an error),
+    /// so an end already there for this turn stays.
+    pub fn record_unless_deposited(&self, session_key: &str, info: TurnEndInfo) {
+        let deposited = info.turn_id.is_some() && self.read(session_key).is_some_and(|r| r.info.turn_id == info.turn_id);
+        if !deposited {
+            self.record_end(session_key, info);
+        }
+    }
+
     pub fn record_start(&self, session_key: &str, turn_id: &str, meta: &TurnStartMeta) {
         let listeners: Vec<StartListener> = self.lock().start.iter().map(|(_, f)| f.clone()).collect();
         for listener in listeners {

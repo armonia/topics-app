@@ -900,7 +900,11 @@ impl NativeProvider {
         let topic_effort = self.topic_column("SELECT effort FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten();
         let effort = host.resolve_claude_effort(topic_effort.as_deref());
         let max_tokens = host.turn_max_tokens();
-        let autonomy = self.topic_column("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten();
+        // The stored level can lag the policy (a leftover «yolo» under a stricter default): the policy decides.
+        let autonomy = match deps.host.policy_autonomy(session_key) {
+            Some(level) => Some(level),
+            None => self.topic_column("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten(),
+        };
         let delegate = topics.is_some() && !policy.as_ref().is_some_and(|p| p.no_delegation);
         let delegation_text = delegate.then(|| host.delegation_policy());
         let server = &deps.tools.server;
@@ -984,7 +988,7 @@ impl NativeProvider {
                     lost = true;
                     self.state().sessions.remove(session_key);
                 }
-                deps.host.record_turn_end(session_key, with_turn_id(detached_turn_end(&r), turn_id));
+                deps.host.record_turn_end_unless_deposited(session_key, with_turn_id(detached_turn_end(&r), turn_id));
                 lost
             }
             Err(detail) => {

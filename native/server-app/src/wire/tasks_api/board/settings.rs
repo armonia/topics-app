@@ -6,6 +6,7 @@ use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_capacity::api::{self as capacity, BudgetKnob, CapacityMeter};
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_tasks::pure::js_text;
+use topics_server_tasks::reconciler::{Ledger, ReconcilerMode};
 use topics_server_tasks::side::cards::workflow;
 use topics_server_tasks_api::{Answer, PortError};
 
@@ -15,6 +16,8 @@ use crate::wire::capacity::BoardDispatchDefaults;
 pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     Some(match name {
         "parse_review_checks" => Ok(Value::Array(review_checks(args.first().and_then(Value::as_str)))),
+        "reconciler_view" => reconciler_view(env, first(args)),
+        "reconciler_set_mode" => reconciler_set_mode(env, first(args), arg(args, 1)),
         "read_workflow_rules" => read_rules(env, first(args)),
         "read_own_workflow_rules" => read_own_rules(env, first(args)),
         "write_workflow_rules" => write_rules(env, first(args), arg(args, 1), arg(args, 2)),
@@ -54,6 +57,21 @@ pub(super) fn review_checks(raw: Option<&str>) -> Vec<Value> {
         })
         .take(MAX_CHECKS)
         .collect()
+}
+
+fn reconciler_view(env: &Env, board: &str) -> Answer {
+    let board = board.to_string();
+    value!(read(env, move |c| {
+        let ledger = Ledger(c);
+        Ok(json!({ "mode": ledger.mode_of(&board)?, "cards": ledger.cards(&board)?, "divergences": ledger.divergences(&board)? }))
+    })?)
+}
+
+fn reconciler_set_mode(env: &Env, board: &str, mode: &Value) -> Answer {
+    let Some(mode) = mode.as_str().and_then(ReconcilerMode::parse) else { return Err(PortError::new("unknown reconciler mode")) };
+    let board = board.to_string();
+    write(env, move |c| Ledger(c).set_mode(&board, mode, now_ms()))?;
+    value!(Value::Null)
 }
 
 fn read_rules(env: &Env, scope: &str) -> Answer {
