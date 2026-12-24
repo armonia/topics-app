@@ -3567,6 +3567,7 @@ const EN = {
   'connections.add.account': 'Account (optional)',
   'connections.add.submit': 'Add',
   'connections.add.failed': 'It was not saved: check the name and the commands.',
+  'connections.needsSignature': 'Your signature is needed: this action is yours alone.',
   'connections.request.title': '{service}: needs your confirmation',
   'connections.request.titleAccount': '{service} ({account}): needs your confirmation',
   'connections.request.hint': 'This access does not renew by itself. Approve to retry the renewal or refuse.',
