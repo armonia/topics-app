@@ -2,7 +2,7 @@ name: Prepare the Rust turn host
 description: Restore or build the executable used by native turn tests
 inputs:
   test:
-    description: "true: also run the crate's own tests, when the change touches native/turn-host"
+    description: "true: also run the crate's own tests and the guards contract, when the change touches either side"
     default: "false"
 runs:
   using: composite
@@ -19,6 +19,7 @@ runs:
       run: |
         git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
         if git diff --quiet HEAD^1 HEAD -- native/turn-host .github/actions/prepare-turn-host; then echo "changed=false"; else echo "changed=true"; fi >> "$GITHUB_OUTPUT"
+        if git diff --quiet HEAD^1 HEAD -- native/turn-host .github/actions/prepare-turn-host server/providers/native tests/helpers; then echo "guards=false"; else echo "guards=true"; fi >> "$GITHUB_OUTPUT"
     - uses: dtolnay/rust-toolchain@stable
       if: steps.binary.outputs.cache-hit != 'true' || steps.sources.outputs.changed == 'true'
     - run: bash scripts/ensure-turn-host.sh
@@ -28,3 +29,12 @@ runs:
     - run: cargo test --locked --manifest-path native/turn-host/Cargo.toml
       if: steps.sources.outputs.changed == 'true'
       shell: bash
+    # The guards live twice, in TypeScript and in Rust. The unit runner names only the
+    # files that fail, and leaves a wide diff to other jobs: here the contract always
+    # runs on the executable just prepared, and its log says so.
+    - name: Guards contract, server and Rust turn host
+      if: steps.sources.outputs.guards == 'true'
+      shell: bash
+      run: |
+        test -x native/turn-host/target/release/turn-host || { echo "::error::no turn host executable: the guards contract cannot run"; exit 1; }
+        bun test --timeout 90000 server/providers/native/turn-host-guards-contract.test.ts

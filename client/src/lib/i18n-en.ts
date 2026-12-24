@@ -407,6 +407,9 @@ const EN = {
 
   'board.settings.oneCmdPerLine': '(one command per line)',
   'board.settings.saveOnBlur': 'Saves when you leave the field (or ⌘↵).',
+  'board.settings.kickoffRules': 'Rules for the agents',
+  'board.settings.kickoffRulesHint': '(one per line)',
+  'board.settings.kickoffRulesTitle': 'Added to the instructions of every agent this board starts. Empty = only the generic ones.',
   'notice.dismiss': 'Dismiss the notice',
   'cobrowse.textSelect': 'Text selection · ⌥ to go back',
   'parked.checkedAt': 'Checked at {when}. The page was not loaded.',
