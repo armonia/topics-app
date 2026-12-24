@@ -1,0 +1,1 @@
+//! `shared/stt.ts`.

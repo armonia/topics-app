@@ -1,0 +1,1 @@
+//! `shared/presence-phrase.ts`.

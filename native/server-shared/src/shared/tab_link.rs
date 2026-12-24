@@ -1,0 +1,1 @@
+//! `shared/tab-link.ts`.

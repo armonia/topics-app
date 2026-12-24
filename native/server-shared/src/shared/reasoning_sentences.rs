@@ -1,0 +1,1 @@
+//! `shared/reasoning-sentences.ts`.
