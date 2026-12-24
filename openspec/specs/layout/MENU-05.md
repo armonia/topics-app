@@ -7,7 +7,8 @@ contrasto almeno 4,5 sul peggiore sfondo possibile, in chiaro e in scuro.
 
 Un menu più alto del suo spazio SHALL sfumare le ultime righe finché non è
 arrivato in fondo, che scorra il pannello o un elenco al suo interno. Un menu che
-sta intero NON SHALL avere sfumatura.
+sta intero NON SHALL avere sfumatura. Dove il motore non sa legare un'animazione
+allo scorrimento NON SHALL esserci né sfumatura né animazione.
 
 #### Scenario: il menu del progetto sopra la colonna, nell'app desktop
 - **GIVEN** la finestra traslucida, in chiaro e in scuro
