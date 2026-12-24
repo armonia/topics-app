@@ -15,3 +15,4 @@ pub mod session;
 pub mod shell;
 pub mod subagent;
 pub mod tools;
+pub mod wiring;
