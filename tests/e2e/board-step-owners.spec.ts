@@ -41,7 +41,7 @@ test.describe("who does each step, on the card", () => {
     expect((await page.request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${id}`, { data: { status: "todo" } })).ok()).toBe(true);
     await page.goto(`/task/${id}`);
     const panel = page.getByTestId("task-owners");
-    const turn = page.getByTestId("task-turn");
+    const turn = page.getByTestId("task-turn").locator("[data-who]");
     await expect(turn).toBeVisible({ timeout: 15000 });
     await expect(turn).toHaveAttribute("data-who", "ai");
     await expect(turn).toHaveAttribute("data-step", "work");

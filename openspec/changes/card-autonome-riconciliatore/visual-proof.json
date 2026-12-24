@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Board/StepOwners.tsx",
+    "widths": {
+      "375": "owners-375.jpg",
+      "768": "owners-768.jpg",
+      "1440": "owners-1440.jpg",
+      "3440": "owners-3440.jpg"
+    },
+    "reference": "owners-1440.jpg"
+  }
+]
