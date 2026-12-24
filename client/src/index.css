@@ -4307,33 +4307,37 @@ html.native-frost:not(.dark) .chrome-glass {
  * arrives late) needs no code. On the panel it is a cover of the panel's own
  * colour, because a mask would dissolve its ground and border too; a list inside
  * the panel is masked. It is a sign and not a motion: the zero duration that
- * `prefers-reduced-motion` gives to everything would leave it off for good. */
-.popover-more {
-  --more-fade: calc(var(--spacing) * 10);
-  scroll-timeline: --popover-more block;
-}
-.popover-more::after {
-  content: "";
-  display: block;
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  flex: none;
-  height: var(--more-fade);
-  margin-top: calc(var(--more-fade) * -1);
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(to top, var(--popover-bg), transparent);
-  animation: popover-more-cover linear both;
-  animation-duration: 1s !important;
-  animation-timeline: --popover-more;
+ * `prefers-reduced-motion` gives to everything would leave it off for good.
+ * Without scroll timelines there is no sign at all: the same animation would run
+ * on the clock, a flash of a second at every opening. */
+@supports (animation-timeline: scroll()) {
+  .popover-more {
+    --more-fade: calc(var(--spacing) * 10);
+    scroll-timeline: --popover-more block;
+  }
+  .popover-more::after {
+    content: "";
+    display: block;
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    flex: none;
+    height: var(--more-fade);
+    margin-top: calc(var(--more-fade) * -1);
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(to top, var(--popover-bg), transparent);
+    animation: popover-more-cover linear both;
+    animation-duration: 1s !important;
+    animation-timeline: --popover-more;
+  }
+  .popover-more .overflow-y-auto:not(textarea, .edge-fade) {
+    animation: popover-more-mask linear both;
+    animation-duration: 1s !important;
+    animation-timeline: scroll(self block);
+  }
 }
 @keyframes popover-more-cover { 0%, 98% { opacity: 1; } 100% { opacity: 0; } }
-.popover-more .overflow-y-auto:not(textarea, .edge-fade) {
-  animation: popover-more-mask linear both;
-  animation-duration: 1s !important;
-  animation-timeline: scroll(self block);
-}
 @keyframes popover-more-mask {
   0%, 98% { mask-image: linear-gradient(to top, transparent, #000 var(--more-fade)); }
   100% { mask-image: none; }

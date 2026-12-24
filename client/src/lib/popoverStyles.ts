@@ -66,6 +66,9 @@ export const MENU_WIDTH = {
   list: 320,
   /** A form with buttons beside its fields, a panel of data. */
   panel: 420,
+  /** A dropdown that stays inside the sidebar: its narrowest (248) less the
+   *  window margin on both sides, hung from the right edge of its trigger. */
+  column: 232,
   // The declared exceptions: surfaces that are not menus and only hang like one.
   /** The board's grouped table, drawn in columns. */
   table: 650,
