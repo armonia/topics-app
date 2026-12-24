@@ -15,6 +15,14 @@ export function rustGateEnabled(env: Record<string, string | undefined>, setting
   return switchedOn(env.TOPICS_RUST_GATE, settingsRow, "rustGateEnabled");
 }
 
+/**
+ * Does the front also hold the app sockets (slice S4)? Off by default, and only
+ * with a front. `TOPICS_RUST_HUB=1|0` wins over the setting.
+ */
+export function rustHubEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
+  return switchedOn(env.TOPICS_RUST_HUB, settingsRow, "rustHubEnabled");
+}
+
 /** `TOPICS_RUST_FRONT=1|0` wins over the setting. */
 export function rustFrontEnabled(env: Record<string, string | undefined>, settingsRow: string | null | undefined): boolean {
   return switchedOn(env.TOPICS_RUST_FRONT, settingsRow, "rustFrontEnabled");

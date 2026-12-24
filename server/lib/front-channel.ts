@@ -43,6 +43,11 @@ export function closeChannel(): void {
 
 const callers = new WeakMap<Request, { address: string; secure: boolean }>();
 
+/** Was this request forwarded by a front that holds the secret? Set by `adoptFrontCaller`. */
+export function cameThroughFront(req: Request): boolean {
+  return callers.has(req);
+}
+
 /**
  * What the front's access gate decided (`server-rs/src/gate.rs`). The front reads
  * the database and never writes it: `touch` and `markNode` are written here.
@@ -119,7 +124,7 @@ export function adoptFrontCaller(req: Request): void {
  * secret and no caller. Every forwarded request carries the secret too, so
  * without the second half anybody could ask through the front.
  */
-function askedByFront(req: Request, path: string): boolean {
+export function askedByFront(req: Request, path: string): boolean {
   const presented = req.headers.get(SECRET_HEADER);
   return presented !== null && !req.headers.has(PEER_HEADER) && new URL(req.url).pathname === path && holds(presented);
 }

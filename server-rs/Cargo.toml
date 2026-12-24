@@ -19,6 +19,8 @@ serde_json = "1"
 socket2 = "0.6"
 # The access gate (slice S2): host, origin, identity, guest, screen and node.
 topics-gate = { path = "../native/gate" }
+# The app socket (slice S4), and the channel Bun publishes its frames on.
+topics-server-hub = { path = "../native/server-hub" }
 url = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "signal", "process", "time", "sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
