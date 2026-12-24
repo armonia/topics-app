@@ -35,7 +35,7 @@ import { BROKER_OFF_MESSAGE, bootTurnHost } from "../providers/native/turn-host-
 import type { AfterRelay } from "./scope";
 
 export function bootPostListen(scope: AfterRelay) {
-  const { browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, publicPort, server, tlsCert, useTls } = scope;
+  const { browserService, ctx, diskSpace, dispatcherSvc, memSignal, taskDispatcher, publicPort, tlsCert, useTls } = scope;
   const proto = useTls ? "https" : "http";
 
   const wsProto = useTls ? "wss" : "ws";
