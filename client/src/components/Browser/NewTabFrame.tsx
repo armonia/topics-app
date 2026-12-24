@@ -3,22 +3,10 @@
  * (`NewTabPage`) and for the field that waits for it (`NewTabWaiting`), so
  * nothing moves when the first takes the place of the second.
  */
-import { useLayoutEffect, type ClipboardEvent, type ComponentPropsWithRef, type ReactNode, type Ref, type RefObject } from 'react';
+import type { ClipboardEvent, ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import { ChevronDown, Folder, Search } from 'lucide-react';
 import { Button } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
-
-/** A long text has room: the field grows up to half of the pane, then scrolls. */
-export function useFieldHeight(field: RefObject<HTMLTextAreaElement | null>, root: RefObject<HTMLDivElement | null>, text: string): void {
-  useLayoutEffect(() => {
-    const el = field.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const max = Math.max(120, (root.current?.clientHeight ?? 0) / 2);
-    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
-    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
-  }, [field, root, text]);
-}
 
 export function NewTabFrame({ rootRef, testId, busy, onPaste, field, mono, project, box, children }: {
   rootRef: Ref<HTMLDivElement>;

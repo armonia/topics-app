@@ -1,5 +1,5 @@
 /** The new-tab page where a browser pane mounts it (see `lib/newTabChunk`). */
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { loadedNewTabPage, loadNewTabPage, newTabPageFailure } from '../../lib/newTabChunk';
 import type { NewTabPage } from './NewTabPage';
 import { NewTabGate } from './NewTabWaiting';
@@ -17,7 +17,7 @@ export function NewTab(props: Props) {
 }
 
 function Loaded(props: Props) {
-  const Page = loadedNewTabPage();
+  const [{ Page }] = useState(() => ({ Page: loadedNewTabPage() }));
   // To the pane's boundary, which offers to load again.
   if (!Page) throw newTabPageFailure();
   return <Page {...props} />;
