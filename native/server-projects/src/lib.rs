@@ -18,10 +18,12 @@ mod checkpoints;
 mod js;
 mod projects;
 mod quota;
+mod restore;
 mod roots;
 mod rows;
 mod visibility;
 mod worktrees;
+mod writes;
 
 /// What the host knows about the machine and its folders.
 pub struct Env {
@@ -152,6 +154,35 @@ pub fn handle(env: &Env, db: &Connection, request: &Request) -> Option<Reply> {
         Route::TurnCheckpoints(id) => checkpoints::turn_list(db, &id),
     };
     answer.ok().flatten()
+}
+
+/// What a writing request did besides answering.
+#[derive(Debug)]
+pub struct Outcome {
+    pub reply: Reply,
+    /// Frames for every connected client (`ctx.broadcastToAll`), in order.
+    pub frames: Vec<Value>,
+    /// A body that is not JSON: content type, extra headers, bytes. `reply.body` is ignored.
+    pub raw: Option<Raw>,
+}
+
+#[derive(Debug)]
+pub struct Raw {
+    pub headers: Vec<(&'static str, String)>,
+    pub bytes: Vec<u8>,
+}
+
+impl From<Reply> for Outcome {
+    fn from(reply: Reply) -> Self {
+        Outcome { reply, frames: Vec::new(), raw: None }
+    }
+}
+
+/// Whatever [`handle`] leaves: the routes that write a table or a folder. `db` is
+/// the writer connection, so this server must be the only writer of the tables.
+/// `None`: nothing here answers this request.
+pub fn write(env: &Env, db: &Connection, request: &Request) -> Option<Outcome> {
+    writes::handle(env, db, request).or_else(|| restore::handle(env, db, request))
 }
 
 /// `Ok(None)` and `Err` both leave the request to Bun.
