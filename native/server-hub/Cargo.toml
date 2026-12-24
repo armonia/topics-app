@@ -4,15 +4,22 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "MIT"
-description = "Slice S4 of the Rust port: the app WebSocket (/ws) held by the Rust server, with Bun publishing frames on an internal channel."
+description = "Slice S4 of the Rust port: the app WebSocket (/ws) held by the Rust server, in front of Bun or without it."
 
 [dependencies]
 base64 = "0.22"
 bytes = "1"
 flate2 = "1"
+getrandom = "0.3"
 serde_json = { version = "1", features = ["preserve_order"] }
+# Who receives a frame: the port of the fan-outs of `server/utils.ts`.
+topics-server-chat-around = { path = "../server-chat-around" }
+topics-server-core = { path = "../server-core" }
 sha1 = "0.10"
 tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "time"] }
 
 [profile.release]
 opt-level = 3
