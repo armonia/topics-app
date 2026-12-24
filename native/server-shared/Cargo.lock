@@ -2355,10 +2355,12 @@ name = "topics-server-shared"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "regex",
  "serde",
  "serde_json",
  "topics-server-core",
  "topics-server-files",
+ "url",
 ]
 
 [[package]]
