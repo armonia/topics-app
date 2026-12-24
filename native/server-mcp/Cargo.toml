@@ -1,0 +1,30 @@
+[package]
+name = "topics-server-mcp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "The tools Topics offers to agents over MCP, the gateway, the listening ports and the transcript import."
+
+[dependencies]
+async-trait = "0.1"
+getrandom = "0.3"
+axum = { version = "0.8", default-features = false }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+topics-server-core = { path = "../server-core" }
+topics-server-files = { path = "../server-files" }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "io-util", "io-std", "process"] }
+url = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "test-util"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }

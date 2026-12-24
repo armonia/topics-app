@@ -1,0 +1,168 @@
+//! `shared/board-questions.ts`: the question a thread is waiting on and what a
+//! card's delivery allows. What only the client reads (`canSendToAgent`,
+//! `showsDeployProposal`, `canDecideReview`) is not here.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+use super::board_parking::is_board_action_label;
+use super::comment_author::comment_author_label;
+use super::js_text::{collapse_spaces, pattern, trim};
+
+pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Question {
+    pub question: String,
+    pub options: Vec<String>,
+}
+
+/// The ```` ```question ```` block of a text.
+pub fn parse_question_block(text: &str) -> Option<Question> {
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+((?s:.)*?)```"));
+    static OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[-*][{S}]+([^\n\r\u{2028}\u{2029}]*)$"));
+    static INLINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[{S}]+-[{S}]+"));
+    let text = text.replace("\r\n", "\n");
+    let body = trim(BLOCK.captures(&text)?.get(1)?.as_str());
+    if body.is_empty() {
+        return None;
+    }
+    let mut options: Vec<&str> = Vec::new();
+    let mut lines: Vec<&str> = Vec::new();
+    if body.contains('\n') {
+        for line in body.split('\n').map(trim).filter(|l| !l.is_empty()) {
+            match OPTION.captures(line).and_then(|m| m.get(1)) {
+                Some(option) => options.push(trim(option.as_str())),
+                None => lines.push(line),
+            }
+        }
+    } else {
+        let mut segments = INLINE.split(body);
+        let first = trim(segments.next().unwrap_or(""));
+        match first.strip_prefix("- ") {
+            Some(rest) => options.push(trim(rest)),
+            None if !first.is_empty() => lines.push(first),
+            None => {}
+        }
+        options.extend(segments.map(trim));
+        options.retain(|o| !o.is_empty());
+    }
+    let joined = lines.join(" ");
+    let question = trim(&joined);
+    if question.is_empty() {
+        return None;
+    }
+    let publishes = |o: &str| collapse_spaces(&trim(o).to_lowercase()) == "landa e pubblica";
+    Some(Question {
+        question: question.into(),
+        options: options.into_iter().filter(|o| !publishes(o)).map(Into::into).collect(),
+    })
+}
+
+/// Whether a question is for a person: its buttons are not all the board's own.
+pub fn question_asks_human<S: AsRef<str>>(options: Option<&[S]>) -> bool {
+    options.is_some_and(|o| o.is_empty() || !o.iter().all(|label| is_board_action_label(Some(label.as_ref()))))
+}
+
+/// What the rules below read of a comment.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ThreadRow {
+    pub id: Option<String>,
+    pub content: String,
+    pub kind: Option<String>,
+    pub author: Option<String>,
+    pub message_id: Option<String>,
+    pub quiet: Option<bool>,
+}
+
+pub fn is_thread_speech(kind: Option<&str>) -> bool {
+    kind != Some("status") && kind != Some("service")
+}
+
+pub fn is_person_speech(kind: Option<&str>, author: Option<&str>, quiet: Option<bool>) -> bool {
+    is_thread_speech(kind) && quiet != Some(true) && matches!(comment_author_label(author).kind, "user" | "guest")
+}
+
+/// The index of the comment whose question the thread still waits on.
+pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
+    let mut delivery: Option<&ThreadRow> = None;
+    for (i, comment) in comments.iter().enumerate().rev() {
+        if !is_thread_speech(comment.kind.as_deref()) || comment.quiet == Some(true) {
+            continue;
+        }
+        if delivery.is_some_and(|d| comment.author != d.author || comment.message_id != d.message_id) {
+            return None;
+        }
+        if parse_question_block(&comment.content).is_some() {
+            return Some(i);
+        }
+        let blank = |v: &Option<String>| trim(v.as_deref().unwrap_or("")).is_empty();
+        if comment.kind.as_deref() != Some("delivery")
+            || blank(&comment.message_id)
+            || blank(&comment.author)
+            || comment_author_label(comment.author.as_deref()).kind != "agent"
+            || comment.content.contains("```question")
+        {
+            return None;
+        }
+        delivery.get_or_insert(comment);
+    }
+    None
+}
+
+/// Whether `content` is a button of the question `answer_to` asked.
+pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    if said.is_empty() || answer_to.is_empty() {
+        return false;
+    }
+    comments
+        .iter()
+        .find(|c| c.id.as_deref() == Some(answer_to))
+        .and_then(|row| parse_question_block(&row.content))
+        .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingQuestion {
+    pub text: String,
+    pub options: Vec<String>,
+}
+
+pub fn pending_question(comments: &[ThreadRow]) -> Option<PendingQuestion> {
+    let parsed = parse_question_block(&comments.get(pending_question_comment(comments)?)?.content)?;
+    Some(PendingQuestion { text: parsed.question, options: parsed.options })
+}
+
+fn has_commit(commit: Option<&str>) -> bool {
+    commit.is_some_and(|c| !c.is_empty())
+}
+
+pub fn shows_landing_debt(status: &str, landing_state: Option<&str>, delivery_commit: Option<&str>) -> bool {
+    status == "done" && landing_state == Some("unlanded") && has_commit(delivery_commit)
+}
+
+pub fn has_delivered_work(status: Option<&str>, landing_state: Option<&str>, delivery_commit: Option<&str>) -> bool {
+    landing_state == Some("landed") || has_commit(delivery_commit) || status == Some("review")
+}
+
+pub fn is_landed_work(landing_state: Option<&str>) -> bool {
+    landing_state == Some("landed")
+}
+
+/// What the land queue says of one card.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LandingTicket {
+    pub task_id: String,
+    pub phase: String,
+    pub ahead: i64,
+    pub queued_at: String,
+    pub settled_at: Option<String>,
+    pub error: Option<String>,
+    pub outcome: Option<String>,
+    pub reason: Option<String>,
+}
