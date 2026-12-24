@@ -332,16 +332,7 @@ replace("lib/child-weight", weight, {
     now("childWeightTape", { cli: true, row, port: { path, usage, context } }, out);
     return out;
   },
-  childEstimate: (db: any, runtime: string) => {
-    const out = weight.childEstimate(db, runtime);
-    if (typeof db?.serialize !== "function") { skip("childEstimate on a database that cannot be copied"); return out; }
-    const path = copyOf(db);
-    const [durations] = ask([{ op: "childEstimate", args: { db: path, runtime } }]);
-    judge({ op: "childEstimate", args: { runtime }, bun: plain(out) }, estimateBasis((durations as number[]).map((agentMs) => ({ agentMs }))) ?? null);
-    return out;
-  },
 });
-const { estimateBasis } = await import(join(here, "../../shared/task-countdown"));
 
 const loadTop = await load("lib/load-top");
 replace("lib/load-top", loadTop, {

@@ -186,6 +186,12 @@ impl Engine {
         }
         let project_id = text(task, "projectId").unwrap_or("");
         self.broadcast_awaiting_human(&task_id, project_id, held, source);
+        let by = format!("{source}:{session_key}");
+        if held {
+            self.hold_work(&task_id, &by, if source == "ask" { "question" } else { "permission" });
+        } else {
+            self.release_work(&task_id, &by);
+        }
     }
 
     pub fn unsubscribe_human_hold(self: &Rc<Self>) {
@@ -228,6 +234,26 @@ mod tests {
             engine.unsubscribe_human_hold();
             engine.on_human_hold_change("topic:one", false, "ask");
             assert_eq!(fake.state().broadcasts.len(), 1);
+        });
+    }
+
+    #[test]
+    fn the_work_clock_stays_stopped_until_the_last_source_lets_go() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress" }));
+            engine.begin_run("c1", "topic:one");
+            engine.on_human_hold_change("topic:one", true, "ask");
+            engine.hold_work("c1", "cpu:7", "load");
+            engine.on_human_hold_change("topic:one", false, "ask");
+            let clock = |fake: &Fake| {
+                let calls = fake.state().calls.clone();
+                calls.into_iter().filter(|c| c[0] == "holdWork" || c[0] == "startWork").map(|c| c[1].clone()).collect::<Vec<_>>()
+            };
+            assert_eq!(clock(&fake), vec![json!({ "taskId": "c1", "reason": "question" })]);
+            // The frozen command died frozen: the next pass lets the card go.
+            fake.state().script = json!({ "deadPids": [7] });
+            engine.keep_work();
+            assert_eq!(clock(&fake).last(), Some(&json!({ "taskId": "c1", "reason": "load" })));
         });
     }
 
