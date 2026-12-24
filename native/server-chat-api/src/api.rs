@@ -31,3 +31,5 @@ pub use crate::terminal::bridge_messages::BridgeMessages;
 pub use crate::terminal::session_create::{
     auto_name_claude_session, auto_name_codex_session, auto_name_opencode_session, auto_name_sweeps, create_session, SessionRequest,
 };
+
+pub use crate::sessions::{open_project, router as sessions_router};

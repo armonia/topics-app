@@ -13,3 +13,4 @@ pub mod topics;
 pub mod stream;
 pub mod approvals;
 pub mod terminal;
+pub mod sessions;
