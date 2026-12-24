@@ -92,6 +92,7 @@ beforeAll(() => {
     topic("goal", { model: "claude-haiku-4-5" }),
     topic("global", { systemPrompt: "coordinate", projectPath: project, disabledContextSources: ["prompt:system"] }),
   ];
+  topics.push(topic("huge", { systemPrompt: "x".repeat(3_300_001) }));
   cwds = { full: project, off: project, bare, tree: worktree, global: project };
 
   const insertTopic = db.prepare(
@@ -190,6 +191,7 @@ describe("assemble and adapt", () => {
     cases.push([`${id} lean`, { sessionKey, leanContext: true, historyLimit: 2, disabledSources: ["prompt:system"] }]);
   }
   cases.push(["override", { sessionKey: "topic:full", historyOverride: [{ id: "full-1", role: "assistant", content: "cut" }] }]);
+  cases.push(["over the budget warning", { sessionKey: "topic:huge" }]);
   cases.push(["limit zero", { sessionKey: "topic:goal", historyLimit: 0 }]);
 
   for (const [name, args] of cases) {
