@@ -266,3 +266,14 @@ fn claimed_running_and_pending_together_each_start_once_after_the_restart() {
         }
     });
 }
+
+#[test]
+fn the_empty_run_blocks_are_read_back_at_boot() {
+    let file = std::env::temp_dir().join(format!("dispatcher-empty-blocks-{}.json", std::process::id()));
+    std::fs::write(&file, r#"{"c1":"no tools here"}"#).expect("test file");
+    let handle = crate::engine::Handle::spawn(Fake::new()).expect("engine thread");
+    handle.persist_empty_run_blocks(file.clone());
+    let read = handle.call(|e| e.remote_lane().empty_run_blocks.borrow().get("c1").map(str::to_string)).flatten();
+    let _ = std::fs::remove_file(file);
+    assert_eq!(read.as_deref(), Some("no tools here"));
+}
