@@ -1,0 +1,128 @@
+//! The server without Bun, end to end: what the access gate has to write and
+//! refuse happens here (`TOPICS_RUST_SOLO=1`). Callers enter by the tunnel
+//! port, where nobody is "this computer".
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use topics_server_core::rusqlite::{params, Connection};
+
+/// `sha256` of the two session tokens used below.
+const OWNER: (&str, &str) = ("owner-token", "c32c7bb97d785c65916c05538cfc0f9d94768cb167eb73615071783ccc4bef77");
+const NODE: (&str, &str) = ("node-token", "1e16c337973f9ad03ebb4df8c7d71ded6a5b12f4c89a3f8866d33efc62f0c54b");
+
+struct Server {
+    child: Child,
+    root: PathBuf,
+    tunnel: u16,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn start(name: &str) -> Server {
+    let root = std::env::temp_dir().join(format!("solo-gate-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["home", "topics", "data", "app", "public"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let tunnel = free_port();
+    let child = Command::new(env!("CARGO_BIN_EXE_topics-server-rs"))
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("TOPICS_RUST_SOLO", "1")
+        .env("TOPICS_E2E", "1")
+        .env("NO_TLS", "1")
+        .env("SERVER_HOST", "127.0.0.1")
+        .env("PORT", "0")
+        .env("TOPICS_TUNNEL_HTTP_PORT", tunnel.to_string())
+        .env("HOME", root.join("home"))
+        .env("TOPICS_HOME", root.join("topics"))
+        .env("DATA_DIR", root.join("data"))
+        .env("APP_DATA_DIR", root.join("app"))
+        .env("TOPICS_PUBLIC_DIR", root.join("public"))
+        .env("TOPICS_FRONT_ROOT", &root)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut server = Server { child, root, tunnel };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !server.root.join("topics/daemon-state.json").is_file() {
+        assert!(server.child.try_wait().unwrap().is_none() && Instant::now() < deadline, "the server did not start");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    server
+}
+
+fn database(root: &Path) -> Connection {
+    let db = Connection::open(root.join("data/topics.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(10)).unwrap();
+    db
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+fn device(db: &Connection, id: &str, hash: &str, last_seen: i64) {
+    db.execute("INSERT OR IGNORE INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'me', ?1, ?1)", [last_seen]).unwrap();
+    db.execute("INSERT OR IGNORE INTO installation_owners (person_id, added_at) VALUES ('me', ?1)", [last_seen]).unwrap();
+    db.execute(
+        "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, person_id) VALUES (?1, ?1, ?2, ?3, ?3, 'me')",
+        params![id, hash, last_seen],
+    )
+    .unwrap();
+}
+
+fn status(port: u16, method: &str, path: &str, extra: &str) -> u16 {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{extra}\r\n").unwrap();
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    String::from_utf8_lossy(&answer).split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap()
+}
+
+#[test]
+fn a_device_is_stamped_a_node_is_learned_and_a_refusal_is_given_here() {
+    let server = start("effects");
+    let db = database(&server.root);
+    let old = now_ms() - 2 * 3_600_000;
+    device(&db, "owner", OWNER.1, old);
+    device(&db, "node", NODE.1, old);
+    let cookie = |token: &str| format!("Cookie: topics_device={token}\r\n");
+
+    // touch: a device not seen for more than an hour is stamped again.
+    let answered = status(server.tunnel, "GET", "/api/topics", &cookie(OWNER.0));
+    assert!(![401, 403].contains(&answered), "{answered}");
+    let seen: i64 = db.query_row("SELECT last_seen_at FROM devices WHERE id = 'owner'", [], |r| r.get(0)).unwrap();
+    assert!(seen > old + 3_600_000, "last_seen_at was not written");
+
+    // markNode: a credential that calls the run routes as a Topics server.
+    let agent = format!("{}User-Agent: Topics/2.0.0 (studio)\r\n", cookie(NODE.0));
+    let answered = status(server.tunnel, "GET", "/api/nodes/runs/x", &agent);
+    assert!(![401, 403].contains(&answered), "{answered}");
+    let origin: String = db.query_row("SELECT origin FROM node_devices WHERE device_id = 'node'", [], |r| r.get(0)).unwrap();
+    assert_eq!(origin, "learned");
+
+    // A known device refused for scope is told so, not "not ported".
+    assert_eq!(status(server.tunnel, "GET", "/api/topics", &cookie(NODE.0)), 403);
+    // A signature header opens nothing for a caller the gate does not know.
+    for header in ["x-topics-person-signature: 1.2.3\r\n", "x-topics-passkey: 1.2.3\r\n"] {
+        assert_eq!(status(server.tunnel, "GET", "/api/topics", header), 401);
+    }
+    assert_eq!(status(server.tunnel, "HEAD", "/api/topics", ""), 401);
+}
