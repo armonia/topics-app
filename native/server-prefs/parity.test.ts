@@ -85,7 +85,7 @@ const views = [
   { view: "table", title: "Trains", footnote: "prices vary", columns: ["Train", { label: "Time", format: "duration", better: "lower" }, { label: "Price", format: "price", unit: "CHF", better: "lower" }, { label: "Km", unit: "km", better: "higher" }],
     rows: [["FR 1", 199, 45.5, 12345], { cells: ["FR 2", 45, 12345678, 1234.5678], note: "slow", recommended: true, link: "https://example.com" }, ["FR 3", 120, null]] },
   { view: "timeline", title: "Plan", steps: [{ title: "Bus", day: "Mon", time: "8.05", mode: "bus", duration: "32 min", price: "1,70", alternatives: [{ title: "Taxi", mode: "taxi", detail: "or so", price: { amount: 47, currency: "GBP", note: "to 53" } }] }, { title: "Gate", deadline: true, detail: "closes" }, { title: "Stay", day: "Tue" }] },
-  // What the slice hands to Bun: a currency it has no words for, a photo of this computer.
+  // A rare currency, and a photo of this computer.
   { title: "Far", options: [{ title: "A", price: { amount: 1, currency: "KRW" } }, { title: "B" }] },
   { title: "Local", options: [{ title: "A", images: ["/nowhere/photo.png"] }, { title: "B" }] },
   { view: "compare", options: [{}, 4] },

@@ -1,12 +1,13 @@
 //! The timers Bun arms at boot for these areas, under the same conditions.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use topics_server_core::rusqlite::OptionalExtension;
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Ctx};
 use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_metering::schedule::power::{next_due_instant, normalize_pre_job_awake_minutes, should_hold_for_job};
+use topics_server_providers::core::procs::list_session_cli_pids;
 use topics_server_system_around::housekeeping::bundle::{bundle_breakage_reason, BundleProbe, BundleReload, PROBE_EVERY_MS, RELOAD_DEBOUNCE_MS};
 use topics_server_system_around::housekeeping::database::{load1, load_per_core, run_incremental_vacuum, VacuumLimits, VACUUM_EVERY};
 use topics_server_system_around::housekeeping::keep_awake::{helper_command, spawn_helper, KeepAwake};
@@ -22,11 +23,10 @@ use super::e2e;
 use crate::App;
 
 const KEEP_AWAKE_EVERY: Duration = Duration::from_secs(30);
-const NOT_WIRED_CENSUS: &str = "not wired: chat/dispatcher::whatIsStillWorking";
 
 /// `setTimeout` then `setInterval`: the job runs off the async threads, and a
 /// round that is still going delays the next one.
-fn every(first: Duration, period: Duration, job: impl FnMut() + Send + 'static) {
+pub(super) fn every(first: Duration, period: Duration, job: impl FnMut() + Send + 'static) {
     tokio::spawn(async move {
         tokio::time::sleep(first).await;
         let mut job = job;
@@ -46,21 +46,26 @@ fn every(first: Duration, period: Duration, job: impl FnMut() + Send + 'static) 
 }
 
 /// Only the principal machine tidies up; a role nobody installed does not veto.
-fn is_primary(app: &App) -> bool {
+pub(super) fn is_primary(app: &App) -> bool {
     app.services.find::<PrimaryRole>().is_none_or(|role| role.is_primary())
 }
 
 fn census(app: &App) -> Result<Working, String> {
-    static SAID: AtomicBool = AtomicBool::new(false);
-    match app.services.find::<Census>() {
-        Some(census) => census.0.still_working(),
-        None => {
-            if !SAID.swap(true, Ordering::Relaxed) {
-                println!("[keep-awake] and [incremental-vacuum] hold: {NOT_WIRED_CENSUS}");
-            }
-            Err(NOT_WIRED_CENSUS.into())
-        }
-    }
+    app.services.find::<Census>().ok_or("not wired: the work census")?.0.still_working()
+}
+
+/// The switch of Settings (on unless switched off) and whether the next job
+/// starts within its opt-in lead time.
+fn power_settings(db: &Connection, now: i64) -> rusqlite::Result<(bool, bool)> {
+    let row = db
+        .query_row("SELECT keep_awake_enabled, pre_job_awake_minutes FROM app_settings WHERE id = 1", [], |r| {
+            Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<f64>>(1)?))
+        })
+        .optional()?;
+    let (enabled, lead) = row.unwrap_or_default();
+    let lead = normalize_pre_job_awake_minutes(lead) as f64;
+    let due_soon = lead > 0.0 && should_hold_for_job(next_due_instant(db, now).ok().flatten(), now, lead);
+    Ok((enabled != Some(0), due_soon))
 }
 
 fn keep_awake(app: &Arc<App>) {
@@ -68,13 +73,9 @@ fn keep_awake(app: &Arc<App>) {
     let mut awake = KeepAwake::new(helper_command(platform, std::process::id()), Box::new(spawn_helper));
     let app = app.clone();
     every(KEEP_AWAKE_EVERY, KEEP_AWAKE_EVERY, move || {
-        // `resolveKeepAwakeEnabled`: on unless switched off. The lead time before a
-        // scheduled job needs `services/power-schedule.ts`, not wired: usage.
-        let enabled = app.ctx.db.read_blocking(|db| {
-            db.query_row("SELECT keep_awake_enabled FROM app_settings WHERE id = 1", [], |r| r.get::<_, Option<i64>>(0)).optional()
-        });
-        let enabled = enabled.ok().flatten().flatten() != Some(0);
-        if let Some(line) = awake.tick(enabled, false, || census(&app).map(|w| w.working)) {
+        let settings = app.ctx.db.read_blocking(|db| power_settings(db, js::now_ms()));
+        let (enabled, due_soon) = settings.unwrap_or((true, false));
+        if let Some(line) = awake.tick(enabled, due_soon, || census(&app).map(|w| w.working)) {
             println!("{line}");
         }
     });
@@ -116,8 +117,8 @@ fn loop_lag() {
             let top = top.clone();
             tokio::task::spawn_blocking(move || {
                 let mut read_ps = || capture_with_deadline(&PS_TABLE_ARGV, PS_DEADLINE_MS, &[]).map(|c| c.text);
-                // The session of each pid is not wired: providers::listSessionCliPids.
-                let line = top.lock().unwrap_or_else(PoisonError::into_inner).report(load, js::now_ms(), &mut read_ps, &[]);
+                let sessions: Vec<(String, i64)> = list_session_cli_pids().into_iter().map(|(key, pid)| (key, i64::from(pid))).collect();
+                let line = top.lock().unwrap_or_else(PoisonError::into_inner).report(load, js::now_ms(), &mut read_ps, &sessions);
                 if let Some(line) = line {
                     println!("{line}");
                 }

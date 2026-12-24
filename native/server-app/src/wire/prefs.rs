@@ -1,6 +1,7 @@
 //! `native/server-prefs` in the server without Bun: the routes of
 //! `server/routes/{ui-state,app-settings,push,notifications,client-trace,
-//! calendar,connections,views}.ts`, every method they answer.
+//! calendar,connections,views,branches,open,readable-view}.ts`, every method they
+//! answer.
 //!
 //! Services for neighbours: [`topics_server_attention::api::PushService`] sends a
 //! web push to every device. The notification log is `topics_server_prefs::
@@ -10,10 +11,13 @@
 //! What another crate has not wired yet is an explicit error, `not wired:
 //! <crate>::<function>`, in the answer or in the log.
 
+mod branches;
 mod connections;
 mod http;
 mod misc;
+mod open;
 mod push;
+mod readable_view;
 mod settings;
 mod ui_state;
 
@@ -41,6 +45,9 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(push::router())
         .merge(connections::router())
         .merge(misc::router())
+        .merge(branches::router())
+        .merge(open::router())
+        .merge(readable_view::router())
         .route_layer(from_fn_with_state(app.clone(), fence))
         .layer(Extension(app.clone()))
 }

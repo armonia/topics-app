@@ -115,8 +115,7 @@ async fn write(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) 
     }
     // A write that loosens a guard on the agents is the person's.
     if rules::loosens_guard(&current, &patch, &ctx.home) {
-        let home = topics_server_core::dirs::topics_home();
-        if let Err(response) = http::require_person(&ctx, &parts.headers, "loosening an agent permission, approval mode or deletable folders", &home) {
+        if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "loosening an agent permission, approval mode or deletable folders") {
             return response;
         }
     }
@@ -141,7 +140,8 @@ async fn write(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) 
         None => {}
     }
     if changed(&["discordPresenceEnabled", "discordDetailLevel"]) {
-        eprintln!("[solo] not wired: server-system-around::reconcile_discord_presence");
+        // Bun ticks the presence now; here it reads the setting at its next tick.
+        eprintln!("[solo] not wired: server-system-around::reconcile_discord_presence (a registry service over the `Presence` of wire/system_around/jobs/discord.rs)");
     }
     // A calendar that changed address, window or switch must not answer out of the old one.
     if changed(&["calendarFeedUrl", "calendarEnabled", "calendarHorizonDays"]) {
