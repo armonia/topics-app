@@ -7,6 +7,8 @@
  *   bun test native/server-review/parity/ci-phase.test.ts
  *
  * GitHub is always a fake: scripts in the PATH, or functions of this file.
+ *
+ * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
