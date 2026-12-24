@@ -35,6 +35,12 @@ describe("readChatName", () => {
 });
 
 describe("chatNamePrompt", () => {
+  test("an answer to an open question is read as question and answer, without its lead", () => {
+    const prompt = chatNamePrompt([{ role: "user", content: "Answer to open question 60b8b805 «Which database?»: Postgres" }]);
+    expect(prompt).toContain("Which database? → Postgres");
+    expect(prompt).not.toContain("60b8b805");
+  });
+
   test("attachments and pasted files are not the subject", () => {
     const prompt = chatNamePrompt([say("user", "[Attached file: /x/y.png]\n[Context files]\n<file>secret</file>\n[/Context files]\n\nCorreggi la fattura"), say("assistant", "Fatto")]);
     expect(prompt).toContain("Correggi la fattura");
