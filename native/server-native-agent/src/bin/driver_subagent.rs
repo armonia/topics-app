@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use support::{lock, Rig, Route};
 use topics_server_core::rusqlite::types::ValueRef;
 use topics_server_native_agent::api::{StopCause, TurnEnd, TurnEndInfo};
-use topics_server_native_agent::ports::SubagentStore;
+use topics_server_native_agent::ports::{RuntimeHost, SubagentStore};
 use topics_server_native_agent::subagent::types::*;
 use topics_server_native_agent::subagent::*;
 
@@ -149,7 +149,12 @@ async fn call(rig: &Rig, op: &str, a: &Value) -> Value {
         "engineModel" => json!(engine_model_of(s(&a["model"]), &newest)),
         "preamble" => json!(outside_cwd_preamble(s(&a["cwd"]).unwrap_or_default())),
         "placeable" => json!(placeable_under_known_project(s(&a["dir"]).unwrap_or_default(), &is_known, &read_git_common_dir)),
-        "place" => json!(native_child_place(s(&a["explicitCwd"]), a["parentTopic"].as_object(), s(&a["parentCwd"]), &is_known)),
+        "place" => {
+            let mut place = json!(native_child_place(s(&a["explicitCwd"]), a["parentTopic"].as_object(), s(&a["parentCwd"]), &is_known));
+            // The TypeScript one says `ok` too.
+            place["ok"] = json!(true);
+            place
+        }
         "runtimeFor" => {
             let place = || native_child_place(s(&a["explicitCwd"]), a["parentTopic"].as_object(), s(&a["parentCwd"]), &is_known);
             match subagents.child_runtime_for(a.get("asked"), place) {
@@ -270,6 +275,12 @@ async fn call(rig: &Rig, op: &str, a: &Value) -> Value {
             runtime.note_stop_hook(s(&a["sessionId"]).unwrap_or_default());
             Value::Null
         }
+        "retire" => {
+            let now = a["now"].as_i64().unwrap_or_else(topics_server_core::js::now_ms);
+            let idle = a["idleMs"].as_i64().unwrap_or(RETIRE_IDLE_MS);
+            let live = rig.fake.live_children();
+            json!(live.iter().filter(|c| runtime.retire_idle_child(c, now, idle)).map(|c| c.id.clone()).collect::<Vec<_>>())
+        }
         "watch" => {
             runtime.start_child_watch();
             Value::Null
@@ -303,7 +314,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timings = Timings { wait_poll_ms: t["waitPollMs"].as_u64(), wait_deadline_ms: t["waitDeadlineMs"].as_u64(), spend_watch_ms: t["spendWatchMs"].as_u64() };
     let _entered = tokio.enter();
     let rig = support::rig_with(Path::new(first["db"].as_str().unwrap_or_default()), timings, Arc::new(TokioClock::default()), newest);
-    *lock(&rig.transcripts.dir) = first["transcripts"].as_str().unwrap_or_default().into();
+    let transcripts = std::path::PathBuf::from(first["transcripts"].as_str().unwrap_or_default());
+    *lock(&rig.transcripts.dir) = transcripts.clone();
+    lock(&rig.fake.world).transcripts = transcripts;
     let mut out = std::io::stdout().lock();
     for line in lines {
         let command: Value = serde_json::from_str(&line?)?;

@@ -906,10 +906,9 @@ impl NativeSubagents {
             return Ok(());
         };
         self.log(&format!("[sqlite-busy] {label}: database busy, write retried in {delay} ms (try {})", tries + 1));
-        let sleep = self.sleep(delay);
         let me = self.clone();
         self.spawn(async move {
-            sleep.await;
+            me.sleep(delay).await;
             let _turn = me.inner.runtime.turn();
             if let Err(error) = me.archive_when_free(id, session_key, None, tries + 1) {
                 me.log(&format!("{label}: {error}"));

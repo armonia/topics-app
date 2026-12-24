@@ -21,7 +21,7 @@ import * as store from "../../server/lib/subagent-store";
 import { claudeTranscriptPath } from "../../server/lib/claude-transcript-path";
 import { recordTurnEnd, recordTurnStart, resetTurnEndRegistry } from "../../server/providers/turn-end-registry";
 import { newestClaudeId } from "../../server/providers/native/model-catalog";
-import { refreshProjectQuota, setProjectQuotaRunnerForTests } from "../../server/usage/project-quota";
+import { freshProjectQuota, setProjectQuotaRunnerForTests } from "../../server/usage/project-quota";
 import { startDriver } from "./driver-subagent";
 
 type Args = Record<string, any>; // allow-any: the JSON of a step, read by both sides
@@ -52,7 +52,14 @@ afterAll(() => {
 
 // ── Bun's side, with the fakes of `tests/subagent_support` ──────────────────
 
-function bunSide(timings: Timings, transcripts: string) {
+/** The shared quota reading of Bun's side, replaced: never the machine's own history. */
+async function quotaReading(rows: Array<{ points7d: number | null; weighted7d: number }>): Promise<null> {
+  setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectId: null, ...r })) }) as never);
+  await freshProjectQuota(getDatabase());
+  return null;
+}
+
+function bunSide(timings: Timings) {
   const world = {
     route: { mode: "turn", status: 0, error: null as string | null, cents: 0 }, engineDown: false, busy: [] as string[], background: [] as string[],
     resumable: false, handler: true, parkOk: false, live: [] as Args[],
@@ -145,11 +152,8 @@ function bunSide(timings: Timings, transcripts: string) {
     world: (a) => {
       for (const [k, v] of Object.entries(a)) {
         if (k === "topics") for (const t of v as Args[]) world.topics[t.sessionKey] = t;
-        else if (k === "quota") {
-          const rows = v as Array<{ points7d: number | null; weighted7d: number }> | null;
-          setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: (rows ?? []).map((r) => ({ projectId: null, ...r })) }) as never);
-          return refreshProjectQuota(db()).then(() => null);
-        } else if (k === "dormant") {
+        else if (k === "quota") return quotaReading(v as never);
+        else if (k === "dormant") {
           for (const r of v as Args[]) db().query("INSERT INTO terminal_sessions (id, name, cwd, parent_session_key, status, created_at) VALUES (?, 'x', '/p', 'topic:p', 'dormant', ?)").run(r.id, r.created_at);
         } else (world as Args)[k] = v;
       }
@@ -203,6 +207,7 @@ function bunSide(timings: Timings, transcripts: string) {
     boot: () => { runtime.bootChildSweep(); return null; },
     forget: () => { runtime._forgetSubAgentMemory(); return null; },
     stopHook: (a) => { runtime.noteSubAgentStopHook(a.sessionId); return null; },
+    retire: (a) => runtime.retireIdleSubAgents(a),
     seeded: (a) => { runtime.noteChildSeeded(a.id, { working: a.working }); return null; },
     steered: (a) => { runtime.noteChildSteered(a.id); return null; },
     phase: (a) => runtime.childPhase(a.id),
@@ -220,7 +225,7 @@ function bunSide(timings: Timings, transcripts: string) {
     },
     stop() {
       ops.env!({});
-      setProjectQuotaRunnerForTests();
+      setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: [] }) as never);
       native._resetNativeSubagents();
       runtime._forgetSubAgentMemory();
       resetTurnEndRegistry();
@@ -254,7 +259,7 @@ function normalize(value: unknown, keys = new Map<string, string>()): unknown {
 const WIPE = ["subagents", "subagent_reported_turns", "subagent_started_turns", "subagent_cap_raise", "messages", "usage_records", "terminal_sessions", "topics"];
 
 let scenarios = 0;
-async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Record<string, object[]>; cwd?: string } = {}) {
+async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Record<string, object[]>; cwd?: string; anyNoticeOrder?: boolean } = {}) {
   const n = ++scenarios;
   const dbDir = join(root, `rust-${n}`);
   mkdirSync(dbDir, { recursive: true });
@@ -277,7 +282,8 @@ async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Reco
   };
   for (const [id, lines] of Object.entries(opts.transcripts ?? {})) write(id, lines);
 
-  const bun = bunSide(opts.timings ?? {}, rustTranscripts);
+  await quotaReading([]);
+  const bun = bunSide(opts.timings ?? {});
   const rust = startDriver({ db, transcripts: rustTranscripts, timings: opts.timings ?? {}, newest });
   const got: { bun: unknown[]; rust: unknown[] } = { bun: [], rust: [] };
   try {
@@ -297,6 +303,10 @@ async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Reco
   } finally {
     bun.stop();
     rust.stop();
+  }
+  // Children whose timers fire in the same millisecond report in either order.
+  if (opts.anyNoticeOrder) {
+    for (const side of [got.bun, got.rust]) (side.at(-1) as [string, { notices: Args[] }])[1].notices.sort((a, b) => a.childId.localeCompare(b.childId));
   }
   expect(normalize(got.rust)).toEqual(normalize(got.bun));
   const dump = got.bun.at(-1) as [string, { notices: Args[]; archived: string[] }];
@@ -418,7 +428,7 @@ describe("a native child, driven", () => {
         spawnArgs("aaaaaaaa1", { parentTopic: { color: "#111", autonomyLevel: "yolo", standalone: true }, projectPath: "/work/p", worktreeId: "w1" }),
         ["live", { parent: "topic:parent" }], settleStep, finish("aaaaaaaa1", end, extra), settleStep,
         ["live", { parent: "topic:parent" }], ["readNative", { id: "aaaaaaaa1", since: 0 }], ["readNative", { id: "aaaaaaaa1", since: 99 }], ["wake", { parent: "topic:parent" }],
-        ["settle", { id: "aaaaaaaa1", turn: 1, status: end === "end_turn" ? "completed" : "stopped" }],
+        ["settle", { id: "aaaaaaaa1", turn: 1, status: end === "end_turn" ? "completed" : end === "cancelled" ? "stopped" : "failed" }],
       ]);
       expect(got.notices.length).toBe(1);
     });
@@ -542,10 +552,10 @@ describe("the runtime", () => {
       ["wait", { id: "r1", legMs: 30 }], ["emit", { parent: "topic:p", result: result(1) }], ["emit", { parent: "topic:p", result: result(1) }],
       ["wake", { parent: "topic:p" }], ["wait", { id: "r1", legMs: 30 }], ["wait", { id: "r1", legMs: 30 }],
       ["hold", { id: "r1", parent: "topic:p", ms: 50 }], ["emit", { parent: "topic:p", result: result(2) }], ["sleep", { ms: 150 }], ["wake", { parent: "topic:p" }],
-      ["rowWritten", { id: "r1", turn: 2 }], ["forget"], ["boot"], settleStep, ["settle", { id: "r1", turn: 2, status: "completed" }], ["wake", { parent: "topic:p" }],
+      ["rowWritten", { id: "r1", turn: 2, status: "completed" }], ["settle", { id: "r1", turn: 2, status: "completed" }], ["wake", { parent: "topic:p" }],
       ["emit", { parent: "pty-parent", result: result(3) }], ["emit", { parent: "topic:p", result: result(4, "undelivered") }],
     ]);
-    expect(got.notices.length).toBe(3);
+    expect(got.notices.length).toBe(2);
   });
 
   test("limits and depth", async () => {
@@ -575,6 +585,17 @@ describe("the runtime", () => {
     expect(got.notices.length).toBe(2);
   }, 30_000);
 
+  test("retiring an idle CLI child", async () => {
+    const live = (id: string) => ({ id, name: id, cwd: "/p", createdAt: new Date().toISOString(), parentSessionKey: "topic:p" });
+    await both([
+      add("i1", "topic:p", { runtime: "claude-code" }), add("i2", "topic:p", { runtime: "claude-code" }),
+      ["world", { live: [live("i1"), live("i2")] }], ["retire", { idleMs: 0 }],
+      ["emit", { parent: "topic:p", result: { ...result(1), agentId: "i1" } }], ["emit", { parent: "topic:p", result: { ...result(1, "undelivered"), agentId: "i2" } }],
+      ["phase", { id: "i1" }], ["retire", { idleMs: 0 }], ["world", { parkOk: true }], ["retire", { idleMs: 60_000 }],
+      ["hold", { id: "i1", parent: "topic:p", ms: 5000 }], ["retire", { idleMs: 0 }], ["release", { id: "i1" }], ["retire", { idleMs: 0 }],
+    ]);
+  });
+
   test("a child's end: stopped, closed, lost at boot, reloaded", async () => {
     const cwd = join(root, "cli-end");
     const child = (id: string, claudeSessionId: string | null) => ({ id, name: id, cwd, createdAt: new Date().toISOString(), ...(claudeSessionId ? { claudeSessionId } : {}), parentSessionKey: "topic:p" });
@@ -583,12 +604,14 @@ describe("the runtime", () => {
       add("e1", "topic:p", { runtime: "claude-code", cwd }), add("e2", "topic:p", { runtime: "claude-code", cwd }), add("e3", "topic:p", { runtime: "claude-code", cwd }),
       add("e4", "topic:p", { runtime: "claude-code", cwd, state: "retired" }), add("e5", "topic:p", { runtime: "claude-code", cwd }),
       add("gone", "topic:p", { runtime: "claude-code", cwd, state: "stopped", endedAt: old }),
+      // A result still owed when the process restarted: the boot sends it again.
+      add("r9", "topic:p", { state: "retired" }), ["emit", { parent: "topic:p", result: { ...result(1), agentId: "r9" } }], ["forget"],
       ["childEnd", { child: child("e1", "s-done"), ending: "stopped" }], ["childEnd", { child: child("e2", "s-cut"), ending: "closed", exitCode: 1 }],
       ["childEnd", { child: child("e3", "s-done"), ending: "reloaded" }], ["childEnd", { child: child("e4", "s-done"), ending: "exited" }],
       ["sleep", { ms: 2800 }],
       ["world", { dormant: [{ id: "gone", created_at: old }, { id: "unknown-old", created_at: old }, { id: "unknown-new", created_at: new Date().toISOString() }, { id: "e5", created_at: old }] }],
       ["boot"], ["boot"], ["sleep", { ms: 2800 }], ["wake", { parent: "topic:p" }],
-    ], { cwd, transcripts: { "s-done": [prompt, answer("all done")], "s-cut": [prompt] } });
+    ], { cwd, anyNoticeOrder: true, transcripts: { "s-done": [prompt, answer("all done")], "s-cut": [prompt] } });
     expect(got.notices.length).toBeGreaterThan(2);
   }, 30_000);
 });
