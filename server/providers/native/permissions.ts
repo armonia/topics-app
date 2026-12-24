@@ -189,12 +189,11 @@ export function decide(
 
   // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
   if (tool === "bash") {
-    const killReason = killGuardReason(String(input.command ?? ""));
-    if (killReason) return { allow: false, reason: killReason };
-    const folderReason = folderGuardReason(String(input.command ?? ""), scope?.cwd ?? homeDir());
-    if (folderReason) return { allow: false, reason: folderReason };
+    const command = String(input.command ?? "");
+    const reason = killGuardReason(command) ?? folderGuardReason(command, scope?.cwd ?? homeDir());
+    if (reason) return { allow: false, reason };
     if (scope?.productionRoot && scope.cwd) {
-      const liveReason = liveCheckoutRefusal(String(input.command ?? ""), scope.cwd, scope.productionRoot);
+      const liveReason = liveCheckoutRefusal(command, scope.cwd, scope.productionRoot);
       if (liveReason) return { allow: false, reason: `${liveReason} (${scope.productionRoot} is the checkout the Topics server runs from.)` };
     }
   }
