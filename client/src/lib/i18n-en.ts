@@ -2922,8 +2922,6 @@ const EN = {
   'topic.openElsewhere': 'Open in another window',
   'topic.elsewhereUnreachable': 'The window holding this chat cannot be reached from here',
   'topic.openHere': 'Open here',
-  'window.reattach': 'Bring back',
-  'window.reattach.hint': 'Bring this tab back to the main window',
   // ── Sharing.
   'share.button': 'Share',
   'share.sharedWith': 'Shared with {n}',

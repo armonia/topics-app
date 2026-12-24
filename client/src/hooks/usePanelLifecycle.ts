@@ -2876,39 +2876,25 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     ready: !topicsLoading && storeHydrated,
     topicsRef,
     opensAsProjectPane,
-    showHere: (paneId) => {
-      if (!usePaneStore.getState().panes[paneId]) { handleTopicClick(paneId); return; }
-      releaseFocusIntents();
-      usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: paneId } });
-      setFocusedPanelId(paneId);
-    },
-    openTopic: (topicId) => openPanel(topicId, 'permanent'),
-    openProject: handleProjectClick,
-    knownProjects: () => new Set([
-      ...Object.values(topicsRef.current).flatMap((t) => (t.projectPath ? [t.projectPath] : [])),
-      ...workspaceProjectsRef.current,
-    ]),
+    handleTopicClick,
+    handleProjectClick,
+    openPanel,
+    releaseFocusIntents,
+    setFocusedPanelId,
+    workspaceProjectsRef,
   });
   // A click on a tab that lives in another window brings that window forward
   // (WINDOW-03). Only the clicks: what opens by itself never raises a window.
-  const clickTopic = useCallback((topicId: string, e?: React.MouseEvent) => {
-    if (goElsewhere(topicId, () => handleTopicClick(topicId))) return;
+  const unlessElsewhere = useCallback((id: string, go: () => void) => { if (!goElsewhere(id, go)) go(); }, [goElsewhere]);
+  const clickTopic = useCallback((topicId: string, e?: React.MouseEvent) => unlessElsewhere(topicId, () => {
     // A project's chat torn off into THIS window: its own tab, not its project.
-    if (isWindowSpace(spaceWindowId()) && visiblePanelsRef.current.includes(topicId)) { handleFocusPanel(topicId); return; }
-    handleTopicClick(topicId, e);
-  }, [goElsewhere, handleTopicClick, handleFocusPanel, visiblePanelsRef]);
-  const clickProject = useCallback((projectPath: string) => {
-    if (!goElsewhere(createPaneId('project', projectPath), () => handleProjectClick(projectPath))) handleProjectClick(projectPath);
-  }, [goElsewhere, handleProjectClick]);
-  const clickTerminal = useCallback((sessionId: string, name: string) => {
-    if (!goElsewhere(createPaneId('terminal', sessionId), () => handleTerminalClick(sessionId, name))) handleTerminalClick(sessionId, name);
-  }, [goElsewhere, handleTerminalClick]);
-  const clickPage = useCallback((type: UtilityPageType) => {
-    if (!goElsewhere(utilityPanelId(type), () => handleOpenAsPage(type))) handleOpenAsPage(type);
-  }, [goElsewhere, handleOpenAsPage]);
-  const clickBrowser = useCallback((contextId: string) => {
-    if (!goElsewhere(`browser:${contextId}`, () => openBrowserPane(contextId))) openBrowserPane(contextId);
-  }, [goElsewhere, openBrowserPane]);
+    if (isWindowSpace(spaceWindowId()) && visiblePanelsRef.current.includes(topicId)) handleFocusPanel(topicId);
+    else handleTopicClick(topicId, e);
+  }), [unlessElsewhere, handleTopicClick, handleFocusPanel, visiblePanelsRef]);
+  const clickProject = useCallback((path: string) => unlessElsewhere(createPaneId('project', path), () => handleProjectClick(path)), [unlessElsewhere, handleProjectClick]);
+  const clickTerminal = useCallback((id: string, name: string) => unlessElsewhere(createPaneId('terminal', id), () => handleTerminalClick(id, name)), [unlessElsewhere, handleTerminalClick]);
+  const clickPage = useCallback((type: UtilityPageType) => unlessElsewhere(utilityPanelId(type), () => handleOpenAsPage(type)), [unlessElsewhere, handleOpenAsPage]);
+  const clickBrowser = useCallback((id: string) => unlessElsewhere(`browser:${id}`, () => openBrowserPane(id)), [unlessElsewhere, openBrowserPane]);
 
   // ---- 21. Cross-window presence announce ----
   // Every window advertises the chat topics it currently holds so peers can
