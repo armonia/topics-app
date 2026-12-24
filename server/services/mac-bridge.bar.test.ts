@@ -160,3 +160,33 @@ describe("(e) cloud first", () => {
     expect(h.task(CARD).machineId).toBeNull();
   });
 });
+
+/** @covers NET-ADDR-01 */
+describe("an IPv4 address inside IPv6 is that IPv4 address", () => {
+  const spellings = [
+    "[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[0:0:0:0:0:ffff:7f00:1]", "[::FFFF:7F00:0001]",
+    "[0000:0000:0000:0000:0000:ffff:127.0.0.1]", "[::ffff:a9fe:a9fe]", "[::ffff:192.168.1.1]",
+  ];
+
+  it("refuses a screenshot of loopback or the LAN in every spelling, without loading anything", async () => {
+    const cfg = on();
+    const shot: string[] = [];
+    const actions = createBridgeActions({ cfg, outDir: join(home, "media"), audit: () => {}, shoot: async (url) => { shot.push(url); } });
+    const hosts = [...spellings, "[0:0::1]", "localhost."];
+    const notes: [string, string][] = [];
+    // One card per host: the per-card request limit must not answer in place of the host check.
+    for (const [i, host] of hosts.entries()) {
+      const card = `c${i}`;
+      const token = issueCardToken(cfg, card, Date.now());
+      notes.push([host, (await actions.handle(card, { action: "screenshot", token, url: `https://${host}/` })).note]);
+    }
+    expect(notes).toEqual(hosts.map((host) => [host, "private or local host"]));
+    expect(shot).toEqual([]);
+  });
+
+  it("lets public hosts through, names that start like an IPv6 range included", () => {
+    for (const host of ["example.com", "fc-barcelona.example", "fdroid.org", "93.184.216.34", "[::ffff:8.8.8.8]", "[::ffff:808:808]", "[2606:4700::1111]"]) {
+      expect([host, isPrivateHost(host)]).toEqual([host, false]);
+    }
+  });
+});

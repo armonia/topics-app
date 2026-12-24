@@ -12,8 +12,18 @@ import { readFileSync, realpathSync, statSync } from "fs";
 import { resolve } from "path";
 import { isInsideDir } from "./path-containment";
 
+/** Rounds of the drain made once a second before it slows down: about half a minute. */
+export const DRAIN_FAST_ROUNDS = 30;
+/** Seconds between two rounds of a long drain: also how late, at most about one and a half times this, a peer's end is seen. */
+export const DRAIN_SLOW_SEC = 10;
+
 /**
  * The drain: while another process of the leader's group lives, wait.
+ *
+ * A wait can last days (a server, a `nohup`), and each round starts processes:
+ * 29 of them were 144 `sleep` in 15 s, plus `id`, `date`, `find` and `ps`. So
+ * only the first `DRAIN_FAST_ROUNDS` rounds run once a second; after them a
+ * round runs every `DRAIN_SLOW_SEC` (`_topics_drain_pause`).
  *
  * The scan runs `ps` in the FOREGROUND into a file of a private directory
  * (`mkdir` is atomic, so two leaders never share it), then reads it. A plain
@@ -34,8 +44,8 @@ import { isInsideDir } from "./path-containment";
  * A scan killed by a signal is not an empty group. procps `ps` (Linux)
  * installs its own TERM handler over the inherited ignore, so a Stop's TERM can
  * end it mid-scan (status 143); read as "no peers", that let the leader leave
- * while a peer still ran. Such a scan is retried a second later, up to 30 in a
- * row, so a `ps` that keeps dying cannot hold the leader forever. A plain
+ * while a peer still ran. Such a scan is retried at the next round, up to 30 in
+ * a row, so a `ps` that keeps dying cannot hold the leader forever. A plain
  * failure (status 1: nothing matched) is read as the listing it left, empty.
  *
  * The private directory's `mkdir` can fail forever too: a permanent error
@@ -62,7 +72,7 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     '    [ "$_topics_found" -eq 1 ]',
     "    return",
     "  fi",
-    '  _topics_uid=$(id -u)',
+    '  [ -n "$_topics_uid" ] || _topics_uid=$(id -u)',
     '  _topics_snap="$_topics_scan_parent/topics-ps-snapshot-$_topics_uid"',
     "  _topics_now=$(date +%s)",
     // A helper killed by a Stop's TERM leaves its substitution empty: that is a failed scan, never an empty group.
@@ -72,7 +82,7 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     '  case "$_topics_ts" in ""|*[!0-9]*) _topics_ts=0 ;; esac',
     // Reuse a snapshot that is newer than this drain's marker (its mtime is stamped from BEFORE its `ps` ran, so it cannot predate a peer the command left) and younger than the window; otherwise refresh it under a lock. A lock whose snapshot is over 10 s old belongs to a killed refresher and is ignored.
     '  _topics_fresh=1',
-    '  if [ -n "$_topics_marker" ]; then [ -n "$(find "$_topics_snap" -newer "$_topics_marker" 2>/dev/null)" ] || _topics_fresh=0; fi',
+    '  if [ -n "$_topics_marker" ]; then [ "$_topics_snap" -nt "$_topics_marker" ] || _topics_fresh=0; fi',
     '  if [ "$_topics_fresh" -eq 0 ] || [ $((_topics_now - _topics_ts)) -ge "${_topics_window:-1}" ]; then',
     '    _topics_lock="$_topics_snap.lock"',
     // The lock holds its refresher's pid. A refresher killed mid-scan (a Stop, a SIGKILL of its group) leaves the lock behind: a pid that no longer answers `kill -0` (a builtin, no `ps`) or a pid file still empty after three ticks marks it stale, and it is taken over at once instead of stalling every drain on the machine.
@@ -100,7 +110,7 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     // Somebody else is refreshing: give them a moment. If what they wrote still cannot be trusted for this drain, assume peers and look again next tick.
     "      sleep 0.3",
     '      [ -r "$_topics_snap" ] || return 2',
-    '      if [ -n "$_topics_marker" ] && [ -z "$(find "$_topics_snap" -newer "$_topics_marker" 2>/dev/null)" ]; then return 0; fi',
+    '      if [ -n "$_topics_marker" ] && ! [ "$_topics_snap" -nt "$_topics_marker" ]; then return 0; fi',
     "    fi",
     "  fi",
     // The directory can vanish under a drain; that is a failed scan, not an empty group.
@@ -118,25 +128,42 @@ function waitForGroupMembersScript(platform: NodeJS.Platform): string {
     "_topics_drain_cleanup() {",
     '  rm -f "$_topics_marker"',
     '  [ -n "$_topics_marker_dir" ] || return 0',
-    '  [ -z "$(find "$_topics_marker_dir" -maxdepth 1 -name "topics-ps-marker-*" 2>/dev/null)" ] && rm -f "$_topics_marker_dir/topics-ps-snapshot-$(id -u)"',
+    '  [ -z "$(find "$_topics_marker_dir" -maxdepth 1 -name "topics-ps-marker-*" 2>/dev/null)" ] && rm -f "$_topics_marker_dir/topics-ps-snapshot-${_topics_uid:-$(id -u)}"',
     "  return 0",
     "}",
+    // The pause between two rounds. A Stop must not be slept through: the leader has to write the exit code before the SIGKILL that follows the grace. A long pause is therefore a `sleep` waited on with TERM trapped, which the Stop's TERM interrupts, and it is only taken while the stop file (written before that TERM, read with a builtin) is absent. Either one brings the once-a-second rounds back. The trap lasts as long as the `wait` and no more (DRAIN_IGNORES_TERM). The `sleep` is ours, so SIGKILL ends it: a TERM to a child that has not exec'd yet is discarded.
+    "_topics_drain_is_slow() {",
+    '  [ "$_topics_round" -ge "$_topics_fast_rounds" ] && ! { [ -n "$_topics_stop" ] && [ -e "$_topics_stop" ]; }',
+    "}",
+    "_topics_drain_pause() {",
+    "  if ! _topics_drain_is_slow; then",
+    "    _topics_round=$((_topics_round + 1)); sleep 1; return 0",
+    "  fi",
+    "  _topics_woken=0",
+    "  trap '_topics_woken=1; _topics_round=0' TERM",
+    `  sleep ${DRAIN_SLOW_SEC} </dev/null >/dev/null 2>&1 &`,
+    '  if [ -n "$_topics_stop" ] && [ -e "$_topics_stop" ]; then _topics_woken=1; else wait "$!"; fi',
+    '  trap "" TERM',
+    '  [ "$_topics_woken" -eq 0 ] || { kill -KILL "$!"; wait "$!"; }',
+    "} 2>/dev/null",
     "_topics_wait_for_group_members() {",
     "  _topics_scan_failures=0",
     // No marker outside the caller's temp dir: with TMPDIR gone the scan runs without files and needs none.
     '  _topics_marker_dir="${TMPDIR:-/tmp}"; [ -d "$_topics_marker_dir" ] || _topics_marker_dir=""',
     '  _topics_marker=""',
     '  if [ -n "$_topics_marker_dir" ]; then _topics_marker="$_topics_marker_dir/topics-ps-marker-$$"; { : > "$_topics_marker"; } 2>/dev/null || _topics_marker=""; fi',
+    "  _topics_round=0",
+    `  _topics_fast_rounds=${DRAIN_FAST_ROUNDS}`,
     "  while :; do",
-    // A peer that ends is seen within one second: the snapshot every waiting wrapper shares is renewed at that pace.
-    "    _topics_window=1",
+    // The age a shared snapshot may reach. One second while the rounds are fast, so a peer that ends is seen at once; half a slow pause afterwards, so the waiting wrappers go on sharing one `ps`.
+    `    _topics_window=1; if _topics_drain_is_slow; then _topics_window=${DRAIN_SLOW_SEC / 2}; fi`,
     "    _topics_group_has_peers",
     '    case "$?" in',
     "      0) _topics_scan_failures=0 ;;",
     '      1) _topics_drain_cleanup; return 0 ;;',
     '      *) _topics_scan_failures=$((_topics_scan_failures + 1)); [ "$_topics_scan_failures" -lt 30 ] || { _topics_drain_cleanup; return 0; } ;;',
     "    esac",
-    "    sleep 1",
+    "    _topics_drain_pause",
     "  done",
     "}",
   ].join("\n");
@@ -191,8 +218,10 @@ const START_UNLESS_STOPPING = `/bin/sh -c 'if [ -e "$1" ]; then exit 143; fi; sh
  *
  * Ignoring is right only here. The command has already ended, and what the
  * drain starts (mkdir, ps, rm, rmdir, sleep 1) runs in the foreground,
- * inherits the ignore and lasts a second at most. Earlier the ignore would
- * pass through exec and leave the command deaf to Stop, which is why the leader starts with `trap ':'`.
+ * inherits the ignore and lasts a second at most. The one exception is the
+ * long pause, which traps TERM to be woken by a Stop (`_topics_drain_pause`).
+ * Earlier the ignore would pass through exec and leave the command deaf to
+ * Stop, which is why the leader starts with `trap ':'`.
  */
 const DRAIN_IGNORES_TERM = `trap "" TERM`;
 
@@ -235,7 +264,7 @@ export function commandArgv(command: string, exitPath: string, stopPath: string,
     ].join("\n")
     : "_topics_watchdog=";
   // The watchdog is forked BEFORE the leader traps TERM (WATCHDOG BEFORE THE TERM TRAP, below).
-  const script = `${waitForGroupMembersScript(platform)}\n${watchdog}\ntrap ':' TERM\ntrap 'rc=$?; trap - EXIT; [ -z "$_topics_watchdog" ] || kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
+  const script = `${waitForGroupMembersScript(platform)}\n_topics_stop=$4\n${watchdog}\ntrap ':' TERM\ntrap 'rc=$?; trap - EXIT; [ -z "$_topics_watchdog" ] || kill "$_topics_watchdog" 2>/dev/null; ${DRAIN_IGNORES_TERM}; wait; _topics_wait_for_group_members; printf "%s\\n" "$rc" > "$3"; exit "$rc"' EXIT; ${START_UNLESS_STOPPING} "$4" "$1" -c "$2"; exit "$?"`;
   return [shell, "-c", script, "_", shell, command, exitPath, stopPath, ...(seconds && cap ? [cap.markPath, String(seconds)] : [])];
 }
 

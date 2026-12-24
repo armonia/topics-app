@@ -42,6 +42,10 @@ export interface UseDismissableOptions {
   /** Return focus to the trigger on close (default true). Skipped when the user
    *  has already moved focus outside the menu. */
   restoreFocus?: boolean;
+  /** Restore to `refs[0]` and not to what had the focus on open. For a level:
+   *  opened by hover, the focus was on the host's panel, and going back one step
+   *  means the row, not the top of the list. */
+  restoreToAnchor?: boolean;
   /** false = aprendosi NON caccia gli altri popover. Per le sotto-superfici che
    *  devono convivere con quella che le ospita. Default true. */
   exclusive?: boolean;
@@ -50,10 +54,10 @@ export interface UseDismissableOptions {
    *  another row of the host is a choice made there, and the host decides what
    *  it does; listed in `refs` instead they would make the host this popover's
    *  own node, and the registry would read every sibling level as its child. */
-  hostRefs?: Array<React.RefObject<HTMLElement | null>>;
+  hostRefs?: ReadonlyArray<{ readonly current: HTMLElement | null }>;
 }
 
-export function useDismissable({ open, onClose, refs, restoreFocus = true, exclusive = true, hostRefs }: UseDismissableOptions): void {
+export function useDismissable({ open, onClose, refs, restoreFocus = true, restoreToAnchor = false, exclusive = true, hostRefs }: UseDismissableOptions): void {
   // Latest values without re-subscribing the document listeners each render.
   const onCloseRef = useRef(onClose);
   const refsRef = useRef(refs);
@@ -89,7 +93,8 @@ export function useDismissable({ open, onClose, refs, restoreFocus = true, exclu
     // See `lib/contextMenuOrigin`.
     const active = document.activeElement as HTMLElement | null;
     triggerRef.current =
-      takeContextMenuOrigin()
+      (restoreToAnchor ? refsRef.current[0]?.current : null)
+      ?? takeContextMenuOrigin()
       ?? (active && active !== document.body ? active : null)
       ?? refsRef.current[0]?.current
       ?? null;
@@ -156,7 +161,7 @@ export function useDismissable({ open, onClose, refs, restoreFocus = true, exclu
       document.removeEventListener('touchstart', onPointer, true);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [open]);
+  }, [open, restoreToAnchor]);
 
   // Focus-restore on the open→closed transition, AND on an unmount while open.
   //

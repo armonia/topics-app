@@ -14,7 +14,7 @@ export function MoreActions({ testId, items }: { testId: string; items: readonly
   return (
     <>
       <Button icon={MoreHorizontal} variant="ghost" buttonRef={anchor} hasPopup="menu" expanded={open} testId={`${testId}-more`} className="coarse:min-h-11" onClick={() => setOpen((v) => !v)}>{tr('ag.moreActions')}</Button>
-      <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} minWidth={190} ariaLabel={tr('ag.moreActions')}>
+      <Menu open={open} anchorRef={anchor} onClose={() => setOpen(false)} ariaLabel={tr('ag.moreActions')}>
         <ObjectMenuItems entries={items} testId={testId} onPick={() => setOpen(false)} />
       </Menu>
     </>

@@ -650,6 +650,8 @@ test.describe("sidebar: an open project is one card", () => {
         await projectRow(page, OPEN).hover();
         expectOnNameLine(await placeOfChip(page, OPEN), false);
         await page.locator(`[aria-label="Topics sidebar"] button[aria-label="Expand ${OPEN}"]`).click();
+        // The chip re-measures while the row reopens: read it once it is still.
+        await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
       }
 
       // The chip opens the board filtered on the project, without folding it:
@@ -736,6 +738,12 @@ test.describe("sidebar: an open project is one card", () => {
     for (const kind of ["needsYou", "working", "pending"]) {
       await expect(menu.getByTestId(`project-board-menu-${kind}`)).toHaveText(/\d{2}/);
     }
+    await waitForLayoutSettled(page, '[data-testid="project-board-menu"]');
+    const column = (await page.locator('[aria-label="Topics sidebar"]').boundingBox())!;
+    const panel = (await menu.boundingBox())!;
+    expect(panel.x, "the dropdown starts inside the column").toBeGreaterThanOrEqual(column.x);
+    expect(panel.x + panel.width, "the dropdown ends inside the column").toBeLessThanOrEqual(column.x + column.width);
+    expect(await menu.evaluate((n) => n.scrollWidth - n.clientWidth), "a long line wraps, it is not cut").toBeLessThanOrEqual(0);
     await expect(projectBoard, "the chip that hides numbers opens the dropdown, not the board").toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("three-counts-menu-1440.png") });
     await page.getByTestId("project-board-menu-open").click();

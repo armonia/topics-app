@@ -1,0 +1,8 @@
+[Unit]
+Description=External check of the Topics primary
+[Service]
+Type=oneshot
+User=topics
+WorkingDirectory=/home/topics/topics-app
+ExecStart=/usr/local/bin/bun scripts/primary-watchdog.ts /home/topics/.topics/watchdog.json
+TimeoutStartSec=50
