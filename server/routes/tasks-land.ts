@@ -1,6 +1,8 @@
 /**
  * Landing a task on main: the queue, the auto lander, the land itself, deploy and publish.
  */
+import { cardOwners, isHeld, landOwners, markConflictForPerson, markConflictResolvedByAi, reviewChosenOnCard } from "../services/step-owners";
+import { branchHead } from "../services/branch-head";
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
@@ -82,7 +84,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    */
 
   function sendBackAfterLand(projectId: string, taskId: string, message: string): void {
-    if (!dispatcher) return;
+    // Taken, or its work is a person's: the card stays where the land left it, with the note already on it.
+    if (!dispatcher || svc.agentBarred(taskId)) return;
     const cur = svc.get(taskId, { projectId })?.task;
     if (cur && cur.status === "in_progress" && !cur.assignedTopicId) {
       try {
@@ -193,9 +196,25 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
    * node lane once its bar is measured. The land it queues is told not to
    * realign the branch: the bar measured the delivered commit.
    */
+  const VERDICT_REVIEW_MINUTES = 10;
   const autoLandBoard = (projectId: string): AutoLandBoard => {
     const settings = svc.getBoardSettings(projectId);
-    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: scheduledMinutes(projectId) > 0 };
+    return { autoMerge: settings.dispatchAutoMerge, declaredChecks: settings.reviewChecks.length, scheduledReview: scheduledMinutes(projectId) > 0, requireVerdict: true };
+  };
+  /** A card as the automatic land judges it: with who does each of its steps. */
+  const withOwners = <T extends { id: string; projectId: string }>(task: T) =>
+    ({ ...task, ...landOwners(db, task.id, svc.getBoardSettings(task.projectId).dispatchAutoMerge) });
+  /** The independent review's pace for this card, 0 = it does not run. */
+  const reviewMinutesFor = (t: Task): number => {
+    if (isHeld(db, t.id)) return 0;
+    const owners = cardOwners(db, t.id, svc.getBoardSettings(t.projectId).dispatchAutoMerge);
+    if (owners.review === "person") return 0;
+    const board = scheduledMinutes(t.projectId);
+    if (board > 0) return board;
+    // Off on the board, it still runs where a verdict is needed: the card asked for it, or would merge alone.
+    const wouldMerge = owners.approval !== "person"
+      && (t.labels.some((l) => l.label === "invisibile") || sightDelegatedNow(svc, t.projectId, t.id));
+    return reviewChosenOnCard(db, t.id) || wouldMerge ? VERDICT_REVIEW_MINUTES : 0;
   };
   const waitStall = createLandStall({ maxMs: opts?.landWaitCapMs ?? 3 * 60 * 60_000 });
   const handToPerson = landHandToPerson(svc, broadcastToAll);
@@ -206,7 +225,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // `Task` has no `archived` field and `svc.get` serves archived cards too:
       // the flag is read from the row, at the moment of asking.
       const row = db.query("SELECT archived FROM tasks WHERE id = ?").get(taskId) as { archived?: number } | null;
-      return { ...got, task: { ...got.task, archived: !!row?.archived } } as ReturnType<Parameters<typeof createAutoLander>[0]["read"]>;
+      return { ...got, task: { ...withOwners(got.task), archived: !!row?.archived } } as ReturnType<Parameters<typeof createAutoLander>[0]["read"]>;
     },
     board: (projectId) => autoLandBoard(projectId),
     land: (projectId, taskId, recheck) => enqueueLand(projectId, taskId, { noRealign: true, recheck }),
@@ -217,6 +236,17 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // for `landIntent: "auto"`: the verdict used to only reach the server log.
     noteStaleChecks: createStaleChecksNoter(svc),
     files: opts?.deliveryFiles,
+    head: async (taskId) => {
+      const task = svc.get(taskId)?.task;
+      if (!opts?.integrationRepo || !task?.deliveryBranch) return undefined;
+      const repo = await opts.integrationRepo(taskId);
+      return repo ? branchHead(repo, task.deliveryBranch) : undefined;
+    },
+    headMoved: (taskId) => {
+      void capturaConsegna(taskId)
+        .then(() => { const fresh = svc.get(taskId)?.task; if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh }); })
+        .catch((err) => console.warn(`[auto-land] ${taskId.slice(0, 8)}: new head not captured:`, err));
+    },
     referenced: opts?.deliveryReferenced,
     personPaths: (projectId) => readWorkflowRules(db, projectId).personPaths, sightDelegated: (taskId, projectId) => sightDelegatedNow(svc, projectId, taskId),
     // A board with a CI phase (before or after the land) does not wait for every open turn on the server: a
@@ -292,6 +322,17 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     // Same cap the checks gate holds: a second serialization held review cards still.
     maxConcurrent: checksLanes(),
     remeasureStore: sqliteRemeasureStore(db),
+    conflictOwner: (taskId) => {
+      const projectId = svc.get(taskId)?.task.projectId;
+      return projectId ? cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict : "ai";
+    },
+    onConflictSentBack: (taskId) => markConflictResolvedByAi(db, taskId),
+    onConflictForPerson: (taskId, commit) => {
+      if (!markConflictForPerson(db, taskId, commit)) return;
+      svc.addComment({ taskId, author: "system", kind: "service", content: "La consegna è in conflitto con main e il conflitto è tuo: tocca a una persona risolverlo." });
+      const fresh = svc.get(taskId)?.task;
+      if (fresh) broadcastToAll({ type: "task:updated", projectId: fresh.projectId, task: fresh });
+    },
     githubCiGreen: async (t) => !!t.deliveryCommit && commitCiGreen((await opts?.integrationRepo?.(t.id).catch(() => null)) || "", t.deliveryCommit),
   });
   const { unmeasuredInReview, remeasureInReview, probeConflict } = reviewSweep;
@@ -351,7 +392,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
   };
 
   function startScheduledPass(t: Task, immediate = false): void {
-    const minutes = scheduledMinutes(t.projectId);
+    const minutes = reviewMinutesFor(t);
     if (minutes <= 0 || scheduledRunning.size >= MAX_SCHEDULED_PASSES || scheduledRunning.has(t.id)) return;
     // The pass runs tests and a model session outside the checks gate: it yields to the same brake (swap, load, memory floor) and to the day cap. The next sweep asks again.
     if (memoryBrakeHolds(opts?.checksMemoryFloor)) return;
@@ -464,7 +505,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!got) return false;
         const row = db.query("SELECT archived FROM tasks WHERE id = ?").get(c.id) as { archived?: number } | null;
         // The same verdict the land asks, with the review's row already in the bar: a person who spoke, a question, open steps still hold.
-        const verdict = autoLandVerdict({ ...got.task, archived: !!row?.archived } as Parameters<typeof autoLandVerdict>[0], autoLandBoard(c.projectId), got.comments);
+        const verdict = autoLandVerdict({ ...withOwners(got.task), archived: !!row?.archived } as Parameters<typeof autoLandVerdict>[0], autoLandBoard(c.projectId), got.comments);
         if (!verdict.ok) return false;
         try {
           svc.addComment({ taskId: c.id, author: "system", kind: "service", content: `Chiusa dal ripasso a orario senza land: ${proof}.` });
@@ -478,6 +519,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
         if (!got || got.task.status !== "review") return false;
         const row = db.query("SELECT archived FROM tasks WHERE id = ?").get(c.id) as { archived?: number } | null;
         // Read again at the moment of closing: a person who spoke since the pass read the thread, a question, an archived card, still hold.
+        const owners = withOwners(got.task);
+        if (owners.held || owners.owners.approval === "ai_ask" || got.task.autoMergeIntent === "no") return false;
         if (row?.archived || (got.task.humanAsk ?? "").trim() || personSpokeSinceReview(got.task.reviewAt ?? null, got.comments)) return false;
         try {
           svc.addComment({ taskId: c.id, author: "system", kind: "service", content: `Chiusa dal ripasso a orario senza land: la card non ha un commit e nel thread c'è la prova (${proof}).` });
@@ -560,6 +603,8 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // One card per turn of the loop: the whole sweep used to run as a single block (`await` of settled work only
       // yields microtasks), holding timers, requests and sockets for seconds on a board with many review cards.
       await yieldToLoop();
+      // "I'll take it": nothing automatic touches the card (KANBAN-RECON-04).
+      if (isHeld(db, t.id)) continue;
       // A card the bounce cap handed to a person is left alone: no bounce, no pass, no land, unless a person asked to land it since.
       // Read from the row: the list carries a preview of the description.
       if (t.landIntent !== "human" && isHeldByBounceCap((db.query("SELECT description FROM tasks WHERE id = ?").get(t.id) as { description?: string | null } | null)?.description)) continue;
@@ -600,7 +645,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
       // The scheduled review (off unless the board turns it on) judges a green card in the background; its
       // clearing row is what lets the automatic land's verdict say yes, for a card with the label or without.
       const reviewOn = scheduledMinutes(t.projectId) > 0;
-      if (reviewOn && t.checksState === "pass") startScheduledPass(t);
+      if (t.checksState === "pass") startScheduledPass(t);
       if (!(reviewOn || sightDelegatedNow(svc, t.projectId, t.id) ? t.checksState === "pass" : t.labels.some((l) => l.label === "invisibile") && t.checksState === "pass")) continue;
       asked += 1;
       await autoLander.tryLand(t.projectId, t.id, { quiet: true });
@@ -1154,7 +1199,11 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
             return !!fresh && fresh.status === "done" && fresh.doneActor === "human";
           } catch { return closedByHuman; }
         })();
-        if (nowClosedByHuman) {
+        const conflictOwner = cardOwners(db, taskId, svc.getBoardSettings(projectId).dispatchAutoMerge).conflict;
+        if (!nowClosedByHuman && (conflictOwner === "person" || svc.agentBarred(taskId))) {
+          markConflictForPerson(db, taskId, toMerge);
+          svc.addComment({ taskId, author: "system", content: `${prConflictLine}Non ho landato niente: il conflitto tocca a una persona.` });
+        } else if (nowClosedByHuman) {
           svc.addComment({
             taskId, author: "system",
             content: rc
@@ -1162,6 +1211,7 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
               : `${prConflictLine}La card resta chiusa (l'ha chiusa una persona): landa a mano dal branch, o riapri tu stesso la card se va rifatta.`,
           });
         } else {
+          if (conflictOwner === "ai_ask") markConflictResolvedByAi(db, taskId);
           const sentBack = svc.update({
             taskId, actor: "human", by: "system", projectId,
             patch: { status: "in_progress" },

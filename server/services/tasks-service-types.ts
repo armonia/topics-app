@@ -633,6 +633,8 @@ export interface TaskService {
    * prende la macchina, non la board.
    */
   hasHeavyInFlight(): boolean;
+  /** No agent may start or resume on this card: a person took it, or its work is a person's. */
+  agentBarred(taskId: string): boolean;
   /**
    * Quanti agenti sono VIVI adesso su questa macchina (`projectId: null`) o su
    * una board sola.

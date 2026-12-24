@@ -34,6 +34,7 @@ import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
+import { CardTurnLine } from './StepOwners';
 import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
@@ -1700,6 +1701,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           )}
         </div>
       )}
+      {!titleOnly && <CardTurnLine task={task} locale={locale} />}
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}

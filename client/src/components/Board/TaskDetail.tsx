@@ -56,6 +56,7 @@ import { DeliveryPanel, DeliveryBanners } from './TaskDeliveryBand';
 import { IdentityCard, TaskTabsBar, TaskTopBar } from './TaskHeader';
 import { ReviewDecisionDock, TaskHeadStrip } from './TaskHeadStrip';
 import { TaskDetailsPanel } from './TaskMetadata';
+import { StepOwnersChip } from './StepOwners';
 import { MailWaitBanner } from '../MailWaits/MailWaitBanner';
 import { TaskComposer, ThreadRows } from './TaskThread';
 
@@ -824,7 +825,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     finally { setBusy(false); }
   };
   // Per-card auto-merge override ("follow the board" / "yes" / "no"), human-only.
-  const changeAutoMergeIntent = async (next: 'board' | 'yes' | 'no') => {
+  const changeAutoMergeIntent = async (next: 'board' | 'yes' | 'no' | 'ai_ask') => {
     if (!task || busy || (task.autoMergeIntent ?? 'board') === next) return;
     setBusy(true);
     try { await boardApi.update(projectId, taskId, { autoMergeIntent: next }); setError(null); await load(); onChanged(); }
@@ -1391,7 +1392,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
+          setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr}
+          turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
       {!phoneLead && tabsBar()}
       <div className={`flex min-h-0 flex-1 ${twoCol ? 'flex-row' : 'flex-col'}`}>

@@ -19,7 +19,7 @@ import { parseTaskPatch } from "./task-patch";
 import { updateAppSettings } from "../services/app-settings";
 import { closeDatabase, initDatabase } from "../db";
 import { createTaskService, type TaskService } from "../services/tasks";
-import { freshDb, makeCtx, call } from "./tasks-test-support";
+import { freshDb, makeCtx, call, stubIndependentVerdict } from "./tasks-test-support";
 import type { TaskFile } from "../../shared/task-labels";
 
 const MERGED = {
@@ -53,7 +53,7 @@ describe("a delivery that needs no one lands itself", () => {
   let merges: Array<{ taskId: string; delivery: unknown }>;
   const cwd = mkdtempSync(join(tmpdir(), "tasks-autoland-"));
 
-  beforeEach(() => { db = freshDb(); svc = createTaskService(db); broadcasts = []; merges = []; skip = false; });
+  beforeEach(() => { db = freshDb(); stubIndependentVerdict(db); svc = createTaskService(db); broadcasts = []; merges = []; skip = false; });
   afterAll(() => { rmSync(cwd, { recursive: true, force: true }); });
 
   async function deliver(k: Knobs = {}, patch: Record<string, unknown> = {}, how: { global?: boolean } = {}) {

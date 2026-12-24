@@ -180,6 +180,11 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
         if (body?.delegateSightOk === true && !(await isVerifiedPerson(req, ctx.db))) {
           return json(personOnlyBody("switching the delegated sight-ok"), 403);
         }
+        // The merge switch is the board's `approval` default (KANBAN-RECON-03): only a person moves it.
+        if (typeof body?.dispatchAutoMerge === "boolean" && body.dispatchAutoMerge !== svc.getBoardSettings(projectId).dispatchAutoMerge
+          && !(await isVerifiedPerson(req, ctx.db))) {
+          return json(personOnlyBody("changing who approves merges on a board"), 403);
+        }
         // More checks than the cap: say so, do not truncate. On 12/08 a board
         // declared its six gates, five were saved, and the dropped one was
         // `test:unit`, the only one that found the reds that night. The board kept

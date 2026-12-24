@@ -111,7 +111,7 @@ export function SubtaskNode({ projectId, node, depth, onOpenTask }: {
 export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, changeModel, changeNode, changePriority, changeTopicsRouting, drawerRouting, labelBtnRef, labelMenuOpen, machines, modelBtnRef, modelMenuOpen, modelTrigger, nodeBtnRef, nodeMenuOpen, nodePickerLocked, nodes, onOpenTask, prioBtnRef, prioMenuOpen, setLabelMenuOpen, setModelMenuOpen, setNodeMenuOpen, setPrioMenuOpen, shownEffort, task, toggleLabel, toggleStayLocal, tr, workAncestorId, workChip }: {
   boardDispatchModel: string | null;
   busy: boolean;
-  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no') => Promise<void>;
+  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no' | 'ai_ask') => Promise<void>;
   changeModel: (model: string | null) => Promise<void>;
   changeNode: (machineId: string | null) => Promise<void>;
   changePriority: (p: number) => Promise<void>;
@@ -324,7 +324,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
                 {task.stayLocal && <Check className="h-3 w-3 shrink-0 text-emerald-400" />}
               </button>
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted border-t border-white/10">{tr('board.task.autoMerge.heading')}</p>
-              {(['board', 'yes', 'no'] as const).map((v) => (
+              {(['board', 'yes', 'ai_ask', 'no'] as const).map((v) => (
                 <button
                   key={v} role="menuitemradio" aria-checked={(task.autoMergeIntent ?? 'board') === v} disabled={busy}
                   data-testid={`task-auto-merge-${v}`}
@@ -557,7 +557,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   addingSub: boolean;
   boardDispatchModel: string | null;
   busy: boolean;
-  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no') => Promise<void>;
+  changeAutoMergeIntent: (next: 'board' | 'yes' | 'no' | 'ai_ask') => Promise<void>;
   changeModel: (model: string | null) => Promise<void>;
   changeNode: (machineId: string | null) => Promise<void>;
   changePriority: (p: number) => Promise<void>;

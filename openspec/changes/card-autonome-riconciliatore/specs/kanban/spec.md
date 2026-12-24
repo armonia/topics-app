@@ -27,7 +27,9 @@ Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritt
 
 I passi `work`, `review`, `approval`, `conflict` SHALL avere un responsabile tra `ai`, `person`, `ai_ask`. La board SHALL avere un default per passo e la card SHALL poterlo cambiare in qualunque momento; la scelta della card vince. Un cambio SHALL valere dal giro successivo senza perdere ramo, commit, file non committati o thread.
 
-Solo una persona SHALL poter cambiare chi fa un passo, sulla board o sulla card, e usare «La prendo io» o «Ridalla all'AI»: la richiesta di un agente o di una chat (anche via API o MCP) SHALL essere rifiutata, in qualunque direzione, così nessun agente può togliere `person`.
+Solo una persona SHALL poter cambiare chi fa un passo sulla board, e sulla card togliere `person` (verso `ai`, `ai_ask` o il default) o usare «Ridalla all'AI»: la richiesta di un agente o di una chat (anche via API o MCP) SHALL essere rifiutata, così nessun agente può togliere `person`.
+
+Il verso opposto è aperto alla chat: quando la persona lo scrive («questa la faccio io»), la chat SHALL poter impostare `person` a suo nome, su un passo o sull'intera card, con la sua frase citata e mostrata sulla card. Senza la frase la richiesta SHALL essere rifiutata.
 
 I default di una board SHALL essere `work = ai`, `review = ai`, `conflict = ai`; `approval` SHALL seguire l'interruttore di unione automatica della board (`ai` acceso, `person` spento). La scelta di `approval` sulla card e `auto_merge_intent` (KANBAN-127) SHALL essere un solo dato: `no` = `person`, `yes` = `ai`, `board` = default della board; `ai_ask` è il quarto valore. Con `no` la card resta in review qualunque sia il verdetto, anche con l'interruttore acceso.
 
@@ -47,6 +49,16 @@ Con `approval = ai` il server SHALL unire solo se sulla testa ATTUALE del ramo c
 - **GIVEN** una card con `approval = person`
 - **WHEN** un agente manda `auto_merge_intent = yes` sulla propria card
 - **THEN** la richiesta è rifiutata e `approval` resta `person`
+
+#### Scenario: la chat passa la card alla persona
+- **GIVEN** la persona scrive in chat «questa la faccio io»
+- **WHEN** la chat imposta `person` citando la frase
+- **THEN** la card è della persona e mostra la frase
+
+#### Scenario: la chat non può ridare all'AI
+- **GIVEN** una card con `review = person`
+- **WHEN** una chat chiede `review = ai`
+- **THEN** la richiesta è rifiutata; la persona, dal comando sulla card, può
 
 #### Scenario: cambio a metà
 - **GIVEN** una card con `review = person` in attesa di revisione
@@ -205,7 +217,7 @@ KANBAN-RECON-07 (rossi che non dipendono dal codice) NON SHALL contare.
 
 ### Requirement: KANBAN-127 — Auto-merge can be set per card: follow the board, yes, no
 
-A card SHALL carry an auto-merge intent of `board` (default), `yes` or `no`, changed only by a person (card creation, API, drawer), never by an agent or a chat. The intent is the card's choice for the `approval` step of KANBAN-RECON-03, one stored value and not a second switch: `no` is `person`, `yes` is `ai`, `board` follows the board default, and `ai_ask` is a fourth value. `yes` lands a technical card even when the board switch is off, only with the board's own green CI and an independent positive verdict on the current head; `no` keeps it in review even when the switch is on. Labels, the reserved classes and `classifyDelivery` rules always win over `yes`.
+A card SHALL carry an auto-merge intent of `board` (default), `yes`, `no` or `ai_ask`, changed only by a person (card creation, API, drawer), never by an agent or a chat, except that a chat MAY set `no` on a person's quoted words (KANBAN-RECON-03). The intent is the card's choice for the `approval` step of KANBAN-RECON-03, one stored value and not a second switch: `no` is `person`, `yes` is `ai`, `board` follows the board default, and `ai_ask` is a fourth value. `yes` lands a technical card even when the board switch is off, only with the board's own green CI and an independent positive verdict on the current head; `no` keeps it in review even when the switch is on. Labels, the reserved classes and `classifyDelivery` rules always win over `yes`.
 
 #### Scenario: the drawer shows the choices
 - **GIVEN** an open task drawer

@@ -287,6 +287,26 @@ export async function callWaitForCondition(
   return `task ${toolArgs.task_id} released to the queue, waiting${until}. It will be re-dispatched automatically. Your turn is done — do not move it to review.`;
 }
 
+/**
+ * "I'll do this one": the chat hands the card (or one step) to the person, with their words.
+ * There is no way back from here: giving it to the AI again is the person's, on the card.
+ */
+export async function callHandCardToPerson(
+  args: ParsedArgs,
+  toolArgs: { task_id?: unknown; quote?: unknown; step?: unknown },
+  fetchImpl: typeof fetch = fetch,
+): Promise<string> {
+  if (typeof toolArgs?.task_id !== "string" || !toolArgs.task_id) throw new Error("hand_card_to_person: 'task_id' (string) is required");
+  if (typeof toolArgs?.quote !== "string" || !toolArgs.quote.trim()) throw new Error("hand_card_to_person: 'quote' (the person's own words) is required");
+  const body: Record<string, unknown> = { quote: toolArgs.quote };
+  if (typeof toolArgs.step === "string" && toolArgs.step) body.step = toolArgs.step;
+  const path = `/api/sessions/${encodeURIComponent(args.sessionKey)}/tasks/${encodeURIComponent(toolArgs.task_id)}/person`;
+  await httpJson(args, "POST", path, body, fetchImpl);
+  return body.step
+    ? `the ${String(body.step)} step of task ${toolArgs.task_id} is now the person's. Only they can give it back to the AI, from the card.`
+    : `task ${toolArgs.task_id} is now in the person's hands: no automation touches it. Only they can give it back, from the card.`;
+}
+
 export async function callWaitForMail(
   args: ParsedArgs,
   toolArgs: { mailbox?: unknown; from?: unknown; subject_contains?: unknown; thread_id?: unknown; in_reply_to?: unknown; since?: unknown; expires_at?: unknown; expires_in_minutes?: unknown; task_id?: unknown },
