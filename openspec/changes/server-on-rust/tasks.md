@@ -56,19 +56,31 @@ Il port di S1 aspetta l'unione della PR #5282.
 ## Barra di ciascuna fetta, oltre a quella comune
 
 ### S1. Porta d'ingresso
-- [ ] Il server Rust ascolta, serve bundle e SPA, inoltra a Bun HTTP, SSE e
+- [x] Il server Rust ascolta, serve bundle e SPA, inoltra a Bun HTTP, SSE e
       WebSocket senza bufferizzare.
-- [ ] Bun riceve l'indirizzo vero del chiamante solo dal front (canale privato o
+- [x] Bun riceve l'indirizzo vero del chiamante solo dal front (canale privato o
       segreto per avvio); da chiunque altro lo ignora. I casi LAN di
       `boundary.test.ts` sono verdi.
 - [x] Casi su Bun: SSE di `/api/chat` consegnato pezzo per pezzo, frame binari
       del terminale, compressione verso un dispositivo appaiato, indirizzo vero
       del chiamante.
-- [ ] Nuovi casi: TLS, listener del tunnel.
-- [ ] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
+- [x] Nuovi casi: TLS, listener del tunnel.
+- [x] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
       protezioni della 200).
-- [ ] Se il front muore, il riavvio riporta il servizio senza perdere turni.
-- [ ] Sovraccosto misurato: PSS del front e ms aggiunti per richiesta.
+- [x] Se il front muore, il riavvio riporta il servizio senza perdere turni.
+- [x] Sovraccosto misurato: PSS del front e ms aggiunti per richiesta.
+
+Misurato il 24/12 in un container Linux (NO_TLS, client sulla stessa macchina):
+
+- memoria aggiunta: PSS del front 2,4-4 MB a riposo, 4,5-8 MB sotto carico
+  (`load.ts` con `TOPICS_RUST_FRONT=1`); Bun resta dov'era;
+- CPU del front: 0-1,1% di un core nelle fasi di `load.ts`;
+- ms per richiesta (2000 in sequenza, p50 Bun -> con front): asset 0,10 -> 0,23;
+  `/api/app-settings` 0,27 -> 0,40; `/api/topics` 0,15 -> 0,23;
+  `/api/all-boards/tasks` 0,47 -> 0,65.
+
+Costo di S1: circa 1.000 righe di Rust, circa 300 aggiunte al server TypeScript
+e 370 di test; circa un'ora e mezza di una sessione di agente.
 
 ### S2. Cancello di accesso
 - [ ] Host, Origin, identità, ospite, schermo e nodo decisi in Rust; `devices`
