@@ -273,8 +273,7 @@ export interface DispatcherDeps {
    */
   checksRunning?: () => number;
   machineTurns?: { hold(sessionKey: string): boolean; full(): boolean }; // the machine-wide turn ceiling (turn-ceiling.ts)
-  /** The task's checks run gave its lane back and only waits on the pull request CI
-   *  (KANBAN-84): its turn holds no memory here, so admission does not reserve any. */
+  /** Its checks run only waits on the pull request CI (KANBAN-84): the turn holds no memory here, so admission reserves none. */
   checksOffLane?: (taskId: string) => boolean;
   /** Drive ONE headless turn to completion; resolves when the turn ends. */
   /**
