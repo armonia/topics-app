@@ -79,6 +79,25 @@ async function createTopic(name: string): Promise<string> {
   return ((await res.json()) as { id: string }).id;
 }
 
+/**
+ * A terminal on this computer. The first one of a server also starts the PTY
+ * bridge: on a cold machine that outlasts the route's wait, which answers 502
+ * and expects the client to ask again.
+ */
+async function openTerminal(): Promise<string> {
+  const headers = { ...json, "x-idempotency-key": crypto.randomUUID() };
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const res = await fetch(`${target.base}/api/terminal/sessions`, { method: "POST", headers, body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }) });
+    if (res.status === 502 && Date.now() < deadline) {
+      await Bun.sleep(250);
+      continue;
+    }
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { id: string }).id;
+  }
+}
+
 const revoke = (device: Device) => fetch(`${target.base}/api/auth/devices/${device.id}`, { method: "DELETE" });
 
 describe.skipIf(!lanNeeded)("owner", () => {
@@ -204,11 +223,7 @@ describe.skipIf(!lanNeeded)("revocation while a socket is open", () => {
     {
       name: "owner, terminal socket",
       make: asOwner,
-      path: async () => {
-        const res = await fetch(`${target.base}/api/terminal/sessions`, { method: "POST", headers: json, body: JSON.stringify({ cwd: target.home, cols: 80, rows: 24 }) });
-        const body = (await res.json()) as { id?: string; session?: { id: string } };
-        return `/ws/terminal/${body.id ?? body.session!.id}`;
-      },
+      path: async () => `/ws/terminal/${await openTerminal()}`,
     },
   ];
   for (const c of sockets) {
