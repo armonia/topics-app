@@ -76,6 +76,29 @@ describe("(d) a screenshot asked by the cloud", () => {
     expect(await node.fetchMedia({ path: join(root, "elsewhere.png") })).toBeNull();
   });
 
+  test("after a restart: the answered request is not shot again, the pending one is", async () => {
+    const cfg = bridgeConfig({ env: { TOPICS_MAC_BRIDGE: "1" }, home: root });
+    const shots: string[] = [];
+    const bridge = createMacBridgeWiring({ stateDir: root, repoPathOfTask: () => null, cfg, shoot: async (url, out) => { shots.push(url); writeFileSync(out, "PNGDATA"); } })!;
+    const cloud = fakeCloud();
+    const parts = { api: cloud.api, repoPathOfTask: () => null, git: fakeGit, bridge: bridge.cloud, statePath: join(root, "restart-runs.json") };
+    const { runId } = await createCloudNodeClient(parts).createRun({ body });
+    const token = /token=([A-Za-z0-9_\-.]+)/.exec(cloud.prompt())![1]!;
+    const ask = (page: string) => `[[mac-bridge screenshot token=${token} url=https://example.com/${page}]]`;
+    cloud.events.push(
+      say("e1", ask("answered")),
+      { type: "user", uuid: "e2", message: { content: "Mac bridge: the screenshot of https://example.com/answered is attached to the card's thread." } } as CloudEvent,
+      say("e3", ask("pending")),
+    );
+    await createCloudNodeClient(parts).readRun({ runId });
+    expect(shots).toEqual(["https://example.com/pending"]);
+    // A finished session is not written to: a message would start it again.
+    cloud.events.push(say("e4", ask("late")), { type: "result", subtype: "success", uuid: "e5", result: "ok" } as CloudEvent);
+    const sent = cloud.sent.length;
+    await createCloudNodeClient(parts).readRun({ runId });
+    expect(cloud.sent.length).toBe(sent);
+  });
+
   test("a token of another card is refused: nothing is shot", async () => {
     const cfg = bridgeConfig({ env: { TOPICS_MAC_BRIDGE: "1" }, home: root });
     const shots: string[] = [];
