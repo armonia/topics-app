@@ -48,7 +48,7 @@ pub fn list_landing_audit_candidates(db: &Connection, now_iso: &str) -> Result<V
     let read = || -> rusqlite::Result<Vec<AuditTask>> {
         let mut query = db.prepare(QUERY)?;
         let rows = query.query_map([iso_time(now - SETTLED_LANDING_RECHECK_MS)], candidate)?;
-        rows.collect()
+        rows.collect::<Result<Vec<_>, topics_server_core::rusqlite::Error>>()
     };
     read().map_err(|error| error.to_string())
 }

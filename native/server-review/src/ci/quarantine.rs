@@ -1,0 +1,69 @@
+//! The state of the CI quarantine (`shared/ci-quarantine.ts`): what its readers
+//! in the server need. What enters and leaves it is decided by the scripts of CI.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use super::js;
+
+pub const RELEASE_AFTER_GREENS: i64 = 5;
+pub const MAX_ENTRIES: usize = 10;
+pub const MAX_AGE_DAYS: i64 = 14;
+pub(super) const DAY_MS: i64 = 86_400_000;
+
+/// One quarantined file, or `gate:<name>`.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub id: String,
+    /// `flaky` or `intermittent`.
+    pub cause: Option<String>,
+    /// ISO date it entered.
+    pub since: String,
+    pub sha: Option<String>,
+    pub run: Option<String>,
+    pub log: Option<String>,
+    /// Who repairs it.
+    pub owner: Option<String>,
+}
+
+/// The entries of a state; one that cannot be read is empty, which is the strict gate.
+pub fn quarantine_entries(text: Option<&str>) -> Vec<Entry> {
+    let raw = text.and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or_default();
+    let known = |e: &&Value| e["id"].is_string() && e["since"].is_string();
+    let field = |e: &Value, name: &str| e[name].as_str().map(str::to_string);
+    raw["entries"]
+        .as_array()
+        .map(|entries| {
+            entries
+                .iter()
+                .filter(known)
+                .map(|e| Entry {
+                    id: field(e, "id").unwrap_or_default(),
+                    cause: field(e, "cause"),
+                    since: field(e, "since").unwrap_or_default(),
+                    sha: field(e, "sha"),
+                    run: field(e, "run"),
+                    log: field(e, "log"),
+                    owner: field(e, "owner"),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The cap, in words for a person. Empty: the quarantine is healthy.
+pub fn quarantine_alarms(entries: &[Entry], now: i64) -> Vec<String> {
+    let mut out = Vec::new();
+    if entries.len() > MAX_ENTRIES {
+        out.push(format!("{} file in quarantena (tetto {MAX_ENTRIES}): la CI sta nascondendo troppi rossi", entries.len()));
+    }
+    for e in entries {
+        let Some(since) = js::date_parse(&e.since) else { continue };
+        let days = (now - since).div_euclid(DAY_MS);
+        if days > MAX_AGE_DAYS {
+            out.push(format!("{} è in quarantena da {days} giorni (tetto {MAX_AGE_DAYS}): va riparato o tolto", e.id));
+        }
+    }
+    out
+}
