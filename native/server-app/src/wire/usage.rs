@@ -13,20 +13,23 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::WaitingStore;
-use topics_server_chat::ports::ConsumptionSources;
 use topics_server_chat::api::SessionConsumptionService;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{Ctx, Reply};
+use topics_server_agents_around::terminals::terminal_bridge_socket;
+use topics_server_metering::machine::fleet::{own_cpu_ms, Fleet};
 use topics_server_metering::money::api::{backfill_card_actions, unknown_priced_models};
 use topics_server_providers::registry::small::NATIVE_USAGE;
 use topics_server_system_around::api::{author_for_sender, merge_channel_person, parse_sender, sender_allowed};
 use topics_server_system_around::security::ports::Orgs;
-use topics_server_tasks::side::cards::live_weight::CardLiveWeights;
+use topics_server_tasks::side::cards::live_weight::{CardLiveWeights, CardLoadSample};
 use topics_server_usage::top_sessions::{self, Scanner};
 use topics_server_usage::{js, Env, Route, Usage};
 
 use crate::App;
+
+mod consumption;
 
 /// How long one transcript scan is reused.
 const TOP_SESSIONS_TTL_MS: i64 = 60_000;
@@ -34,10 +37,6 @@ const TOP_SESSIONS_TTL_MS: i64 = 60_000;
 const SEND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 /// The bodies these routes read are a few fields.
 const MAX_BODY: usize = 1024 * 1024;
-
-/// Where the live sources of `/api/usage/consumption` come from. The wiring that
-/// has them (processes, terminals, cards, CLI pids) puts one in the registry.
-pub struct ConsumptionSlot(pub Arc<dyn ConsumptionSources + Send + Sync>);
 
 struct TopCache {
     at: i64,
@@ -57,6 +56,10 @@ pub fn install(app: &Arc<App>) {
     // The card sampler reads the same instance: one history of the rates.
     if app.services.find::<SessionConsumptionService>().is_none() {
         app.services.put(Arc::new(SessionConsumptionService::default()));
+    }
+    // One ledger of the live weights: capacity reads the same instance.
+    if app.services.find::<Mutex<CardLiveWeights>>().is_none() {
+        app.services.put(Arc::new(Mutex::new(CardLiveWeights::default())));
     }
 }
 
@@ -119,7 +122,58 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/usage/top-sessions/send", send)
 }
 
-pub fn start(_app: &Arc<App>) {}
+/// The dispatcher's beat of `boot/governor.ts`.
+const WEIGHT_BEAT: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub fn start(app: &Arc<App>) {
+    register_bridge_sockets(app);
+    let app = Arc::downgrade(app);
+    tokio::spawn(async move {
+        let mut beat = tokio::time::interval(WEIGHT_BEAT);
+        beat.tick().await;
+        loop {
+            beat.tick().await;
+            let Some(app) = app.upgrade() else { return };
+            if let Err(error) = tokio::task::spawn_blocking(move || sample_card_weights(&app)).await {
+                eprintln!("[card-live-weight] sample failed: {error}");
+            }
+        }
+    });
+}
+
+/// The bridges are found in the process table by the socket on their command
+/// line (`registerFleetSocket`): what they spawned is attributed through them.
+fn register_bridge_sockets(app: &App) {
+    let Some(fleet) = app.services.find::<Fleet>() else { return };
+    let var = |name: &str| std::env::var(name).ok();
+    let cwd = std::env::current_dir().unwrap_or_default().to_string_lossy().into_owned();
+    let data_dir = ["DATA_DIR", "TOPICS_DATA_DIR"].iter().find_map(|k| var(k).filter(|v| !v.is_empty()));
+    let platform = topics_server_agents_around::terminals::pty_bridge_platform::node_platform();
+    fleet.register_socket("pty-bridge", &terminal_bridge_socket::socket_path(&var, &cwd, platform));
+    fleet.register_socket("ai-bridge", &topics_server_claude_code::bridge::client::socket_path(&cwd, data_dir.as_deref()));
+}
+
+/// `sampleCardLiveWeights`: the attribution on the table the beat took, then
+/// each card's memory, processor and disk into the ledger. Blocking.
+fn sample_card_weights(app: &Arc<App>) {
+    let Some(weights) = app.services.find::<Mutex<CardLiveWeights>>() else { return };
+    let sources = match consumption::Sources::find(app) {
+        Ok(sources) => sources,
+        Err(missing) => return eprintln!("[card-live-weight] not wired: {missing}"),
+    };
+    let service = app.services.get::<SessionConsumptionService>();
+    let before = own_cpu_ms();
+    if let Err(error) = sources.read(&app.ctx.db, &service) {
+        return eprintln!("[card-live-weight] sample failed: {error}");
+    }
+    let spent = own_cpu_ms().zip(before).map_or(0.0, |(after, before)| after - before);
+    let loads: Vec<CardLoadSample> = service
+        .card_loads()
+        .into_iter()
+        .map(|l| CardLoadSample { task_id: l.task_id, mem_mb: l.mem_mb, cpu_pct: l.cpu_pct, pids: l.pids })
+        .collect();
+    weights.lock().unwrap_or_else(PoisonError::into_inner).note_sample(&loads, sources.table_at(), spent, now_ms());
+}
 
 fn not_wired(what: &str) -> Response {
     eprintln!("[solo] not wired: {what}");
@@ -334,14 +388,18 @@ async fn sessions() -> Response {
 
 async fn consumption(app: Option<Arc<App>>, ctx: Ctx) -> Response {
     let Some(app) = app else { return Reply::error(503, "Shutting down") };
-    let Some(sources) = app.services.find::<ConsumptionSlot>() else { return not_wired("server-chat::ConsumptionSources") };
-    let service = app.services.get::<SessionConsumptionService>();
-    let read = ctx.db.read(move |db| {
-        let live = topics_server_chat::checks::session_consumption_wiring::LiveConsumption { db, sources: &*sources.0 };
-        Ok(service.read(&live, None))
+    let asked = tokio::task::spawn_blocking(move || {
+        let sources = consumption::Sources::find(&app).map_err(Some)?;
+        let service = app.services.get::<SessionConsumptionService>();
+        sources.read(&ctx.db, &service).map_err(|error| {
+            eprintln!("[usage] {error}");
+            None
+        })
     });
-    match read.await {
-        Ok(answer) => Reply::json(answer),
+    match asked.await {
+        Ok(Ok(answer)) => Reply::json(answer),
+        Ok(Err(Some(missing))) => not_wired(missing),
+        Ok(Err(None)) => failed("the consumption could not be read"),
         Err(error) => failed(error),
     }
 }

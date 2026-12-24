@@ -145,6 +145,25 @@ pub fn proc_cwd(pid: i64) -> Option<String> {
     }
 }
 
+/// CPU milliseconds this process has used so far (`process.cpuUsage`); `None`
+/// where `getrusage` is not there.
+pub fn own_cpu_ms() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        // SAFETY: getrusage fills the struct it is given.
+        unsafe {
+            let mut usage: libc::rusage = std::mem::zeroed();
+            if libc::getrusage(libc::RUSAGE_SELF, &mut usage) != 0 {
+                return None;
+            }
+            let ms = |t: libc::timeval| t.tv_sec as f64 * 1000.0 + t.tv_usec as f64 / 1000.0;
+            Some(ms(usage.ru_utime) + ms(usage.ru_stime))
+        }
+    }
+    #[cfg(not(unix))]
+    None
+}
+
 /// CPU seconds of the children that already ended (`getrusage`).
 fn children_cpu_seconds() -> Option<f64> {
     #[cfg(unix)]
@@ -215,6 +234,9 @@ fn instant_cpu(base: Option<&Sample>, now: f64) -> Option<impl Fn(&PsRow) -> Opt
 pub struct FleetTable {
     pub at: f64,
     pub rows: Vec<PsRow>,
+    /// Percent of one core per pid since the previous reading (`instantCpu`);
+    /// a pid without a base to compare with is absent.
+    pub instant_cpu: std::collections::HashMap<i64, f64>,
 }
 
 type Source<T> = Option<Box<dyn Fn() -> Vec<T> + Send>>;
@@ -357,6 +379,7 @@ impl Fleet {
             cwd_of: &proc_cwd,
             project_paths,
         });
+        let instant_cpu = instant.as_ref().map(|of| rows.iter().filter_map(|r| Some((r.pid, of(r)?))).collect()).unwrap_or_default();
         drop(instant);
         let cores = number(&usage, "cpuCores");
         let cpu = number(&usage, "cpuPercent") + self.short_lived_percent(&mut state, now, cores);
@@ -370,7 +393,7 @@ impl Fleet {
             map.insert("cpuPercent".into(), cpu.into());
             map.insert("otherCpuPercent".into(), other.into());
         }
-        state.last_table = Some(FleetTable { at: now, rows });
+        state.last_table = Some(FleetTable { at: now, rows, instant_cpu });
         state.cached = Some(usage.clone());
         state.cached_at = (self.now)();
         usage
