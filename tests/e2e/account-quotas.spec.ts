@@ -465,25 +465,22 @@ test.describe("accounts and quotas", () => {
     await cap.fill("97");
     await cap.press("Enter");
     await expect(cap).toHaveValue("97", { timeout: 10_000 });
-    expect(hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
+    await expect.poll(() => hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
     await cap.fill("90");
     await cap.press("Enter");
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usageCap7d === 90)).toBe(true);
     // The cap of every account is the marker of the one with none of its own.
     await expect(card(page, "prof-b").getByTestId("account-bar-week").locator('[title^="Tetto"]')).toHaveAttribute("title", /Tetto 90%/);
     // Every rule says what it does; the strategy in force is explained under its menu.
-    await expect(pane.getByTestId("accounts-rules")).toContainText("Serve solo a mostrare gli importi in euro.");
+    // No amount is shown in money any more, so neither is the rate that converted it.
+    await expect(pane.getByTestId("accounts-rules")).toContainText("Tetto");
+    await expect(pane.getByTestId("accounts-rules")).not.toContainText(/euro|dollar/i);
     // The strategy is shared hub state: an earlier test of the file may have switched it to sticky.
     await expect(pane.getByTestId("accounts-rules")).toContainText(/più margine sul ritmo|Mai cambi in anticipo/);
     // The proxy's trials have a place: the session summary that Agents and jobs reads, the tokens in commits.
     await expect(pane.getByTestId("accounts-rule-sessionMonitor")).toHaveAttribute("aria-checked", "true");
     await pane.getByTestId("accounts-rule-commitTokenUsage").click();
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.commitTokenUsage === true)).toBe(true);
-    // The dollar to euro rate is saved as typed, with a comma or a point.
-    const rate = pane.getByTestId("accounts-rule-usdEur");
-    await rate.fill("0,95");
-    await rate.press("Enter");
-    await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usdEur === 0.95)).toBe(true);
     // The queue's pause shows with the queue on.
     await expect(pane.getByTestId("accounts-rule-serializeDelayMs")).toHaveCount(0);
 
