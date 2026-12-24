@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
 use topics_server_browser_api::snapshot::Snapshot;
-use topics_server_browser_api::{handle_stateful, stateless, BrowserEngine, Deps, FramingProbe, NativePanes, Reply, Request, ToolCaches};
+use topics_server_browser_api::{handle_stateful, stateless, BrowserEngine, Deps, DomResources, FramingProbe, NativePanes, Reply, Request, Resource, ToolCaches, Vision};
 
 const HOSTED: &str = "contract-host";
 const SILENT: &str = "contract-host-silent";
@@ -145,6 +145,9 @@ impl BrowserEngine for NoBrowser {
     async fn describe_element_at_point(&self, _: &str, _: f64, _: f64, _: bool) -> Result<Option<Value>> {
         Ok(None)
     }
+    async fn fetch_resource(&self, _: &str, _: &str) -> Result<Option<Resource>> {
+        Ok(None)
+    }
     async fn snapshot(&self, _: &str, _: f64) -> Result<Snapshot> {
         down()
     }
@@ -175,6 +178,29 @@ impl BrowserEngine for NoBrowser {
     }
     async fn import_storage_state(&self, _: &str, _: &Value) -> Result<Value> {
         down()
+    }
+}
+
+/// No case reaches the provider: the browser fails first.
+struct NoVision;
+
+#[async_trait]
+impl Vision for NoVision {
+    fn reset(&self, _: &str) {}
+    async fn describe_image(&self, _: &str, _: &str, _: Option<&str>) -> Result<Value> {
+        down()
+    }
+    async fn point_object(&self, _: &str, _: &str, _: &str, _: &Value) -> Result<Value> {
+        down()
+    }
+}
+
+impl DomResources for NoVision {
+    fn is_routable(&self, _: &str, _: &str) -> bool {
+        false
+    }
+    fn has_token(&self, _: &str, _: Option<&str>) -> bool {
+        false
     }
 }
 
@@ -245,7 +271,7 @@ async fn every_s10_case_answers_as_the_golden() {
     let panes = Panes { pages: Mutex::new(HashMap::from([(HOSTED.to_string(), page)])) };
     let caches = ToolCaches::default();
     let probe = FramingProbe::default();
-    let deps = Deps { data_dir: data.clone(), topics_home: data.join("home"), external_states_dir: None, engine: &engine, panes: &panes, local_files: None, caches: &caches, db: &db };
+    let deps = Deps { data_dir: data.clone(), topics_home: data.join("home"), external_states_dir: None, engine: &engine, panes: &panes, local_files: None, caches: &caches, vision: &NoVision, dom: &NoVision, db: &db };
 
     let mut checked = 0;
     let mut left_to_bun = Vec::new();
@@ -285,6 +311,6 @@ async fn every_s10_case_answers_as_the_golden() {
     }
     let _ = std::fs::remove_dir_all(&data);
     assert!(differences.is_empty(), "{}", differences.join("\n"));
-    assert_eq!(left_to_bun, ["agent point without description", "agent point", "agent read-screen"]);
+    assert_eq!(left_to_bun, Vec::<String>::new());
     assert_eq!(checked, cases.len() - left_to_bun.len() - 1);
 }

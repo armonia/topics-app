@@ -24,6 +24,13 @@ pub struct Ariasnapshot {
     pub aria_snapshot: String,
 }
 
+/// A resource of a page, fetched through its context for a DOM mirror viewer.
+pub struct Resource {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
 pub struct ForgetResult {
     pub supported: bool,
     pub removed: u64,
@@ -67,6 +74,9 @@ pub trait BrowserEngine: Send + Sync {
     async fn element_at_point(&self, id: &str, x: f64, y: f64) -> Result<Option<Value>>;
     async fn describe_element_at_point(&self, id: &str, x: f64, y: f64, screenshot: bool) -> Result<Option<Value>>;
 
+    /// Same network and cookies as the page; `None` when the context is not open.
+    async fn fetch_resource(&self, id: &str, url: &str) -> Result<Option<Resource>>;
+
     // Ref-based operations (`browser-ops-adapter.ts`).
     async fn snapshot(&self, id: &str, max: f64) -> Result<Snapshot>;
     async fn act_by_ref(&self, id: &str, reference: f64, action: &str, text: Option<&str>, value: Option<&str>, key: Option<&str>) -> Result<()>;
@@ -101,8 +111,28 @@ pub trait NativePanes: Send + Sync {
 /// The allowlist of `/api/media`, which decides what local file an agent may see.
 pub trait LocalFiles: Send + Sync {
     fn is_path_allowed(&self, path: &str) -> bool;
-    fn resolve_project_path(&self, path: &str) -> Option<String>;
+    /// `Err` when the project folders cannot be asked at all.
+    fn resolve_project_path(&self, path: &str) -> Result<Option<String>>;
     fn exists(&self, path: &str) -> bool;
     /// How the server reaches itself, e.g. `https://127.0.0.1:3333`.
     fn origin(&self) -> String;
+}
+
+/// The external vision model behind `agent/point` and `agent/read-screen`
+/// (`moondream-client.ts`): its answers, the soft errors included, go to the agent.
+#[async_trait]
+pub trait Vision: Send + Sync {
+    /// Gives a context its call budget back.
+    fn reset(&self, id: &str);
+    async fn describe_image(&self, id: &str, image_base64: &str, question: Option<&str>) -> Result<Value>;
+    /// `{ "points": [{x, y}] }` in viewport pixels, or `{ "error": ... }`.
+    async fn point_object(&self, id: &str, image_base64: &str, description: &str, viewport: &Value) -> Result<Value>;
+}
+
+/// Which page resources a mirror viewer reads through this server (`dom-resource-rewrite.ts`).
+pub trait DomResources: Send + Sync {
+    /// An http(s) URL on a host only this machine reaches.
+    fn is_routable(&self, context: &str, url: &str) -> bool;
+    /// The token the rewritten URL carries, bound to its context.
+    fn has_token(&self, context: &str, token: Option<&str>) -> bool;
 }
