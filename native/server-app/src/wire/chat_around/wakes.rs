@@ -707,9 +707,6 @@ mod tests {
     use std::path::PathBuf;
 
     use topics_server_chat_around::ports::GoalHost;
-    use topics_server_shared::ports::{AnthropicBaseUrl, QuotaReadings, SystemClock};
-    use topics_server_shared::server::provider_hold::ProviderHoldDeps;
-
     use super::*;
 
     struct Scratch(PathBuf);
@@ -717,20 +714,6 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    struct NoHolds;
-
-    impl QuotaReadings for NoHolds {
-        fn current_five_hour(&self, _: f64, _: bool) -> Option<topics_server_shared::ports::FiveHourReading> {
-            None
-        }
-    }
-
-    impl AnthropicBaseUrl for NoHolds {
-        fn anthropic_base_url(&self) -> String {
-            String::new()
         }
     }
 
@@ -785,15 +768,12 @@ mod tests {
         assert!(busy(&app, "topic:t"));
     }
 
-    /// Off without the provider holds; with them, a chat nobody may wake gets
-    /// the result as a row and its durable copy is settled.
+    /// A chat nobody may wake gets the result as a row and its durable copy is
+    /// settled.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_result_of_an_archived_chat_becomes_a_row_and_wakes_nobody() {
         let at = scratch("wake");
         let app = built(&at);
-        assert!(!can_wake(&app));
-        let deps = ProviderHoldDeps { zone: Arc::new(|| "UTC".into()), quota: Arc::new(NoHolds), base_url: Arc::new(NoHolds) };
-        app.services.put(Arc::new(ProviderHolds::new(Arc::new(SystemClock), deps)));
         assert!(can_wake(&app));
         sql(&app, "INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 1, 'now', 'now');").await;
         start(&app);
