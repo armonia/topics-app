@@ -25,15 +25,15 @@ import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { beat, didascalia } from "./helpers/evidence";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 const SHOTS = "test-results/task-work-fold";
 const STAMP = Date.now();
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-workfold-${STAMP}`;
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 
 type Req = import("@playwright/test").APIRequestContext;
 
@@ -130,6 +130,7 @@ test.describe("Il lavoro dell'agente in una chat di task", () => {
     await seedSession(request, `topic:${taskTopicId.slice(0, 8)}`, "wf");
     await seedSession(request, `topic:${plainTopicId.slice(0, 8)}`, "pf");
 
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
       data: { text: `Rifinitura conversazione ${STAMP}` },
     });
@@ -256,7 +257,7 @@ test.describe("Un'azione fallita non esce piu' dai Dettagli sessione", () => {
   const failStamp = Date.now();
   const failTopicName = `work-fold-failed-${failStamp}`;
   const failProjectPath = `${canonicalTmpRoot()}/e2e-workfold-failed-${failStamp}`;
-  const failProjectId = projectIdForPath(failProjectPath);
+  const failProjectId = boardIdFor(failProjectPath);
   let failTopicId = "";
   let failTaskId = "";
 
@@ -282,6 +283,7 @@ test.describe("Un'azione fallita non esce piu' dai Dettagli sessione", () => {
     });
     await seedMessage(request, { sessionKey, role: "assistant", content: "PROSA-DELL-AGENTE: il deploy non riesce, ripeto tra poco." });
 
+    await ensureBoardProject(request, failProjectId);
     const res = await request.post(`${E2E_BASE}/api/boards/${failProjectId}/tasks`, {
       data: { text: `Deploy fallito ${failStamp}` },
     });

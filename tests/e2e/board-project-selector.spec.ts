@@ -24,8 +24,8 @@ import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -35,8 +35,8 @@ const STAMP = Date.now();
 const PROJ_A = `${canonicalTmpRoot()}/e2e-projsel-alpha-${STAMP}`;
 const PROJ_B = `${canonicalTmpRoot()}/e2e-projsel-beta-${STAMP}`;
 
-const ID_A = boardIdForPath(PROJ_A);
-const ID_B = boardIdForPath(PROJ_B);
+const ID_A = boardIdFor(PROJ_A);
+const ID_B = boardIdFor(PROJ_B);
 
 const topicIds: string[] = [];
 const createdTasks: string[] = [];
@@ -48,6 +48,7 @@ async function apiCreateTask(
   projectId: string,
   text: string,
 ): Promise<void> {
+  await ensureBoardProject(request, projectId);
   const res = await request.post(`${BASE}/api/boards/${projectId}/tasks`, {
     data: { text, status: "todo" },
   });

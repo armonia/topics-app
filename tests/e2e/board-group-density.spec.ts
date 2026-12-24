@@ -37,8 +37,8 @@ import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -46,20 +46,20 @@ const BASE = E2E_BASE;
 const STAMP = Date.now();
 const PATH_A = `${canonicalTmpRoot()}/e2e-lane-alfa-${STAMP}`;
 const PATH_B = `${canonicalTmpRoot()}/e2e-lane-zeta-${STAMP}`;
-const ID_A = boardIdForPath(PATH_A);
-const ID_B = boardIdForPath(PATH_B);
+const ID_A = boardIdFor(PATH_A);
+const ID_B = boardIdFor(PATH_B);
 // Registered under a name that differs from the folder, and chosen so that the
 // two orders disagree: by folder it sits between alfa and zeta, by name before alfa.
 const PATH_C = `${canonicalTmpRoot()}/e2e-lane-gamma-${STAMP}`;
-const ID_C = boardIdForPath(PATH_C);
+const ID_C = boardIdFor(PATH_C);
 const NAME_C = `Aaa rinominato ${STAMP}`;
 // A project that exists but has no card: no lane until the composer's ghost asks for one.
 const PATH_D = `${canonicalTmpRoot()}/e2e-lane-vuoto-${STAMP}`;
-const ID_D = boardIdForPath(PATH_D);
+const ID_D = boardIdFor(PATH_D);
 // Registered, with cards, but in a folder the picker never offers (a `.topics`
 // dotdir): the Kanban index does not list it, the Plan names it from the registry.
 const PATH_E = `${canonicalTmpRoot()}/.topics/e2e-lane-nascosto-${STAMP}`;
-const ID_E = boardIdForPath(PATH_E);
+const ID_E = boardIdFor(PATH_E);
 const NAME_E = `Bbb nascosto ${STAMP}`;
 
 type Req = import("@playwright/test").APIRequestContext;
@@ -67,6 +67,7 @@ const createdTasks: { board: string; id: string }[] = [];
 const topics: string[] = [];
 
 async function createTask(request: Req, board: string, text: string, status: string, description?: string): Promise<string> {
+  await ensureBoardProject(request, board);
   const res = await request.post(`${BASE}/api/boards/${board}/tasks`, { data: { text, status, description } });
   expect(res.ok()).toBe(true);
   const { id } = (await res.json()) as { id: string };

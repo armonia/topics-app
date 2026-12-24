@@ -24,10 +24,10 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes
 import { beat, didascalia } from "./helpers/evidence";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { startFakeClaudeCloud, type FakeClaudeCloud } from "./helpers/fake-claude-cloud";
 import { VIDEO_ON } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 // The video IS the proof of the bar: it is kept even when the test passes.
@@ -39,7 +39,7 @@ const STAMP = Date.now();
 const ROOT = join(realpathSync(canonicalTmpRoot()), `e2e-cloud-${STAMP}`);
 const ORIGIN = join(ROOT, "origin.git");
 const PROJECT_PATH = join(ROOT, "e2e-cloud-progetto");
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const CARD_TEXT = "Aggiungi il file CIAO.md con un saluto";
 const SUMMARY = "Aggiunto CIAO.md con il saluto, verificato con cat.";
 
@@ -100,6 +100,7 @@ test("una card su «Cloud Claude» gira nel cloud e torna in review col suo ramo
     await seedProjectPane(page.request, PROJECT_PATH);
 
     // The card starts out idle: choosing the place is a person's job, in the card's panel.
+    await ensureBoardProject(request, PROJECT_ID);
     const created = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: CARD_TEXT, status: "backlog" } });
     expect(created.ok(), await created.text()).toBe(true);
     taskId = ((await created.json()) as { id: string }).id;
