@@ -1438,7 +1438,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1471,7 +1471,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -1483,7 +1483,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }
@@ -4237,7 +4237,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4270,7 +4270,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -4282,7 +4282,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }
@@ -6838,7 +6838,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -6871,7 +6871,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -6883,7 +6883,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }
@@ -9181,7 +9181,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9214,7 +9214,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -9226,7 +9226,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }
@@ -11562,7 +11562,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -11595,7 +11595,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -11607,7 +11607,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }
@@ -13821,7 +13821,7 @@
       },
       {
         "name": "big_card",
-        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+        "description": "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13854,7 +13854,7 @@
                   },
                   "remove": {
                     "type": "boolean",
-                    "description": "Drop this branch; its cards stay on the board."
+                    "description": "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board."
                   }
                 },
                 "required": [
@@ -13866,7 +13866,7 @@
         },
         "annotations": {
           "readOnlyHint": false,
-          "destructiveHint": false,
+          "destructiveHint": true,
           "idempotentHint": true,
           "openWorldHint": false
         }

@@ -6,7 +6,7 @@ export const BIG_CARD_TOOLS = [
   {
     name: "big_card",
     description:
-      "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone, `remove` drops a branch. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
+      "BIG CARDS of your project's Plan: one result worked on by several areas (the milestones with the same title, one branch per area), whose progress and expected end Topics computes by itself. With no `branches` and no `new_title` it READS: all big cards, or the one named by `title`. Otherwise it creates or edits the card `title`: a branch you name gets exactly the `cards` you give (omit `cards` to leave them), a branch you do not name is left alone. `remove` drops a branch and DELETES its Plan milestones, with the texts and sources written on them; its cards stay. Cards are only linked and unlinked, never created, deleted or moved on the board: make them first with create_task.",
     inputSchema: {
       type: "object",
       properties: {
@@ -19,14 +19,14 @@ export const BIG_CARD_TOOLS = [
             properties: {
               area: { type: ["string", "null"], description: "Area name (created if new). null = the branch of cards with no area." },
               cards: { type: "array", items: { type: "string" }, description: "Task ids (8-character short ids work): the FULL set of this branch." },
-              remove: { type: "boolean", description: "Drop this branch; its cards stay on the board." },
+              remove: { type: "boolean", description: "Drop this branch and delete its milestones with their texts and sources (not undoable); its cards stay on the board." },
             },
             required: ["area"],
           },
         },
       },
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
 ] as const;
 

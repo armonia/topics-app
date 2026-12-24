@@ -6,10 +6,9 @@
  */
 import type { Database } from "bun:sqlite";
 import { isAgentWorking, parseStatusEvent } from "../../shared/board";
-import { isGroupingParent } from "../../shared/grouping-parent";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import {
-  TREND_DAYS, eta90Of,
+  TREND_DAYS, enoughForFirstEta, eta90Of,
   type BrakeQueue, type ForecastBrake, type ForecastTrends, type PlanForecast,
 } from "../../shared/plan-forecast";
 import { resolveOwnerNames } from "./app-settings";
@@ -42,30 +41,39 @@ function inChunks<T>(db: Database, ids: readonly string[], sql: (marks: string) 
   return out;
 }
 
-/** The cards of the branches, sub-cards included: one with no place of its own follows its mother. */
+/**
+ * The mother cards of the branches. A sub-card is a step of its mother and is
+ * never counted; a mother with no place of her own goes where her sub-card was
+ * put, as in the Plan.
+ */
 function loadCards(db: Database, groups: readonly BigCardGroup[]) {
   const branchOf = new Map<string, string>();
   for (const [g, group] of groups.entries()) {
     for (const [b, branch] of group.branches.entries()) for (const id of branch.taskIds) branchOf.set(id, `${g}:${b}`);
   }
-  // A card with its own link stays where it is linked, even outside every big card.
+  const cards = new Map<string, Card>();
+  const subCards: Card[] = [];
+  for (const c of inChunks<Card>(db, [...branchOf.keys()], (m) => `SELECT ${CARD_COLUMNS} FROM tasks WHERE archived = 0 AND id IN (${m})`)) {
+    if (c.parent_task_id) subCards.push(c); else cards.set(c.id, c);
+  }
+  if (!subCards.length) return { cards, branchOf };
+  // A mother with her own link stays where it is, even outside every big card.
   const placed = new Set<string>(
     (db.query(`SELECT task_id AS id FROM plan_task_links UNION SELECT task_id FROM plan_loose_cards`).all() as { id: string }[]).map((r) => r.id),
   );
-  const cards = new Map<string, Card>();
-  for (const c of inChunks<Card>(db, [...branchOf.keys()], (m) => `SELECT ${CARD_COLUMNS} FROM tasks WHERE archived = 0 AND id IN (${m})`)) cards.set(c.id, c);
-  let mothers = [...cards.keys()];
-  while (mothers.length) {
-    const kids = inChunks<Card>(db, mothers, (m) => `SELECT ${CARD_COLUMNS} FROM tasks WHERE archived = 0 AND parent_task_id IN (${m})`);
-    mothers = [];
-    for (const kid of kids) {
-      if (cards.has(kid.id) || placed.has(kid.id)) continue;
-      const mother = cards.get(kid.parent_task_id!)!;
-      if (mother.project_id !== kid.project_id) continue;
-      cards.set(kid.id, kid);
-      branchOf.set(kid.id, branchOf.get(mother.id)!);
-      mothers.push(kid.id);
+  const cardOf = db.query(`SELECT ${CARD_COLUMNS} FROM tasks WHERE archived = 0 AND id = ?`);
+  for (const sub of subCards) {
+    const seen = new Set<string>();
+    let mother: Card = sub;
+    while (mother.parent_task_id && !seen.has(mother.id)) {
+      seen.add(mother.id);
+      const up = cardOf.get(mother.parent_task_id) as Card | null;
+      if (!up || up.project_id !== mother.project_id) break;
+      mother = up;
     }
+    if (mother.parent_task_id || cards.has(mother.id) || placed.has(mother.id)) continue;
+    cards.set(mother.id, mother);
+    branchOf.set(mother.id, branchOf.get(sub.id)!);
   }
   return { cards, branchOf };
 }
@@ -164,13 +172,10 @@ export function createPlanForecaster(db: Database, opts: {
       if (m === undefined) { try { m = readWorkflowRules(db, projectId).scheduledReviewMinutes; } catch { m = 0; } reviewMinutes.set(projectId, m); }
       return m;
     };
-    const openKids = new Map<string, number>();
-    for (const c of all) if (c.parent_task_id && c.status !== "done") openKids.set(c.parent_task_id, (openKids.get(c.parent_task_id) ?? 0) + 1);
     const blockerOpen = db.query(`SELECT 1 FROM tasks WHERE id = ? AND archived = 0 AND status != 'done'`);
 
     const members = new Map<string, Card[]>();
     for (const c of all) {
-      if (isGroupingParent(c, openKids.get(c.id) ?? 0)) continue;
       const at = branchOf.get(c.id)!;
       const list = members.get(at);
       if (list) list.push(c); else members.set(at, [c]);
@@ -228,7 +233,7 @@ export function createPlanForecaster(db: Database, opts: {
 
       const etaMs = eta90Of(closedAt, total - done, nowMs);
       const eta90 = etaMs === null ? null : new Date(etaMs).toISOString();
-      const firstEta90 = prior?.first_eta90 ?? eta90;
+      const firstEta90 = prior?.first_eta90 ?? (enoughForFirstEta(closedAt, total - done, nowMs) ? eta90 : null);
       const doneAt = total > 0 && done === total && closedAt.length ? new Date(Math.max(...closedAt)).toISOString() : null;
       const end = doneAt ?? eta90;
       const delayHours = end && firstEta90 ? Math.round((Date.parse(end) - Date.parse(firstEta90)) / HOUR_MS * 10) / 10 : null;

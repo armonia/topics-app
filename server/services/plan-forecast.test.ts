@@ -58,6 +58,13 @@ function seed() {
   saveBigCard(db, "p1", { title: "Search", branches: [{ area: null, cards: ["e"] }] });
 }
 
+/** Six more closed cards with no area: with `a` they outnumber the four open ones. */
+function history() {
+  const ids = Array.from({ length: 6 }, (_, i) => `old${i}`);
+  for (const id of ids) card(id, "done");
+  saveBigCard(db, "p1", { title: "Search", branches: [{ area: null, cards: ["e", ...ids] }] });
+}
+
 describe("forecast of a big card", () => {
   test("counts every branch, the one with no area included", () => {
     seed();
@@ -67,23 +74,37 @@ describe("forecast of a big card", () => {
       ["UI", 1, 2, 1, 0], ["API", 0, 2, 0, 1], [null, 0, 1, 0, 0],
     ]);
     expect(f.eta90).not.toBeNull();
-    expect(f.firstEta90).toBe(f.eta90);
-    expect(f.delayHours).toBe(0);
+    // One closure is too little history to keep a date.
+    expect(f.firstEta90).toBeNull();
+    expect(f.delayHours).toBeNull();
   });
 
-  test("a sub-card follows its mother, another project is another big card", () => {
+  test("only mother cards are counted, another project is another big card", () => {
     seed();
     card("kid", "todo", { parent_task_id: "c" });
+    card("linked-kid", "todo", { parent_task_id: "c" });
+    linkTask(db, "linked-kid", milestone("Docs", "Search"));
     linkTask(db, (card("z", "todo", {}, "p2"), "z"), milestone("UI", "Search", "p2"));
     const run = forecaster();
     run.pass();
-    expect(run.read("p1", "search")!.total).toBe(6);
+    expect(run.read("p1", "search")!.total).toBe(5);
     expect(run.read("p2", "search")).toMatchObject({ projectId: "p2", total: 1, done: 0, eta90: null, brake: { label: "queued" } });
     expect(run.read("p2", "nothing")).toBeNull();
   });
 
+  test("a mother with no place of her own goes where her sub-card was put", () => {
+    seed();
+    card("m", "todo");
+    card("step", "done", { parent_task_id: "m" });
+    linkTask(db, "step", milestone("Docs", "Search"));
+    const f = forecaster().read("p1", "Search")!;
+    expect(f).toMatchObject({ done: 1, total: 6 });
+    expect(f.branches.find((b) => b.area === "Docs")).toMatchObject({ total: 1, done: 0 });
+  });
+
   test("a pass with nothing changed computes nothing; a change pushes, and the first estimate stays", () => {
     seed();
+    history();
     const run = forecaster();
     expect(run.pass()).toHaveLength(1);
     const first = pushed[0]!;
@@ -92,20 +113,31 @@ describe("forecast of a big card", () => {
 
     now = NOW + 8 * HOUR;
     card("f", "todo", { updated_at: new Date(now).toISOString() });
-    saveBigCard(db, "p1", { title: "Search", branches: [{ area: null, cards: ["e", "f"] }] });
+    linkTask(db, "f", milestone("Docs", "Search"));
     const [next] = run.pass();
-    expect(next!.total).toBe(6);
+    expect(next!.total).toBe(12);
     expect(next!.firstEta90).toBe(first.firstEta90);
     expect(next!.delayHours).toBeGreaterThan(0);
   });
 
+  test("the first estimate waits for enough history", () => {
+    seed();
+    const run = forecaster();
+    expect(run.pass()[0]!.firstEta90).toBeNull();
+    history();
+    const [f] = run.pass();
+    expect(f!.firstEta90).toBe(f!.eta90!);
+    expect(f!.delayHours).toBe(0);
+  });
+
   test("closed: real end against the first estimate", () => {
     seed();
+    history();
     const run = forecaster();
     run.pass();
     db.query(`UPDATE tasks SET status = 'done', completed_at = ?, updated_at = ?`).run(ago(0), ago(0));
     const [f] = run.pass();
-    expect(f).toMatchObject({ done: 5, total: 5, eta90: null, doneAt: ago(0), brake: null });
+    expect(f).toMatchObject({ done: 11, total: 11, eta90: null, doneAt: ago(0), brake: null });
     expect(f!.errorHours).toBe(Math.round((NOW - Date.parse(f!.firstEta90!)) / HOUR * 10) / 10);
   });
 
