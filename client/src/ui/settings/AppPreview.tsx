@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowUp, Archive, Bot, Folder, Kanban, MessageSquare, SquareTerminal, Workflow } from 'lucide-react';
+import { ArrowUp, Archive, Bot, Folder, Kanban, MessageSquare, SquareTerminal } from 'lucide-react';
 import clsx from 'clsx';
 import { inPicture, PREVIEW_BUSY, PREVIEW_PALETTE, PREVIEW_PRIMARY, PREVIEW_SCALE, type PreviewTheme } from './previewLook';
 
@@ -27,7 +27,6 @@ export interface PreviewRow {
 }
 
 export interface PreviewWords {
-  automations: string;
   agents: string;
   board: string;
   message: string;
@@ -53,7 +52,7 @@ export function PreviewColumn({ theme, rows, words, board = true, width = '24em'
   width?: string;
 }) {
   const p = PREVIEW_PALETTE[theme];
-  const doors = [{ icon: Workflow, label: words.automations }, { icon: Bot, label: words.agents }, ...(board ? [{ icon: Kanban, label: words.board }] : [])];
+  const doors = [{ icon: Bot, label: words.agents }, ...(board ? [{ icon: Kanban, label: words.board }] : [])];
   return (
     <div className="flex h-full flex-none flex-col gap-4 overflow-hidden p-6" style={{ ...PREVIEW_SCALE, width, background: p.chrome, color: p.text }}>
       <div className="flex justify-around py-6" style={{ color: p.soft }}>
