@@ -4,7 +4,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { adoptQuotaRate } from '../../state/quotaRate';
 import { onClaudePlan } from '../../../../shared/provider-labels';
+import FEATURE_NAMES_IT from '../../lib/i18n-features-names-it';
 import { MessageMetaFooter } from './MessageMetaFooter';
+import { whyKey } from './metaDetail';
 import { ToolCallRow } from './ToolCallRow';
 import { TurnHeaderContext } from './turnHeaderContext';
 import { toolNameLabel, formatToolCounts } from './toolGrouping';
@@ -31,6 +33,18 @@ describe('chat speaks one language', () => {
     expect(draw({ provider: 'topics' })).toContain('51 k token');
     expect(draw({ provider: 'topics' })).not.toContain('$');
     expect(draw({ provider: 'claude', quotaPct: 0.31 })).toMatch(/0,41\s\$/);
+  });
+
+  test('the reason for tokens is true: a GPT turn has no missing history, its maker has no quota measure', () => {
+    expect(whyKey('tokens', 'topics', 'claude-opus-5-5')).toBe('chat.meta.why.tokens');
+    expect(whyKey('tokens', 'codex', 'gpt-6.2-sol')).toBe('chat.meta.why.tokensOther');
+    expect(whyKey('tokens', 'direct-openrouter', 'claude-opus-5-5')).toBe('chat.meta.why.tokensOther');
+    expect(whyKey('quota', 'topics', 'claude-opus-5-5')).toBe('chat.meta.why.quota');
+  });
+
+  test('the feature map speaks of quota, not of spending', () => {
+    for (const key of ['g:co.cost', 'co.budget'] as const) expect(FEATURE_NAMES_IT[key]!.join(' ')).toMatch(/quota/i);
+    expect([...FEATURE_NAMES_IT['g:co.cost']!, ...FEATURE_NAMES_IT['co.budget']!].join(' ')).not.toMatch(/spesa/i);
   });
 
   test('an action is a share of a Claude week only where a Claude plan paid for it', () => {

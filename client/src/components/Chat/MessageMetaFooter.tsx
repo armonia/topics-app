@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Check, Copy, Timer } from 'lucide-react';
 import { contextTokens, partsFromMessage } from '../../../../shared/token-cost';
 import { modelMaker } from '../../../../shared/modelMaker';
 import { isMeteredProvider } from '../../../../shared/provider-labels';
-import { metaDetail } from './metaDetail';
+import { metaDetail, whyKey } from './metaDetail';
 import { formatDurationMs } from './toolGrouping';
 import { safeNum, cacheBreakdown } from '../../lib/cacheBreakdown';
 import { useT, useLocale } from '../../hooks/useT';
@@ -129,7 +129,7 @@ export function MessageMetaFooter({ latencyMs, latencyTitle, latencyPrefix, prom
           {amount && (
             <>
               <UsageAmount {...figures} testId="message-detail-usage" className="text-prose font-medium" />
-              <p className="mt-0.5 whitespace-normal text-mini text-app-text-secondary">{tr(`chat.meta.why.${amount.unit}`)}</p>
+              <p className="mt-0.5 whitespace-normal text-mini text-app-text-secondary">{tr(whyKey(amount.unit, provider, model))}</p>
               <div className={POPOVER_DIVIDER} />
             </>
           )}

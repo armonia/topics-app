@@ -55,7 +55,8 @@ function QuotaRow({ label, pct }: { label: string; pct: number | null }) {
 
 const windowPct = (w: QuotaWindow | null) => (w ? w.pct : null);
 
-export function ByAccount({ profiles, usage, pace, gates, quotaOf, tr, readings = null }: { readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; quotaOf: QuotaOf; tr: Tr }) {
+/** What an account carried is said in tokens: its week is READ right below, and an estimate beside a reading contradicts it. */
+export function ByAccount({ profiles, usage, pace, gates, tr, readings = null }: { readings?: QuotaReadingRow[] | null; profiles: unknown; usage: HubUsage | null; pace: unknown; gates: unknown; tr: Tr }) {
   const locale = useLocale();
   // Switched-off and removed accounts stay: what they carried is part of the window's whole.
   const accounts = accountShares(profiles, usage, readings).filter((a) => !a.disabled || a.tokens > 0);
@@ -84,7 +85,7 @@ export function ByAccount({ profiles, usage, pace, gates, quotaOf, tr, readings 
           </div>
           {a.tokens > 0 && (
             <div className="flex h-5 items-center gap-1 text-mini tabular-nums text-app-text-muted" data-testid="hub-usage-account-carried">
-              {tr('hubUsage.carried', { tokens: tokensShort(a.tokens, locale), share: quotaOf(a.listUsd), n: a.requests.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US') })}
+              {tr('hubUsage.carried', { tokens: tokensShort(a.tokens, locale), n: a.requests.toLocaleString(locale === 'it' ? 'it-IT' : 'en-US') })}
             </div>
           )}
           <QuotaRow label={tr('hubUsage.fiveH')} pct={windowPct(a.fiveH)} />

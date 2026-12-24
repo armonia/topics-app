@@ -245,7 +245,7 @@ test.describe("consumi in the dashboard", () => {
     const gone = pane.locator('[data-testid="hub-usage-account-row"][data-account="vecchio@example.com"]');
     await expect(gone).toHaveAttribute("data-state", "removed");
     await expect(gone).toContainText("tolto");
-    await expect(gone.getByTestId("hub-usage-account-carried")).toContainText(/token · (≈[\d,.]+%|<0,01%) di una settimana · 1 rich\./);
+    await expect(gone.getByTestId("hub-usage-account-carried")).toContainText(/token · 1 rich\./);
 
     // Per folder and branch: acme-web, studio-x and the empty folder; studio-x opens on its two branches.
     await expect(pane.getByTestId("hub-usage-repo-row")).toHaveCount(3);

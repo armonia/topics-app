@@ -39,8 +39,8 @@ function resetCaption(fiveH: QuotaWindow | null, week: QuotaWindow | null, tr: T
  * each, how much of the window went through the proxy and its trend; the
  * hub's pace, forecast and extra windows; the proxy's commands.
  */
-export function ClaudeCard({ account: a, trail, readAt, board, quotaOf, run, clock }: {
-  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; quotaOf: (usd: number) => string; run: Run; clock: Clock;
+export function ClaudeCard({ account: a, trail, readAt, board, run, clock }: {
+  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; run: Run; clock: Clock;
 }) {
   const tr = useT();
   const confirm = useConfirm();
@@ -72,9 +72,9 @@ export function ClaudeCard({ account: a, trail, readAt, board, quotaOf, run, clo
         )}
       />
       {a.fiveH && <Bar label={tr('accounts.bar.fiveH')} pct={a.fiveH.pct} cap={a.cap.fiveH} testId="account-bar-5h" />}
-      {a.fiveH && trail && <WindowTrail window={trail.fiveH} trend={trail.history5h} span="fiveH" readAt={readAt} quotaOf={quotaOf} />}
+      {a.fiveH && trail && <WindowTrail window={trail.fiveH} trend={trail.history5h} span="fiveH" readAt={readAt} />}
       <Bar label={tr('accounts.bar.week')} pct={a.week?.pct ?? null} cap={a.cap.week} mark={weekElapsedPct(a.week?.resetsAtMs ?? null)} testId="account-bar-week" />
-      {trail && <WindowTrail window={trail.week} trend={trail.historyWeek} span="week" readAt={readAt} quotaOf={quotaOf} />}
+      {trail && <WindowTrail window={trail.week} trend={trail.historyWeek} span="week" readAt={readAt} />}
       {trail && (a.fiveH || a.week) && <TrailLegend />}
       {board && <BoardExtras board={board} />}
       {!a.fiveH && !a.week && <div className="mt-1 text-app-text-secondary" data-testid="account-no-windows">{tr(a.dormant ? 'accounts.dormant' : 'accounts.noLimits')}</div>}

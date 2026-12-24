@@ -46,7 +46,6 @@ import {
   archivedNoteEmail, boardAccountFor, dollars, orphanBoardAccounts, readAccountTrails, readArchivedAccounts, readBoardAccounts, readProxyHealth, subscriptionEnded,
   type ArchivedAccount, type BoardAccount,
 } from '../../lib/accountInsights';
-import { useQuotaShare } from '../../state/quotaRate';
 import { BUTTON, Bar, CHIP, CHIP_TONE, CardHead, CardShell, type Run, type Tr } from './accountCardParts';
 import { useClock, type Clock } from './useAccountClock';
 import { ClaudeCard } from './ClaudeAccountCard';
@@ -156,7 +155,6 @@ export function AccountQuotasPane() {
     [archivedAnswer, boardAt, reads?.board],
   );
   const expiring = board.filter((b) => b.api?.expiring);
-  const quotaOf = useQuotaShare();
   // An account the board names and no card shows: its login died, so it has no quota anywhere else.
   const orphans = orphanBoardAccounts(board, [
     ...(proxy?.accounts ?? []).map((a) => ({ provider: 'claude', names: [a.label, a.name] })),
@@ -238,7 +236,7 @@ export function AccountQuotasPane() {
         {failing && !proxy && <p data-testid="accounts-proxy-down" className="mb-2 text-compact text-app-text-secondary">{tr('accounts.proxyDown')}</p>}
         <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1" data-testid="accounts-grid">
           {proxy?.accounts.map((a) => (
-            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} quotaOf={quotaOf} run={run} clock={clock} />
+            <ClaudeCard key={a.name} account={a} trail={trails.get(a.name) ?? null} readAt={reads?.at ?? 0} board={boardAccountFor(board, 'claude', a.label, a.name)} run={run} clock={clock} />
           ))}
           {metered.map((m) => <MeteredCard key={`${m.provider}:${m.account}`} provider={m} board={boardAccountFor(board, m.provider, m.account)} run={run} clock={clock} />)}
           {orphans.map((b) => <LoginCard key={`${b.provider}:${b.account}`} board={b} />)}
