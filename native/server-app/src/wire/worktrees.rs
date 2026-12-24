@@ -39,7 +39,8 @@ const BAD_NAME: &str = "name must match /^[a-z][a-z0-9-]{0,63}$/";
 
 pub fn install(_app: &Arc<App>) {}
 
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    let projects = app.services.get::<topics_server_projects::Env>();
     let token_file = dirs::topics_home().join("claude-hooks").join("hook-token");
     let legacy = [dirs::home().join(".claude/topics-app/hook-token"), dirs::home().join(".claude/topics-hook-token")];
     // Bun writes the token at boot: the hook scripts read it before their first call.
@@ -47,6 +48,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 
     let handle = move |ctx: Ctx, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
         let token = token.clone();
+        let projects = projects.clone();
         async move {
             let asked = Asked {
                 method: &method,
@@ -57,6 +59,7 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
                 guest: ctx.caller.role == Some(Role::Guest),
                 token: token.as_deref(),
                 body: &body,
+                projects,
             };
             let (response, frames) = answer(&ctx.db, &asked).await;
             for frame in frames {
@@ -93,6 +96,7 @@ struct Asked<'a> {
     guest: bool,
     token: Option<&'a str>,
     body: &'a [u8],
+    projects: Arc<topics_server_projects::Env>,
 }
 
 type Answered = (Response, Vec<Value>);
@@ -375,10 +379,20 @@ async fn placement(db: &Db, asked: &Asked<'_>) -> Answered {
     if wanted.is_empty() || wanted.encode_utf16().count() > 200 {
         return refused(400, "project must be a slug or an id");
     }
-    let found = db.read(move |c| c.query_row("SELECT 1 FROM projects WHERE slug = ?1 OR id = ?1", [wanted], |_| Ok(())).optional()).await;
+    // `projectByRef`, then `roots()[0]`: the current root of `server-projects`.
+    let env = asked.projects.clone();
+    let found = db
+        .read(move |c| {
+            let project = c
+                .query_row("SELECT id, slug, path FROM projects WHERE slug = ?1 OR id = ?1", [wanted], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                })
+                .optional()?;
+            Ok(project.map(|(id, slug, repo)| json!({ "root": topics_server_projects::worktree_root(&env, c), "slug": slug, "projectId": id, "repo": repo })))
+        })
+        .await;
     match found {
-        // The root setting is applied by a private function of `server-projects`.
-        Ok(Some(())) => not_wired(asked, "server-projects::worktree_root"),
+        Ok(Some(body)) => plain(Reply::json_status(200, body)),
         Ok(None) => refused(404, "no such project"),
         Err(error) => failed(asked, error),
     }
@@ -709,11 +723,32 @@ mod tests {
             guest: false,
             token: Some(TOKEN),
             body: &body,
+            projects: Arc::new(topics_server_projects::Env {
+                home: "/nowhere".into(),
+                topics_home: "/nowhere/.topics".into(),
+                worktrees_dir: Some("/nowhere/worktrees".into()),
+                state_dir: "/nowhere/state".into(),
+            }),
         };
         let (response, frames) = answer(db, &asked).await;
         let status = response.status().as_u16();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap(), frames)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn placement_of_a_project_by_slug() {
+        let at = Scratch::new("placement");
+        let db = database(&at);
+        let (status, body, _) = call(&db, "GET", "/api/worktrees/placement?project=nobody", true, Value::Null).await;
+        assert_eq!((status, body), (404, json!({ "error": "no such project" })));
+        db.write(|c| {
+            c.execute("INSERT INTO projects (id, slug, path) VALUES ('pl', 'pl-slug', '/nowhere/repo')", [])
+        })
+        .await
+        .unwrap();
+        let (status, body, _) = call(&db, "GET", "/api/worktrees/placement?project=pl-slug", true, Value::Null).await;
+        assert_eq!((status, body), (200, json!({ "root": "/nowhere/worktrees", "slug": "pl-slug", "projectId": "pl", "repo": "/nowhere/repo" })));
     }
 
     #[tokio::test(flavor = "multi_thread")]
