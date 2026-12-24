@@ -9,3 +9,5 @@ pub use crate::session_status::session_status;
 
 /// No table has Rust as its one writer yet: every write goes through a port.
 pub const OWNED_TABLES: &[&str] = &[];
+
+pub use crate::sessions::{open_project, router as sessions_router};
