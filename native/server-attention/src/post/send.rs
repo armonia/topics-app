@@ -119,6 +119,45 @@ impl MailSendOptions {
     }
 }
 
+/// The send as a server holds it: nameable by the neighbours, whatever the ports are.
+pub type MailSender = MailSend<std::sync::Arc<dyn MailSendPorts>>;
+
+impl<T: MailSendPorts + ?Sized> MailSendPorts for std::sync::Arc<T> {
+    fn quiet_skip(&self, what: &str) -> bool {
+        (**self).quiet_skip(what)
+    }
+    fn pick_account(&self, requested: Option<&str>) -> Result<MailAccount, crate::ports::ConfigError> {
+        (**self).pick_account(requested)
+    }
+    fn resolve_cli(&self, value: &str, variable: &str) -> Result<String, ResolveError> {
+        (**self).resolve_cli(value, variable)
+    }
+    fn run_cli<'a>(&'a self, request: CliRequest) -> BoxFuture<'a, crate::ports::CliRun> {
+        (**self).run_cli(request)
+    }
+    fn search_dirs(&self) -> Vec<String> {
+        (**self).search_dirs()
+    }
+    fn env(&self, name: &str) -> Option<String> {
+        (**self).env(name)
+    }
+    fn verify_frozen(&self, frozen: &ledger::FrozenAttachments) -> Result<(), String> {
+        (**self).verify_frozen(frozen)
+    }
+    fn discard_staging(&self, dir: &str) {
+        (**self).discard_staging(dir)
+    }
+    fn confirm_label(&self) -> String {
+        (**self).confirm_label()
+    }
+    fn trace(&self, session_key: &str, line: &str) -> bool {
+        (**self).trace(session_key, line)
+    }
+    fn schedule(&self, task: MailTask, ms: u64, after: Option<BoxFuture<'static, ()>>) {
+        (**self).schedule(task, ms, after)
+    }
+}
+
 pub struct MailSend<P: MailSendPorts> {
     pub ports: P,
     pub ledger: MailLedger,
@@ -152,8 +191,12 @@ impl<P: MailSendPorts> MailSend<P> {
         let send = Self { ports, ledger, options, reconciling: Mutex::default() };
         // A database without the register has no mail to recover.
         if let Ok(rows) = send.ledger.recover_at_boot() {
-            for (key, _) in rows {
-                send.schedule_reconcile(key, 0, send.delay_ms(), None);
+            // A quiet copy of the database holds the primary's cut mails: a check opens a mailbox and may
+            // resend. The rows stay `unknown`, for a later boot without the switch.
+            if !rows.is_empty() && !send.ports.quiet_skip("check and resend of the mails cut mid-send") {
+                for (key, _) in rows {
+                    send.schedule_reconcile(key, 0, send.delay_ms(), None);
+                }
             }
         }
         send
