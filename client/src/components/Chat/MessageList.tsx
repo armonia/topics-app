@@ -58,6 +58,7 @@ import { CloseChatButton } from './CloseChatButton';
 import { isCloseReady } from '../../../../shared/close-ready';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
+import { CHAT_NOTICE_ROOM_HEIGHT } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
@@ -147,7 +148,11 @@ function ChatFooter() {
       {footer?.strips && <div data-testid="chat-end-strips" className="chat-measure [&>:first-child]:mt-1.5">{footer.strips}</div>}
       <div style={{ height: `var(${ANCHOR_SLACK_PROPERTY}, 0px)` }} />{/* Room a fold closed near the end keeps below the last row (useDisclosureAnchor). */}
       {/* The composer's height as a CSS variable, written by its observer before the paint (panes:F15). */}
-      <div style={{ height: `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px)` }} />
+      <div className="relative" style={{ height: `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px)` }}>
+        {/* A notice over the composer covers the last lines: this lets them be scrolled above it. Out of the
+            flow, so the list does not measure it (useNoticeOverComposer). */}
+        <div aria-hidden className="absolute top-full w-px" style={{ height: CHAT_NOTICE_ROOM_HEIGHT }} />
+      </div>
     </>
   );
 }

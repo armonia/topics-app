@@ -54,7 +54,7 @@ import { useWaitingQueueStore } from './state/waitingQueue';
 import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
-import { ROW_INSET, BAND_OWN_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
+import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
 import { setTrafficLightsRow } from './lib/shell/window';
 import { isMainWindow } from './lib/windowRole';
 import { normalizeTerminalAgent } from './lib/terminalAgents';
@@ -767,8 +767,8 @@ function App() {
         // band (`--mobile-transport-h`, «Claude usage»): its ground is
         // translucent and blurred, not solid, so what scrolls passes behind
         // it as it does behind the buttons (01/10).
-        paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
-        [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
+        paddingBottom: bandOwned ? 0 : MOBILE_FOOT_HEIGHT,
+        [BAND_OWN_PROPERTY]: bandOwned ? MOBILE_FOOT_HEIGHT : '0px',
         position: 'fixed',
         top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
         bottom: viewportHeight != null ? undefined : 0,

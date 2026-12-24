@@ -266,7 +266,7 @@ export function AppSidebar({
           identity band stays desktop-only, which is the other half. */}
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} />
+          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 

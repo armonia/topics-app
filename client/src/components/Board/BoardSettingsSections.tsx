@@ -16,6 +16,7 @@ import { Bot, ChevronRight, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ChecksFloorField, GlobalCapAdvanced, GlobalCapControl, type OverflowSwitch } from './GlobalCapControl';
 import { SpendCapControl } from './SpendCapControl';
+import { DispatchDefaultsControl } from './DispatchDefaultsControl';
 import { DispatchDetails, DispatchHolders, DispatchSummary } from './DispatchDashboard';
 import type { BoardTask } from '../../lib/board';
 
@@ -119,6 +120,7 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
             {tr('board.dash.advanced')}
           </summary>
           <div className="space-y-2 pt-1.5">
+            <DispatchDefaultsControl />
             <GlobalCapAdvanced />
             <SpendCapControl />
             <ChecksFloorField />
@@ -126,7 +128,8 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
           </div>
         </details>
       ) : (
-        <div className="border-b border-app-border-subtle pb-2">
+        <div className="space-y-2 border-b border-app-border-subtle pb-2">
+          <DispatchDefaultsControl />
           <SpendCapControl />
         </div>
       )}
