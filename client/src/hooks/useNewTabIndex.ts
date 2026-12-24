@@ -195,13 +195,14 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
     const list = (key: string) => tr(key).split(',');
     return {
       history: list('newTab.words.history'),
+      project: list('newTab.words.project'),
       places: Object.entries(NEW_TAB_PLACES).map(([id, p]): NewTabPlace => ({ id, words: [tr(p.label), ...list(`newTab.words.${id}`)] })),
     };
   }, [tr]);
 
   const index = useMemo(() => indexNewTab({
     chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
-    places: words.places, historyWords: words.history, slashCommands: COMMANDS,
+    places: words.places, historyWords: words.history, projectWords: words.project, slashCommands: COMMANDS,
     actions,
     // «Claude» alone is what people call Claude Code, and «Kimi» Kimi Code.
     agents: (agents ?? []).map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),

@@ -29,9 +29,7 @@ const MENU_EDGE_PX = 8;
  *   - a portal to <body> (escapes parent `overflow`/stacking contexts),
  *   - viewport-aware placement with flip-above + horizontal clamp (`computeMenuPosition`),
  *   - the `useDismissable` contract (outside-pointer close, Escape, focus-restore),
- *   - roving keyboard nav (Arrow/Home/End) over real focusable items, più
- *     l'attivazione col tasto NUDO per le righe che dichiarano `data-mnemonic`
- *     (hooks/useMenuKeyboard),
+ *   - roving keyboard nav (Arrow/Home/End) over real focusable items (hooks/useMenuKeyboard),
  *   - `role="menu"`/`"listbox"` + `.glass-surface` — the double marker
  *     `browserOcclusion.OVERLAY_SELECTOR` needs to lift the menu over native panes,
  *   - the mobile bottom-sheet, and the tokenised `Z_POPOVER` layer.

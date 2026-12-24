@@ -45,6 +45,8 @@ export interface NewTabSources {
   places: readonly NewTabPlace[];
   history: readonly HistoryRow[];
   historyWords: readonly string[];
+  /** What a person types to start or open a project. */
+  projectWords: readonly string[];
   slashCommands: readonly string[];
   /** What can be done by name: its label, then its explanation. */
   actions: readonly { id: string; label: string; hint: string }[];
@@ -62,6 +64,9 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'slash'; command: string }
   | { kind: 'chat'; topicId: string; name: string; at: number; projectPath?: string }
   | { kind: 'project'; path: string; name: string }
+  /** The field limited to the projects, where one is also created. */
+  | { kind: 'projects' }
+  | { kind: 'create-project'; name: string }
   | { kind: 'tab'; paneId: string; name: string; url: string }
   | { kind: 'url'; url: string; name: string; at?: number; favicon?: string }
   | { kind: 'web'; query: string }
@@ -75,6 +80,8 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'action'; id: string }
   | { kind: 'place'; id: string }
   | { kind: 'history'; row: HistoryRow }
+  /** The whole history with its filters, looking for `query`. */
+  | { kind: 'history-all'; query: string }
   | { kind: 'note' }
 );
 
@@ -233,10 +240,7 @@ export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { im
   if (opts.images) return [askRow(text, 'images')];
   if (!text) return [];
 
-  if (isLongText(text)) {
-    return sources.projectPath ? [askRow(text, 'text'), { key: 'note', kind: 'note' }] : [askRow(text, 'text')];
-  }
-
+  // Before the length: a known command keeps its name however much follows it.
   if (/^\/[a-z0-9-]*(\s|$)/i.test(text)) {
     const typed = text.slice(1).toLowerCase();
     const word = typed.split(/\s/, 1)[0];
@@ -245,7 +249,12 @@ export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { im
       .filter((c) => (withArgs ? c === `/${word}` : c.slice(1).toLowerCase().startsWith(word)))
       .slice(0, ROWS_MAX)
       .map((c): NewTabCandidate => ({ key: `slash:${c}`, kind: 'slash', command: withArgs ? text : c }));
-    return rows.length > 0 ? rows : [askRow(text, 'text')];
+    if (rows.length > 0) return rows;
+    if (!isLongText(text)) return [askRow(text, 'text')];
+  }
+
+  if (isLongText(text)) {
+    return sources.projectPath ? [askRow(text, 'text'), { key: 'note', kind: 'note' }] : [askRow(text, 'text')];
   }
 
   // `$ ls` is a line for a shell. The space is required: `$this->name fails`
@@ -285,6 +294,10 @@ export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { im
   // An agent of the terminal by its name, only when this machine has it.
   const agent = sources.agents.find((a) => a.words.some((w) => fold(w) === fold(text)));
   if (agent) return withLead([{ key: `agent:${agent.id}`, kind: 'agent', agent: agent.id }, askRow(text, 'text')], text, index);
+
+  if (sources.projectWords.some((w) => fold(w) === fold(text))) {
+    return withLead([{ key: 'projects', kind: 'projects' }, askRow(text, 'text')], text, index);
+  }
 
   const history = historyNamed(text, index);
   if (history.length > 0) return [...history, askRow(text, 'text')];
@@ -346,7 +359,8 @@ function historyNamed(text: string, index: NewTabIndex): NewTabCandidate[] {
       return terms.every((t) => hay.includes(t));
     })
     .slice(0, HISTORY_ROWS_MAX)
-    .map((row) => ({ key: `history:${row.id}`, kind: 'history', row }));
+    .map((row): NewTabCandidate => ({ key: `history:${row.id}`, kind: 'history', row }))
+    .concat({ key: 'history-all', kind: 'history-all', query: terms.join(' ') });
 }
 
 /** The things of Topics this text names, the most recently used first. */
@@ -446,6 +460,15 @@ export function projectCandidates(rawText: string, index: NewTabIndex): NewTabCa
   return index.projects
     .filter(({ hay, value }) => terms.every((t) => hay.includes(t) || fold(value.path).includes(t)))
     .map(({ value: v }) => ({ key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name }));
+}
+
+/** The projects by name, and the one that does not exist yet: first when nothing
+ *  else is called like that, last when something is, absent on the same name. */
+export function projectRows(rawText: string, index: NewTabIndex): NewTabCandidate[] {
+  const name = rawText.trim();
+  const found = projectCandidates(name, index);
+  const taken = index.sources.projects.some((p) => p.name.toLowerCase() === name.toLowerCase());
+  return !name || taken || /[\n/\\]/.test(name) ? found : [...found, { key: 'create-project', kind: 'create-project', name }];
 }
 
 /** «Create a file»: the text is its name, whatever it looks like. */

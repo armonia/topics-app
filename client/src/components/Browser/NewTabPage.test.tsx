@@ -18,14 +18,19 @@ import { registerNewTabLauncher, type NewTabTarget } from '../../lib/newTabLaunc
 
 const ORIGIN = 'http://127.0.0.1:13333';
 
+const styles = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+
 function setWindow(): void {
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, value: () => ({ getPropertyValue: () => '' }) });
   (globalThis as { window?: unknown }).window = {
     location: { hostname: '127.0.0.1', protocol: 'http:', origin: ORIGIN },
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true,
   };
 }
 
-afterEach(() => { registerNewTabLauncher(null); delete (globalThis as { window?: unknown }).window; });
+afterEach(() => {
+  if (styles) Object.defineProperty(globalThis, 'getComputedStyle', styles); else delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  registerNewTabLauncher(null); delete (globalThis as { window?: unknown }).window; });
 
 const field = (h: Harness) => {
   const node = h.last().hosts.find((n) => n.type === 'textarea');

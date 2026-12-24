@@ -2,25 +2,8 @@ import { useCallback } from 'react';
 import { LEVEL_COVERED_ATTR } from '../components/Shared/levelFrameContext';
 
 /**
- * useMenuKeyboard — la tastiera di un menu, in un posto solo.
- *
- * Due comportamenti, entrambi sul PANNELLO (che deve avere il fuoco:
- * `tabIndex={-1}` + `focus()` all'apertura):
- *
- *   1. **Roving** — ↓/↑ scorrono le righe, Home/End vanno agli estremi. Era già
- *      dentro `Menu.tsx`; qui è estratto perché serve anche alla palette ⌘N,
- *      che non passa da `Menu` (è centrata, non ancorata) e quindi non aveva
- *      NESSUNA navigazione da tastiera.
- *   2. **Mnemonic** — un tasto NUDO attiva la riga che lo dichiara con
- *      `data-mnemonic`. È il pezzo che rende il menu «⌘N poi B = nuovo
- *      browser»: un accordo, non una modalità. Generico apposta — qualunque
- *      menu ci entra mettendo `data-mnemonic` sulle sue righe, senza toccare
- *      questo file.
- *
- * Il tasto nudo NON viene intercettato quando arriva da un campo di testo
- * dentro il menu (un filtro, un rename inline): lì una "b" è una lettera, non
- * un comando. Stesso motivo per cui si ignora ogni combinazione con
- * ⌘/Ctrl/Alt: quelle appartengono alle scorciatoie globali.
+ * The keyboard of a menu: arrows, Home and End walk its rows. A key typed into
+ * a field of the menu (a filter, an inline rename) belongs to that field.
  */
 
 /** Righe realmente focalizzabili. I `<button>` entrano senza dover dichiarare
@@ -51,9 +34,6 @@ export function openingField(panel: HTMLElement): HTMLElement | null {
   return panel.querySelector<HTMLElement>('[data-level-focus] input');
 }
 
-/** L'attributo che una riga usa per dichiarare la propria lettera. */
-export const MNEMONIC_ATTR = 'data-mnemonic';
-
 /**
  * A field that owns its own keys. Exported because a menu that hosts a form (a
  * level of the user menu with an API key field) must not steal them either:
@@ -66,21 +46,10 @@ export function isTypingSurface(el: EventTarget | null): boolean {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || n.isContentEditable === true;
 }
 
-/**
- * Quale riga attivare per un tasto nudo, dato l'elenco delle mnemonic. Puro,
- * così la regola (case-insensitive, prima corrispondenza, nessuna = nessuna
- * azione) si testa senza DOM.
- */
-export function mnemonicMatch(mnemonics: readonly (string | null)[], key: string): number {
-  if (key.length !== 1) return -1;
-  const want = key.toLowerCase();
-  return mnemonics.findIndex((m) => !!m && m.toLowerCase() === want);
-}
-
 export interface UseMenuKeyboardOptions {
   panelRef: React.RefObject<HTMLElement | null>;
   /** false = il pannello gestisce da sé la tastiera (campo di ricerca + lista
-   *  custom): nessun roving, nessuna mnemonic. */
+   *  custom): nessun roving. */
   enabled?: boolean;
 }
 
@@ -112,15 +81,6 @@ export function useMenuKeyboard({ panelRef, enabled = true }: UseMenuKeyboardOpt
         items[target]?.focus();
         return;
       }
-
-      // Mnemonic: tasto nudo, fuori da un campo di testo.
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const rows = reachable(panel, `[${MNEMONIC_ATTR}]`);
-      if (rows.length === 0) return;
-      const hit = mnemonicMatch(rows.map((r) => r.getAttribute(MNEMONIC_ATTR)), e.key);
-      if (hit < 0) return;
-      e.preventDefault();
-      rows[hit].click();
     },
     [panelRef, enabled],
   );

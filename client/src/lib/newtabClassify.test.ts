@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import {
-  indexNewTab, mergeLateRows, newTabCandidates, openFileCandidates, projectCandidates, scriptCommand, slugNewTabNoteName, wideResults,
+  indexNewTab, mergeLateRows, newTabCandidates, openFileCandidates, projectCandidates, projectRows, scriptCommand, slugNewTabNoteName, wideResults,
   type NewTabSources,
 } from './newtabClassify';
 
@@ -32,6 +32,7 @@ const base: NewTabSources = {
     { id: 'page:2', kind: 'page', label: 'News', detail: 'n.test', at: 4, url: 'https://n.test' },
   ],
   historyWords: ['cronologia', 'history'],
+  projectWords: ['progetto', 'nuovo progetto'],
   slashCommands: ['/status', '/model'],
   actions: [{ id: 'theme', label: 'Theme', hint: 'Now: dark' }, { id: 'reset-panels', label: 'Put the panels together', hint: 'The tabs stay open' }],
   agents: [{ id: 'codex', words: ['codex', 'Codex'] }, { id: 'kimi-code', words: ['kimi-code', 'Kimi Code', 'kimi'] }],
@@ -147,7 +148,7 @@ describe('what each text does', () => {
     expect(first('theme')).toMatchObject({ kind: 'place', id: 'appearance' });
   });
   test('history lists what was closed and seen, and filters it', () => {
-    expect(kinds('cronologia')).toEqual(['history', 'history', 'ask']);
+    expect(kinds('cronologia')).toEqual(['history', 'history', 'history-all', 'ask']);
     expect(kinds('history news')).toEqual(['history', 'ask']);
   });
   test('a long or multiline text goes to the chat, then a note', () => {
@@ -159,11 +160,44 @@ describe('what each text does', () => {
     expect(kinds('', {}, { images: true })).toEqual(['ask']);
     expect(kinds('cloud', {}, { images: true })).toEqual(['ask']);
   });
-  test('a slash command is offered, a path is not one', () => {
+  test('a known command by its name, whole or begun, with what follows it', () => {
     expect(kinds('/sta')).toEqual(['slash']);
+    expect(first('/status')).toMatchObject({ kind: 'slash', command: '/status' });
+    expect(first('/STATUS')).toMatchObject({ kind: 'slash', command: '/status' });
     expect(first('/model fast')).toMatchObject({ kind: 'slash', command: '/model fast' });
+    expect(newTabCandidates('/', index).map((r) => r.kind === 'slash' && r.command)).toEqual(['/status', '/model']);
+  });
+  test('an unknown command is a text for the chat', () => {
     expect(kinds('/nothing')).toEqual(['ask']);
-    expect(kinds('/Users/x/doc.pdf')[0]).toBe('url');
+    expect(kinds('/nothing at all')).toEqual(['ask']);
+    expect(kinds('/statusx y')).toEqual(['ask']);
+  });
+  test('a local path is not a command', () => {
+    for (const path of ['/Users/x/doc.pdf', '/tmp/a', '/status/x', '/notes.md']) expect(kinds(path)[0]).toBe('url');
+  });
+  test('an address and prose are not commands', () => {
+    expect(kinds('https://x.test/status')[0]).toBe('url');
+    expect(kinds('x.test/model')[0]).toBe('url');
+    expect(kinds('try /status and tell me').some((k) => k === 'slash')).toBe(false);
+    expect(kinds('either/or is fine').some((k) => k === 'slash')).toBe(false);
+  });
+  test('a known command wins over the length of its text, an unknown one does not', () => {
+    const long = 'word '.repeat(150);
+    expect(kinds(`/model ${long}`)).toEqual(['slash']);
+    expect(kinds('/model\none\ntwo')).toEqual(['slash']);
+    expect(kinds(`/nothing ${long}`)).toEqual(['ask', 'note']);
+  });
+  test('the word for a project starts one, the whole history ends the list of the history', () => {
+    expect(kinds('nuovo progetto')).toEqual(['projects', 'ask']);
+    expect(kinds('Progetto')[0]).toBe('projects');
+    expect(newTabCandidates('cronologia news', index)).toMatchObject([{ kind: 'history' }, { kind: 'history-all', query: 'news' }, { kind: 'ask' }]);
+  });
+  test('a project that does not exist is created, last after those that match', () => {
+    expect(projectRows('orchard', index)).toEqual([{ key: 'create-project', kind: 'create-project', name: 'orchard' }]);
+    expect(projectRows('gard', index).map((r) => r.kind)).toEqual(['project', 'create-project']);
+    expect(projectRows('Garden', index).map((r) => r.kind)).toEqual(['project']);
+    expect(projectRows('a/b', index)).toEqual([]);
+    expect(projectRows('', index)).toHaveLength(2);
   });
 });
 

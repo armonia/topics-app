@@ -15,9 +15,9 @@
  * The focus is taken in the layout phase of the mount, before the first paint,
  * or the keys typed right after opening the tab would go nowhere.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
+  AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
@@ -28,13 +28,15 @@ import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
 import { useToast } from '../Shared/Toast';
 import { toNavigableUrl } from '../../lib/browserNavUrl';
 import {
-  mergeLateRows, newFileCandidates, newTabCandidates, openFileCandidates, projectCandidates, scriptCommand, slugNewTabNoteName,
+  mergeLateRows, newFileCandidates, newTabCandidates, openFileCandidates, projectRows, scriptCommand, slugNewTabNoteName,
   webOnlyRows, wideResults, type NewTabCandidate, type WideGroupId,
 } from '../../lib/newtabClassify';
 import '../../lib/newTabLauncher';
 import { launchNewTab, type NewTabSeat, type NewTabTarget, type PastedImage } from '../../lib/newTabLaunch';
 import { ApiError, filesApi } from '../../lib/api';
-import { familyLabelForPath } from '../../lib/boardProjectsStore';
+import { boardApi } from '../../lib/board';
+import { addBoardProject, familyLabelForPath, useNewProjectDir } from '../../lib/boardProjectsStore';
+import { isDesktop } from '../../lib/shell';
 import { resolveEffectiveProvider } from '../../lib/effortTiers';
 import { catalogModelLabel } from '../../lib/modelLabel';
 import { openHome } from '../../lib/openHome';
@@ -75,7 +77,8 @@ addCatalogue('en', NEW_TAB_EN);
 const ICON = 16;
 /** The sites are one line: as many as the pane has room for, a readable name each. */
 const SITES_MAX = 6;
-const SITE_MIN_PX = 120;
+/** A box holds the whole name of most sites on one line; a longer one takes two. */
+const SITE_MIN_PX = 160;
 const RESUME_MAX = 4;
 const SCRIPTS_MAX = 3;
 /** One box for all of them: five side by side weigh more than the field. */
@@ -166,6 +169,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const agentBox = useRef<HTMLDivElement>(null);
   const { snapshot } = useProvidersSnapshot();
   const projectName = projectPath ? familyLabelForPath(projectPath) : undefined;
+  const newProjectDir = useNewProjectDir(asked === 'projects');
 
   // ── The caret ─────────────────────────────────────────────────────────────
 
@@ -207,7 +211,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     if (asked === 'web') return webOnlyRows(text, index);
     if (asked === 'file') return newFileCandidates(text, index);
     if (asked === 'files') return openFileCandidates(text, fileRoots, projectPath);
-    if (asked === 'projects') return projectCandidates(text, index);
+    if (asked === 'projects') return projectRows(text, index);
     if (asked === 'history') return historyCandidates(index, text, historyFilter);
     return newTabCandidates(text, index, { images: hasImages });
   }, [text, index, hasImages, asked, fileRoots, projectPath, historyFilter]);
@@ -278,6 +282,24 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       return launchNewTab({ kind: 'file', projectPath: root, path: `${root}/${path}` }, seat);
     });
   };
+
+  const openProject = (path: string) => goTo(() => emit('topics:open-project', { projectPath: path }));
+  const makeProject = (name: string) => {
+    if (!seat) return;
+    void once(async () => {
+      let made;
+      try { made = await boardApi.createProject(name); } catch (e) {
+        console.error('[new tab] project', e);
+        toast.error(tr('newTab.projectFailed'));
+        return false;
+      }
+      addBoardProject(made);
+      emit('topics:open-project', { projectPath: made.path });
+      return launchNewTab({ kind: 'close' }, seat);
+    });
+  };
+  /** The same field, limited: `query` is what is already being looked for. */
+  const askFor = (what: Asked, query = '') => { setAsked(what); setText(query); focusField(); };
 
   const openPlace = (id: NewTabPlaceId) => {
     const place = NEW_TAB_PLACES[id];
@@ -350,7 +372,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         };
       }
       case 'project':
-        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projectOpen.verb'), text: c.name, value: c.path, run: () => goTo(() => emit('topics:open-project', { projectPath: c.path })) };
+        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projectOpen.verb'), text: c.name, value: c.path, run: () => openProject(c.path) };
+      case 'projects':
+        return { ...base, icon: <Folder size={ICON} />, verb: tr('newTab.projects.verb'), text: tr('newTab.projects.text'), value: '', run: () => askFor('projects') };
+      case 'create-project':
+        return { ...base, icon: <FolderPlus size={ICON} />, verb: tr('newTab.createProject.verb'), text: c.name, detail: newProjectDir ? tr('newTab.createProject.in', { dir: newProjectDir }) : undefined, value: c.name, run: () => makeProject(c.name) };
+      case 'history-all':
+        return { ...base, icon: <History size={ICON} />, verb: tr('newTab.history.all.verb'), text: tr('newTab.history.all.text'), value: c.query, run: () => askFor('history', c.query) };
       case 'tab':
         return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.tab.verb'), text: c.name, value: c.url, run: () => goTo(() => usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: c.paneId } })) };
       case 'url':
@@ -444,7 +472,6 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   ];
   const topSites = !empty || !scriptsKnown ? [] : rankSites(sites, siteRoom).map((site) => ({ key: `site:${site.host}`, site, run: () => navigate(site.url) }));
 
-  const askFor = (what: Asked) => { setAsked(what); focusField(); };
   const addable = !empty || !canConvert ? [] : buildAddMenuItems({
     scope: projectPath ? 'project' : 'standalone',
     onNewChat: () => launch({ kind: 'chat', projectPath }),
@@ -454,7 +481,6 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       else if (projectPath) launch({ kind: 'view', projectPath, type });
       else if (isUtilityPanelType(type)) goTo(() => emit('topics:open-utility', { type }));
     },
-    onProjectPicker: () => goTo(() => emit('topics:open-project-picker', {})),
   });
   /** Only what this machine can start, the last one used first. */
   const agentItems = (agents ?? []).flatMap((id) => addable.filter((item) => item.id === id));
@@ -473,7 +499,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       : agentItems.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }]
         // This machine has not answered yet: the box waits in its place, inert.
         : agents === null && addable.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => {} }] : []),
+    ...(addable.length > 0 ? [{ key: 'create:project', id: 'project', label: tr('newTab.create.project'), icon: <FolderPlus size={15} />, run: () => askFor('projects') }] : []),
   ];
+  // Full rows at every width: five, four or three a row by how many there are;
+  // where one is still left alone it takes the space of two.
+  const across = create.length % 4 === 0 ? 4 : create.length % 5 === 0 ? 5 : create.length % 3 === 0 ? 3 : 4;
+  const wideEnd = create.length % across === across - 1 ? '@xl/newtab:last:col-span-2' : '@xl/newtab:last:col-span-1';
 
   const scripts: NewTabRow[] = !empty || !canConvert ? [] : [...index.sources.scripts]
     .map((s, i) => ({ s, rank: USUAL_SCRIPTS.includes(s.name) ? USUAL_SCRIPTS.indexOf(s.name) : USUAL_SCRIPTS.length + i }))
@@ -483,6 +514,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The keyboard ──────────────────────────────────────────────────────────
 
   const rows = candidates.map(wording);
+  // The Mac's own folder panel, where the app has one: any folder is a project.
+  if (asked === 'projects' && isDesktop) {
+    rows.push({ key: 'project-folder', kind: 'project-folder', value: '', icon: <FolderOpen size={ICON} />, verb: tr('newTab.projectFolder.verb'), text: tr('newTab.projectFolder.text'), run: () => goTo(() => emit('topics:open-project-picker', {})) });
+  }
   const inShort = new Set(candidates.map((c) => c.key));
   const wide = over && !asked && !hasImages ? wideResults(text, index, inShort).map((g) => ({ id: g.id, rows: keepOrder(g.rows.map((c) => ({ id: c.key, c })), wideRank.on === sameText ? wideRank.rank : null).map(({ c }) => ({ ...wording(c), mark: text })) })) : [];
   // A chat that moves while the text stays the same (a turn that ends) must not
@@ -688,7 +723,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             {create.length > 0 && (
               <div role="group" aria-label={tr('newTab.create')} data-testid="new-tab-create">
                 <p className={heading}>{tr('newTab.create')}</p>
-                <div className="grid grid-cols-2 gap-1.5 @xl/newtab:grid-cols-4">
+                <div className={`grid grid-cols-2 gap-1.5 ${across === 5 ? '@xl/newtab:grid-cols-5' : across === 3 ? '@xl/newtab:grid-cols-3' : '@xl/newtab:grid-cols-4'}`}>
                   {create.map((item) => (
                     <div
                       key={item.key}
@@ -700,7 +735,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={item.run}
                       data-testid={`new-tab-create-${item.id}`}
-                      className={`flex h-11 cursor-default items-center gap-2 rounded border px-3 text-compact text-app-text transition-colors hover:bg-app-hover ${item.key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}
+                      className={`flex h-11 cursor-default items-center gap-2 rounded border px-3 text-compact text-app-text transition-colors hover:bg-app-hover ${create.length % 2 ? 'last:col-span-2' : ''} ${wideEnd} ${item.key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}
                     >
                       <span className="flex w-4 flex-shrink-0 justify-center text-app-text-secondary">{item.icon}</span>
                       <span className="line-clamp-2 min-w-0 flex-1 leading-tight">{item.label}</span>
@@ -722,7 +757,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                 <p className={heading}>{tr('newTab.sites')}</p>
                 <div className="flex gap-1.5">
                   {topSites.map(({ key, site, run }) => (
-                    <div key={key} role="presentation" className={`group relative flex h-11 min-w-0 max-w-48 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
+                    <div key={key} role="presentation" className={`group relative flex h-11 min-w-0 max-w-60 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
                       <div
                         id={optionId(key)}
                         role="option"
@@ -736,7 +771,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
                         className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-2.5 text-compact text-app-text"
                       >
                         <span className="flex w-4 flex-shrink-0 justify-center"><BrowserFavicon url={site.url} faviconUrl={site.favicon} size={15} /></span>
-                        <span className="min-w-0 flex-1 truncate">{site.host}</span>
+                        {/* Whole, on two lines when it has to: a name cut short is another site. */}
+                        <span className="min-w-0 flex-1 leading-tight [overflow-wrap:anywhere]">{site.host.split('.').map((part, i) => <Fragment key={i}>{i > 0 && <>.<wbr /></>}{part}</Fragment>)}</span>
                       </div>
                       <NewTabForget label={tr('newTab.forget', { host: site.host })} url={site.url} over onForget={() => forget(site.url)} />
                     </div>

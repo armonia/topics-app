@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { NewTabButton } from '../components/Shared/NewTabButton';
 import { openNewTab } from '../lib/openNewTab';
@@ -36,8 +36,6 @@ interface AppSidebarProps {
   setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
-  handleReopenClosedTab: ComponentProps<typeof SidebarStatusBar>['commands']['onReopenClosedTab'];
-  openHistoryUrl: (url: string) => void;
   handleQuickCreateTopic: () => unknown;
   boardInFront: boolean;
   handleMobileBoardToggle: () => void;
@@ -54,7 +52,7 @@ export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
   viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
   splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
-  handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic,
+  handleQuickCreateTopic,
   boardInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   // The foot floats over the end of the list, and its height changes with what
@@ -258,10 +256,7 @@ export function AppSidebar({
               onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
               splitLayoutAvailable,
-              onOpenHistory: () => { setSearchScope('history'); setShowSearch(true); },
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
-              onReopenClosedTab: handleReopenClosedTab,
-              onOpenHistoryUrl: openHistoryUrl,
             }}
           />
         </ErrorBoundary>

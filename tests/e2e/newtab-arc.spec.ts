@@ -160,6 +160,14 @@ test.describe("newtab-arc", () => {
   const tabsOf = (page: Page) => page.getByTestId("project-window").locator('[data-testid^="pane-tab-"][data-pane-id]')
     .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.paneId ?? ""));
 
+  /** A one-pixel picture, pasted in the field. */
+  const pastePicture = (input: Locator) => input.evaluate((el) => {
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+      const data = new DataTransfer();
+      data.items.add(new File([png], "shot.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+
   /** Every message that leaves for a chat, answered so no provider is called. */
   async function recordChat(page: Page): Promise<{ sent: string[] }> {
     const out = { sent: [] as string[] };
@@ -503,6 +511,93 @@ test.describe("newtab-arc", () => {
     for (const [id, top] of Object.entries(before)) expect(after[id], id).toBe(top);
   });
 
+  test("NEWTAB-ARC-02d: a pasted picture stays at phone width, under another project, and when the tab is reopened", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-02" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const input = scope.getByTestId("browser-new-tab-input");
+    const pictures = scope.getByTestId("new-tab-images").locator("img");
+    await input.fill("what is this?");
+    await pastePicture(input);
+    await expect(pictures).toHaveCount(1);
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(page.getByTestId("mobile-pane-title-text")).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(pictures, "after phone width").toHaveCount(1);
+    await scope.getByTestId("new-tab-project").click();
+    await page.getByTestId("new-tab-project-menu").getByRole("button", { name: /Nessun progetto|No project/ }).click();
+    await expect(pictures, "under another project").toHaveCount(1);
+    await input.press("Meta+w");
+    await expect(scope).toHaveCount(0);
+    await page.keyboard.press("Meta+Shift+t");
+    await expect(pictures, "the tab reopened").toHaveCount(1);
+    await expect(input).toHaveValue("what is this?");
+  });
+
+  test("NEWTAB-ARC-03d: a /command is prepared in the composer of a new chat, never sent and never an address", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-03" });
+    // It used to fill the field and stay there. The tab is the chat now, so the
+    // same command waits one step further, in the composer.
+    const chat = await recordChat(page);
+    const { scope, restNavigates } = await openNewTab(page, browserProcessPageV2);
+    await scope.getByTestId("browser-new-tab-input").fill("/status");
+    await expect(active(scope)).toHaveAttribute("data-kind", "slash");
+    await scope.getByTestId("browser-new-tab-input").press("Enter");
+    const composer = page.getByTestId("project-window").getByTestId("chat-message-input").filter({ visible: true });
+    await expect(composer).toHaveValue(/^\/status\s?$/, { timeout: 20_000 });
+    expect(chat.sent, "messages sent").toEqual([]);
+    expect(restNavigates.filter((n) => n.action === "navigate"), "navigations").toEqual([]);
+  });
+
+  test("NEWTAB-ARC-01h: a project is started from its box and from its word", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const input = scope.getByTestId("browser-new-tab-input");
+    await scope.getByTestId("new-tab-create-project").click();
+    await input.fill("e2e-arc-orchard");
+    await expect(active(scope)).toHaveAttribute("data-kind", "create-project");
+    await input.fill("");
+    await input.press("Backspace");
+    await expect(scope.getByTestId("new-tab-empty")).toBeVisible();
+    await input.fill("nuovo progetto");
+    await input.press("Enter");
+    await expect(input).toHaveValue("");
+    await expect(row(scope, "project").first()).toBeVisible();
+    // Made for real by the server would leave a folder on the disk: the answer is given here.
+    const asked: unknown[] = [];
+    await page.route("**/api/all-boards/projects", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      asked.push(route.request().postDataJSON());
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ projectId: projectIdForPath(tmpDir), name: "arc", path: tmpDir }) });
+    });
+    await input.fill("e2e-arc-orchard");
+    await input.press("Enter");
+    await expect.poll(() => asked).toEqual([{ name: "e2e-arc-orchard" }]);
+    await expect(scope).toHaveCount(0);
+  });
+
+  test("NEWTAB-ARC-01i: the boxes leave no hole and no site name is cut", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    await openNewTab(page, browserProcessPageV2);
+    await page.evaluate(() => {
+      const now = Date.now();
+      const hosts = ["calendar.google.com", "analytics.google.com", "docs.arc.test", "a-rather-long-subdomain.example.org"];
+      localStorage.setItem("topics:browser-sites:v1", JSON.stringify(hosts.map((host, i) => ({ host, url: `https://${host}/`, title: host, favicon: "", visits: 9 - i, lastVisit: now }))));
+    });
+    await page.reload();
+    const scope = page.locator(`[data-browser-pane="${EMPTY_CONTEXT}"]`);
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(scope.getByTestId("new-tab-site").first()).toBeVisible({ timeout: 15_000 });
+      const cut = await scope.getByTestId("new-tab-site").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || [...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 1)).map((el) => el.textContent));
+      expect(cut, `names cut at ${width}`).toEqual([]);
+      const hole = await scope.getByTestId("new-tab-create").locator(".grid").evaluate((grid) => {
+        const last = grid.lastElementChild!.getBoundingClientRect();
+        return Math.round(grid.getBoundingClientRect().right - last.right);
+      });
+      expect(hole, `space after the last box at ${width}`).toBeLessThanOrEqual(1);
+    }
+  });
+
   test("NEWTAB-ARC-05: a question becomes a chat where the tab was, with its picture", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-05" });
     const chat = await recordChat(page);
@@ -510,12 +605,7 @@ test.describe("newtab-arc", () => {
     const input = scope.getByTestId("browser-new-tab-input");
     await input.fill("why does the cloud stutter?");
     await expect(scope.getByTestId("new-tab-row"), "a clear text is one row").toHaveCount(1);
-    await input.evaluate((el) => {
-      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
-      const data = new DataTransfer();
-      data.items.add(new File([png], "shot.png", { type: "image/png" }));
-      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    });
+    await pastePicture(input);
     await expect(scope.getByTestId("new-tab-images").locator("img")).toHaveCount(1);
     const before = await tabsOf(page);
     // No frame of a loading transcript between the field and the question.
