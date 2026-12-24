@@ -23,21 +23,21 @@ export function useWindowTabs(args: WindowTabsArgs) {
 
   useEffect(() => {
     if (!isTauri) return;
-    let gone = false;
-    let started: WindowTabs | null = null;
+    const early = new AbortController();
+    let started: WindowTabs | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const names = isDetached ? EARLY.slice(0, 3) : EARLY;
-    const wait = (e: Event) => {
-      e.preventDefault();
-      waiting.current.push(() => window.dispatchEvent(new CustomEvent(e.type, { detail: (e as CustomEvent).detail, cancelable: true })));
-    };
-    const stopWaiting = () => names.forEach((name) => window.removeEventListener(name, wait));
-    names.forEach((name) => window.addEventListener(name, wait));
+    let gone = false;
+    for (const name of EARLY) {
+      window.addEventListener(name, (e) => {
+        e.preventDefault();
+        waiting.current.push(() => window.dispatchEvent(e));
+      }, { signal: early.signal });
+    }
     const load = () => {
-      import('../lib/windowTabsRuntime').then(({ startWindowTabs }) => {
+      import('../lib/windowTabsRuntime').then((m) => {
         if (gone) return;
-        stopWaiting();
-        const now = started = startWindowTabs(latest, isDetached);
+        early.abort();
+        const now = started = m.startWindowTabs(latest, isDetached);
         setTabs(now);
         waiting.current.splice(0).forEach((go) => go(now));
       }, () => { if (!gone) retry = setTimeout(load, RETRY_MS); });
@@ -45,8 +45,8 @@ export function useWindowTabs(args: WindowTabsArgs) {
     load();
     return () => {
       gone = true;
+      early.abort();
       clearTimeout(retry);
-      stopWaiting();
       started?.stop();
     };
   }, [isDetached, latest]);

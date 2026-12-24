@@ -30,7 +30,7 @@ import { createDormantTerminalGuard } from '../../../lib/dormantTerminalGuard';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../../../lib/coalesceFetch';
 import { decideRestoredTerminalPane } from './terminalReconcile';
 import { ROSTER_RECONCILED_HEADER } from '../../../../../shared/terminal-messages';
-import { isTornOff } from '../spaceHelpers';
+import { isTornOff } from '../../../lib/projectPanes';
 import { subAgentMemorySnapshot, subscribeSubAgentMemory } from '../../../state/endedSubAgents';
 
 interface TerminalRosterEntry { id: string; cwd: string; name: string; type: string }
