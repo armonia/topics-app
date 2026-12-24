@@ -2,15 +2,24 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock, Weak};
 
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, Db};
 use topics_server_metering::api::ProfileEmail;
 use topics_server_metering::money::ports::{ContextLevel, ContextTable, ContextWindow, DeviceClock, PlanLogin, PlanUsage, PlanWindow, Workspace};
-use topics_server_native_agent::access;
+use topics_server_native_agent::access::{self, Access};
 use topics_server_prompt::agents as windows;
 
-use super::not_wired;
+use crate::App;
+
+static APP: OnceLock<Weak<App>> = OnceLock::new();
+
+/// The native engine's credentials and catalog: the instance its wiring puts in
+/// the registry (after this area installs, so it is looked up at each use).
+fn native_access() -> Option<Arc<Access>> {
+    APP.get().and_then(Weak::upgrade).and_then(|app| app.services.find::<Access>())
+}
 
 /// `TOPIC_SESSION_KEY_PREFIX` and `TOPIC_SESSION_KEY_ID_CHARS` of `agent-census.ts`.
 pub(super) fn topic_key_matches_sql(key: &str, id: &str) -> String {
@@ -38,19 +47,16 @@ fn board_project(db: &Connection, session_key: &str) -> rusqlite::Result<Option<
     }
 }
 
-/// `worktreeRootDir()`. `server-projects::roots` is private, so the refusal of a
-/// stored root that names the home or a system folder is not applied here.
-fn worktrees_root(db: &Connection, home: &Path) -> PathBuf {
-    if let Some(dir) = std::env::var("TOPICS_WORKTREES_DIR").ok().filter(|d| !d.is_empty()) {
-        return dir.into();
-    }
-    let stored: Option<String> =
-        db.query_row("SELECT worktree_root FROM app_settings WHERE id = 1", [], |r| r.get::<_, Option<String>>(0)).ok().flatten();
-    let chosen = stored.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(|v| match v.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None => PathBuf::from(v),
-    });
-    chosen.filter(|p| p.is_absolute()).unwrap_or_else(|| dirs::topics_home().join("worktrees"))
+/// `worktreeRootDir()`, as `server-projects` reads it.
+pub(super) fn worktrees_root(db: &Connection, home: &Path) -> PathBuf {
+    let env = topics_server_projects::Env {
+        home: home.to_path_buf(),
+        topics_home: dirs::topics_home(),
+        worktrees_dir: std::env::var("TOPICS_WORKTREES_DIR").ok(),
+        // Not read for the root.
+        state_dir: PathBuf::new(),
+    };
+    topics_server_projects::worktree_root(&env, db).into()
 }
 
 /// The workspace of one read: the worktree root is taken from that connection.
@@ -92,7 +98,7 @@ impl Workspace for MeteringWorkspace {
     }
 
     fn newest_claude_opus(&self) -> String {
-        access::newest_claude_id("opus")
+        native_access().map_or_else(|| access::newest_claude_id("opus"), |a| a.catalog.newest_claude_id("opus"))
     }
 
     fn worktrees_root(&self) -> PathBuf {
@@ -156,15 +162,20 @@ impl ContextTable for MeteringContext {
 }
 
 /// The login the sampler reads, from the native engine's credentials. Blocking.
-#[derive(Default)]
 pub struct MeteringLogin {
     profile: ProfileEmail,
 }
 
 impl MeteringLogin {
-    fn session(&self) -> Result<Option<(&'static access::Access, String)>, String> {
-        let Some(access) = access::installed() else { return Err(not_wired("server-native-agent::access::install")) };
-        let token = tokio::runtime::Handle::current().block_on(access::get_access_token()).map_err(|e| e.to_string())?;
+    pub fn new(app: &Arc<App>) -> Self {
+        // One server per process: a second set keeps the first.
+        let _ = APP.set(Arc::downgrade(app));
+        Self { profile: ProfileEmail::default() }
+    }
+
+    fn session(&self) -> Result<Option<(Arc<Access>, String)>, String> {
+        let access = native_access().ok_or("the native engine's access is not installed")?;
+        let token = tokio::runtime::Handle::current().block_on(access.auth.access_token()).map_err(|e| e.to_string())?;
         Ok(token.map(|token| (access, token)))
     }
 }
