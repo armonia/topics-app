@@ -217,7 +217,7 @@ export function wordSkeleton(word: Word): string {
 }
 
 /** ssh options that take a value as the next word. */
-const SSH_VALUE_OPTIONS = new Set("BbcDEeFIiJLlmOopQRSWw".split(""));
+const SSH_VALUE_OPTIONS = new Set("BbcDEeFIiJLlmOoPpQRSWw".split(""));
 
 /** The words ssh hands to the remote shell: what follows the host and its options, which may come on either side of it. */
 export function sshRemoteWords(args: Word[], literal: (word: Word) => string | null): Word[] {
