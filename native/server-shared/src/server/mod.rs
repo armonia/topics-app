@@ -36,6 +36,7 @@ pub mod request_signer;
 pub mod resend_count;
 pub mod secret_redaction;
 pub mod server_types;
+pub mod shutdown_hooks;
 pub mod slash_command_source;
 pub mod sqlite_busy;
 pub mod subagent_result;
