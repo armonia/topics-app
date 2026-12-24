@@ -85,7 +85,8 @@ one truth table.
 The library SHALL NOT write the database. What the decision has to write SHALL be
 returned to its caller, so that each table keeps one writer.
 
-A guest SHALL NOT become a node by the name it gives itself.
+A guest SHALL NOT become a node by the name it gives itself, and a device
+already marked as a node SHALL follow the guest rules while it belongs to a guest.
 
 #### Scenario: a rule changes on one side
 - **GIVEN** a gate that answers one row of the truth table differently
@@ -96,6 +97,11 @@ A guest SHALL NOT become a node by the name it gives itself.
 - **GIVEN** a paired guest
 - **WHEN** it calls the run routes of a node with the user agent of a Topics server
 - **THEN** it SHALL stay a guest
+
+#### Scenario: a paired server that belongs to a guest
+- **GIVEN** a device marked as a node whose person is a guest
+- **WHEN** it calls the routes of a node
+- **THEN** the guest rules SHALL decide it, on both servers
 
 #### Scenario: a revocation while a socket is open
 - **GIVEN** a paired device holding an open socket
