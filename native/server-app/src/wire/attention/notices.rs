@@ -1,4 +1,4 @@
-//! The bell, push, waiting items and digests.
+//! The bell, push and waiting items.
 
 use std::sync::Arc;
 
@@ -20,4 +20,9 @@ pub fn start(_app: &Arc<App>) {}
 pub async fn owner_alert(_app: &Arc<App>, _subject: &str, _scope: &str, _title: &str, _body: &str) -> String {
     eprintln!("[attention] not wired: server-attention::owner_alert");
     "quiet".into()
+}
+
+/// What waits on the person, as `GET /api/needs-you` answers it: the digest's rows.
+pub fn needs_you(_app: &Arc<App>) -> Result<Vec<serde_json::Value>, String> {
+    Err("not wired: server-attention::needs_you".into())
 }
