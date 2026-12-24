@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, Gift } from 'lucide-react';
 import { freeUsageRows } from '../../../../../shared/free-models';
 import { useLocale, useT } from '../../../hooks/useT';
 import { PressArea } from '../../../ui/primitives/Bare';
-import { useFreeUsage } from '../../Shared/FreeUsage/FreeUsageNote';
+import { useFreeUsage } from '../../Shared/FreeUsage/useFreeUsage';
 import { QuotaBar } from '../../Shared/QuotaBar';
 import { COLUMNS, LINE } from './providerGrid';
 
