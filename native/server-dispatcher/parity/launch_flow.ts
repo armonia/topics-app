@@ -112,6 +112,7 @@ const SCENARIOS: Scenario[] = [
   s("carry: the card already landed", { attempts: [attempt(1)], script: { probe: { base: "main" } } }, {}, [card({ landingState: "landed" })]),
   s("carry: a discarded attempt is not resumed", { attempts: [attempt(1, { state: "discarded" })], script: { probe: { base: "main" } } }),
   s("carry: a reused worktree survives a hold", { attempts: [attempt(1)], holds: { claude: hold }, script: { probe: { base: "main" }, labels: labels(FAR) } }),
+  s("delegated: a policy with no duration and no effort", { script: { delegated: { c1: { id: "cap" } }, delegatedPhase: FAR, abortTurn: true, turns: [delivered()] } }),
   s("delegated: the deadline already passed", { script: { delegated: { c1: { id: "cap", maxDurationMinutes: 30, model: "claude-opus", effort: "low" } }, delegatedPhase: 1, abortTurn: true, classify: classified("delegated_duration_expired"), ends: endsTable(Object.values(classified("delegated_duration_expired")) as object[] as Array<Record<string, unknown>>) } }),
   s("setup output in the note", { script: { setupResult: { "wt-1": { status: "failed", exitCode: 2, output: ["a `b`", "c"] } } } }),
   s("setup timed out", { script: { setupResult: { "wt-1": { status: "timed-out", exitCode: null, output: [] } } } }),
