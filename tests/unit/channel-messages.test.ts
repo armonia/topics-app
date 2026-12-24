@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-CLI-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -73,4 +73,11 @@ test("the resume after lost access to Claude keeps its Rust tests", () => {
   expect(wake).toContain("fn a_job_stopped_by_lost_access_is_handed_over_again_when_access_returns_without_a_nudge");
   expect(quota).toContain("fn lost_access_holds_the_owners_message_and_resumes_without_a_nudge");
   expect(quota).toContain("fn lost_access_never_waits_for_the_hubs_reset_time");
+});
+
+test("the command line call with no text keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/compat.rs"), "utf8");
+  expect(file).toContain("fn an_empty_message_is_refused_before_any_turn_starts");
+  expect(file).toContain("fn agent_help_prints_usage_and_starts_no_turn");
+  expect(file).toContain("fn a_real_message_still_starts_its_turn");
 });
