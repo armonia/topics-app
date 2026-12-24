@@ -308,6 +308,9 @@ ports! {
     fn resolve_task_id_ref(reference, scope);
     fn is_merge_wait_after_failed_land(comments, reason);
     fn delegated_sight_approvals(project_id);
+    /// Sets the board's reconciler mode unless `mode` is `null`, then answers
+    /// `{mode, cards, divergences}` of `services/reconciler/ledger.ts`.
+    fn reconciler_board(project_id, mode);
     fn scheduled_cards_list(project_id);
     fn scheduled_cards_create(input);
     fn scheduled_cards_set_enabled(schedule_id, project_id, enabled);

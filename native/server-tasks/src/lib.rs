@@ -10,6 +10,7 @@ pub mod fake;
 pub mod parity;
 pub mod ports;
 pub mod pure;
+pub mod reconciler;
 mod service;
 pub mod side;
 
