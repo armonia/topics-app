@@ -12,10 +12,7 @@ import { headersOf, normalize, normalizeString, shapeOf, sortLists } from "./nor
 export const record = process.env.TOPICS_CONTRACT_RECORD === "1";
 if (record && process.env.TOPICS_CONTRACT_SERVER_CMD) throw new Error("the golden is recorded against Bun: unset TOPICS_CONTRACT_SERVER_CMD");
 
-/** How many times a case is asked again while its server says "wait". */
-const MAX_AGAIN = 6;
-
-export async function answer(target: Target, repo: string, c: Case, asked = 0): Promise<unknown> {
+export async function answer(target: Target, repo: string, c: Case): Promise<unknown> {
   const abort = new AbortController();
   const res = await fetch(target.base + c.path, {
     method: c.method,
@@ -33,8 +30,6 @@ export async function answer(target: Target, repo: string, c: Case, asked = 0): 
     body = "<stream>";
   } else if (type.includes("json")) {
     const parsed = await res.json();
-    const next = asked < MAX_AGAIN ? c.again?.(parsed) : null;
-    if (next) return answer(target, repo, { ...c, body: next }, asked + 1);
     try {
       c.keep?.(parsed);
     } catch (error) {
