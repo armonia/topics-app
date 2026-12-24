@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{ansi_c, arith, blown, enter, slice, trim, u, Arith, Param, ParseError, Part, Region, Src, Sub, Word, U};
+use super::{ansi_c, arith, blown, enter, slice, trim, u, Arith, Heredoc, Param, ParseError, Part, Region, Resolver, Src, Sub, Word, U};
 
 pub const MAX_SYNTAX_NESTING: u32 = 256;
 
@@ -148,8 +148,11 @@ struct HereDoc {
     delimiter: U,
     strip: bool,
     quoted: bool,
-    target: Option<Rc<RefCell<Option<U>>>>,
+    target: Option<HeredocTarget>,
 }
+
+/// Where a heredoc body goes once it is read.
+type HeredocTarget = (Rc<RefCell<Option<U>>>, Rc<RefCell<Heredoc>>);
 
 /// What `readDollar` and `readBacktickExpansion` leave behind.
 struct Expansion {
@@ -368,6 +371,27 @@ fn scan_brace_expansion(src: &[u16], pos: usize, len: usize) -> Option<usize> {
         at += 1;
     }
     (depth == 0 && has_sep).then_some(at + 1)
+}
+
+/// `parseHereDocBody`'s first look: whether anything in the body expands.
+fn has_heredoc_expansion(body: &[u16]) -> bool {
+    let mut i = 0;
+    while let Some(&c) = body.get(i) {
+        match c {
+            96 => return true,
+            36 => {
+                // A `$` at the end, or before a blank, is plain text.
+                let next = body.get(i + 1).map_or(0, |&n| u32::from(n));
+                if char::from_u32(next).is_some_and(|n| n.is_ascii_alphanumeric() || "{($_!#@*?-".contains(n)) {
+                    return true;
+                }
+            }
+            92 => i += 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
 }
 
 fn literal(value: U, text: &[u16]) -> Part {
@@ -914,6 +938,48 @@ impl Lexer {
         }
     }
 
+    /// `buildHereDocParts`: in a heredoc body blanks, newlines and quotes are plain text.
+    pub fn build_heredoc_parts(&mut self, start: usize, end: usize) -> Option<Vec<Part>> {
+        self.build_parts = true;
+        let mut parts = Vec::new();
+        let mut lit = U::new();
+        let mut lit_start = start;
+        let mut i = start;
+        while i < end && !blown() {
+            let ch = self.at(i);
+            if ch == BACKSLASH {
+                let next = if i + 1 < end { self.at(i + 1) } else { 0 };
+                if matches!(next, DOLLAR | BACKTICK | BACKSLASH) {
+                    self.push_unit(&mut lit, i + 1);
+                    i += 2;
+                } else {
+                    lit.push(92);
+                    i += 1;
+                }
+                continue;
+            }
+            if ch == DOLLAR || ch == BACKTICK {
+                flush(&mut parts, &mut lit, &self.src, lit_start, i);
+                lit_start = i;
+                self.pos = i;
+                let r = if ch == DOLLAR { self.read_dollar() } else { self.read_backtick() };
+                match r.part {
+                    Some(part) => {
+                        parts.push(part);
+                        lit_start = self.pos;
+                    }
+                    None => lit.extend_from_slice(slice(&self.src, i, self.pos)),
+                }
+                i = self.pos;
+                continue;
+            }
+            self.push_unit(&mut lit, i);
+            i += 1;
+        }
+        flush(&mut parts, &mut lit, &self.src, lit_start, i);
+        structured(parts)
+    }
+
     pub fn build_embedded_word_parts(&mut self, start: usize) -> Option<Vec<Part>> {
         self.build_parts = true;
         self.pos = start;
@@ -935,9 +1001,9 @@ impl Lexer {
         Sub::new(text, operator, region)
     }
 
-    pub fn register_heredoc_target(&mut self, target: Rc<RefCell<Option<U>>>) {
+    pub fn register_heredoc_target(&mut self, content: Rc<RefCell<Option<U>>>, heredoc: Rc<RefCell<Heredoc>>) {
         if let Some(hd) = self.pending.iter_mut().find(|h| h.target.is_none()) {
-            hd.target = Some(target);
+            hd.target = Some((content, heredoc));
         }
     }
 
@@ -1475,9 +1541,15 @@ impl Lexer {
         for hd in std::mem::take(&mut self.pending) {
             let from = self.pos;
             let to = self.skip_heredoc_body(&hd.delimiter, hd.strip, false, false);
-            if let Some(target) = hd.target {
-                *target.borrow_mut() = Some(self.slice(from, to));
+            let Some((content, heredoc)) = hd.target else { continue };
+            let body = self.slice(from, to);
+            let mut fill = heredoc.borrow_mut();
+            fill.quoted = hd.quoted;
+            if !hd.quoted && has_heredoc_expansion(&body) {
+                fill.body = Some(Word::lazy(body.clone(), from, from + body.len(), self.src.clone(), Resolver::HeredocBody, self.nesting));
             }
+            drop(fill);
+            *content.borrow_mut() = Some(body);
         }
     }
 
