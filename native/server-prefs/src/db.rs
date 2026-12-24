@@ -23,3 +23,19 @@ pub fn rows(db: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqli
     let found = statement.query_map(params, |row| (0..width).map(|i| column(row, i)).collect())?;
     found.collect()
 }
+
+/// A JSON scalar as `bun:sqlite` binds it. An array or object has no binding:
+/// Bun's statement fails, and so does this one.
+pub fn bound(value: &Value) -> rusqlite::Result<rusqlite::types::Value> {
+    use rusqlite::types::Value as Sql;
+    Ok(match value {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Sql::Integer(i),
+            None => Sql::Real(n.as_f64().ok_or(rusqlite::Error::InvalidQuery)?),
+        },
+        Value::String(s) => Sql::Text(s.clone()),
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    })
+}
