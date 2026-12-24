@@ -444,3 +444,32 @@ impl Engine {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::fake::{with_engine, Fake};
+    use crate::ports::ResolvedProject;
+
+    /// Crosses the queue and admission parts.
+    #[test]
+    fn a_fan_out_reserves_its_seats_at_once_and_opens_n_sessions() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress", "dispatchAttempts": 1 }));
+            let project = ResolvedProject { path: "/repo".into(), project_store_id: Some("store".into()) };
+            let settings = json!({ "timeoutMin": 20, "idleMin": 10, "effort": "medium", "mcp": "full" });
+            let launched = engine.launch_fan_out("c1", 3, settings, project);
+            assert_eq!(engine.core.shared.borrow().reserved_slots, 2);
+            let running = tokio::task::spawn_local(launched);
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(fake.state().turns.len(), 3);
+            fake.finish_turns();
+            let _ = running.await;
+            assert_eq!(engine.core.shared.borrow().reserved_slots, 0);
+            assert!(engine.core.in_flight.borrow().is_empty());
+        });
+    }
+}

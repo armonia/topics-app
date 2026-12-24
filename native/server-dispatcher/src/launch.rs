@@ -782,3 +782,55 @@ mod tests {
         });
     }
 }
+
+/// Crosses the queue and admission parts.
+#[cfg(test)]
+mod engine_tests {
+    use serde_json::json;
+
+    use crate::fake::{with_engine, Fake};
+    use crate::ports::{ResolvedProject, TaskStore};
+
+    fn settings() -> serde_json::Value {
+        json!({ "useWorktree": true, "timeoutMin": 20, "idleMin": 10, "effort": "medium", "mcp": "full" })
+    }
+
+    fn project() -> ResolvedProject {
+        ResolvedProject { path: "/repo".into(), project_store_id: Some("store".into()) }
+    }
+
+    #[test]
+    fn a_claimed_card_gets_one_turn_and_one_attempt_and_the_slot_at_once() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({}));
+            fake.claim(json!({ "taskId": "c1", "cap": 3, "maxAttempts": 2 })).expect("claim");
+            let launched = engine.launch("c1", settings(), project());
+            // The slot is taken before the future is awaited.
+            assert!(engine.core.in_flight.borrow().contains_key("c1"));
+            let running = tokio::task::spawn_local(launched);
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(fake.state().turns.len(), 1);
+            assert_eq!(fake.attempts().len(), 1);
+            assert_eq!(fake.card("c1")["dispatchState"], "working");
+            running.abort();
+        });
+    }
+
+    #[test]
+    fn a_second_live_attempt_never_starts() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress", "dispatchAttempts": 1 }));
+            crate::ports_fanout::FanoutPorts::attempt_create(&*fake, json!({ "taskId": "c1", "topicId": "abcdefgh-1" })).expect("row");
+            // No session is busy in the fake, so the stale row is closed and replaced.
+            let running = tokio::task::spawn_local(engine.launch("c1", settings(), project()));
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(fake.attempts()[0]["state"], "failed");
+            assert_eq!(fake.attempts()[1]["idx"], 2);
+            running.abort();
+        });
+    }
+}
