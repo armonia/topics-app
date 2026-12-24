@@ -15,6 +15,7 @@ mod resume;
 pub(crate) mod route;
 mod stale;
 mod state;
+mod sweeps;
 mod turns;
 
 pub(crate) use turns::Headless;
@@ -59,5 +60,6 @@ pub fn start(app: &Arc<App>) {
         Err(error) => eprintln!("[ripresa] boot sweep failed: {error}"),
     }
     resume.start();
+    sweeps::start(app.clone(), tokio::runtime::Handle::current());
     stale::start(app.clone(), tokio::runtime::Handle::current());
 }
