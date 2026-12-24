@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 220" width="480" height="220" font-family="sans-serif" font-size="14">
+  <rect width="480" height="220" fill="#ffffff"/>
+  <text x="120" y="30" text-anchor="middle" fill="#111111">Before: 32 px answers</text>
+  <circle cx="120" cy="110" r="32" fill="#eeeeee" stroke="#555555" stroke-width="2"/>
+  <text x="120" y="117" text-anchor="middle" font-size="22" fill="#111111">&#8595;</text>
+  <text x="360" y="30" text-anchor="middle" fill="#111111">After: 44 px answer a finger</text>
+  <rect x="316" y="66" width="88" height="88" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 5"/>
+  <circle cx="360" cy="110" r="32" fill="#eeeeee" stroke="#555555" stroke-width="2"/>
+  <text x="360" y="117" text-anchor="middle" font-size="22" fill="#111111">&#8595;</text>
+  <text x="240" y="200" text-anchor="middle" fill="#555555">Same drawing. The dashed area is invisible and exists on touch screens only.</text>
+</svg>
