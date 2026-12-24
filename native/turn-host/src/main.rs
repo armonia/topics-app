@@ -23,6 +23,7 @@ mod compaction;
 mod deferral;
 mod delegation;
 mod engine;
+mod folder_guard;
 mod keychain;
 mod mcp;
 mod moved_paths;

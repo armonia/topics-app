@@ -1,7 +1,7 @@
 //! What the native runtime refuses to run in `bash` before anything starts,
 //! in the order `decide` (`permissions.ts`) applies it: the kill guard
-//! (`kill-guard.ts`) and the live checkout guard (`live_checkout.rs`) at every
-//! level but `ask`, then, outside `yolo`, the named destructive commands and
+//! (`kill-guard.ts`), the folder guard (`folder_guard.rs`) and the live checkout
+//! guard (`live_checkout.rs`) at every level but `ask`, then, outside `yolo`, the named destructive commands and
 //! the rm guard (`rm_guard.rs`).
 //!
 //! Messages are byte for byte the server's: the model reads them.
@@ -185,6 +185,9 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
     // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
     if let Some(r) = kill_guard_reason(command) {
         return Some(r);
+    }
+    if let Some(r) = crate::folder_guard::reason(command, scope.cwd) {
+        return Some(r.to_string());
     }
     if let Some(root) = scope.production_root {
         if let Some(r) = crate::live_checkout::refusal(command, scope.cwd, root) {
