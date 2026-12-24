@@ -19,6 +19,13 @@ export const REPO = resolve(import.meta.dir, "../..");
 const CLI_STUBS = ["claude", "codex", "opencode", "kimi", "gemini", "muse"];
 const INHERITED = /^(PATH|TMPDIR|LANG|LC_\w+|TERM|USER|LOGNAME|SystemRoot|ComSpec)$/;
 
+/** The certificate of a TLS run is its own. */
+export const anyCertificate = { tls: { rejectUnauthorized: false } } as RequestInit;
+
+export async function freeTcpPort(): Promise<number> {
+  return freePort();
+}
+
 export interface Target {
   base: string;
   port: number;
@@ -29,6 +36,10 @@ export interface Target {
   dataDir: string;
   appDataDir: string;
   daemonToken(): string;
+  /** The process the command started: the front, or Bun itself. */
+  pid: number;
+  /** Runs the same command again with the same environment: a supervisor's restart. */
+  relaunch(): number;
   stop(): Promise<void>;
 }
 
@@ -59,7 +70,14 @@ function writePublic(dir: string): void {
   writeFileSync(join(dir, "manifest.json"), `{"name":"contract"}\n`);
 }
 
-export async function startTarget(): Promise<Target> {
+export interface TargetOptions {
+  /** Extra environment for the server. */
+  env?: Record<string, string>;
+  /** TLS on, with a certificate made for this run. Needs `openssl`. */
+  tls?: boolean;
+}
+
+export async function startTarget(options: TargetOptions = {}): Promise<Target> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "contract-")));
   const home = join(root, "home");
   const dataDir = join(root, "data");
@@ -74,11 +92,17 @@ export async function startTarget(): Promise<Target> {
     chmodSync(join(bin, name), 0o755);
   }
 
+  const certificateDir = join(root, "certs");
+  if (options.tls) {
+    mkdirSync(certificateDir);
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+      "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1", "-keyout", join(certificateDir, "key.pem"), "-out", join(certificateDir, "fullchain.pem")], { stdio: "ignore" });
+  }
   const port = await freePort();
   // An allow list: a key or a switch exported by the caller would change the answers.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
   const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["bun","--no-env-file","server.ts"]`) as string[];
-  const child: ChildProcess = spawn(command[0]!, command.slice(1), {
+  const launch = (): ChildProcess => spawn(command[0]!, command.slice(1), {
     cwd: REPO,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
@@ -98,7 +122,7 @@ export async function startTarget(): Promise<Target> {
       PORT: String(port),
       BUN_PORT: String(port),
       SERVER_HOST: "0.0.0.0",
-      NO_TLS: "1",
+      ...(options.tls ? { TOPICS_TLS_DIR: certificateDir } : { NO_TLS: "1" }),
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
       TOPICS_LIVE_TERMINAL_APP: "0",
@@ -111,18 +135,26 @@ export async function startTarget(): Promise<Target> {
       MUSE_BIN: join(bin, "muse"),
       // Nothing in the suite may reach a model API, whatever the caller exports.
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
+      ...options.env,
     },
   });
+  const child = launch();
+  const relaunched: ChildProcess[] = [];
   let log = "";
-  child.stdout!.on("data", (chunk) => { log += chunk; });
-  child.stderr!.on("data", (chunk) => { log += chunk; });
+  const drain = (process: ChildProcess) => {
+    process.stdout!.on("data", (chunk) => { log += chunk; });
+    process.stderr!.on("data", (chunk) => { log += chunk; });
+  };
+  drain(child);
 
-  const base = `http://127.0.0.1:${port}`;
+  const scheme = options.tls ? "https" : "http";
+  const base = `${scheme}://127.0.0.1:${port}`;
   const stop = async () => {
     const exited = child.exitCode !== null ? Promise.resolve() : new Promise<void>((done) => child.once("exit", () => done()));
-    try { process.kill(-child.pid!, "SIGTERM"); } catch { /* already gone */ }
+    const groups = [child, ...relaunched].map((c) => -c.pid!);
+    for (const group of groups) try { process.kill(group, "SIGTERM"); } catch { /* already gone */ }
     await Promise.race([exited, Bun.sleep(15_000)]);
-    try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
+    for (const group of groups) try { process.kill(group, "SIGKILL"); } catch { /* already gone */ }
     // Detached daemons left the group: they are the processes that name this run's sockets.
     try { execFileSync("pkill", ["-KILL", "-f", `contract-(pty|ai)-${port}\\.sock`], { stdio: "ignore" }); } catch { /* none, or no pkill */ }
     rmSync(root, { recursive: true, force: true });
@@ -130,7 +162,7 @@ export async function startTarget(): Promise<Target> {
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    try { if ((await fetch(`${base}/api/topics`)).ok) break; } catch { /* not listening yet */ }
+    try { if ((await fetch(`${base}/api/topics`, anyCertificate)).ok) break; } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
       throw new Error(`the server under contract did not answer (${command.join(" ")}):\n${log.slice(-4000)}`);
@@ -142,12 +174,19 @@ export async function startTarget(): Promise<Target> {
   return {
     base,
     port,
-    wsBase: `ws://127.0.0.1:${port}`,
-    lanBase: lan ? `http://${lan}:${port}` : null,
+    wsBase: `${options.tls ? "wss" : "ws"}://127.0.0.1:${port}`,
+    lanBase: lan ? `${scheme}://${lan}:${port}` : null,
     home,
     dataDir,
     appDataDir: join(root, "app-data"),
     daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
     stop,
+    pid: child.pid!,
+    relaunch: () => {
+      const next = launch();
+      drain(next);
+      relaunched.push(next);
+      return next.pid!;
+    },
   };
 }
