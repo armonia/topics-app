@@ -4125,18 +4125,22 @@ dependencies = [
 name = "topics-server-claude-code"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "futures-util",
  "indexmap",
  "libc",
  "md-5",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "topics-server-core",
+ "topics-server-providers",
  "uuid",
 ]
 

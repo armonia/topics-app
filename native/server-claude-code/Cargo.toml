@@ -19,6 +19,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 topics-server-core = { path = "../server-core" }
+# The `Provider` contract the Claude API adapter implements.
+topics-server-providers = { path = "../server-providers" }
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "net", "io-util", "io-std", "process", "signal", "fs"] }
 
 [[bin]]
