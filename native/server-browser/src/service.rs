@@ -90,6 +90,7 @@ pub type NavigateHook = Arc<dyn Fn(&str, &str, Viewport) + Send + Sync>;
 pub type ResolveHook = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
 /// `(context id, rrweb event)`.
 pub type RewriteHook = Arc<dyn Fn(&str, &mut Value) + Send + Sync>;
+pub type BeforeOpenHook = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 
 /// What the server around the engine decides.
 #[derive(Clone)]
@@ -102,6 +103,8 @@ pub struct EngineHooks {
     pub resolve_url: ResolveHook,
     /// DOM mirror events, rewritten for a viewer that cannot reach the page's hosts.
     pub rewrite_dom_event: RewriteHook,
+    /// Run before a context of our own is created and its saved state read.
+    pub before_open: BeforeOpenHook,
 }
 
 impl Default for EngineHooks {
@@ -119,6 +122,7 @@ impl Default for EngineHooks {
                 }
             }),
             rewrite_dom_event: Arc::new(|_, _| {}),
+            before_open: Arc::new(|_| Box::pin(async {})),
         }
     }
 }
@@ -592,6 +596,7 @@ impl ChromiumEngine {
         let conn = browser.connection.clone();
         let size = hint.map(|h| h.0).or(opts.viewport).unwrap_or(self.cfg.default_viewport);
         let dsf = clamp_dsf(hint.map(|h| h.1).or(opts.device_scale_factor));
+        (self.hooks.before_open)(id.to_owned()).await;
         let persisted = self.store.with_shared_sessions(self.store.load_storage_state(id));
         let made = conn.call(None, "Target.createBrowserContext", json!({ "disposeOnDetach": true })).await?;
         let context = made["browserContextId"].as_str().ok_or_else(|| err("no browserContextId"))?.to_owned();
