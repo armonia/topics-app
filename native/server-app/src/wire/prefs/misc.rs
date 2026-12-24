@@ -22,12 +22,12 @@ pub fn router() -> Router<Ctx> {
     Router::new()
         // Every method is the route's: all but POST get its 405.
         .route("/api/client-trace", any(trace))
-        .route("/api/calendar/agenda", get(agenda))
-        .route("/api/calendar/probe", post(probe))
-        .route("/api/sessions/{key}/views", post(publish))
-        .route("/api/views", get(view_list))
-        .route("/api/views/{id}", get(view))
-        .route("/api/views/{id}/app", get(view_app))
+        .route("/api/calendar/agenda", get(agenda).fallback(http::unmatched))
+        .route("/api/calendar/probe", post(probe).fallback(http::unmatched))
+        .route("/api/sessions/{key}/views", post(publish).fallback(http::unmatched))
+        .route("/api/views", get(view_list).fallback(http::unmatched))
+        .route("/api/views/{id}", get(view).fallback(http::unmatched))
+        .route("/api/views/{id}/app", get(view_app).fallback(http::unmatched))
 }
 
 async fn trace(request: Request) -> Response {

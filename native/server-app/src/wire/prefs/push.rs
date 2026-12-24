@@ -94,12 +94,12 @@ pub fn start(app: &Arc<App>) {
 
 pub fn router() -> Router<Ctx> {
     Router::new()
-        .route("/api/push/vapid-public-key", get(public_key))
-        .route("/api/push/devices", get(devices))
-        .route("/api/push/subscribe", post(subscribe))
-        .route("/api/push/devices/prefs", post(prefs))
-        .route("/api/push/unsubscribe", post(unsubscribe))
-        .route("/api/notifications", get(list).post(record))
+        .route("/api/push/vapid-public-key", get(public_key).fallback(http::unmatched))
+        .route("/api/push/devices", get(devices).fallback(http::unmatched))
+        .route("/api/push/subscribe", post(subscribe).fallback(http::unmatched))
+        .route("/api/push/devices/prefs", post(prefs).fallback(http::unmatched))
+        .route("/api/push/unsubscribe", post(unsubscribe).fallback(http::unmatched))
+        .route("/api/notifications", get(list).post(record).fallback(http::unmatched))
 }
 
 async fn public_key(Extension(app): Extension<Arc<App>>) -> Response {
