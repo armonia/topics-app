@@ -703,6 +703,8 @@ export default defineConfig({
       // engines.
       testMatch: [
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        // The free answer under the question list: the phone is Safari.
+        "**/chat-plain-reasoning-and-questions.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.

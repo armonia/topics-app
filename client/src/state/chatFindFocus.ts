@@ -62,20 +62,6 @@ export function useFindFocusToolIn(toolCallIds: readonly string[]): { seq: numbe
   return { seq: s, toolCallId: s && current ? current.toolCallId ?? null : null };
 }
 
-/**
- * A reasoning row: non-zero while the current result is a reasoning of this
- * chat that holds the word. Matched on the chat and the text, not only on the
- * message id: a run of work-only messages is drawn as ONE item carrying the
- * id of its first message (`coalesceToolRun`), so the id the row knows can be
- * another message's.
- */
-export function useFindFocusThinking(messageId: string | undefined, text: string): number {
-  const topicId = useChatTopicId();
-  return useFocusSeq((f) => f.part === 'thinking'
-    && (f.messageId === messageId || (!!topicId && f.topicId === topicId))
-    && includesQuery(text, f));
-}
-
 /** What a closed fold holds, for {@link useFindFocusInFold}. */
 export interface FindFoldScope {
   messageId?: string;
@@ -98,7 +84,8 @@ export function useFindFocusInFold(scope: FindFoldScope): number {
       return (!!f.toolCallId && scope.toolCallIds.includes(f.toolCallId))
         || (!scope.texts && f.messageId === scope.messageId);
     }
-    // Reasoning matched on the chat too, as `useFindFocusThinking` does.
+    // Reasoning is matched on the chat and the text too, not only on the message
+    // id: a run of work-only messages is drawn as ONE item with the first id.
     const mine = f.messageId === scope.messageId || (f.part === 'thinking' && !!topicId && f.topicId === topicId);
     if (!mine) return false;
     return !scope.texts || scope.texts.some((t) => includesQuery(t, f));
