@@ -4359,9 +4359,12 @@ version = "0.1.0"
 dependencies = [
  "form_urlencoded",
  "gethostname",
+ "getrandom 0.3.4",
  "percent-encoding",
+ "reqwest",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
  "topics-gate",
  "topics-server-core",
  "url",
@@ -4376,10 +4379,12 @@ dependencies = [
  "getrandom 0.3.4",
  "iana-time-zone",
  "icu_collator",
+ "libc",
  "regex",
  "reqwest",
  "rusqlite",
  "serde_json",
+ "tokio",
  "url",
 ]
 
@@ -4548,6 +4553,7 @@ dependencies = [
  "notify",
  "p256",
  "regex",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",
