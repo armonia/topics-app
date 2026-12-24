@@ -1,7 +1,23 @@
 # Accessi dentro Topics, senza Helium (card ed2a6cdf)
 
-Stato al 24/12: **nessuna prova fatta**. Questa è una lettura del codice da un contenitore
-Linux, senza l'app vera: va confermata sul Mac.
+Stato al 24/12, prove sul Mac nel riquadro nativo (WKWebView), Helium aperto ma non usato.
+
+## 0. Cosa è stato provato
+
+| Passo | Esito |
+|---|---|
+| Login di Claude via mail nel riquadro, guidato | **Riesce** fino alla pagina di consenso, senza verifiche anti-robot |
+| Autorizza e callback locale | **Non provato fino in fondo**: due clic sintetici senza callback, poi il riquadro è stato chiuso |
+| «Accedi con Google» | Non provato |
+| Riquadro non in vista o finestra coperta | Non provato |
+
+Trovato in prova:
+
+- Una scheda di card che nessuna finestra mostra gira in Chromium headless, non nel riquadro. Il
+  riquadro nativo si ottiene portandolo in una finestra (`browser_focus_tab`).
+- Sul riquadro nativo `browser_eval` rende un oggetto come testo plist, non JSON.
+- Lo user agent della WKWebView non ha `Version/… Safari/…`. Ipotesi, da provare: Google lo rifiuta.
+- La pagina ha mostrato un avviso «sei offline» con `navigator.onLine` vero; un secondo invio è passato.
 
 ## 1. Cosa può far fallire la prova
 
@@ -34,10 +50,7 @@ Per le prove non usare `request_login`: può importare la sessione da Helium e f
 sembrare riuscito un accesso che nel riquadro non è mai avvenuto. Aprire la pagina con
 `open_browser_pane`, su un contesto senza sessione di Claude.
 
-Da decidere prima del passo 2 della card: il requisito `BROWSER-LOGIN-01` dice che un
-agente davanti a un muro di login non scrive credenziali. Un accesso guidato da solo, mail
-e codice compresi, chiede di cambiarlo oppure di tenere lo script fuori da quella regola,
-scrivendolo nel requisito.
+L'eccezione per mail e codici di verifica è scritta in `BROWSER-LOGIN-01`.
 
 ## 3. Censimento Helium
 
@@ -51,12 +64,29 @@ Dentro questo repository:
 | `server/browser-tool-spec.ts`, `server/mcp/tool-catalog.ts` | Lo nomina | Voce nell'elenco dei browser importabili. |
 | `server/services/dispatch-card-price.ts` | Lo nomina | Commento sulla RAM. |
 
-Gli strumenti fuori dal repository non sono stati letti: si censiscono sul Mac, sulla card.
+Strumenti di casa (fuori dal repository), letti sul Mac:
+
+| Strumento | Lo usa? | Cosa gli serve |
+|---|---|---|
+| `leggiweb` | Sì | Copia di cookie e local storage del profilo, binario Helium in headless via CDP |
+| `cercaovunque` | Sì, via `leggiweb` | Come `leggiweb`; Threads ha un profilo suo |
+| `amazon-carrello` | Sì, via `leggiweb` | Sessione Amazon |
+| `wa-beeper` | Sì | Apre in Helium i link che non sono di WhatsApp |
+| `npm-token` | Sì | Cookie di npm, Helium headless via CDP |
+| `stripe-dashboard` | Sì | Legge il database dei cookie di Helium |
+| `stripe-fattura` | Sì | Avvia il binario di Helium in headless |
+| `threads-sessione` | Sì | Cookie di Instagram e Meta, Helium headless |
+| Finicky | Sì | Helium come browser predefinito (decisione della persona) |
+| `downloads-a-temporaneo` | No | Nessun riferimento nel codice |
+| `claude-plans.mjs` | Non trovato | Il file non risulta su questo Mac |
+
+Nessuno è stato spostato. `leggiweb` sul riquadro chiede prima che il riquadro nativo si possa
+guidare senza una finestra che lo mostra.
 
 ## 4. Cosa Topics non sa fare
 
-Quanto servono non è misurato: va deciso sul Mac, contando password, passkey ed estensioni
-in uso (solo i conteggi).
+Conteggi sul Mac (solo numeri): 0 password salvate nel browser, 23 estensioni installate, 3 siti
+con scelta salvata per camera e 3 per microfono. Passkey non contate.
 
 | Buco | Stato nel codice | Card proposta |
 |---|---|---|

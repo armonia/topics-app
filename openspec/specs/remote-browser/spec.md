@@ -3941,7 +3941,10 @@ un altro cancello e' ancora chiuso.
 Quando un agente trova un muro di login (password, passkey, secondo fattore) SHALL chiamare
 `request_login`, che apre l'URL in una scheda nuova portata in primo piano, in una finestra
 staccata se richiesto, e scrive nello storico una notifica col link al topic. L'agente non
-SHALL scrivere credenziali. Poi SHALL aspettare che la pagina lasci il login, con un tetto
+SHALL scrivere credenziali. Unica eccezione: per gli account del proprietario dell'installazione,
+che lo ha chiesto, l'agente PUÒ scrivere l'indirizzo mail e leggere e inserire il codice o il
+link di verifica arrivati nella sua posta. Password, carte e passkey restano alla persona, e
+così una verifica anti-robot, che l'agente non aggira e non ritenta. Poi SHALL aspettare che la pagina lasci il login, con un tetto
 di 30 minuti, scaduto il quale la card passa a needs_input con la scheda ancora aperta.
 
 #### Scenario: login richiesto con finestra staccata
