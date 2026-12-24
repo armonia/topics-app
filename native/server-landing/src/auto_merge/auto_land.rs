@@ -3,7 +3,7 @@
 //! and once more inside the repository's queue, a moment before the merge.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -55,8 +55,10 @@ struct Reading {
 struct Memory {
     /// Cards waiting for the open turns.
     waiting: HashSet<String>,
-    /// Cards between "the verdict said yes" and "the land is queued".
-    asking: HashSet<String>,
+    /// The one ask of each card that is between its arrival and "the land is
+    /// queued". The cell says, once it knows, whether it went on to decide
+    /// (`true`) or was turned away by the verdict or by an earlier land.
+    asking: HashMap<String, Arc<OnceLock<bool>>>,
     /// The commit already offered to the land, per card: a refusal cannot change
     /// until the branch does, and a sweep must not offer it for ever.
     offered: HashMap<String, String>,
@@ -183,6 +185,32 @@ impl AutoLander {
 
     /// `quiet`: the sweep asks about the same refused cards every round, and says nothing.
     pub fn try_land(&self, project_id: &str, task_id: &str, quiet: bool) -> Answer<AutoLandOutcome> {
+        self.answer(self.arrive(task_id), project_id, quiet)
+    }
+
+    /// Takes the place of an ask among those of its card, at once and asking
+    /// nothing of the outside. Bun runs an ask up to its first wait before the
+    /// next one starts, so the second of two finds the first in flight. Threads
+    /// keep no such order: it is fixed here, where the ask arrives. Who hands
+    /// asks to other threads calls this in the order they came in, then
+    /// [`Self::answer`] on any of them.
+    pub fn arrive(&self, task_id: &str) -> Arrival {
+        Arrival { turn: self.turn(task_id), task_id: task_id.to_owned() }
+    }
+
+    fn turn(&self, task_id: &str) -> Turn {
+        let mut memory = self.memory();
+        if let Some(earlier) = memory.asking.get(task_id) {
+            return Turn::Behind(Arc::clone(earlier));
+        }
+        let gate = Arc::new(OnceLock::new());
+        memory.asking.insert(task_id.to_owned(), Arc::clone(&gate));
+        Turn::First(Asking { lander: self.clone(), task_id: task_id.to_owned(), gate })
+    }
+
+    pub fn answer(&self, arrival: Arrival, project_id: &str, quiet: bool) -> Answer<AutoLandOutcome> {
+        let Arrival { task_id, mut turn } = arrival;
+        let task_id = task_id.as_str();
         let refuse = |why: &str| {
             if !quiet {
                 self.log(&format!("[auto-land] {} resta in review: {why}", head(task_id, 8))); // allow-italian: the line Bun logs
@@ -196,18 +224,26 @@ impl AutoLander {
             }
             return refuse(why);
         }
+        let asking = loop {
+            match turn {
+                Turn::First(asking) => break asking,
+                // The earlier ask was in flight when this one arrived, even if it has ended since.
+                Turn::Behind(earlier) if *earlier.wait() => return Ok(AutoLandOutcome::Waiting),
+                Turn::Behind(_) => turn = self.turn(task_id),
+            }
+        };
         {
-            let mut memory = self.memory();
-            if memory.waiting.contains(task_id) || memory.asking.contains(task_id) {
+            let memory = self.memory();
+            if memory.waiting.contains(task_id) {
                 return Ok(AutoLandOutcome::Waiting);
             }
             if memory.offered.get(task_id) == Some(&first.commit) {
                 drop(memory);
                 return refuse("this commit was already offered to the land");
             }
-            memory.asking.insert(task_id.to_owned());
         }
-        let _asking = Asking { lander: self, task_id };
+        // Said before anything else is asked: those behind wait for this word.
+        let _ = asking.gate.set(true);
         let decision = match self.decide(project_id, task_id, None) {
             Ok(decision) => decision,
             Err(why) => return refuse(&why),
@@ -281,14 +317,29 @@ impl AutoLander {
     }
 }
 
-/// Gives the card back to the next ask, however this one ends.
-struct Asking<'a> {
-    lander: &'a AutoLander,
-    task_id: &'a str,
+/// An ask that has arrived and is not answered yet.
+pub struct Arrival {
+    task_id: String,
+    turn: Turn,
 }
 
-impl Drop for Asking<'_> {
+enum Turn {
+    First(Asking),
+    /// Another ask of the card got here earlier: its cell.
+    Behind(Arc<OnceLock<bool>>),
+}
+
+/// Gives the card back to the next ask, however this one ends.
+struct Asking {
+    lander: AutoLander,
+    task_id: String,
+    gate: Arc<OnceLock<bool>>,
+}
+
+impl Drop for Asking {
     fn drop(&mut self) {
-        self.lander.memory().asking.remove(self.task_id);
+        self.lander.memory().asking.remove(&self.task_id);
+        // After the removal: an ask that was waiting finds the place free.
+        let _ = self.gate.set(false);
     }
 }
