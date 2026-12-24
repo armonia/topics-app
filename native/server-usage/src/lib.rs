@@ -15,6 +15,7 @@ pub mod people;
 pub mod projects;
 pub mod slice;
 pub mod sql;
+pub mod top_sessions;
 pub mod transcripts;
 
 pub use dispatch::{Env, Reply, Route, Usage};
