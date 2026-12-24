@@ -202,6 +202,8 @@ describe("5. globs, the turn's own folder and the levels", () => {
   test("chmod and the autonomy levels read as before", () => {
     expect(allows("chmod  -R  777 src")).toBe(false);
     expect([levelFor("ask"), levelFor("yolo"), levelFor("auto-apply"), levelFor("nonsense")]).toEqual(["ask", "yolo", "auto-apply", "auto-apply"]);
+    // Only bash runs a command: the same text in another tool's input is not judged as one.
+    expect(decide("write_file", { path: "a", command: "rm -rf /etc" }, "auto-apply").allow).toBe(true);
     const asked = decide("bash", { command: "ls" }, "ask");
     expect(asked.allow ? "" : asked.reason).toContain("non modificare");
   });
