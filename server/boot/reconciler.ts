@@ -18,6 +18,8 @@ import { createTopicsEffects } from "../services/reconciler-topics-effects";
 import { createTopicsFacts } from "../services/reconciler-topics-facts";
 import { readMachineRed, rerunMachineRed } from "../services/reconciler-topics-ci";
 import { readNoCode } from "../services/reconciler-topics-nocode";
+import { createTopicsReview, rejectionMessage } from "../services/reconciler-topics-review";
+import { isReconcilerOn } from "../services/bounce-rounds";
 import type { TaskService } from "../services/tasks";
 import { late } from "./late";
 
@@ -43,9 +45,22 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
   const onMain = async (repo: string, commit: string) => commitIsAncestor(repo, commit, await publishedMainRef(repo));
   const outsideMain = async (repo: string, branch: string, commit: string | null) =>
     commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo));
+  const reviews = createTopicsReview({
+    db: deps.db,
+    svc: deps.svc,
+    repoOf,
+    run: (argv, cwd) => spawnCapped(argv, cwd),
+    isActive: isThisServerPrimary,
+    machineBlock: () => late.resourceBlock?.(),
+    bounce: (projectId, taskId, why) => late.reviewBounce?.(projectId, taskId, why) ?? false,
+    tryLand: async (projectId, taskId) => late.tryAutoLand?.(projectId, taskId),
+    changed: deps.changed,
+  });
   const facts = createTopicsFacts({
     svc: deps.svc,
-    reviewRequired: (projectId) => readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0,
+    reviews,
+    // "On" reviews every delivery (KANBAN-RECON-05); otherwise the board's own pace says.
+    reviewRequired: (projectId) => isReconcilerOn(deps.db, projectId) || readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0,
     turnAlive: (taskId) => deps.isInFlight(taskId) || !!late.checksGateIsRunning?.(taskId),
     machineBlock: () => late.resourceBlock?.(),
     quotaSpentUntil: () => providerHold()?.untilMs ?? null,
@@ -88,6 +103,11 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
       if (!repo) throw new Error("the card's repository was not found");
       return rerunMachineRed(repo, head, (argv, cwd) => spawnCapped(argv, cwd));
     },
+    requestReview: (taskId, commit) => reviews.request(taskId, commit),
+    bounceRejected: (taskId, commit) => {
+      const task = deps.svc.get(taskId)?.task;
+      if (task) late.reviewBounce?.(task.projectId, taskId, rejectionMessage(commit, reviews.row(taskId, commit)?.reason ?? "see the thread"));
+    },
     changed: deps.changed,
   });
   const pass = createReconcilerPass({
@@ -97,7 +117,8 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     isActive: isThisServerPrimary,
     log: (line) => console.warn(line),
   });
-  const run = () => { void pass().catch((err) => console.warn("[reconciler] pass failed", err)); };
+  // The pump also takes up the reviews a restart cut.
+  const run = () => { reviews.pump(); void pass().catch((err) => console.warn("[reconciler] pass failed", err)); };
   // It asks `gh` about pull requests: quiet mode arms no timer.
   if (quietSkip("card reconciler")) return;
   setTimeout(run, bootTimerDelay(2 * 60_000)).unref?.();
