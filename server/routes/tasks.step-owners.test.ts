@@ -327,7 +327,7 @@ describe("KANBAN-RECON-04: I'll take it / give it back", () => {
     expect(resumed.map(([taskId]) => taskId)).toEqual([id]);
   });
 
-  test("a chat can set `person` with the quoted sentence, never the other way", async () => {
+  test("chat to person: the quoted sentence hands the card over and stays on it", async () => {
     const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "from the chat" }))!.json();
     const door = `/api/sessions/s1/tasks/${t.id}/person`;
     expect((await call(router, "POST", door, {}))!.status).toBe(400);
@@ -339,7 +339,15 @@ describe("KANBAN-RECON-04: I'll take it / give it back", () => {
     const got = svc.get(t.id)!;
     expect(got.comments.some((c) => c.content.includes("questa la faccio io"))).toBe(true);
     expect(got.task.ownership?.hold?.quote).toBe("questa la faccio io");
-    // The same session cannot undo it.
+  });
+
+  test("chat to AI: refused, and the person can from the card", async () => {
+    const t = await (await call(router, "POST", "/api/sessions/s1/tasks", { text: "from the chat" }))!.json();
+    const door = `/api/sessions/s1/tasks/${t.id}/person`;
+    expect((await call(router, "POST", door, { quote: "this one is mine", step: "review" }))!.status).toBe(200);
+    expect((await call(router, "POST", door, { quote: "give it to the AI", step: "review", owner: "ai" }))!.status).toBe(403);
+    expect((await call(router, "POST", door, { quote: "I'll take it all" }))!.status).toBe(200);
+    const got = svc.get(t.id)!;
     expect((await call(router, "POST", `/api/boards/${got.task.projectId}/tasks/${t.id}/give-back`, {}, AGENT))!.status).toBe(403);
     expect((await call(router, "PUT", `/api/boards/${got.task.projectId}/tasks/${t.id}/step-owners`, { step: "review", owner: "ai" }, AGENT))!.status).toBe(403);
     // The person, from the card, can.
