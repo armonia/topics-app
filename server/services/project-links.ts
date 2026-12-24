@@ -96,9 +96,12 @@ export function createProjectLinks({ db, store, jobs, groupChats, whoNames }: De
     db.run("INSERT OR IGNORE INTO project_link_refusals (kind, subject_id, project_id, created_at) VALUES (?, ?, ?, ?)", [ref.kind, ref.id, ref.projectId, new Date().toISOString()]);
   }
 
-  /** Takes back a yes or a no; a job moved elsewhere since then stays where it is. */
-  function undo(ref: ProjectLinkRef, project: Project): void {
+  function unrefuse(ref: ProjectLinkRef): void {
     db.run("DELETE FROM project_link_refusals WHERE kind = ? AND subject_id = ? AND project_id = ?", [ref.kind, ref.id, ref.projectId]);
+  }
+
+  /** Takes back a yes. A job moved elsewhere since then stays where it is, and an earlier no on the same pair stays a no. */
+  function undo(ref: ProjectLinkRef, project: Project): void {
     if (ref.kind === "job") {
       if (liveJob(ref.id)?.projectId === projectIdForPath(project.path)) jobs.update(ref.id, { projectId: null });
       return;
@@ -107,5 +110,5 @@ export function createProjectLinks({ db, store, jobs, groupChats, whoNames }: De
     if (chats.includes(ref.id)) store.update(project.id, { channelChats: chats.filter((chat) => chat !== ref.id) });
   }
 
-  return { list, link, refuse, undo };
+  return { list, link, refuse, unrefuse, undo };
 }

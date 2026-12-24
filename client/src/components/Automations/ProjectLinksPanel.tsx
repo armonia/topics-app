@@ -60,8 +60,8 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
   const ready = linksToConfirm(onScreen, picks);
 
   const after = async () => { await read(); onLinked(); };
-  const undo = (refs: ProjectLinkRef[]) => {
-    void projectLinksApi.answer({ undo: refs }).then(after).catch((cause: Error) => toast.error(cause.message));
+  const takeBack = (answer: { undo: ProjectLinkRef[] } | { unrefuse: ProjectLinkRef[] }) => {
+    void projectLinksApi.answer(answer).then(after).catch((cause: Error) => toast.error(cause.message));
   };
   const send = async (work: () => Promise<void>) => {
     setBusy(true); setError(null);
@@ -74,12 +74,12 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
     setPicks({});
     const said = tr(linked.length === 1 ? 'pl.doneOne' : 'pl.done', { n: linked.length });
     const left = skipped.length > 0 ? ` ${tr('pl.skipped', { n: skipped.length })}` : '';
-    toast.success(said + left, UNDO_MS, linked.length > 0 ? { label: tr('pl.undo'), onClick: () => undo(linked) } : undefined);
+    toast.success(said + left, UNDO_MS, linked.length > 0 ? { label: tr('pl.undo'), onClick: () => takeBack({ undo: linked }) } : undefined);
   });
   const refuse = (subject: ProjectLinkSubject) => send(async () => {
     const refs = [{ kind: subject.kind, id: subject.id, projectId: subject.suggestion!.projectId }];
     await projectLinksApi.answer({ refuse: refs });
-    toast.info(tr('pl.refused', { name: subject.name }), UNDO_MS, { label: tr('pl.undo'), onClick: () => undo(refs) });
+    toast.info(tr('pl.refused', { name: subject.name }), UNDO_MS, { label: tr('pl.undo'), onClick: () => takeBack({ unrefuse: refs }) });
   });
 
   const row = (subject: ProjectLinkSubject) => (
@@ -118,7 +118,8 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
           {showRest && rest.length > 0 && <ul className="m-0 list-none p-0" data-testid="pl-rest">{rest.map(row)}</ul>}
           {onScreen.length === 0 && <p className="m-0 px-3 py-2 text-compact text-app-text-secondary">{tr('auto.emptyQuery', { q: query.trim() })}</p>}
           {error && <p role="alert" className="m-0 px-3 pt-2 text-mini text-red-600 dark:text-red-400" data-testid="pl-error">{error}</p>}
-          <div className="sticky bottom-0 flex items-center justify-end gap-2 bg-surface px-3 py-2">
+          {/* The view pads its end by 6: without the offset the rows show again under the bar. */}
+          <div data-testid="pl-foot" className="sticky -bottom-6 flex items-center justify-end gap-2 border-t border-app-border-subtle bg-surface px-3 py-2">
             <Button variant="primary" className="coarse:min-h-11" testId="pl-confirm" onClick={busy || ready.length === 0 ? false : () => { void confirm(); }}>
               {ready.length === 0 ? tr('pl.confirmNone') : tr(ready.length === 1 ? 'pl.confirmOne' : 'pl.confirm', { n: ready.length })}
             </Button>
@@ -148,7 +149,7 @@ function SubjectRow({ subject, pick, projects, onPick, onRefuse }: {
       <span className="flex-none" data-testid="pl-tick"><Checkbox checked={pick.on && !!pick.projectId} disabled={!pick.projectId} title={subject.name} onChange={(on) => onPick({ ...pick, on })} /></span>
       <Icon size={14} className="flex-none text-app-text-tertiary" aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-40">
-        <div className="truncate text-compact text-app-text" data-tip={subject.name}>{subject.name}</div>
+        <div data-testid="pl-name" className="break-words text-compact text-app-text">{subject.name}</div>
         <div className="text-mini text-app-text-muted">{why}</div>
       </div>
       <span className="flex items-center gap-1 @max-2xl:w-full @max-2xl:pl-6.5">

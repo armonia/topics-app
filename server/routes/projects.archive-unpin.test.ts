@@ -112,4 +112,15 @@ describe("project channel binding", () => {
     expect(await chatsOf(await call("GET", `/api/projects/${ids.kept}`))).toEqual(["901"]);
     expect(await chatsOf(await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: [] }))).toEqual([]);
   });
+
+  /** @covers PROJECT-CHANNEL-01 */
+  test("a window from before the list is told so, never answered with a silent yes", async () => {
+    await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["900"] });
+    for (const channelChat of ["901", null]) {
+      const old = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat });
+      expect(old!.status).toBe(409);
+      expect(((await old!.json()) as { error: string }).error).toContain("Reload");
+    }
+    expect(((await (await call("GET", `/api/projects/${ids.kept}`))!.json()) as { channelChats: string[] }).channelChats).toEqual(["900"]);
+  });
 });
