@@ -38,8 +38,11 @@ interface ToolAnswer { outcome: "ok" | "missing" | "failed"; stdout: string }
 interface RunOptions { timeoutMs?: number; env?: Record<string, string>; lowPriority?: boolean }
 export type RunTool = (argv: string[], opts?: RunOptions) => Promise<ToolAnswer>;
 
-/** Where an entry is now. `silent`: the tool is here and did not say. */
-export type Located = { paths: string[]; target: ClearTarget | null } | "absent" | "silent";
+/**
+ * Where an entry is now. `absent`: the tool is not installed. `empty`: it is, and has no cache, as right after a
+ * clearing. `silent`: it is, and did not say. No `paths` at all: there is a folder, and it is not one to measure.
+ */
+export type Located = { paths: string[]; target: ClearTarget | null } | "absent" | "empty" | "silent";
 
 export interface SpaceEntry {
   id: string;
@@ -94,10 +97,10 @@ export function usableCacheDir(path: string, home: string = homeDir()): string |
   } catch { return null; }
 }
 
-/** An entry that is only shown: the folders that exist, and nothing to clear. */
-const shown = (...paths: (string | null)[]): Located => {
-  const there = paths.filter((path) => path !== null);
-  return there.length > 0 ? { paths: there, target: null } : "absent";
+/** An entry that is only shown: those of its folders that can be measured, and nothing to clear. */
+const shown = (...paths: string[]): Located => {
+  const there = paths.map((path) => usableCacheDir(path)).filter((path) => path !== null);
+  return there.length > 0 || paths.some((path) => existsSync(path)) ? { paths: there, target: null } : "empty";
 };
 
 export interface TopicsFolders {
@@ -108,24 +111,27 @@ export interface TopicsFolders {
 
 export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): SpaceEntry[] {
   /** The path a tool prints, on its last line: some print a notice above it. */
-  async function named(argv: string[]): Promise<{ path: string } | "absent" | "silent"> {
+  async function named(argv: string[]): Promise<{ path: string } | "absent" | "empty" | "silent"> {
     const answer = await run(argv);
     if (answer.outcome === "missing") return "absent";
     const path = answer.stdout.split("\n").at(-1)?.trim() ?? "";
     if (answer.outcome === "failed" || path === "") return "silent";
     // `GOCACHE=off`: the tool answered, and it has no cache.
-    return isAbsolute(path) ? { path } : "absent";
+    return isAbsolute(path) ? { path } : "empty";
   }
   const ask = (argv: string[], ...parts: string[]) => async (): Promise<Located> => {
     const answer = await named(argv);
-    return typeof answer === "string" ? answer : shown(usableCacheDir(join(answer.path, ...parts)));
+    return typeof answer === "string" ? answer : shown(join(answer.path, ...parts));
   };
   const askToClear = (argv: string[], rule: ClearRule) => async (): Promise<Located> => {
     const answer = await named(argv);
     if (typeof answer === "string") return answer;
     const target = await clearTarget(answer.path, rule);
-    return target ? { paths: [target.dir], target } : shown(usableCacheDir(join(answer.path, rule.folder ?? "")));
+    return target ? { paths: [target.dir], target } : shown(join(answer.path, rule.folder ?? ""));
   };
+  /** For a cache found without asking its tool: with no folder, only the tool says whether it is installed. */
+  const ofTool = async (tool: string, found: Located): Promise<Located> =>
+    found === "empty" && (await run([tool, "--version"])).outcome === "missing" ? "absent" : found;
   const npmCache = ["npm", "config", "get", "cache", NPM_KEEP_LOGS];
   const cache = { kind: "tool-cache", regenerates: true } as const;
   const onlyShown = { ...cache, effect: "redownload", command: null } as const;
@@ -138,31 +144,32 @@ export function spaceEntries(folders: TopicsFolders, run: RunTool = runTool): Sp
     // With no `node_modules`, `bun file.ts` runs its packages from here. Its command also removes every `bunx-*` in the temp folder.
     { ...onlyShown, id: "bun", label: "bun", shownOnly: "programs-run-from-here",
       // `bun pm cache` refuses to answer outside a project: its documented variables and default are read instead.
-      locate: async () => shown(usableCacheDir(process.env.BUN_INSTALL_CACHE_DIR
+      locate: () => ofTool("bun", shown(process.env.BUN_INSTALL_CACHE_DIR
         || join(process.env.BUN_INSTALL || join(process.env.XDG_CACHE_HOME || homeDir(), ".bun"), "install", "cache"))) },
     // `uvx` programs and linked `.venv` run from here. Its command also removes whatever it does not know at the top of the folder.
     { ...onlyShown, id: "uv", label: "uv", shownOnly: "programs-run-from-here", locate: ask(["uv", "cache", "dir"]) },
     // `pnpm dlx` programs link into the store, and `store prune` also empties the dlx cache, elsewhere.
     { ...onlyShown, id: "pnpm", label: "pnpm", shownOnly: "programs-run-from-here", locate: ask(["pnpm", "store", "path"]) },
     { ...onlyShown, id: "cargo", label: "Cargo", shownOnly: "tool-cleans-itself",
-      locate: async () => shown(...["registry", "git"].map((name) => usableCacheDir(join(process.env.CARGO_HOME || join(homeDir(), ".cargo"), name)))) },
+      locate: () => ofTool("cargo", shown(...["registry", "git"].map((name) => join(process.env.CARGO_HOME || join(homeDir(), ".cargo"), name)))) },
     { ...onlyShown, id: "homebrew", label: "Homebrew", shownOnly: "command-removes-more", locate: ask(["brew", "--cache"]) },
     { ...onlyShown, id: "deno", label: "Deno", regenerates: false, shownOnly: "command-removes-more",
       locate: async () => {
         const answer = await run(["deno", "info", "--json"]);
         if (answer.outcome === "missing") return "absent";
-        try { return shown(usableCacheDir(String((JSON.parse(answer.stdout) as { denoDir?: unknown }).denoDir ?? ""))); }
+        try { return shown(String((JSON.parse(answer.stdout) as { denoDir?: unknown }).denoDir ?? "")); }
         catch { return "silent"; }
       } },
     { ...onlyShown, id: "playwright", label: "Playwright", regenerates: false, shownOnly: "needed-at-run-time",
       locate: async () => {
         const custom = process.env.PLAYWRIGHT_BROWSERS_PATH;
-        if (custom && custom !== "0") return shown(usableCacheDir(custom));
-        return shown(usableCacheDir(join(homeDir(), ...(process.platform === "darwin" ? ["Library", "Caches"] : [".cache"]), "ms-playwright")));
+        const dir = custom && custom !== "0" ? custom : join(homeDir(), ...(process.platform === "darwin" ? ["Library", "Caches"] : [".cache"]), "ms-playwright");
+        // Projects bring their own Playwright: with no folder and no global command it is not here.
+        return ofTool("playwright", shown(dir));
       } },
     { id: "attachments", label: "attachments", kind: "topics", regenerates: false, effect: "trash", command: null,
       shownOnly: "own-rule", managedBy: "/api/media-cleanup",
-      locate: async () => shown(existsSync(folders.mediaDir) ? folders.mediaDir : null) },
+      locate: async () => shown(folders.mediaDir) },
     { id: "topics-temp", label: "topics-temp", kind: "topics", regenerates: true, effect: "none", command: null, shownOnly: "own-rule",
       locate: async () => shown(...folders.tempFolders()) },
   ];

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SpaceEntry } from "../lib/disk-space-entries";
+import { spaceEntries, type RunTool, type SpaceEntry } from "../lib/disk-space-entries";
 import { CLEAR_RULES, clearTarget } from "../lib/disk-space-target";
 import { isHeld, isToolBusy, readMachineUse, type MachineUse } from "../lib/disk-space-use";
 import { setRootAnchorForTests } from "../lib/person-key-store";
@@ -79,6 +79,27 @@ describe("nothing goes until someone chooses", () => {
     expect(await restarted.autoNext()).toBe(false);
     expect(calls).toHaveLength(2);
   });
+});
+
+test("turned on, cleared, turned off: the entry never leaves the list, with zero and its switch", async () => {
+  mkdirSync(join(root, "npm", "_cacache", "content-v2"), { recursive: true });
+  const run: RunTool = async (argv) => {
+    if (argv[0] !== "npm") return { outcome: "missing", stdout: "" };
+    // As npm does: the whole folder goes.
+    if (argv[2] === "clean") rmSync(join(root, "npm", "_cacache"), { recursive: true });
+    return { outcome: "ok", stdout: join(root, "npm") };
+  };
+  const entries = spaceEntries({ mediaDir: join(root, "media"), tempFolders: () => [] }, run);
+  const space = service(entries, { run, measureDir: async () => 5000 });
+  const npm = (from = space) => from.state().entries.find((e) => e.id === "npm");
+  expect(space.setAuto("npm", true)).toBe("saved");
+  expect(await space.autoNext()).toBe(true);
+  expect(npm()).toMatchObject({ bytes: 0, auto: true, shownOnly: null, lastClear: { result: "cleared", freedBytes: 5000 } });
+  // Nothing left to clear: it says so, and stays.
+  expect((await clearAndWait(space)).last).toMatchObject({ result: "not-here", freedBytes: 0 });
+  expect(npm(service(entries, { run }))).toMatchObject({ bytes: 0, auto: true });
+  expect(space.setAuto("npm", false)).toBe("saved");
+  expect(npm()).toMatchObject({ bytes: 0, auto: false });
 });
 
 describe("only what comes back", () => {

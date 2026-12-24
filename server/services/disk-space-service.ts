@@ -23,7 +23,7 @@ import { readVolume } from "../lib/worktree-disk";
 interface Measure {
   /** Null when the last reading failed or ran out of time: "not measured", never zero. */
   bytes: number | null;
-  /** False when the tool is not installed or its cache does not exist. A tool that did not answer is still here, with no size. */
+  /** False only when the tool is not installed. One with no cache is here with zero, one that did not answer with no size. */
   present: boolean;
   shownOnly: SpaceEntry["shownOnly"] | null;
   measuredAt: string;
@@ -38,6 +38,7 @@ type ClearResult =
   /** The tool is installed and did not say where its cache is. */
   | "tool-silent"
   | "shown-only"
+  /** Nothing to clear: no cache, or no tool. */
   | "not-here"
   | "command-failed";
 
@@ -137,6 +138,7 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
     let bytes: number | null = found === "silent" ? null : 0;
     let shownOnly = entry.shownOnly ?? null;
     if (typeof found !== "string") {
+      if (found.paths.length === 0) bytes = null;
       if (!found.target) shownOnly ??= "not-recognized";
       for (const path of found.paths) {
         const size = await measureDir(path);
@@ -153,7 +155,7 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
     if (!entry.regenerates || !entry.command || entry.shownOnly) return "shown-only";
     const found = await locate(entry);
     if (found === "silent" || measured === "silent") return "tool-silent";
-    if (found === "absent" || measured === "absent") return "not-here";
+    if (typeof found === "string" || typeof measured === "string") return "not-here";
     const { target } = found;
     if (!target || target.dir !== measured.target?.dir) return "shown-only";
     const use = await readUse();
@@ -255,7 +257,7 @@ export function createDiskSpaceService(deps: DiskSpaceDeps) {
       /** True while a reading or a clearing runs. */
       measuring: busy !== null,
       log: log.slice(-50).reverse(),
-      // A tool that is not here has nothing to show; one not read yet is listed as not measured.
+      // Only a tool that is not installed leaves the list: one just cleared keeps its switch, or it could not be turned off.
       entries: deps.entries.filter((entry) => measures[entry.id]?.present !== false).map((entry) => {
         const m = measures[entry.id];
         const shownOnly = entry.shownOnly ?? m?.shownOnly ?? null;
