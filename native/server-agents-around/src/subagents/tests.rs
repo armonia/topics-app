@@ -1,0 +1,220 @@
+//! The routes over a real schema and fake terminals.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use tokio::runtime::Handle;
+use topics_server_core::{Db, SOLE_WRITER};
+use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
+use topics_server_native_agent::subagent::types::ExitInfo;
+use topics_server_native_agent::subagent::NativeSubagents;
+
+use super::*;
+use crate::services::mac_bridge::tests::Scratch;
+
+#[derive(Default)]
+struct Fake {
+    roster: Mutex<Vec<Term>>,
+    written: Mutex<Vec<(String, String)>>,
+    requests: Mutex<Vec<Value>>,
+}
+
+impl Terminals for Fake {
+    fn list(&self) -> Result<Vec<Term>, Refusal> {
+        Ok(lock(&self.roster).clone())
+    }
+    fn create(&self, request: Value) -> Pending<'_, Result<Term, Refusal>> {
+        let text = |key: &str| request[key].as_str().map(str::to_string);
+        let term = Term {
+            id: text("id").unwrap_or_default(),
+            name: text("name").unwrap_or_default(),
+            cwd: text("cwd").unwrap_or_default(),
+            session_type: text("sessionType").unwrap_or_default(),
+            parent_session_key: text("parentSessionKey"),
+            claude_session_id: text("claudeSessionId").or_else(|| Some("00000000-0000-4000-8000-00000000aaaa".into())),
+            created_at: "2026-01-01T00:00:00.000Z".into(),
+            ..Term::default()
+        };
+        lock(&self.requests).push(request);
+        lock(&self.roster).push(term.clone());
+        Box::pin(async move { Ok(term) })
+    }
+    fn write(&self, id: &str, data: String) -> Pending<'_, Result<(), Refusal>> {
+        lock(&self.written).push((id.into(), data));
+        Box::pin(async { Ok(()) })
+    }
+    fn buffer(&self, _id: &str) -> Pending<'_, Option<String>> {
+        Box::pin(async { Some("screen".into()) })
+    }
+    fn screen(&self, _id: &str) -> Pending<'_, Option<String>> {
+        Box::pin(async { Some("screen".into()) })
+    }
+    fn close(&self, id: &str) -> Pending<'_, bool> {
+        lock(&self.roster).retain(|t| t.id != id);
+        Box::pin(async { true })
+    }
+    fn broadcast_sessions(&self) {}
+    fn adopt_session_id(&self, _: &str, _: &str) {}
+    fn park(&self, _: &str, _: i64, _: &dyn Fn()) -> bool {
+        false
+    }
+}
+
+struct Plain;
+
+impl Server for Plain {
+    fn launch_gate(&self, _: &str, _: &Launcher<'_>, _: Option<&str>) -> Gate {
+        Gate { allowed: true, reason: None, message: None }
+    }
+    fn folder_allowed(&self, _: &str) -> bool {
+        true
+    }
+    fn task_subagent_model(&self, _: &str, _: &Launcher<'_>) -> Option<String> {
+        None
+    }
+    fn board_refusal(&self, _: &str) -> Result<Option<(u16, String)>, Refusal> {
+        Ok(None)
+    }
+    fn machine_room(&self) -> Option<crate::agents::subagent_births::ChildRoom> {
+        None
+    }
+    fn natives(&self) -> Option<Arc<NativeSubagents>> {
+        None
+    }
+    fn deliver_result(&self, _: ExitInfo) -> Result<(), String> {
+        Ok(())
+    }
+    fn wait_changed(&self, _: &str) {}
+}
+
+struct World {
+    subagents: Arc<Subagents>,
+    ptys: Arc<Fake>,
+    home: Scratch,
+    db: PathBuf,
+}
+
+fn world(name: &str) -> World {
+    let home = Scratch::new(name);
+    let data_dir = home.0.join("data");
+    std::fs::create_dir_all(&data_dir).expect("data folder");
+    let options = OpenOptions { data_dir, migrations: MigrationSource::default(), retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).expect("schema");
+    let path = database.opened().path.clone();
+    database.close(&SystemEnv).expect("close");
+    let ptys = Arc::new(Fake::default());
+    let db = Db::new(Some(path.clone()), [SOLE_WRITER.to_string()]);
+    let subagents = Subagents::new(db, home.0.clone(), ptys.clone(), Arc::new(Plain), Handle::current());
+    World { subagents, ptys, home, db: path }
+}
+
+const PARENT: &str = "contract-parent";
+
+impl World {
+    async fn ask(&self, verb: Verb, parent: &str, agent: &str, body: Value) -> Answer {
+        let call = Call { verb, parent_key: parent.into(), agent_id: agent.into(), query: HashMap::new(), body: Some(body), authorized: true };
+        self.subagents.answer(call).await
+    }
+
+    async fn spawn(&self) -> String {
+        let body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": self.home.0.to_string_lossy(), "runtime": "claude-code" });
+        let answer = self.ask(Verb::Spawn, PARENT, "", body).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        answer.body["agentId"].as_str().expect("id").to_string()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cli_child_is_spawned_listed_driven_and_stopped() {
+    let w = world("subagents-life");
+    let body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": w.home.0.to_string_lossy(), "runtime": "claude-code" });
+    let spawned = w.ask(Verb::Spawn, PARENT, "", body).await;
+    let id = spawned.body["agentId"].as_str().expect("id").to_string();
+    assert_eq!(spawned.body["model"], "claude-sonnet-5-6");
+    assert_eq!(spawned.body["modelSource"], "plain");
+    // The value depends on the environment (`CLAUDE_EFFORT`).
+    assert!(spawned.body["effort"].is_string());
+    assert_eq!(spawned.body["notify"], "read_agent");
+    assert_eq!(spawned.body["runInBackground"], true);
+    assert_eq!(spawned.body["agentType"], Value::Null);
+    let request = lock(&w.ptys.requests)[0].clone();
+    assert_eq!(request["launch"]["model"], "claude-sonnet-5-6");
+    assert_eq!(request["nameSource"], "user");
+
+    let listed = w.ask(Verb::List, PARENT, "", Value::Null).await;
+    let child = &listed.body["agents"][0];
+    assert_eq!((child["state"].as_str(), child["phase"].as_str(), child["machine"].as_str()), (Some("running"), Some("waiting-prompt"), Some("local")));
+
+    let read = w.ask(Verb::Read, PARENT, &id, Value::Null).await;
+    assert_eq!(read.body, json!({ "events": [], "nextOffset": 0, "source": "buffer", "buffer": "screen" }));
+
+    let waited = w.ask(Verb::Wait, PARENT, &id, Value::Null).await;
+    assert_eq!(waited.body, json!({ "agentId": id, "status": "released" }));
+
+    let sent = w.ask(Verb::Send, PARENT, &id, json!({ "input": "go on" })).await;
+    assert_eq!(sent.body, json!({ "ok": true, "sent": 5 }));
+    assert!(lock(&w.ptys.written).iter().any(|(_, d)| d == "\x1b[200~go on\x1b[201~"));
+    assert_eq!(w.ask(Verb::Send, PARENT, &id, json!({})).await.status, 400);
+
+    let other = w.ask(Verb::Stop, "contract-other", &id, json!({})).await;
+    assert_eq!(other.status, 404);
+    assert!(other.body["error"].as_str().is_some_and(|e| e.contains("was spawned by another session (contract-parent)")));
+
+    let stopped = w.ask(Verb::Stop, PARENT, &id, json!({})).await;
+    assert_eq!(stopped.body, json!({ "ok": true, "branch": null }));
+    let after = w.ask(Verb::List, PARENT, "", Value::Null).await;
+    let child = &after.body["agents"][0];
+    assert_eq!((child["state"].as_str(), &child["phase"], child["busy"].as_bool()), (Some("stopped"), &Value::Null, Some(false)));
+    assert!(child["claudeSessionId"].is_string());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_refusals_of_the_routes() {
+    let w = world("subagents-refusals");
+    let mut call = Call { verb: Verb::List, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: false };
+    assert_eq!(w.subagents.answer(call).await, Answer { status: 401, body: json!({ "error": "unauthorized" }) });
+    assert_eq!(w.ask(Verb::Spawn, PARENT, "", json!({})).await.body["error"], "prompt (string) is required");
+    let missing = w.ask(Verb::Spawn, PARENT, "", json!({ "prompt": "x", "cwd": "/no/such/folder" })).await;
+    assert_eq!(missing.body["error"], "working directory does not exist: /no/such/folder");
+    let unknown = "00000000-0000-4000-8000-000000000000";
+    for verb in [Verb::Read, Verb::Wait, Verb::Send, Verb::Stop] {
+        let answer = w.ask(verb, PARENT, unknown, json!({ "input": "x" })).await;
+        assert_eq!((answer.status, answer.body["error"].as_str()), (404, Some("sub-agent not found")), "{verb:?}");
+    }
+    let engine = w.ask(Verb::Spawn, PARENT, "", json!({ "prompt": "x", "cwd": w.home.0.to_string_lossy() })).await;
+    assert_eq!(engine.status, 501);
+    assert!(engine.body["error"].as_str().is_some_and(|e| e.starts_with("not wired: server-native-agent")));
+    call = Call { verb: Verb::Spawn, parent_key: PARENT.into(), agent_id: String::new(), query: HashMap::new(), body: None, authorized: true };
+    assert_eq!(w.subagents.answer(call).await.status, 500);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_child_comes_back_and_an_exit_of_a_stopped_one_is_no_news() {
+    let w = world("subagents-resume");
+    let id = w.spawn().await;
+    w.ask(Verb::Stop, PARENT, &id, json!({})).await;
+    let back = w.ask(Verb::Send, PARENT, &id, json!({ "input": "again" })).await;
+    assert_eq!(back.body, json!({ "ok": true, "sent": 5, "resumed": true }));
+    let resumed = lock(&w.ptys.requests)[1].clone();
+    assert_eq!(resumed["claudeSessionId"], "00000000-0000-4000-8000-00000000aaaa");
+    let open = rusqlite::Connection::open(&w.db).expect("database");
+    let runtime: String = open.query_row("SELECT runtime_reason FROM subagents WHERE id = ?", [&id], |r| r.get(0)).expect("row");
+    assert_eq!(runtime, "asked");
+}
+
+#[test]
+fn a_prompt_is_recognised_in_a_transcript_and_its_file_found() {
+    let home = Scratch::new("discovery");
+    let dir = home.0.join(".claude/projects/-work-there");
+    std::fs::create_dir_all(&dir).expect("folder");
+    let line = json!({ "type": "user", "cwd": "/work/there", "message": { "content": "Do   the THING now" } }).to_string();
+    std::fs::write(dir.join("minted.jsonl"), format!("{line}\n")).expect("transcript");
+    let snippet = discovery::normalize_prompt_snippet("do the thing");
+    let found = discovery::discover_subagent_session_id(&home.0, "/work/there", &snippet, 0.0, &Default::default());
+    assert_eq!(found.as_deref(), Some("minted"));
+    let held = ["minted".to_string()].into();
+    assert_eq!(discovery::discover_subagent_session_id(&home.0, "/work/there", &snippet, 0.0, &held), None);
+    assert!(discovery::transcript_has_prompt(&[line], &snippet));
+}

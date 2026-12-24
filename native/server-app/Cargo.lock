@@ -3931,11 +3931,18 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "tokio",
+ "topics-gate",
  "topics-native",
+ "topics-server-chat",
+ "topics-server-claude-code",
+ "topics-server-core",
  "topics-server-files",
+ "topics-server-native-agent",
+ "topics-server-shared",
  "unicode-normalization",
  "ureq",
  "url",
+ "uuid",
  "vte",
 ]
 
@@ -4023,15 +4030,22 @@ name = "topics-server-browser"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "futures-util",
+ "getrandom 0.3.4",
  "libc",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.27.0",
+ "topics-server-agents-around",
+ "topics-server-browser-api",
+ "topics-server-chat",
  "topics-server-core",
+ "topics-server-shared",
+ "topics-server-system-around",
  "url",
 ]
 
@@ -4580,10 +4594,25 @@ dependencies = [
 name = "topics-server-terminals"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "md-5",
  "rusqlite",
  "serde_json",
+ "tokio",
+ "topics-gate",
+ "topics-server-agents-around",
+ "topics-server-chat",
+ "topics-server-chat-api",
+ "topics-server-chat-around",
+ "topics-server-claude-code",
+ "topics-server-core",
+ "topics-server-fleet",
+ "topics-server-mcp",
+ "topics-server-metering",
+ "topics-server-shared",
+ "topics-server-system-around",
  "url",
 ]
 

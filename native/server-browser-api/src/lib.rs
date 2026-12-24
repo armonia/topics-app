@@ -2,13 +2,14 @@
 //! no transport and no browser.
 //!
 //! What a route needs from outside is a trait: the CDP engine
-//! ([`BrowserEngine`]), the native panes of the Mac ([`NativePanes`]) and the
-//! viewers of the streaming socket. Today all three are live state of the Bun
-//! process (it owns `/ws/browser`), so a server claims only [`stateless`]
-//! routes; the rest is translated and tested here, waiting for the engine.
+//! ([`BrowserEngine`]), the native panes of the Mac and the viewers of the
+//! streaming socket ([`NativePanes`]), the vision model ([`Vision`]). While Bun
+//! runs the browser a front claims only the [`stateless`] routes; the server
+//! without Bun answers all of them, [`stateless`] first.
 
 pub mod engine;
 mod framing;
+mod http;
 mod local_file;
 mod loopback;
 mod routes;
@@ -19,14 +20,35 @@ mod tools;
 
 use std::path::PathBuf;
 
-pub use engine::{BrowserEngine, LocalFiles, NativePanes};
+pub use engine::{BrowserEngine, DomResources, LocalFiles, NativePanes, Resource, Vision};
+pub use http::post as https_post;
+/// For an adapter that implements the async traits of this crate.
+pub use async_trait::async_trait;
 pub use framing::{is_framable, is_private_ip, FramingProbe};
-pub use local_file::resolve_agent_nav_url;
+pub use local_file::{resolve_agent_nav_url, servable_url};
 pub use routes::{collect_browser_context_ids, handle_stateful};
 pub use states::safe_handle;
 pub use tools::ToolCaches;
 
 use serde_json::{json, Value};
+
+/// The native panes as a registry entry: whoever owns `/ws/browser` installs
+/// it, the routes look it up at the moment of the request.
+pub struct PanesHandle(pub std::sync::Arc<dyn NativePanes>);
+
+/// A query string, decoded as `URLSearchParams` decodes it.
+pub fn parse_query(query: &str) -> Vec<(String, String)> {
+    url::form_urlencoded::parse(query.as_bytes()).into_owned().collect()
+}
+
+/// What the engine's hooks need from the routes, as a registry entry: they are
+/// built by another crate, which looks it up when a hook fires.
+pub struct EngineSupport {
+    /// A context was torn down: drop its ref cache and vision budget (`onDestroy`).
+    pub forget_context: Box<dyn Fn(&str) + Send + Sync>,
+    /// [`servable_url`] over this server's allowlist, for the `resolve_url` hook.
+    pub resolve_url: Box<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>,
+}
 
 /// Hands a read-only connection to Bun's database to the closure; does not call it when there is none.
 pub type Database<'a> = dyn Fn(&mut dyn FnMut(&rusqlite::Connection)) + Sync + 'a;
@@ -84,8 +106,7 @@ impl Reply {
     }
 }
 
-/// Everything the routes reach. The engine and the panes are `None` while Bun
-/// holds them.
+/// Everything the routes reach.
 pub struct Deps<'a> {
     pub data_dir: PathBuf,
     /// Root of the Topics files (`~/.topics`), for agent screenshots.
@@ -96,7 +117,9 @@ pub struct Deps<'a> {
     pub panes: &'a dyn NativePanes,
     pub local_files: Option<&'a dyn LocalFiles>,
     pub caches: &'a ToolCaches,
-        pub db: &'a Database<'a>,
+    pub vision: &'a dyn Vision,
+    pub dom: &'a dyn DomResources,
+    pub db: &'a Database<'a>,
 }
 
 /// The routes that need neither an engine nor a socket, safe to answer while

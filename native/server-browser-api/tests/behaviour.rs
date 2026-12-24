@@ -44,8 +44,8 @@ impl LocalFiles for Media {
     fn is_path_allowed(&self, path: &str) -> bool {
         path.starts_with("/media/")
     }
-    fn resolve_project_path(&self, _: &str) -> Option<String> {
-        None
+    fn resolve_project_path(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
     }
     fn exists(&self, _: &str) -> bool {
         true
