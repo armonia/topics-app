@@ -5,8 +5,10 @@ import { creaRelayClient } from "../services/relay-client";
 import { leggiRelayConfig, leggiRelaySegreto } from "../services/relay-config";
 import { creaInterruttoreLicenza, baseUrlConcesso } from "../lib/licenza";
 import { clientIpOf } from "../lib/tunnel";
+import { peerAddress } from "../lib/front-channel";
 import { quietSkip } from "../lib/quiet-mode";
 import type { AfterDeliveryAudit } from "./scope";
+import { late } from "./late";
 
 export async function bootRelay(scope: AfterDeliveryAudit) {
   const { ctx, licenzaSvc, portaTunnel, server, serverTunnel, serverTunnelHttp, useTls } = scope;
@@ -134,7 +136,7 @@ export async function bootRelay(scope: AfterDeliveryAudit) {
 
 
   ctx.requestIp = (req: Request) =>
-    clientIpOf(req, (serverTunnel?.requestIP(req) ?? serverTunnelHttp?.requestIP(req) ?? server.requestIP(req))?.address ?? null);
+    clientIpOf(req, peerAddress(serverTunnel, req) ?? peerAddress(serverTunnelHttp, req) ?? late.rescueListeners.map((l) => peerAddress(l, req)).find(Boolean) ?? peerAddress(server, req));
 
   return { relayLicenzaTimer };
 }

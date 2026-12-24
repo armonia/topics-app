@@ -1600,6 +1600,7 @@ export interface PanelGridRow {
 export interface AppSettings {
   /** Rust PTY bridge opt-in. Disabled by default until its checkout binary is reviewed. */
   rustPtyBridgeEnabled: boolean;
+  rustFrontEnabled: boolean;
   fontSize: number;       // 12-18
   messageDensity: 'compact' | 'comfortable';
   sidebarWidth: number;   // SIDEBAR_MIN_W-SIDEBAR_MAX_W (useSidebarAndLayout)
