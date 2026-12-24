@@ -94,6 +94,18 @@ test.describe("Plain reasoning and readable questions", () => {
     await expect(field).toBeInViewport({ ratio: 1 });
     await field.fill("only the builds older than a month, and tell me how much that frees");
     await expect(field).toBeInViewport({ ratio: 1 });
+    // On a phone the end of the list fades while options are hidden below, and only then.
+    const options = page.getByTestId("questions-deck").getByTestId("ask-form-body");
+    const mask = () => options.evaluate((el) => getComputedStyle(el).maskImage);
+    if (width === 375) {
+      await expect.poll(mask).toContain("linear-gradient");
+      await options.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+      await expect.poll(mask).toBe("none");
+      await options.evaluate((el) => el.scrollTo(0, 0));
+      await expect.poll(mask).toContain("linear-gradient");
+    } else {
+      expect(await mask()).toBe("none");
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 
