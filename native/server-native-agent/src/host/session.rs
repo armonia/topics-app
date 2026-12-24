@@ -5,6 +5,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use topics_server_agents_around::agents::delegation_policy as delegation;
+use topics_server_claude_code::api::{Error, Task};
+use topics_server_claude_code::ports::provider::Credentials;
 use topics_server_chat::api::{StrayAnswer, SteerItem, TurnSteer};
 use topics_server_chat::checks::global_orchestrator_session as orchestrator;
 use topics_server_chat::checks::topics_agent_prompt as prompt;
@@ -230,8 +232,23 @@ impl SessionHost for Sessions {
         skip
     }
     fn claude_subscription(&self) -> Value {
-        // Not wired: `claude/subscription.ts` has no Rust home yet; no plan is named.
-        Value::Null
+        let plan = self.0.subscription.read(&Login(self.0.clone()));
+        serde_json::to_value(plan).unwrap_or(Value::Null)
+    }
+    async fn refresh_claude_subscription(&self) {
+        self.0.subscription.refresh(&Login(self.0.clone())).await;
+    }
+}
+
+/// The credential the engine signs in with, for the two labels of the plan.
+struct Login(Arc<NativeAgent>);
+
+impl Credentials for Login {
+    fn read_files(&self) -> Result<Option<Value>, Error> {
+        Ok(self.0.access.auth.read_credentials(false).map(|s| s.creds.to_json()))
+    }
+    fn read(&self) -> Task<'_, Result<Option<Value>, Error>> {
+        Box::pin(async move { Ok(self.0.access.auth.read_credentials_off_loop().await.map(|s| s.creds.to_json())) })
     }
 }
 

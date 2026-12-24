@@ -1,16 +1,11 @@
 //! `native/server-mcp` in the server without Bun: `/api/mcp/*`,
-//! `/api/agent-tools*`, `/api/topics-tools/call`, `/api/transcripts/import` and
-//! `POST /api/tool-sources/park` (whose code lives in `server-context`).
+//! `/api/agent-tools*`, `/api/topics-tools/call` and `/api/transcripts/import`.
+//! Everything under `/api/tool-sources` is `wire/context.rs`'s.
 //!
 //! The MCP fleet and its sign-in belong to the native agent
-//! (`wire/native_agent.rs`): they are only looked up here, and a route that needs
-//! one answers 501 `not wired` while nobody put it in the registry.
-//!
-//! NOT SERVED: `GET /api/tool-sources`. Its weights come from the measure of a
-//! transcript (`server-context::startup::measure`), which is private to that
-//! crate, and from the usage index (`server/context/tool-usage.ts`), which no
-//! crate has ported. It stays 501 until `server-context` serves it. The same
-//! crate's other routes are not registered here.
+//! (`wire/native_agent.rs`), which puts them in the registry; the writer of the
+//! transcript import is put there by `wire/chat_api/topics.rs`. The refusals
+//! here are for a server where an area was not installed.
 
 use std::sync::Arc;
 
@@ -39,9 +34,8 @@ use topics_server_prompt::agents::{filter_by_name, parse_agent_tool_filter, reso
 
 use crate::App;
 
-/// Who writes `messages` for the transcript import (`saveLocalMessages`). The
-/// owner of the message thread puts one in the registry; until then the import
-/// answers 501.
+/// Who writes `messages` for the transcript import (`saveLocalMessages`): the
+/// owner of the message thread.
 pub(crate) struct TranscriptWriter(pub MessageWriter);
 
 pub fn install(app: &Arc<App>) {
@@ -152,41 +146,6 @@ impl AgentBinSettings for BinSettings {
             .flatten()
     }
     fn set_agent_bin_paths(&self, _: Option<String>) {}
-}
-
-/// Only the folders are asked of `server-context` for the park of a gateway child.
-struct ParkHost(topics_server_context::Paths);
-
-impl topics_server_context::Host for ParkHost {
-    fn paths(&self) -> &topics_server_context::Paths {
-        &self.0
-    }
-    fn read<T>(&self, _: impl FnOnce(&Connection) -> T) -> Option<T> {
-        None
-    }
-    fn write<T>(&self, _: impl FnOnce(&mut Connection) -> T) -> Option<T> {
-        None
-    }
-    fn publish(&self, _: Value) {}
-    fn declared_windows(&self) -> std::collections::HashMap<String, u64> {
-        Default::default()
-    }
-}
-
-async fn park(state: Arc<topics_server_context::State>, ctx: Ctx, body: Bytes) -> Response {
-    let paths = topics_server_context::Paths::resolve(ctx.home.clone(), ctx.data_dir.clone(), |name| std::env::var(name).ok());
-    let request = topics_server_context::Request {
-        method: "POST".into(),
-        path: "/api/tool-sources/park".into(),
-        body: body.to_vec(),
-        guest: ctx.caller.role == Some(topics_server_core::Role::Guest),
-        ..Default::default()
-    };
-    // It calls the gateway over HTTP: off the threads that move bytes.
-    match tokio::task::spawn_blocking(move || state.handle(&ParkHost(paths), &request)).await {
-        Ok(Some(reply)) => Reply::json_status(reply.status, reply.body),
-        _ => refusal(500, "Internal Server Error"),
-    }
 }
 
 /// `readGatewaySettings` and its `PUT`.
@@ -457,8 +416,6 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         let app = app.clone();
         post(move |body: Bytes| oauth_start(app, body))
     };
-    let parking = Arc::new(topics_server_context::State::default());
-
     slice
         .route("/api/mcp/gateway/settings", get(settings(false)).put(settings(true)))
         .route("/api/mcp/fleet", status)
@@ -469,7 +426,6 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/agent-tools", tools)
         .route("/api/agent-tools/settings", saved)
         .route("/api/agent-tools/agent-filter", post(agent_filter))
-        .route("/api/tool-sources/park", post(move |ctx: Ctx, body: Bytes| park(parking, ctx, body)))
 }
 
 pub fn start(_app: &Arc<App>) {}
