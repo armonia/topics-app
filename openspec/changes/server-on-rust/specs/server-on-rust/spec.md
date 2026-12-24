@@ -57,7 +57,25 @@ reaches the server directly or through a server in front of it.
 - **WHEN** an unpaired device on the local network asks for the topics
 - **THEN** the contract SHALL turn red
 
-### Requirement: RUSTSRV-03 - The access gate decides the same on both servers
+### Requirement: RUSTSRV-03 - The Rust front is off unless asked for, and losing it loses no turn
+
+The Rust server SHALL NOT stand in front of Bun unless the setting or the
+environment asks for it, and turning it off SHALL need no new install.
+
+A front that is killed SHALL be replaced, by Bun when Bun started it and by the
+next start of the front otherwise, and the turns in flight SHALL complete.
+
+#### Scenario: nothing asked
+- **GIVEN** no setting and no environment switch
+- **WHEN** the server starts
+- **THEN** Bun SHALL listen on the public port itself
+
+#### Scenario: the front is killed in the middle of a turn
+- **GIVEN** a turn streaming through the front
+- **WHEN** the front process is killed and brought back
+- **THEN** the service SHALL answer again and the whole turn SHALL be in the history
+
+### Requirement: RUSTSRV-04 - The access gate decides the same on both servers
 
 The access gate SHALL exist as a library without network, and it SHALL decide
 host, origin, identity, guest, screen and node as the gate of the Bun server
