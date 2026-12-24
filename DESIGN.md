@@ -371,6 +371,8 @@ barra dei menu.
 - 23/12 «i drop down menu a volte escono a larghezze strane [...] rivediamo tutti i dialoghi di sistema
   [...] con fonti uniche» → un menu ha una larghezza presa da una scala sola, uguale a ogni suo livello,
   e non cambia quando arrivano i dati; menu, popover e dialoghi vengono da una primitiva sola.
+  Una voce che arriva dopo l'apertura si aggiunge solo in fondo: ciò che è già disegnato non si
+  sposta. Una voce che non si può usare non c'è, oppure dice il perché.
 - 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
   indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
   con «indietro» sempre visibile, Esc e freccia sinistra.
