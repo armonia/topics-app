@@ -16,7 +16,7 @@ import { decideGrant } from "../lib/tool-grants";
 import { LAND_ACTION_LABEL } from "../../shared/board-parking";
 import {
   callCommentGlobalTask, callCommentTask, callCreateTask, callGetGlobalTask, callGetTask, callLabelTask, callListTasks, callUpdateGlobalTask,
-  callUpdateTask, callWaitForCondition, callWaitForMail,
+  callUpdateTask, callWaitForCondition, callHandCardToPerson, callWaitForMail,
 } from "./board-tools";
 import { TOOLS } from "./tool-catalog";
 import { callReviewTask } from "./review-tools";
@@ -277,6 +277,11 @@ describe("every tool argument that names a card takes the short id", () => {
       const t = await target();
       await callCommentTask(ARGS, { task_id: t.short, content: "noted" }, bridge);
       expect(comments(t.id).map((c) => c.content)).toEqual(["noted"]);
+    },
+    "hand_card_to_person.task_id": async () => {
+      const t = await target();
+      await callHandCardToPerson(ARGS, { task_id: t.short, quote: "I'll do this one" }, bridge);
+      expect(db.prepare("SELECT card_id FROM card_holds").all()).toEqual([{ card_id: t.id }]);
     },
     "wait_for_condition.task_id": async () => {
       const t = await target();

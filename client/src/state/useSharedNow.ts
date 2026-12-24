@@ -46,6 +46,18 @@ function getSnapshot(): number {
   return now;
 }
 
+const still = () => () => {};
+
+/**
+ * What the shared clock says to ONE reader, re-rendering it only when the
+ * answer changes: twenty rows that move once a minute cost twenty comparisons
+ * a tick, not twenty renders. `running = false` does not subscribe at all.
+ */
+export function useSharedNowSelect(select: (now: number) => number, running: boolean): number {
+  const snapshot = () => select(now);
+  return useSyncExternalStore(running ? subscribe : still, snapshot, snapshot);
+}
+
 /** Current epoch-ms, re-rendering the caller ~every 10s. */
 export function useSharedNow(): number {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);

@@ -52,6 +52,35 @@ describe("a card on another machine", () => {
     for (const m of [5, 6, 7, 8]) { at(m); await poll(h, 1); }
     expect(minutes(h)).toBe(3);
   });
+
+  const estimate = (h: ReturnType<typeof harness>) =>
+    (h.db.query("SELECT estimate_first_ms AS ms FROM tasks WHERE id = ?").get(TASK) as { ms: number | null }).ms;
+  /** Five cards that took ten minutes, on every board there is: the history an estimate needs. */
+  const history = (h: ReturnType<typeof harness>) => {
+    for (let i = 0; i < 5; i++) h.db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, completed_at, agent_ms) SELECT ?, project_id, 'closed', 'done', created_at, updated_at, updated_at, ? FROM tasks WHERE id = ?", [`closed-${i}`, 10 * MIN, TASK]);
+  };
+
+  it("leaves with an estimate, after a queue or a preparation over there too, but not when it had begun unseen", async () => {
+    for (const [first, seenAt, expected] of [
+      [null, 0.5, 10 * MIN],
+      ["queued", 9, 10 * MIN],
+      ["starting", 9, 10 * MIN],
+      // This server was away for the first minutes of the run: what it counts is a part of it.
+      [null, 9, null],
+    ] as const) {
+      at(0);
+      let answer: ReturnType<typeof report> | null = first ? report({ status: first === "queued" ? "todo" : "in_progress", dispatchState: first }) : null;
+      const h = harness({ readRun: async () => { if (!answer) throw new Error("away"); return answer; } });
+      h.seed();
+      history(h);
+      await dispatch(h);
+      h.db.run("UPDATE tasks SET in_progress_at = ? WHERE id = ?", [new Date(START).toISOString(), TASK]);
+      if (first) { at(1); await poll(h, 1); }
+      answer = report({ status: "in_progress", dispatchState: "working" });
+      at(seenAt); await poll(h, 1);
+      expect(estimate(h), `${first ?? "straight to work"}, seen at minute ${seenAt}`).toBe(expected);
+    }
+  });
 });
 
 /** A card that works here, with its turn left open. */
