@@ -180,9 +180,9 @@ interface CloudRun extends PushWatch {
   /** The lane "lures" the first report and does not write it: the first one stays empty on purpose. */
   reported: boolean;
   done: boolean;
-  /** Agents the session started in the background and that are still at work. */
-  agentsOpen?: number;
-  /** A turn ended well while those agents were at work: an update, not the delivery. */
+  /** What the session left open in the background; a command wins, being the longer silence. */
+  backgroundOpen?: "agent" | "command";
+  /** A turn ended well while that was at work: an update, not the delivery. */
   heldResult?: boolean;
   failed: boolean;
   resultText: string;
@@ -211,6 +211,8 @@ interface CloudRun extends PushWatch {
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
+/** Times the usual silence allowed while a background command is open: 45 minutes instead of 15. */
+const COMMAND_SILENCE = 3;
 /** How every answer of the bridge to a session begins. */
 const BRIDGE_ANSWER = "Mac bridge:";
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
@@ -311,12 +313,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     // Read again from the start: a request the previous process already answered is not run twice.
     if (run.replaying && ev.type === "user" && JSON.stringify(ev.message ?? "").includes(BRIDGE_ANSWER)) run.bridgeAsks?.shift();
     if (ev.type === "system" && ev.subtype === "background_tasks_changed" && Array.isArray(ev.tasks)) {
-      // Agents only: a dev server left in the background never ends.
-      run.agentsOpen = (ev.tasks as Array<{ task_type?: string }>).filter((t) => t?.task_type === "local_agent").length;
+      const open = new Set((ev.tasks as Array<{ task_type?: string }>).map((t) => t?.task_type));
+      run.backgroundOpen = open.has("local_bash") ? "command" : open.has("local_agent") ? "agent" : undefined;
     } else if (ev.type === "result") {
-      // The turn ends each time the session waits for its agents, and the end of an agent wakes it
+      // The turn ends each time the session waits for its background work, whose end wakes it
       // again. Taking the first end as the delivery collected half a job (24/12/2026, four cards).
-      run.heldResult = ev.subtype === "success" && !!run.agentsOpen;
+      run.heldResult = ev.subtype === "success" && !!run.backgroundOpen;
       run.done = !run.heldResult;
       run.failed = ev.subtype !== "success";
       run.resultText = typeof ev.result === "string" ? ev.result : run.resultText;
@@ -691,10 +693,12 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       // A paused VM or a polling that no longer sees anything: the card is stalled, never delivered.
       // An open question is not silence: the session is waiting for a person, it is not stalled.
       const waitingOnPerson = [...run.asks.values()].some((a) => !a.answered);
-      // Agents that never report back: what the session said last is its delivery, not a stall.
-      if (run.heldResult && !waitingOnPerson && now() - run.lastEventAt > stallMs) run.done = true;
-      if (!run.done && !waitingOnPerson && now() - run.lastEventAt > stallMs) {
-        const minutes = Math.round(stallMs / 60_000);
+      // A command is silent while it runs (14m59s measured), and a dev server never ends: a longer cap.
+      const silenceMs = run.backgroundOpen === "command" ? stallMs * COMMAND_SILENCE : stallMs;
+      // Work that never reports back: what the session said last is its delivery, not a stall.
+      if (run.heldResult && !waitingOnPerson && now() - run.lastEventAt > silenceMs) run.done = true;
+      if (!run.done && !waitingOnPerson && now() - run.lastEventAt > silenceMs) {
+        const minutes = Math.round(silenceMs / 60_000);
         await stop(input.runId);
         comments.push(note(`stall-${input.runId}`, `La sessione cloud non manda eventi da ${minutes} minuti: l'ho fermata. Guardala su ${link}`));
         return { status: "review", dispatchState: "needs_input", dispatchError: "cloud_session_stalled", comments, reason: `la sessione cloud è rimasta muta per ${minutes} minuti`, ...EMPTY };

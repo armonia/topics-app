@@ -360,7 +360,6 @@ describe("nodo cloud", () => {
     await node.readRun({ runId });
     const agents = (n: number) => ({ type: "system", subtype: "background_tasks_changed", uuid: `bg${n}`, tasks: [
       ...Array.from({ length: n }, (_, i) => ({ task_id: `a${i}`, task_type: "local_agent" })),
-      { task_id: "server", task_type: "local_bash" },
     ] });
     cloud.events.push(agents(2), { type: "result", subtype: "success", uuid: "half", result: "waiting for the agents" });
     expect((await node.readRun({ runId })).dispatchState).toBe("working");
@@ -370,6 +369,25 @@ describe("nodo cloud", () => {
     const r = await node.readRun({ runId });
     expect(r.status).toBe("review");
     expect(r.comments.some((c) => c.content.includes("all of it"))).toBe(true);
+  });
+
+  // Seen in a real session: the turn ended while a build was still running, three times out of four.
+  test("a turn that ends while a background command runs waits for it, up to 45 minutes of silence", async () => {
+    let t = 0;
+    const cloud = fakeCloud();
+    const node = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, now: () => t });
+    const { runId } = await node.createRun({ body: { ...body, originUrl: origin } });
+    await node.readRun({ runId });
+    const open = { type: "system", subtype: "background_tasks_changed", uuid: "bg", tasks: [{ task_id: "build", task_type: "local_bash" }] };
+    cloud.events.push(open, { type: "result", subtype: "success", uuid: "half", result: "the build is running" });
+    expect((await node.readRun({ runId })).dispatchState).toBe("working");
+    t = 44 * 60_000;
+    expect((await node.readRun({ runId })).dispatchState).toBe("working");
+    t = 46 * 60_000;
+    const r = await node.readRun({ runId });
+    expect(r.status).toBe("review");
+    expect(r.dispatchError).not.toBe("cloud_session_stalled");
+    expect(r.comments.some((c) => c.content.includes("the build is running"))).toBe(true);
   });
 
   test("la sessione non ha spinto niente: review senza ramo, col nome che si cercava", async () => {
