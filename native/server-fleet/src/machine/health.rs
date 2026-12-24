@@ -154,6 +154,61 @@ pub fn write_json_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
 
 pub use super::security::Clock;
 
+const STATUSES: [&str; 5] = ["ok", "warn", "problem", "unknown", "info"];
+const CHECK_KEYS: [&str; 7] = ["updates", "disk", "access", "antivirus", "pressure", "services", "backup"];
+
+fn clean_msgs(v: &Value) -> Option<Vec<Value>> {
+    let mut out = Vec::new();
+    for m in v.as_array()? {
+        let code = m.as_object()?.get("code")?.as_str()?;
+        let params: Map<String, Value> = m["params"]
+            .as_object()
+            .map(|p| p.iter().filter(|(_, v)| v.is_string() || v.is_number()).map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        out.push(json!({ "code": code, "params": params }));
+    }
+    Some(out)
+}
+
+fn clean_security(v: &Value) -> Option<Value> {
+    let status = v["status"].as_str().filter(|s| STATUSES.contains(s))?;
+    let mut checks = Vec::new();
+    for c in v["checks"].as_array()? {
+        let Some(key) = c["key"].as_str().filter(|k| CHECK_KEYS.contains(k)) else { continue };
+        let Some(state) = c["status"].as_str().filter(|s| STATUSES.contains(s)) else { continue };
+        let mut check = json!({ "key": key, "status": state, "detail": c["detail"].as_str().unwrap_or("") });
+        if let Some(msgs) = clean_msgs(&c["msgs"]) {
+            check["msgs"] = Value::Array(msgs);
+        }
+        checks.push(check);
+    }
+    let checked_at = Some(&v["checked_at"]).filter(|at| at.is_number()).cloned().unwrap_or(Value::Null);
+    Some(json!({ "checked_at": checked_at, "status": status, "checks": checks }))
+}
+
+/// `GET /api/machines/health` (`routes/machine-health.ts`): the last round,
+/// rebuilt field by field. The file also holds history and ssh servers, whose
+/// id carries a login and an address: none of that reaches the browser.
+pub fn health_answer(file_text: Option<&str>) -> Value {
+    let parsed: Value = file_text.and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+    let machines: Vec<Value> = parsed["machines"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m["id"].as_str().filter(|id| !id.starts_with("ssh:"))?;
+                    let name = m["name"].as_str()?;
+                    let kind = m["kind"].as_str().filter(|k| matches!(*k, "local" | "remote"))?;
+                    let security = clean_security(&m["security"])?;
+                    Some(json!({ "id": id, "name": name, "kind": kind, "security": security }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let at = Some(&parsed["at"]).filter(|at| at.is_number()).cloned().unwrap_or(json!(0));
+    json!({ "at": at, "machines": machines })
+}
+
 pub trait HealthDeps: Send + Sync {
     fn targets(&self) -> Fut<'_, Vec<HealthTarget>>;
     /// CPU and memory in percent; `None` when the machine does not answer.
@@ -374,4 +429,22 @@ pub fn start_machine_health(health: Arc<MachineHealth>, first_delay: Duration) -
             tokio::time::sleep(Duration::from_secs(STEP_S as u64)).await;
         }
     }))
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    #[test]
+    fn an_ssh_server_and_the_history_never_leave() {
+        let file = json!({ "at": 5, "machines": [
+            { "id": "a", "name": "n", "kind": "local", "history": [1], "security": { "status": "ok", "checks": [{ "key": "disk", "status": "ok", "x": 1 }] } },
+            { "id": "ssh:user@host", "name": "host", "kind": "remote", "security": { "status": "ok", "checks": [] } },
+        ] });
+        let out = health_answer(Some(&file.to_string()));
+        assert_eq!(out["machines"].as_array().map(Vec::len), Some(1));
+        assert!(out["machines"][0].get("history").is_none());
+        assert_eq!(out["machines"][0]["security"]["checks"][0], json!({ "key": "disk", "status": "ok", "detail": "" }));
+        assert_eq!(health_answer(None), json!({ "at": 0, "machines": [] }));
+    }
 }
