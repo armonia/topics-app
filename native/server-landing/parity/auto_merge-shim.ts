@@ -84,15 +84,47 @@ export function createAutoLander(deps: LanderDeps): ReturnType<typeof land.creat
   const doors = recordedDoors(instance, deps, (inner) => (commit) => record(instance, "lander.recheck", [commit], () => inner(commit)));
   const real = land.createAutoLander(doors);
   const rust = engine === "rust";
+  /**
+   * In Bun an ask runs up to its first wait, the files of the delivery, before a
+   * second one starts: the second finds the first in flight. Rust runs each on a
+   * thread of its own, where that order is chance. So a second ask about a card
+   * is sent while the files of the first are being answered, and answers first.
+   */
+  const followers = new Map<string, Array<() => Promise<unknown>>>();
+  const release = async (taskId: string): Promise<void> => {
+    await Promise.allSettled((followers.get(taskId)?.splice(0) ?? []).map((send) => send()));
+  };
+  const inTurn = <R>(taskId: string, ask: () => Promise<R>): Promise<R> => {
+    const queued = followers.get(taskId);
+    if (queued) {
+      const answer = Promise.withResolvers<R>();
+      queued.push(() => {
+        ask().then(answer.resolve, answer.reject);
+        return answer.promise;
+      });
+      return answer.promise;
+    }
+    followers.set(taskId, []);
+    return ask().finally(async () => {
+      await release(taskId);
+      followers.delete(taskId);
+    });
+  };
   if (rust) {
-    instances.set(instance, landerPorts(doors, (id) => (commit) => callAsync(underway(), instance, "lander.recheck", [id, commit]) as Promise<string | null>));
+    const ports = landerPorts(doors, (id) => (commit) => callAsync(underway(), instance, "lander.recheck", [id, commit]) as Promise<string | null>);
+    const files = ports["deps.files"]!;
+    ports["deps.files"] = (args, callback) => {
+      const task = args[0] as string;
+      return followers.get(task)?.length ? release(task).then(() => files(args, callback)) : files(args, callback);
+    };
+    instances.set(instance, ports);
     callSync(undefined, instance, "lander.new", [{ pollMs: deps.pollMs, maxWaitMs: deps.maxWaitMs }]);
   }
   const plainly = <R>(op: string, args: unknown[], bun: () => R): R =>
     record(instance, op, args, (entry) => (rust ? (callSync(entry, instance, op, args) as R) : bun()));
   return {
     tryLand: (projectId, taskId, how = {}) => record(instance, "lander.try_land", [projectId, taskId, Boolean(how.quiet)], (entry) => (rust
-      ? (callAsync(entry, instance, "lander.try_land", [projectId, taskId, Boolean(how.quiet)]) as ReturnType<typeof real.tryLand>)
+      ? (inTurn(taskId, () => callAsync(entry, instance, "lander.try_land", [projectId, taskId, Boolean(how.quiet)])) as ReturnType<typeof real.tryLand>)
       : real.tryLand(projectId, taskId, how))),
     forgetExcept: (inReview) => { plainly("lander.forget_except", [[...inReview]], () => real.forgetExcept(inReview)); },
     forget: (taskId) => { plainly("lander.forget", [taskId], () => real.forget(taskId)); },

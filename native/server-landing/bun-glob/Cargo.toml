@@ -1,0 +1,13 @@
+[package]
+name = "bun-glob"
+version = "0.1.0"
+# The matcher is Bun's file as it is, and it is written for this edition.
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+smallvec = "1"
