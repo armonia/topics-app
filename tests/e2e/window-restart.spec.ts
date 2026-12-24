@@ -81,10 +81,10 @@ for (const windows of [0, 4, 5, 9]) {
     }
     await expect.poll(async () => Object.values(await tornOff(request)).sort(), { timeout: 15_000 }).toEqual([...used].sort());
     const groupOf = Object.fromEntries(Object.entries(await tornOff(request)).map(([space, id]) => [id, space]));
-    await main.close();
 
     const frames = Object.fromEntries(used.map((id, i) => [groupOf[id]!, { x: 10 * i, y: 20, w: 900, h: 700, used: 1_000 + i }]));
     const again = await openWindow(context, "main", frames);
+    await main.close();
     await goToApp(again);
     const back = used.slice(-LIMIT);
     const home = used.slice(0, -LIMIT);
