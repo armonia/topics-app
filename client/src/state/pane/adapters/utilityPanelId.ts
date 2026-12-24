@@ -50,8 +50,12 @@ export function utilityPanelSubject(id: string): string | null {
   try { return decodeURIComponent(id.slice(at + 1, -2)); } catch { return null; }
 }
 
-/** The name of a utility tab: its subject's own name when it has one, or the page's. */
+/**
+ * The name of a utility tab: its subject's own name and the folder it is in, or
+ * the page's. The folder is always there, not only beside a twin: two README.md
+ * must not look the same, and a name must not change when another file opens.
+ */
 export function utilityPanelName(id: string, label: string): string {
-  const subject = utilityPanelSubject(id);
-  return subject ? subject.slice(Math.max(subject.lastIndexOf('/'), subject.lastIndexOf('\\')) + 1) || label : label;
+  const [name, folder] = (utilityPanelSubject(id) ?? '').split(/[\\/]/).reverse();
+  return name ? (folder ? `${name} · ${folder}` : name) : label;
 }

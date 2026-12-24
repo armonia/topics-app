@@ -81,6 +81,11 @@ test.describe("in the app on this computer", () => {
     await row(page, "CONTRIBUTING.md").click();
     await row(page, "CONTRIBUTING.md").click({ button: "right" });
     await page.getByTestId("home-files-menu-rename").click();
+    // macOS corrects what looks like a misspelt word: in a file's name that is a wrong name.
+    for (const field of ["home-files-rename", "home-files-search"]) {
+      await expect(page.getByTestId(field)).toHaveAttribute("autocorrect", "off");
+      await expect(page.getByTestId(field)).toHaveAttribute("spellcheck", "false");
+    }
     await page.getByTestId("home-files-rename").fill("README.md");
     await page.keyboard.press("Enter");
     await expect(row(page, "CONTRIBUTING.md")).toBeVisible();
@@ -139,6 +144,55 @@ test.describe("in the app on this computer", () => {
     expect(sent).toEqual([]);
   });
 
+  test("a file dragged onto a folder moves there, and the undo brings it back", async ({ page, request }) => {
+    const folder = join(seedHome(), "Projects", "atelier");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, folder);
+    await row(page, "CONTRIBUTING.md").dragTo(row(page, "client"));
+    await expect(row(page, "CONTRIBUTING.md")).toHaveCount(0);
+    expect(readFileSync(join(folder, "client", "CONTRIBUTING.md"), "utf8")).toBe("# How to help\n");
+    await page.getByTestId("toast-action").last().click();
+    await expect(row(page, "CONTRIBUTING.md")).toBeVisible();
+    expect(existsSync(join(folder, "client", "CONTRIBUTING.md"))).toBe(false);
+  });
+
+  test("a folder seen before comes back at once, and what changed outside joins it", async ({ page, request }) => {
+    const projects = join(seedHome(), "Projects");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, projects);
+    await row(page, "atelier").dblclick();
+    await expect(row(page, "README.md")).toBeVisible();
+    let answer = () => {};
+    const held = new Promise<void>((done) => { answer = done; });
+    await page.route("**/api/home-files/list**", async (route) => { await held; await route.continue(); });
+    writeFileSync(join(projects, "from-outside.txt"), "");
+    await list(page).focus();
+    await page.keyboard.press(await page.evaluate(() => /mac/i.test(navigator.platform)) ? "Meta+ArrowUp" : "Alt+ArrowUp");
+    // The disk has not answered yet: this is the folder as it was.
+    await expect(row(page, "atelier")).toHaveAttribute("aria-selected", "true");
+    await expect(row(page, "from-outside.txt")).toHaveCount(0);
+    answer();
+    await expect(row(page, "from-outside.txt")).toBeVisible();
+    await expect(row(page, "atelier")).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("a folder pinned among the places stays there after a reload, until it is taken out", async ({ page, request }) => {
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, join(seedHome(), "Projects"));
+    const place = page.getByTestId("place-row").filter({ hasText: "atelier" });
+    await expect(place).toHaveCount(0);
+    await row(page, "atelier").click({ button: "right" });
+    await page.getByTestId("home-files-menu-pin").click();
+    await expect(place).toBeVisible();
+    await page.reload();
+    await place.click();
+    await expect(row(page, "README.md")).toBeVisible();
+    await expect(place).toHaveAttribute("aria-current", "page");
+    await place.click({ button: "right" });
+    await page.getByTestId("home-files-menu-pin").click();
+    await expect(place).toHaveCount(0);
+  });
+
   test("ten thousand files: the first rows at once, and only the screen in the page", async ({ page, request }) => {
     test.slow(); // Ten thousand files are written first, on whatever disk the runner has.
     const folder = join(seedHome(), "Archive");
@@ -146,27 +200,18 @@ test.describe("in the app on this computer", () => {
     for (let i = 1; i <= 10_000; i++) writeFileSync(join(folder, `Invoice ${i}.txt`), "");
     await appOnThisComputer(page, request, E2E_BASE);
     await openOn(page, join(folder, "..", "Documents"));
-    // From the gesture to the frame that shows the rows, in the page's own clock, five times over.
+    // From the gesture to the frame that shows the rows, in the page's own clock: never seen, then seen before.
     const opened = await page.evaluate(async ({ big, other }) => {
       const show = async (path: string, name: string) => {
         const from = performance.now();
         window.dispatchEvent(new CustomEvent("topics:home-files-folder", { detail: { path } }));
         while (!document.querySelector(`[data-name="${name}"]`)) await new Promise((next) => requestAnimationFrame(next));
         await new Promise((next) => requestAnimationFrame(next));
-        return performance.now() - from;
+        return Math.round(performance.now() - from);
       };
-      // A folder of two files, opened the same way, says how much of the time is this machine's and not the ten thousand's.
-      const large: number[] = [];
-      const small: number[] = [];
-      const reads: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        small.push(await show(other, "Letter to the gallery.txt"));
-        performance.clearResourceTimings();
-        large.push(await show(big, "Invoice 1.txt"));
-        reads.push(performance.getEntriesByType("resource").find((r) => r.name.includes("home-files/list"))?.duration ?? 0);
-      }
-      const sorted = (list: number[]) => list.sort((a, b) => a - b).map((ms) => Math.round(ms));
-      return { large: sorted(large), small: sorted(small), reads: sorted(reads) };
+      const first = await show(big, "Invoice 1.txt");
+      await show(other, "Letter to the gallery.txt");
+      return { first, again: await show(big, "Invoice 1.txt") };
     }, { big: folder, other: join(folder, "..", "Documents") });
     const drawn = await page.getByTestId("home-files-row").count();
     const scrolled = await list(page).evaluate(async (el) => {
@@ -182,7 +227,7 @@ test.describe("in the app on this computer", () => {
       frames.sort((a, b) => a - b);
       return { median: frames[30]!, p95: frames[57]!, worst: frames[59]! };
     });
-    console.log(`[home-files] 10,000 files: first rows ${opened.large.join("/")} ms (of which the answer ${opened.reads.join("/")}; a folder of two files ${opened.small.join("/")}), ${drawn} rows in the page; scroll median ${scrolled.median.toFixed(1)} ms, p95 ${scrolled.p95.toFixed(1)} ms, worst ${scrolled.worst.toFixed(1)} ms`);
+    console.log(`[home-files] 10,000 files: first rows ${opened.first} ms, seen before ${opened.again} ms, ${drawn} rows in the page; scroll median ${scrolled.median.toFixed(1)} ms, p95 ${scrolled.p95.toFixed(1)} ms, worst ${scrolled.worst.toFixed(1)} ms`);
     test.info().annotations.push({ type: "measure", description: JSON.stringify({ ...opened, drawn, ...scrolled }) });
     expect(drawn).toBeLessThan(90);
     await expect(row(page, "Invoice 10000.txt")).toBeVisible();

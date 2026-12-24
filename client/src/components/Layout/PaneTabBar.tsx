@@ -78,7 +78,10 @@ const TAB_W_BROWSER_ACTIVE = 300;
  *  only fits by clipping the third. Fixed by type, never by content, for the
  *  same reason as the others. */
 const TAB_W_BOARD = 190;
-const isBoardTab = (type: string): boolean => type === 'board' || type === 'kanban';
+/** ...and the width of a FILE of this computer: its name and the folder it is in. */
+const TAB_W_FILE = 200;
+const tabWidthOf = (type: string): number =>
+  type === 'board' || type === 'kanban' ? TAB_W_BOARD : type === 'home-file' ? TAB_W_FILE : TAB_W;
 /** Un bersaglio da 44px lascia 4px liberi al centro della tab da 96px. */
 const DENSE_TAB_MENU_MIN_WIDTH = 96;
 
@@ -87,7 +90,7 @@ const DENSE_TAB_MENU_MIN_WIDTH = 96;
  *  than the row (25/11, the owner: "the tab in the top bar should be bigger,
  *  now it is tiny"). */
 function titleTabStyle(type: string): React.CSSProperties {
-  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : isBoardTab(type) ? TAB_W_BOARD : TAB_W;
+  const naturalPx = type === 'browser' ? TAB_W_BROWSER_ACTIVE : tabWidthOf(type);
   // `width` and not `minWidth`: the width is the bar's content, so the bar
   // asks the row for it, and in a cell narrower than that the bar (min-w-0)
   // gets less, the 100% cap becomes definite and the tab shrinks and
@@ -511,7 +514,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   const naturalTabs = useMemo(() => panes.map((pane) => ({
     naturalPx: pane.type === 'browser'
       ? (pane.id === activePaneId ? TAB_W_BROWSER_ACTIVE : TAB_W_BROWSER)
-      : isBoardTab(pane.type) ? TAB_W_BOARD : TAB_W,
+      : tabWidthOf(pane.type),
     active: pane.id === activePaneId,
   })), [panes, activePaneId]);
   const naturalTabsRef = useRef(naturalTabs);

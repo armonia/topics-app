@@ -161,17 +161,9 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 const COLLATE_MAX = 1_000;
 
 /** The order the collator would give, as a plain string: no accents, no capitals, numbers as long as each other. */
-const plainKey = (name: string): string =>
-  name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0'));
-
-/** Compares two names as a person orders them. Long lists get keys made once; short ones the full rules of the language. */
-function nameOrder(entries: readonly HomeEntry[]): (a: HomeEntry, b: HomeEntry) => number {
-  if (entries.length <= COLLATE_MAX) return (a, b) => collator.compare(a.name, b.name);
-  const keys = new Map(entries.map((entry) => [entry, plainKey(entry.name)]));
-  return (a, b) => {
-    const [one, other] = [keys.get(a)!, keys.get(b)!];
-    return one < other ? -1 : one > other ? 1 : collator.compare(a.name, b.name);
-  };
+function plainKey(name: string): string {
+  const letters = /[^ -~]/.test(name) ? name.normalize('NFD').replace(/\p{M}/gu, '') : name;
+  return letters.toLowerCase().replace(/\d+/g, (digits) => digits.padStart(12, '0'));
 }
 
 const rank = (entry: HomeEntry): number => (entry.kind === 'folder' ? 0 : 2) + (entry.name.startsWith('.') ? 1 : 0);
@@ -183,13 +175,17 @@ const rank = (entry: HomeEntry): number => (entry.kind === 'folder' ? 0 : 2) + (
  */
 export function sortEntries(entries: readonly HomeEntry[], sort: Sort): HomeEntry[] {
   const sign = sort.down ? -1 : 1;
-  const byName = nameOrder(entries);
-  return [...entries].sort((a, b) => {
-    const group = rank(a) - rank(b);
-    if (group !== 0) return group;
-    const byValue = sort.key === 'name' || (sort.key === 'size' && a.kind === 'folder') ? 0 : a[sort.key] - b[sort.key];
-    return byValue !== 0 ? byValue * sign : byName(a, b) * (sort.key === 'name' ? sign : 1);
+  // Long lists get their keys made once, and compared as they are; short ones the full rules of the language.
+  const long = entries.length > COLLATE_MAX;
+  const keyed = entries.map((entry) => ({ entry, rank: rank(entry), key: long ? plainKey(entry.name) : '' }));
+  keyed.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    const byValue = sort.key === 'name' || (sort.key === 'size' && a.entry.kind === 'folder') ? 0 : a.entry[sort.key] - b.entry[sort.key];
+    if (byValue !== 0) return byValue * sign;
+    const byName = a.key < b.key ? -1 : a.key > b.key ? 1 : collator.compare(a.entry.name, b.entry.name);
+    return byName * (sort.key === 'name' ? sign : 1);
   });
+  return keyed.map((k) => k.entry);
 }
 
 /** The rows of a list that are on the screen, with a margin so that a fast scroll finds them drawn. */
@@ -252,6 +248,16 @@ export function openHomeFolder(path: string): void {
   window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'home-files' } }));
   window.dispatchEvent(new CustomEvent('topics:home-files-folder', { detail: { path } }));
 }
+/** A folder the person keeps among the places: in at the end, or out again. */
+export const togglePin = (pinned: readonly string[], path: string): string[] =>
+  pinned.includes(path) ? pinned.filter((p) => p !== path) : [...pinned, path];
+
+/** Two places with the same name also say the folder they are in. */
+export function placeLabels<T extends { path: string; label: string }>(places: readonly T[]): T[] {
+  return places.map((place) => (places.some((p) => p !== place && p.label === place.label)
+    ? { ...place, label: `${place.label} · ${nameOf(folderOf(place.path))}` } : place));
+}
+
 export const LAST_FOLDER = 'home-files:folder';
 
 export function openHomeFile(path: string): void {

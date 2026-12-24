@@ -80,6 +80,7 @@ function RenameInput({ entry, onDone }: { entry: HomeEntry; onDone: (name: strin
         size="sm"
         ariaLabel={tr('homeFiles.rename')}
         testId="home-files-rename"
+        verbatim
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Enter') { e.preventDefault(); finish(name); }

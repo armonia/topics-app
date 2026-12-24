@@ -148,5 +148,15 @@
       "3440": "list-3440.jpg"
     },
     "reference": "reference-1440.jpg"
+  },
+  {
+    "component": "client/src/ui/primitives/Field.tsx",
+    "widths": {
+      "375": "list-375.jpg",
+      "768": "list-768.jpg",
+      "1440": "list-1440.jpg",
+      "3440": "list-3440.jpg"
+    },
+    "reference": "reference-1440.jpg"
   }
 ]

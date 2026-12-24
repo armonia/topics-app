@@ -93,7 +93,11 @@ credentials SHALL NOT open at all.
 
 ### Requirement: HOME-FILE-07: The page of the files
 
-The tab SHALL show the places, the folder and what is selected. The columns SHALL
+The tab SHALL show the places, the folder and what is selected. The places SHALL
+hold the folder of the person's projects, when most are under one, and the folders the
+person pins, until taken out. The tab of a file SHALL say its name and its folder. A
+folder seen before SHALL be drawn at once as it was, and brought up to date when the
+disk answers. What is typed as a name SHALL NOT be corrected by the system. The columns SHALL
 sort, folders first. The selection SHALL be single, multiple and by range, with the
 pointer and with the keys of the system's own file manager. A folder SHALL be read
 one level at a time, never walked. The search SHALL ask the system's index on macOS,
@@ -109,6 +113,12 @@ only the rows on the screen in the page.
 - **GIVEN** a folder with 10,000 files
 - **WHEN** the person opens it and scrolls to the end
 - **THEN** the rows SHALL be drawn, and no more than a screen and its margin SHALL be in the page
+
+#### Scenario: two files with the same name
+
+- **GIVEN** two files called README.md in two folders
+- **WHEN** both are open in a tab
+- **THEN** each tab SHALL say the folder its file is in
 
 #### Scenario: from another device
 - **GIVEN** the same tab on the phone
