@@ -9,7 +9,7 @@ const say = (tr: (key: string) => string, key: string) => tr(`settingsPage.previ
 export function usePreviewWords(): PreviewWords {
   const tr = useT();
   return useMemo(() => ({
-    automations: say(tr, 'automations'), agents: say(tr, 'agents'), board: say(tr, 'board'), message: say(tr, 'message'),
+    agents: say(tr, 'agents'), board: say(tr, 'board'), message: say(tr, 'message'),
     title: say(tr, 'chat1'), ask: say(tr, 'ask'), answers: [say(tr, 'answer1'), say(tr, 'answer2')], reply: say(tr, 'reply'), done: say(tr, 'done'),
   }), [tr]);
 }

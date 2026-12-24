@@ -166,7 +166,6 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.hours': '{n} ore',
   'settingsPage.minutes': '{n} minuti',
   'settingsPage.bell': 'Numero e campanella',
-  'settingsPage.preview.automations': 'Automazioni',
   'settingsPage.preview.agents': 'Agenti',
   'settingsPage.preview.board': 'Board',
   'settingsPage.preview.message': 'Messaggio',
