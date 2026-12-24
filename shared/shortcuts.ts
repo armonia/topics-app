@@ -166,6 +166,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     shortcuts: [
       { keys: ['Enter'], description: 'Send message' },
       { keys: [SHIFT, 'Enter'], description: 'New line' },
+      { keys: [ALT, '↑↓'], description: 'Your previous / next message (empty field)' },
       { keys: ['/'], description: 'Slash commands' },
       { keys: ['@'], description: 'Mention file (in project)' },
       // ⌘U (attach) is NOT forwarded — only ⌘⇧U is (reopen-tab alias above).
