@@ -211,6 +211,9 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
 
   if (!isOpen) return null;
 
+  // Written by hand: a name taken from a template is not, and is one press away.
+  const written = [name === (selectedTemplate && tr(selectedTemplate.name)) ? '' : name, initialMessage, newWtName, newWtBaseRef === 'main' ? '' : newWtBaseRef]
+    .some((text) => text.trim() !== '');
   const showPicker = !!project;
   const hasReadyWorktrees = readyWorktrees.length > 0;
 
@@ -219,17 +222,18 @@ export function NewTopicModal({ isOpen, onClose, onCreate, projectPath, worktree
       width="ask"
       title={tr('dialogs.newChat.title')}
       onClose={onClose}
+      unsaved={written}
       initialFocusRef={inputRef}
       testId="new-chat-dialog"
-      footer={
+      footer={(close) => (
         <>
-          <DialogButton onClick={onClose} disabled={submitting}>{tr('common.cancel')}</DialogButton>
+          <DialogButton onClick={close} disabled={submitting}>{tr('common.cancel')}</DialogButton>
           <DialogButton tone="primary" onClick={() => { void handleCreate(); }} disabled={(!name.trim() && !selectedTemplate) || submitting}>
             {submitting && <Spinner size={11} box={13} tone="current" />}
             {tr(submitting && wtMode === 'create-new' ? 'dialogs.newChat.settingUp' : 'dialogs.newChat.create')}
           </DialogButton>
         </>
-      }
+      )}
     >
         <div className="space-y-4">
           {/* Topic name */}

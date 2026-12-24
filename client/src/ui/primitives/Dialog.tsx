@@ -37,13 +37,20 @@ function ModalLayer({ onClose, children }: { onClose: () => void; children: Reac
 }
 
 /** The close button of a dialog's header: the kit's and the shipped app's (`components/Shared/Dialog`). */
-export function DialogCloseButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function DialogCloseButton({ label, title, onClick }: {
+  label: string;
+  /** The shipped app draws its hints from `title`, the kit's gallery from `data-tip`. */
+  title?: string;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
-      data-tip={label}
+      title={title}
+      data-tip={title ? undefined : label}
+      data-dialog-close=""
       className={clsx(
         'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text coarse:h-11 coarse:w-11 dark:hover:bg-white/[0.08]',
         FOCUS_RING,

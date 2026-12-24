@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type KeyboardEvent } from 'react';
 import { ChevronDown, Route } from 'lucide-react';
 
 import { X, FolderOpen, GitBranch, BellOff, ShieldCheck } from 'lucide-react';
@@ -17,7 +17,6 @@ import { useT } from '../../hooks/useT';
 import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey } from '../../lib/permissionPolicy';
 import type { PermissionPolicy } from '../../../../shared/types';
 import { SwitchTrack } from '../Shared/Switch';
-import { useConfirm } from '../../hooks/useConfirm';
 import { storableTopicColor, topicColorInks } from '../../lib/topicColor';
 import { fromHex, toHex } from '../../lib/iconTint';
 
@@ -126,8 +125,18 @@ export function buildTopicSettingsUpdate(
   };
 }
 
+/** The arrows walk a group of choices and choose, as on a native radio. */
+function arrowsInGroup(e: KeyboardEvent<HTMLDivElement>) {
+  const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+  if (!step) return;
+  const radios = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const next = radios[(radios.indexOf(e.target as HTMLElement) + step + radios.length) % radios.length];
+  e.preventDefault();
+  next?.focus();
+  next?.click();
+}
+
 export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSettingsModalProps) {
-  const confirm = useConfirm();
   const isGlobalOrchestrator = topic.isGlobalOrchestrator === true;
   const [projectPath, setProjectPath] = useState(topic.projectPath || '');
   const [topicName, setTopicName] = useState(topic.name);
@@ -252,13 +261,6 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
     permissionPolicy !== (topic.permissionPolicy ?? null)
   ));
 
-  const handleClose = async () => {
-    if (isDirty && !await confirm({ title: tr('topic.unsaved.title'), body: tr('topic.unsaved.body'), confirmLabel: tr('topic.unsaved.confirm') })) {
-      return;
-    }
-    onClose();
-  };
-
   const handleSave = async () => {
     // updateTopic swallows request errors and resolves null rather than
     // throwing, so an unguarded await always looked like a successful save.
@@ -330,17 +332,16 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
       // The same control a task is shared with; the «not on drafts» rule is in
       // `TopicShareAction`, above.
       headerActions={<TopicShareAction topicId={topic.id} />}
-      // Through handleClose, so the guard on unsaved changes answers Escape,
-      // the veil and the sheet's swipe too.
-      onClose={() => { void handleClose(); }}
+      onClose={onClose}
+      unsaved={isDirty}
       testId="chat-settings-dialog"
-      footer={
+      footer={(close) => (
         <>
           {saved && <span className="mr-auto text-prose text-emerald-500">{tr('dialogs.chat.saved')}</span>}
-          <DialogButton onClick={() => { void handleClose(); }}>{tr('common.cancel')}</DialogButton>
+          <DialogButton onClick={close}>{tr('common.cancel')}</DialogButton>
           <DialogButton tone="primary" onClick={() => { void handleSave(); }} disabled={!isDirty}>{tr('common.save')}</DialogButton>
         </>
-      }
+      )}
     >
         <div className="space-y-6">
           {/* Name */}
@@ -495,7 +496,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
               </span>
             </label>
             <p className="text-mini text-app-text-muted mb-2">{tr('permissionPolicy.topic.blurb')}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" role="radiogroup" aria-label={tr('permissionPolicy.topic.title')}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5" role="radiogroup" aria-label={tr('permissionPolicy.topic.title')} onKeyDown={arrowsInGroup}>
               {([null, ...PERMISSION_POLICY_CHOICES] as (PermissionPolicy | null)[]).map((c) => {
                 const active = permissionPolicy === c;
                 return (
@@ -504,6 +505,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    tabIndex={active ? 0 : -1}
                     data-testid={`permission-policy-${c ?? 'follow'}`}
                     onClick={() => setPermissionPolicy(c)}
                     className={`text-left px-3 py-2 rounded-lg border transition-colors ${

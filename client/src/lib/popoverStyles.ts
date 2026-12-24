@@ -131,6 +131,8 @@ export const Z_POPOVER_SCRIM = 9998; // mobile bottom-sheet backdrop, just under
  * modo in cui `z-[60]` era finito 9939 sotto un dropdown.
  */
 export const Z_MODAL = 10000;
+/** Toasts and hints: over the dialog too, because the dialog is what they talk about (a save that failed). */
+export const Z_NOTICE = Z_MODAL + 1;
 
 /**
  * The floating panel itself, for menus whose container ALSO provides its own
