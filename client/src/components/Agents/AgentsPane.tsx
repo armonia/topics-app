@@ -73,7 +73,7 @@ function SessionRow({ s, depth, tr, ago, name }: { s: AgentSession; depth: numbe
             ? <TriangleAlert size={12} className={`flex-shrink-0 ${DANGER_TEXT}`} aria-hidden="true" />
             : <AgentStateGlyph state={s.state} action={action} />}
           <span className="min-w-0 flex-1 truncate text-prose text-app-text">{name(s.topic.name, s.topic.sessionKey)}</span>
-          <QuestionsChip topicIds={[s.topic.id]} />
+          <QuestionsChip topicIds={[s.topic.id]} ownId={s.topic.id} />
           {s.error && <span data-testid="agents-session-error" className={`flex-shrink-0 text-mini ${DANGER_TEXT}`}>{tr('agents.error')}</span>}
           {s.state !== 'idle' && <span data-testid="agents-session-state" className={`flex-shrink-0 text-mini ${TEXT[s.state]}`}>{s.state === 'pending' ? <PendingReason topicId={s.topic.id} /> : tr(`agents.state.${s.state}`)}</span>}
           <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{ago(s.lastActivity)}</span>

@@ -33,7 +33,8 @@ import { useTouchDrag } from '@/hooks/useTouchDrag';
 import { useT } from '@/hooks/useT';
 import { WorktreeChip } from './WorktreeChip';
 import { QuestionsChip } from './QuestionsChip';
-import { NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { useQuestionsHere } from './questionPlaces';
+import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { ChildrenChip, TopicCardsChip, type TopicCardsChipState } from './TopicCardsNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
@@ -193,7 +194,9 @@ export const TopicItem = memo(function TopicItem({
   const attentionTier = useTopicAttentionFill(topic.id);
   const onFill = attentionTier !== null;
   const questions = useQuestionsByChat().get(topic.id) ?? NO_QUESTIONS;
-  const asks = questions.open + questions.blocking > 0;
+  /** Its own, and those of a chat folded away under it. */
+  const here = useQuestionsHere(topic.id);
+  const asks = here.length > 0;
   /** In a narrow row the two counts of its children make one chip, for the name's sake. */
   const foldsChildren = asks && !!subagents && subagents.count > 0 && !!cards;
   const channelMark = CHANNEL_MARKS[topic.icon];
@@ -544,7 +547,7 @@ export const TopicItem = memo(function TopicItem({
           The chat stays one row; closed, these counts are all that is left of
           the children, and a chip opens them under it like the chevron. The
           questions come first: they alone wait for the person. */}
-      <QuestionsChip topicIds={[topic.id]} onFill={onFill} onOpen={() => onClick()} />
+      <QuestionsChip topicIds={here} ownId={topic.id} onFill={onFill} onOpen={(id) => (id === topic.id ? onClick() : openChatWithQuestions(id))} />
       <span className={foldsChildren ? WIDE_ROW_ONLY : 'contents'}>
         {subagents && subagents.count > 0 && <SubagentsChip state={subagents} onFill={onFill} />}
         {cards && <TopicCardsChip state={cards} onFill={onFill} />}

@@ -1397,7 +1397,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} onOpen={openChatWithQuestions} />}
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
               la aspettano, ha un padre); questo dice che sotto può non esserci
@@ -1710,7 +1710,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           After the band in the source, so the band's chips keep their order. */}
       {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
-          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} onOpen={openChatWithQuestions} />}
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
           {!titleOnly && plannedChip && (

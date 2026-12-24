@@ -26,7 +26,6 @@ import { BellRing, FolderTree } from 'lucide-react';
 import type { PaneType } from '../../types';
 import { tabSlotCommand, tabSlotSignal } from '../../lib/tabSlot';
 import { useT } from '../../hooks/useT';
-import { useTopics } from '../../contexts/TopicsContext';
 import { openChatWithQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useChildRow, useTopicAtWork } from '../../state/childWork';
@@ -203,7 +202,6 @@ function SlotView({
   const signal = tabSlotSignal({ frozen: !!freeze, working, attention: counts ? 0 : attention, agents });
   const showCounts = !!counts && signal.kind !== 'freeze';
   const asks = sumQuestions(useQuestionsByChat(), askingChats);
-  const topics = useTopics();
   const showQuestions = asks.chats.length > 0 && signal.kind !== 'freeze';
   const command = tabSlotCommand({ canStop, closable, isProject: type === 'project' });
   const display = signal.kind === 'working' || signal.kind === 'attention'
@@ -217,7 +215,7 @@ function SlotView({
       <div className="tab-slot-signal">
         {/* A chat's own tab brings its deck in sight on the same press; a project's has to say which chat. */}
         {showQuestions && (
-          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { nameOf: (id: string) => topics[id]?.name, onOpen: openChatWithQuestions } : null)} />
+          <QuestionsChip topicIds={askingChats} onFill={onFill} {...(type === 'project' ? { onOpen: openChatWithQuestions } : { ownId: askingChats[0] })} />
         )}
         {showCounts && counts}
         {signal.kind === 'freeze' && freeze && <SwapFreezeLabel freeze={freeze} variant="glyph" />}

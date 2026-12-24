@@ -287,7 +287,7 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
-  const { askingChats, shownCount, nameOf } = useTileNumbers(item, expanded);
+  const { askingChats, shownCount } = useTileNumbers(item);
 
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
@@ -735,7 +735,7 @@ export function PinnedTile({
         >
           {askingChats.length > 0 && (
             <span className={isRow ? 'flex' : WIDE_TILE_ONLY}>
-              <QuestionsChip topicIds={askingChats} nameOf={nameOf} onFill={!!tier} />
+              <QuestionsChip topicIds={askingChats} ownId={item.topic?.id} onFill={!!tier} />
             </span>
           )}
           <NotificationBadge count={shownCount} className="flex-shrink-0" />

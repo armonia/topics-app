@@ -1,5 +1,5 @@
 import { COLUMN_GAP, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY } from '../../lib/selectionStyles';
-import { useCallback, useEffect, useRef, useState, type ReactNode, useImperativeHandle } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import type { SidebarItem } from '../../lib/buildSidebarItems';
 import type { AttentionTier } from '../../types';
@@ -161,6 +161,8 @@ export function PinnedTiles({
   resolveItem,
   renderActions,
   renderExpanded,
+  expanded,
+  setExpanded,
   renderHoverPreview,
 }: {
   /** I fissati da mostrare, in ordine di pin. Il layout si riconcilia su questi. */
@@ -212,6 +214,9 @@ export function PinnedTiles({
    *  tessera è APERTA, perché il «+» si mostra solo lì: un comando «crea
    *  dentro» su una cosa chiusa promette un posto che non si vede. */
   renderActions?: (item: SidebarItem, aperta: boolean) => ReactNode;
+  /** The tiles the person opened: held by the tree, which says what the column draws. */
+  expanded: ReadonlySet<string>;
+  setExpanded: Dispatch<SetStateAction<Set<string>>>;
   /** Il contenuto della fascia sotto la riga. `null` ⇒ la tessera non si espande. */
   renderExpanded: (item: SidebarItem) => ReactNode;
   /** A small floating preview shown on HOVER or FOCUS only (never on touch,
@@ -233,7 +238,6 @@ export function PinnedTiles({
     }
   };
   useEffect(() => clearHoverPreviewTimer, []);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [dragKey, setDragKey] = useState<string | null>(null);
   // `fromThisRow` si decide all'EVENTO, non al render: `dragKey` è stato, e il
   // primo `dragover` può arrivare prima che React l'abbia applicato — allora la

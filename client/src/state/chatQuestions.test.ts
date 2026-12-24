@@ -6,8 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { AttentionSnapshot } from '../../../shared/attention';
 import type { Topic } from '../types';
-import { projectChatIds, spaceChatIds } from './attentionRollups';
-import { DEFAULT_SPACE_ID, type Pane } from './pane/types';
+import { projectChatIds } from './attentionRollups';
 import { beyondQuestions, questionsByChat, sumQuestions } from './chatQuestions';
 
 const ask = (topicId: string) => ({ question: { topicId } });
@@ -45,19 +44,12 @@ describe('questionsByChat', () => {
   });
 });
 
-describe('closed containers', () => {
+describe('a project out of sight', () => {
   const topics = { a: topic('a'), b: topic('b'), old: topic('old', { archived: true }), other: topic('other', { projectPath: '/q' }), solo: topic('solo', { projectPath: null as never }) };
 
-  test('a closed project adds its children up and leads with the chat whose agent is stopped', () => {
+  test('its tab adds its children up and leads with the chat whose agent is stopped', () => {
     const by = questionsByChat([ask('a'), ask('a'), ask('other')], new Map([waits('topic:b')]), live, []);
     expect(sumQuestions(by, projectChatIds('/p', topics))).toEqual({ open: 2, blocking: 1, chats: ['b', 'a'] });
-  });
-
-  test('a closed group counts its chats and those of its projects, each once', () => {
-    const panes = {
-      p1: { id: 'p1', type: 'project', projectPath: '/p' }, c1: { id: 'c1', type: 'chat', topicId: 'a' }, c2: { id: 'c2', type: 'chat', topicId: 'solo' },
-    } as unknown as Record<string, Pane>;
-    expect(spaceChatIds(DEFAULT_SPACE_ID, panes, {}, topics).sort()).toEqual(['a', 'b', 'solo']);
   });
 });
 

@@ -34,6 +34,8 @@ test.describe.configure({ timeout: 120_000 });
 const SHOTS = process.env.QUESTIONS_BADGE_SHOTS;
 const PROJECT = "sito-armonia";
 const [STOPPED, PINNED, QUIET, AGENT] = ["Prezzi in pagina", "Rifinire la landing", "Form contatti", "Punto del mattino"] as const;
+const NESTED = "Controllo dei link";
+const IN_KID = "Testi della vetrina";
 const QUESTIONS = ["Tengo il vecchio logo?", "Quale foto in apertura?"];
 const BLOCKING = "Mostro i prezzi con o senza IVA?";
 
@@ -44,6 +46,9 @@ let card: [string, string] | null = null;
 const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 const chip = (scope: Locator) => scope.getByTestId("questions-chip");
 const count = (scope: Locator) => chip(scope).locator("[data-count]");
+
+/** Every question the column counts, wherever: each one once, so this is how many are open. */
+const inColumn = (page: Page) => page.getByRole("tree").first().locator('[data-testid="questions-chip"] [data-count]').evaluateAll((all) => all.reduce((n, el) => n + Number(el.textContent), 0));
 
 async function pin(request: APIRequestContext, name: string, question: string): Promise<string> {
   const res = await request.post(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat[name]!.key)}/open-questions`, {
@@ -123,8 +128,8 @@ test.beforeAll(async ({ request }) => {
     chat[name] = { id, key: await sessionKeyOf(request, id) };
   }
   // A sub-agent and a card, so the three chips stand side by side.
-  const child = await createTopic(request, "Controllo dei link", { projectPath: dir, provider: "claude-code" });
-  chat["Controllo dei link"] = { id: child.id, key: await sessionKeyOf(request, child.id) };
+  const child = await createTopic(request, NESTED, { projectPath: dir, provider: "claude-code" });
+  chat[NESTED] = { id: child.id, key: await sessionKeyOf(request, child.id) };
   const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { parent: chat[PINNED]!.id } });
   expect(moved.ok(), await moved.text()).toBe(true);
   // The session of an always-on agent, the row of the Agents page: its folder is `.topics/agents/<id>`.
@@ -231,9 +236,13 @@ test("a stopped agent reads apart from a pinned question, and the closed project
   await expect(chip(header)).toHaveCount(0);
   const left = await nameAt();
   await page.getByTestId(`project-chevron-${PROJECT}`).click();
-  await expect(count(header)).toHaveText("3");
+  // The chat in front stays in sight under the folded project, and says its own.
+  await expect(row(page, PINNED)).toBeVisible();
+  await expect(row(page, STOPPED)).toHaveCount(0);
+  await expect(count(header)).toHaveText("2");
   await expect(count(header)).toHaveAttribute("data-signal", "blocking");
-  await expect(chip(header)).toHaveAttribute("data-tip", new RegExp(`${STOPPED}, ${PINNED}`));
+  await expect(chip(header)).toHaveAttribute("data-tip", new RegExp(STOPPED));
+  expect(await inColumn(page)).toBe(3);
   expect(await nameAt()).toBe(left);
   // It leads to the chat whose agent is stopped.
   await chip(header).click();
@@ -342,13 +351,76 @@ test("a pinned tile and a closed group say the questions of what they hold", asy
     const card = page.locator(`[role="tab"][data-space-id="${group}"]`);
     await expect(chip(card)).toHaveCount(0);
     await card.locator("button[aria-expanded]").click();
-    await expect(count(card)).toHaveText("2");
+    // The pinned chat has its tile: the group speaks for the other one only.
+    await expect(count(card)).toHaveText("1");
+    expect(await inColumn(page)).toBe(2);
     await shot(page, "fissata-e-gruppo-1440");
     await tile.click();
     await expect(page.getByTestId("questions-deck")).toBeInViewport();
   } finally {
     await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems: [], pinnedLayout: [] } });
   }
+});
+
+test("a chat folded away under its mother asks from the mother's row, and from its own once unrolled", async ({ page, request }) => {
+  await pin(request, NESTED, QUESTIONS[0]!);
+  await openSidebar(page, request);
+  const mother = row(page, PINNED);
+  await expect(count(mother)).toHaveText("1");
+  await expect(chip(mother)).toHaveAttribute("data-tip", NESTED);
+  expect(await inColumn(page)).toBe(1);
+  await shot(page, "annidata-chiusa-1440");
+  await mother.getByTestId("subagents-chip").or(mother.getByTestId("chat-children-chip")).filter({ visible: true }).first().click();
+  await expect(count(row(page, NESTED))).toHaveText("1");
+  await expect(chip(mother)).toHaveCount(0);
+  await shot(page, "annidata-aperta-1440");
+});
+
+test("a merged project's question is on the parent's row while it is folded", async ({ page, request }) => {
+  const kidDir = join(dir, "..", "vetrina");
+  mkdirSync(kidDir, { recursive: true });
+  writeFileSync(join(kidDir, "package.json"), JSON.stringify({ name: "vetrina" }));
+  const register = async (name: string, path: string) => {
+    const res = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name}-${Date.now()}`, path } });
+    expect(res.ok(), await res.text()).toBe(true);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const [parentId, kidId] = [await register(PROJECT, dir), await register("vetrina", kidDir)];
+  const merge = await request.patch(`${E2E_BASE}/api/projects/${kidId}`, { data: { parentId, mergeMode: "accorpa" } });
+  expect(merge.ok(), await merge.text()).toBe(true);
+  const { id } = await createTopic(request, IN_KID, { projectPath: kidDir, provider: "claude-code" });
+  chat[IN_KID] = { id, key: await sessionKeyOf(request, id) };
+  await pin(request, IN_KID, QUESTIONS[0]!);
+  await seedTabs(request, [QUIET]);
+  await seedProjectPane(request, kidDir);
+  await seedProjectInnerChats(request, kidDir, [id]);
+  await goToApp(page);
+  const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
+  const chevron = page.getByTestId(`project-chevron-${PROJECT}`);
+  await expect(chevron).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("project-toggle-vetrina")).toHaveCount(0);
+  if ((await chevron.getAttribute("aria-expanded")) === "true") await chevron.click();
+  await expect(row(page, IN_KID)).toHaveCount(0);
+  await expect(count(header)).toHaveText("1");
+  expect(await inColumn(page)).toBe(1);
+  await shot(page, "accorpato-chiuso-1440");
+  await chevron.click();
+  await expect(count(row(page, IN_KID))).toHaveText("1");
+  await expect(chip(header)).toHaveCount(0);
+  await shot(page, "accorpato-aperto-1440");
+  await chevron.click();
+  await chip(header).click();
+  await expect(page.getByTestId("questions-deck")).toBeInViewport({ timeout: 15_000 });
+});
+
+test("the chips read on the dark theme", async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await pin(request, PINNED, QUESTIONS[0]!);
+  const ws = await openSidebar(page, request);
+  await stageAttention(ws, attentionUpdated(`topic:${chat[STOPPED]!.id}`, { state: "needs-you", reason: "question", detail: BLOCKING }));
+  await expect(page.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
+  await expect(count(row(page, STOPPED))).toHaveText("1");
+  await shot(page, "riga-scura-1440");
 });
 
 for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
@@ -370,7 +442,8 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
     await shot(page, `riga-${width}`);
     await page.getByTestId(`project-chevron-${PROJECT}`).click();
     const project = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
-    await expect(count(project)).toHaveText("13");
+    await expect(count(project)).toHaveText("1");
+    expect(await inColumn(page)).toBe(13);
     expect(await lettersRead(project)).toBe(PROJECT.length);
     await shot(page, `progetto-chiuso-${width}`);
   });
