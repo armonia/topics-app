@@ -18,7 +18,7 @@ import type { Dict } from './i18n-types';
 import SPEND_EN from './i18n-spend-en';
 import CHAT_EN from './i18n-chat-en';
 import CHAT_MOVE_EN from './i18n-chat-move-en';
-import FIND_EN from './i18n-find-en'; import NEW_TAB_EN from './i18n-new-tab-en';
+import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
 import SYSTEM_HEALTH_EN from './i18n-system-health-en';
@@ -30,7 +30,9 @@ const EN = {
   ...SPEND_EN,
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
-  ...FIND_EN, ...NEW_TAB_EN,
+  ...FIND_EN,
+  // The rest of the new tab travels with its page (`components/Browser/NewTabPage`).
+  'newTab.title': 'New tab',
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,

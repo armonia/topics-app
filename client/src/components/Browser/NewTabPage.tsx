@@ -15,13 +15,13 @@
  * The focus is taken in the layout phase of the mount, before the first paint,
  * or the keys typed right after opening the tab would go nowhere.
  */
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AppWindow, Bot, ChevronDown, Clock, FilePlus, FileText, Folder, Globe, History, MessageSquare, MessageSquarePlus, Play, Search,
   SquareKanban, SquareTerminal, TextSearch, X,
 } from 'lucide-react';
 import { BrowserFavicon } from './BrowserFavicon';
-import { KeyHint, NewTabOption, type NewTabRow } from './NewTabRows';
+import { KeyHint, NewTabForget, NewTabOption, NewTabSpace, type NewTabRow } from './NewTabRows';
 import { NewTabProject } from './NewTabProject';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import { buildAddMenuItems, type AddMenuItem } from '../Shared/addMenuItems';
@@ -31,6 +31,7 @@ import {
   mergeLateRows, newFileCandidates, newTabCandidates, scriptCommand, slugNewTabNoteName, webOnlyRows,
   type NewTabCandidate,
 } from '../../lib/newtabClassify';
+import '../../lib/newTabLauncher';
 import { launchNewTab, type NewTabSeat, type NewTabTarget, type PastedImage } from '../../lib/newTabLaunch';
 import { ApiError, filesApi } from '../../lib/api';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
@@ -40,7 +41,13 @@ import { openHome } from '../../lib/openHome';
 import { MOD } from '../../lib/shortcutLabel';
 import { normalizeTerminalAgent, TERMINAL_AGENT_LABELS } from '../../lib/terminalAgents';
 import { TERMINAL_AGENT_TYPES, type TerminalAgentType } from '../../../../shared/terminal-session-types';
-import { useBoardAttention } from '../Layout/BoardTabCounts';
+import { useBoardAttention, useBoardWorkCounts } from '../Layout/BoardTabCounts';
+import { forgetSite, rankSites, siteKeyOf, sitesSnapshot, subscribeSites } from '../../state/browserSiteHistory';
+import { addCatalogue } from '../../lib/i18n';
+import NEW_TAB_IT from '../../lib/i18n-new-tab-it';
+import NEW_TAB_EN from '../../lib/i18n-new-tab-en';
+import { isComposingKey } from '../../lib/isComposingKey';
+import { dropDraft, keepImages, keepProject, keepText, keptImages, keptProject, keptText, noteCleared, takeCleared } from '../../lib/newTabDraft';
 import { NewTabAgentMenu } from './NewTabAgentMenu';
 import { timeAgo } from '../../lib/timeAgo';
 import { closeTabSheet } from '../../state/tabSheet';
@@ -50,14 +57,20 @@ import { NEW_TAB_PLACES, noteProjectFile, useNewTabIndex, type NewTabPlaceId } f
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { useT } from '../../hooks/useT';
 
+addCatalogue('it', NEW_TAB_IT);
+addCatalogue('en', NEW_TAB_EN);
+
 const ICON = 16;
+/** The sites are one line: as many as the pane has room for, a readable name each. */
+const SITES_MAX = 6;
+const SITE_MIN_PX = 120;
 const RESUME_MAX = 4;
 const SCRIPTS_MAX = 3;
 /** One box for all of them: five side by side weigh more than the field. */
 const TERMINAL_AGENTS: ReadonlySet<string> = new Set(TERMINAL_AGENT_TYPES.filter((a) => a !== 'shell'));
 /** The scripts a person starts by hand, when a project declares fifty. */
 const USUAL_SCRIPTS = ['dev', 'start', 'test', 'build'];
-/** Esc empties a text this short; a longer one is work, and stays. */
+/** Esc empties a text this short, and undo brings it back; a longer one stays. */
 const ESCAPE_CLEARS_MAX = 120;
 
 type Asked = 'web' | 'file' | null;
@@ -76,20 +89,6 @@ interface NewTabPageProps {
 const isEditable = (el: Element | null): boolean =>
   !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable);
 
-/** What was being written, kept for as long as the window lives: a hidden pane
- *  can be unmounted, and a reload must not eat a prompt. */
-const textKey = (paneId: string) => `new-tab-text:${paneId}`;
-function keptText(paneId: string | undefined): string {
-  try { return (paneId && sessionStorage.getItem(textKey(paneId))) || ''; } catch { return ''; }
-}
-function keepText(paneId: string | undefined, text: string): void {
-  if (!paneId) return;
-  try {
-    if (text) sessionStorage.setItem(textKey(paneId), text);
-    else sessionStorage.removeItem(textKey(paneId));
-  } catch { /* storage denied or full: the text lives in the field alone */ }
-}
-
 function readImage(file: File): Promise<PastedImage> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -106,9 +105,16 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const seatId = seat?.paneId;
   const [text, setTextState] = useState(() => keptText(seatId));
   const setText = useCallback((next: string) => { setTextState(next); keepText(seatId, next); }, [seatId]);
-  const [images, setImages] = useState<PastedImage[]>([]);
+  const [images, setImagesState] = useState(() => keptImages(seatId));
+  const imagesRef = useRef(images);
+  const setImages = useCallback((change: (prev: readonly PastedImage[]) => readonly PastedImage[]) => {
+    imagesRef.current = change(imagesRef.current);
+    keepImages(seatId, imagesRef.current);
+    setImagesState(imagesRef.current);
+  }, [seatId]);
   const [asked, setAsked] = useState<Asked>(null);
-  const [projectPath, setProjectPath] = useState(ownProject);
+  const [projectPath, setProjectState] = useState(() => keptProject(seatId, ownProject));
+  const setProjectPath = useCallback((path: string | undefined) => { setProjectState(path); keepProject(seatId, path); }, [seatId]);
   /** The highlighted row, by key, for the text it was chosen on. */
   const [picked, setPicked] = useState<{ on: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,8 +122,12 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const canConvert = !!seat;
-  const { index, projects, agents, latest } = useNewTabIndex({ projectPath, seatPaneId: seat?.paneId, canConvert });
-  const waitingCards = useBoardAttention(projectPath).count;
+  const { index, projects, agents, latest, scriptsKnown } = useNewTabIndex({ projectPath, seatPaneId: seat?.paneId, canConvert });
+  const lit = useBoardAttention(projectPath).count;
+  // The count kept on the device until the board has answered.
+  const waitingCards = useBoardWorkCounts(projectPath, lit).find((c) => c.kind === 'needsYou')?.n ?? 0;
+  const sites = useSyncExternalStore(subscribeSites, sitesSnapshot, sitesSnapshot);
+  const [siteRoom, setSiteRoom] = useState(SITES_MAX);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const agentBox = useRef<HTMLDivElement>(null);
   const { snapshot } = useProvidersSnapshot();
@@ -135,6 +145,16 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     mounted.current = true;
     focusField();
   }, [active, focusRequest, focusField]);
+
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const fit = () => setSiteRoom(Math.max(2, Math.min(SITES_MAX, Math.floor(Math.min(el.clientWidth, 712) / SITE_MIN_PX))));
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   // A long text has room: the field grows up to half of the pane, then scrolls.
   useLayoutEffect(() => {
@@ -172,7 +192,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     busyRef.current = true;
     setBusy(true);
     try {
-      if (await work()) keepText(seatId, '');
+      if (await work()) dropDraft(seatId);
     } catch (e) {
       console.error('[new tab]', e);
       toast.error(tr('newTab.failed'));
@@ -229,6 +249,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     openHome(place.home);
   };
 
+  /** The site and its pages leave the history, and with them every row they gave. */
+  const forget = (url: string) => {
+    forgetSite(siteKeyOf(url));
+    setShown({ on: '', from: [], rows: [] });
+    focusField();
+  };
+
   const startAgent = (agent: TerminalAgentType) => launch({ kind: 'terminal', projectPath, agent });
   const openBoard = () => {
     if (projectPath) launch({ kind: 'view', projectPath, type: 'kanban' });
@@ -274,7 +301,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
         return { ...base, icon: <AppWindow size={ICON} />, verb: tr('newTab.tab.verb'), text: c.name, value: c.url, run: () => goTo(() => usePaneStore.getState().dispatch({ type: 'FOCUS_PANE', payload: { id: c.paneId } })) };
       case 'url':
         return {
-          ...base, value: c.url, text: c.name, run: () => navigate(c.url),
+          ...base, forget: c.at ? () => forget(c.url) : undefined, value: c.url, text: c.name, run: () => navigate(c.url),
           icon: c.favicon ? <BrowserFavicon url={c.url} faviconUrl={c.favicon} size={ICON} /> : c.at ? <History size={ICON} /> : <Globe size={ICON} />,
           verb: tr(c.at ? 'newTab.seen.verb' : 'newTab.url.verb'), detail: c.at ? tr('newTab.seen.when', { when: timeAgo(c.at) }) : undefined,
         };
@@ -309,6 +336,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           ...base, value: row.id, text: row.label, verb: tr(row.record ? 'newTab.history.reopen' : 'newTab.seen.verb'),
           icon: row.url ? <BrowserFavicon url={row.url} faviconUrl={row.favicon} size={ICON} /> : <Clock size={ICON} />,
           detail: [tr(row.record ? 'newTab.history.closed' : 'newTab.seen.when', { when }), row.detail].filter(Boolean).join(' · '),
+          forget: row.url && !row.record ? () => forget(row.url!) : undefined,
           run: () => { if (row.record) launch({ kind: 'reopen', record: row.record }); else if (row.url) navigate(row.url); },
         };
       }
@@ -322,12 +350,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // ── The empty page: resume, create, run ───────────────────────────────────
 
   const empty = !text.trim() && !hasImages && !asked;
-  /** What the project itself has waiting: one row each, and only when there is one. */
-  const standing: NewTabRow[] = !empty || !canConvert ? [] : [
-    ...(waitingCards > 0 ? [{ key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), run: openBoard }] : []),
-    ...(latest && projectPath ? [{ key: `latest:${latest.path}`, kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: tr('newTab.resume.file', { when: timeAgo(latest.at) }), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) }] : []),
-  ];
-  const resume: NewTabRow[] = !empty ? [] : [...[
+  const recent: NewTabRow[] = !empty ? [] : [
     ...(canConvert ? index.sources.chats : [])
       .filter((c) => !projectPath || c.projectPath === projectPath)
       .map((c) => ({ at: c.at, row: { key: `chat:${c.id}`, kind: 'chat', value: c.id, icon: <MessageSquare size={ICON} />, text: c.name, detail: tr('newTab.resume.chat', { when: timeAgo(c.at) }), run: wording({ key: '', kind: 'chat', topicId: c.id, name: c.name, at: c.at }).run } as NewTabRow })),
@@ -335,7 +358,29 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       // A page seen belongs to no project: inside one only its own tabs count.
       .filter((h) => (canConvert || !h.record) && h.paneType !== 'chat' && (!projectPath || !canConvert || h.record?.projectPath === projectPath))
       .map((h) => ({ at: h.at, row: { ...wording({ key: `history:${h.id}`, kind: 'history', row: h }), verb: undefined } })),
-  ].sort((a, b) => b.at - a.at).slice(0, RESUME_MAX - standing.length).map((r) => r.row), ...standing];
+  ].sort((a, b) => b.at - a.at).map((r) => r.row);
+
+  // WHAT ARRIVES LATE MOVES NOTHING ALREADY DRAWN. The places are given when the
+  // empty page appears: what is known then, plus one kept for the file the
+  // server still has to name. A chat or a card that comes later waits for the
+  // next time the page is shown; a row already here only changes its words.
+  const [places, setPlaces] = useState<{ scope: string | undefined; recent: string[]; board: boolean; file: boolean } | null>(null);
+  let given = places;
+  if (!empty) {
+    if (places) setPlaces(null);
+  } else if (!places || places.scope !== projectPath) {
+    const board = canConvert && waitingCards > 0;
+    const file = canConvert && !!projectPath && latest !== null;
+    given = { scope: projectPath, board, file, recent: recent.slice(0, RESUME_MAX - Number(board) - Number(file)).map((r) => r.key) };
+    setPlaces(given);
+  }
+  /** `null` holds a place: its row is not known yet, or is gone. */
+  const resume: { key: string; row: NewTabRow | null }[] = !empty || !given ? [] : [
+    ...given.recent.map((key) => ({ key, row: recent.find((r) => r.key === key) ?? null })),
+    ...(given.board ? [{ key: 'board-waiting', row: waitingCards > 0 ? { key: 'board-waiting', kind: 'board', value: String(waitingCards), icon: <SquareKanban size={ICON} />, text: tr(waitingCards === 1 ? 'newTab.resume.board.one' : 'newTab.resume.board', { n: waitingCards }), run: openBoard } : null }] : []),
+    ...(given.file ? [{ key: 'latest-file', row: latest && projectPath ? { key: 'latest-file', kind: 'file', value: latest.path, icon: <FileText size={ICON} />, text: latest.path.slice(latest.path.lastIndexOf('/') + 1), detail: tr('newTab.resume.file', { when: timeAgo(latest.at) }), run: () => launch({ kind: 'file', projectPath, path: `${projectPath}/${latest.path}` }) } : null }] : []),
+  ];
+  const topSites = !empty || !scriptsKnown ? [] : rankSites(sites, siteRoom).map((site) => ({ key: `site:${site.host}`, site, run: () => navigate(site.url) }));
 
   const askFor = (what: Asked) => { setAsked(what); focusField(); };
   const addable = !empty || !canConvert ? [] : buildAddMenuItems({
@@ -350,7 +395,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     onProjectPicker: () => goTo(() => emit('topics:open-project-picker', {})),
   });
   /** Only what this machine can start, the last one used first. */
-  const agentItems = agents.flatMap((id) => addable.filter((item) => item.id === id));
+  const agentItems = (agents ?? []).flatMap((id) => addable.filter((item) => item.id === id));
   const named: Record<string, string> = { browser: tr('newTab.create.web'), files: tr('newTab.create.files') };
   const boxOf = (item: AddMenuItem) => ({
     key: `create:${item.id}`, id: item.id as string, label: named[item.id] ?? item.label, run: item.run,
@@ -363,7 +408,9 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       : [boxOf(item)])),
     // One agent needs no menu: the box is that agent.
     ...(agentItems.length === 1 ? agentItems.map(boxOf)
-      : agentItems.length > 1 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }] : []),
+      : agentItems.length > 1 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => setAgentsOpen(true) }]
+        // This machine has not answered yet: the box waits in its place, inert.
+        : agents === null && addable.length > 0 ? [{ key: 'create:agent', id: 'agent', label: tr('newTab.create.agent'), icon: <Bot size={15} />, run: () => {} }] : []),
   ];
 
   const scripts: NewTabRow[] = !empty || !canConvert ? [] : [...index.sources.scripts]
@@ -375,7 +422,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
 
   const rows = candidates.map(wording);
   /** Everything the arrows walk, top to bottom as it is drawn. */
-  const choices: { key: string; run: () => void }[] = empty ? [...resume, ...create, ...scripts] : rows;
+  const choices: { key: string; run: () => void }[] = empty ? [...resume.flatMap(({ row }) => (row ? [row] : [])), ...create, ...scripts, ...topSites] : rows;
   const chosen = picked?.on === sameText ? choices.findIndex((c) => c.key === picked.key) : -1;
   // With a text the first row is already chosen; on the empty page nothing is,
   // and Enter there opens an empty chat.
@@ -391,7 +438,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent?.isComposing) return;
+    if (isComposingKey(e)) return;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !text) {
+      // The field's own undo knows nothing of a text the page took away.
+      const back = takeCleared();
+      if (back) { e.preventDefault(); e.stopPropagation(); setText(back); }
+      return;
+    }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canConvert) {
       e.preventDefault();
       e.stopPropagation();
@@ -416,7 +469,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       closeTabSheet();
       if (picked) setPicked(null);
       else if (asked) setAsked(null);
-      else if (text.length <= ESCAPE_CLEARS_MAX) setText('');
+      else if (text.length <= ESCAPE_CLEARS_MAX) { noteCleared(text); setText(''); }
     }
   };
 
@@ -431,13 +484,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const placeholder = tr(asked === 'web' ? 'newTab.placeholder.web' : asked === 'file' ? 'newTab.placeholder.file' : 'newTab.placeholder');
   const looksLikeCommand = candidates[0]?.kind === 'run';
   const option = (row: NewTabRow) => (
-    <NewTabOption key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} enterLabel={tr('newTab.enter')} modLabel={MOD} onHover={() => pick(row.key)} />
+    <NewTabOption key={row.key} id={optionId(row.key)} row={row} active={row.key === activeKey} enterLabel={tr('newTab.enter')} modLabel={MOD} forgetLabel={tr('newTab.forget', { host: siteKeyOf(row.value) })} onHover={() => pick(row.key)} />
   );
   const heading = 'mb-1.5 text-compact font-semibold text-app-text-secondary';
 
   return (
-    <div ref={rootRef} className="relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="browser-new-tab" onPaste={onPaste} aria-busy={busy}>
-      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 md:px-4 md:pt-28">
+    <div ref={rootRef} className="@container/newtab relative min-h-0 flex-1 overflow-auto bg-app-bg" data-testid="browser-new-tab" onPaste={onPaste} aria-busy={busy}>
+      <div className="mx-auto w-full max-w-178 px-3 pb-8 pt-3 @min-[35rem]/newtab:px-4 @min-[35rem]/newtab:pt-28">
         <div className="overflow-hidden rounded-lg border border-app-border bg-surface shadow-lg max-md:bg-app-input">
           <div className="flex min-h-13 items-start gap-2.5 px-3.5 py-2">
             <Search size={17} className="mt-2.5 flex-shrink-0 text-app-text-muted coarse:mt-3.5" aria-hidden="true" />
@@ -458,6 +511,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
               spellCheck={false}
               autoComplete="off"
               autoCapitalize="off"
+              autoCorrect="off"
               data-testid="browser-new-tab-input"
               className={`min-w-0 flex-1 resize-none bg-transparent py-1.5 text-title font-normal leading-6 text-app-text outline-none placeholder:text-app-placeholder coarse:py-2.5 ${looksLikeCommand ? 'font-mono' : ''}`}
             />
@@ -491,7 +545,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             </div>
           )}
           {!empty && rows.length > 2 && canConvert && (
-            <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted max-md:hidden" aria-hidden="true">
+            <div className="flex flex-wrap gap-4 border-t border-app-border bg-elevated px-3.5 py-2 text-mini text-app-text-muted @max-[35rem]/newtab:hidden" aria-hidden="true">
               <span className="flex items-center gap-1.5"><KeyHint>↑</KeyHint><KeyHint>↓</KeyHint>{tr('newTab.hint.move')}</span>
               <span className="flex items-center gap-1.5"><KeyHint>{MOD}</KeyHint><KeyHint>{tr('newTab.enter')}</KeyHint>{tr('newTab.hint.chat')}</span>
               <span className="flex items-center gap-1.5"><KeyHint>{tr('newTab.escape')}</KeyHint>{tr('newTab.hint.back')}</span>
@@ -507,13 +561,13 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             {resume.length > 0 && (
               <div role="group" aria-label={tr('newTab.resume')} data-testid="new-tab-resume">
                 <p className={heading}>{projectName ? tr('newTab.resumeIn', { project: projectName }) : tr('newTab.resume')}</p>
-                {resume.map(option)}
+                {resume.map(({ key, row }) => (row ? option(row) : <NewTabSpace key={key} lines={key === 'board-waiting' ? 1 : 2} />))}
               </div>
             )}
             {create.length > 0 && (
               <div role="group" aria-label={tr('newTab.create')} data-testid="new-tab-create">
                 <p className={heading}>{tr('newTab.create')}</p>
-                <div className="grid grid-cols-2 gap-1.5 md:grid-cols-4">
+                <div className="grid grid-cols-2 gap-1.5 @min-[35rem]/newtab:grid-cols-4">
                   {create.map((item) => (
                     <div
                       key={item.key}
@@ -540,6 +594,33 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
               <div role="group" aria-label={tr('newTab.run')} data-testid="new-tab-scripts">
                 <p className={heading}>{tr('newTab.run')}</p>
                 {scripts.map(option)}
+              </div>
+            )}
+            {topSites.length > 0 && (
+              <div role="group" aria-label={tr('newTab.sites')} data-testid="new-tab-sites">
+                <p className={heading}>{tr('newTab.sites')}</p>
+                <div className="flex gap-1.5">
+                  {topSites.map(({ key, site, run }) => (
+                    <div key={key} role="presentation" className={`group flex h-11 min-w-0 max-w-48 flex-1 items-center rounded border transition-colors hover:bg-app-hover ${key === activeKey ? 'border-primary bg-primary/10' : 'border-app-border'}`}>
+                      <div
+                        id={optionId(key)}
+                        role="option"
+                        aria-selected={key === activeKey}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={run}
+                        title={site.title || site.url}
+                        data-testid="new-tab-site"
+                        data-kind="site"
+                        data-value={site.url}
+                        className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 pl-3 text-compact text-app-text"
+                      >
+                        <span className="flex w-4 flex-shrink-0 justify-center"><BrowserFavicon url={site.url} faviconUrl={site.favicon} size={15} /></span>
+                        <span className="min-w-0 flex-1 truncate">{site.host}</span>
+                      </div>
+                      <NewTabForget label={tr('newTab.forget', { host: site.host })} url={site.url} onForget={() => forget(site.url)} />
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

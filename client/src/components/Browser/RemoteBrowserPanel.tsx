@@ -12,7 +12,7 @@ import { autoFollowsViewers, domHostAccepted, subscribeDomHostAccepted } from '.
 import { SelectElementOverlay } from './SelectElementOverlay';
 import { NativeBrowserPlaceholder } from './NativeBrowserPlaceholder';
 import { ParkedPane } from './ParkedPane';
-import { NewTabPage } from './NewTabPage';
+import { NewTab } from './NewTab';
 import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { BrowserNoticeStrip } from './BrowserNoticeStrip';
 import { deadLoopbackNotice } from './navErrorMessage';
@@ -612,7 +612,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
         // la stessa ragione del parcheggio qui sopra. La view nativa nasce fuori
         // schermo (browser_open a x=-100000) e senza placeholder nessuno le
         // spinge un rettangolo: resta lì finché non si naviga davvero.
-        <NewTabPage onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
+        <NewTab onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
       ) : (
         <NativeBrowserPlaceholder browser={browser} isVisible={isVisible} />
       )}
@@ -1271,7 +1271,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
                 onDismiss={dismissDeadLoopback}
               />
             )}
-            <NewTabPage onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} />
+            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
           // DOM mode renders nothing HERE on purpose: DomCoBrowse above owns this

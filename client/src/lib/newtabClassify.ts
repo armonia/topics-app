@@ -28,7 +28,7 @@ const LOOKUP_MAX_CHARS = 120;
 
 export interface NewTabChat { id: string; name: string; at: number; projectPath?: string }
 export interface NewTabProject { path: string; name: string }
-export interface NewTabScript { name: string; argv: readonly string[] }
+export interface NewTabScript { name: string; argv: readonly string[]; /** The manifest that declares it. */ from: string }
 export interface NewTabWebTab { paneId: string; title: string; url: string }
 export interface NewTabVisit { url: string; title: string; at: number; favicon?: string }
 /** A page of Topics and the words that name it, in the person's language. */
@@ -158,8 +158,15 @@ const SHELL_WORDS = new Set((
   + 'systemctl open pbcopy pbpaste tar zip unzip sqlite3 psql mysql redis-cli wrangler vercel aws gcloud'
 ).split(' '));
 
-const SCRIPT_CALL = /^(?:(?:npm|pnpm|yarn|bun)\s+run|make|just|deno\s+task)\s+(\S+)$/;
-const NPM_SHORTHAND = /^npm\s+(test|start)$/;
+/** How each tool calls a script, and the manifest that declares its scripts:
+ *  `make build` is not the `build` of `package.json`. */
+const SCRIPT_CALLS: readonly { call: RegExp; manifest: RegExp }[] = [
+  { call: /^(?:npm|pnpm|yarn|bun)\s+run\s+(\S+)$/, manifest: /(^|\/)package\.json$/ },
+  { call: /^npm\s+(test|start)$/, manifest: /(^|\/)package\.json$/ },
+  { call: /^make\s+(\S+)$/, manifest: /(^|\/)(GNU)?makefile$/i },
+  { call: /^just\s+(\S+)$/, manifest: /(^|\/)\.?justfile$/i },
+  { call: /^deno\s+task\s+(\S+)$/, manifest: /(^|\/)deno\.jsonc?$/ },
+];
 
 function isLongText(text: string): boolean {
   return text.includes('\n') || text.length > LONG_TEXT;
@@ -189,8 +196,13 @@ function isAddress(text: string): boolean {
 
 /** The declared script this text calls, whole, or null. */
 function scriptCalled(text: string, scripts: readonly NewTabScript[]): NewTabScript | null {
-  const bare = SCRIPT_CALL.exec(text)?.[1] ?? NPM_SHORTHAND.exec(text)?.[1] ?? text;
-  return scripts.find((s) => s.name === bare) ?? scripts.find((s) => s.argv.join(' ') === text) ?? null;
+  const whole = scripts.find((s) => s.argv.join(' ') === text);
+  if (whole) return whole;
+  for (const { call, manifest } of SCRIPT_CALLS) {
+    const name = call.exec(text)?.[1];
+    if (name) return scripts.find((s) => s.name === name && manifest.test(s.from)) ?? null;
+  }
+  return scripts.find((s) => s.name === text) ?? null;
 }
 
 const quote = (arg: string): string => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
@@ -229,8 +241,9 @@ export function newTabCandidates(rawText: string, index: NewTabIndex, opts: { im
     return rows.length > 0 ? rows : [askRow(text, 'text')];
   }
 
-  // `$100` is an amount, `$ ls` is a line for a shell.
-  if (/^\$\s*[^\s\d]/.test(text)) {
+  // `$ ls` is a line for a shell. The space is required: `$this->name fails`
+  // is a question, and in a shell its `>` would empty a file.
+  if (/^\$\s+[^\s\d]/.test(text)) {
     return [{ key: 'run', kind: 'run', command: text.slice(1).trim() }, askRow(text.slice(1).trim(), 'command')];
   }
 

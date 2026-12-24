@@ -21,8 +21,8 @@ const base: NewTabSources = {
   projects: [{ path: P, name: 'garden' }, { path: '/work/cloud', name: 'cloud' }],
   files: ['docs/DESIGN.md', 'DESIGN.md', 'src/store.ts', 'src/storefront.ts'],
   scripts: [
-    { name: 'test:unit', argv: ['bun', 'run', 'test:unit'] },
-    { name: 'deploy', argv: ['bun', 'run', 'deploy'] },
+    { name: 'test:unit', argv: ['bun', 'run', 'test:unit'], from: 'package.json' },
+    { name: 'deploy', argv: ['bun', 'run', 'deploy'], from: 'package.json' },
   ],
   tabs: [{ paneId: 'browser:a', title: 'Weather', url: 'https://weather.test/' }],
   visits: [{ url: 'https://example.com/components', title: 'Components', at: 300 }],
@@ -43,6 +43,26 @@ const kinds = (text: string, over: Partial<NewTabSources> = {}, opts = {}) =>
 const first = (text: string) => newTabCandidates(text, index)[0];
 
 describe('what each text does', () => {
+  test('a dollar stuck to a word is a variable of a question, never a command', () => {
+    for (const text of ['$this->name gives an error', '$user is undefined', '$scope.items > 3', '$this->name']) {
+      expect(first(text).kind, text).toBe('ask');
+      expect(kinds(text), text).not.toContain('run');
+    }
+    expect(first('$ ls -la')).toMatchObject({ kind: 'run', command: 'ls -la' });
+  });
+  test('a tool runs only the scripts of its own manifest', () => {
+    const over = { scripts: [
+      { name: 'build', argv: ['bun', 'run', 'build'], from: 'package.json' },
+      { name: 'lint', argv: ['make', 'lint'], from: 'Makefile' },
+    ] };
+    const firstOf = (text: string) => newTabCandidates(text, indexNewTab({ ...base, ...over }))[0];
+    expect(firstOf('make build').kind).toBe('ask');
+    expect(firstOf('just lint').kind).toBe('ask');
+    expect(firstOf('npm run lint').kind).toBe('ask');
+    expect(firstOf('deno task build').kind).toBe('ask');
+    expect(firstOf('make lint')).toMatchObject({ kind: 'run', command: 'make lint' });
+    expect(firstOf('npm run build')).toMatchObject({ kind: 'run', script: 'build' });
+  });
   test('the name of an installed agent starts it, one that is not here is a question', () => {
     expect(first('Kimi Code')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
     expect(first('kimi')).toMatchObject({ kind: 'agent', agent: 'kimi-code' });
