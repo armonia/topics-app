@@ -3,7 +3,7 @@ import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
-import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL } from '../../lib/selectionStyles';
+import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY, NARROW_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
@@ -73,11 +73,6 @@ function ExpandChevron({ expanded }: { expanded: boolean }) {
  *  smette di distinguere proprio quando servirebbe. L'identità forte sta sul
  *  bordo, e il bordo si accende solo da selezionata. */
 const TINT_SURFACE = 0.1;
-
-/** What a grid tile shows only once it has room for it beside its icon. */
-const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
-/** Its complement: what stands in for it on a tile down to its icon. */
-const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
 
 /**
  * Una tessera dei Fissati.

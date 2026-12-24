@@ -1076,6 +1076,9 @@ export const ROW_CARD = 'row-card';
 export const ROW_WIDTH_SCOPE = '@container/row';
 export const WIDE_ROW_ONLY = 'hidden @min-[300px]/row:contents';
 export const NARROW_ROW_ONLY = 'contents @min-[300px]/row:hidden';
+/** What a grid tile of the pinned shows only once it has room for it beside its icon, and what stands in for it before. */
+export const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
+export const NARROW_TILE_ONLY = 'flex @min-[76px]/tile:hidden';
 /** The chips of such a row as one group: narrow, half the row's step between them and around them, and those 12px are two letters of the name. */
 export const ROW_CHIPS_BESIDE_QUESTIONS = 'flex flex-shrink-0 items-center gap-1 -mx-1 @min-[300px]/row:mx-0 @min-[300px]/row:gap-2';
 export const ROW_TRAIL = 'row-trail';
