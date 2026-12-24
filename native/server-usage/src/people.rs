@@ -7,6 +7,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
+use topics_server_core::js::iso_time;
 
 use crate::transcripts::{self, Tokens};
 use crate::{js, sql};
@@ -188,7 +189,7 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
          AND blocks NOT LIKE '%\"kind\":\"goal-nudge\"%' AND blocks NOT LIKE '%\"kind\":\"hook-nudge\"%' \
          AND blocks NOT LIKE '%\"kind\":\"scheduled-job\"%')) ORDER BY timestamp", // allow-italian: the tag the channels write
     )?;
-    let mut rows = statement.query([js::iso(week_before), js::iso(until)])?;
+    let mut rows = statement.query([iso_time(week_before), iso_time(until)])?;
     while let Some(r) = rows.next()? {
         let Some(ts) = sql::text(r, 2).as_deref().and_then(js::date_parse) else { continue };
         let line = authors.lines.entry(sql::text(r, 1).unwrap_or_default()).or_default();
@@ -232,7 +233,7 @@ fn collect(db: &Connection, home: &Path, cache: &transcripts::Cache, since: i64,
          AND (EXISTS (SELECT 1 FROM topics t WHERE t.session_key = m.session_key AND t.provider = 'topics') \
          OR EXISTS (SELECT 1 FROM subagents s WHERE s.session_key = m.session_key AND s.runtime = 'topics'))",
     )?;
-    let mut rows = statement.query([js::iso(since), js::iso(until)])?;
+    let mut rows = statement.query([iso_time(since), iso_time(until)])?;
     while let Some(r) = rows.next()? {
         let session = sql::text(r, 0).unwrap_or_default();
         let ts = sql::text(r, 1).as_deref().and_then(js::date_parse);
@@ -362,7 +363,7 @@ pub fn compute(db: &Connection, home: &Path, history: &Path, cache: &transcripts
         total_points = Some(points.list.iter().fold(0.0, |a, (_, x)| a + x));
         attributed_points = Some(calls.iter().fold(0.0, |a, c| a + c.points));
     }
-    Ok(Computed { calls, days, since: js::iso(since), until: js::iso(now), history: history.is_some(), total_points, attributed_points })
+    Ok(Computed { calls, days, since: iso_time(since), until: iso_time(now), history: history.is_some(), total_points, attributed_points })
 }
 
 fn pairs(db: &Connection, query: &str) -> rusqlite::Result<HashMap<String, Option<String>>> {
@@ -471,7 +472,7 @@ pub fn person(c: &Computed, db: &Connection, who: Option<&str>) -> rusqlite::Res
                 "chatName": chats.get(g.chat).cloned().flatten().unwrap_or_else(|| g.chat.to_string()),
                 "requestId": g.request_id,
                 "request": g.request,
-                "at": g.first.map(js::iso),
+                "at": g.first.map(iso_time),
                 "calls": g.calls,
                 "weighted": js::num(js::round(g.weighted)),
                 "accountPct": if c.history { js::num(percent(g)) } else { Value::Null },
