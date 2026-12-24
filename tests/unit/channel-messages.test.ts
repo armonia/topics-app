@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STEER-02, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01, CHANNELS-LAUNCH-READ-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STEER-02, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01, CHANNELS-LATER-01, CHANNELS-CHECK-01, CHANNELS-MODEL-01, CHANNELS-LONG-01, CHANNELS-OUTCOME-01, CHANNELS-LATE-01, CHANNELS-JOINED-01, CHANNELS-LAUNCH-READ-01, CHANNELS-PROMISE-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -136,4 +136,9 @@ test("the answer to a message joined to another turn keeps its Rust test", () =>
 test("a chat heavier than 10 MB keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/launch.rs"), "utf8");
   expect(file).toContain("fn a_chat_heavier_than_ten_megabytes_is_still_read");
+});
+
+test("the promised delivery time keeps its Rust test", () => {
+  const file = readFileSync(join(SRC, "../tests/promesse.rs"), "utf8");
+  expect(file).toContain("fn a_time_said_in_the_evening_for_the_night_or_the_morning_is_a_deadline");
 });
