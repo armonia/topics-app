@@ -12,7 +12,6 @@
 import { basename, isAbsolute, resolve } from "path";
 import { realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Redirect, type Script, type Word, type WordPart } from "unbash";
-import { homedir } from "os";
 import type { TurnScope } from "./permissions";
 import { readFind } from "./find-guard";
 import { gitRefusal, gitWorktreePath } from "./git-guard";
@@ -21,6 +20,7 @@ import { REASON_PUSH, rewritesRemote } from "./push-guard";
 import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
 import { namesStdin, outputFeed, redirectFeeds, redirectWords, type Feed } from "./rm-guard-stdin";
+import { envValue, literalWord, mentionsRm, plainParameter, wordValues, type ShellState } from "./rm-guard-words";
 import { absoluteTarget, followsLast, globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-guard-targets";
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
@@ -31,8 +31,6 @@ const MAX_ARRAY_NESTING = 4;
 /** How many times one command may hand text on stdin to a shell: each is judged again, and shells inside that text multiply. */
 const MAX_FED_SHELLS = 64;
 
-/** Variables a target may start with, resolved from the environment the agent's shell inherits. */
-const RESOLVED_VARIABLES = new Set(["HOME", "TMPDIR", "TMP"]);
 /** Interpreters that run a string or their stdin as shell code. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /**
@@ -52,120 +50,6 @@ const EFFECT_COMMANDS = new Set(["git", "mv", "ln", "mkdir"]);
 /** rm options that remove nothing more than plain `rm` does. */
 const HARMLESS_LONG = ["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const HARMLESS_SHORT = /^-[idvI]+$/;
-
-type ShellState = {
-  /** Where a relative path lands; null once a `cd` went somewhere this guard cannot name. */
-  cwd: string | null;
-  /** True when the command assigns HOME, TMPDIR or TMP: their value is then unknown. */
-  envTainted: boolean;
-  source: string;
-  /** The whole command as the agent wrote it, before any `bash -c` or `eval` unwrapping. */
-  root: string;
-  /** Array assignments handed to a command (`declare x=(…)`) read again around this point. */
-  arrays: number;
-  /** The text on stdin at this point, as far as the command shows it; empty when nothing in the command feeds it. */
-  stdin: Feed[];
-  /** Shells fed from stdin so far, one count for the whole command. */
-  fed: { count: number };
-  /** Where the nearest redirect list after a compound command starts, in `source`; null without one. */
-  redirectAt: number | null;
-  scope?: TurnScope;
-  /** `ln -s` and `mv` seen so far in this command: shared by every copy of the state. */
-  moves: Move[];
-  /** Set to read what the command creates (`mkdir`, `git worktree add`) instead of judging it. */
-  made?: string[];
-};
-
-function envValue(name: string, state: ShellState): string | null {
-  if (state.envTainted || !RESOLVED_VARIABLES.has(name)) return null;
-  const value = name === "HOME" ? process.env.HOME ?? homedir() : process.env[name];
-  return value && isAbsolute(value) ? value : null;
-}
-
-/** Whether the command as a whole mentions rm: then code the guard cannot read is refused. */
-function mentionsRm(state: ShellState): boolean {
-  return /\brm\b/.test(state.root);
-}
-
-function plainParameter(part: WordPart): string | null {
-  if (part.type === "SimpleExpansion") return part.text.slice(1);
-  if (part.type !== "ParameterExpansion") return null;
-  const p = part;
-  if (p.operator || p.index !== undefined || p.indirect || p.length || p.slice || p.replace) return null;
-  return p.parameter;
-}
-
-/**
- * The value the shell gives `word`, or null when it depends on an expansion
- * this guard does not resolve: `$(…)`, backticks, globs, braces, a `~` that is
- * not the leading one, any variable but a leading HOME / TMPDIR / TMP.
- */
-function literalWord(word: Word, state: ShellState): string | null {
-  const values = wordValues(word, state, false);
-  return values ? values[0]! : null;
-}
-
-/** `{a,b}` with plain names only: its alternatives, or null for ranges, nesting or anything else. */
-function braceAlternatives(text: string): string[] | null {
-  const inner = text.slice(1, -1);
-  return /^([\w+][\w.+-]*)?(,([\w+][\w.+-]*)?)+$/.test(inner) && !inner.includes("..") ? inner.split(",") : null;
-}
-
-/** `$$` is the shell's pid: digits only, so it can neither split nor climb a folder. */
-const PID_PLACEHOLDER = "1";
-
-/**
- * Every value the shell gives `word`, or null when one depends on an expansion
- * this guard does not resolve. With `braces`, a plain `{a,b}` yields one value
- * per alternative (`rm -rf /tmp/x-{a,b}` removes two literal paths).
- */
-function wordValues(word: Word, state: ShellState, braces: boolean): string[] | null {
-  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
-  let outs = [""];
-  for (const part of parts) {
-    if (part.type === "BraceExpansion") {
-      const alternatives = braces ? braceAlternatives(part.text) : null;
-      if (alternatives === null) return null;
-      outs = outs.flatMap((o) => alternatives.map((a) => o + a));
-      continue;
-    }
-    const piece = literalPart(part, part === parts[0], state);
-    if (piece === null) return null;
-    outs = outs.map((o) => o + piece);
-  }
-  return outs;
-}
-
-/** The value of one part of a word; `leading` says it starts the word. */
-function literalPart(part: WordPart, leading: boolean, state: ShellState): string | null {
-  let out = "";
-  if (part.type === "Literal") {
-    if (/[*?[]/.test(part.value)) return null;
-    if (!part.text.includes("~")) return part.value;
-    const home = leading && /^~(\/|$)/.test(part.text) ? envValue("HOME", state) : null;
-    return home === null ? null : home + part.value.slice(1);
-  }
-  if (part.type === "SingleQuoted" || part.type === "AnsiCQuoted") return part.value;
-  if (part.type === "DoubleQuoted") {
-    for (const child of part.parts) {
-      if (child.type === "Literal") { out += child.value; continue; }
-      const value = parameterValue(child, leading && out === "", state);
-      if (value === null) return null;
-      out += value;
-    }
-    return out;
-  }
-  const value = parameterValue(part, leading, state);
-  // Unquoted, a value with blanks or glob characters would split or expand.
-  return value === null || /[\s*?[]/.test(value) ? null : value;
-}
-
-/** A leading HOME / TMPDIR / TMP, or `$$` past the start; null for any other expansion. */
-function parameterValue(part: WordPart, leading: boolean, state: ShellState): string | null {
-  const name = plainParameter(part);
-  if (name === "$" && !leading) return PID_PLACEHOLDER;
-  return name !== null && leading ? envValue(name, state) : null;
-}
 
 /** Whether an rm option removes more than plain `rm` would: recursive, forced, or unknown. */
 function harmfulOption(option: string): boolean {
