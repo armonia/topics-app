@@ -152,6 +152,11 @@ describe("4. git spellings of the operations already refused", () => {
     "git -C . stash drop -q stash@{0}",
     "sudo git -C . clean -fd",
     "bash -c 'git -C . reset --hard'",
+    "git restore *",
+    "git checkout -- ./*",
+    'git checkout -- "$PWD"',
+    "git restore $PWD/",
+    "git checkout -q -- $(pwd)",
   ]) {
     test(`refused: ${command}`, () => expect(allows(command)).toBe(false));
   }
@@ -159,6 +164,7 @@ describe("4. git spellings of the operations already refused", () => {
     for (const command of [
       "git clean -n", "git clean --dry-run -d", "git reset HEAD~1", "git reset --soft HEAD~1", "git checkout main", "git checkout -- src/a.ts",
       "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
+      'git restore "$PWD/src/a.ts"', "git add *", "git checkout -- src/*.ts",
       "git commit -m 'reset --hard is gone'", "git log --grep='git stash drop'", "git switch -c topic",
     ]) expect(allows(command), command).toBe(true);
   });

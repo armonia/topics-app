@@ -224,7 +224,7 @@ const HOLE_FORMS = [
   `rm -rf /tmp/${tag}-x && mv src /tmp/${tag}-x`, `sudo mv src /tmp/${tag}-x && rm -rf /tmp/${tag}-x*`,
   "find . -delete", "find -delete", "find . -type f -exec rm {} +", "find . -type f -execdir rm {} \\;", "find . -delete -empty", "find . -type d -empty -delete", "find . -name '*.ts'", `find /tmp/${tag} -delete`, `find /tmp/${tag} -exec rm ${nowhere} \\;`, "find ~ -delete", "find . -type f -exec grep -l rm {} +",
   "git clean -d -f", "git clean --force -d", "git -C . clean -fd", "git clean -n", "git reset -q --hard", "git -C . reset --hard", "git reset HEAD~1", "git checkout -- .", "git checkout -q -f HEAD", "git checkout -- src/a.ts", "git switch --force main",
-  "git restore .", "git restore --staged .", "git -C . restore -- .", "git stash drop", "git stash && git stash clear", "git stash pop", "sudo git -C . clean -fd",
+  "git restore .", "git restore *", "git checkout -- \"$PWD\"", "git checkout -- src/*.ts", "git restore --staged .", "git -C . restore -- .", "git stash drop", "git stash && git stash clear", "git stash pop", "sudo git -C . clean -fd",
 ];
 
 /**

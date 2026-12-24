@@ -286,6 +286,11 @@ function judgeFind(args: Word[], state: ShellState, cwd: string | null): string 
   return null;
 }
 
+/** A word the shell expands to the whole tree, read as `.`; null for any other. */
+function wholeTreeWord(text: string): string | null {
+  return /^(\*|\.\/\*|\$PWD\/?|\$\{PWD\}\/?|\$\(pwd\)\/?)$/.test(text.replaceAll('"', "")) ? "." : null;
+}
+
 /** What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders. */
 function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string | null, fed: boolean): string | null {
   const values = args.map((w) => literalWord(w, state));
@@ -296,7 +301,7 @@ function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string
   if (name === "git") {
     const worktree = gitWorktreePath(values);
     if (state.made) { if (worktree) made(worktree); return null; }
-    return gitRefusal(values);
+    return gitRefusal(values.map((v, i) => v ?? wholeTreeWord(args[i]!.text)));
   }
   if (name === "mv" || name === "ln") {
     // A source glob (`mv src/* x`) moves what is in its folder, written `src/.`.
