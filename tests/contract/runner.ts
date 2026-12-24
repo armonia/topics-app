@@ -17,7 +17,7 @@ export async function answer(target: Target, repo: string, c: Case): Promise<unk
   const res = await fetch(target.base + c.path, {
     method: c.method,
     headers: { ...(c.body === undefined ? {} : { "content-type": "application/json" }), ...c.headers },
-    body: c.body === undefined ? undefined : typeof c.body === "string" ? c.body : JSON.stringify(c.body),
+    body: c.form ? c.form() : c.body === undefined ? undefined : typeof c.body === "string" ? c.body : JSON.stringify(c.body),
     redirect: "manual",
     signal: abort.signal,
   });
