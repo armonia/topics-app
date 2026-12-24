@@ -21,6 +21,8 @@ struct World {
     panels: HashSet<String>,
     waiting: HashMap<String, i64>,
     waited: i64,
+    /// Content and thinking of the last body the engine asked to write.
+    saved: Option<(String, String)>,
 }
 
 struct Fake {
@@ -156,7 +158,10 @@ impl StreamPorts for Fake {
         self.say("appendAssistant", json!([sk, content]));
         json!({ "id": "note-1", "timestamp": "2026-01-02T03:04:05.000Z" })
     }
-    fn persist_body(&self, _: TurnBody<'_>, with_text: bool, bytes: usize, force: bool) {
+    fn persist_body(&self, body: TurnBody<'_>, with_text: bool, bytes: usize, force: bool) {
+        if with_text {
+            self.world().saved = Some((body.content.to_string(), body.thinking.to_string()));
+        }
         self.say("persist", json!([with_text, bytes, force]));
     }
     fn dispose_body(&self) {
@@ -570,6 +575,10 @@ fn event(e: &Value) -> Option<ProviderEvent> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "stream_driver/restart.rs"]
+mod restart;
 
 fn main() {
     let mut raw = String::new();
