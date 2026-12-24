@@ -5,10 +5,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::http::{header, HeaderMap};
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
-use topics_server_chat::api::{TurnEnded, TurnLedger, TurnSteer};
+use topics_server_chat::api::{Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_around::human_wait::HumanWaitLedger;
 use topics_server_chat_around::utils::topics::{topic_by_id, topic_by_session_key};
@@ -35,6 +35,62 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The row of a live turn and what has arrived since it was last written.
+#[derive(Default)]
+pub(super) struct Unsaved {
+    pub session_key: String,
+    pub row_id: String,
+    /// The timeline and the text as they were last written.
+    pub blocks: Vec<Value>,
+    pub written: String,
+    /// The text and the reasoning as they are now.
+    pub content: String,
+    pub thinking: String,
+}
+
+impl Unsaved {
+    /// The timeline with the text that came after the last write.
+    pub(super) fn timeline(&self) -> Vec<Value> {
+        let mut blocks = self.blocks.clone();
+        let Some(tail) = self.content.strip_prefix(&self.written).filter(|t| !t.is_empty()) else { return blocks };
+        match blocks.last_mut().filter(|b| b["kind"] == "text") {
+            Some(last) => last["text"] = format!("{}{tail}", last["text"].as_str().unwrap_or_default()).into(),
+            None => blocks.push(json!({ "kind": "text", "text": tail })),
+        }
+        blocks
+    }
+}
+
+/// Writes the text that only lives in memory; synchronous, so it works while the
+/// runtime is stopping.
+pub(super) struct Writer {
+    pub unsaved: Arc<Mutex<Unsaved>>,
+    pub prompt: Arc<PromptService>,
+    pub path: String,
+}
+
+impl TurnWriter for Writer {
+    fn flush(&self) -> Result<(), String> {
+        let unsaved = lock(&self.unsaved);
+        if unsaved.row_id.is_empty() || unsaved.content == unsaved.written {
+            return Ok(());
+        }
+        let db = Connection::open(&self.path).map_err(|e| e.to_string())?;
+        db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        let mut patch = serde_json::Map::new();
+        patch.insert("content".into(), unsaved.content.clone().into());
+        patch.insert("blocks".into(), Value::Array(unsaved.timeline()));
+        if !unsaved.thinking.is_empty() {
+            patch.insert("thinking".into(), unsaved.thinking.clone().into());
+        }
+        self.prompt.thread(&db).update_last_message(&unsaved.session_key, &patch, Some(&unsaved.row_id)).map(drop).map_err(|e| e.to_string())
+    }
+
+    fn row_id(&self) -> Option<String> {
+        Some(lock(&self.unsaved).row_id.clone()).filter(|id| !id.is_empty())
+    }
+}
+
 /// The parts of a turn that appear as it goes.
 #[derive(Default)]
 pub(super) struct Live {
@@ -45,6 +101,7 @@ pub(super) struct Live {
     pub ping: Option<JoinHandle<()>>,
     pub http: Option<HttpStream>,
     pub wait: HumanWaitLedger,
+    pub flush: Option<Registration>,
 }
 
 pub(super) struct Ports {
@@ -58,6 +115,8 @@ pub(super) struct Ports {
     /// A request the server built itself: it carries no `Host`.
     pub internal: bool,
     pub live: Mutex<Live>,
+    /// The body as it stands, for whoever has to write it without the turn.
+    pub unsaved: Arc<Mutex<Unsaved>>,
 }
 
 impl Ports {
@@ -74,7 +133,7 @@ impl Ports {
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
         let internal = loopback && !headers.contains_key(header::HOST);
-        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, internal, live: Mutex::default() })
+        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, internal, live: Mutex::default(), unsaved: Arc::default() })
     }
 
     pub fn header(&self, name: &str) -> Option<String> {
@@ -166,5 +225,20 @@ impl Ports {
         })
         .flatten()
         .unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_text_that_came_after_the_last_write_joins_the_timeline_once() {
+        let mut unsaved = Unsaved { blocks: vec![json!({ "kind": "text", "text": "a b " })], written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };
+        assert_eq!(unsaved.timeline(), [json!({ "kind": "text", "text": "a b c" })]);
+        unsaved.blocks = vec![json!({ "kind": "tool" })];
+        assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" }), json!({ "kind": "text", "text": "c" })]);
+        unsaved.written = unsaved.content.clone();
+        assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" })]);
     }
 }
