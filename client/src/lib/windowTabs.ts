@@ -8,10 +8,7 @@
  * that this group exists FOR the window: it is not listed among the user's
  * groups, and when the window closes its tabs go back to the main one.
  */
-import type { Pane, SpaceMeta } from '../state/pane/types';
-import { resolvePaneSpace } from '../state/pane/reducers/spaces';
-import { isTauri, isTauriMac } from './shell/index';
-import { tauriInvoke } from './shell/tauri';
+import type { Pane } from '../state/pane/types';
 
 /** In the ID and not in a new field: the id crosses every older client's
  *  whitelist, a new field would be erased by the first one that syncs. */
@@ -20,28 +17,6 @@ export const WINDOW_SPACE_PREFIX = 'space:window-';
 /** Is this the group of a window made by dragging a tab out? */
 export function isWindowSpace(id: string | null | undefined): boolean {
   return !!id && id.startsWith(WINDOW_SPACE_PREFIX);
-}
-
-interface Whereabouts {
-  panes: Record<string, Pane>;
-  spaces: Record<string, SpaceMeta>;
-  /** The group this window is pinned to, `null` in the main one. */
-  ownSpace: string | null;
-  /** Groups that live in ANOTHER window, with its label. */
-  spaceWindows: ReadonlyMap<string, string>;
-}
-
-/**
- * The label of the other window that shows `paneId`, or `null` when the tab is
- * this window's own, or open nowhere. Everything without a window of its own
- * lives in the main one.
- */
-export function windowHolding(paneId: string, at: Whereabouts): string | null {
-  const pane = at.panes[paneId];
-  if (!pane) return null;
-  const space = resolvePaneSpace(pane, at.spaces);
-  if (space === at.ownSpace) return null;
-  return at.spaceWindows.get(space) ?? (at.ownSpace ? 'main' : null);
 }
 
 export const SHOW_PANE_EVENT = 'topics:show-pane';
@@ -56,29 +31,3 @@ export interface ShowPaneDetail {
   pane?: Pane | null;
 }
 export interface TearOffDetail { paneIds: string[]; at?: { x: number; y: number } }
-
-/** The row just dragged or clicked keeps the keyboard focus, and with it its
- *  closing circle, which covers the "in another window" mark. The tab is gone
- *  from here, and so is the reason to hold the focus. */
-export function letGoOfRow(): void {
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-}
-
-/** Bring `label` to the front with `paneId` in view. `false`: no such window here. */
-export async function showPaneInWindow(label: string, paneId: string, adopt = false, data: Pane | null = null): Promise<boolean> {
-  if (!isTauri || !label) return false;
-  try {
-    const shown = (await tauriInvoke<boolean>('window_show_pane', { label, pane: paneId, adopt, data })) === true;
-    if (shown) letGoOfRow();
-    return shown;
-  } catch {
-    return false;
-  }
-}
-
-/** Ask this window to move these tabs into a new one. `false` anywhere but on
- *  the Mac app, where the caller keeps its own pop-out. */
-export function requestTearOff(paneIds: string[]): boolean {
-  if (!isTauriMac || paneIds.length === 0) return false;
-  return !window.dispatchEvent(new CustomEvent<TearOffDetail>(TEAR_OFF_EVENT, { detail: { paneIds }, cancelable: true }));
-}

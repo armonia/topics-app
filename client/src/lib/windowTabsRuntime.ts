@@ -21,16 +21,13 @@ import { draggedPaneId, onPaneDragStart } from './dragPayload';
 import { addCatalogue } from './i18n';
 import WINDOWS_IT from './i18n-windows-it';
 import WINDOWS_EN from './i18n-windows-en';
-import { createWindowSpaceId } from './moveTab';
+import { createWindowSpaceId, letGoOfRow, showPaneInWindow, windowHolding } from './moveTab';
 import { popOutSpace } from './popOutSpace';
 import { beginNativeViewMovesToAnotherWindow, carryNativeViews } from './shell/nativeBrowserViews';
 import { isTauri, isTauriMac } from './shell/index';
 import { currentWindowLabel, tauriInvoke } from './shell/tauri';
 import { spaceWindowId } from './windowRole';
-import {
-  GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, isWindowSpace, letGoOfRow, showPaneInWindow, windowHolding,
-  type ShowPaneDetail, type TearOffDetail,
-} from './windowTabs';
+import { GO_TO_PANE_EVENT, SHOW_PANE_EVENT, TEAR_OFF_EVENT, isWindowSpace, type ShowPaneDetail, type TearOffDetail } from './windowTabs';
 
 interface DragOutcome { kind: 'inside' | 'window' | 'outside' | 'cancelled' | 'unsupported'; label?: string; x: number; y: number }
 interface SavedFrame { x: number; y: number; w: number; h: number }
