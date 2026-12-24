@@ -12,7 +12,6 @@ use tokio::runtime::Handle;
 use topics_server_core::DbError;
 
 use crate::ports::{Host, NotWired};
-use crate::worktrees::SummaryCache;
 use crate::{capabilities, coded, error_response, json_answer, match_one, runs, scope, Answer, Body, Identity};
 
 /// Who the access gate accepted, `None` for a path it lets through unnamed.
@@ -108,7 +107,6 @@ pub(crate) fn unclaimed() -> Answer {
 /// The node routes and their state.
 pub struct Nodes {
     pub(crate) host: Arc<dyn Host>,
-    pub(crate) summary: SummaryCache,
     /// One revocation tick at a time.
     pub(crate) ticking: Mutex<()>,
 }
@@ -166,7 +164,7 @@ pub fn delegated_authorization(db: &Connection, cookie: Option<&str>, capability
 
 impl Nodes {
     pub fn new(host: Arc<dyn Host>) -> Arc<Self> {
-        Arc::new(Self { host, summary: SummaryCache::default(), ticking: Mutex::new(()) })
+        Arc::new(Self { host, ticking: Mutex::new(()) })
     }
 
     pub(crate) fn read<T>(&self, query: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Fail> {

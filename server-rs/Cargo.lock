@@ -3973,6 +3973,7 @@ name = "topics-server-app"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "serde",
  "serde_json",
  "tokio",
  "topics-server-agents",
@@ -4322,6 +4323,9 @@ dependencies = [
  "regex",
  "rusqlite",
  "serde_json",
+ "topics-server-agents",
+ "topics-server-prompt",
+ "topics-server-shared",
  "ureq",
  "windows-sys 0.61.2",
 ]
