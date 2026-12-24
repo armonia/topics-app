@@ -18,9 +18,10 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic } from "./helpers/api-fixtures";
 import type { TopSession, TopSessionsResult } from "../../shared/top-sessions";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 test.describe.configure({ timeout: 150_000 });
 
 const session = (id: string, title: string, over: Partial<TopSession>): TopSession => ({
