@@ -418,6 +418,12 @@ const KNOWN_PANE_PREFIXES = [
   'draft:',
   'chat:',
   'process-log:',
+  // A project's own tabs, when one is moved to a window of its own (WINDOW-06).
+  'file:',
+  'files:',
+  'git:',
+  'kanban:',
+  'dashboard:',
   '__',
 ];
 
