@@ -29,7 +29,7 @@ use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
 use crate::gate::Judged;
-use crate::{files_slice, gate, metering_slice, tasks_api_slice, App};
+use crate::{files_slice, gate, metering_slice, solo, tasks_api_slice, App};
 
 mod people;
 mod machine;
@@ -112,10 +112,12 @@ mod browser_api;
 mod hub;
 
 /// What the routes get without Bun: this process writes every table.
-pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, secret: &str) -> Ctx {
+/// `fenced`: the primary was handed over and this database must not change, so
+/// no table is this process's to write.
+pub fn sole_context(config: &Config, database: std::path::PathBuf, port: u16, secret: &str, fenced: bool) -> Ctx {
     let bun = Bun::new(port, secret);
     Ctx {
-        db: Db::new(Some(database), [topics_server_core::SOLE_WRITER.to_string()]),
+        db: Db::new(Some(database), (!fenced).then(|| topics_server_core::SOLE_WRITER.to_string())),
         home: dirs::home(),
         data_dir: dirs::data_dir(&config.root),
         caller: Asker::unknown(),
@@ -170,10 +172,47 @@ pub fn router(app: Arc<App>) -> Router {
 }
 
 async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {
+    if app.solo.is_some() {
+        if let Some(res) = solo::before_the_bundle(&app, &req) {
+            return res;
+        }
+    }
     let uri = req.uri();
     match app.assets.answer(req.method(), uri.path(), uri.query(), req.headers()).await {
         Some(res) => res,
-        None => app.proxy.forward(req, caller).await,
+        None => match app.solo.as_ref().and_then(|_| solo::after_the_bundle(&app, &req)) {
+            Some(res) => res,
+            None => app.proxy.forward(req, caller).await,
+        },
+    }
+}
+
+/// Where a claimed route's request goes.
+#[derive(Debug, PartialEq)]
+enum Way {
+    /// To Bun.
+    Forward,
+    /// Answered 404 here, as Bun answers a `HEAD` on the API.
+    NoHead,
+    /// The route of this server.
+    Here,
+}
+
+/// `allowed`: the gate leaves nothing to refuse or to write.
+///
+/// With Bun behind, a `HEAD` and a request signed by a person are Bun's too.
+/// Without it they stay here. SECURITY: the signature headers give nothing at
+/// this door, a signed request is exactly as trusted as an unsigned one. Bun's
+/// gate never reads them: the route of a reserved action verifies them
+/// (`isVerifiedPerson`), and here too each such route asks its own
+/// `is_verified_person` port and refuses without it.
+fn way(solo: bool, allowed: bool, signed: bool, head: bool, path: &str) -> Way {
+    if !allowed || (!solo && (signed || head)) {
+        Way::Forward
+    } else if solo && head && path.starts_with("/api/") {
+        Way::NoHead
+    } else {
+        Way::Here
     }
 }
 
@@ -185,15 +224,20 @@ pub(crate) async fn guard(State(app): State<Arc<App>>, ConnectInfo(caller): Conn
         None => !topics_gate::is_origin_gated_path(req.uri().path()),
     };
     let signed = req.headers().contains_key("x-topics-person-signature") || req.headers().contains_key("x-topics-passkey");
-    if !allowed || signed || req.method() == Method::HEAD {
-        return app.proxy.forward(req, caller).await;
-    }
+    let answer = match way(app.solo.is_some(), allowed, signed, req.method() == Method::HEAD, req.uri().path()) {
+        Way::Forward => return app.proxy.forward(req, caller).await,
+        way => way,
+    };
     let asker = judged.map(|j| j.caller).unwrap_or_else(|| Asker::new(None, caller.addr.ip(), caller.via == Via::Tunnel));
     let remote = !asker.is_loopback();
     let asked = req.headers().clone();
     let line = format!("{} {}", req.method(), req.uri().path());
     req.extensions_mut().insert(asker);
-    let mut response = next.run(req).await;
+    let mut response = match answer {
+        // Bun's routes match `GET`: a `HEAD` on the API finds none of them.
+        Way::NoHead => crate::proxy::plain(hyper::StatusCode::NOT_FOUND, "Not Found"),
+        _ => next.run(req).await,
+    };
     if response.status().is_client_error() || response.status().is_server_error() {
         eprintln!("[front] {line} - {}", response.status().as_u16());
     }
@@ -270,6 +314,22 @@ fn pack(encoding: &str, raw: &Bytes) -> std::io::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_head_stays_here_without_bun_and_finds_no_api_route() {
+        assert_eq!(way(false, true, false, true, "/api/topics"), Way::Forward);
+        assert_eq!(way(true, true, false, true, "/api/topics"), Way::NoHead);
+        assert_eq!(way(true, true, false, true, "/media/clip.mp4"), Way::Here);
+        assert_eq!(way(true, false, false, true, "/media/clip.mp4"), Way::Forward);
+    }
+
+    #[test]
+    fn a_signed_request_stays_here_without_bun_and_opens_nothing_more() {
+        assert_eq!(way(false, true, true, false, "/api/app-settings"), Way::Forward);
+        assert_eq!(way(true, true, true, false, "/api/app-settings"), Way::Here);
+        // What the gate refuses stays refused, signature or not.
+        assert_eq!(way(true, false, true, false, "/api/app-settings"), way(true, false, false, false, "/api/app-settings"));
+    }
 
     #[test]
     fn the_encoding_is_the_one_bun_would_pick() {

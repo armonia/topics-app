@@ -5,8 +5,10 @@
 //! slice claims keeps going to Bun.
 
 pub mod assets;
+pub mod boot;
 pub mod channel;
 pub mod config;
+mod daemon;
 mod files_slice;
 mod metering_slice;
 mod tasks_api_slice;
@@ -40,25 +42,11 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub async fn run() -> Result<(), Error> {
     let config = Config::from_env()?;
+    if solo::enabled() {
+        return boot::run(config).await;
+    }
     // Bind before anything else: a taken port must fail before Bun is started.
     let listeners = listen::bind(&config).await?;
-    if solo::enabled() {
-        let database = solo::open_database(&config)?;
-        let upstream = upstream::Upstream::none(solo::stand_in().await?)?;
-        let info = solo::gate_info(&database);
-        let ctx = slices::sole_context(&config, database, upstream.port, &upstream.secret);
-        let solo = topics_server_app::App::build(ctx, config.root.clone(), listeners.port);
-        let app = Arc::new(App {
-            slices: None,
-            proxy: proxy::Proxy::new(upstream.port, upstream.secret.clone()),
-            assets: assets::Assets::new(config.public_dir.clone(), listeners.port),
-            gate: Some(gate::Gate::from_info(&info).ok_or("the access gate cannot run, and nobody else would decide")?),
-            solo: Some(solo.clone()),
-            config,
-        });
-        solo.start();
-        return listen::serve(listeners, app, upstream).await;
-    }
     let upstream = upstream::connect(&config).await?;
     // One answer of Bun for both: it names the database whether the gate is on or not.
     let info = upstream.gate_info().await;
