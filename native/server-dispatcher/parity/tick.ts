@@ -85,6 +85,8 @@ export interface Scenario {
   repoPath?: string;
   push?: "ok" | "fail" | "nowhere";
   wakeHook?: boolean;
+  /** The ports that fail. */
+  fails?: ("machines" | "move" | "origin" | "push" | "classify")[];
 }
 
 const sampled = <T>(v: T | ((tick: number) => T), tick: number): T => (typeof v === "function" ? (v as (t: number) => T)(tick) : v);
@@ -130,6 +132,8 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     if (!new Error().stack!.includes("dispatch-memory-queue")) calls.push(["resourceBlock", plain(hold)]);
     return typeof s.floor === "function" ? s.floor(state.tick, hold as { cardGB: number }) : s.floor ?? null;
   };
+  const failing = (port: NonNullable<Scenario["fails"]>[number]) => !!s.fails?.includes(port);
+  const machines = () => { if (failing("machines")) throw new Error("no machine store"); return s.machines!; };
   const push = (projectId: string, branch: string) => {
     calls.push(["push", projectId, branch]);
     if (s.push === "fail") return { ok: false as const, reason: "rejected by the remote" };
@@ -242,7 +246,9 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     cloudRefusesProject: () => refusal,
     githubOriginOf: () => s.github ?? true,
     repoPathOfTask: () => s.repoPath ?? null,
-    classifyLocalFiles: () => (s.localFiles === undefined ? null : { verdict: s.localFiles }),
+    classifyLocalFiles: () => (failing("classify") ? { throw: "model down" } : s.localFiles === undefined ? null : { verdict: s.localFiles }),
+    overflowMachines: () => { try { return machines(); } catch (e) { return { throw: (e as Error).message }; } },
+    overflowToMachine: () => (failing("move") ? { throw: "database is locked" } : true),
   };
 
   /** `deps.node` method by method, under the names the Rust port gives them. */
@@ -252,9 +258,12 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     token_of: () => ({ ok: "tok" }),
     name_of: (id: string) => ({ ok: nameOf(id) }),
     project_path_of: () => ({ ok: "/repo" }),
-    origin_url_of: () => ({ ok: originUrl, later: true }),
+    origin_url_of: () => (failing("origin") ? { err: { message: "not a repository" }, later: true } : { ok: originUrl, later: true }),
     has_git_identity: () => ({ ok: false }),
-    ensure_branch_on_origin: (p: string, b: string) => ({ ok: push(p, b), later: true }),
+    ensure_branch_on_origin: (p: string, b: string) => {
+      const answer = push(p, b);
+      return failing("push") ? { err: { message: "push blew up" }, later: true } : { ok: answer, later: true };
+    },
     create_run_with_bundle: () => ({ absent: true }),
     create_run: (input: never) => ({ ok: run(input), later: true }),
     node_run_description: () => ({ ok: "work" }),
@@ -271,7 +280,7 @@ function world(s: Scenario, settings: Record<string, unknown>) {
     },
     /** Which rules Rust must ask: a dependency the scenario leaves out stays absent. */
     asked: () => [
-      ...Object.keys(rules).filter((r) => (r === "localCapabilities" ? !!s.localCaps : r === "classifyLocalFiles" ? s.localFiles !== undefined : true)),
+      ...Object.keys(rules).filter((r) => (r === "localCapabilities" ? !!s.localCaps : r === "overflowMachines" ? !!s.machines : true)),
       "node",
     ],
     deps: {
@@ -285,15 +294,19 @@ function world(s: Scenario, settings: Record<string, unknown>) {
         stopCardProcesses: async (id: string) => { calls.push(["stopCardProcesses", id]); },
       } : {}),
       ...(s.machines ? {
-        overflowMachines: () => s.machines!,
+        overflowMachines: machines,
         node: {
           localMachineId: () => LOCAL,
           baseUrlOf: (id: string) => address[id] ?? null,
           tokenOf: () => "tok",
           nameOf,
           projectPathOf: () => "/repo",
-          originUrlOf: async () => originUrl,
-          ensureBranchOnOrigin: async (a: { projectId: string; branch: string }) => push(a.projectId, a.branch),
+          originUrlOf: async () => { if (failing("origin")) throw new Error("not a repository"); return originUrl; },
+          ensureBranchOnOrigin: async (a: { projectId: string; branch: string }) => {
+            const answer = push(a.projectId, a.branch);
+            if (failing("push")) throw new Error("push blew up");
+            return answer;
+          },
           createRun: async (input: never) => run(input),
           readRun: async () => new Promise<never>(() => {}),
           fetchBundle: async () => ({ empty: true as const }),
@@ -307,7 +320,7 @@ function world(s: Scenario, settings: Record<string, unknown>) {
         ...(s.cloudPaced ? { cloudPaced: () => true, cloudPaceReason: () => s.cloudPaced! } : {}),
         ...(s.cloudRefusal ? { cloudRefusesProject: () => refusal } : {}),
         ...(s.localCaps ? { localCapabilities: () => s.localCaps as never } : {}),
-        ...(s.localFiles !== undefined ? { classifyLocalFiles: async () => s.localFiles! } : {}),
+        ...(s.localFiles !== undefined || failing("classify") ? { classifyLocalFiles: async () => { if (failing("classify")) throw new Error("model down"); return s.localFiles!; } } : {}),
         ...(s.repoPath ? { repoPathOfTask: () => s.repoPath! } : {}),
       } : {}),
     } satisfies Partial<DispatcherDeps>,
@@ -371,6 +384,7 @@ async function bun(s: Scenario) {
       if (answer) db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [args.taskId]);
       return svc.get(args.taskId)!.task;
     },
+    ...(s.fails?.includes("move") ? { overflowToMachine: () => { throw new Error("database is locked"); } } : {}),
   });
   const deps: DispatcherDeps = {
     ...w.deps,
@@ -588,8 +602,17 @@ const OVERFLOW: Scenario[] = [
   over("steal: not before its time", { cards: [card("a", { machineId: PC, overflowedAt: hoursFromNow(0) }), card("x", { machineId: PC, status: "in_progress" })], machines: [cloud(), pc({ slots: 1 })] }),
 ];
 
+const ERRORS: Scenario[] = [
+  over("the machine list fails", { fails: ["machines"], floor: memory }),
+  over("the machine list fails for a pinned card", { cards: [card("a", { machineId: PC })], fails: ["machines"] }),
+  over("the move fails", { fails: ["move"], floor: memory }),
+  over("the origin lookup fails", { fails: ["origin"], floor: memory, ticks: 3 }),
+  over("the branch push throws", { cards: [card("a", { priorBranch: "topic/a" })], fails: ["push"], floor: memory, ticks: 3 }),
+  over("the classifier fails", { cards: [card("a", { description: "read ~/Library/x" })], fails: ["classify"], floor: memory, ticks: 3 }),
+];
+
 export function tickCases(driver: Driver): void {
-  for (const [group, scenarios] of [["spend cap", SPEND], ["project pause", PAUSE], ["landed delivery", LANDED], ["night mode", NIGHT], ["admission by resources", RESOURCES], ["overflow", OVERFLOW]] as const) {
+  for (const [group, scenarios] of [["spend cap", SPEND], ["project pause", PAUSE], ["landed delivery", LANDED], ["night mode", NIGHT], ["admission by resources", RESOURCES], ["overflow", OVERFLOW], ["overflow errors", ERRORS]] as const) {
     describe(group, () => { for (const s of scenarios) compare(driver, s); });
   }
 }
