@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use axum::http::{HeaderMap, HeaderName, HeaderValue};
+
 use serde_json::{json, Map, Value};
 use topics_server_chat::checks::session_defaults::{self, NewTopicChoice};
 use topics_server_chat::checks::shared_session_defaults::{resolve_session_defaults, SessionDefaults};
@@ -28,6 +30,7 @@ use topics_server_shared::services::app_settings;
 use topics_server_shared::shared::lean_tool_call;
 
 use super::host::{Codec, Host};
+use crate::wire::chat_around::person::Person;
 
 fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectRow> {
     let text = |name: &str| r.get::<_, Option<String>>(name).map(Option::unwrap_or_default);
@@ -144,6 +147,20 @@ impl ArchiveHost for &Host {
     fn set_attention_closed(&self, topic_id: &str, archived: bool) {
         Ports(self).set_topic_closed(topic_id, archived);
     }
+}
+
+/// The live terminals are in the memory of their area. An id the table does not
+/// know has none; one it knows cannot be answered here.
+pub(in crate::wire::chat_api) fn stored_terminal(host: &Host, id: &str) -> Option<Value> {
+    let known = host.read(|db| db.query_row("SELECT 1 FROM terminal_sessions WHERE id = ?", [id], |_| Ok(())).optional()).flatten();
+    if known.is_some() {
+        host.not_wired("server-terminals::terminal_session");
+    }
+    None
+}
+
+fn header_map(req: &topics::Request) -> HeaderMap {
+    req.headers.iter().filter_map(|(k, v)| Some((k.parse::<HeaderName>().ok()?, v.parse::<HeaderValue>().ok()?))).collect()
 }
 
 pub(in crate::wire::chat_api) struct Ports<'a>(pub &'a Host);
@@ -461,9 +478,8 @@ impl TopicsPorts for Ports<'_> {
         req.header("x-topics-action-origin") == Some("interface") && !self.0.agent_auth_ok(|h| req.header(h).map(str::to_string))
     }
     fn is_verified_person(&self, req: &topics::Request) -> bool {
-        // A person proves it with a signature; a signed request never reaches a route (the guard keeps it).
-        let _ = req;
-        false
+        let person = Person::new(&self.0.app, &self.0.ctx);
+        person.verified(&req.method, &req.path, &header_map(req), req.body.as_bytes())
     }
     fn person_only_body(&self, what: &str) -> Value {
         json!({ "error": format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"), "code": "person_only" })
@@ -578,9 +594,8 @@ impl TopicsPorts for Ports<'_> {
         self.0.not_wired("server-terminals::move_pane_to_project");
         (String::new(), String::new())
     }
-    fn terminal_session(&self, _id: &str) -> Option<Value> {
-        self.0.not_wired("server-terminals::terminal_session");
-        None
+    fn terminal_session(&self, id: &str) -> Option<Value> {
+        stored_terminal(self.0, id)
     }
 
     fn drop_turn_checkpoints(&self, _project: &str, _session_key: &str) {
