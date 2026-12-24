@@ -472,6 +472,8 @@ function normalize(value: any, key: string, started: number): any {
   if (value && typeof value === "object") {
     const out: Row = {};
     for (const [k, v] of Object.entries(value)) {
+      // A retry frame's base is the turn time just booked: a duration, not a given.
+      if (k === "baseMs" && "retry" in value && (v as number) < 5000) { out[k] = "a moment"; continue; }
       if (k === "updatedAt" || k === "inProgressAt" || k === "dispatchQueue") continue;
       out[k] = normalize(v, k, started);
     }
