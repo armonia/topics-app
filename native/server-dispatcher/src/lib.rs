@@ -51,6 +51,7 @@ pub mod overflow;
 pub mod queue;
 pub mod reconcile;
 pub mod resume;
+pub mod resume_rules;
 pub mod runs;
 pub mod tick;
 pub mod turn_end;
