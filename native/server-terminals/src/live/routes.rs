@@ -516,7 +516,15 @@ async fn environment(State(t): App, Path(id): Path<String>) -> Response {
             let body: Value = serde_json::from_str(&reply.body).unwrap_or(Value::Null);
             Reply::json_status(reply.status, body)
         }
-        // A file only Bun can read the way it does.
+        // Kept as 501 on purpose: these inputs make Bun's answer depend on how
+        // JavaScript treats them, and a different 200 would show a person the
+        // wrong hooks or rules. They are: Windows (the paths are joined the Windows
+        // way); a HOME that is not absolute; a settings file with a lone surrogate
+        // or nested past serde's depth; `hooks` or `skillOverrides` that is an array
+        // (or a string, for the second); a text cut at 200 units through a
+        // surrogate pair; a file name that is not UTF-8; an MCP server or argument
+        // of the wrong JSON type, where Bun throws or coerces it; a coordinator
+        // table this schema cannot answer.
         Ok(None) => Reply::error(501, "not ported: this session's settings files cannot be read as Bun reads them"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
