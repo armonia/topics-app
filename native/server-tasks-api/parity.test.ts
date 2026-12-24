@@ -118,6 +118,23 @@ const register: Before = (side) => {
   worlds[side].db.run("INSERT OR IGNORE INTO projects (id, name, path) VALUES ('11111111-2222-3333-4444-555555555555', 'alpha', ?)", [plain]);
 };
 
+/** `swept` delivered two branches; `keeper`, still open, starts from one of them. */
+const branches: Before = (side) => {
+  const { db } = worlds[side];
+  db.run("UPDATE tasks SET delivery_branch = 'topics/mine' WHERE id = ?", [kept[side].swept!]);
+  db.run("INSERT OR REPLACE INTO task_attempts (id, task_id, idx, state, branch, created_at) VALUES ('swept-a', ?, 1, 'delivered', 'topics/shared', '2026-01-01T00:00:00.000Z')", [kept[side].swept!]);
+  db.run("UPDATE tasks SET prior_branch = 'topics/shared' WHERE id = ?", [kept[side].keeper!]);
+};
+
+/** The other card is open: in todo. */
+const open: Before = (side) => void worlds[side].db.run("UPDATE tasks SET status = 'todo' WHERE id = ?", [kept[side].keeper!]);
+
+const said = (name: string): Before => (side) => {
+  bind(name, "in_progress")(side);
+  worlds[side].db.run("INSERT INTO messages (session_key, role, content, timestamp, sort_order) VALUES (?, 'assistant', 'Half way there.', '2026-01-01T00:00:00.000Z', 1)", [`key-${name}`]);
+  worlds[side].ctx.getTopicById = (id: string) => (id === `top-${name}` ? { id, sessionKey: `key-${name}` } : null);
+};
+
 const twins: Before = (side) => {
   for (const tail of ["1", "2"]) {
     worlds[side].db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES (?, 'contract', ?, 'backlog', '2026-01-01', '2026-01-01')",
@@ -370,6 +387,21 @@ const steps: Step[] = [
   // ── A machine's stop ──
   card("remote", "A card another machine revokes"),
   { name: "archive by a machine", method: "DELETE", path: b("/tasks/{remote}?withChildren=1"), headers: { "x-topics-stop-cause": "delegation_revoked" } },
+  // ── The remote side of a closed card ──
+  { name: "create swept", method: "POST", path: p("/tasks"), body: { text: "A card with a delivery branch" }, headers: interfaceMark, keep: "swept" },
+  { name: "create keeper", method: "POST", path: p("/tasks"), body: { text: "Another one starting from that branch" }, headers: interfaceMark, keep: "keeper" },
+  { name: "archive keeps a branch another open card uses", method: "DELETE", path: p("/tasks/{swept}"), before: both(branches, open) },
+  { name: "the receipt of the sweep", method: "GET", path: p("/tasks/{swept}") },
+  // ── Deploy ──
+  { name: "set the deploy command", method: "PATCH", path: p("/settings"), body: { deployCommand: "echo shipped" } },
+  { name: "create on the repo board", method: "POST", path: p("/tasks"), body: { text: "Ship the new header" }, headers: interfaceMark, keep: "ship" },
+  { name: "ship to review", method: "PATCH", path: p("/tasks/{ship}"), body: { status: "review" }, headers: interfaceMark },
+  { name: "approve proposes a deploy", method: "POST", path: p("/tasks/{ship}/review"), body: { decision: "approve" }, headers: interfaceMark },
+  { name: "deploy", method: "POST", path: p("/tasks/{ship}/deploy") },
+  { name: "after the deploy", method: "GET", path: p("/tasks/{ship}") },
+  // ── What a person reads of a live session ──
+  card("seen", "A card whose session said something"),
+  { name: "peek a session with a message", method: "GET", path: "/api/all-boards/tasks/{seen}/peek", before: said("seen") },
   // ── A short id of two cards ──
   { name: "ambiguous short id", method: "GET", path: "/api/all-boards/tasks/deadbeef", before: twins },
   // ── Guests ──
@@ -509,6 +541,14 @@ describe("task routes, Rust against Bun", () => {
       settings: worlds[side].db.query("SELECT * FROM board_settings ORDER BY project_id").all(),
     });
     expect(dump("rust")).toEqual(dump("bun") as never);
+  });
+
+  test("the paths meant to run did run, not only agree", () => {
+    const said = (worlds.rust.db.query("SELECT content FROM task_comments").all() as { content: string }[]).map((c) => c.content).join("\n");
+    for (const line of ["Pulizia su GitHub", "chiusa la bozza #7", "topics/mine"]) expect(said).toContain(line);
+    const shipped = worlds.rust.db.query("SELECT * FROM tasks WHERE id = ?").get(kept.rust.ship!);
+    expect(JSON.stringify(shipped)).toContain("echo shipped");
+    expect(said).not.toContain("cancellato il ramo `topics/shared`");
   });
 
   test("the ETag of the feed is Bun's", async () => {

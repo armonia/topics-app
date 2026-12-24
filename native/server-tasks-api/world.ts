@@ -74,6 +74,7 @@ import { familyLinks } from "../../shared/project-family";
 import { loadFamilyRows } from "../../server/services/project-family-rows";
 import { newProjectParentDir } from "../../server/services/project-path-resolver";
 import { canonicalBoardIdForPath } from "../../server/lib/board-alias";
+import { runBounded } from "../../server/lib/bounded-spawn";
 import { runGit } from "../../server/lib/run-git";
 import { listOwnCommits, mergeNameStatus } from "../../server/services/own-commits";
 import { gitDiffBundle } from "../../server/lib/git-diff-stat";
@@ -98,6 +99,8 @@ export interface World {
 export function makeWorld(dir: string, name: string, projectDirs: string[]): World {
   const dbPath = join(dir, `${name}.db`);
   const seed = freshDb();
+  // The column the deploy proposal reads, which the route tests' schema leaves out.
+  seed.run("ALTER TABLE board_settings ADD COLUMN deploy_command TEXT");
   seed.run("CREATE TABLE grants (subject_type TEXT, subject_id TEXT, resource_type TEXT, resource_id TEXT, level TEXT, granted_at TEXT)");
   seed.run("CREATE TABLE IF NOT EXISTS messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
   writeFileSync(dbPath, seed.serialize());
@@ -141,6 +144,10 @@ export function makeWorld(dir: string, name: string, projectDirs: string[]): Wor
     listProjectDirs: () => projectDirs,
     scheduledCards: fakeScheduledCards(),
     stopCardProcesses: (id: string) => note("stopCardProcesses", id),
+    closeDelivery: async (i: { branch: string; closePr: boolean }) => {
+      note("closeDelivery", i.branch, i.closePr);
+      return { pr: i.closePr ? { number: 7 } : null, branchDeleted: true, problems: [] };
+    },
     teardownPreview: async (id: string) => note("teardownPreview", id),
     preparePreview: async (id: string) => note("preparePreview", id),
   };
@@ -233,6 +240,13 @@ export function ports(world: World): (name: string, args: any[]) => unknown {
     remember_delivery: () => null,
     settle_delivery: () => null,
     after_delivery: () => null,
+    svc_propose_deploy: (input) => svc.proposeDeploy(input),
+    svc_finish_deploy: (input) => svc.finishDeploy(input),
+    run_deploy_command: async (command, cwd, timeoutMs) => {
+      const r = await runBounded(["bash", "-lc", command], { cwd, stderr: "pipe", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeoutMs });
+      return { spawnFailed: r.spawnFailed, spawnError: r.spawnError ?? null, exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+    },
+    close_delivery: (input) => opts.closeDelivery(input),
 
     attempts_select: (taskId, attemptId) => attempts.select(taskId, attemptId),
     svc_bind_topic: (input) => svc.bindTopic(input),

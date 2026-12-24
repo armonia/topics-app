@@ -47,6 +47,7 @@ macro_rules! ports {
             fn db(&self) -> &Db;
             /// `previewGate.leg(taskId, {commit: null, legMs, run})` of `services/checks-gate.ts`,
             /// with `maxConcurrent = checksLanes() * 4`: `{pending: true}`, `{ok, comment}` or `null`.
+            /// A leg in flight must count as running for `settle_delivery` (`registerDeliveryGate`).
             fn preview_leg(&self, task_id: &str, leg_ms: i64, run: PreviewRun) -> Answer;
             $( $(#[$doc])* fn $name(&self, $($arg: Value),*) -> Answer; )*
         }
@@ -240,7 +241,6 @@ ports! {
 
     // ── Pure readers of `shared/*` ──
     fn project_id_for_path(path);
-    fn project_name(path);
     fn resolve_board_path(pathname);
     fn cap_mode(cap);
     fn budget_share(cap);
@@ -304,7 +304,6 @@ ports! {
     fn tell_chat_about_checks_wait(session_key, topic_id, task_id, project_id, task);
     fn preview_forget(task_id);
     fn parked_edge_event(task);
-    fn deliver_mail_wait(input);
     fn record_path_event(task_id, event);
     fn resolve_task_id_ref(reference, scope);
     fn is_merge_wait_after_failed_land(comments, reason);
