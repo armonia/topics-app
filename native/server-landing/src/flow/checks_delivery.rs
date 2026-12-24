@@ -64,31 +64,29 @@ impl LegRequest {
     }
 }
 
-/// `decodeURIComponent`; a malformed escape is left as it is.
-fn percent_decode(text: &str) -> String {
+/// `decodeURIComponent`: `None` where it throws (a `%` without two hex digits, or
+/// bytes that are no UTF-8).
+fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        let hex = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
-        match (bytes[at], hex(at + 1), hex(at + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push(u8::try_from(high * 16 + low).unwrap_or(b'?'));
-                at += 3;
-            }
-            (byte, ..) => {
-                out.push(byte);
-                at += 1;
-            }
+        if bytes[at] == b'%' {
+            let hex = |i: usize| bytes.get(i).and_then(|b| char::from(*b).to_digit(16));
+            out.push(u8::try_from(hex(at + 1)? * 16 + hex(at + 2)?).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
         }
     }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+    String::from_utf8(out).ok()
 }
 
 /// The session a coordinator's PATCH speaks for.
-fn coordinator_of(pathname: &str) -> Option<String> {
+fn coordinator_of(pathname: &str) -> Option<&str> {
     let (session, _) = pathname.strip_prefix("/api/orchestrator-sessions/")?.split_once('/')?;
-    (!session.is_empty()).then(|| percent_decode(session))
+    (!session.is_empty()).then_some(session)
 }
 
 /// Everything a run of the gate carries into its own thread.
@@ -209,7 +207,9 @@ impl Flow {
     pub fn reissue_delivery(&self, task_id: &str, pathname: &str, mut body: Map<String, Value>, why: &str) {
         let mut headers = vec![("Content-Type", "application/json".to_owned())];
         // The coordinator must prove who it is here too.
-        if let Some(session) = coordinator_of(pathname) {
+        if let Some(raw) = coordinator_of(pathname) {
+            // Bun throws on a session it cannot decode, and nothing is sent.
+            let Some(session) = percent_decode(raw) else { return };
             headers.push(("x-topics-session-token", self.ports.router.session_token(&session)));
         }
         body.insert("legMs".into(), 1_000.into());
@@ -654,4 +654,17 @@ impl Flow {
 
 fn rows_json(rows: &[CheckRun]) -> Vec<Value> {
     rows.iter().map(|r| serde_json::to_value(r).unwrap_or(Value::Null)).collect()
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::percent_decode;
+
+    #[test]
+    fn decodes_what_javascript_decodes_and_refuses_what_it_throws_on() {
+        assert_eq!(percent_decode("topic%3Aab%c3%a8").as_deref(), Some("topic:abè"));
+        for bad in ["%", "a%2", "%zz", "%ff", "%c3"] {
+            assert_eq!(percent_decode(bad), None, "{bad}");
+        }
+    }
 }
