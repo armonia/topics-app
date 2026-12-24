@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-runs a run (CI, Sidecar smoke) whose ONLY red is a job GitHub never gave a runner to.
+# Re-runs a run (CI, Sidecar smoke, channels) whose ONLY red is a job GitHub never gave a runner to.
 # Measured 10/12 on 245 macOS jobs: 16 were cancelled by GitHub itself after ~43 min in
 # the queue ("The job was not acquired by Runner of type hosted even after multiple
 # attempts", macOS arm64 capacity), with no step run. That is no verdict on the code,
