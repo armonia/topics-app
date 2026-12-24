@@ -109,7 +109,7 @@ function board(seed: number): { file: string; ids: string[] } {
   ids.forEach((id, i) => {
     const set: Json = {
       status: pick(["review", "review", "review", "in_progress", "todo", "done", "backlog"]),
-      description: pick([null, "", "text", "aspetta: attilio\nmore"]),
+      description: pick([null, "", "text", "aspetta: someone\nmore"]),
       delivery_branch: pick(BRANCHES), delivery_commit: pick([null, "aaaaaaa1", "bbbbbbb2"]),
       past_delivery_branches: pick([null, "", "topics/a", "topics/a topics/c", "topics/a-b"]),
       prior_branch: pick(BRANCHES), prior_commit: pick([null, "aaaaaaa1"]),
@@ -185,11 +185,11 @@ const OPERATIONS: Record<string, (d: ReturnType<typeof dice>, ids: string[]) => 
   setDeliveryStat: ({ pick }, ids) => [{ taskId: pick(ids), filesChanged: 7, insertions: 1, deletions: 2 }],
   setDeliveryBranch: ({ pick }, ids) => [pick(ids), pick(["topics/a", "topics/z"])],
   rememberAttemptBranch: ({ pick }, ids) => [pick(ids), pick(["topics/a", " topics/z ", " ", "topics/a-b"])],
-  reviewDecision: ({ pick }, ids) => [{ taskId: pick(ids), by: pick(["attilio", "user", "system", "agent:t1", ""]), decision: pick(["approve", "reject"]), comment: pick([undefined, " ", "Not yet"]), projectId: pick([undefined, undefined, "pA"]), origin: pick([undefined, "board"]) }],
-  merge: ({ pick }, ids) => [{ taskId: pick(ids), intoTaskId: pick(ids), by: pick(["attilio", ""]), projectId: pick([undefined, undefined, "pA"]) }],
+  reviewDecision: ({ pick }, ids) => [{ taskId: pick(ids), by: pick(["someone", "user", "system", "agent:t1", ""]), decision: pick(["approve", "reject"]), comment: pick([undefined, " ", "Not yet"]), projectId: pick([undefined, undefined, "pA"]), origin: pick([undefined, "board"]) }],
+  merge: ({ pick }, ids) => [{ taskId: pick(ids), intoTaskId: pick(ids), by: pick(["someone", ""]), projectId: pick([undefined, undefined, "pA"]) }],
   setLandIntent: ({ pick }, ids) => [{ taskId: pick(ids), who: pick(["human", "auto", null]), inCi: pick([undefined, true]) }],
   recordLandingState: ({ pick }, ids) => [{ taskId: pick(ids), state: pick(["landed", "unlanded", "unverifiable", "superseded", "unpushed"]), checkedAt: "2026-12-10T09:00:00.000Z", witnessed: pick([undefined, true, false]) }],
-  settleLanded: ({ pick }, ids) => [{ taskId: pick(ids), by: pick([undefined, "attilio"]), reason: "landed: it is on main" }],
+  settleLanded: ({ pick }, ids) => [{ taskId: pick(ids), by: pick([undefined, "someone"]), reason: "landed: it is on main" }],
   countUnlanded: ({ pick }) => [pick([undefined, "pA", ""])],
   proposeDeploy: ({ pick }, ids) => [{ taskId: pick(ids), command: pick(["make deploy", "  "]) }],
   beginDeploy: ({ pick }, ids) => [{ taskId: pick(ids) }],
