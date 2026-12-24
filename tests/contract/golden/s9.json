@@ -1170,7 +1170,7 @@
    "checkpoints": [
     {
      "commit": "<hex>",
-     "createdAt": "<time dddd-dd-ddTdd:dd:dd+dd:dd>",
+     "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
      "kind": "manual",
      "label": "Contract point",
      "ref": "refs/topics/checkpoints/topic-<id>/0000000000",
@@ -1190,7 +1190,7 @@
    "canProceed": true,
    "checkpoint": {
     "commit": "<hex>",
-    "createdAt": "<time dddd-dd-ddTdd:dd:dd+dd:dd>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
     "kind": "manual",
     "label": "Contract point",
     "ref": "refs/topics/checkpoints/topic-<id>/0000000000",
@@ -1241,7 +1241,7 @@
    "canProceed": true,
    "checkpoint": {
     "commit": "<hex>",
-    "createdAt": "<time dddd-dd-ddTdd:dd:dd+dd:dd>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:ddZ>",
     "kind": "manual",
     "label": "Contract point",
     "ref": "refs/topics/checkpoints/topic-<id>/0000000000",

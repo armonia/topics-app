@@ -61,7 +61,7 @@ function git(target: Target, cwd: string, ...args: string[]): void {
 }
 
 /** A repository with an origin, and two worktrees made by hand, outside Topics' root. */
-function writeRepositories(target: Target, root: string) {
+function writeRepos(target: Target, root: string) {
   const repo = join(root, "s9");
   mkdirSync(repo, { recursive: true });
   git(target, repo, "init", "--initial-branch=main");
@@ -78,10 +78,14 @@ function maskPorts(body: any): void {
   for (const row of [body, ...(body?.worktrees ?? [])]) if (typeof row?.port === "number") row.port = "<port>";
 }
 
-/** A checkpoint ref carries the chat's eight hex digits, which can all be figures and slip past the runner's mask. */
+/**
+ * A checkpoint ref carries the chat's eight hex digits, which can all be figures and slip past the runner's mask.
+ * Its date is written by `git`, which says UTC as "+00:00" or as "Z" depending on its version.
+ */
 function maskRefs(body: any): void {
   for (const point of [body?.checkpoint, ...(body?.checkpoints ?? [])]) {
     if (typeof point?.ref === "string") point.ref = point.ref.replace(/topic-[0-9a-f]{8}/, "topic-<id>");
+    if (typeof point?.createdAt === "string") point.createdAt = point.createdAt.replace(/\+00:00$/, "Z");
   }
 }
 
@@ -111,7 +115,7 @@ export function cases(target: Target, repo: string): Case[] {
   const { kept, keep, later } = memory();
   const real = repo !== "/unused";
   const projects = real ? dirname(repo) : "/unused";
-  if (real) writeRepositories(target, projects);
+  if (real) writeRepos(target, projects);
   if (real) mkdirSync(join(target.dataDir, "uploads"), { recursive: true });
   const s9 = join(projects, "s9");
   const byHand = join(projects, "s9-by-hand");

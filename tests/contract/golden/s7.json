@@ -276,7 +276,7 @@
   "body": {
    "exitCode": 143,
    "offset": 2,
-   "output": "held\nmake: *** [Makefile:5: hold] Terminated",
+   "output": "held <the words of make>",
    "processId": "<uuid>",
    "reason": "exit",
    "scriptName": "hold",
@@ -413,7 +413,7 @@
   "body": {
    "exitCode": 143,
    "offset": 2,
-   "output": "held\nmake: *** [Makefile:5: hold] Terminated",
+   "output": "held <the words of make>",
    "processId": "<uuid>",
    "reason": "exit",
    "scriptName": "hold",
