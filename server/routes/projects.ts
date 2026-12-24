@@ -24,7 +24,8 @@
 import type { AppContext, RouteHandler } from "../types";
 import { SlugConflictError, ProjectInUseError, ParentRefusedError } from "../services/project-store";
 import { isMergeMode, type MergeMode } from "../../shared/project-family";
-import type { PublishMode } from "../../shared/types";
+import type { PermissionPolicy, PublishMode } from "../../shared/types";
+import { MAX_PERMISSION_RULES_CHARS, isPermissionPolicy } from "../lib/permission-policy";
 import { unwatchGitDir } from "../git-watcher";
 import { unwatchProjectFiles } from "../file-watcher";
 import { existsSync, statSync, readFileSync, realpathSync } from "node:fs";
@@ -52,6 +53,8 @@ import { QUOTA_LIMIT_CHOICES } from "../../shared/usage-shapes";
 import { unpinProjectFromUiState } from "./topics-ui-state";
 import { parseSessionDefaultsPatch, projectSessionDefaults, sessionDefaultsView, writeProjectSessionDefaults } from "../lib/session-defaults";
 import { listProviders } from "../providers";
+import { isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { worldRefusal } from "../lib/permission-widening";
 
 /** `project:quota` to everyone (no path or name in the payload, same shape rule as `project:deleted`). */
 export function broadcastQuotaState(ctx: AppContext, projectId: string, points24h: number | null): void {
@@ -537,7 +540,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (icon !== null && icon.length > ICON_MAX) {
         return errorResponse(400, `icon too long (max ${ICON_MAX})`);
       }
-
+      { const looser = await worldRefusal(req, ctx.db as never, { addProjects: [{ path, permission_policy: null }] }, "registering a project that loosens its chats' permissions"); if (looser) return looser; }
       try {
         // Il progetto nasce nell'organizzazione dell'installazione e intestato a
         // chi lo sta creando (migration 092). Non è una scelta dell'utente: se
@@ -596,7 +599,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
         if (method === "PATCH") {
           const body = await readJSON(req);
           if (!body) return errorResponse(400, "body required");
-          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChat?: string | null } = {};
+          const patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; orgId?: string | null; publishMode?: PublishMode; channelChat?: string | null; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null } = {};
           if (body.channelChat !== undefined) {
             if (body.channelChat !== null && (typeof body.channelChat !== "string" || !/^[\w.:-]{1,64}$/.test(body.channelChat))) {
               return errorResponse(400, "channelChat must be null or a chat id");
@@ -608,6 +611,22 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
               return errorResponse(400, "publishMode must be github, publish-script or none");
             }
             patch.publishMode = body.publishMode;
+          }
+          // The reviewer's rules and the default belong to the person: an agent must not rewrite its own judge.
+          if ((body.permissionPolicy !== undefined || body.permissionRules !== undefined) && !(await isVerifiedPerson(req, ctx.db))) {
+            return json(personOnlyBody("changing the permission policy of a project"), 403);
+          }
+          if (body.permissionPolicy !== undefined) {
+            if (body.permissionPolicy !== null && !isPermissionPolicy(body.permissionPolicy)) {
+              return errorResponse(400, "permissionPolicy must be null, review, ask, auto-apply or yolo");
+            }
+            patch.permissionPolicy = body.permissionPolicy;
+          }
+          if (body.permissionRules !== undefined) {
+            if (body.permissionRules !== null && typeof body.permissionRules !== "string") return errorResponse(400, "permissionRules must be text or null");
+            const rules = typeof body.permissionRules === "string" ? body.permissionRules.trim() : "";
+            if (rules.length > MAX_PERMISSION_RULES_CHARS) return errorResponse(400, `permissionRules too long (max ${MAX_PERMISSION_RULES_CHARS})`);
+            patch.permissionRules = rules || null;
           }
           // L'interruttore incognito. Booleano stretto: un `"true"` di stringa o
           // un `1` NON valgono, perché un cast permissivo su una leva di
@@ -718,6 +737,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
           return json(project);
         }
         if (method === "DELETE") {
+          { const looser = await worldRefusal(req, ctx.db as never, { dropProjectId: idParams.id }, "deleting a project that tightens its chats' permissions"); if (looser) return looser; }
           try {
             // Capture the path before deletion so we can release the project's
             // git watcher (3 fs.watch handles opened lazily by GET /api/git/status).
@@ -751,6 +771,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (params && method === "POST") {
         const prima = projectStore.get(params.id);
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
+        { const looser = await worldRefusal(req, ctx.db as never, { dropProjectId: params.id }, "archiving a project that tightens its chats' permissions"); if (looser) return looser; }
         const project = projectStore.archive(params.id);
         if (!project) return errorResponse(404, "Project not found");
         // An archived project must leave the sidebar: its pin would keep the row alive.
@@ -766,6 +787,7 @@ export function createProjectsRouter(ctx: AppContext): RouteHandler {
       if (params && method === "POST") {
         const prima = projectStore.get(params.id);
         if (prima && !visibile(req, prima)) return errorResponse(404, "Project not found");
+        if (prima) { const looser = await worldRefusal(req, ctx.db as never, { addProjects: [{ path: prima.path, permission_policy: prima.permissionPolicy ?? null }] }, "restoring a project that loosens its chats' permissions"); if (looser) return looser; }
         const project = projectStore.restore(params.id);
         if (!project) return errorResponse(404, "Project not found");
         emit("project:updated", project);

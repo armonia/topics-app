@@ -336,6 +336,8 @@ export function createAppContext(baseDir: string): AppContext {
     // livello sbagliato, cioè chi ha scelto «chiede prima» si vedrebbe
     // evidenziato «fa tutto».
     if (row.autonomy_level) topic.autonomyLevel = row.autonomy_level;
+    // null = follows the project / global default (see lib/permission-policy.ts)
+    if (row.permission_policy) topic.permissionPolicy = row.permission_policy;
     if (row.provider) topic.provider = row.provider;
     if (row.model) topic.model = row.model;
     // topics_routing (AICTRL-01, migration 20260922180000). NULL omitted:
@@ -437,6 +439,7 @@ export function createAppContext(baseDir: string): AppContext {
         // una sessione che non può né agire né consegnare il piano. Vedi la
         // migration 081 e l'invariante dichiarata in lib/autonomy-mode.ts.
         $autonomy_level: topic.autonomyLevel || 'auto-apply',
+        $permission_policy: topic.permissionPolicy ?? null,
         $provider: topic.provider || null,
         $model: topic.model || null,
         // topics_routing (AICTRL-01, migration 20260922180000). null preserves

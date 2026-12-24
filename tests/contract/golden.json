@@ -615,6 +615,8 @@
    "ownerPersonId": "string",
    "parentId": "null",
    "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
    "publishMode": "string",
    "slug": "string",
    "updatedAt": "string"
@@ -883,6 +885,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -1382,6 +1385,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -2798,6 +2802,8 @@
      "ownerPersonId": "string",
      "parentId": "null",
      "path": "string",
+     "permissionPolicy": "null",
+     "permissionRules": "null",
      "publishMode": "string",
      "slug": "string",
      "updatedAt": "string"

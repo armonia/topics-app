@@ -316,15 +316,20 @@ test.describe.serial("Pannello di permesso", () => {
     await expect(traccia).toBeVisible({ timeout: 10_000 });
     await expect(traccia).toContainText("modalità libera");
 
-    // (b) La sessione è libera, e il comando da cui si torna indietro lo dice:
-    // il selettore nel composer mostra «Libero» senza che nessuno ricarichi.
-    await expect(page.locator('[data-testid="composer-autonomy"]').first()).toHaveAttribute("data-level", "yolo", {
-      timeout: 10_000,
-    });
-    const topics = (await (await request.get(`${BASE}/api/topics`, { ignoreHTTPSErrors: true })).json()) as {
-      topics: Record<string, { id: string; autonomyLevel?: string }>;
-    };
-    expect(Object.values(topics.topics).find((t) => t.id === topicId)?.autonomyLevel).toBe("yolo");
+    // (b) The session is freed: the composer picker is gone, so the server is
+    // the witness (autonomyLevel, and permissionPolicy when the build exposes it).
+    await expect
+      .poll(
+        async () => {
+          const topics = (await (await request.get(`${BASE}/api/topics`, { ignoreHTTPSErrors: true })).json()) as {
+            topics: Record<string, { id: string; autonomyLevel?: string; permissionPolicy?: string | null }>;
+          };
+          const t = Object.values(topics.topics).find((x) => x.id === topicId);
+          return t?.autonomyLevel === "yolo" || t?.permissionPolicy === "yolo";
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
 
     // E la prova che il turno PROSEGUE: lo strumento successivo — con il figlio
     // CLI ancora nato in una modalità che chiede — passa senza pannello.

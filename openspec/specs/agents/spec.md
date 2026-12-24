@@ -1319,6 +1319,13 @@ A `PATCH /api/topics/:id` that moves `autonomyLevel` toward less control (`ask` 
 - **WHEN** an unsigned response says `allow_always` or `allow_free`, or an unsigned POST adds a tool grant
 - **THEN** it answers 403 and a plain `allow` of the same request still passes
 
+No other write SHALL leave a chat looser than it was without that signature: archived chats count, because a card's chat is born archived. A write nobody can sign (an automatic project registration, a card moved to another board, auto-naming) SHALL go through and leave each chat it would loosen on the policy it had.
+
+#### Scenario: A card moves to a looser board
+- **GIVEN** a card whose chat follows a project at `ask`
+- **WHEN** the card is moved to a board whose project says `yolo`
+- **THEN** the chat moves with it and stays at `ask`
+
 ### Requirement: TITLES-CACHE-01 — A failed channel-titles fetch is retried by the next mount
 
 The channel titles are read once per window, but only a successful answer counts as the read. A non-ok response, or a body without `titles`, SHALL leave the cache empty so the next mount asks again; it SHALL NOT latch an empty object for the rest of the window.

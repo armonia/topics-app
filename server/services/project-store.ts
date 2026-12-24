@@ -13,9 +13,12 @@
  */
 
 import type { Database } from "bun:sqlite";
+import { writeKeepingPolicies } from "../lib/permission-policy";
 import type { Project } from "../types";
 import type { PublishMode } from "../../shared/types";
 import { randomUUID } from "node:crypto";
+import { isPermissionPolicy } from "../lib/permission-policy";
+import type { PermissionPolicy } from "../../shared/types";
 import { isMergeMode, refuseParent, type FamilyRow, type MergeMode, type ParentRefusal } from "../../shared/project-family";
 
 /** A `projects` row as SQLite returns it (snake_case, booleans as 0/1). */
@@ -34,6 +37,8 @@ interface ProjectRow {
   merge_mode: string | null;
   publish_mode: string | null;
   channel_chat: string | null;
+  permission_policy?: string | null;
+  permission_rules?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -74,11 +79,17 @@ export interface ProjectStore {
   get(id: string): Project | null;
   getBySlug(slug: string): Project | null;
   getByPath(path: string): Project | null;
+  /** `create` for a registration nobody signed: a chat the new project would loosen keeps its policy. */
+  createKeepingPolicies(input: Parameters<ProjectStore["create"]>[0]): Project;
   list(opts?: { archived?: boolean }): Project[];
   update(
     id: string,
     patch: {
       name?: string; color?: string | null; icon?: string | null; incognito?: boolean; publishMode?: PublishMode; channelChat?: string | null;
+      /** null = follows the app-wide default. */
+      permissionPolicy?: PermissionPolicy | null;
+      /** Plain-words rules for the permission reviewer; null/empty = none. */
+      permissionRules?: string | null;
       /** Moves a project into or out of org visibility. `null` = personal
        *  again, a live org id = shared with that org's members (subject to
        *  each member's grants). Missing = leave the existing value alone. */
@@ -120,7 +131,7 @@ export function createProjectStore(db: Database): ProjectStore {
     ),
     listAll: db.prepare<ProjectRow, []>(`SELECT * FROM projects ORDER BY updated_at DESC`),
     update: db.prepare(`
-      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode,
+      UPDATE projects SET name = $name, color = $color, icon = $icon, incognito = $incognito, publish_mode = $publish_mode, permission_policy = $permission_policy, permission_rules = $permission_rules,
                           org_id = $org_id, updated_at = $updated_at WHERE id = $id
     `),
     setArchived: db.prepare(
@@ -148,6 +159,8 @@ export function createProjectStore(db: Database): ProjectStore {
       mergeMode: row.merge_mode === "separa" ? "separa" : "accorpa",
       publishMode: row.publish_mode === "publish-script" || row.publish_mode === "none" ? row.publish_mode : "github",
       channelChat: row.channel_chat ?? null,
+      permissionPolicy: isPermissionPolicy(row.permission_policy) ? row.permission_policy : null,
+      permissionRules: row.permission_rules ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -212,6 +225,9 @@ export function createProjectStore(db: Database): ProjectStore {
       const row = stmts.getBySlug.get(slug);
       return row ? rowToProject(row) : null;
     },
+    createKeepingPolicies(input) {
+      return writeKeepingPolicies(db, () => this.create(input));
+    },
     getByPath(path) {
       const row = stmts.getByPath.get(path);
       return row ? rowToProject(row) : null;
@@ -234,6 +250,8 @@ export function createProjectStore(db: Database): ProjectStore {
         $icon: patch.icon !== undefined ? patch.icon : existing.icon,
         $incognito: patch.incognito !== undefined ? (patch.incognito ? 1 : 0) : existing.incognito,
         $publish_mode: patch.publishMode ?? existing.publish_mode ?? "github",
+        $permission_policy: patch.permissionPolicy !== undefined ? patch.permissionPolicy : existing.permission_policy ?? null,
+        $permission_rules: patch.permissionRules !== undefined ? patch.permissionRules : existing.permission_rules ?? null,
         $org_id: patch.orgId !== undefined ? patch.orgId : existing.org_id,
         $updated_at: now,
       });

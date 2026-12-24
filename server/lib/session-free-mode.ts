@@ -84,8 +84,11 @@ export function switchSessionToFree(ctx: FreeModeCtx, sessionKey: string): FreeM
   const topic = ctx.getTopicBySessionKey(sessionKey);
   if (!topic) return null;
   const previous = topic.autonomyLevel ?? null;
-  if (previous === FREE_AUTONOMY_LEVEL) return { topic, previous, changed: false };
+  if (previous === FREE_AUTONOMY_LEVEL && topic.permissionPolicy === FREE_AUTONOMY_LEVEL) return { topic, previous, changed: false };
   topic.autonomyLevel = FREE_AUTONOMY_LEVEL;
+  // The permission policy sits above the level: without this a topic that
+  // follows "Approva per me" would keep meeting the reviewer once freed.
+  topic.permissionPolicy = FREE_AUTONOMY_LEVEL;
   topic.updatedAt = new Date().toISOString();
   ctx.saveSingleTopic(topic);
   ctx.broadcastToAll({ type: 'topic:updated', topic });

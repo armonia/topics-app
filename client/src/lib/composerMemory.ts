@@ -28,7 +28,6 @@ export interface KeyValueStore {
 
 const LAST_PROVIDER_KEY = 'providerOverride:last';
 const LAST_EFFORT_KEY = 'effort:last';
-const LAST_AUTONOMY_KEY = 'autonomy:last';
 
 export function providerOverrideKey(topicId: string): string {
   return `providerOverride:${topicId}`;
@@ -108,15 +107,6 @@ export function rememberEffort(store: KeyValueStore, next: string | null): void 
   else store.removeItem(LAST_EFFORT_KEY);
 }
 
-export function readLastAutonomy(store: KeyValueStore): string | null {
-  const raw = store.getItem(LAST_AUTONOMY_KEY);
-  return raw || null;
-}
-
-export function rememberAutonomySelection(store: KeyValueStore, next: string | null): void {
-  if (next) store.setItem(LAST_AUTONOMY_KEY, next);
-  else store.removeItem(LAST_AUTONOMY_KEY);
-}
 
 /** Con cosa parte il picker su questa pane.
  *  Ordine: quello che il topic PERSISTE (server) → la scelta fatta su questa
@@ -173,7 +163,9 @@ export function seedAutonomy(args: {
   const { topicId, topicAutonomy, store } = args;
   if (topicAutonomy) return topicAutonomy;
   if (!isDraftTopicId(topicId)) return null;
-  return store.getItem(autonomyKey(topicId)) || readLastAutonomy(store);
+  // No fallback to the last used level: the picker is gone from the composer,
+  // so a stale choice could not be seen nor cleared and skipped the default.
+  return store.getItem(autonomyKey(topicId)) || null;
 }
 
 /** Due selezioni sono la stessa cosa? Serve a NON ricreare l'oggetto di stato

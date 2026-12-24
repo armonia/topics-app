@@ -144,7 +144,7 @@ export interface ControlDispatchDeps extends SessionControlDeps {
    *  to be born, instead of ending up in the workspace. Absent ⇒ the workspace. */
   listProjectDirs?: () => string[];
   /** To register the new project, which outside the workspace no scan picks up. */
-  projectStore?: Pick<ProjectStore, "getByPath" | "slugify" | "create"> | null;
+  projectStore?: Pick<ProjectStore, "getByPath" | "slugify" | "createKeepingPolicies"> | null;
   /**
    * Risolve un permalink a una tab. INIETTATA e non importata: il resolver vuole
    * il DB e il registro delle pane native, e questo modulo è volutamente senza
