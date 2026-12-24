@@ -4112,6 +4112,7 @@ dependencies = [
  "axum",
  "futures-core",
  "getrandom 0.3.4",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
