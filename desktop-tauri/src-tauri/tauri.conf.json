@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Topics",
-  "version": "2.5.153",
+  "version": "2.5.163",
   "identifier": "io.armonia.topics.tauri",
   "build": {
     "frontendDist": "../../public"
@@ -140,10 +140,14 @@
         "mimeType": "inode/directory"
       }
     ],
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
     "externalBin": [
       "binaries/topics-server",
       "binaries/pty-bridge",
-      "binaries/webrtc-bridge"
+      "binaries/webrtc-bridge",
+      "binaries/turn-host"
     ],
     "windows": {
       "nsis": {

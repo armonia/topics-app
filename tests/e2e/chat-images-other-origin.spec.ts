@@ -90,7 +90,8 @@ test("board: an image written in a comment is painted", async ({ page, request }
   const task = await (await request.post(`/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Card with a picture", status: "review" } })).json();
   try {
     const posted = await request.post(`/api/boards/${PROJECT_ID}/tasks/${task.id}/comments`, {
-      data: { content: `Pronta\n\n![Anteprima](/media/${FOLDER}/comment.png)`, quiet: true },
+      // `forPerson`: the picture is meant to be seen in the thread, not folded under «Details».
+      data: { content: `Pronta\n\n![Anteprima](/media/${FOLDER}/comment.png)`, quiet: true, forPerson: true },
     });
     expect(posted.ok()).toBe(true);
     await pageOffTheServer(page);

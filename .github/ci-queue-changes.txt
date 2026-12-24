@@ -182,6 +182,13 @@ push: pr-screens step Prepare the Rust turn host runs differently
 merge_group: unit-shard step Turn host contract on the Rust executable runs differently
 push: unit-shard step Turn host contract on the Rust executable runs differently
 
+# The Rust turn host ships as a sidecar: its stub joins the other three before `cargo check`.
+merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
+push: tauri step Stub sidecar binaries (cargo check existence gate) changed
+
+# Shard 0 also runs the crate's own `cargo test`, only when native/turn-host changed.
+merge_group: unit-shard step Prepare the Rust turn host changed
+push: unit-shard step Prepare the Rust turn host changed
 # The macOS bundle now names a fourth sidecar (turn-host): its placeholder joins the other three.
 merge_group: tauri step Stub sidecar binaries (cargo check existence gate) changed
 push: tauri step Stub sidecar binaries (cargo check existence gate) changed
@@ -189,3 +196,7 @@ merge_group: ink-budget step Frame and idle budgets (full speed) changed
 merge_group: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
 push: ink-budget step Frame and idle budgets (full speed) changed
 push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB) changed
+# No step changes here, but on a self-hosted runner check:ink now abstains (exit 2, a warning) instead of measuring: scripts/check-ink-latency.ts. The PR job ink-budget still blocks.
+# The server contract runs as a step of gates, on the queue and on push too (card 2a064bd3).
+merge_group: gates step Server contract (HTTP, WebSocket, SSE) runs differently
+push: gates step Server contract (HTTP, WebSocket, SSE) runs differently

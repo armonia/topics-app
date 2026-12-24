@@ -51,27 +51,7 @@ function describeTaskIdCandidates(candidates: TaskIdCandidate[]): string {
 }
 
 /**
- * The whole GET of a task by a reference that may be a short id: the card, a
- * 404, or the 409 with the candidates.
- */
-export function readTaskByRef(
-  db: Database,
-  ref: string,
-  projectId: string | undefined,
-  get: (id: string) => unknown,
-  json: (body: unknown, status?: number) => Response,
-): Response {
-  const exact = get(ref);
-  if (exact) return json(exact);
-  const found = resolveTaskIdRef(db, ref, projectId);
-  if ("conflict" in found) return json(found.conflict, 409);
-  const got = found.id !== ref ? get(found.id) : null;
-  if (!got) return json({ error: "task not found", code: "not_found" }, 404);
-  return json(got);
-}
-
-/**
- * The id a GET should read, for a reference that may be a short id. Anything
+ * The full id for a reference that may be a short id. Anything
  * that does not resolve to exactly one card is returned as it was, so the
  * caller's own not-found path still answers. Ambiguity is the one answer that
  * is not a 404: it comes back as the 409 body, with the candidates.

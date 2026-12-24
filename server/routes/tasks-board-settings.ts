@@ -3,6 +3,7 @@
  * sight-oks and settings. Moved out of `createBoardRoutes`
  * (server/routes/tasks-board.ts) as one block, behaviour unchanged.
  */
+import { isFallbackEngine } from "../../shared/fallback-engines";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AppContext } from "../types";
@@ -10,6 +11,7 @@ import type { TasksRouterOpts } from "./tasks-opts";
 import { canonicalBoardIdForPath } from "../lib/board-alias";
 import { projectIdForPath, type TaskService } from "../services/tasks";
 import { listDelegatedSightApprovals } from "../services/sight-ok-delegation";
+import { createLedger } from "../services/reconciler/ledger";
 import type { TaskDispatcher } from "../services/task-dispatcher";
 import { checkDispatchMachine } from "../services/board-dispatch-machine";
 import { canonicalProjectIdentity } from "../lib/project-identity";
@@ -126,6 +128,22 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
       }
     }
 
+    // THE CARD RECONCILER, per board (KANBAN-RECON-01): off by default, `shadow`
+    // reads and records beside today's code. `on` is refused: nothing here can act yet.
+    const bReconciler = matchRoute(pathname, "/api/boards/:projectId/reconciler");
+    if (bReconciler && (method === "GET" || method === "PUT")) {
+      try {
+        const ledger = createLedger(ctx.db);
+        const board = bReconciler.projectId;
+        if (method === "PUT") {
+          const mode = ((await readJSON(req)) as { mode?: unknown } | null)?.mode;
+          if (mode !== "off" && mode !== "shadow") return json({ error: "mode must be off or shadow", code: "invalid_input" }, 400);
+          ledger.setMode(board, mode, Date.now());
+        }
+        return json({ mode: ledger.modeOf(board), cards: ledger.cards(board), divergences: ledger.divergences(board) });
+      } catch (e) { return fail(e); }
+    }
+
     // Every close given by an independent reviewer, for a person to reread.
     const bDelegated = matchRoute(pathname, "/api/boards/:projectId/delegated-sight-oks");
     if (bDelegated && method === "GET") return json({ items: listDelegatedSightApprovals(ctx.db, bDelegated.projectId) });
@@ -238,7 +256,7 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
             dispatchOverflow: typeof body?.dispatchOverflow === "boolean" ? body.dispatchOverflow : undefined,
             dispatchStayLocal: typeof body?.dispatchStayLocal === "boolean" ? body.dispatchStayLocal : undefined,
             dispatchPlacement: body?.dispatchPlacement === "mac_first" || body?.dispatchPlacement === "cloud_first" ? body.dispatchPlacement : undefined,
-            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter((e: unknown) => e === "claude" || e === "codex" || e === "jcode") : undefined,
+            dispatchFallbackOrder: Array.isArray(body?.dispatchFallbackOrder) ? body.dispatchFallbackOrder.filter(isFallbackEngine) : undefined,
             dispatchClientBoard: typeof body?.dispatchClientBoard === "boolean" ? body.dispatchClientBoard : undefined,
             backlogTriage: typeof body?.backlogTriage === "boolean" ? body.backlogTriage : undefined,
             dispatchFanOut: typeof body?.dispatchFanOut === "number" ? body.dispatchFanOut : undefined,

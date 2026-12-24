@@ -6,13 +6,13 @@
  * server's own functions (`decide`, `recordTurnCreatedPaths`, `executeTool`),
  * called on the same inputs and environment the host saw, and the host's
  * `tool_result` must match it to the byte. Every home, workspace, checkout and
- * config is a temporary folder. Runs on the Rust executable unless
+ * config is a temporary folder. Runs on the release build unless
  * `TOPICS_TURN_HOST_CMD` names another host.
  *
  * @covers CCLI-04
  */
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { events, ON_BUN_HOST, RUST_HOST_CMD, startHost } from "./turn-host-harness";
+import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -22,6 +22,8 @@ import { CODING_TOOLS, executeTool } from "./tools";
 import { decide, recordTurnCreatedPaths } from "./permissions";
 import type { AutonomyLevel } from "../../../shared/types";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { bracketForms } from "../../../tests/helpers/bracket-forms";
+import { ORDINARY_PUSHES, FORCED_PUSHES } from "../../../tests/helpers/push-forms";
 
 const TOOLS = CODING_TOOLS.filter((t) => ["read_file", "write_file", "edit_file", "bash"].includes(t.name));
 const newDir = (prefix: string) => realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -54,7 +56,7 @@ function guardSpec(key: string, scen: string, workspace: string, extra: Record<s
 
 /** One turn through the pool, to its exit frame: the tool results in call order. */
 async function runTurn(fake: FakeAnthropic, scen: string, workspace: string, extra: Record<string, unknown>, env: Record<string, string> = {}) {
-  const h = startHost({ cmd: RUST_HOST_CMD, fakeApi: fake, env });
+  const h = startHost({ fakeApi: fake, env });
   h.send(`t1\t${guardSpec(`topic:${scen}`, scen, workspace, extra)}`);
   await h.until(() => h.of("t1").includes("\x01exit 0"), 60_000);
   const results = events(h.of("t1")).filter((e: Ev) => e.e === "tool_result") as Array<{ r: string; err?: boolean }>;
@@ -224,7 +226,7 @@ describe("turn host gate, live checkout", () => {
   });
   afterAll(async () => { await fake.close(); });
 
-  test.skipIf(ON_BUN_HOST)("a branch move or an index rewrite in the server's checkout is refused; the same in another repo runs", async () => {
+  test("a branch move or an index rewrite in the server's checkout is refused; the same in another repo runs", async () => {
     const guards = { productionRoot: live };
     const { results, home } = await runTurn(fake, "live-auto", live, { autonomy: "auto-apply", guards });
     const expected = serverVerdicts(callsIn(), "auto-apply", live, guards, home);
@@ -234,7 +236,7 @@ describe("turn host gate, live checkout", () => {
     expect(branch).not.toContain("topics/");
   }, 90_000);
 
-  test.skipIf(ON_BUN_HOST)("yolo does not lift it", async () => {
+  test("yolo does not lift it", async () => {
     const guards = { productionRoot: live };
     const calls = [bash("git checkout -q -b topics/yolo"), bash("git log -1 --format=%s")];
     const { results, home } = await runTurn(fake, "live-yolo", live, { autonomy: "yolo", guards });
@@ -330,6 +332,7 @@ const PARITY_FORMS = [
  * Quoted text bash evaluates again (`let 'a[$(…)]=1'`) is refused as unreadable by both.
  */
 const HIDE = `R=r; M=m; $R$M -rf ${nowhere}`;
+const BRACKETS = bracketForms(HIDE, HIDE.replace("$R$M", "rm"));
 const ARITHMETIC_FORMS = [
   HIDE,
   `[[ -n $(${HIDE}) ]]`,
@@ -402,6 +405,8 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     fake = await startFakeAnthropic({
       "parity-forms": [{ tools: PARITY_FORMS.map(ghost) }, { text: "ran" }],
       "parity-arithmetic": [{ tools: ARITHMETIC_FORMS.map(ghost) }, { text: "ran" }],
+      "parity-push": [{ tools: [...FORCED_PUSHES, ...ORDINARY_PUSHES].map(ghost) }, { text: "ran" }],
+      "parity-brackets": [{ tools: [...BRACKETS.refused, ...BRACKETS.allowed].map(ghost) }, { text: "ran" }],
       "parity-live": [{ tools: liveForms() }, { text: "ran" }],
       "parity-created": [...created(createdWs).map((c) => ({ tools: [c] })), { text: "ran" }],
     });
@@ -416,6 +421,22 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expectSameVerdicts(results, expected);
   }, 90_000);
 
+  test("a push that forces, deletes or mirrors gets the server's verdict and message, an ordinary one runs", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-push", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts([...FORCED_PUSHES, ...ORDINARY_PUSHES].map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.filter(Boolean)).toHaveLength(FORCED_PUSHES.length);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("a lone [ is test: its options pass, code in it and after it gets the server's verdict", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "parity-brackets", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts([...BRACKETS.refused, ...BRACKETS.allowed].map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.map(Boolean)).toEqual([...BRACKETS.refused.map(() => true), ...BRACKETS.allowed.map(() => false)]);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
   test("code inside arithmetic and [[ ]] gets the server's verdict and message", async () => {
     const ws = outsideTemp("ws-");
     const { results, home } = await runTurn(fake, "parity-arithmetic", ws, { autonomy: "auto-apply" });
@@ -426,7 +447,7 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expectSameVerdicts(results, expected);
   }, 90_000);
 
-  test.skipIf(ON_BUN_HOST)("a heredoc opener, a quoted index file or a byte order mark do not hide a branch move in the live checkout", async () => {
+  test("a heredoc opener, a quoted index file or a byte order mark do not hide a branch move in the live checkout", async () => {
     const guards = { productionRoot: live };
     const { results, home } = await runTurn(fake, "parity-live", live, { autonomy: "auto-apply", guards });
     const expected = serverVerdicts(liveForms(), "auto-apply", live, guards, home);

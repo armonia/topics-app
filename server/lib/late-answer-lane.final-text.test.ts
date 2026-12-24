@@ -29,7 +29,7 @@ function bench(rowContent: string, rowBlocks: ContentBlock[]) {
     broadcast: () => {}, finalText: (m) => (typeof (m as { result?: unknown })?.result === "string" ? (m as { result: string }).result : null),
     saveEvery: 10, onOpen: () => {}, onClose: () => {},
   });
-  const handler = guardFinalizedTurn({ onDone: () => {} } as unknown as StreamHandler, () => true, lane) as StreamHandler;
+  const handler = guardFinalizedTurn({ onDone: () => {}, onAborted: () => {}, onToolResult: () => {} } as unknown as StreamHandler, () => true, lane) as StreamHandler;
   return { state, blocks, handler };
 }
 
@@ -56,5 +56,20 @@ describe("final text after a close from outside", () => {
     b.handler.onDone?.({ result: "Already here." } as never);
     expect(b.state.content).toBe("Already here.");
     expect(b.state.saved.length).toBe(0);
+  });
+
+  test("a command's result after the close, then the end: the last round's prose already on the row is not written again", () => {
+    const b = bench("First. Second. ", [{ kind: "text", text: "First. " } as ContentBlock, tool("t1"), { kind: "text", text: "Second. " } as ContentBlock, tool("t2")]);
+    b.handler.onToolResult?.("t2", "stopped", true as never);
+    b.handler.onAborted?.({ result: "Second. " } as never);
+    expect(b.state.content).toBe("First. Second. ");
+    expect(b.blocks.filter((x) => x.kind === "text")).toHaveLength(2);
+  });
+
+  test("a command's result after the close, then an end with prose the row lacks: it is kept", () => {
+    const b = bench("First. ", [{ kind: "text", text: "First. " } as ContentBlock, tool("t1")]);
+    b.handler.onToolResult?.("t1", "ok");
+    b.handler.onDone?.({ result: "The answer." } as never);
+    expect(b.state.content).toBe("First. \n\nThe answer.");
   });
 });

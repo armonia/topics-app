@@ -8,15 +8,15 @@
 //! Only a request that never left (connection refused) or a 502/503 from a
 //! server not yet ready is sent again: a restart can land while the server
 //! runs the tool, and a blind retry would run a send or a post twice. Any
-//! other failure answers "outcome unknown" and the model decides. The one
-//! exception is `ask_user_question`: the same question asked twice is one panel,
-//! and the answer is kept on the row, so a server that dies holding it is asked
-//! again. A Stop ends the wait.
+//! other failure answers "outcome unknown" and the model decides. The
+//! exceptions are the calls that wait on the server for a person or for the
+//! board's checks (`asked_again`): a server that dies holding one is asked
+//! again, under the same `callId`. A Stop ends the wait.
 //!
 //! The Topics tools (`TOOL_HANDLERS`) take the same road: the host sends a
 //! name listed in `spec.topicsTools` (and only with `spec.topics` set, as
 //! `opts.topics && isTopicsTool`) to `POST <server.baseUrl>/api/topics-tools/call`, body
-//! `{ name, input, sessionKey, profile }` from `spec.topics`. The server runs
+//! `{ name, input, sessionKey, profile, callId }` from `spec.topics`. The server runs
 //! `executeTopicsTool` there and answers in the same shape; images in a result
 //! (`browser_screenshot` with `inline`, or an MCP tool's) come back as
 //! `images: [{ mediaType, data, label }]` and reach the model as image blocks.
@@ -117,14 +117,13 @@ fn images_of(result: &Value, name: &str) -> Vec<crate::images::RawImage> {
 }
 
 /// The client for the Topics server: it serves https with a self-signed certificate on loopback.
-fn client() -> Option<reqwest::Client> {
+pub fn client() -> Option<reqwest::Client> {
     reqwest::Client::builder().danger_accept_invalid_certs(true).build().ok()
 }
 
 fn max_wait() -> Duration {
-    // The Bun host's name first, then the one this host had alone.
     let set = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|n| *n > 0);
-    let ms = set("TOPICS_NATIVE_HOST_MCP_WAIT_MS").or_else(|| set("TOPICS_TURN_HOST_MCP_WAIT_MS")).unwrap_or(DEFAULT_WAIT_MS);
+    let ms = set("TOPICS_TURN_HOST_MCP_WAIT_MS").unwrap_or(DEFAULT_WAIT_MS);
     Duration::from_millis(ms)
 }
 
@@ -164,10 +163,10 @@ pub async fn call(spec: &Value, name: &str, input: &Value, abort: watch::Receive
     post(spec, "/api/mcp/call", "MCP call", name, body, abort).await
 }
 
-/// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool` on Bun.
+/// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool`.
 pub async fn call_topics(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
     let topics = &spec["topics"];
-    let mut body = json!({"name": name, "input": input, "sessionKey": topics["sessionKey"]});
+    let mut body = json!({"name": name, "input": input, "sessionKey": topics["sessionKey"], "callId": call_id()});
     if let Some(profile) = topics["profile"].as_str() {
         body["profile"] = json!(profile);
     }
@@ -183,18 +182,48 @@ pub async fn load_skill(spec: &Value, input: &Value, abort: watch::Receiver<Opti
     post(spec, "/api/skills/load", "skill load", "skill", body, abort).await
 }
 
+/// The identity of one call, the same at every attempt: the mail register answers
+/// a key it already decided instead of asking the person again (`mailDeliveryKey`).
+fn call_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    format!("{nanos:x}-{:x}-{n:x}", std::process::id())
+}
+
+/// The Topics tools that may be called again after the server died holding them,
+/// because what they wait for is kept or asked anew, never done twice:
+/// `ask_user_question` (the same question is one panel, the answer is on its
+/// row), `send_mail` (one key, one send), `google_call` (a write asks the person
+/// before it runs) and a delivery through `update_task` (the server resumes the
+/// checks of the same card). Their loops live in `outbound-tools.ts` and
+/// `board-tools.ts` and die with the server that runs them.
+fn asked_again(name: &str, input: &Value) -> bool {
+    match name {
+        CHILD_FORBIDDEN | "send_mail" | "google_call" => true,
+        "update_task" => input["status"] == "review",
+        _ => false,
+    }
+}
+
 /// An attempt that lasted this long was held by a live server: its loss starts a new outage.
 const HELD_FOR: Duration = Duration::from_secs(5);
 
-/// A tool call to the server at `path`, retried while it provably never left, or while it is a question for the person.
+/// How long a refused token is worth sending again. A restarted server listens
+/// before it writes its new token (`boot/post-listen.ts`), and refuses the old
+/// one meanwhile; past this the refusal is about something else.
+const REFUSED_FOR: Duration = Duration::from_secs(60);
+
+/// A tool call to the server at `path`, retried while it provably never left, while it is one that may be `asked_again`,
+/// or while the server refuses the token: that check comes before any tool runs, so nothing is done twice.
 async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
     let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
     let url = format!("{base}{path}");
     let Some(http) = client() else { return err(format!("{what} failed: no HTTP client")) };
-    // Only the question is safe to send twice: nothing runs but the wait for the person.
-    let repeatable = path == "/api/topics-tools/call" && name == CHILD_FORBIDDEN;
+    let repeatable = path == "/api/topics-tools/call" && asked_again(name, &body["input"]);
     // The budget is for the outage, not for the call: a question can wait for hours before a restart.
     let mut down_since: Option<Instant> = None;
+    let mut refused_since: Option<Instant> = None;
     let mut wait: u64 = 250;
     loop {
         if abort.borrow().is_some() {
@@ -218,11 +247,18 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
             }
             sent = exchange => sent,
         };
+        let refused = matches!(&sent, Ok((status, _)) if status.as_u16() == 401);
+        if !refused {
+            refused_since = None;
+        }
         let not_ready: String = match sent {
+            Ok(_) if refused && refused_since.get_or_insert_with(Instant::now).elapsed() <= REFUSED_FOR.min(max_wait()) => {
+                "daemon token refused (401)".to_string()
+            }
             Ok((status, _)) if status.as_u16() == 502 || status.as_u16() == 503 => {
                 format!("server unavailable ({})", status.as_u16())
             }
-            // The server went away while it held the question.
+            // The server went away while it held the call.
             Ok((status, Err(e))) if repeatable && status.is_success() => e.to_string(),
             Ok((status, bytes)) => {
                 let parsed: Option<Value> = bytes.ok().and_then(|b| crate::json_text::parse_bytes(&b).ok());
@@ -282,6 +318,17 @@ mod tests {
         assert!(is_topics_tool(&spec, "get_goal"));
         assert!(!is_topics_tool(&spec, "read_file"));
         assert!(!is_topics_tool(&json!({"topics":null,"topicsTools":["get_goal"]}), "get_goal"));
+    }
+
+    #[test]
+    fn only_a_wait_kept_by_the_server_is_asked_again() {
+        for name in ["ask_user_question", "send_mail", "google_call"] {
+            assert!(asked_again(name, &json!({})), "{name}");
+        }
+        assert!(asked_again("update_task", &json!({"status":"review"})));
+        assert!(!asked_again("update_task", &json!({"status":"todo"})));
+        assert!(!asked_again("add_comment", &json!({"status":"review"})));
+        assert_ne!(call_id(), call_id());
     }
 
     #[test]

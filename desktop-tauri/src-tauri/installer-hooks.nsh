@@ -4,7 +4,7 @@
 ; process before it overwrites the install directory: CheckIfAppIsRunning, in the
 ; bundler's own utils.nsh, finds and kills "${MAINBINARYNAME}.exe" and nothing
 ; else. Every sidecar declared in bundle.externalBin (topics-server, pty-bridge,
-; webrtc-bridge) keeps running: pty-bridge holds the terminals' named pipe open,
+; webrtc-bridge, turn-host) keeps running: pty-bridge holds the terminals' named pipe open,
 ; so Windows keeps its image file locked, the template's `File /a` cannot
 ; overwrite it, and a SILENT install skips that one file and still exits 0.
 ;
@@ -40,6 +40,7 @@ Var TopicsSkippedSidecar
 !define TOPICS_SIDECAR_1 "topics-server.exe"
 !define TOPICS_SIDECAR_2 "pty-bridge.exe"
 !define TOPICS_SIDECAR_3 "webrtc-bridge.exe"
+!define TOPICS_SIDECAR_4 "turn-host.exe"
 
 ; Close one sidecar and wait, up to 5 s, for its file to become writable again.
 ; The wait is not paranoia: the process dies asynchronously and its image handle
@@ -91,6 +92,7 @@ Var TopicsSkippedSidecar
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_4}"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -98,6 +100,7 @@ Var TopicsSkippedSidecar
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_4}"
   ${If} $TopicsSkippedSidecar != ""
     ; 5 is ERROR_ACCESS_DENIED, which is what actually happened.
     SetErrorLevel 5
@@ -113,4 +116,5 @@ Var TopicsSkippedSidecar
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_4}"
 !macroend

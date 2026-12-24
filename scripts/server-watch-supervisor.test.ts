@@ -54,10 +54,26 @@ function readPid(path: string): number {
   return Number.parseInt(readFileSync(path, "utf8").trim(), 10);
 }
 
+// The scripts publish their pid with `echo > file`, which truncates before it
+// writes: a read in that window is empty, and "empty" is not a new process.
+function hasNewPid(path: string, previous: number): boolean {
+  if (!existsSync(path)) return false;
+  const pid = readPid(path);
+  return pid > 0 && pid !== previous;
+}
+
 function lastPid(path: string): number {
   const lines = readFileSync(path, "utf8").trim().split("\n");
   return Number.parseInt(lines.at(-1) ?? "0", 10);
 }
+
+/**
+ * A line for the looping fakes: leave once orphaned for longer than any test of
+ * this file may run. Not at once: these tests assert that PRODUCTION code stops
+ * the fake, and one that left as soon as its parent died would pass them for it.
+ */
+const LEAVE_WHEN_LONG_ORPHANED =
+  'kill -0 "$PPID" 2>/dev/null || { : "${orphaned_at:=$SECONDS}"; [ $((SECONDS - orphaned_at)) -lt 90 ] || exit 0; }';
 
 function makeFixture(): {
   root: string;
@@ -98,7 +114,8 @@ function makeFixture(): {
 echo $$ >> "$FAKE_FSWATCH_PIDS"
 trap '' TERM
 trap 'exit 0' INT
-while :; do
+while [ -d "${root}" ]; do
+  ${LEAVE_WHEN_LONG_ORPHANED}
   if [ -f "$FAKE_EVENT_FILE" ]; then
     rm -f "$FAKE_EVENT_FILE"
     echo 1
@@ -228,8 +245,7 @@ describe("production server watcher supervision", () => {
       process.kill(firstWatcher, "SIGKILL");
       await waitUntil(
         () =>
-          existsSync(fixture.watcherPidfile) &&
-          readPid(fixture.watcherPidfile) !== firstWatcher &&
+          hasNewPid(fixture.watcherPidfile, firstWatcher) &&
           lastPid(fixture.watchProcessIds) !== initialWatchProcess,
         "watcher was not restored",
       );
@@ -451,8 +467,7 @@ wait
         () =>
           alive(gatePid) &&
           alive(helperPid) &&
-          existsSync(fixture.watcherPidfile) &&
-          readPid(fixture.watcherPidfile) !== firstWatcher,
+          hasNewPid(fixture.watcherPidfile, firstWatcher),
         () =>
           `detached gate state: gate=${alive(gatePid)} helper=${alive(helperPid)} watcher=${existsSync(fixture.watcherPidfile) ? readFileSync(fixture.watcherPidfile, "utf8").trim() : "none"} first=${firstWatcher} supervisor=${supervisor.exitCode}`,
         5_000,
@@ -516,8 +531,7 @@ wait
       () =>
         existsSync(fixture.supervisorPidfile) &&
         readPid(fixture.supervisorPidfile) === successor.pid &&
-        existsSync(fixture.watcherPidfile) &&
-        readPid(fixture.watcherPidfile) !== firstWatcher &&
+        hasNewPid(fixture.watcherPidfile, firstWatcher) &&
         lastPid(fixture.watchProcessIds) !== firstWatchProcess,
       "successor watcher tree did not acquire both leases",
       5_000,
@@ -542,7 +556,10 @@ wait
       `#!/bin/bash
 echo $$ > "$STUBBORN_PIDFILE"
 trap '' TERM
-while :; do sleep 1; done
+while [ -d "${fixture.root}" ]; do
+  ${LEAVE_WHEN_LONG_ORPHANED}
+  sleep 1
+done
 `,
     );
     chmodSync(stubbornWatcher, 0o755);

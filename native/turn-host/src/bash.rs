@@ -7,10 +7,8 @@
 //! whole tree, not the shell alone. Output is merged in arrival order and kept
 //! as head plus tail while it comes in; its last part goes out live on the
 //! journal (`tool_update`) while the command runs. The deadline can be frozen and thawed
-//! by pid (the swap freezer of the server).
-//!
-//! Not ported: the machine-wide slot of heavy commands (the broker fails open
-//! on any trouble, so skipping it only drops the queueing).
+//! by pid (the swap freezer of the server). A heavy command stands in the
+//! machine-wide line first (`heavy.rs`); its deadline starts when it does.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -330,6 +328,8 @@ pub(crate) struct Job<'a> {
     pub env: Vec<(String, String)>,
     /// The command line announced on the journal (`cmd_start`/`cmd_end`); none for a search the server runs.
     pub announce: Option<&'a str>,
+    /// The server whose line a heavy `announce` stands in before it starts; none = it just runs.
+    pub line: Option<&'a str>,
     /// The tool call its running output is shown under (`tool_update`); none = nothing goes out live.
     pub live: Option<&'a str>,
     /// The line added after the kill notice when the deadline expires.
@@ -354,7 +354,7 @@ pub(crate) async fn run_command(
     mut ctl: mpsc::UnboundedReceiver<CmdControl>,
     emit: &mut (dyn FnMut(Value) + Send),
 ) -> Ran {
-    let Job { argv, cwd, timeout, env, announce, live, kill_note } = job;
+    let Job { argv, cwd, timeout, env, announce, line, live, kill_note } = job;
     if abort.borrow().is_some() {
         return Ran { out: CANCELLED.into(), code: None, cancelled: true };
     }
@@ -369,6 +369,14 @@ pub(crate) async fn run_command(
                 cancelled: false,
             }
         }
+    }
+    // Held to the end of this function: dropped with the command's answer.
+    let _place = match (line, announce) {
+        (Some(server), Some(command)) => crate::heavy::place_for(server, command, &abort).await,
+        _ => None,
+    };
+    if abort.borrow().is_some() {
+        return Ran { out: CANCELLED.into(), code: None, cancelled: true };
     }
     let mut cmd = tokio::process::Command::new(&argv[0]);
     cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env);
@@ -512,7 +520,7 @@ pub async fn run(
     input: &Value,
     workspace: &Path,
     home: &Path,
-    session: &str,
+    spec: &Value,
     abort: watch::Receiver<Option<String>>,
     ctl: mpsc::UnboundedReceiver<CmdControl>,
     emit: &mut (dyn FnMut(Value) + Send),
@@ -532,8 +540,9 @@ pub async fn run(
         argv: priority_argv(vec![shell.to_string_lossy().into_owned(), "-lc".into(), guarded_command(command, &crate::tools::normalized(workspace))]),
         cwd: &cwd,
         timeout: timeout_ms(&input["timeout"]),
-        env: agent_env(Some(session), home),
+        env: agent_env(Some(spec["sessionKey"].as_str().unwrap_or("unknown")), home),
         announce: Some(command),
+        line: spec["server"]["baseUrl"].as_str(),
         live: Some(call),
         kill_note: Some(TIMEOUT_HINT),
     };
@@ -589,7 +598,7 @@ mod tests {
         let (_abort_tx, abort) = watch::channel(None);
         let (_ctl_tx, ctl) = mpsc::unbounded_channel();
         let started = std::time::Instant::now();
-        let out = rt.block_on(run("call", &input, &dir, &dir, "s", abort, ctl, &mut |_: Value| {}));
+        let out = rt.block_on(run("call", &input, &dir, &dir, &json!({"sessionKey": "s"}), abort, ctl, &mut |_: Value| {}));
         // The drop counts: on Windows it waits for the blocking pipe readers, so a
         // survivor still holding the output shows up as time here.
         drop(rt);

@@ -4697,13 +4697,15 @@ archive (shown archived, pinned) SHALL NOT play the exit.
 ### Requirement: LAYOUT-43 — Un progetto aperto è una card, e le tre voci di navigazione stanno su una riga
 
 Nella barra laterale un progetto aperto SHALL avvolgere le sue righe figlie in una
-card sola (lo stesso `sectionIsland` dei pannelli della sidebar di progetto). Le
+card sola (il fondo e il rientro dei pannelli della sidebar di progetto). Il raggio
+degli angoli di un progetto SHALL essere lo stesso chiuso e aperto, quello di una
+riga (8 px). Le
 figlie SHALL avere il nome sulla colonna del nome del progetto, «ora» su una sola
 colonna destra. Lungo tutta la lista SHALL esserci UNA sola distanza fra ciò che è
 disegnato, il passo della colonna (`COLUMN_GAP`, 6 px), a ogni larghezza: fra le
 tessere di navigazione e il primo progetto, fra un progetto e l'altro, sotto
 l'intestazione di un progetto aperto, fra due righe qualsiasi (aperta, chiusa, con
-anteprima, card annidata sotto una chat, Board) e sotto l'ultima riga. Sul telefono
+anteprima, card annidata sotto una chat) e sotto l'ultima riga. Sul telefono
 le righe vanno da bordo a bordo come l'intestazione e il passo resta quello della riga
 (44 px), tutto bersaglio. Da 768 px in su il riquadro di una riga SHALL essere alto
 32 px e stare 4 px dentro la card per lato, e quello di una chat aperta SHALL essere
@@ -4712,8 +4714,16 @@ card SHALL finire tutte sulla stessa linea a destra, quelle di primo livello ini
 sulla stessa linea a sinistra, e una card annidata iniziare sotto il nome della sua
 chat. La freccia dell'accordion SHALL stare a
 destra del titolo, mai sotto le azioni che compaiono al passaggio del puntatore.
-Una sotto-tab «Board» SHALL comparire dentro la card solo se il progetto ha task
-aperti sulla board, e aprire la kanban filtrata su quel progetto. Automazioni,
+Un tastino Board SHALL comparire sulla riga del progetto, sulla STESSA linea del
+nome (dal 23/12: né sotto-tab né seconda linea; l'altezza della riga non cambia),
+a progetto aperto o chiuso, solo se il progetto ha task aperti sulla board. Porta
+i contatori per stato della tab Board del progetto. Il nome ha la precedenza: se
+i contatori non ci stanno tutti, il tastino SHALL mostrare il glifo e il più
+urgente (aspetta te, poi in lavorazione, poi in attesa) e aprire una tendina con
+il dettaglio di tutti e «Apri Board»; se ci stanno, un clic apre la kanban
+filtrata su quel progetto. Un numero non SHALL mai essere tagliato, i comandi
+della riga non SHALL mai coprire il tastino, e al tocco la sua area di 44 px non
+SHALL prendere spazio al nome. Automazioni,
 Agenti e Board SHALL stare su UNA riga di bersagli uguali, alti e larghi almeno
 44 px, 6 px fra l'uno e l'altro, senza andare a capo a 402 px; una voce vuota non
 si disegna. Al tocco la freccia del progetto SHALL essere un bersaglio di 44 px.
@@ -4746,12 +4756,17 @@ cerchio di chiusura SHALL stare accanto al glifo, sulla sua linea di mezzo: col 
 al posto dei numeri, al tocco (sempre disegnato) dopo il numero. Nessun indicatore SHALL coprire il glifo, né il cerchio di chiusura un
 numero.
 
+#### Scenario: aprire un progetto non cambia il raggio
+- **GIVEN** un progetto aperto e uno chiuso nella barra laterale
+- **WHEN** si misura il raggio della riga chiusa e della card aperta
+- **THEN** i due raggi SHALL essere uguali, 8 px
+
 #### Scenario: un progetto con quattro chat e tre task, uno senza task
 
 - **GIVEN** due progetti aperti, uno con quattro chat e tre task, uno senza task
 - **WHEN** la barra laterale si disegna a 402, 768 e 1440 px
 - **THEN** nessuna figlia esce dalla card del suo progetto, la freccia sta a destra
-  del titolo, la sotto-tab Board c'è solo nel primo, e le tre voci di
+  del titolo, il tastino Board c'è solo nella riga del primo, e le tre voci di
   navigazione stanno alla stessa altezza, ognuna almeno 44x44
 - **AND** l'intestazione del progetto aperto ha margine zero e sta a filo della
   card in alto, a sinistra e a destra, con lo stesso padding e la stessa altezza
@@ -4765,7 +4780,7 @@ numero.
 #### Scenario: una sola distanza
 
 - **GIVEN** tre progetti nella barra laterale, con chat aperte, chiuse e con anteprima,
-  una chat con due card annidate aperte e la riga Board
+  una chat con due card annidate aperte
 - **WHEN** la barra laterale si disegna sul telefono (390 px) e sul desktop (1440 px)
 - **THEN** ogni distanza verticale misura 6 px: tessere e primo progetto, progetto e
   progetto, intestazione e prima riga, riga e riga, ultima riga e fondo della card

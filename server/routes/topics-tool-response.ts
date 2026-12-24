@@ -12,7 +12,7 @@ import { isPlanApprovalAnswer } from "../lib/plan-approval";
 import { decodeCol } from "../../shared/message-blob";
 import { getSavingHold } from "../services/saving-hold";
 import { approvalComment, approvalsInAnswer, cleanApproveTaskIds, type CardApprovalOutcome } from "../lib/chat-card-approval";
-import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { isPersonByInterface, personOnlyBody } from "../lib/person-signature";
 import { answersConfirm, isOutboundConfirmationTool, outboundHoldOfSession } from "../lib/outbound-gate";
 
 /** POST /api/chat/tool-response: resume a paused AskUserQuestion / MCP elicitation. */
@@ -134,11 +134,12 @@ export function createToolResponseRoutes(
       // announced in the window, and then nothing is written: never "the last
       // row" instead.
       const toolRowId = rowCarryingTool(recentRows, toolCallId, decodeCol);
-      // THE CONFIRMATION OF A MAIL OR A GOOGLE WRITE IS THE PERSON'S, SIGNED: an agent that clicks its own
-      // confirm button would send what nobody read. Cancelling, and any other answer, stays open to everyone.
+      // THE CONFIRMATION OF A MAIL OR A GOOGLE WRITE IS ONE CLICK FROM THE INTERFACE, no signature: the
+      // person ruled these are ordinary things to let an AI do. A request carrying an agent credential is
+      // still refused. Cancelling, and any other answer, stays open to everyone.
       const confirmsASend = response.kind === 'questions' && answersConfirm(response.answers)
         && ((!!toolRowId && isOutboundConfirmationTool(storedToolCall(recentRows, toolCallId, decodeCol)?.name)) || outboundHoldOfSession(sessionKey));
-      if (confirmsASend && !(await isVerifiedPerson(req, db))) {
+      if (confirmsASend && !isPersonByInterface(req, db)) {
         return json(personOnlyBody("confirming a mail or a Google write"), 403);
       }
       // And in the timeline of the turn that asked, if it still writes: its

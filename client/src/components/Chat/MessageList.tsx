@@ -874,9 +874,13 @@ export function MessageList({
    * still at the bottom. A wheel up and a new row in the same frame trip it:
    * chat-scroll.spec :271 was red 4/10 on WebKit with that `scrollTo` in the
    * trace. Every scroll of Virtuoso goes through the scroller's `scrollTo`,
-   * so that is where a jump to the bottom is refused while `userHeld` holds
-   * (a palette jump excepted). None of our pins gets here in that state: they
-   * ask `shouldPin`, release the hold first, or stop on `userTouchedRef`.
+   * so that is where a move DOWN is refused while `userHeld` holds (a palette
+   * jump excepted). Any move down, not only one that ends near the bottom:
+   * Virtuoso aims at the last ROW, and under it lies the composer's height. A
+   * field grown by 330 px put that row 330 px from the bottom, the guard let it
+   * through, and a reader 30 px up was taken back (WebKit in CI, 23/12). None
+   * of our pins gets here in that state: they ask `shouldPin`, release the hold
+   * first, or stop on `userTouchedRef`.
    */
   useEffect(() => {
     const el = scrollerEl;
@@ -884,8 +888,8 @@ export function MessageList({
     const native = el.scrollTo.bind(el);
     const guarded = (optionsOrX?: ScrollToOptions | number, y?: number): void => {
       const top = typeof optionsOrX === 'object' ? optionsOrX?.top : y;
-      const toBottom = top != null && top > el.scrollTop && top >= el.scrollHeight - el.clientHeight - AT_BOTTOM_TOLERANCE_PX;
-      if (toBottom && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending()) return;
+      const down = top != null && top > el.scrollTop;
+      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending()) return;
       if (typeof optionsOrX === 'object' || optionsOrX === undefined) native(optionsOrX);
       else native(optionsOrX, y ?? 0);
     };
@@ -1284,6 +1288,9 @@ export function MessageList({
   /** A list grown out of the empty state has nothing to settle behind a
    *  curtain (see `shownEmptyTopicRef`): its rows are the ones just sent. */
   const curtainUp = !listSettled && !grewFromEmpty;
+  /** Nothing to show yet and the emptiness is not known either: a chat the
+   *  device knows empty is already centred, and a skeleton under it would lie. */
+  const waitingForFirstRows = currentLoading && currentMessages.length === 0 && !composerCentered;
   /** Quando questa chat si è aperta. Lo scrive l'effetto qui sotto, che gira
    *  al montaggio e a ogni cambio di topic — cioè in tutti e soli i momenti in
    *  cui «apertura» vuol dire qualcosa. */
@@ -1829,6 +1836,7 @@ export function MessageList({
           readerUp = gesto;
         }
       }
+      const moved = st !== lastScrollTopRef.current;
       lastScrollTopRef.current = st;
       disclosure.consumeSlack(el);
       // Kept for `completeOutOfSight`: once the pane is hidden its geometry
@@ -1844,7 +1852,10 @@ export function MessageList({
       // chi è risalito di 60px non l'ha mai fatta scattare, quindi non c'era
       // nessun `reached-bottom` a chiudere il giro — e la chat sarebbe rimasta
       // senza aggancio per il resto della sessione.
+      // Only by ARRIVING there: a `scroll` event of a view that has not moved
+      // yet (ours, sent to make Virtuoso render) let go of a wheel just turned.
       if (
+        moved &&
         authorityRef.current.userHeld &&
         el.scrollHeight - st - el.clientHeight <= BOTTOM_RELEASE_PX
       ) {
@@ -2254,13 +2265,13 @@ export function MessageList({
           e il passaggio dall'uno all'altra era esso stesso un salto. And ONE JSX
           position: two positions remounted it 25-70 ms after its first paint
           (UI audit 2026-09-29, core:F07). */}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
         <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
+      {waitingForFirstRows ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
            blocco del composer: i due si centrano insieme e scivolano insieme in
            fondo al primo messaggio. Stando qui — in cima al contenitore che

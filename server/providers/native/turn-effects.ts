@@ -1,13 +1,13 @@
 /**
  * The server-wide state a detached native turn changes from its own process.
  *
- * A turn in `turn-host.ts` runs the same agent loop as before, and that loop
- * writes to registries that live in module memory: the provider hold and the
- * plan usage (`lib/provider-hold.ts`), and the commands it runs
- * (`lib/native-command-registry.ts`). In the host those writes land in the
- * host's own copy, which nobody reads: the dispatcher kept starting cards into
- * a spent plan window, and the swap freezer could not see a single native
- * command. So the host journals each change and the server applies it here.
+ * A turn in the turn host (the Rust binary, `native/turn-host`) changes state
+ * the server keeps in module memory: the provider hold and the plan usage
+ * (`lib/provider-hold.ts`), and the commands it runs
+ * (`lib/native-command-registry.ts`). Without the server's copy the dispatcher
+ * kept starting cards into a spent plan window, and the swap freezer could not
+ * see a single native command. So the host journals each change and the
+ * server applies it here.
  *
  * Replays are the catch: after a restart the whole journal is read again, and
  * an old reading must not overwrite a newer one. Every event carries its time
@@ -19,18 +19,14 @@ import {
   clearProviderHold,
   lastApiAnswerMs,
   liftApiDownHold,
-  onPlanUsage,
-  onProviderHold,
   planUsage,
   providerHold,
   recordPlanUsage,
   setProviderHold,
-  type ProviderHold,
   type UsageWindowKind,
 } from "../../lib/provider-hold";
 import { registerNativeCommand } from "../../lib/native-command-registry";
 import type { PlanUsage } from "../../../shared/provider-hold";
-import { watchNativeCommands } from "./tools";
 import type { JournalEvent } from "./turn-journal";
 
 /** A control line the server sends to the host on stdin. */
@@ -40,46 +36,6 @@ export type HostControl =
   | { t: "thaw"; pid: number; frozenMs: number }
   /** A message the person wrote meanwhile, for the next round (`lib/turn-steer.ts`). */
   | { t: "steer"; item: SteerItem };
-
-/**
- * Host side: journal every change to the shared registries until the returned
- * function is called. `seed` is the server's hold at spawn, so a round that
- * goes through can lift it here (`releaseHoldIfFreed` only re-reads the
- * windows while a hold is in force) and the lift reaches the server.
- */
-export function journalHostEffects(
-  emit: (ev: JournalEvent) => void,
-  seed: ProviderHold | null = null,
-  /** Pool host only: the turn whose commands these are (a host serves several). */
-  sessionKey?: string,
-): () => void {
-  if (seed && seed.untilMs > Date.now()) setProviderHold({ untilMs: seed.untilMs, window: seed.window, reason: seed.reason });
-  // A lift names what it lifted: the host's copy can be stale (an api-down
-  // seed while the server has since set a plan hold), and a bare "null" let
-  // the host's outage lift drop the server's plan hold with no measure.
-  let had = providerHold();
-  const offHold = onProviderHold((h) => {
-    const at = Date.now();
-    if (h) emit({ e: "hold", at, hold: { untilMs: h.untilMs, window: h.window, reason: h.reason } });
-    else if (had) emit({ e: "hold", at, hold: null, lifted: { window: had.window, untilMs: had.untilMs } });
-    had = h;
-  });
-  const offUsage = onPlanUsage((u) => {
-    if (u) emit({ e: "plan_usage", at: u.observedAtMs, u: { fiveHour: u.fiveHour, sevenDay: u.sevenDay } });
-  });
-  const ownPids = new Set<number>();
-  const offCommands = watchNativeCommands({
-    started: (c) => {
-      if (sessionKey !== undefined) {
-        if (c.sessionKey !== sessionKey) return;
-        ownPids.add(c.pid);
-      }
-      emit({ e: "cmd_start", pid: c.pid, command: c.command, at: c.startedAt });
-    },
-    ended: (pid) => { if (sessionKey === undefined || ownPids.has(pid)) { ownPids.delete(pid); emit({ e: "cmd_end", pid }); } },
-  });
-  return () => { offHold(); offUsage(); offCommands(); };
-}
 
 /**
  * Server side: applies a turn's journaled effects. `control` reaches the host

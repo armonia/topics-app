@@ -287,10 +287,10 @@ export function credentialsFor(account?: string): (pin?: string) => Promise<Clou
 }
 
 /** The 5-hour and 7-day utilization of one vdm account (0..100), read with its own token; null = unreadable. */
-export async function switcherAccountQuota(account: string): Promise<{ fiveHour: number | null; sevenDay: number | null; resetsAtMs: number | null } | null> {
+export async function switcherAccountQuota(account: string): Promise<{ fiveHour: number | null; sevenDay: number | null; resetsAtMs: number | null; weekResetsAtMs: number | null } | null> {
   const { fetchUsage } = await import("../native/usage-window");
   const u = await fetchUsage(accountOAuth(account).accessToken, fetch, async () => null).catch(() => null);
   if (!u) return null;
   const resets = [u.fiveHour, u.sevenDay].filter((w) => w && w.utilization >= 95).map((w) => w!.resetsAtMs ?? 0);
-  return { fiveHour: u.fiveHour?.utilization ?? null, sevenDay: u.sevenDay?.utilization ?? null, resetsAtMs: resets.length ? Math.max(...resets) : null };
+  return { fiveHour: u.fiveHour?.utilization ?? null, sevenDay: u.sevenDay?.utilization ?? null, resetsAtMs: resets.length ? Math.max(...resets) : null, weekResetsAtMs: u.sevenDay?.resetsAtMs ?? null };
 }

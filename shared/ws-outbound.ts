@@ -336,6 +336,9 @@ const streamCatchupSchema = z.looseObject({
     at: z.number(),
   })),
   slow: z.optional(z.boolean()),
+  // A turn re-adopted after a restart: the frame replaces the bubble, its
+  // empty fields included (`ActiveStream.replayedBlocks`).
+  reattached: z.optional(z.boolean()),
 }); // toolCalls, blocks, content, thinking, isThinking are optional rich fields.
 
 // ---- Project events --------------------------------------------------------
@@ -823,6 +826,7 @@ const hubLiveSchema = z.looseObject({
   topic: z.enum(['pace', 'mac', 'services', 'attesa', 'alerts', 'gates', 'automations', 'projects', 'forecast', 'pc']), // allow-italian: hub topic names
   data: z.optional(z.unknown()),
   error: z.optional(z.string()),
+  down: z.optional(z.literal(true)),
   at: z.number(),
 });
 
@@ -925,6 +929,11 @@ const openQuestionsUpdatedSchema = z.looseObject({
 const openProjectSchema = z.looseObject({
   type: z.literal('open-project'),
   projectPath: z.string(),
+});
+
+const openTabSchema = z.looseObject({
+  type: z.literal('open-tab'),
+  path: z.string(),
 });
 
 const topicsReorderedSchema = z.looseObject({
@@ -1094,6 +1103,8 @@ const taskUsageLiveSchema = z.looseObject({
   taskId: z.string(),
   turnStartedAt: z.number(),
   baseMs: z.number(),
+  // The run is open but waits (a question, a permission, a freeze): the time stands still.
+  held: z.optional(z.boolean()),
   liveTokens: z.number(),
   model: z.nullable(z.string()),
   // «Sta ancora inquadrando il task»: primo turno, card ancora intatta. Facoltativo
@@ -1232,6 +1243,9 @@ const boardGlobalCapSchema = z.looseObject({
   // server that predates the setting sends nothing, and the panel keeps the
   // default rather than reading the announcement as "switched off".
   checksMemFloorGB: z.optional(z.number()),
+  // The global default engine and fallback order, sent only when one was written.
+  dispatchModel: z.optional(z.string()),
+  dispatchFallbackOrder: z.optional(z.nullable(z.array(z.string()))),
 });
 
 const boardSettingsSchema = z.looseObject({
@@ -1437,14 +1451,34 @@ const attentionSnapshotSchema = z.looseObject({
 });
 
 /**
- * Every subject that is not idle, at every open of a socket of the person:
- * the client REPLACES its attention store with it (ATTN-07). Owner-only.
+ * Every subject that is not idle, and the idle ones that still say something
+ * (unread messages), at every open of a socket of the person and once after a
+ * start with much to say: the client REPLACES its attention store with it
+ * (ATTN-07). Owner-only.
  * Sender `server/attention/store.ts` (`attentionInitFrame`), through the WS
  * open burst in `server.ts`.
  */
 const attentionInitSchema = z.looseObject({
   type: z.literal('attention:init'),
   rows: z.array(attentionSnapshotSchema),
+});
+
+const noticeSoundSchema = z.looseObject({ id: z.string(), volume: z.number(), repeat: z.number() });
+
+/** `NoticeRoute` (`shared/notice-routing.ts`): what the receiving person's preferences say of an announce. */
+const noticeRouteSchema = z.looseObject({ mac: z.boolean(), phone: z.boolean(), sound: z.nullable(noticeSoundSchema) });
+
+/**
+ * «Send a test», to the windows of the person who asked. The one that draws it
+ * answers on `POST /api/notifications/test/:id/answer`. Sender
+ * `server/notices/test-notice.ts`.
+ */
+const noticeTestSchema = z.looseObject({
+  type: z.literal('notice:test'),
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  sound: z.nullable(noticeSoundSchema),
 });
 
 /**
@@ -1465,6 +1499,8 @@ const attentionUpdatedSchema = z.looseObject({
     body: z.string(),
     tag: z.string(),
     url: z.string(),
+    noticeType: z.optional(z.string()),
+    route: z.optional(noticeRouteSchema),
   })),
   bornSeen: z.optional(z.boolean()),
   history: z.optional(notificationRowSchema),
@@ -1640,6 +1676,7 @@ const OUTBOUND_SCHEMAS = {
   'goal:updated': goalUpdatedSchema,
   'open-questions:updated': openQuestionsUpdatedSchema,
   'open-project': openProjectSchema,
+  'open-tab': openTabSchema,
   'topics:reordered': topicsReorderedSchema,
   'ui-state:init': uiStateInitSchema,
   'scripts:output': scriptsOutputSchema,
@@ -1685,6 +1722,7 @@ const OUTBOUND_SCHEMAS = {
   'auth:shares-changed': authSharesChangedSchema,
   // Cronologia delle notifiche
   // Lo stato di attenzione (notifications-redesign)
+  'notice:test': noticeTestSchema,
   'attention:init': attentionInitSchema,
   'attention:updated': attentionUpdatedSchema,
   'attention:history': attentionHistorySchema,
@@ -1745,7 +1783,9 @@ export const OUTBOUND_FRAME_CLASSES: Record<OutboundType, OutboundFrameClass> = 
   'message': 'topic',
   'message:media': 'topic',
   'message:new': 'global',
+  'notice:test': 'global',
   'open-project': 'global',
+  'open-tab': 'global',
   'pane:focus-suggest': 'global',
   'pong': 'global',
   'server:restarting': 'global',

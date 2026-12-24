@@ -45,24 +45,22 @@ pub enum Table {
     Week,
 }
 
-/// The widest a tab stop may go: `menuTextMax` of the original tray (540 - 104). AppKit puts about 103 pt of
-/// image and margins around a row's text, and past this the menu grows wider than its cards; the original
-/// itself notes that beyond ~460 the menu clips (ClaudeUsage.swift, agents table).
-#[cfg(test)]
-pub const TAB_MAX: f64 = 436.0;
+/// What AppKit puts around a row's text: margins, icon, submenu arrow or the ⌘ keys (102 pt measured, 2 spare).
+const ROW_CHROME: f64 = 104.0;
+/// The widest the text of a native row may be: past it the menu grows wider than its cards, empty on their right.
+pub const TAB_MAX: f64 = crate::tray_menu_pic::MENU_W as f64 - ROW_CHROME;
 
 impl Table {
     pub fn tabs(self) -> &'static [f64] {
         match self {
             Table::Plain => &[],
-            Table::Projects => &[238.0, 280.0, 322.0, 366.0, 436.0],
-            // The original's [275, 330, 405, 470] ended 34 pt past the margin, where the menu clips; the same
-            // steps (55, 75, 65) are squeezed to 56, 62, 56 so the memory column ends on 436 like the projects'.
-            Table::Procs => &[262.0, 318.0, 380.0, 436.0],
-            Table::RemoteProcs => &[380.0, 436.0],
-            Table::Agents => &[145.0, 235.0, 315.0, 436.0],
-            Table::AgentWork => &[300.0, 436.0],
-            Table::Week => &[225.0, 315.0, 405.0],
+            // the width of each column is the step to the next stop, the last one always the edge
+            Table::Projects => &[TAB_MAX - 198.0, TAB_MAX - 156.0, TAB_MAX - 114.0, TAB_MAX - 58.0, TAB_MAX],
+            Table::Procs => &[TAB_MAX - 174.0, TAB_MAX - 118.0, TAB_MAX - 56.0, TAB_MAX],
+            Table::RemoteProcs => &[TAB_MAX - 56.0, TAB_MAX],
+            Table::Agents => &[TAB_MAX - 291.0, TAB_MAX - 201.0, TAB_MAX - 121.0, TAB_MAX],
+            Table::AgentWork => &[TAB_MAX - 136.0, TAB_MAX],
+            Table::Week => &[TAB_MAX - 211.0, TAB_MAX - 121.0, TAB_MAX - 31.0],
         }
     }
 }
@@ -193,13 +191,16 @@ impl Snapshot {
         }
         let backup = live_backup.or_else(|| backup_cache.and_then(|p| std::fs::read_to_string(p).ok()));
         let live = http_get(base, "/api/live");
+        let procs = http_get(base, "/api/mac/procs");
+        // The CPU only fills the rows of the census: without one, nothing is asked.
+        let cpu = procs.as_ref().map(|_| cpu::cpu_by_pid(base)).unwrap_or_default();
         // The icons are read here, on the poller's thread: never when the menu opens.
         fetch_project_icons(base, &live);
         Snapshot {
             board: http_get(base, "/api/board"),
             overview: http_get(base, "/api/overview"),
             heavy: http_get(base, "/api/heavy"),
-            procs: http_get(base, "/api/mac/procs"),
+            procs,
             automations: http_get(base, "/api/automations/summary"),
             live,
             gates: http_get(base, "/api/gates"),
@@ -207,7 +208,7 @@ impl Snapshot {
             primary_machines: crate::tray_menu_actions::daemon_get("/api/machines"),
             trust: http_get(base, "/api/mac/trust"),
             profiles: http_get(&crate::tray_menu_actions::switchboard_base(), "/api/profiles"),
-            cpu: cpu_by_pid(),
+            cpu,
             backup_set: backup.is_some(),
             backup,
             memory_sync_set: memory_sync.is_some(),
@@ -255,18 +256,10 @@ fn fetch_project_icons(base: &str, live: &Option<String>) {
     }
 }
 
-/// CPU of every process on this computer, as the system's `ps` reports it.
-fn cpu_by_pid() -> std::collections::HashMap<u32, f64> {
-    let Ok(out) = std::process::Command::new("ps").args(["-A", "-o", "pid=,pcpu="]).output() else { return Default::default() };
-    parse_ps(&String::from_utf8_lossy(&out.stdout))
-}
-
-pub(crate) fn parse_ps(text: &str) -> std::collections::HashMap<u32, f64> {
-    text.lines().filter_map(|l| {
-        let mut f = l.split_whitespace();
-        Some((f.next()?.parse().ok()?, f.next()?.replace(',', ".").parse().ok()?))
-    }).collect()
-}
+#[path = "tray_menu_cpu.rs"]
+mod cpu;
+#[cfg(test)]
+pub(crate) use cpu::parse_ps;
 
 pub(crate) fn parse(body: &Option<String>) -> Value {
     body.as_deref().and_then(|b| serde_json::from_str(b).ok()).unwrap_or(Value::Null)
@@ -717,8 +710,8 @@ pub(crate) fn automation_nodes(body: &Option<String>, now_secs: i64, offset: i64
     if let Some(c) = v.get("calendar") {
         let next = c.get("next").filter(|x| !s(x, "title").is_empty());
         let when = next.and_then(|x| x.get("at").and_then(Value::as_i64)).map(|at| format!(" · {}", when_text(at, now_secs, offset)));
-        // the count and the time on the row, the next event's title whole on the small line under it: a title is
-        // free text, and on the row it ran past the menu or was cut
+        // the count and the time on the row, the next event's title on the small line under it, where the menu
+        // shortens it to its own width
         let mut cells = vec![format!("In calendario · {}{}", n(c, "count") as i64, when.unwrap_or_default())];
         cells.extend(next.map(|x| second_line(s(x, "title"))));
         out.push(with_icon("sf:calendar", Node::Row { id: "open:calendar".into(), cells, header: false, table: Table::Plain, look: Look::default(), children: Vec::new() }));

@@ -17,7 +17,7 @@ import { shardFileBody } from "./e2e-plan-shards.ts";
 
 const REPO = resolve(import.meta.dir, "..");
 // Only the spec with a real red in the queue and a cure card; the other five of the first draft are out.
-const LISTED: string[] = [];
+const LISTED = ["sw-navigation-preload.spec.ts"];
 const allSpecs = readdirSync(resolve(REPO, "tests/e2e")).filter((f) => f.endsWith(".spec.ts")).sort();
 const entries = loadQuarantine();
 const exists = (s: string) => existsSync(resolve(REPO, "tests/e2e", s));
@@ -105,9 +105,10 @@ describe("the expiry", () => {
     expect(check([e], "2026-12-28", () => true).code).toBe(1);
     expect(check([e], "2026-12-27", () => true).code).toBe(0);
   });
-  test("the command exits 0 for the real list today", () => {
-    const r = spawnSync("bun", ["run", "scripts/e2e-quarantine-cli.ts", "check", "--today", "2026-12-20"], { cwd: REPO, encoding: "utf8" });
-    expect(r.status).toBe(0);
+  test("the command exits 1 for the real list with a date past the expiry, 0 today", () => {
+    const run = (day: string) => spawnSync("bun", ["run", "scripts/e2e-quarantine-cli.ts", "check", "--today", day], { cwd: REPO, encoding: "utf8" });
+    expect(run("2026-12-28").status).toBe(1);
+    expect(run("2026-12-23").status).toBe(0);
   });
   test("a missing list file or a list without an entries array is an error, not an empty list", () => {
     const dir = mkdtempSync(resolve(tmpdir(), "e2e-q-"));

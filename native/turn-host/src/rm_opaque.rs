@@ -2,7 +2,7 @@
 //! (`rm-guard-opaque.ts`): an opaque command word (`$X -rf /etc`), and code
 //! handed over as a string that is not all literal.
 
-use crate::js_path::{relative, resolve, resolve_abs};
+use crate::js_path::{from_bash, relative, resolve, resolve_abs};
 use crate::rm_guard::parts_of;
 use crate::shell_lexer::{Part, Word};
 
@@ -131,7 +131,7 @@ pub fn looks_destructive(args: &[Word], literal: impl Fn(&Word) -> Option<String
         if allowed(&value) {
             continue;
         }
-        let abs = if value.starts_with('/') { Some(resolve_abs(&value)) } else { cwd.map(|c| resolve(c, &value)) };
+        let abs = if value.starts_with('/') { Some(resolve_abs(&from_bash(&value))) } else { cwd.map(|c| resolve(c, &value)) };
         let Some(abs) = abs else {
             if value.split('/').any(|s| s == "..") {
                 return true;

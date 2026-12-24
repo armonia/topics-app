@@ -116,6 +116,7 @@ function measurement(
           "cmdk-open": gesture(25),
           "cmdk-filter": gesture(35),
           "menu-open": gesture(20),
+          "menu-close": gesture(20),
           "pane-open": gesture(30),
           "board-open": gesture(25),
           "project-switch": gesture(40),

@@ -1,5 +1,5 @@
 /**
- * @covers HUBBR-03
+ * @covers HUBBR-03, HUBBR-04
  *
  * The client keeps the hub's live data as the socket delivers it, seeds it
  * once from `/api/hub-live`, and never lets an older reading overwrite a newer
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import {
-  _adoptForTests, _everReadForTests, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, _subscribeForTests, refreshHubLive,
+  _adoptForTests, _everReadForTests, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, _subscribeForTests, hubFetch, refreshHubLive,
 } from './hubLive';
 
 afterEach(() => {
@@ -92,5 +92,57 @@ describe('HUBBR-03: hub live data in the client', () => {
     await refreshHubLive();
     expect(_readForTests().attesa?.data).toEqual({ items: [] }); // allow-italian: hub topic name
     off();
+  });
+});
+
+describe('HUBBR-04: a silent hub is not asked', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => { globalThis.fetch = realFetch; });
+
+  /** The bridge, counted: whatever reaches it is a request the page made to the hub. */
+  function bridge(): string[] {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      return new Response('{"ok":true}');
+    }) as typeof fetch;
+    return asked;
+  }
+
+  it('the first frame of a hub that went down drops every topic at once', () => {
+    for (const topic of ['pace', 'automations', 'pc']) _adoptForTests({ type: 'hub:live', topic, data: {}, at: 1 });
+    _adoptForTests({ type: 'hub:live', topic: 'pace', error: 'hub down', down: true, at: 2 });
+    expect(Object.values(_readForTests()).some((e) => e?.data !== undefined)).toBe(false);
+  });
+
+  it('one unreadable topic leaves the others as they are', () => {
+    _adoptForTests({ type: 'hub:live', topic: 'mac', data: { cpu: 1 }, at: 1 });
+    _adoptForTests({ type: 'hub:live', topic: 'pace', error: 'hub answered 500', at: 2 });
+    expect(_readForTests().mac?.data).toEqual({ cpu: 1 });
+  });
+
+  it('down: the reads fail without a request, after asking Topics once whether the hub is back', async () => {
+    const asked = bridge();
+    let snapshots = 0;
+    _setSnapshotFetchForTests(async () => { snapshots++; return new Response(JSON.stringify({ pace: { error: 'hub down', at: 5 } })); });
+    _adoptForTests({ type: 'hub:live', topic: 'pace', error: 'hub down', down: true, at: 5 });
+    const answers = await Promise.all([hubFetch('/api/hub/board'), hubFetch('/api/hub/hub-config')]);
+    expect(answers.map((r) => r.ok)).toEqual([false, false]);
+    expect(asked).toEqual([]);
+    expect(snapshots).toBe(1);
+  });
+
+  it('back up: the same read asks the hub, with no reload', async () => {
+    const asked = bridge();
+    _setSnapshotFetchForTests(async () => new Response(JSON.stringify({ pace: { data: [], at: 6 } })));
+    _adoptForTests({ type: 'hub:live', topic: 'pace', error: 'hub down', down: true, at: 5 });
+    expect((await hubFetch('/api/hub/board')).ok).toBe(true);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('nothing known yet: the read asks', async () => {
+    const asked = bridge();
+    await hubFetch('/api/hub/hub-config');
+    expect(asked).toHaveLength(1);
   });
 });

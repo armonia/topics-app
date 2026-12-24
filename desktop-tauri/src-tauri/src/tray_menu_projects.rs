@@ -34,6 +34,13 @@ fn idle_text(ms: f64) -> String {
     if ms >= 86_400_000.0 { format!("{} g", (ms / 86_400_000.0) as i64) } else { dur_text(ms) }
 }
 
+/// `idle_text` for the state column, which has room for one unit: «ora», «12 min», «1 h», «23 g». The page of allow-italian: quoted menu wording
+/// the project says it in full.
+fn idle_short(ms: f64) -> String {
+    let m = (ms / 60_000.0) as i64;
+    if m < 1 { "ora".into() } else if m < 60 { format!("{m} min") } else if ms < 86_400_000.0 { format!("{} h", m / 60) } else { idle_text(ms) }
+}
+
 /// Tokens as the original tray writes them: 36 k, 1,4 M.
 fn tok_text(t: f64) -> String {
     if t >= 1e6 { format!("{} M", comma(t / 1e6, 1)) } else if t >= 1e3 { format!("{} k", (t / 1e3).round() as i64) } else { format!("{}", t as i64) }
@@ -105,7 +112,7 @@ fn state_cell(p: &Value, now_ms: i64, uniform_brake: bool) -> String {
         return "⏱ coda".into();
     }
     match last_seen_at(p) {
-        Some(at) => format!("☾ {}", idle_text((now_ms - at).max(0) as f64)),
+        Some(at) => format!("☾ {}", idle_short((now_ms - at).max(0) as f64)),
         None => "–".into(),
     }
 }

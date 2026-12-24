@@ -136,9 +136,11 @@ async function seedWorstCaseTask(request: import("@playwright/test").APIRequestC
     })) as { id: string };
     createdTasks.push(`${PROJECT_ID}:${sub.id}`);
   }
+  // `forPerson`: an agent comment is otherwise a note folded under «Details», and these rows must fill the thread.
   for (let i = 0; i < 30; i++) {
     await api(request, "post", `/api/boards/${PROJECT_ID}/tasks/${task.id}/comments`, {
       content: `Commento ${i + 1}: una nota di lavoro lunga quanto basta a riempire il thread.`,
+      forPerson: true,
     });
   }
   await api(request, "patch", `/api/boards/${PROJECT_ID}/tasks/${task.id}`, { previewImage: previewPath });
