@@ -8,7 +8,7 @@ use serde_json::json;
 use topics_server_browser::socket::{serve, webrtc_sidecar, ChromiumPane, PaneHub};
 use topics_server_browser::state::StateStore;
 use topics_server_browser::{slice, EngineHooks, Viewport};
-use topics_server_browser_api::{PanesHandle, ToolCaches};
+use topics_server_browser_api::{EngineSupport, PanesHandle};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::Ctx;
 
@@ -57,24 +57,30 @@ fn persist_navigation(ctx: &Ctx, context: &str, url: &str, viewport: Viewport) {
 
 fn hooks(app: &Arc<App>, hub: &Arc<PaneHub>) -> EngineHooks {
     let (viewers, before) = (hub.clone(), hub.clone());
-    let (ctx, registry): (Ctx, Weak<App>) = (app.ctx.clone(), Arc::downgrade(app));
+    let ctx: Ctx = app.ctx.clone();
+    // The routes' crate is installed after this one: looked up when a hook fires.
+    let support = |registry: &Weak<App>| registry.upgrade().and_then(|app| app.services.find::<EngineSupport>());
+    let (destroyed, resolving) = (Arc::downgrade(app), Arc::downgrade(app));
+    let refuse = EngineHooks::default().resolve_url;
     EngineHooks {
         broadcast: Arc::new(move |context, message| viewers.broadcast(context, &message)),
         on_navigate: Arc::new(move |context, url, viewport| persist_navigation(&ctx, context, url, viewport)),
         // A context recreated under the same id must not act on the old refs.
         on_destroy: Arc::new(move |context| {
-            if let Some(caches) = registry.upgrade().and_then(|app| app.services.find::<ToolCaches>()) {
-                caches.clear(context);
+            if let Some(support) = support(&destroyed) {
+                (support.forget_context)(context);
             }
+        }),
+        // Without the routes there is no media allowlist: local files are refused.
+        resolve_url: Arc::new(move |url| match support(&resolving) {
+            Some(support) => (support.resolve_url)(url),
+            None => refuse(url),
         }),
         rewrite_dom_event: Arc::new(topics_server_agents_around::api::rewrite_dom_event_resources),
         before_open: Arc::new(move |context| {
             let hub = before.clone();
             Box::pin(async move { hub.before_context(&context).await })
         }),
-        // The local-file policy of `browser-local-file-url.ts` has no media
-        // allowlist to ask yet: the default refuses local files.
-        ..EngineHooks::default()
     }
 }
 
