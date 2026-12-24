@@ -1,4 +1,5 @@
-//! The ACP provider against a stub agent written in `sh`.
+//! The ACP provider as the registry gets it, on a real database, against a stub
+//! agent written in `sh`. Its own behaviour is compared with Bun in `parity/`.
 #![cfg(unix)]
 
 mod common;
@@ -8,10 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{deps, sql, FakeHost, Heard, Scratch};
-use serde_json::json;
+use serde_json::{json, Value};
 use topics_server_providers::api::{AbortReason, ChatMessage, ChatRole, CompletionOptions, Provider, SendOptions};
-use topics_server_remote_agents::acp::{AcpProvider, Config, Timings};
-use topics_server_remote_agents::adapter::Adapter;
+use topics_server_remote_agents::acp::Limits;
+use topics_server_remote_agents::adapter::{acp_provider, Adapter};
 
 /// Speaks ACP v1. A prompt containing `wait` is answered only at the cancel,
 /// `die` ends the process.
@@ -45,23 +46,23 @@ while IFS= read -r line; do
 done
 "#;
 
-fn stub(scratch: &Scratch, extra: &[&str]) -> Config {
+fn stub(scratch: &Scratch, extra: &[&str]) -> Value {
     let script = scratch.path("agent.sh");
     std::fs::write(&script, AGENT).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let mut args = vec![scratch.path("log")];
     args.extend(extra.iter().map(|s| s.to_string()));
-    Config { name: "stub".into(), command: script, args, ..Default::default() }
+    json!({"type": "acp", "name": "stub", "command": script, "args": args})
 }
 
 fn log(scratch: &Scratch) -> String {
     std::fs::read_to_string(scratch.path("log")).unwrap_or_default()
 }
 
-fn provider(scratch: &Scratch, config: Config) -> (Arc<Adapter>, topics_server_remote_agents::host::Deps) {
+fn provider(scratch: &Scratch, config: Value) -> (Arc<Adapter>, topics_server_remote_agents::host::Deps) {
     let deps = deps(scratch, FakeHost::default());
-    let timings = Timings { previous_settle: Duration::from_secs(3), kill_grace: Duration::from_millis(500), ..Timings::default() };
-    (Arc::new(Adapter::new(Arc::new(AcpProvider::with_timings(config, deps.clone(), timings)))), deps)
+    let limits = Limits { previous_prompt: Duration::from_secs(3), kill_grace: Duration::from_millis(500), ..Limits::default() };
+    (Arc::new(Adapter::acp(acp_provider(&config, deps.clone(), limits).unwrap())), deps)
 }
 
 async fn send(provider: &Arc<Adapter>, key: &str, message: &str) -> Heard {

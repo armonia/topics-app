@@ -10,7 +10,11 @@ use topics_server_providers::api::{
     SendOutcome, StreamEvent,
 };
 
-use crate::acp::{AcpProvider, Config};
+use crate::acp::agents::AgentSpec;
+use crate::acp::helpers::ChatMessage as AcpMessage;
+use crate::acp::process::Env;
+use crate::acp::{AcpProvider, Limits};
+use crate::acp_host::DbHost;
 use crate::cloud::creds::Endpoints;
 use crate::cloud::session::Timings;
 use crate::cloud::ClaudeCloudProvider;
@@ -21,23 +25,50 @@ use crate::provider::{Event, EventSink, Provider, SendOptions};
 /// passes around in, a provider of the registry out. Not started.
 pub fn build(config: &Value, deps: Deps, endpoints: Arc<Endpoints>) -> Result<Arc<dyn api::Provider>, String> {
     let text = |key: &str| config[key].as_str().map(str::to_string);
-    let inner: Arc<dyn Provider> = match config["type"].as_str() {
-        Some("acp") => Arc::new(AcpProvider::new(Config::from_json(config)?, deps)),
-        Some("claude-cloud") => Arc::new(ClaudeCloudProvider::new(text("account"), text("model"), endpoints, deps, Timings::default())),
-        other => return Err(format!("Unknown provider type: {}", other.unwrap_or("undefined"))),
+    match config["type"].as_str() {
+        Some("acp") => Ok(Arc::new(Adapter::acp(acp_provider(config, deps, Limits::default())?))),
+        Some("claude-cloud") => {
+            Ok(Arc::new(Adapter::cloud(ClaudeCloudProvider::new(text("account"), text("model"), endpoints, deps, Timings::default()))))
+        }
+        other => Err(format!("Unknown provider type: {}", other.unwrap_or("undefined"))),
+    }
+}
+
+/// The ACP provider of an `AcpProviderConfig` object, on the server's database.
+/// Must run inside the server's tokio runtime: its writes go there.
+pub fn acp_provider(config: &Value, deps: Deps, limits: Limits) -> Result<AcpProvider, String> {
+    let text = |key: &str| config[key].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let spec = AgentSpec {
+        name: text("name").ok_or("acp: the config has no name")?,
+        command: text("command").ok_or("acp: the config has no command")?,
+        args: config["args"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect(),
+        env: config["env"].as_object().map(|env| env.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()),
     };
-    Ok(Arc::new(Adapter::new(inner)))
+    let env = Env::new(deps.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    let host = DbHost::new(deps).map_err(|e| format!("acp: {e}"))?;
+    Ok(AcpProvider::new(spec, text("defaultWorkspace"), env, limits, Arc::new(host)))
 }
 
 pub struct Adapter {
     inner: Arc<dyn Provider>,
+    /// What only an ACP agent has; `None` for the cloud.
+    acp: Option<Arc<AcpProvider>>,
     capabilities: Vec<Capability>,
 }
 
 impl Adapter {
-    pub fn new(inner: Arc<dyn Provider>) -> Self {
+    pub fn acp(provider: AcpProvider) -> Self {
+        let provider = Arc::new(provider);
+        Self::new(provider.clone(), Some(provider))
+    }
+
+    pub fn cloud(provider: ClaudeCloudProvider) -> Self {
+        Self::new(Arc::new(provider), None)
+    }
+
+    fn new(inner: Arc<dyn Provider>, acp: Option<Arc<AcpProvider>>) -> Self {
         let capabilities = inner.capabilities().iter().filter_map(|c| parse(Value::from(*c))).collect();
-        Self { inner, capabilities }
+        Self { inner, acp, capabilities }
     }
 }
 
@@ -78,7 +109,8 @@ impl api::Provider for Adapter {
         &self.capabilities
     }
     fn context_strategy(&self) -> Option<ContextStrategy> {
-        self.inner.context_strategy().and_then(|s| parse(Value::from(s)))
+        // The history is the agent's: system blocks go inline in the turn.
+        self.acp.as_ref().map(|_| ContextStrategy::InlineSystem)
     }
     fn connected(&self) -> bool {
         self.inner.connected()
@@ -101,7 +133,11 @@ impl api::Provider for Adapter {
     }
 
     async fn complete(&self, messages: Vec<ChatMessage>, options: CompletionOptions) -> Result<CompletionResult, ProviderError> {
-        let messages = messages
+        let Some(acp) = &self.acp else {
+            // A title or a summary is not worth a VM.
+            return Err(ProviderError("claude-cloud non fa completamenti di servizio".into()));
+        };
+        let messages: Vec<AcpMessage> = messages
             .into_iter()
             .map(|m| {
                 let role = match m.role {
@@ -109,10 +145,10 @@ impl api::Provider for Adapter {
                     ChatRole::User => "user",
                     ChatRole::Assistant => "assistant",
                 };
-                (role.to_string(), m.content)
+                AcpMessage { role: role.to_string(), content: m.content }
             })
             .collect();
-        let content = self.inner.complete(messages, options.model).await.map_err(ProviderError)?;
+        let content = acp.complete(&messages, options.model.as_deref()).await.map_err(ProviderError)?;
         Ok(CompletionResult { content, ..Default::default() })
     }
 
@@ -122,25 +158,30 @@ impl api::Provider for Adapter {
         Ok(())
     }
     fn is_turn_process_alive(&self, session_key: &str) -> Option<bool> {
-        self.inner.is_turn_process_alive(session_key)
+        let _ = session_key;
+        self.acp.as_ref().map(|a| a.is_turn_process_alive())
     }
     async fn reset_session(&self, session_key: &str) -> Result<(), ProviderError> {
-        self.inner.reset_session(session_key).await;
+        if let Some(acp) = self.acp.clone() {
+            // It writes the database and waits for it: off the async threads.
+            let key = session_key.to_string();
+            tokio::task::spawn_blocking(move || acp.reset_session(&key)).await.map_err(|e| ProviderError(e.to_string()))?;
+        }
         Ok(())
     }
     async fn diagnose(&self) -> Option<Diagnostic> {
         parse(self.inner.diagnose().await)
     }
     async fn list_models(&self) -> Option<Result<Vec<String>, ProviderError>> {
-        self.inner.list_models().map(Ok)
+        self.acp.as_ref().map(|a| Ok(a.list_models()))
     }
     fn default_model(&self) -> Option<String> {
-        self.inner.default_model()
+        self.acp.as_ref().and_then(|a| a.default_model())
     }
     fn owns_session(&self, session_key: &str) -> Option<bool> {
-        self.inner.owns_session(session_key)
+        self.acp.as_ref().map(|a| a.owns_session(session_key))
     }
     async fn has_pending_send(&self, session_key: &str) -> bool {
-        self.inner.has_pending_send(session_key)
+        self.acp.as_ref().is_some_and(|a| a.has_pending_send(session_key))
     }
 }

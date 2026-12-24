@@ -3,9 +3,11 @@
 //! [`adapter`], which gives them to the provider registry.
 //!
 //! No global state: whatever the Bun server imported (settings, events,
-//! database) comes in as a parameter or as a trait ([`host::Host`]).
+//! database) comes in as a parameter or as a trait ([`host::Host`],
+//! [`acp::AcpHost`]).
 
 pub mod acp;
+mod acp_host;
 pub mod adapter;
 pub mod cloud;
 pub mod commands;
