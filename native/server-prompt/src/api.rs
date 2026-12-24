@@ -246,3 +246,5 @@ pub use crate::agents::{
     OutsideSystem, StoreKind, StoreRole, CLI_COMPACT_TIMEOUT_MS, DEFAULT_CONTEXT_CEILING_TOKENS, DEFAULT_CONTEXT_WINDOW,
     MEMORY_INDEX_MAX_CHARS, MEMORY_INDEX_MAX_LINES, WORKSPACE_TWIN_SUFFIX,
 };
+// Memory gate.
+pub use crate::memory_gate::*;
