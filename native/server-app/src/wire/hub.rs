@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_attention::api::{is_attention_subject, topic_subject};
+use topics_server_attention::attention::store::{AttentionStore, Focus};
 use topics_server_chat::checks::global_orchestrator_session::present_global_orchestrator_topic;
 use topics_server_chat::ports::AgentActions;
 use topics_server_chat::turn::stream_action_feed::StreamActionFeed;
@@ -51,6 +52,24 @@ pub trait AttentionWindows: Send + Sync {
     fn forget_socket(&self, socket_id: &str);
 }
 pub struct AttentionPort(pub Arc<dyn AttentionWindows>);
+
+/// The attention area registers its store: a socket talks to it directly.
+struct StoreWindows(Arc<Mutex<AttentionStore>>);
+
+impl AttentionWindows for StoreWindows {
+    fn init_frame(&self) -> Value {
+        lock(&self.0).init_frame()
+    }
+
+    fn set_focus(&self, socket_id: &str, subject: Option<&str>, awake: bool, chosen: bool, guest: bool) {
+        let focus = Focus { subject: subject.map(str::to_string), awake, chosen };
+        lock(&self.0).set_socket_focus(socket_id, Some(focus), guest);
+    }
+
+    fn forget_socket(&self, socket_id: &str) {
+        lock(&self.0).forget_socket(socket_id);
+    }
+}
 
 /// `streamCatchupFrames`: the `stream:catchup` of each active stream whose topic is wanted.
 pub trait ActiveStreams: Send + Sync {
@@ -172,6 +191,19 @@ impl AppWorld {
         found
     }
 
+    /// A port put by the owner, or else its store as the attention wiring registers it.
+    fn attention(&self, missing: &'static str) -> Option<Arc<AttentionPort>> {
+        let app = self.app.upgrade()?;
+        let found = app
+            .services
+            .find::<AttentionPort>()
+            .or_else(|| app.services.find::<Mutex<AttentionStore>>().map(|store| Arc::new(AttentionPort(Arc::new(StoreWindows(store))))));
+        if found.is_none() {
+            self.not_wired(missing);
+        }
+        found
+    }
+
     /// A read of the database; `None` when it fails, which the log says.
     fn read<T>(&self, what: &str, query: impl FnOnce(&Connection) -> topics_server_core::rusqlite::Result<T>) -> Option<T> {
         let app = self.app.upgrade()?;
@@ -203,7 +235,7 @@ impl World for AppWorld {
 
     fn state(&self) -> Vec<Value> {
         let mut frames = Vec::new();
-        if let Some(port) = self.port::<AttentionPort>("server-attention::AttentionStore::init_frame") {
+        if let Some(port) = self.attention("server-attention::AttentionStore::init_frame") {
             frames.push(port.0.init_frame());
         }
         if let Some(app) = self.app.upgrade() {
@@ -313,7 +345,7 @@ impl World for AppWorld {
     }
 
     fn set_focus(&self, socket_id: &str, frame: &Map<String, Value>, guest: bool) {
-        let Some(port) = self.port::<AttentionPort>("server-attention::AttentionStore::set_socket_focus") else { return };
+        let Some(port) = self.attention("server-attention::AttentionStore::set_socket_focus") else { return };
         // A window that says `subject` says it itself, `null` included.
         let subject = match frame.get("subject") {
             Some(said) => said.as_str().filter(|s| is_attention_subject(s)).map(str::to_string),
@@ -324,7 +356,7 @@ impl World for AppWorld {
     }
 
     fn forget_socket(&self, socket_id: &str) {
-        if let Some(port) = self.app.upgrade().and_then(|app| app.services.find::<AttentionPort>()) {
+        if let Some(port) = self.attention("server-attention::AttentionStore::forget_socket") {
             port.0.forget_socket(socket_id);
         }
     }
