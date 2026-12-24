@@ -9,7 +9,7 @@ import { projectPanesLocalKey } from '../../state/pane/adapters/projectLayoutSyn
 import { isProjectBrowserPaneOpen } from '../../state/pane/adapters/projectBrowserPanes';
 import { resolveTerminalBrowserContext } from '../../state/browserSpawner';
 import { onServerHydrated } from '../../state/pane/middleware/serverHydrated';
-import { releaseOffscreenPages } from '../../state/offscreenAgentPages';
+import { releaseOffScreenPages } from '../../state/offScreenAgentPages';
 import { isTauri } from '../../lib/shell';
 import { isMainWindow } from '../../lib/windowRole';
 import { isTopicShownInAnotherWindow } from '../../state/windowPresence';
@@ -62,7 +62,7 @@ export function useAgentPageFiling(args: {
   useEffect(() => onWSMessage((msg) => {
     // An agent-owned chat: its page is filed in a chat window, never tiled.
     if (msg.type === 'browser:file-sheet') claimAgentPage(msg, deps());
-    if (msg.type === 'browser:close-pane') releaseOffscreenPages((p) => p.contextId === msg.contextId);
+    if (msg.type === 'browser:close-pane') releaseOffScreenPages((p) => p.contextId === msg.contextId);
     // Only the agent's close: an archive deletes the window record itself.
     if (msg.type === 'browser:close-pane' && msg.closeSheet) {
       void closeAgentSheet(resolveTerminalBrowserContext(msg.contextId), msg.hostTopicId);

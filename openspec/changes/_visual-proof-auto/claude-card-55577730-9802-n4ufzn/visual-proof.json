@@ -10,7 +10,7 @@
     "reference": "review-1440.jpg"
   },
   {
-    "component": "client/src/components/Browser/OffscreenAgentPages.tsx",
+    "component": "client/src/components/Browser/OffScreenAgentPages.tsx",
     "widths": {
       "375": "review-375.jpg",
       "768": "review-768.jpg",
