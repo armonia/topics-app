@@ -50,6 +50,11 @@ use crate::App;
 
 mod jobs;
 
+/// `reconcileDiscordPresence`: one round of the presence now, so a switch turned
+/// in Settings does not wait for the timer. Absent where the presence is not armed.
+/// It opens a socket: call it off the async workers.
+pub struct DiscordReconcile(pub Box<dyn Fn() + Send + Sync>);
+
 // ---- ports ----
 
 /// `lib/atomic-write.ts`.

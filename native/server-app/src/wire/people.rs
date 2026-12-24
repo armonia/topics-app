@@ -332,10 +332,27 @@ async fn local_machine(app: &App) -> Option<String> {
     machine.id.as_str().map(str::to_string)
 }
 
-fn task_models(app: &App) -> Option<Vec<String>> {
-    let snapshot = app.services.find::<SnapshotManager>()?.snapshot();
-    let snapshot = serde_json::from_value(snapshot).ok()?;
-    Some(topics_server_tasks::pure::task_coding_models::available_task_models(Some(&snapshot)))
+/// The longest a request waits for a provider that is still being probed.
+const WARM_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The models a card can run on. Right after boot every provider is still
+/// `loading` and the list is empty, which would refuse a grant that is fine a
+/// moment later: only then the probe in flight is waited for.
+async fn task_models(app: &App) -> Option<Vec<String>> {
+    let manager = app.services.find::<SnapshotManager>()?;
+    let read = || {
+        let snapshot = manager.snapshot();
+        let loading = snapshot["providers"].as_array().into_iter().flatten().any(|p| p["status"] == "loading");
+        let parsed = serde_json::from_value(snapshot).ok()?;
+        Some((topics_server_tasks::pure::task_coding_models::available_task_models(Some(&parsed)), loading))
+    };
+    let (models, loading) = read()?;
+    if !models.is_empty() || !loading {
+        return Some(models);
+    }
+    // Concurrent callers share the probe; a slow one is left running.
+    let _ = tokio::time::timeout(WARM_UP_WAIT, manager.refresh(None)).await;
+    read().map(|(models, _)| models)
 }
 
 /// `onCapabilityRevoked`: stops the runs of a capability here and says how
@@ -382,7 +399,7 @@ async fn capabilities_route(around: &Around, ctx: &Ctx, ask: Ask) -> Response {
     let project = if ask.method == "GET" { from_query } else { from_body };
     let facts = agent_start::Facts {
         local_machine: local_machine(&around.app).await,
-        task_models: task_models(&around.app),
+        task_models: task_models(&around.app).await,
         repository_key: match project.filter(|p| !p.is_empty()) {
             Some(project) => repository_key(ctx, project).await,
             None => None,
