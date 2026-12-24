@@ -5,6 +5,7 @@
  *
  * @covers GC-BURST-01
  */
+import { fakeTrash } from "../../tests/helpers/fake-trash";
 import { describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createWorktreeGcRunner, type WorktreeGcDeps } from "./worktree-gc-runner";
@@ -26,6 +27,7 @@ describe("worktree GC busy check in a burst", () => {
       db,
       broadcast: () => undefined,
       worktreeStore: { list: () => { listCalls++; return rows; } },
+      trash: fakeTrash,
       worktreeManager: { delete: async () => null },
       projectStore: { get: () => ({ path: "/tmp/none" }) },
       getTopicBySessionKey: () => null,
