@@ -25,7 +25,9 @@ import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../s
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 
-export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, cancelKey, currentProject, doCreateProject, doMove, doOpenProject, editingTitle, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, saveTitle, setBlockerMenuOpen, setEditingTitle, setProjMenuOpen, setTitleDraft, task, titleDraft, tr }: {
+export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, cancelKey, currentProject, doCreateProject, doMove, doOpenProject, editingTitle, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, saveTitle, setBlockerMenuOpen, setEditingTitle, setProjMenuOpen, setTitleDraft, task, titleDraft, tr, turnChip }: {
+  /** Whose turn the card is, on the identity row. */
+  turnChip?: React.ReactNode;
   blockedChip: { label: string; title: string; } | null;
   blockerAnchorRef: RefObject<HTMLElement | null>;
   blockerCandidates: BoardTask[];
@@ -54,7 +56,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
   setBlockerMenuOpen: Dispatch<SetStateAction<boolean>>;
   setEditingTitle: Dispatch<SetStateAction<boolean>>;
   setProjMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setTitleDraft: Dispatch<SetStateAction<string>>;
+  setTitleDraft: (text: string) => void;
   task: BoardTask | null;
   titleDraft: string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
@@ -116,10 +118,11 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         )}
         {/* Whose work it is and the channel it came from (Discord, WhatsApp),
             two chips on a line of their own so the project name above never gives up width for them. */}
-        {owner && (
+        {(owner || turnChip) && (
           <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-            <OriginChipView chip={owner} notify={toast.error} />
-            {channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {owner && <OriginChipView chip={owner} notify={toast.error} />}
+            {owner && channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {turnChip}
           </div>
         )}
         <Menu

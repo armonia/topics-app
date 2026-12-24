@@ -18,6 +18,7 @@ import { listRepoWorktrees } from "../services/worktree-owner";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
+import { commitOutsideMain } from "../services/branch-outside-main";
 import { landedMergeRange } from "../services/task-diff-range";
 import { resolveDeliveryBranch } from "../services/delivery-branch-ref";
 import { realMainCiPort } from "../services/main-ci-watch";
@@ -246,6 +247,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
+    publishNodeBranch: publishCardBranch,
     nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
       resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
       deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,
@@ -257,6 +259,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       late.publishNodeDelivery = publishCardBranch;
       late.misuraConsegnaNodo = api.measureNodeDelivery;
       late.misuraConsegnaNodoPrima = api.measureNodeDeliveryBeforeReview;
+      late.relaunchLand = api.relaunchLand;
+      late.autoLandIsWaiting = api.autoLandIsWaiting;
       // A wait for zero turns lives in memory and a reload loses it: the verdict
       // is asked again at boot and every ten minutes, so no card is stranded.
       const sweep = () => { void api.sweepAutoLand().catch((err) => console.warn("[auto-land] spazzata fallita", err)); };
@@ -303,6 +307,8 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const sha = merge.range.split("..")[1] ?? "";
       return sha && (await commitIsAncestor(repoPath, commit, sha)) === true ? sha : null;
     },
+    branchOutsideMain: async (repoPath, branch, commit) =>
+      commitOutsideMain(spawnCapped, repoPath, branch, commit, await publishedMainRef(repoPath)),
     pushMainAfterLand: (repoPath) => pushMainToOrigin(repoPath),
     releaseAfterLand: (repoPath, commit) => { void late.releaseToProduction?.(repoPath, commit); },
     markLandPending: (taskId) => {
@@ -412,6 +418,12 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     deliveryBranchDeps,
     isInFlight: (taskId) => taskDispatcher.isInFlight(taskId),
     landPhase: (taskId) => landingQueue.status(taskId)?.phase ?? null,
+    landFailure: (taskId) => landingQueue.status(taskId)?.reason ?? landingQueue.status(taskId)?.error ?? null,
+    recover: () => taskDispatcher.reconcile({ reason: "poll" }),
+    changed: (taskId) => {
+      const task = dispatcherSvc.get(taskId)?.task;
+      if (task) ctx.broadcastToAll({ type: "task:updated", projectId: task.projectId, task });
+    },
   });
 
   // Auto-register servers Claude starts inside its PTY sessions (bare `bun run dev`

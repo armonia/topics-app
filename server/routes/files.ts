@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
+import { readFileSync, realpathSync, writeFileSync, existsSync, statSync, mkdirSync, renameSync, rmSync } from "fs";
 import { latestFile } from "../lib/latest-file";
 import { isOwnGitRoot } from "../lib/git-own-root";
 import type * as fs from "fs";
@@ -344,7 +344,9 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
         if (!(await file.exists())) return new Response("File not found", { status: 404 });
         if (file.size > 100 * 1024) return new Response("File too large (max 100KB)", { status: 413 });
         const content = await file.text();
-        return new Response(content, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        // Which file this really is, for whoever keeps text not saved yet by file.
+        const real = realpathSync(resolvedFile);
+        return new Response(content, { headers: { "Content-Type": "text/plain; charset=utf-8", "X-Real-Path": encodeURIComponent(real) } });
       } catch (err: any) { return json({ error: "Failed to read file: " + err.message }, 500); }
     }
 
@@ -354,6 +356,16 @@ export function createFilesRouter(ctx: AppContext, fileManager: FileManagerPort 
       if (!body?.path || body.content === undefined) return json({ error: "path and content required" }, 400);
       const resolvedFile = resolveProjectPath(body.path);
       if (!resolvedFile) return errorResponse(400, "Invalid path");
+      // `expected`: the text the writer started from. Someone else wrote since:
+      // nothing is overwritten, both versions go back to the person (WINDOW-08).
+      if (typeof body.expected === "string") {
+        let current: string | null = null;
+        try { current = readFileSync(resolvedFile, "utf-8"); } catch { /* gone: `null` says so */ }
+        const plain = (text: string | null) => text?.replace(/^\uFEFF/, "");
+        if (plain(current) !== plain(body.expected) && plain(current) !== plain(body.content)) {
+          return json({ error: "File changed on disk", code: "file_changed", current }, 409);
+        }
+      }
       try { writeFileSync(resolvedFile, body.content, "utf-8"); return json({ ok: true, path: resolvedFile }); } catch { return json({ error: "Failed to save file" }, 500); }
     }
 

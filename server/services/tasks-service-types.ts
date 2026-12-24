@@ -634,6 +634,10 @@ export interface TaskService {
    * prende la macchina, non la board.
    */
   hasHeavyInFlight(): boolean;
+  /** No agent may start or resume on this card: a person took it, or its work is a person's. */
+  agentBarred(taskId: string): boolean;
+  /** A person took the card ("I'll take it"). */
+  isHeld(taskId: string): boolean;
   /**
    * Quanti agenti sono VIVI adesso su questa macchina (`projectId: null`) o su
    * una board sola.
@@ -759,9 +763,10 @@ export interface TaskService {
   /**
    * THE WORK CLOCK (`tasks/work-clock.ts`). `startWork` opens a stretch when the
    * agent starts, writes the estimate on the very first one, and ends a hold;
-   * `reason` says why it goes on. Null = nothing a board has to redraw.
+   * `reason` says why it goes on. `underWay`: the run had started before anybody
+   * here counted it, so its time is a part of it. Null = nothing a board has to redraw.
    */
-  startWork(args: { taskId: string; reason?: "next-turn" | "answered" | "load" }): Task | null;
+  startWork(args: { taskId: string; reason?: "next-turn" | "answered" | "load"; underWay?: boolean }): Task | null;
   /** Moves the open stretch into `agent_ms`, at most once a minute. `wentOn`: the run is elsewhere and says it kept working. The card comes back only when the stretch was thrown away. */
   bookWork(args: { taskId: string; wentOn?: boolean }): Task | null;
   /** The run is open but waits: the clock stops until `startWork`. Null when it was not running. */
