@@ -9,9 +9,8 @@
 //! `/api/agent-permissions*` is answered by `server-agents` and mounted HERE:
 //! whoever wires the rest of that crate must not register these two again.
 //!
-//! Not wired: native sub-agents (`NativeSubagents`). Store, runtime host and
-//! transcripts are in `server-subagents`; nothing implements `NativeHost` and
-//! `SpendHost` yet.
+//! `subagents.rs` puts `NativeSubagents` there at start, over the runtime of
+//! `server-subagents`.
 
 use std::sync::{Arc, Weak};
 
@@ -34,6 +33,8 @@ use topics_server_providers::registry::config::ProviderConfig;
 use topics_server_shared::server::provider_hold::ProviderHolds;
 
 use crate::App;
+
+mod subagents;
 
 /// Weak: the registry holds the agent, which must not hold the app back.
 struct Around(Weak<App>);
@@ -106,6 +107,7 @@ pub fn start(app: &Arc<App>) {
     if let Some(agent) = app.services.find::<NativeAgent>() {
         agent.boot_turn_host();
     }
+    subagents::start(app);
 }
 
 /// What `wire/providers.rs` asks when it builds one of this area's providers.
