@@ -139,7 +139,7 @@ export function TopicSettingsModal({ topic, isOpen, onClose, onUpdate }: TopicSe
   // What the colour field shows: a choice, or the explicit «no colour» state
   // (an empty value or one of the code's defaults, see `topicColorInks`).
   const chosenColor = topicColorInks(topicColor);
-    // THE PROMPT IS NOT IN THE LIST any more (see shared/types.ts): the topic
+  // THE PROMPT IS NOT IN THE LIST any more (see shared/types.ts): the topic
   // prop that reaches this modal carries `hasSystemPrompt`, not the text. Until
   // the single-topic read lands, the textarea holds a value nobody typed - so
   // it is read-only and, above all, the save leaves the field ALONE: sending
