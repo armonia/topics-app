@@ -1344,6 +1344,8 @@ const EN = {
   'settings.machines.pace.overNote': 'Amber: this account spends faster than it can afford until it renews. New ordinary cards wait; urgent and client cards still go.',
   'settings.machines.pace.spent': '{account}: spent',
   'settings.machines.slots.measured': '{used} of {n} seats in use (measured)',
+  'settings.machines.slots.limited': '{used} of {n} seats in use (your limit)',
+  'settings.machines.slots.noLimit': 'no limit',
   'settings.machines.slots.paused': 'Paused: no new cards',
   'settings.machines.pair.address': 'Node address',
   'settings.machines.pair.addressPlaceholder': 'https://node.local:3333',
