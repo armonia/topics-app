@@ -113,6 +113,16 @@ pub fn query_value(query: Option<&str>, name: &str) -> Option<String> {
     url::form_urlencoded::parse(query?.as_bytes()).find(|(k, _)| k == name).map(|(_, v)| v.into_owned())
 }
 
+/// `new URL(base).host`: the name and the port, when it is not the default one.
+pub fn url_host(base_url: &str) -> String {
+    let Ok(u) = Url::parse(base_url) else { return String::new() };
+    let host = u.host_str().unwrap_or_default();
+    match u.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
