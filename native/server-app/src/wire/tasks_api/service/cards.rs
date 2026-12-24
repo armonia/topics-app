@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 use topics_server_tasks::side::runs::attempts;
-use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::{arg, not_wired, Env};
@@ -193,10 +193,35 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
             let status = first["status"].as_str().map(String::from).unwrap_or_else(|| first["status"].to_string());
             write(env, move |s| shaped!(s.set_url_probe_status(&task, &status, &at)?))
         }
-        // `tasks/land.ts` and `setDeliveryBranch` of `tasks/delivery.ts`:
-        // `TaskService` has no such method yet.
-        "review_decision" | "merge" | "set_delivery_branch" | "record_landing_state" | "begin_deploy" | "propose_deploy" | "finish_deploy" => {
-            Err(not_wired(&format!("server-tasks::TaskService::{method}")))
+        "review_decision" => {
+            let decision = parsed!(ReviewDecisionArgs, input(&first, &[]));
+            write(env, move |s| shaped!(s.review_decision(&decision)?))
+        }
+        "merge" => {
+            let (task, into, by, project) = (field("taskId"), field("intoTaskId"), field("by"), project());
+            write(env, move |s| shaped!(s.merge(&task, &into, &by, project.as_deref())?))
+        }
+        "set_delivery_branch" => {
+            let branch = text(args, 1);
+            write(env, move |s| s.set_delivery_branch(&id, &branch).map(|()| Value::Null))
+        }
+        "record_landing_state" => {
+            let (task, state, at) = (field("taskId"), field("state"), field("checkedAt"));
+            let witnessed = first["witnessed"] == json!(true);
+            write(env, move |s| s.record_landing_state(&task, &state, &at, witnessed).map(|()| Value::Null))
+        }
+        "begin_deploy" => {
+            let task = field("taskId");
+            write(env, move |s| Ok(s.begin_deploy(&task)?.map_or(Value::Null, |command| json!({ "command": command }))))
+        }
+        "propose_deploy" => {
+            let (task, command) = (field("taskId"), field("command"));
+            write(env, move |s| shaped!(s.propose_deploy(&task, &command)?))
+        }
+        "finish_deploy" => {
+            let (task, detail) = (field("taskId"), field("detail"));
+            let ok = first["ok"] == json!(true);
+            write(env, move |s| shaped!(s.finish_deploy(&task, ok, &detail)?))
         }
         _ => Err(not_wired(&format!("server-tasks::TaskService::{method}"))),
     }
