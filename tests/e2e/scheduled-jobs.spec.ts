@@ -138,12 +138,15 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
   });
 
   test("a job waiting to be switched on is listed first, and jobs are found by name", async ({ page }, testInfo) => {
-    // Made as an outside tool makes them: over HTTP, without the interface's mark.
-    const make = (name: string, createdBy: string) => page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
-      data: { name, createdBy, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: canonicalTmpRoot() } },
+    // The person's two carry the interface mark. The third is made as an outside tool makes it, over HTTP
+    // without the mark: it waits for the person, whatever `createdBy` it declares.
+    const make = (name: string, headers: Record<string, string>) => page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers,
+      data: { name, createdBy: "user", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: canonicalTmpRoot() } },
     });
-    for (const [name, by] of [["Copia notturna", "user"], ["Report settimanale", "user"], ["Bandi e albi", "external-cli"]] as const) {
-      expect((await make(name, by)).ok()).toBe(true);
+    const person = { "X-Topics-Action-Origin": "interface" };
+    for (const [name, headers] of [["Copia notturna", person], ["Report settimanale", person], ["Bandi e albi", {}]] as const) {
+      expect((await make(name, headers)).ok()).toBe(true);
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -156,6 +159,8 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     await expect(rows.first().getByTestId("sj-waits")).toBeVisible();
     await expect(section.getByTestId("sj-waits")).toHaveCount(1);
     await expect(rows.first().getByTestId("sj-pause")).toHaveText("Accendi");
+    await expect(rows.first().getByTestId("sj-author")).toHaveText("da un agente");
+    await expect(rows.nth(1).getByTestId("sj-author")).toHaveText("da te");
     await page.screenshot({ path: testInfo.outputPath("scheduled-jobs-waiting-first.png") });
     // The same state on a phone, a tablet and a wide screen.
     // Tablet before phone: the column folds on the way down, and the phone shot shows the view.
