@@ -98,7 +98,7 @@ test.describe("project family label (accorpa)", () => {
       localStorage.setItem("topics.board.showDone", "true");
     });
     await page.reload();
-    const item = await openAddMenuItem(page, "pane-add-menu-board");
+    const item = await openAddMenuItem(page, "new-tab-create-board");
     await item.click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
 

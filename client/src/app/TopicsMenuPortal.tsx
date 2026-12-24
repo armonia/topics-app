@@ -1,13 +1,13 @@
-import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useSidebarState } from '../hooks/useSidebarState';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
-import { SidebarSystemMenu } from '../components/Sidebar/SidebarSystemMenu';
-import { MobileIdentityMenuItems, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
+import { MobileIdentityMenuItems, SidebarSystemMenu, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
 import { TopicsBackRow, TopicsEntryRow } from '../components/Sidebar/UserMenuTopicsNav';
-import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '../lib/popoverStyles';
+import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM, menuWidthCss } from '../lib/popoverStyles';
+import { LevelFrame } from '../components/Shared/LevelFrame';
 import type { TopicsMenuState } from './useTopicsMenu';
 
 interface TopicsMenuPortalProps {
@@ -16,17 +16,13 @@ interface TopicsMenuPortalProps {
   sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
   splitLayoutAvailable: boolean;
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
-  setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
-  handleReopenClosedTab: ComponentProps<typeof TopicsMenuItems>['onReopenClosedTab'];
-  openHistoryUrl: (url: string) => void;
 }
 
 /** The «Topics» title menu, portaled to the body to escape the sidebar's overflow. */
 export function TopicsMenuPortal({
   isMobile, topicsMenu, sidebar, menuPreferences, splitLayoutAvailable,
-  setSearchScope, setShowSearch, setShowChangelogFromMenu, handleReopenClosedTab, openHistoryUrl,
+  setShowChangelogFromMenu,
 }: TopicsMenuPortalProps) {
   const {
     showTopicsMenu, setShowTopicsMenu, mobileSheetTopics, setMobileSheetTopics,
@@ -62,7 +58,7 @@ export function TopicsMenuPortal({
               // Under 768px this is THE phone's menu: the account lives here too,
               // so it must reach the thumb.
               ? `fixed bottom-0 left-0 right-0 ${POPOVER_SHEET} overflow-y-auto overscroll-contain`
-              : `${POPOVER_SURFACE} min-w-50 overflow-y-auto overscroll-contain`
+              : `${POPOVER_SURFACE} overflow-y-auto overscroll-contain`
           }
           style={
             isMobile
@@ -73,6 +69,7 @@ export function TopicsMenuPortal({
                 }
               : {
                   position: 'fixed',
+                  width: menuWidthCss('list'),
                   top: topicsMenuPos.top,
                   left: Math.max(POPOVER_MARGIN, topicsMenuPos.left),
                   maxHeight: `calc(100vh - ${topicsMenuPos.top + POPOVER_MARGIN}px)`,
@@ -84,6 +81,7 @@ export function TopicsMenuPortal({
           {/* A question asked in here (a form's «remove?», «sign out?») is part
               of the menu: the dialog leaves it open (`useConfirm`). */}
           <ConfirmInsidePopoverContext.Provider value={true}>
+          <LevelFrame width="list">
           {/* WHO YOU ARE, at the top, as on the desktop card: the account, the
               people, the groups and the devices are the same component in
               both hosts (USERMENU-09). Before, the phone reached sign-in,
@@ -127,9 +125,6 @@ export function TopicsMenuPortal({
                 onViewModeChange={sidebar.setViewMode}
                 preferences={menuPreferences}
                 splitLayoutAvailable={splitLayoutAvailable}
-                onOpenHistory={() => { setSearchScope('history'); setShowSearch(true); setShowTopicsMenu(false); }}
-                onReopenClosedTab={handleReopenClosedTab}
-                onOpenHistoryUrl={openHistoryUrl}
                 onClose={() => setShowTopicsMenu(false)}
                 openLevel={topicsMenuRequest.level}
               />
@@ -144,6 +139,7 @@ export function TopicsMenuPortal({
           {(!isMobile || !mobileSheetTopics) && (
             <>
               <div className="my-1 border-t border-app-border" />
+              <Suspense fallback={null}>
               <SidebarSystemMenu
                 key={topicsMenuRequest.n}
                 isMobile={isMobile}
@@ -151,8 +147,10 @@ export function TopicsMenuPortal({
                 onNavigate={() => setShowTopicsMenu(false)}
                 onOpenChangelog={(version) => { setShowTopicsMenu(false); setShowChangelogFromMenu(version); }}
               />
+              </Suspense>
             </>
           )}
+          </LevelFrame>
           </ConfirmInsidePopoverContext.Provider>
         </div>
         </>,

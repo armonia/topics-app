@@ -107,8 +107,8 @@ async function watchFocus(page: Page, ms: number): Promise<{ boardTornata: boole
 
 /** Apre la board generale dal menu «+» della barra standalone e la mette a fuoco. */
 async function apriBoard(page: Page) {
-  await page.locator('[aria-label="Topics sidebar"] [data-testid="pane-add-menu-trigger"]').first().click();
-  await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-board").click();
+  await page.locator('[aria-label="Topics sidebar"] [data-testid="new-tab-button"]').first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(`[data-pane-id="${BOARD_PANE}"]`).first())
     .toHaveAttribute("data-active", "true", { timeout: 10000 });
@@ -139,16 +139,16 @@ async function apriProgettoDaSidebar(page: Page) {
 
 /** «New Chat» dal menu «+» DENTRO la finestra progetto. */
 async function newChatFromProject(page: Page) {
-  await page.getByTestId("project-window").getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
+  await page.getByTestId("project-window").getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-new-chat").click();
 }
 
 /** «New Chat» dal menu «+» GLOBALE della sidebar. */
 async function globalNewChat(page: Page) {
-  const trigger = page.locator('[aria-label="Topics sidebar"] [data-testid="pane-add-menu-trigger"]').first();
+  const trigger = page.locator('[aria-label="Topics sidebar"] [data-testid="new-tab-button"]').first();
   await expect(trigger).toBeVisible({ timeout: 10000 });
   await trigger.click();
-  await page.getByTestId("pane-add-menu").getByTestId("pane-add-menu-new-chat").click();
+  await page.getByTestId("new-tab-create-new-chat").click();
 }
 
 /** Arma l'intento come lo arma un deep-link di task già in-app (openTaskInApp). */

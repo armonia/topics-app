@@ -225,8 +225,8 @@ test.describe("Dashboard & Analytics", () => {
     // Linux. A selector looking for the Mac glyph finds a button only on the
     // machine of whoever wrote it; on CI (Linux) it waits fifteen seconds for
     // something that is not there. Measured: 0 elements found.
-    await page.getByTestId("pane-add-menu-trigger").click();
-    const dashboardRow = page.getByTestId("pane-add-menu-dashboard");
+    await page.getByTestId("new-tab-button").click();
+    const dashboardRow = page.getByTestId("new-tab-create-dashboard");
     await expect(dashboardRow).toBeVisible({ timeout: 5000 });
     await dashboardRow.click();
 

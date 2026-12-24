@@ -6,6 +6,7 @@ import { attentionOf, type AttentionRows } from '../state/attention';
 import { projectAttentionChildren } from '../state/attentionRollups';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { tryHostname } from './path-utils';
+import { NEW_TAB_LABEL } from './browserTabLabel';
 import { getProjectLabel } from './projectLabel';
 import { agentTerminalIds, agentTopicIds, holdsProjectRow, isAgentPath } from './agentSessions';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
@@ -377,7 +378,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     const closedRecord = projectPath ? undefined : closedById.get(paneId);
     // Resolution order: persisted page title (store for top-level panes, else the
     // project-localStorage lift) → durable origin title → server context title →
-    // hostname → "Browser". The persisted title is what the tab bar shows, so
+    // hostname → the new tab's name. The persisted title is what the tab bar shows, so
     // leading with it keeps the sidebar row and the tab in sync for native panes
     // the server can't title.
     const persistedTitle = paneTitleById.get(paneId) || projectBrowserTitles.get(paneId) || origin?.title || closedRecord?.pane.title || '';
@@ -386,7 +387,7 @@ export function buildSidebarItems(opts: BuildSidebarItemsOpts): SidebarItem[] {
     return {
       id: paneId,
       type: 'browser',
-      name: persistedTitle || bc?.title || hostname || 'Browser',
+      name: persistedTitle || bc?.title || hostname || NEW_TAB_LABEL,
       icon: 'globe',
       lastActivity: bc?.lastActivity || 0,
       // A browser pane has no attention subject: nothing lights it, on the

@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
 import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
@@ -178,7 +179,7 @@ function AddMenu({
           `align="left"` perché il trigger adesso è il primo elemento della riga.
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
-      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" minWidth={230} restoreFocus={false}>
+      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false}>
         {/* Allegare è la ragione per cui questo menu si apre: prima riga. */}
         {allowAttachments && <button
           type="button"
@@ -1172,7 +1173,7 @@ export function ChatInput({
   }, [message, textareaRef]);
   const handleHistoryArrow = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
-    if (e.nativeEvent.isComposing) return false;
+    if (isComposingKey(e)) return false;
     const ta = e.currentTarget;
     const value = ta.value;
     const collapsed = ta.selectionStart === ta.selectionEnd;

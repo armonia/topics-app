@@ -5,6 +5,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_DATA_DIR } from "./helpers/test-server";
 import { openUserMenuLevel } from "./helpers/user-menu";
+import { openProfileMenu } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -43,14 +44,14 @@ test.describe.serial("Terminali vivi", () => {
     if (chatId) await deleteTopic(request, chatId);
   });
 
-  test("LIVETERM-01: «+» → Terminali vivi mostra il pane tmux, il suo schermo, e ci si scrive", async ({ page, request }) => {
+  test("LIVETERM-01: menu utente → Terminali vivi mostra il pane tmux, il suo schermo, e ci si scrive", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-01" });
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
 
-    // The «+» at the end of the tab bar, then its «live terminals» branch.
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().click();
-    await page.getByTestId("pane-add-menu").getByTestId("live-terminals").click();
+    // The user menu, then its «live terminals» branch.
+    await openProfileMenu(page);
+    await page.getByTestId("live-terminals").click();
     const menu = page.getByTestId("live-terminals-list");
     await expect(menu).toBeVisible();
     const group = menu.getByTestId("live-terminals-group-tmux");
@@ -78,8 +79,7 @@ test.describe.serial("Terminali vivi", () => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-02" });
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
-    const plus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
-    const branch = page.getByTestId("pane-add-menu").getByTestId("live-terminals");
+    const branch = page.getByTestId("live-terminals");
 
     const level = await openUserMenuLevel(page, "view");
     const toggle = level.getByTestId("topics-menu-live-terminals");
@@ -88,8 +88,7 @@ test.describe.serial("Terminali vivi", () => {
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await plus.click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
+    await openProfileMenu(page);
     await expect(branch).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -98,7 +97,7 @@ test.describe.serial("Terminali vivi", () => {
     await expect(again.getByTestId("topics-menu-live-terminals")).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await plus.click();
+    await openProfileMenu(page);
     await expect(branch).toBeVisible();
   });
 

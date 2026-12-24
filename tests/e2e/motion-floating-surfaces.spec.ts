@@ -74,29 +74,18 @@ test.describe("Floating surfaces enter and leave", () => {
     expect(numbers(ease), `--ease-standard at runtime (${ease}) is the token, not a later override`).toEqual(numbers(EASE_STANDARD));
   });
 
-  test("MOTION-04b: the add menu (the shared Menu primitive)", async ({ page }) => {
+  test("MOTION-04b: a menu of the shared Menu primitive (the project of the new-tab field)", async ({ page }) => {
     await ready(page);
-    // The tab bar's "+" is the dropdown; the sidebar header's "+" is the ⌘N palette (MOTION-04g).
-    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
-    await expect(tabBarPlus).toBeVisible({ timeout: 10_000 });
-    await watch(page, '[data-testid="pane-add-menu"]');
-    await tabBarPlus.click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await expectEntrance(page, "add menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
+    await page.keyboard.press("Meta+t");
+    const project = page.locator('[data-testid="new-tab-project"]:visible');
+    await expect(project).toBeVisible({ timeout: 10_000 });
+    await watch(page, '[data-testid="new-tab-project-menu"]');
+    await project.click();
+    await expect(page.getByTestId("new-tab-project-menu")).toBeVisible();
+    await expectEntrance(page, "project menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-menu")).toHaveCount(0);
-    await expectExit(page, "add menu", "popover", POPOVER_MAX_MS);
-  });
-
-  test("MOTION-04g: the centred ⌘N add palette, its veil and its exit", async ({ page }) => {
-    await ready(page);
-    await watch(page, '[data-testid="pane-add-palette"] > :first-child');
-    await page.keyboard.press("Meta+n");
-    await expect(page.getByTestId("pane-add-palette")).toBeVisible();
-    await expectEntrance(page, "add palette veil", MODAL_MAX_MS, ["opacity"]);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-palette")).toHaveCount(0);
-    await expectExit(page, "add palette", "modal", MODAL_MAX_MS);
+    await expect(page.getByTestId("new-tab-project-menu")).toHaveCount(0);
+    await expectExit(page, "project menu", "popover", POPOVER_MAX_MS);
   });
 
   test("MOTION-04c: a sidebar row's context menu (ContextMenuPortal)", async ({ page }) => {
@@ -310,7 +299,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
   test("MOTION-04s: the app tooltip", async ({ page }) => {
     await ready(page);
     await watch(page, '[data-testid="app-tooltip"]');
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().hover();
+    await page.locator('[role="main"] [data-testid="new-tab-button"]').first().hover();
     await expect(page.getByTestId("app-tooltip")).toBeVisible();
     await expectEntrance(page, "tooltip", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
@@ -392,12 +381,10 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     await resetPaneStore(request, [`browser:motion-${Date.now()}`]);
     try {
       await installRecorder(page);
-      // The sheet opens by itself as the empty pane is born, so the watch is
-      // armed before the app boots.
-      await page.addInitScript(() => {
-        (window as unknown as { __motionWatch: string }).__motionWatch = '[data-testid="tab-sheet"]';
-      });
       await goToApp(page);
+      await expect(page.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
+      await watch(page, '[data-testid="tab-sheet"]');
+      await page.locator('[data-testid^="pane-tab-browser:"]').first().getByTestId("pane-tab-label").click();
       const sheet = page.getByTestId("tab-sheet");
       await expect(sheet).toBeVisible({ timeout: 15_000 });
       await expectEntrance(page, "tab sheet", POPOVER_MAX_MS, COMPOSITOR_PROPS);
@@ -590,10 +577,8 @@ test.describe("Reduced motion, everywhere", () => {
     // menu, the notification panel, settings, the palette, the sidebar slide.
     const row = page.getByRole("treeitem", { name: topic!.name }).first();
     await row.hover();
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-menu")).toHaveCount(0);
+    await page.getByTestId("new-tab-button").first().click();
+    await expect(page.locator('[data-testid="browser-new-tab"]:visible')).toBeVisible();
     await row.click({ button: "right" });
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");

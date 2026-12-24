@@ -83,6 +83,7 @@ export interface ProjectWindowPaneProps {
   pendingTerminalSessionId?: string;
   pendingTerminalType?: TerminalAgentType;
   pendingNearPaneId?: string;
+  pendingPaneRequest?: object | null; // by identity: served once however many times it is drawn
   onPendingPaneConsumed?: () => void;
   // groupId = the tab bar whose "+ new chat" was clicked, so the chat lands there
   onNewChat?: (groupId?: string) => void;
@@ -159,7 +160,7 @@ export function ProjectWindowPane({
   onFocusPanel, onClosePanel: _onClosePanel,
   getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
   sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, onPendingPaneConsumed, onNewChat,
+  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, pendingPaneRequest, onPendingPaneConsumed, onNewChat,
   pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, onPendingFocusConsumed,
   onActiveTopicChange, onOpenPanesChange, onToggleFissato, isFissato, isVisible: windowVisible = true,
   chromeless = false, titleSlot = null, titleTabSlot = null, onTitleTab,
@@ -217,8 +218,7 @@ export function ProjectWindowPane({
     focusedPanelId,
     pendingPane,
     pendingTerminalSessionId,
-    pendingTerminalType,
-    pendingNearPaneId,
+    pendingTerminalType, pendingNearPaneId, pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,
@@ -603,8 +603,8 @@ export function ProjectWindowPane({
               // Same convention as the chat pane above: focused group AND this
               // project window is the focused panel.
               hasFocus={onScreen && isFocused && focusedPanelId === wrapperPaneId}
-              // A new-tab note lands in this window's own folder (NEWTAB-ARC-04).
               projectPath={projectPath}
+              newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
             </BrowserIsland>
           </LazyPane>
@@ -673,7 +673,7 @@ export function ProjectWindowPane({
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
     windowVisible, startMission, browserIsland, sidebarCollapsed,
   ]);
 

@@ -7,7 +7,7 @@ import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
-import { PaneAddMenu } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { openTabSheet } from '../../state/tabSheet';
 import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { ChatPanel } from './ChatPanel';
@@ -843,7 +843,6 @@ export function StandaloneChatGroup({
       onCloseImmediate={onClosePanelImmediate}
       onAddPane={handleAddPane}
       availableTypes={title ? NO_PANE_TYPES : availableTypes}
-      addMenuScope="standalone"
       groupId={gridItemKey}
       // Every top-level group (the main standalone group and any solo split
       // cells) shares the standalone scope, so tabs reorder/merge freely among
@@ -961,6 +960,7 @@ export function StandaloneChatGroup({
             // A chat-driven pane's context IS its topic: a new-tab note lands
             // in that topic's folder, when it has one (NEWTAB-ARC-04).
             projectPath={topics[ctx]?.projectPath}
+            newTab={{ paneId }}
           />
           </BrowserIsland>
         </LazyPane>
@@ -1005,6 +1005,7 @@ export function StandaloneChatGroup({
           pendingTerminalSessionId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalSessionId : undefined}
           pendingTerminalType={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalType : undefined}
           pendingNearPaneId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.nearPaneId : undefined}
+          pendingPaneRequest={pendingProjectPane}
           onPendingPaneConsumed={onPendingProjectPaneConsumed}
           onNewChat={onNewChatInProject ? (groupId?: string, opts?: { companion?: boolean }) => onNewChatInProject(projectPath, groupId, opts) : undefined}
           // Il pin della sidebar scende fin qui: dentro il progetto il menu
@@ -1154,7 +1155,7 @@ export function StandaloneChatGroup({
                 event.preventDefault();
                 openTabSheet(titleSheetKey, 'commands');
               }}
-              className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
+              className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}
             >
               {/* The open chat's chosen colour, before its name: the phone
                   has no tab strip and its list is a drawer, so without this
@@ -1214,14 +1215,7 @@ export function StandaloneChatGroup({
                     <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                   )}
                   {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <PaneAddMenu
-                    scope="standalone"
-                    onNewChat={newChatInCell}
-                    onAddPane={handleAddPane}
-                    availableTypes={availableTypes}
-                    noElectronDrag
-                    triggerVariant="tab"
-                  />}
+                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
                 </div>
               )}
             </div>

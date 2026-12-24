@@ -45,7 +45,7 @@ const CARD_TEXT = `Task da aprire ${STAMP}`;
 
 /** Apre la Board generale dal «+» della barra standalone. */
 async function openGlobalBoard(page: Page) {
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
@@ -65,7 +65,7 @@ async function openProjectBoard(page: Page) {
   await row.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

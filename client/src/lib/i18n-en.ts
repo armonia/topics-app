@@ -31,6 +31,8 @@ const EN = {
   ...CHAT_EN,
   ...CHAT_MOVE_EN,
   ...FIND_EN,
+  // The rest of the new tab travels with its page (`components/Browser/NewTabPage`).
+  'newTab.title': 'New tab',
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
   ...SYSTEM_HEALTH_EN,
@@ -640,6 +642,10 @@ const EN = {
   'ctx.renameTopic': 'Rename topic',
   'ctx.pickColour': 'Pick a colour',
   'ctx.clearColour': 'No colour',
+  'ctx.changeColour': 'Change colour',
+  'ctx.archive.title': 'Archive this topic?',
+  'ctx.archive.confirm': 'Archive',
+  'menu.level.back': 'Back from {name}',
   'ctx.archive.q1': 'Archive',
   'ctx.archive.q2': '? It moves to the archived list (you can reopen it whenever you want).',
   'task.id.copy.aria': 'Task ID {id}: copy',
@@ -2742,17 +2748,6 @@ const EN = {
   'perf.verdict.compressed': '{gb} GB compressed or swapped out. Close a few browser panes.',
   'perf.verdict.mostlySwapped': '{pct}% is already compressed or swapped: {mb} MB in RAM right now.',
   'perf.verdict.loaded': 'The Topics process is under load',
-  // ── Empty browser tab (NewTabPage).
-  'browser.newTab.title': 'New tab',
-  'browser.newTab.searchPlaceholder': 'Search or type an address',
-  'browser.newTab.topSites': 'Your sites',
-  'browser.newTab.empty': 'The sites you open most often show up here.',
-  'browser.newTab.forget': 'Remove {host} from your sites',
-  'browser.newTab.openTabs': 'Open tabs',
-  'browser.newTab.recent': 'Recent',
-  'browser.newTab.commands': 'Commands',
-  'browser.newTab.createFile': 'Create note with this text',
-  'browser.newTab.createFailed': 'Could not create the note',
   // ── Dev bar of the browser pane: zoom, device, console drop-down. The
   //    per-level chip labels stay in `Browser/consoleLogModel.ts`, next to the
   //    rule they filter by.

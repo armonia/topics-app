@@ -1,4 +1,5 @@
 import { Fragment, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { BookmarkPlus, ListFilter, Plus, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
@@ -292,7 +293,7 @@ function SearchBox({ copy, size, phone, query, placeholder, onQuery, suggestions
       setDismissed(false);
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setCursor(at < 0 ? (step === 1 ? 0 : suggestions.length - 1) : (at + step + suggestions.length) % suggestions.length);
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !isComposingKey(e)) {
       e.preventDefault();
       if (at >= 0) pick(suggestions[at]);
       else setDismissed(true);

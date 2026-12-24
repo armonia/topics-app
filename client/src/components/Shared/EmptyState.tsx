@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
  * Lo stato "non c'è niente da mostrare", in un posto solo.
  *
  * Prima ogni pannello scriveva il suo vuoto a mano, con stili che divergevano
- * anche DENTRO lo stesso file (CommandPalette rendeva "No projects" con
+ * anche DENTRO lo stesso file (la palette di ⌘K rendeva "No projects" con
  * `px-4 py-8 text-center text-prose` e "Nessun risultato" di colonna con
  * `px-3 py-2 text-mini italic`). Le due misure NON sono un errore da
  * appiattire: sono due cose diverse, e restano due `variant`.
@@ -34,7 +34,7 @@ export interface EmptyStateProps {
 export function EmptyState({ icon, title, hint, action, variant = 'panel', className = '' }: EmptyStateProps) {
   if (variant === 'section') {
     // Vuoto di colonna: una riga sola, come la resa storica delle sezioni del
-    // CommandPalette. Niente icona/azione — se servono, è un `panel`.
+    // campo sopra la pagina. Niente icona/azione — se servono, è un `panel`.
     return (
       <div data-testid="empty-state" data-variant="section" className={`px-3 py-2 text-mini text-app-text-muted italic ${className}`}>{title}</div>
     );

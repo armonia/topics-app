@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Cookie, Database, HardDrive } from 'lucide-react';
 import { ConfirmDialog } from '../Shared/ConfirmDialog';
+import { forgetSite as forgetVisits, siteKeyOf } from '../../state/browserSiteHistory';
 import { planForgetSite, forgetSite, type ForgetSitePlan, type SiteDataBackend, type SiteDataGroup } from '../../lib/browserForgetSite';
 
 /**
@@ -72,7 +73,13 @@ export function ForgetSiteDialog({ contextId, url, backend, onClose, onForgotten
     // Reload and close ONLY on success: closing on a failure too told the
     // person the site was forgotten while its cookies were still on disk.
     forgetSite(contextId, plan.displayNames, backend).then(
-      () => { onForgotten(); onClose(); },
+      () => {
+        // The new tab proposes what was visited: a site asked to be forgotten
+        // must not come back as a suggestion.
+        forgetVisits(siteKeyOf(url));
+        onForgotten();
+        onClose();
+      },
       () => { setBusy(false); setFailed(true); },
     );
   };

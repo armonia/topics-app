@@ -5,7 +5,7 @@ import { useT } from '../../hooks/useT';
  * The two filters on top of the full history (HISTORY-03): what kind of row,
  * and which calendar day.
  *
- * Controlled and stateless: the values live in `CommandPalette`, which resets
+ * Controlled and stateless: the values live in the field (`Browser/NewTabPage`), which resets
  * them together with the query every time the panel opens, and moves the focus
  * back to the search field after each change, where the arrow keys and Enter
  * live.

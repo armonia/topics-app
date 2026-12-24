@@ -142,9 +142,9 @@ test.describe("automations", () => {
     if (await board.count()) expect((await sidebarRow.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
 
     // The Cron panel is no longer offered anywhere in the «+» menu.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await expect(page.getByTestId("pane-add-menu-cron")).toHaveCount(0);
+    await page.getByTestId("new-tab-button").first().click();
+    await expect(page.getByTestId("new-tab-create")).toBeVisible();
+    await expect(page.getByTestId("new-tab-create-cron")).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     await sidebarRow.click();

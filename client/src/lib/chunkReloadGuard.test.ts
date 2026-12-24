@@ -116,7 +116,7 @@ describe('findChunkHref', () => {
       'https://h/assets/index-Cy.css',
     ]);
     expect(findChunkHref(doc, 'AiExecutionMenuOptions')).toBe('https://h/assets/AiExecutionMenuOptions-Bind-FmI.js');
-    expect(findChunkHref(doc, 'CommandPalette')).toBeNull();
+    expect(findChunkHref(doc, 'NewTabPage')).toBeNull();
   });
 });
 

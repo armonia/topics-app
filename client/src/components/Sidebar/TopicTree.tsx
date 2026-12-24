@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo, lazy, Suspense, type HTMLAttributes } from 'react';
+import { NEW_TAB_LABEL } from '../../lib/browserTabLabel';
 import { createPortal } from 'react-dom';
 import { useT } from '../../hooks/useT';
 import { chatStopTarget, parentLabel, useConfirmSubagentStop, useConfirmTerminalStop } from '../../lib/subagentStopGuard';
@@ -17,7 +18,7 @@ import {
 } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
-import { PaneAddMenu, PaneAddMenuItems } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
 import { PinnedTiles, type PinnedExternalTouch, type PinnedTileMeta } from './PinnedTiles';
@@ -29,7 +30,6 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import type { Topic, PaneType, TerminalSessionInfo, Worktree } from '@/types';
 import { groupProjectChildrenByWorktree, worktreeChipFor, type WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { WorktreeSection } from './WorktreeSection';
-import { EntryIncognito } from './EntryIncognito';
 import { ClaudeIcon } from '@/components/Shared/ClaudeIcon';
 import { CodexIcon } from '@/components/Shared/CodexIcon';
 import { ProjectGlyphSlot } from './ProjectGlyphSlot';
@@ -498,6 +498,13 @@ const EMPTY_ORDER: readonly string[] = [];
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
+/** The hub's section of the project menu: in its place when the hub is known as the menu opens, at the end (`late`) when it is heard after. */
+function HubSection({ present, late = false, projectPath, onClose }: { present: boolean; late?: boolean; projectPath: string; onClose: () => void }) {
+  const [knownAtOpening] = useState(present);
+  if (!present || knownAtOpening === late) return null;
+  return <Suspense fallback={null}><ProjectHubMenu projectPath={projectPath} onClose={onClose} /></Suspense>;
+}
+
 export function TopicTree({
   topics,
   workspaceProjects = [],
@@ -562,11 +569,6 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  // Claude "yolo" toggle state lives inside <PaneAddMenu> now (via
-  // useClaudeSkipPermissions in PaneAddMenuItems). No longer threaded
-  // through here. The legacy `projectAddMenu` / `addBtnRef` state is
-  // also gone — the canonical <PaneAddMenu> component owns its own
-  // button ref and open/close state.
   const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
@@ -1285,11 +1287,12 @@ export function TopicTree({
            quel glifo non esiste più su nessuna riga (vedi ARCHIVED_ROW). */
       />
     );
-    if (!toggle) return row;
     return (
       // A flex column, so the row and its children keep the 6px step (a block
-      // collapses the two `my-[3px]` into 3).
-      <div key={item.id} className="flex flex-col" data-chat-children={toggle.open ? 'open' : 'closed'}>
+      // collapses the two `my-[3px]` into 3). Around a chat with no children
+      // too: wrapped only once its cards arrived, the row was mounted again and
+      // a finger holding it at that moment lost its menu.
+      <div key={item.id} className="flex flex-col" data-chat-children={toggle && (toggle.open ? 'open' : 'closed')}>
         {row}
         {/* The children unroll under the row and roll back into it (17/12:
             "the passage is smooth, with no jumps"): the transcript's own fold,
@@ -1297,10 +1300,10 @@ export function TopicTree({
             changes shape. Closed, they leave the tree: the chips on the row
             are all that is left of them. A flex column inside too, or the
             first child's margin would escape the clip and land at the end. */}
-        <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" testId="chat-children">
           {subAgents.map(child => renderSubAgentItem(child, depth + 1))}
           {cards && <TopicCardRows cards={cards} depth={depth + 1} topicId={topic.id} />}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1387,14 +1390,14 @@ export function TopicTree({
           : undefined}
       />
     );
-    if (!toggle) return row;
     // Sub-agents (orchestrator-spawned) render nested one level deeper, opened from the row's chevron.
+    // Wrapped with none too, so the first one to arrive does not mount the row again.
     return (
       <div key={item.id} className="flex flex-col">
         {row}
-        <DisclosureBody open={toggle.open} className="flex flex-col" followContent={false}>
+        {toggle && <DisclosureBody open={toggle.open} className="flex flex-col" followContent={false}>
           {() => subAgents.map(child => renderSubAgentItem(child, depth + 1))}
-        </DisclosureBody>
+        </DisclosureBody>}
       </div>
     );
   };
@@ -1414,7 +1417,8 @@ export function TopicTree({
       <BrowserSidebarItem
         key={item.id}
         bc={bc}
-        itemName={item.name}
+        itemName={item.name === NEW_TAB_LABEL ? tr('newTab.title') : item.name}
+        isNewTab={item.name === NEW_TAB_LABEL}
         depth={depth}
         isFocused={isFocused}
         isOpen={isOpen}
@@ -2010,7 +2014,7 @@ export function TopicTree({
         if (!sfissa || !sfissaDalDito(x, y) || !pinnedIds.has(key)) return;
         sfissaConRete(key, sfissa);
       }}
-      // Il «+» della tessera: la STESSA `PaneAddMenu` della riga del progetto,
+      // Il «+» della tessera: lo STESSO tasto della riga del progetto,
       // con gli stessi callback. Solo per i progetti — sono l'unica cosa
       // fissabile che contiene tab: un «+» su una chat fissata non avrebbe
       // niente da creare dentro. Su touch niente, come per la riga: lì il menu
@@ -2036,12 +2040,7 @@ export function TopicTree({
          */
         const pp = item.projectPath;
         return (
-          <PaneAddMenu
-            scope="project"
-            onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-            onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-            triggerTitle="Aggiungi al progetto"
-          />
+          <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
         );
       }}
       // Serve a disegnare l'anteprima con la cosa VERA, e quindi deve cercare
@@ -2492,7 +2491,6 @@ export function TopicTree({
           x={pinOnlyMenu.x}
           y={pinOnlyMenu.y}
           onClose={() => setPinOnlyMenu(null)}
-          minWidth={160}
         >
           {onTogglePin && (() => {
             const isPinned = pinnedIds.has(pinOnlyMenu.id);
@@ -2526,10 +2524,11 @@ export function TopicTree({
       {projectContextMenu && (
         <ContextMenuPortal
           open
+          // It holds a form: the limit and the default profile of the project.
+          width="list"
           x={projectContextMenu.x}
           y={projectContextMenu.y}
           onClose={() => setProjectContextMenu(null)}
-          minWidth={160}
         >
           <ProjectFolderMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.unseenSubjects.length > 0 && (
@@ -2598,11 +2597,6 @@ export function TopicTree({
             {projectContextMenu.muted ? <BellRing size={14} /> : <BellOff size={14} />}
             <span>{projectContextMenu.muted ? 'Riattiva notifiche' : 'Muta notifiche'}</span>
           </button>
-          <EntryIncognito
-            projectPath={projectContextMenu.projectPath}
-            onDone={() => setProjectContextMenu(null)}
-          />
-          <ProjectFamilyMenu projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)} />
           {projectContextMenu.closeTab && (
             <RowMenuItem icon={X} label={tr('common.close')} onClick={() => { projectContextMenu.closeTab?.(); setProjectContextMenu(null); }} />
           )}
@@ -2621,9 +2615,13 @@ export function TopicTree({
               <span>{projectContextMenu.allArchived ? tr('sidebar.restoreProject') : tr('sidebar.archiveProject')}</span>
             </button>
           )}
-          {hubPresent && <Suspense fallback={null}><ProjectHubMenu projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} /></Suspense>}
-          <ProjectQuotaMenu projectPath={projectContextMenu.projectPath} />
-          <div className="border-t border-app-border px-2 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          <HubSection key={`hub:${projectContextMenu.projectPath}`} present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          <ProjectQuotaMenu key={projectContextMenu.projectPath} projectPath={projectContextMenu.projectPath} />
+          <div className="border-t border-app-border px-3 py-1.5"><SessionDefaultsSection projectId={boardIdForPath(projectContextMenu.projectPath)} /></div>
+          {/* Last, always: what is read after the menu opens is added at the end. */}
+          <ProjectFamilyMenu key={`family:${projectContextMenu.projectPath}`} projectPath={projectContextMenu.projectPath} onDone={() => setProjectContextMenu(null)}>
+            <HubSection key={`hub-late:${projectContextMenu.projectPath}`} late present={hubPresent} projectPath={projectContextMenu.projectPath} onClose={() => setProjectContextMenu(null)} />
+          </ProjectFamilyMenu>
         </ContextMenuPortal>
       )}
 
@@ -2878,7 +2876,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             x={ctxMenu.x}
             y={ctxMenu.y}
             onClose={() => setCtxMenu(null)}
-            minWidth={200}
           >
             {onTogglePin && (
               <RowMenuItem
@@ -2930,8 +2927,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
 interface TouchProjectAddMenuProps {
   pp: string;
   allArchived: boolean;
-  // Note: claudeSkipPermissions state is owned inside PaneAddMenuItems via
-  // useClaudeSkipPermissions(); we don't thread it through here anymore.
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
   onArchiveProject?: (projectPath: string, archive: boolean) => Promise<boolean>;
@@ -2970,14 +2965,12 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
         <Plus size={14} />
       </button>
       <DropdownPortal open={open} anchorRef={overflowBtnRef} onClose={close}>
-        {/* Add-pane rows: same shared component as the desktop "+" menu so a
-            new pane type added to PANE_CONFIG appears here automatically. */}
-        <PaneAddMenuItems
-          scope="project"
-          onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-          onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-          onClose={close}
-        />
+        {onAddProjectPane && (
+          <button onClick={(e) => { e.stopPropagation(); onAddProjectPane(pp, 'browser'); close(); }} className={POPOVER_ITEM} data-testid="project-new-tab">
+            <Plus size={14} className="flex-shrink-0" />
+            <span className="flex-1 text-left">{tr('newTab.title')}</span>
+          </button>
+        )}
         {/* Divider before project-level actions — only when both halves render. */}
         {hasAddItems && hasProjectActions && <div className="h-px bg-app-border mx-2 my-1" />}
         {/* `POPOVER_ITEM`, non le sue classi ricopiate: erano la stessa stringa
@@ -3086,6 +3079,7 @@ function ProjectRowActions({
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
 }) {
+  const tr = useT();
   const archiveStatus = usePendingActionStatus(allArchived ? null : `archive-project:${pp}`);
   const forgetStatus = usePendingActionStatus(onForgetClosed ? `forget-closed:${paneId}` : null);
   const status = archiveStatus ?? forgetStatus;
@@ -3108,12 +3102,7 @@ function ProjectRowActions({
           isExpanded && (
             /* Same canonical add-pane affordance as the top tab bar's "+" —
                single component, single rendering contract. */
-            <PaneAddMenu
-              scope="project"
-              onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-              onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-              triggerTitle="Add to project"
-            />
+            <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
           )
         )
       )}
@@ -3155,6 +3144,8 @@ function ProjectRowPendingOverlay({ projectPath, paneId }: { projectPath: string
 interface BrowserSidebarItemProps {
   bc: BrowserContextInfo;
   itemName: string;
+  /** Never been anywhere: a «+», not a page's globe. */
+  isNewTab: boolean;
   depth: number;
   isFocused: boolean;
   isOpen: boolean;
@@ -3168,7 +3159,7 @@ interface BrowserSidebarItemProps {
   tab?: 'open' | 'closed';
 }
 
-function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
+function BrowserSidebarItem({ bc, itemName, isNewTab, depth, isFocused, isOpen, pinned, onOpenBrowser, onCloseBrowser, onTogglePin, onArchiveClosed, tab }: BrowserSidebarItemProps) {
   const tr = useT();
   // v3 sidebar↔topbar sync: also check `close-tab:browser:<id>` so the
   // sidebar browser row shows the countdown when the close is initiated
@@ -3225,7 +3216,7 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           contavano sull'assenza del gap — e non ci contano più, stanno fuori dal
           flusso. */}
       <span className={ROW_GLYPH_SLOT} data-row-glyph-slot="glyph">
-        <Globe size={ROW_GLYPH} className="opacity-60" />
+        {isNewTab ? <Plus size={ROW_GLYPH} className="opacity-60" /> : <Globe size={ROW_GLYPH} className="opacity-60" />}
       </span>
       <span data-row-name="browser" className="flex-1 truncate" title={bc.url}>
         {itemName}
@@ -3284,7 +3275,6 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
           x={ctxMenu.x}
           y={ctxMenu.y}
           onClose={() => setCtxMenu(null)}
-          minWidth={200}
         >
           {onTogglePin && (
             <RowMenuItem

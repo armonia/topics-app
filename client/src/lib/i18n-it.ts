@@ -30,6 +30,8 @@ const IT: Dict = {
   ...CHAT_IT,
   ...CHAT_MOVE_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
+  // The rest of the new tab travels with its page (`components/Browser/NewTabPage`).
+  'newTab.title': 'Nuova tab',
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
@@ -505,7 +507,7 @@ const IT: Dict = {
   'appearance.language': 'Lingua · Language',
   'appearance.timeZone': 'Fuso orario',
   'appearance.timeZone.aria': 'Fuso orario in cui sono scritti gli orari',
-  'appearance.timeZone.device': 'Del dispositivo ({zone})',
+  'appearance.timeZone.device': 'Dispositivo ({zone})',
   'appearance.timeZone.hint': 'Quello del dispositivo ti segue quando viaggi. Uno scelto resta fermo.',
   'perms.title': 'Strumenti sempre consentiti',
   'perms.blurb': 'Quando una chat chiede il permesso di usare uno strumento puoi rispondere «Consenti sempre»: la regola finisce qui e vale per tutte le chat. Tutto il resto continua a chiedere, una volta per volta.',
@@ -544,6 +546,10 @@ const IT: Dict = {
   'ctx.renameTopic': 'Rinomina topic',
   'ctx.pickColour': 'Scegli colore',
   'ctx.clearColour': 'Nessun colore',
+  'ctx.changeColour': 'Cambia colore',
+  'ctx.archive.title': 'Archiviare il topic?',
+  'ctx.archive.confirm': 'Archivia',
+  'menu.level.back': 'Indietro da {name}',
   'ctx.archive.q1': 'Vuoi archiviare',
   'ctx.archive.q2': '? Verrà spostato tra gli archiviati (puoi riaprirlo quando vuoi).',
   'task.id.copy.aria': 'ID del task {id}: copia',
@@ -2461,17 +2467,6 @@ const IT: Dict = {
   // RAM genuinely occupied is the smaller figure.
   'perf.verdict.mostlySwapped': 'Il {pct}% e\' gia\' compresso o in swap: in RAM adesso {mb} MB.',
   'perf.verdict.loaded': 'Processo Topics sotto carico',
-  // ── Scheda vuota del browser (NewTabPage).
-  'browser.newTab.title': 'Nuova scheda',
-  'browser.newTab.searchPlaceholder': 'Cerca o digita un indirizzo',
-  'browser.newTab.topSites': 'I tuoi siti',
-  'browser.newTab.empty': 'I siti che apri più spesso compaiono qui.',
-  'browser.newTab.forget': 'Togli {host} dai tuoi siti',
-  'browser.newTab.openTabs': 'Schede aperte',
-  'browser.newTab.recent': 'Recenti',
-  'browser.newTab.commands': 'Comandi',
-  'browser.newTab.createFile': 'Crea nota con questo testo',
-  'browser.newTab.createFailed': 'Non riesco a creare la nota',
   // -- Development bar of the browser pane: zoom, device and the console
   //    dropdown. The per level chip labels live in
   //    `Browser/consoleLogModel.ts` next to the rule they filter by, and that

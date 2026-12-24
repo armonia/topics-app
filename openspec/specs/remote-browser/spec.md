@@ -2085,16 +2085,17 @@ address).
 - **THEN** the tab SHALL become active and no address dropdown SHALL open
 - **AND** a second click, on the tab now active, SHALL open it
 
-### Requirement: BROWSER-TAB-LABEL-03 — A blank pane SHALL offer its address without a second field
+### Requirement: BROWSER-TAB-LABEL-03 — A blank pane SHALL offer one field, its own
 
-A pane with no address opens the field to type one by itself: it is the only
-way out of a blank pane, and it stays. What it SHALL NOT do is bring the row
-under the tab back with it, which would be a second field for the same thing.
+A pane with no address shows the new tab's field with the caret in it
+(NEWTAB-ARC-01): the way out of a blank pane, and the only one drawn. The tab's
+sheet SHALL NOT open by itself beside it, and no row SHALL come back under the
+tab: either would be a second field for the same thing.
 
 #### Scenario: a pane with nowhere to go
 - **GIVEN** a browser pane with no address
 - **WHEN** it becomes visible
-- **THEN** the address dropdown SHALL open by itself, empty, and the toolbar SHALL NOT render a second address field
+- **THEN** the new tab's field SHALL hold the focus, the tab's sheet SHALL stay closed, and the toolbar SHALL NOT render a second address field
 - **AND** the tab SHALL read "New tab"
 
 ### Requirement: BROWSER-PORT-01 — A localhost pane SHALL say when the port belongs to another project

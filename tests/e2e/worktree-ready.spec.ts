@@ -46,7 +46,7 @@ async function openBoard(page: Page): Promise<void> {
   await projectRow(page, new RegExp(PROJECT_DIR)).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    const item = await openAddMenuItem(page, "new-tab-create-kanban");
     await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });

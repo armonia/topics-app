@@ -87,10 +87,10 @@ test.describe("palette: one entry per place of the hub", () => {
       if (await search.isVisible()) await page.keyboard.press("Escape");
       await page.keyboard.press("ControlOrMeta+k");
       await search.fill("agenti");
-      await expect(page.getByTestId("palette-agents")).toBeVisible({ timeout: 3_000 });
+      await expect(page.locator('[data-testid="new-tab-row"][data-value="agents"]')).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await expect(page.getByTestId("palette-agents")).toContainText("Agenti e lavori");
-    await expect(page.getByTestId("palette-context")).toContainText("Contesto degli agenti");
+    await expect(page.locator('[data-testid="new-tab-row"][data-value="agents"]')).toContainText("Agenti e lavori");
+    await expect(page.locator('[data-testid="new-tab-row"][data-value="context"]')).toContainText("Contesto degli agenti");
     await page.screenshot({ path: testInfo.outputPath("vero-cmdk-scuro.png") });
     await closeAll(page);
 
