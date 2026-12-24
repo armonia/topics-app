@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 mod helpers;
 mod launch;
+mod queue_claim;
 
 /// `None` = no such function.
 pub type Answer = Option<Result<Value, String>>;
@@ -19,6 +20,7 @@ async fn route(module: &str, name: &str, args: &Value) -> Answer {
     match module {
         "support" | "free" | "delegated" | "spend_cap" | "carryover" | "remote_node_empty" => helpers::call(module, name, args).await,
         "launch" => launch::call(name, args).await,
+        "queue_claim" => queue_claim::call(name, args).await,
         _ => None,
     }
 }
