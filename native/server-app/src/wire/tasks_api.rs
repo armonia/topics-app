@@ -24,6 +24,15 @@ mod service;
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
 
+/// Methods the routes do not serve on paths they own: Bun still answers them
+/// (405 from the router, or its final 404), so they are not left to the 501.
+const REFUSED: &[(&str, &str)] = &[
+    ("POST", "/api/system/dispatch-capacity"),
+    ("POST", "/api/dispatch/memory-queue"),
+    ("POST", "/api/dispatch/brakes"),
+    ("GET", "/api/dispatch/brakes/lift"),
+];
+
 /// What the port groups work with.
 pub(crate) struct Env {
     pub app: Arc<App>,
@@ -63,7 +72,7 @@ pub fn install(app: &Arc<App>) {
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let api = app.services.get::<TasksApi>();
-    ROUTES.iter().fold(Router::new(), |router, (method, path)| {
+    ROUTES.iter().chain(REFUSED).fold(Router::new(), |router, (method, path)| {
         let filter = match *method {
             "GET" => MethodFilter::GET,
             "POST" => MethodFilter::POST,
@@ -128,7 +137,7 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
     let Ok(outcome) = tokio::task::spawn_blocking(move || api.handle(&asked)).await else {
         return Reply::error(500, "Internal Server Error");
     };
-    let Some(outcome) = outcome else { return Reply::error(404, "Not Found") };
+    let Some(outcome) = outcome else { return not_found() };
     if !outcome.after.is_empty() {
         tokio::task::spawn_blocking(move || outcome.after.into_iter().for_each(|job| job()));
     }
@@ -139,6 +148,14 @@ async fn answer(api: Arc<TasksApi>, ctx: Ctx, req: Request) -> Response {
             response.headers_mut().append(name, value);
         }
     }
+    response
+}
+
+/// Bun's last answer, for what no router takes.
+fn not_found() -> Response {
+    let mut response = Response::new(Body::from("Not Found"));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response.headers_mut().insert(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
     response
 }
 
