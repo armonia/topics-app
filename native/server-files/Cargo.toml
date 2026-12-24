@@ -10,7 +10,9 @@ license = "MIT"
 
 [dependencies]
 base64 = "0.22"
+notify = "8"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-native = { path = "..", default-features = false }
 unicode-normalization = "0.1.25"

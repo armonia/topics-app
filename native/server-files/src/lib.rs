@@ -5,25 +5,30 @@
 //! It returns `None` for anything else, which the front hands to Bun.
 //!
 //! What stays with the host: the list of known project folders (read from tables
-//! other slices own), multipart parsing, the file watchers (`Response::watch`)
-//! and the rate gate of network git calls.
+//! other slices own), multipart parsing, the topic store, the model of the commit
+//! message and the rate gate of network git calls. A front leaves the watchers to
+//! Bun; alone, `watch` runs them (`Response::watch`).
 
 // The refusal of a route IS its response: large as an error type, and returned once.
 #![allow(clippy::result_large_err)]
 
+pub mod commit;
 pub mod exec;
 mod files;
 mod git;
+pub mod host;
 mod media;
 pub mod paths;
 mod scripts;
+pub mod served;
 mod trash;
+pub mod watch;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub use files::invalidate_file_tree;
-pub use git::invalidate_status;
+pub use git::{invalidate_status, refresh_status};
 use serde_json::{json, Value};
 
 pub trait Host: Sync {
@@ -36,10 +41,32 @@ pub trait Host: Sync {
     fn app_data_dir(&self) -> PathBuf;
     /// Folders `/api/media` serves besides the project folders.
     fn media_dirs(&self) -> Vec<PathBuf>;
+    /// Where the context files of the topics are kept (`<state dir>/context-files`).
+    fn context_dir(&self) -> PathBuf {
+        PathBuf::new()
+    }
+    /// The topic store; `None` leaves the context file routes unanswered.
+    fn context_topics(&self) -> Option<&dyn ContextTopics> {
+        None
+    }
     /// Waits for a slot before a call that reaches GitHub.
     fn network_gate(&self) -> Result<(), String> {
         Ok(())
     }
+}
+
+pub enum ContextTopic {
+    Missing,
+    /// The registered global coordinator, which gets no file storage.
+    Coordinator,
+    Ordinary,
+}
+
+/// The part of the topic store the context files write.
+pub trait ContextTopics: Send + Sync {
+    fn topic(&self, id: &str) -> Result<ContextTopic, String>;
+    fn add_file(&self, id: &str, path: &str) -> Result<(), String>;
+    fn remove_file(&self, id: &str, path: &str) -> Result<(), String>;
 }
 
 pub struct FormPart {

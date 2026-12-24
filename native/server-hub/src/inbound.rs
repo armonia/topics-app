@@ -167,9 +167,17 @@ fn read(object: &Object, socket_id: &str, guest: bool) -> Option<Action> {
     Some(action)
 }
 
-pub fn dispatch(data: &[u8], socket_id: &str, guest: bool) -> Action {
+/// The frame as a JSON object, as `JSON.parse` reads it.
+pub(crate) fn parse(data: &[u8]) -> Option<Map<String, Value>> {
     let text = String::from_utf8_lossy(data);
-    let Ok(Value::Object(object)) = serde_json::from_str::<Value>(&repair_surrogates(&text)) else { return Action::Drop };
+    match serde_json::from_str::<Value>(&repair_surrogates(&text)) {
+        Ok(Value::Object(object)) => Some(object),
+        _ => None,
+    }
+}
+
+pub fn dispatch(data: &[u8], socket_id: &str, guest: bool) -> Action {
+    let Some(object) = parse(data) else { return Action::Drop };
     let Some(action) = read(&object, socket_id, guest) else { return Action::Drop };
     let kind = object.get("type").and_then(Value::as_str).unwrap_or_default();
     // The rule of `isGuestInboundFrameAllowed`.

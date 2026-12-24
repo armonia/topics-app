@@ -4172,7 +4172,9 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "libc",
+ "notify",
  "regex",
+ "rusqlite",
  "serde_json",
  "topics-native",
  "unicode-normalization",
@@ -4228,9 +4230,12 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "flate2",
+ "getrandom 0.3.4",
  "serde_json",
  "sha1",
  "tokio",
+ "topics-server-chat-around",
+ "topics-server-core",
 ]
 
 [[package]]
@@ -4432,10 +4437,14 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "libc",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]
