@@ -13,6 +13,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, oneshot, watch};
+use topics_server_shared::server::permission_policy;
 use topics_server_core::{js, Db};
 
 use super::detached::{cause_text, detached_turn_end, Detached, DetachedTurnResult, ReattachOutcome, RunOptions, TurnError};
@@ -567,6 +568,17 @@ impl NativeProvider {
         row.await.ok().flatten()
     }
 
+    /// The level of the policy in force (topic, project, app default), so that a
+    /// project's «ask» holds; the stored level where there is no policy yet.
+    async fn autonomy_in_force(&self, session_key: &str) -> Option<String> {
+        let key = session_key.to_string();
+        let effective = self.deps().db.read(move |db| Ok(permission_policy::session_policy(db, &key))).await.ok().flatten();
+        match effective {
+            Some(policy) => Some(policy.legacy_autonomy().to_string()),
+            None => self.topic_column("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten(),
+        }
+    }
+
     /// The context of the Topics tools, or `None` when this session has none.
     async fn topics_context(&self, session_key: &str) -> Option<TopicsToolContext> {
         // No row = no topic: the Topics tools have nothing to do with it.
@@ -900,7 +912,7 @@ impl NativeProvider {
         let topic_effort = self.topic_column("SELECT effort FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten();
         let effort = host.resolve_claude_effort(topic_effort.as_deref());
         let max_tokens = host.turn_max_tokens();
-        let autonomy = self.topic_column("SELECT autonomy_level FROM topics WHERE session_key = ? LIMIT 1", session_key).await.flatten();
+        let autonomy = self.autonomy_in_force(session_key).await;
         let delegate = topics.is_some() && !policy.as_ref().is_some_and(|p| p.no_delegation);
         let delegation_text = delegate.then(|| host.delegation_policy());
         let server = &deps.tools.server;
