@@ -437,3 +437,65 @@ async fn a_slow_or_failed_rewind_loses_nothing() {
     assert!(h.p.resync_stream("lost", None).await);
     assert_eq!(h.pp("lost", |pp| pp.consumed_offset), h.broker.store_len("lost"));
 }
+
+fn mark(row: &str) -> Value {
+    json!({ "type": "topics_delivered", "mark": row })
+}
+
+/// `reattach-final-reply`: an older turn stays out of the new row.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stores_older_turn_stays_out_of_the_adopted_row() {
+    let h = H::new();
+    survivor(&h, "o", &[mark("row-1"), said("OLD"), result("OLD"), mark("row-2")]);
+    let t = Tape::new();
+    let drive = driving(&h, "o", &t, Some("row-2"));
+    until("the rewind", || h.broker.attaches("o").len() == 2).await;
+    h.broker.line("o", &said("MINE"));
+    h.broker.line("o", &result("MINE"));
+    assert_eq!(drive.await.unwrap(), Reattach::Live);
+    assert_eq!((t.text().as_str(), t.done().as_deref()), ("MINE", Some("MINE")));
+}
+
+/// `reattach-final-reply`: a send made while the replay still runs gets its own
+/// answer, not the store's tail; a replay that never lands does not hold it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_send_behind_a_replay_gets_its_own_answer() {
+    for replay in [Ok(150), Err("ai-bridge: ack timeout".to_owned())] {
+        let fails = replay.is_err();
+        let h = H::new();
+        survivor(&h, "t", &[mark("row-1"), said("FINAL"), result("FINAL"), said("tail of an agent"), result("WAKE")]);
+        lock(&h.broker.0).attach_script.extend([Ok(0), replay]);
+        let (row, next) = (Tape::new(), Tape::new());
+        let drive = driving(&h, "t", &row, Some("row-1"));
+        until("the rewind", || h.broker.attaches("t").len() == 2).await;
+        h.p.register_stream_handler("t", sink(&next));
+        let send = h.send("t", "hello there", &next);
+        h.wrote("t", 1).await;
+        h.broker.line("t", &said("ok"));
+        h.broker.line("t", &result("ok"));
+        send.await.unwrap();
+        let outcome = drive.await.unwrap();
+        assert_eq!(next.done().as_deref(), Some("ok"));
+        assert!(!next.text().contains("tail of an agent") || fails);
+        if !fails {
+            assert_eq!((outcome, row.text().as_str(), row.done().as_deref()), (Reattach::Completed, "FINAL", Some("FINAL")));
+        } else {
+            assert_eq!(outcome, Reattach::Dead);
+            assert!(row.ended());
+        }
+    }
+}
+
+/// `reattach-final-reply`: a wake's row, marked at its start, keeps its own turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wakes_row_keeps_its_own_turn() {
+    let h = H::new();
+    survivor(&h, "w", &[said("sent"), result("sent")]);
+    let at = h.broker.store_len("w");
+    let wake_mark = json!({ "type": "topics_delivered", "mark": format!("wake-1@{at}") });
+    let lines = [init(), said("W1"), wake_mark, result("W1-FINAL"), init(), said("W2-TEXT")];
+    lines.iter().for_each(|l| h.broker.line("w", l));
+    let t = Tape::new();
+    assert_eq!(reattach(&h, "w", &t, Some("wake-1")).await, Reattach::Completed);
+    assert_eq!((t.text().as_str(), t.done().as_deref()), ("W1", Some("W1-FINAL")));
+}
