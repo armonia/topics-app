@@ -64,7 +64,7 @@ export function useChatPlanAndGoal({
       return;
     }
     try {
-      await topicsApi.update(topic.id, { autonomyLevel: 'auto-apply' });
+      await topicsApi.update(topic.id, { autonomyLevel: 'auto-apply' }, { personGesture: true });
       // The selector must show the TRUE level right away: approving a plan
       // raises the autonomy and it stays there, and reading it from `topic`
       // would mean waiting for the broadcast round.

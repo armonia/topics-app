@@ -160,6 +160,7 @@ export interface UpdateTopicRequest {
   pinnedMessages?: string[];
   projectPath?: string;
   autonomyLevel?: AutonomyLevel;
+  permissionPolicy?: import('../../../shared/types').PermissionPolicy | null;
   provider?: string | null;
   /** Set to a model id to persist as the topic's last-used model; null clears. */
   model?: string | null;
@@ -832,6 +833,8 @@ export interface WSStreamCatchupMessage {
   thinking?: string;
   isThinking?: boolean;
   messageId?: string;
+  /** A turn re-adopted after a restart, mid-replay: replace the bubble, do not merge into it. */
+  reattached?: boolean;
   /**
    * Tool calls already attached to the partial message in DB. Without these
    * the late joiner sees text-only content and loses any tools that ran

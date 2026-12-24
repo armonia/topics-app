@@ -34,7 +34,7 @@
    "archived": false,
    "color": "#5865f2",
    "contextFiles": [],
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -46,7 +46,7 @@
    "slug": "contract-chat",
    "sortOrder": 0,
    "systemPrompt": "",
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "GET read the topic": {
@@ -61,7 +61,7 @@
     "archived": false,
     "autonomyLevel": "auto-apply",
     "color": "#5865f2",
-    "createdAt": "<time>",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "icon": "MessageSquare",
     "id": "<uuid>",
     "links": [],
@@ -70,7 +70,7 @@
     "sessionKey": "topic:<id>",
     "slug": "contract-chat",
     "sortOrder": 0,
-    "updatedAt": "<time>"
+    "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
    }
   }
  },
@@ -85,7 +85,7 @@
    "archived": false,
    "autonomyLevel": "auto-apply",
    "color": "#5865f2",
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -94,7 +94,7 @@
    "sessionKey": "topic:<id>",
    "slug": "contract-chat-renamed",
    "sortOrder": 0,
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "POST seed a question": {
@@ -137,7 +137,7 @@
      "id": "<uuid>",
      "role": "user",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     },
     {
      "activeBranchIndex": 0,
@@ -147,7 +147,7 @@
      "parentId": "<uuid>",
      "role": "assistant",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     }
    ],
    "topicName": "Contract chat renamed",
@@ -174,7 +174,7 @@
      "promptNumber": 1,
      "role": "user",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     },
     {
      "activeBranchIndex": 0,
@@ -184,7 +184,7 @@
      "parentId": "<uuid>",
      "role": "assistant",
      "siblingCount": 1,
-     "timestamp": "<time>"
+     "timestamp": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
     }
    ],
    "streamState": null,
@@ -246,7 +246,7 @@
    "archived": true,
    "autonomyLevel": "auto-apply",
    "color": "#5865f2",
-   "createdAt": "<time>",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
    "icon": "MessageSquare",
    "id": "<uuid>",
    "links": [],
@@ -255,7 +255,7 @@
    "sessionKey": "topic:<id>",
    "slug": "contract-chat-renamed",
    "sortOrder": 0,
-   "updatedAt": "<time>"
+   "updatedAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>"
   }
  },
  "PATCH board settings": {
@@ -495,6 +495,7 @@
   "body": {
    "actorDeviceName": "null",
    "actorPersonName": "null",
+   "agentNote": "boolean",
    "author": "string",
    "content": "string",
    "createdAt": "string",
@@ -515,6 +516,7 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": {
@@ -613,6 +615,8 @@
    "ownerPersonId": "string",
    "parentId": "null",
    "path": "string",
+   "permissionPolicy": "null",
+   "permissionRules": "null",
    "publishMode": "string",
    "slug": "string",
    "updatedAt": "string"
@@ -624,13 +628,14 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": [
    {
     "children": [
      {
-      "modified": "<time>",
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
       "name": "index.ts",
       "path": "<scratch>/src/index.ts",
       "size": 26,
@@ -642,14 +647,14 @@
     "type": "dir"
    },
    {
-    "modified": "<time>",
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "name": "README.md",
     "path": "<scratch>/README.md",
     "size": 33,
     "type": "file"
    },
    {
-    "modified": "<time>",
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
     "name": "untracked.txt",
     "path": "<scratch>/untracked.txt",
     "size": 4,
@@ -674,9 +679,9 @@
   },
   "body": {
    "files": [
-    "untracked.txt",
+    "README.md",
     "src/index.ts",
-    "README.md"
+    "untracked.txt"
    ]
   }
  },
@@ -717,7 +722,7 @@
    ],
    "folderUntracked": false,
    "lastCommit": {
-    "ago": "12 months ago",
+    "ago": "<ago>",
     "author": "Contract",
     "hash": "<hex>",
     "message": "initial"
@@ -810,7 +815,7 @@
    ],
    "folderUntracked": false,
    "lastCommit": {
-    "ago": "12 months ago",
+    "ago": "<ago>",
     "author": "Contract",
     "hash": "<hex>",
     "message": "initial"
@@ -880,6 +885,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -929,6 +935,131 @@
     "worktreeQuarantineDays": "null",
     "worktreeRoot": "null"
    }
+  }
+ },
+ "GET the app shell": {
+  "request": "GET /",
+  "status": 200,
+  "headers": {
+   "content-type": "text/html; charset=utf-8",
+   "cache-control": "no-store",
+   "content-security-policy": "frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost"
+  },
+  "body": "<!doctype html><html><head><title>contract</title></head><body>shell</body></html>\n"
+ },
+ "GET a bundle asset": {
+  "request": "GET /assets/index-C0ntract.js",
+  "status": 200,
+  "headers": {
+   "content-type": "application/javascript; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "content-disposition": "inline",
+   "vary": "Accept-Encoding"
+  },
+  "body": "console.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\nconsole.log(\"contract bundle\");\n"
+ },
+ "GET an uploaded page": {
+  "request": "GET /uploads/page.html",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "public, max-age=3600",
+   "content-disposition": "attachment; filename=\"page.html\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<script>1</script>\n"
+ },
+ "GET an uploaded svg": {
+  "request": "GET /uploads/picture.svg",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "public, max-age=3600",
+   "content-disposition": "attachment; filename=\"picture.svg\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<svg xmlns='http://www.w3.org/2000/svg'/>\n"
+ },
+ "GET a downloaded page": {
+  "request": "GET /media/browser/downloads/page.html",
+  "status": 200,
+  "headers": {
+   "content-type": "application/octet-stream",
+   "cache-control": "private, no-store",
+   "content-disposition": "attachment; filename=\"page.html\"",
+   "content-security-policy": "sandbox",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "<script>1</script>\n"
+ },
+ "OPTIONS preflight of the desktop shell": {
+  "request": "OPTIONS /api/topics",
+  "status": 204,
+  "headers": {
+   "vary": "Origin, Access-Control-Request-Headers",
+   "access-control-allow-origin": "tauri://localhost",
+   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+   "access-control-allow-headers": "x-client-id",
+   "access-control-max-age": "86400"
+  },
+  "body": ""
+ },
+ "GET read from the desktop shell": {
+  "request": "GET /api/unread",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "vary": "Origin",
+   "access-control-allow-origin": "tauri://localhost"
+  },
+  "body": {
+   "<uuid>": {
+    "lastReadAt": "string",
+    "unreadCount": "number"
+   }
+  }
+ },
+ "POST ask to pair": {
+  "request": "POST /api/auth/pair/request",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "claim": "string",
+   "code": "string",
+   "expiresInMs": "number",
+   "name": "string",
+   "requestId": "string"
+  }
+ },
+ "POST approve the pairing": {
+  "request": "POST /api/auth/pair/approve",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "deviceId": "string",
+   "ok": "boolean",
+   "role": "string"
+  }
+ },
+ "GET receive the session cookie": {
+  "request": "GET /api/auth/pair/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "set-cookie": "topics_device=<secret>; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000"
+  },
+  "body": {
+   "name": "iPhone",
+   "state": "approved"
   }
  },
  "PUT a body that is not JSON": {
@@ -1050,7 +1181,7 @@
      "install": "string",
      "installed": "boolean",
      "name": "string",
-     "path": "\"\\\"\\\\\\\"\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"string\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\"\\\\\\\" | \\\\\\\"null\\\\\\\"\\\" | \\\"null\\\"\" | \"null\""
+     "path": "string"
     }
    ],
    "mcp": [],
@@ -1145,6 +1276,7 @@
   "headers": {
    "content-type": "application/json",
    "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
    "etag": "present"
   },
   "body": {
@@ -1253,6 +1385,7 @@
     "codexModel": "null",
     "codexReasoningEffort": "null",
     "commandMaxMinutes": "null",
+    "defaultPermissionPolicy": "null",
     "discordDetailLevel": "null",
     "discordPresenceEnabled": "null",
     "dockCount": "null",
@@ -1345,7 +1478,23 @@
    "cache-control": "no-store"
   },
   "body": {
-   "devices": [],
+   "devices": [
+    {
+     "connected": "boolean",
+     "createdAt": "number",
+     "current": "boolean",
+     "firstIp": "string",
+     "id": "string",
+     "lastSeenAt": "number",
+     "name": "string",
+     "person": {
+      "id": "string",
+      "name": "string"
+     },
+     "revokedAt": "null",
+     "role": "string"
+    }
+   ],
    "people": [
     {
      "id": "string",
@@ -1579,7 +1728,7 @@
   "body": {
    "chromium": {
     "available": "boolean",
-    "engine": "string",
+    "engine": "<name or null>",
     "extensions": "number"
    },
    "enabled": "boolean"
@@ -2419,7 +2568,7 @@
      "githubLogin": "null",
      "id": "string",
      "isMe": "boolean",
-     "lastSeenAt": "null",
+     "lastSeenAt": "number",
      "stats": {
       "costCents": "number",
       "inputTokens": "number",
@@ -2440,6 +2589,7 @@
    "cache-control": "no-store"
   },
   "body": {
+   "accepted": "boolean",
    "codeChannel": "boolean",
    "enrolled": "boolean",
    "fingerprint": "null"
@@ -2652,6 +2802,8 @@
      "ownerPersonId": "string",
      "parentId": "null",
      "path": "string",
+     "permissionPolicy": "null",
+     "permissionRules": "null",
      "publishMode": "string",
      "slug": "string",
      "updatedAt": "string"
@@ -2727,7 +2879,7 @@
      "manualPath": "null",
      "manualPathBroken": "boolean",
      "name": "string",
-     "path": "\"\\\"\\\\\\\"\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"string\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\"\\\\\\\" | \\\\\\\"null\\\\\\\"\\\" | \\\"null\\\"\" | \"null\"",
+     "path": "string",
      "url": "string"
     }
    ]
@@ -2793,7 +2945,14 @@
       "string"
      ],
      "name": "string",
-     "requirements": "[{\"hint\":\"string\",\"key\":\"string\",\"label\":\"string\",\"present\":\"boolean\"}] | [{\"key\":\"string\",\"label\":\"string\",\"present\":\"boolean\"}]",
+     "requirements": [
+      {
+       "hint": "string",
+       "key": "string",
+       "label": "string",
+       "present": "boolean"
+      }
+     ],
      "status": "string",
      "version": "string"
     }
@@ -2930,7 +3089,7 @@
      "manualPath": "null",
      "manualPathBroken": "boolean",
      "name": "string",
-     "path": "\"\\\"\\\\\\\"\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"string\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\" | \\\\\\\\\\\\\\\"null\\\\\\\\\\\\\\\"\\\\\\\" | \\\\\\\"null\\\\\\\"\\\" | \\\"null\\\"\" | \"null\"",
+     "path": "string",
      "url": "string"
     }
    ]
@@ -2985,21 +3144,10 @@
    "content-type": "application/json",
    "cache-control": "no-store"
   },
-  "body": {
-   "checkedAt": "string",
-   "subsystems": [
-    {
-     "id": "string",
-     "params": {
-      "projects": "number",
-      "seconds": "number",
-      "sizeKb": "number"
-     },
-     "reason": "string",
-     "state": "string"
-    }
-   ]
-  }
+  "body": [
+   "checkedAt",
+   "subsystems"
+  ]
  },
  "sweep GET /api/system/machine-readout": {
   "request": "GET /api/system/machine-readout",
@@ -3247,7 +3395,12 @@
      "kind": "string",
      "projectId": "string",
      "projectPath": "null",
-     "taskId": "\"\\\"\\\\\\\"null\\\\\\\" | \\\\\\\"string\\\\\\\"\\\" | \\\"string\\\"\" | \"string\""
+     "taskId": {
+      "<either>": [
+       "null",
+       "string"
+      ]
+     }
     }
    ]
   }
