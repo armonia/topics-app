@@ -100,8 +100,9 @@ describe("signal guard of the native bash", () => {
 // Fake watchers left behind by a test run: a script under its own `/tmp/topics-tt-*`.
 const orphans: number[] = [];
 const testDirs: string[] = [];
-const testDir = (prefix = "/tmp/topics-tt-sg-") => {
-  const dir = mkdtempSync(prefix);
+// Under /tmp itself: `tmpdir()` here is already a `topics-tt-` folder, owned by this live run.
+const testDir = (label = "topics-tt-sg-") => {
+  const dir = mkdtempSync(join("/tmp", label));
   testDirs.push(dir);
   return dir;
 };
@@ -181,7 +182,7 @@ describe("signal guard: the orphan of a Topics test", () => {
   });
 
   test("an orphan that only names a test folder as an argument is refused", async () => {
-    const dir = testDir("/tmp/sg-not-a-test-");
+    const dir = testDir("sg-not-a-test-");
     const pid = await fakeWatcher(dir, { args: ["/tmp/topics-tt-sg-gone/fswatch"] });
     await refused(`kill ${pid}`, pid, "its program or script is not under a topics-tt- temp folder");
   });
