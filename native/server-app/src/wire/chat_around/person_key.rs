@@ -9,6 +9,8 @@ use axum::routing::{any, post};
 use axum::Router;
 use serde_json::{json, Map, Value};
 use tokio::task::block_in_place;
+use topics_server_attention::api::PushService;
+use topics_server_attention::wiring::send_push;
 use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
 use topics_server_chat_around::person_key::{handle_person_key, person_key_changed};
 use topics_server_chat_around::ports::{PersonKeyHost, Request};
@@ -53,19 +55,7 @@ impl PersonKeyHost for Host {
     }
 
     async fn send_code(&self) -> Result<(), (String, u16)> {
-        let command = std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").ok();
-        let installed = self.app.services.find::<PersonKeyCode>();
-        // Without a channel there is nothing to keep: a fresh sender says so itself.
-        let sender = match installed {
-            Some(sender) => sender,
-            None => {
-                let fresh = PersonKeyCode::new(command);
-                if fresh.configured() {
-                    return Err(("not wired: server-system-around::PersonKeyCode".into(), 501));
-                }
-                Arc::new(fresh)
-            }
-        };
+        let Some(sender) = self.app.services.find::<PersonKeyCode>() else { return Err(("not wired: server-system-around::PersonKeyCode".into(), 501)) };
         let sent = tokio::task::spawn_blocking(move || sender.send(now_ms())).await.map_err(|e| (e.to_string(), 500))?;
         match sent["ok"] == true {
             true => Ok(()),
@@ -123,8 +113,19 @@ impl PersonKeyHost for Host {
         self.ctx.events.publish(frame);
     }
 
-    fn push_to_phone(&self, title: &str, _body: &str, _tag: &str) {
-        eprintln!("[solo] not wired: server-attention::pushToPhone ({title})");
+    fn push_to_phone(&self, title: &str, body: &str, tag: &str) {
+        // Installed by the prefs wiring: asked when a push goes out.
+        let Some(push) = self.app.services.find::<PushService>() else {
+            eprintln!("[person-key] not wired: server-attention::PushService ({title})");
+            return;
+        };
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            eprintln!("[person-key] push not sent, no runtime ({title})");
+            return;
+        };
+        if let Err(error) = send_push(push, &runtime, json!({ "title": title, "body": body, "tag": tag })) {
+            eprintln!("[person-key] push failed: {error}");
+        }
     }
 }
 
@@ -156,6 +157,10 @@ pub(super) fn announce_change(app: &Arc<App>, change: Value) {
 }
 
 pub(super) fn install(app: &Arc<App>) {
+    // One sender per process: it holds the code it last sent (`consume` is asked in `person.rs`).
+    if app.services.find::<PersonKeyCode>().is_none() {
+        app.services.put(Arc::new(PersonKeyCode::new(std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").ok())));
+    }
     if app.services.find::<PersonKeyApprovals>().is_none() {
         app.services.put(Arc::new(PersonKeyApprovals::default()));
     }

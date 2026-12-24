@@ -7,9 +7,13 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use topics_server_chat::turn::shared_clear_messages_policy::should_honor_clear_messages;
 use topics_server_chat_api::ports::{AbortPorts, ActiveStreamView, IntakePort, SessionStore, StreamPorts};
+use topics_server_chat_around::subagent_wake::SubagentWakeHub;
+use topics_server_db::{activity_log, SystemEnv};
 use topics_server_prompt::EndStreamOpts;
 use topics_server_shared::server::abort_cause;
+use topics_server_shared::server::background_notice::BackgroundNotices;
 
+use super::around;
 use super::ports::{lock, skipped, Ports};
 
 fn token(message_id: &str, started_at: &str) -> u64 {
@@ -88,12 +92,16 @@ impl AbortPorts for Ports {
         abort_cause::machine_stop_tool_error(cause).unwrap_or_default().to_string()
     }
 
-    fn write_queued_wakes_as_rows(&self, _session_key: &str) {
-        skipped("server-chat-around::subagent_wake");
+    fn write_queued_wakes_as_rows(&self, session_key: &str) {
+        match self.app.services.find::<SubagentWakeHub>() {
+            Some(wakes) => wakes.write_queued_as_rows(session_key),
+            None => skipped("server-chat-around::SubagentWakeHub"),
+        }
     }
 
     fn stop_native_children_of(&self, _session_key: &str) -> i64 {
-        skipped("server-native-agent::stop_children");
+        // Nothing public reaches the sub-agents of the native engine.
+        skipped("server-native-agent::NativeSubagents::stop_native_children_of");
         0
     }
 
@@ -115,12 +123,18 @@ impl AbortPorts for Ports {
 
     fn note_ledger_stopped(&self, _session_key: &str) {}
 
-    fn log_stop_pressed(&self, _session_key: &str, _topic_id: Option<&str>) {
-        skipped("server-db::activity_log");
+    fn log_stop_pressed(&self, session_key: &str, topic_id: Option<&str>) {
+        self.db("activity log", |db| {
+            activity_log::log_stop_pressed(db, &SystemEnv, session_key, topic_id);
+            Ok(())
+        });
     }
 
-    fn log_machine_stop(&self, _session_key: &str, _topic_id: Option<&str>, _cause: &str, _message_id: &str) {
-        skipped("server-db::activity_log");
+    fn log_machine_stop(&self, session_key: &str, topic_id: Option<&str>, cause: &str, message_id: &str) {
+        self.db("activity log", |db| {
+            activity_log::log_machine_stop(db, &SystemEnv, session_key, topic_id, cause, message_id);
+            Ok(())
+        });
     }
 
     fn provider_abort(&self, session_key: &str, cause: &str) {
@@ -185,11 +199,40 @@ impl AbortPorts for Ports {
         self.thread("end stream", |t| Ok(self.prompt.streams().end_stream(t, session_key, &opts))).unwrap_or_default()
     }
 
-    fn leave_machine_stop_notice(&self, session_key: &str, _topic_id: &str, cause: &str, _answered_message_id: &str) {
-        eprintln!("[solo] not wired: server-chat::machine stop notice ({session_key}, {cause})");
+    /// `leaveMachineStopNotice`: under a machine's own envelope, a chat that
+    /// would end on the unanswered message says why it was stopped.
+    fn leave_machine_stop_notice(&self, session_key: &str, topic_id: &str, cause: &str, answered_message_id: &str) {
+        let answered = self.thread("answered row", |t| t.get_message_by_id(answered_message_id)).flatten();
+        let envelope = answered.is_some_and(|row| {
+            row.get("role").is_some_and(|r| r == "user")
+                && row.get("blocks").and_then(Value::as_array).is_some_and(|b| b.iter().any(|b| b["kind"] == "dispatched-envelope" || b["kind"] == "scheduled-job"))
+        });
+        if !envelope {
+            return;
+        }
+        let thread = AbortPorts::load_local_messages(self, session_key);
+        if !thread.last().is_some_and(|last| last["id"] == answered_message_id && last["role"] == "user") {
+            return;
+        }
+        let Some(sentence) = abort_cause::machine_stop_tool_error(cause) else { return };
+        let mut blocks = vec![json!({ "kind": "machine-stop", "cause": cause, "text": sentence })];
+        if let Some(notices) = self.app.services.find::<BackgroundNotices>() {
+            blocks.extend(notices.take_closed_notices(session_key));
+        }
+        let blocks = Value::Array(blocks);
+        // `content` stays empty on purpose: whoever reads it alone must not see the row.
+        let notice = match IntakePort::append_local_message(self, session_key, "assistant", &"".into(), None, Some(&blocks), None) {
+            Ok(notice) => notice,
+            Err(error) => return eprintln!("[chat] the stop notice of {session_key} was not written: {error}"),
+        };
+        let said: Vec<&str> = blocks.as_array().into_iter().flatten().map(|b| b["text"].as_str().unwrap_or_default()).collect();
+        self.publish(json!({
+            "type": "message:new", "topicId": topic_id, "sessionKey": session_key, "role": "assistant",
+            "messageId": notice["id"], "content": said.join(" "), "preview": "", "blocks": blocks,
+        }));
     }
 
-    fn turn_ended(&self, _topic_id: &str) {
-        skipped("server-attention::turn_ended");
+    fn turn_ended(&self, topic_id: &str) {
+        around::turn_ended(&self.app, topic_id, &json!({}));
     }
 }

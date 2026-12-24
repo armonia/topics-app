@@ -6,13 +6,15 @@ use serde_json::{json, Value};
 use tokio::runtime::Handle;
 use topics_server_chat::api::{run_stale_pass, PermissionBridge, SweepState, TurnEnded, TurnLedger, TurnSource};
 use topics_server_chat::ports::{InterruptedTool, StaleHost, StaleInputs, StreamInfo};
-use topics_server_chat::resume::stale_stream_sweep::{activity_ms, stale_tick_ms};
+use topics_server_attention::api::{topic_subject, AttentionStore, TurnEnd as AttentionEnd};
+use topics_server_chat::resume::stale_stream_sweep::{activity_ms, rescue_by_owner, stale_tick_ms, RescueOwner};
 use topics_server_chat::resume::stale_streams::{STALE_CHECK_MS, STALE_TIMEOUT_MS};
 use topics_server_chat::turn::interrupted_turn_block::timeline_with_interrupted_verdict;
 use topics_server_chat::turn::shared_message_blob::{decode_col, encode_col, encodes_as_blob};
 use topics_server_chat::turn::turno_troncato::explain_truncated_turn;
 use topics_server_chat_around::closed_outside::{finalize_stale_row, Interruption};
 use topics_server_chat_around::ports::{ClosedOutsidePorts, ColumnCodec};
+use topics_server_claude_code::engine::ClaudeCodeProvider;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::types::{Value as SqlValue, ValueRef};
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -27,6 +29,7 @@ use topics_server_shared::shared::prompt_number::MACHINE_ROW_KINDS;
 
 use super::resume::open_connection;
 use super::state::{lock, set_turn, TurnEnds};
+use crate::wire::claude_code::ClaudeCodeEngine;
 use crate::App;
 
 struct Host {
@@ -128,8 +131,18 @@ impl StaleHost for Host {
         self.app.services.find::<SwapFreezeHold>().map_or(0.0, |h| h.swap_frozen_ms_since(session_key, since_ms))
     }
 
+    /// Fired and not waited for, to the owner of the session.
     fn resync_stream(&mut self, session_key: &str) {
-        eprintln!("[solo] not wired: server-providers::Provider::resync, {session_key} waits for its child");
+        let owner = self.app.services.find::<Registry>().and_then(|r| r.session_owner(session_key));
+        let rescue = owner.map(|owner| Rescue {
+            name: owner.name().to_string(),
+            engine: self.app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get()),
+            handle: self.handle.clone(),
+        });
+        let session = session_key.to_string();
+        self.handle.spawn_blocking(move || {
+            rescue_by_owner(&session, rescue.as_ref().map(|r| r as &dyn RescueOwner), |line| eprintln!("{line}"));
+        });
     }
 
     fn cancel_ask(&mut self, session_key: &str, reason: &str) {
@@ -234,7 +247,27 @@ impl StaleHost for Host {
     }
 
     fn attention_turn_ended(&mut self, topic_id: &str) {
-        eprintln!("[solo] not wired: server-attention::turn_ended, the state of {topic_id} stays as it was");
+        if let Some(store) = self.app.services.find::<Mutex<AttentionStore>>() {
+            lock(&store).turn_ended(&topic_subject(topic_id), AttentionEnd::default());
+        }
+    }
+}
+
+/// The owner of a session as the rescue reaches it: only claude-code has a
+/// stream to re-attach.
+struct Rescue {
+    name: String,
+    engine: Option<ClaudeCodeProvider>,
+    handle: Handle,
+}
+
+impl RescueOwner for Rescue {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+    fn resync_stream(&self, session_key: &str) -> Option<Result<bool, String>> {
+        let engine = self.engine.as_ref().filter(|_| self.name == "claude-code")?;
+        Some(Ok(self.handle.block_on(engine.resync_stream(session_key, None))))
     }
 }
 
