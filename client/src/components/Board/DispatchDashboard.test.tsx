@@ -141,7 +141,7 @@ describe('cruscotto auto-dispatch', () => {
   test('un rifiuto si dice in italiano dal code, sotto la card giusta, e sparisce se la card è uscita', () => {
     const idle = { ...capacity, running: 0 } as DispatchCapacity;
     const html = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={queue} now={NOW} onStartNow={() => {}} startFailure={{ id: 'a', code: 'start_rejected' }} />);
-    expect(text(html)).toContain('Non è partita: il Mac non la regge adesso (disco, spesa o CPU)');
+    expect(text(html)).toContain('Non è partita: il Mac non la regge adesso (disco, consumo o CPU)');
     expect(html).not.toContain('task cannot be started');
     expect(html.indexOf('dispatch-dashboard-start-error')).toBeLessThan(html.indexOf('Tray del PC'));
     const gone = renderToStaticMarkup(<DispatchDashboardView capacity={idle} snapshot={snapshot} queue={[queue[1]!]} now={NOW} onStartNow={() => {}} startFailure={{ id: 'a', code: 'start_rejected' }} />);

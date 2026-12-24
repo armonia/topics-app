@@ -14,13 +14,12 @@ import { refreshProjectQuota } from '../../hooks/useProjectQuota';
 import { apiFetch } from '../../lib/shell/net';
 import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
-import { QUOTA_LIMIT_CHOICES, QUOTA_LIMIT_UNITS, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
+import { useQuotaShare } from '../../state/quotaRate';
+import { QUOTA_LIMIT_CHOICES, offeredQuotaUnits, type QuotaLimitUnit } from '../../../../shared/usage-shapes';
 
-/** How a step of a unit is written: a share, points, or money (stored in cents). */
-function stepLabel(unit: QuotaLimitUnit, v: number): string {
-  if (unit === 'pct') return `${v}%`;
-  if (unit === 'currency') return String(v / 100);
-  return String(v);
+/** An old money limit is read as the share it holds today; the threshold stays the stored one. */
+function stepLabel(unit: QuotaLimitUnit, v: number, quotaOf: (usd: number) => string): string {
+  return unit === 'currency' ? quotaOf(v / 100) : `${v}%`;
 }
 
 /** A limit set elsewhere (a stretch from the pause question) may sit between the fixed steps: keep it visible and marked, in order. */
@@ -31,6 +30,7 @@ function withCurrent(steps: ReadonlyArray<number | null>, current: number | null
 
 export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
   const tr = useT();
+  const quotaOf = useQuotaShare();
   // `undefined` = not known: still reading, or the read failed. Never the default
   // in disguise: a menu that shows 10 while the server said nothing lies.
   const [limit, setLimit] = useState<number | null | undefined>(undefined);
@@ -94,9 +94,9 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
     <div className="flex flex-col gap-1 px-3 pb-1.5 pt-1">
       <div className={POPOVER_DIVIDER} />
       <span className="text-mini text-app-text-tertiary">{tr('projectQuota.limit')}</span>
-      <Segmented
+      {offeredQuotaUnits(unit).length > 1 && <Segmented
         value={unit}
-        options={QUOTA_LIMIT_UNITS.map((u) => ({ value: u, label: tr(`projectQuota.unit.${u}`) }))}
+        options={offeredQuotaUnits(unit).map((u) => ({ value: u, label: tr(`projectQuota.unit.${u}`) }))}
         onChange={(u) => {
           // A number of the old unit means nothing in the new one: the first step of the new list is "none", so keep the share's default.
           const first = QUOTA_LIMIT_CHOICES[u].find((v) => v !== null) ?? null;
@@ -104,11 +104,11 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
         }}
         ariaLabel={tr('projectQuota.unit')}
         testId="project-quota-unit"
-      />
+      />}
       <Segmented
         value={limit === null ? 'none' : String(limit ?? 'none')}
         unset={limit === undefined}
-        options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v) }))}
+        options={withCurrent(QUOTA_LIMIT_CHOICES[unit], limit).map((v) => (v === null ? { value: 'none', label: tr('projectQuota.limit.none') } : { value: String(v), label: stepLabel(unit, v, quotaOf) }))}
         onChange={(v) => { void write(v === 'none' ? null : Number(v)); }}
         ariaLabel={tr('projectQuota.limit')}
         testId="project-quota-limit"
@@ -119,7 +119,7 @@ export function ProjectQuotaMenu({ projectPath }: { projectPath: string }) {
       <div className="min-h-[1lh] text-mini">
         {proposal !== null && (
           <span data-testid="project-quota-proposal" title={tr('projectQuota.defaultTitle')} className="text-app-text-tertiary">
-            {tr('projectQuota.default')}: {stepLabel(unit, proposal)}
+            {tr('projectQuota.default')}: {stepLabel(unit, proposal, quotaOf)}
           </span>
         )}
         {readFailed && limit === undefined && (

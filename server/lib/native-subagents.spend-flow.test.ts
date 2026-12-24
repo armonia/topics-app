@@ -111,7 +111,7 @@ describe("a native child, spawned and driven for real", () => {
     await until(() => w.notices.length > 0);
     expect(w.notices).toHaveLength(1);
     expect(w.notices[0]!.outcome).toMatchObject({ status: "failed", reason: { code: "api-error" } });
-    expect(w.notices[0]!.outcome.reason?.detail).toContain("spend cap");
+    expect(w.notices[0]!.outcome.reason?.detail).toContain("sub-agent ceiling");
     expect(w.notices[0]!.stoppedByParent).toBeUndefined();
   });
 

@@ -12,16 +12,18 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as React from 'react';
 import { mount, type Harness } from '../../test/reactHarness';
 import { SpendCapControl } from './SpendCapControl';
+import { adoptQuotaRate } from '../../state/quotaRate';
 import { adoptSpend } from '../../state/globalDispatchCap';
 
 const realFetch = globalThis.fetch;
 let harness: Harness | null = null;
-afterEach(() => { harness?.unmount(); harness = null; globalThis.fetch = realFetch; });
+afterEach(() => { harness?.unmount(); harness = null; globalThis.fetch = realFetch; adoptQuotaRate(null); });
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 const hasError = () => harness!.last().hosts.some((h) => h.props['data-testid'] === 'spend-cap-error');
 
 function drive(status: number) {
+  adoptQuotaRate(0.05);
   adoptSpend({ agentCostCapCents: 0, agentCostCapCents24h: 0, agentSpendCents24h: 120, agentSpendCentsTotal: 900 });
   globalThis.fetch = (async () => new Response(
     JSON.stringify(status === 200 ? { agentCostCapCents24h: 500 } : { error: 'boom' }),
