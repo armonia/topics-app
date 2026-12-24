@@ -419,12 +419,20 @@ impl TaskStore for Fake {
         Ok(args.get("taskIds").and_then(Value::as_array).map_or(0, |ids| ids.len() as u32))
     }
     fn agent_spend(&self) -> PortResult<Value> {
+        let spend = self.script("spend");
+        if !spend.is_null() {
+            return Ok(spend);
+        }
         Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
     }
     fn agent_spend_clears_at(&self, _cap_cents: f64) -> PortResult<Option<i64>> {
         Ok(None)
     }
     fn get_spend_caps(&self) -> PortResult<Value> {
+        let caps = self.script("caps");
+        if !caps.is_null() {
+            return Ok(caps);
+        }
         Ok(json!({ "perTaskCents": 0, "perDayCents": 0 }))
     }
     fn get_board_settings(&self, _project_id: &str) -> PortResult<Value> {
@@ -470,8 +478,11 @@ impl TaskStore for Fake {
     fn resting_on_machine(&self, _machine_id: &str) -> PortResult<Vec<String>> {
         Ok(Vec::new())
     }
-    fn framing_mark(&self, _task_id: &str) -> PortResult<Option<Value>> {
-        Ok(None)
+    fn framing_mark(&self, task_id: &str) -> PortResult<Option<Value>> {
+        // Each reading is taken once, the last one stays.
+        let mut state = self.state();
+        let list = state.script.get_mut("frames").and_then(|f| f.get_mut(task_id)).and_then(Value::as_array_mut);
+        Ok(list.and_then(|l| if l.len() > 1 { Some(l.remove(0)) } else { l.first().cloned() }))
     }
     fn has_heavy_in_flight(&self) -> PortResult<bool> {
         Ok(self.state().cards.values().any(|c| arg(c, "status") == "in_progress" && arg(c, "dispatchWeight") == "heavy"))
@@ -531,6 +542,10 @@ impl HostPorts for Fake {
         self.script("retryBackoffMs").as_u64()
     }
     fn resource_block(&self, _hold: Value) -> Option<Value> {
+        let floor = self.script("floor");
+        if !floor.is_null() {
+            return Some(floor);
+        }
         self.machine().readings().floor.clone()
     }
     fn own_load(&self) -> Option<Value> {
