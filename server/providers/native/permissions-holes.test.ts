@@ -1,13 +1,13 @@
 /**
- * Four ways an ordinary command got past the delete guard and lost files
- * (table: `refute-guard-results.tsv`, card 152f1dcb). Commands are only judged,
- * never run; the few folders that must exist are made here.
+ * What the delete guard judges: what a turn owns, links and moves, `find`, git.
+ * Commands are only judged, never run; the few folders that must exist are made here.
  * @covers RT-07, RT-12
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decide, levelFor, watchTurnCreations } from "./permissions";
+import { FORCED_PUSHES, ORDINARY_PUSHES } from "../../../tests/helpers/push-forms";
 
 // Outside the temp folders, so it counts as somebody's project.
 const base = realpathSync(mkdtempSync(join(process.cwd(), ".guard-holes-")));
@@ -280,5 +280,29 @@ describe("ordinary commands", () => {
     const scope = { cwd: "/home/x/project", tempDir: "/tmp/topics-turn-x" }; // allow-shared-tmp: judged as text, never created
     const refused = sample.filter((command) => !decide("bash", { command }, "auto-apply", scope).allow);
     expect(refused.map((c) => c.trim())).toEqual(refusedBefore.map((c) => c.trim()));
+  });
+});
+
+describe("moves in a row: a delete behind more than twelve is refused unread", () => {
+  const moves = (n: number) => Array.from({ length: n }, (_, i) => `mv ${tmp}/m/f${i} ${tmp}/m/`).join("; ");
+  test("twelve are read, and quickly", () => {
+    const started = performance.now();
+    expect(allows(`${moves(12)}; rm -rf ${tmp}/m`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+  test("thirteen before a delete are refused", () => {
+    expect(allows(`${moves(13)}; rm -rf ${tmp}/m`)).toBe(false);
+  });
+  test("many moves with nothing deleted still run", () => {
+    expect(allows(moves(40))).toBe(true);
+  });
+});
+
+describe("a forced push is read up to the end of its own command", () => {
+  test("every ordinary push of the table runs, whatever follows it on the line", () => {
+    expect(ORDINARY_PUSHES.filter((c) => !allows(c))).toEqual([]);
+  });
+  test("every forced one is still refused", () => {
+    expect(FORCED_PUSHES.filter((c) => allows(c))).toEqual([]);
   });
 });

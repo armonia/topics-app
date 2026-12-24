@@ -102,7 +102,7 @@ fn destructive() -> &'static [(Regex, &'static str)] {
         [
             (r"\bgit\s+reset\s+--hard\b", "git reset --hard"),
             (r"\bgit\s+clean\s+-[a-zA-Z]*f", "git clean -f"),
-            (r"\bgit\s+push\b.*(--force\b|-f\b)", "git push forzato"),
+            (r"\bgit\s+push\b[^;&|\n]*(--force\b|-f\b)", "git push forzato"),
             (r"\bgit\s+branch\s+-D\b", "cancellazione forzata di un ramo"),
             (r"\b(mkfs|dd)\s", "scrittura diretta su disco"),
             (r"\bchmod\s+-R\s+777\b", "chmod -R 777"),
