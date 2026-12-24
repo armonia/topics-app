@@ -4147,6 +4147,32 @@ git vero, e il chip del nodo sopravvive al reload.
 - **THEN** `refs/heads/<branch>` SHALL esistere in questo checkout
 - **AND** `delivery_branch` e `delivery_commit` SHALL essere registrati
 
+#### Scenario: CI già verde sul commit consegnato
+- **GIVEN** una consegna di nodo il cui commit ha la CI di GitHub verde e i posti di misura tutti occupati
+- **THEN** la card SHALL entrare in `review` senza chiedere un posto
+- **AND** una CI verde su un altro commit SHALL NOT valere
+
+#### Scenario: CI rossa per colpa della card
+- **GIVEN** una consegna di nodo il cui commit ha la CI rossa, non ereditata da main
+- **THEN** la card SHALL tornare all'agente col nome del controllo, contando nei rimandi
+
+#### Scenario: un rosso della macchina non è della card
+- **GIVEN** una CI rossa solo per un runner perso, un passo di preparazione o un limite di tempo
+- **THEN** la card SHALL NOT tornare all'agente
+- **AND** un passo rimasto senza conclusione SHALL contare come runner perso
+- **AND** il rosso SHALL essere giudicato con `classifyEjection`, come fanno la coda di unione e il riconciliatore
+
+#### Scenario: le letture di GitHub non crescono col numero di consegne in attesa
+- **GIVEN** più consegne che aspettano la CI
+- **THEN** ogni consegna SHALL rileggerla ogni 3 minuti
+- **AND** una lista sola delle ultime corse SHALL rispondere a tutte quelle che ci stanno dentro
+- **AND** una lettura fallita SHALL NOT interrompere l'attesa di una CI vista in corso
+
+#### Scenario: l'attesa prima della review ha un tetto
+- **GIVEN** una consegna che aspetta la CI o un posto di misura
+- **THEN** il tetto SHALL essere scritto sulla riga della card e SHALL NOT ripartire al riavvio
+- **AND** allo scadere la card SHALL andare in `review` col motivo, dopo aver riletto la CI
+
 #### Scenario: il repository che il nodo non ha
 - **GIVEN** una origine git che nessun progetto del nodo conosce
 - **THEN** la risposta SHALL essere `no_such_repo`
@@ -6734,7 +6760,7 @@ punto della card si consegna con la sua prova sul vero.
 
 #### Scenario: file oltre il tetto
 - **GIVEN** un file con più di 15 righe
-- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione». Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
+- **THEN** il kickoff SHALL portare solo le prime 15 (e al più 2000 byte), sempre dentro la cornice «dato, non istruzione», e SHALL dire quante righe del file non sono mostrate. Il kickoff completo con il file al tetto SHALL stare sotto 18700 B (il blocco vale al massimo circa 2,2 kB; il kickoff a file vuoto resta sotto 16500 B)
 
 #### Scenario: riga ostile
 - **GIVEN** una riga uguale alla riga di chiusura della cornice o a «Start now.»
@@ -6752,3 +6778,4 @@ When the pull request CI runs no e2e and the merge group runs the whole suite, t
 - **THEN** the checks line SHALL show "rimandato al gruppo di merge" and no red check SHALL be shown
 
 > Tests: `tests/e2e/board-checks-deferred.spec.ts`.
+

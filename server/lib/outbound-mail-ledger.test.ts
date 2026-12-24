@@ -446,6 +446,24 @@ describe("a cut mail resumes by itself, never twice", () => {
     expect(timers).toHaveLength(0);
   });
 
+  // MACHINE-27: the mail belongs to the real primary, which may have sent it.
+  test("a quiet copy of the database never checks nor sends a cut mail; a normal boot still does", async () => {
+    const key = plantCut("mail:cut-quiet-01");
+    answer("triage.out", { resultSizeEstimate: 0 });
+    process.env.TOPICS_QUIET = "1";
+    try {
+      const copy = boot("mail-box");
+      expect(timers).toHaveLength(0);
+      expect(starts()).toBe(0);
+      expect(copy.ledger.registry.get(key)?.state).toBe("unknown");
+    } finally {
+      delete process.env.TOPICS_QUIET;
+    }
+    const primary = boot("mail-box");
+    await fireUntil(() => primary.ledger.registry.get(key)?.state === "delivered");
+    expect(sendCalls()).toBe(1);
+  });
+
   test("two boots before the check: both timers fire, one send", async () => {
     const key = plantCut("mail:cut-twice-01");
     const first = boot("mail-box");

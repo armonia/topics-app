@@ -17,7 +17,7 @@ import { createTaskDispatcher, type DispatcherDeps } from "./task-dispatcher";
 import type { NodeRunBinding, NodeRunReport } from "./node-client";
 import type { DelegatedRunPolicy } from "../lib/delegated-agent-start";
 import type { TurnEndInfo } from "../providers/stop-reason";
-import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL } from "../db/test-schema";
+import { TASKS_DDL, TASKS_FK_STUBS_DDL, TASK_LABELS_DDL, TASK_WORK_MARKS_DDL, STEP_OWNERS_DDL } from "../db/test-schema";
 
 function freshDb(): Database {
   const db = new Database(":memory:");
@@ -26,6 +26,7 @@ function freshDb(): Database {
   db.run(TASKS_FK_STUBS_DDL);
   db.run(TASK_LABELS_DDL);
   db.run(TASK_WORK_MARKS_DDL);
+  for (const statement of STEP_OWNERS_DDL.split(";")) db.run(statement);
   db.run(`CREATE TABLE board_settings (
     project_id TEXT PRIMARY KEY, require_approval_for_done INTEGER DEFAULT 0,
     require_review_before_done INTEGER DEFAULT 0, block_status_with_pending INTEGER DEFAULT 0,

@@ -27,7 +27,9 @@ import { formatProjectFamilyLabel, type ProjectFamilyLabel } from '../../../../s
 import { ProjectFamilyLabelText } from './ProjectFamilyLabel';
 import type { RefObject, Dispatch, SetStateAction } from 'react';
 
-export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr }: {
+export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates, blockerChipRef, blockerMenuOpen, boardTasks, currentProject, doCreateProject, doMove, doOpenProject, initialTitle, moveBlocked, onOpenTask, openBlockerMenu, openProjMenu, pickBlocker, projBusy, projChipRef, projMenuOpen, projectLabel, projects, reopened, setBlockerMenuOpen, setProjMenuOpen, task, titleEdit, tr, turnChip }: {
+  /** Whose turn the card is, on the identity row. */
+  turnChip?: React.ReactNode;
   blockedChip: { label: string; title: string; } | null;
   blockerAnchorRef: RefObject<HTMLElement | null>;
   blockerCandidates: BoardTask[];
@@ -113,17 +115,18 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
         )}
         {/* Whose work it is and the channel it came from (Discord, WhatsApp),
             two chips on a line of their own so the project name above never gives up width for them. */}
-        {owner && (
+        {(owner || turnChip) && (
           <div className="mb-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-            <OriginChipView chip={owner} notify={toast.error} />
-            {channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {owner && <OriginChipView chip={owner} notify={toast.error} />}
+            {owner && channel && <ChannelChipView chip={channel} notify={toast.error} full />}
+            {turnChip}
           </div>
         )}
         <Menu
           open={projMenuOpen}
           anchorRef={projChipRef}
           onClose={() => setProjMenuOpen(false)}
-          minWidth={230}
+          width="list"
           unmanagedFocus
         >
           <ProjectPickerBody
@@ -196,7 +199,7 @@ export function IdentityCard({ blockedChip, blockerAnchorRef, blockerCandidates,
                 </button>
               </div>
             )}
-            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" minWidth={220} role="listbox" unmanagedFocus testId="task-blocker-picker">
+            <Menu open={blockerMenuOpen} anchorRef={blockerAnchorRef} onClose={() => setBlockerMenuOpen(false)} align="right" width="list" role="listbox" unmanagedFocus testId="task-blocker-picker">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.blockedBy')}</p>
               <button
                 role="option" aria-selected={!task.blockedByTaskId}
@@ -320,7 +323,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
         {/* One place for "the link": the chain icon beside it is gone, and
             copying lives inside the sharing panel. */}
         {task && <ShareControl resourceType="task" resourceId={task.id} deepLink={() => buildTaskLink(task.id, task.text)} />}
-        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} minWidth={170} role="listbox">
+        <Menu open={statusMenuOpen} anchorRef={statusBtnRef} onClose={() => setStatusMenuOpen(false)} role="listbox">
           <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.moveTo')}</p>
           {TASK_STATUSES.map((s) => (
             <button
@@ -347,7 +350,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
             ><MoreHorizontal className="h-4 w-4" /></button>
           )}
           {task && (
-            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right" minWidth={240}>
+            <Menu open={optionsMenuOpen} anchorRef={optionsBtnRef} onClose={() => setOptionsMenuOpen(false)} align="right">
               <p className="px-2.5 pb-1 pt-1.5 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{tr('board.task.options')}</p>
               <button
                 role="menuitem" disabled={busy} onClick={togglePlanFirst}

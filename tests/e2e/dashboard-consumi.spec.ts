@@ -45,6 +45,7 @@ import { openPerfPanel, openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -98,7 +99,7 @@ test.describe("consumi in the dashboard", () => {
   test("phone, 390 px: one column, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
@@ -191,6 +192,12 @@ test.describe("consumi in the dashboard", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-in-dashboard-chiaro.png") });
     await page.emulateMedia({ colorScheme: "dark" });
+
+    // Refused for want of the person: the view says what to do, and the hub hears nothing.
+    await page.route("**/api/hub/project-settings", (route) => route.fulfill({ status: 403, json: { code: "person_only" } }), { times: 1 });
+    await decide.getByTestId("hub-usage-raise").click();
+    await expect(pane.getByTestId("hub-usage-failure")).toContainText("Serve la tua firma");
+    expect(hub!.posts.filter((p) => p.path === "project-settings")).toEqual([]);
 
     // The raise goes to the hub, and the view reads the new cap back.
     await decide.getByTestId("hub-usage-raise").click();

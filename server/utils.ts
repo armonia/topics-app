@@ -46,7 +46,7 @@ import { createWorktreeManager, type WorktreeManagerGcDeps } from "./services/wo
 import { defaultLifecycleHooks } from "./services/lifecycle-hooks";
 import { createMachineStore } from "./services/machine-store";
 import { sendWsFrame } from "./lib/ws-send";
-import { validateOutbound } from "../shared/ws-outbound";
+import { devValidateOutbound } from "./lib/dev-validate-outbound";
 import { createTurnLedger } from "./lib/turn-ledger";
 import type { OutboundMessage } from "../shared/ws-outbound";
 import { imageShape } from "./services/image-shape";
@@ -68,28 +68,6 @@ interface TranscriptHit {
   messageId: string | null; sessionKey: string; topicId: string | null; topicName: string;
   topicIcon: string; role: string; content: string; timestamp: string | null;
 }
-
-/**
- * v3 foundations WS-01 outbound validation hook. Runs in DEV mode only —
- * zero overhead in production. Catches server-side bugs that emit malformed
- * payloads at the source instead of letting clients discover them.
- *
- * For types not registered in `OUTBOUND_SCHEMAS`, this is a no-op.
- * Migration is incremental: add schemas as types stabilize.
- */
-function devValidateOutbound(message: object): void {
-  if (process.env.NODE_ENV === 'production') return;
-  const result = validateOutbound(message);
-  if (!result.ok) {
-    // La console È la funzione: questo ramo esiste solo fuori produzione
-    // (guardia sopra) e il suo unico scopo è far vedere allo sviluppatore il
-    // broadcast malformato mentre lo scrive. Passarlo al logger strutturato lo
-    // seppellirebbe dove nessuno lo guarda durante lo sviluppo, che è l'unico
-    // momento in cui serve.
-    console.warn(`[WS:outbound] Malformed broadcast — ${result.error}`, message);
-  }
-}
-
 
 /**
  * Constant-time string compare for secrets (gateway tokens). Avoids leaking the
