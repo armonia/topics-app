@@ -166,3 +166,8 @@ pub trait ScheduleRouteHost: Send + Sync {
         Vec::new()
     }
 }
+
+// Declared next to their callers; listed here so every seam is in one place.
+pub use crate::schedule::agent::Store as AgentStore;
+pub use crate::schedule::jobs::JobsHooks;
+pub use crate::schedule::power::WakeHost;
