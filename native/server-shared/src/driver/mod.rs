@@ -3,6 +3,24 @@
 
 use serde_json::Value;
 
+use std::sync::atomic::{AtomicI64, Ordering};
+
+/// A clock the scripts move by hand.
+#[derive(Default)]
+struct FakeClock(AtomicI64);
+
+impl FakeClock {
+    fn advance(&self, ms: i64) {
+        self.0.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl crate::ports::Clock for FakeClock {
+    fn now_ms(&self) -> i64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 mod g1;
 mod g2;
 mod g3;
