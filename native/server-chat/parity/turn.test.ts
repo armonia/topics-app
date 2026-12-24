@@ -13,7 +13,7 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bootHeadlessTurns } from "../../../server/boot/headless-turns";
-import { initDatabase } from "../../../server/db";
+import { closeDatabase, initDatabase } from "../../../server/db";
 import { MACHINE_STOP_CAUSE_LIST } from "../../../server/lib/abort-cause";
 import { NOT_ARCHIVED_SQL } from "../../../server/lib/archived-scope";
 import { keyTakenBy, rowStoredUnderKey } from "../../../server/lib/client-message-key";
@@ -522,6 +522,8 @@ describe("on the same database", () => {
       const answer = turnGateForTopic(db, source ? automation(source) : PERSON, topic, now);
       return { allowed: answer.allowed, reason: answer.reason, folder: projectFolderOfTopic(db, topic), project: projectIdOfTopic(db, topic) };
     }));
+    // The handle is the process's: left open, the next test file would get this database.
+    closeDatabase();
   });
 
   test("the answer of a turn nobody followed is written on its row", async () => {
