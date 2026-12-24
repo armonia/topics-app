@@ -193,12 +193,12 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
 
         <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
           <ByModel usage={usage} quotaOf={quotaOf} tr={tr} />
-          <ByAccount readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} quotaOf={quotaOf} tr={tr} />
+          <ByAccount readings={reads?.readings ?? null} profiles={reads?.profiles} usage={usage} pace={live.pace?.data} gates={live.gates?.data} tr={tr} />
           <ByProject live={reads?.live} details={details} tr={tr} />
         </div>
 
         <div className="grid grid-cols-3 gap-3 @max-4xl:grid-cols-1">
-          <ByRepo usage={usage} quotaOf={quotaOf} tr={tr} />
+          <ByRepo usage={usage} tr={tr} />
           <MuseByFolder folders={museFolders(reads?.projects)} tr={tr} />
           <ProxyAttributionBox data={proxyAttribution(reads?.projects)} tr={tr} />
         </div>

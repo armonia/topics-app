@@ -16,16 +16,14 @@
  * cached 60 s server-side). It is read when this panel mounts and when the
  * window changes, and never on a timer. See `useProjectUsage`.
  *
- * ── THE MONEY IS A FLOOR ────────────────────────────────────────────────────
- * About a quarter of the consumption on this installation is board work whose
- * tokens carry no input/output split and therefore no price. The line under the
- * list says so whenever the payload declares it, because a dollar figure shown
- * on its own reads as the bill, and this one is not.
+ * ── NO QUOTA DOWN HERE ─────────────────────────────────────────────────────
+ * `ProjectQuotaTable` above says each project's share of the week, READ from
+ * the quota history. A second share estimated from the list price gave another
+ * figure for the same project (178.5 against 246.7), so this part is tokens.
  */
 import { FolderGit2 } from 'lucide-react';
 import { useLocale, useT } from '@/hooks/useT';
 import { useProjectUsage, type ProjectUsageRow, type UsageRange } from '@/hooks/useProjectUsage';
-import { useQuotaShare } from '../../state/quotaRate';
 import { sideCallsLine } from './sideCallsLine';
 import { ProjectQuotaTable } from './ProjectQuotaTable';
 import { TopSessionsSection } from './TopSessionsSection';
@@ -52,7 +50,6 @@ export function ProjectUsagePanel({ range, onRange }: {
     notation: 'compact',
     maximumFractionDigits: 1,
   });
-  const quotaOf = useQuotaShare();
 
   const rows = usage?.projects.slice(0, MAX_ROWS) ?? [];
   const hidden = (usage?.projects.length ?? 0) - rows.length;
@@ -103,40 +100,15 @@ export function ProjectUsagePanel({ range, onRange }: {
           <div className="flex items-center gap-2 px-1 pb-1 text-mini uppercase tracking-wide text-app-text-faint">
             <span className="min-w-0 flex-1">{tr('usage.colProject')}</span>
             <span className="w-14 flex-shrink-0 text-right">{tr('usage.colTokens')}</span>
-            <span className="w-12 flex-shrink-0 text-right">{tr('usage.colCost')}</span>
           </div>
           {rows.map((p) => (
-            <Row key={p.projectId} p={p} compact={compact} quotaOf={quotaOf} tr={tr} />
+            <Row key={p.projectId} p={p} compact={compact} tr={tr} />
           ))}
           {hidden > 0 && (
             <div className="px-1 pt-1 text-mini text-app-text-faint">
               {tr('usage.more', { n: hidden })}
             </div>
           )}
-        </div>
-      )}
-
-      {/* THE FLOOR, SAID OUT LOUD. `cost.partial` is a field and not an
-          inference: the payload knows which half it could not price. */}
-      {usage?.cost.partial && (
-        <div data-testid="usage-partial" className="mt-1.5 border-t border-app-border pt-1.5 text-mini leading-snug text-app-text-secondary">
-          {tr('usage.costFloor', {
-            tokens: compact.format(usage.cost.excluded.taskTokens),
-            total: compact.format(usage.totals.totalTokens),
-          })}
-          {usage.cost.excluded.models.length > 0 && (
-            <> {tr('usage.unpricedModels', { models: usage.cost.excluded.models.join(', ') })}</>
-          )}
-        </div>
-      )}
-      {/* The estimated part is IN the total: said apart, so an upper bound is
-          not read as a measured bill. */}
-      {usage && usage.cost.estimated.messages > 0 && (
-        <div data-testid="usage-estimated" className="mt-1.5 border-t border-app-border pt-1.5 text-mini leading-snug text-app-text-secondary">
-          {tr('usage.costEstimated', {
-            share: quotaOf(usage.cost.estimated.usd),
-            n: usage.cost.estimated.messages,
-          })}
         </div>
       )}
 
@@ -154,21 +126,20 @@ export function ProjectUsagePanel({ range, onRange }: {
               purpose: purposeLabel(p.purpose, tr),
               n: p.calls,
               m: p.unmeasured,
-              cost: quotaOf(p.costUsd),
+              tokens: compact.format(p.tokens),
             }))
             .join('\n')}
         >
-          {sideCallsLine(usage.sideCalls, quotaOf(usage.sideCalls.costUsd), tr)}
+          {sideCallsLine(usage.sideCalls, locale, tr)}
         </div>
       )}
     </div>
   );
 }
 
-function Row({ p, compact, quotaOf, tr }: {
+function Row({ p, compact, tr }: {
   p: ProjectUsageRow;
   compact: Intl.NumberFormat;
-  quotaOf: (usd: number) => string;
   tr: (key: string, vars?: Record<string, string | number>) => string;
 }) {
   return (
@@ -181,17 +152,12 @@ function Row({ p, compact, quotaOf, tr }: {
         p.projectPath ?? p.projectId,
         tr('usage.rowChats', { tokens: compact.format(p.chatTokens), n: p.messageCount }),
         tr('usage.rowTasks', { tokens: compact.format(p.taskTokens), n: p.taskCount }),
-        p.unpricedMessages > 0 ? tr('usage.rowUnpriced', { n: p.unpricedMessages }) : '',
-        p.estimatedMessages > 0 ? tr('usage.rowEstimated', { n: p.estimatedMessages }) : '',
       ].filter(Boolean).join('\n')}
     >
       <FolderGit2 size={11} className="flex-shrink-0 text-app-text-muted" />
       <span className="min-w-0 flex-1 truncate text-app-text">{projectName(p)}</span>
       <span className="w-14 flex-shrink-0 text-right tabular-nums text-app-text">
         {compact.format(p.totalTokens)}
-      </span>
-      <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">
-        {p.costUsd > 0 ? quotaOf(p.costUsd) : '-'}
       </span>
     </div>
   );

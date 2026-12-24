@@ -331,6 +331,7 @@ const CHAT_IT: Dict = {
   'chat.meta.shareOfUsage': '{n}% del consumo',
   'chat.meta.why.quota': "Quota settimanale di un account. È una stima, si assesta entro un'ora.",
   'chat.meta.why.tokens': 'Per questo messaggio manca lo storico della quota: si contano i token.',
+  'chat.meta.why.tokensOther': 'La quota si misura solo sugli abbonamenti Claude: per questo messaggio si contano i token.',
   'chat.meta.why.currency': 'Spesa vera: questa chat usa una chiave API a consumo.',
   'usage.quota.week': '{share} sett.',
   'usage.tokens': '{n} token',

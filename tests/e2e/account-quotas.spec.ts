@@ -156,7 +156,7 @@ test.describe("accounts and quotas", () => {
     await expect(week.getByTestId("account-spark")).toHaveAttribute("data-points", "7");
     await expect(week.getByTestId("account-figures")).toHaveAttribute("data-verdict", "measured");
     await expect(week.getByTestId("account-figures")).toContainText("60% interno · 40% esterno");
-    await expect(week.getByTestId("account-figures")).toContainText(/token interni · (≈[\d,.]+%|<0,01%|-) sett\. · ultimi 7 giorni/);
+    await expect(week.getByTestId("account-figures")).toContainText(/token interni · ultimi 7 giorni/);
     await expect(week.getByTestId("account-figures")).toContainText(/I\/O · .* cache/);
     // Five hours measured on a tenth of the window: an estimate, said as one.
     await expect(a.locator('[data-testid="account-trail"][data-span="fiveH"]').getByTestId("account-figures")).toContainText("misurato sul 10% del periodo: circa 35% esterno");
