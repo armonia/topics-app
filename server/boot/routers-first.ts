@@ -20,6 +20,7 @@ import { createVoiceRouter } from "../routes/voice";
 import { createMediaRouter } from "../routes/media";
 import { createDiskSpaceRouter } from "../routes/disk-space";
 import { spaceEntries } from "../lib/disk-space-entries";
+import { rustCheckouts } from "../services/disk-space-rust-checkouts";
 import { createDiskSpaceService } from "../services/disk-space-service";
 import { tempHygieneFolders } from "../services/temp-hygiene-service";
 import { resolveWorktreeDiskFloorGb } from "../services/app-settings";
@@ -114,7 +115,8 @@ export function bootRoutersFirst(scope: AfterTracker) {
 
   const diskSpace = createDiskSpaceService({
     dataDir: ctx.APP_DATA_DIR,
-    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR) }),
+    entries: spaceEntries({ mediaDir: join(ctx.APP_DATA_DIR, "media"), tempFolders: () => tempHygieneFolders(ctx.APP_DATA_DIR),
+      rust: { ...rustCheckouts(ctx.db), packageDir: join(ctx.APP_DATA_DIR, "empty-cargo-package") } }),
     lowBelowGb: () => resolveWorktreeDiskFloorGb(),
   });
   const diskSpaceRouter = createDiskSpaceRouter(ctx, diskSpace);
