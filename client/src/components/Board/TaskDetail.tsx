@@ -170,7 +170,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
   }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
-  const keptSub = useUnsavedField(`task:${taskId}:subtask`, (text) => { setSubDraft(text); setSubtasksOpen(true); });
+  const keptSub = useUnsavedField(`task:${taskId}:subtask`, (text) => { setSubDraft(text); setSubtasksOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [addingSub, setAddingSub] = useState(false);

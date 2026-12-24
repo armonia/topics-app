@@ -1121,7 +1121,7 @@ export function TopicTree({
     (topicId: string, detachedWindowLabel: string | undefined, e?: React.MouseEvent) => {
       // Only the desktop shell can bring another OS window forward. A web
       // client (a phone over Tailscale, a browser tab) has no window to focus:
-      // gating it sent every chat open on the Mac to the "not reachable" toast,
+      // gating it sent every chat open on the Mac to a window it cannot raise,
       // so the row never opened anything there. Off the shell, open it here.
       if (detachedWindowLabel && isTauri) {
         // A chat held by another window never mounts a pane in this one, so
@@ -1129,21 +1129,14 @@ export function TopicTree({
         // click that brings that window forward is the look, here. Any other
         // row click focuses the chat's pane and the seen event clears it.
         sendAttentionSeen([topicSubject(topicId)]);
-        // The focus fails when the window closed before the next presence
-        // snapshot, or lives on another machine on the same server. Opening the
-        // chat here anyway read as "the row sends me to a tab of this window",
-        // so the row says why and leaves opening here to an explicit click.
-        const notReachable = () =>
-          toast.info(tr('topic.elsewhereUnreachable'), 6000, {
-            label: tr('topic.openHere'),
-            onClick: () => onTopicClick(topicId),
-          });
-        void showPaneInWindow(detachedWindowLabel, topicId).then((shown) => { if (!shown) notReachable(); });
+        // The focus fails when the window closed before the next presence snapshot,
+        // or is on another machine of the same server: the chat opens here.
+        void showPaneInWindow(detachedWindowLabel, topicId).then((shown) => { if (!shown) onTopicClick(topicId); });
         return;
       }
       onTopicClick(topicId, e);
     },
-    [onTopicClick, toast, tr],
+    [onTopicClick],
   );
 
   /** A terminal row's click opens (focuses) it and sends the seen of its
