@@ -14,7 +14,7 @@ import { ChatPanel } from './ChatPanel';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
@@ -33,7 +33,7 @@ import {
   isDraftPaneId,
   pinKeyFromPaneId,
 } from '../../state/pane/adapters';
-import { isRealUrl, persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
+import { persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
 import { browserTabLabel } from '../../lib/browserTabLabel';
 import { TERMINAL_AGENT_LABELS, normalizeTerminalAgent } from '../../lib/terminalAgents';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
@@ -66,7 +66,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { SubjectInFront, useSeenFocusedPane } from '../../state/paneSeen';
 import { topicSubject } from '../../../../shared/attention';
 import { BrowserIsland } from '../Browser/BrowserIsland';
-import { blankPanelReady, loadBlankPanel, NewTabGate } from '../Browser/NewTabWaiting';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // `lazyWarm`, not `lazy`, for the pane bodies: their chunks are asked for at
 // boot from the local pane-store snapshot (`state/pane/panePreload`), and a
@@ -79,7 +79,6 @@ const NO_PANE_TYPES: never[] = [];
 /** One tab alone has nowhere to move to. */
 const noReorder = () => {};
 
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
 
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
@@ -929,15 +928,7 @@ export function StandaloneChatGroup({
           {/* An island on the window's ground with the tabs at the side, as in a
               project (`BrowserIsland`); a split cell keeps its own card. */}
           <BrowserIsland on={!mobile && !tabStrip && !inSplit}>
-          <NewTabGate
-            isReady={blankPanelReady}
-            load={loadBlankPanel}
-            blank={!isRealUrl(pane.url) && !(isPaneActive && browserNavigateUrl)}
-            seat={{ paneId }}
-            projectPath={topics[ctx]?.projectPath}
-            active={isPaneActive}
-          >
-          <RemoteBrowserPanel
+          <BrowserPanel
             contextId={ctx}
             // Restore the tab to its last page after a window restart (the
             // browser analogue of a chat tab restoring its conversation).
@@ -972,7 +963,6 @@ export function StandaloneChatGroup({
             projectPath={topics[ctx]?.projectPath}
             newTab={{ paneId }}
           />
-          </NewTabGate>
           </BrowserIsland>
         </LazyPane>
       );

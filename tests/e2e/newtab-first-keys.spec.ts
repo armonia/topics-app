@@ -80,7 +80,8 @@ for (const [what, patterns] of [["the page", [PAGE]], ["the panel and the page",
     release();
     await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1);
     expect(sent[0]).toContain("ciao mondo\\nuna riga incollata, intera");
-    await page.waitForTimeout(500);
+    // The tab has become the chat: there is no field left to start anything from.
+    await expect(page.getByTestId("browser-new-tab-input")).toHaveCount(0);
     expect(sent, "a second Enter starts nothing more").toHaveLength(1);
   });
 }
@@ -120,8 +121,8 @@ test("a word being composed is not cut", async ({ page }) => {
   await page.keyboard.insertText("にほ");
   const landed = page.waitForResponse(PAGE);
   release();
-  await (await landed).finished();
-  await page.waitForTimeout(300);
+  // The same module the app asked for: resolved here, it has run there too.
+  await page.evaluate((url) => import(url).then(() => undefined), (await landed).url());
   await expect(page.getByTestId("new-tab-loading"), "the field stays until the word is done").toBeVisible();
   await page.keyboard.insertText("ん");
   await field.dispatchEvent("compositionend");
