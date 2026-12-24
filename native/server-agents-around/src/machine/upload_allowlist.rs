@@ -2,7 +2,7 @@
 //! Pure: the caller passes real paths. The refusals are read by people, in the
 //! language Bun writes them.
 
-use std::path::{Path, MAIN_SEPARATOR_STR};
+use std::path::Path;
 
 use topics_server_files::paths;
 
@@ -31,8 +31,9 @@ pub fn upload_allowed_roots(input: &UploadRootsInput) -> Vec<String> {
             continue;
         }
         let abs = paths::text(&paths::resolve(trimmed));
-        // `/` as a root would cancel the allowlist in silence.
-        if abs != MAIN_SEPARATOR_STR && !out.contains(&abs) {
+        // `/`, or a whole drive on Windows, as a root would cancel the allowlist in silence.
+        // Bun compares with the separator alone and lets `D:\` through.
+        if Path::new(&abs).parent().is_some() && !out.contains(&abs) {
             out.push(abs);
         }
     }
@@ -68,9 +69,12 @@ mod tests {
             extra_roots: vec![" ".into(), "/".into(), "/h/media/".into()],
             ..Default::default()
         });
-        assert_eq!(roots, ["/h/media"]);
-        assert!(check_upload_path("/h/media/a.png", &roots).is_ok());
-        assert!(check_upload_path("/h/media-stolen/s", &roots).is_err());
+        assert_eq!(roots, [paths::text(&paths::resolve("/h/media"))], "neither the empty one nor the whole disk");
+        #[cfg(windows)]
+        assert!(upload_allowed_roots(&UploadRootsInput { extra_roots: vec!["C:\\".into()], ..Default::default() }).is_empty());
+        let real = |path: &str| paths::text(&paths::resolve(path));
+        assert!(check_upload_path(&real("/h/media/a.png"), &roots).is_ok());
+        assert!(check_upload_path(&real("/h/media-stolen/s"), &roots).is_err());
         assert!(check_upload_path("/h/media/a.png", &[]).is_err());
         assert_eq!(parse_extra_roots(Some("/a: /b :")), ["/a", "/b"]);
     }
