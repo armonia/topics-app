@@ -5,6 +5,7 @@
  */
 import { agentName, MAIN_AGENT } from './agentSessions';
 import { matchesQuery, type AutomationArea, type AutomationLevel, type AutomationRow, type AutomationSystem } from './automations';
+import { usageTotal } from './automationsHead';
 import type { JobRun, ScheduledJob } from './scheduledJobs';
 
 export type ItemKind = 'agent' | 'card' | 'command' | 'app';
@@ -84,12 +85,13 @@ export function automationList(sources: ListSources): AutomationItem[] {
 /** Broken, or waiting for the person. The computer's own apps are shown, never counted. */
 export const needsLook = (item: AutomationItem): boolean => item.level !== 'va' && item.kind !== 'app';
 
-export function matchesItem(item: AutomationItem, filter: ItemFilter, query: string): boolean {
+/** `systemName` is the engine's name as the person reads it: a search for it finds its rows. */
+export function matchesItem(item: AutomationItem, filter: ItemFilter, query: string, systemName = ''): boolean {
   if (filter === 'look' && !needsLook(item)) return false;
   if (filter === 'off' && item.enabled) return false;
   const q = query.trim().toLocaleLowerCase();
   // The hub's rows answer as they always did: also by what they do, their model and their system.
-  return !q || (item.hub !== null && matchesQuery(item.hub, query)) || [item.title, item.project, item.agent].some((text) => text?.toLocaleLowerCase().includes(q));
+  return !q || (item.hub !== null && matchesQuery(item.hub, query)) || [item.title, item.project, item.agent, systemName].some((text) => text?.toLocaleLowerCase().includes(q));
 }
 
 export interface ItemGroup { id: string; name: string | null; items: AutomationItem[] }
@@ -105,13 +107,13 @@ function groupOf(item: AutomationItem, by: ItemGrouping): string {
   return name ? `name:${name}` : 'none';
 }
 
-/** The groups with something to look at first, then the named ones by name, what has none, the one-time jobs and this computer. */
+/** In a group what needs a look, what runs, the costliest, what is off. The groups with something to look at first, then the named ones by name, what has none, the one-time jobs and this computer. */
 export function groupItems(items: AutomationItem[], by: ItemGrouping): ItemGroup[] {
   const groups = new Map<string, AutomationItem[]>();
   for (const item of items) groups.set(groupOf(item, by), [...(groups.get(groupOf(item, by)) ?? []), item]);
   const rank = (item: AutomationItem) => (needsLook(item) ? 0 : item.running ? 1 : item.enabled ? 2 : 3);
   return [...groups]
-    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || a.title.localeCompare(b.title)) }))
+    .map(([id, list]) => ({ id, name: id.startsWith('name:') ? id.slice(5) : null, items: [...list].sort((a, b) => rank(a) - rank(b) || usageTotal(b.hub?.usage ?? null) - usageTotal(a.hub?.usage ?? null) || a.title.localeCompare(b.title)) }))
     .sort((a, b) => Number(b.items.some(needsLook)) - Number(a.items.some(needsLook)) || LAST.indexOf(a.id) - LAST.indexOf(b.id) || (a.name ?? a.id).localeCompare(b.name ?? b.id));
 }
 

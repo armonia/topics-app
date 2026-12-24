@@ -60,6 +60,13 @@ describe('one list of automations', () => {
     expect(groupItems(list, 'project').map((g) => [g.id, g.items.map((i) => i.title)])).toEqual([['none', ['wait', 'fine']], ['name:Harbor', ['home']]]);
   });
 
+  test('among the ones in order the costliest comes first, and the engine is found by its name', () => {
+    const tokens = (n: number) => ({ kind: 'tokens' as const, d1: {}, d7: { claude: n } }) as never;
+    const list = automationList(sources({ rows: [{ ...blankRow('a', 'mac', 'Alpha'), usage: tokens(10) }, { ...blankRow('b', 'mac', 'Beta'), usage: tokens(900) }] }));
+    expect(groupItems(list, 'project')[0]!.items.map((i) => i.title)).toEqual(['Beta', 'Alpha']);
+    expect(list.every((item) => matchesItem(item, 'all', 'launchd', 'Mac launchd'))).toBe(true);
+  });
+
   test('what comes next is in time order, only what is on, inside the window', () => {
     const list = automationList(sources({ jobs: [
       job('late', { nextRunAt: '2026-12-23T18:00:00.000Z' }), job('soon', { nextRunAt: '2026-12-23T12:30:00.000Z' }),

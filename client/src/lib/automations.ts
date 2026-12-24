@@ -20,7 +20,7 @@
  * Pure reads: no fetch, no React. The view formats every word.
  */
 
-import { asRecord, list, num, readHead, readUsage, str, usageTotal, type AutomationUsage, type AutomationsHead, type Raw } from './automationsHead';
+import { asRecord, list, num, readHead, readUsage, str, type AutomationUsage, type AutomationsHead, type Raw } from './automationsHead';
 
 export type AutomationSystem = 'jarvis' | 'mac' | 'github' | 'pc' | 'workflow';
 
@@ -458,22 +458,6 @@ export function scheduleParts(job: CronJob | undefined): ScheduleParts | null {
   return null;
 }
 
-/**
- * What waits on you, oldest first: the broken ones and the ones to decide.
- * A workflow step waiting for your ok is not one: no agent can fix it, and
- * the ones that are yours reach the bell (`gatesWaiting`).
- */
-export function toDecide(rows: AutomationRow[]): AutomationRow[] {
-  return rows
-    .filter((r) => r.level !== 'va' && !r.gate)
-    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || a.title.localeCompare(b.title, 'it'));
-}
-
-/** The workflow steps waiting for an ok, left out of «Decidi tu». */
-export function gatesWaiting(rows: AutomationRow[]): number {
-  return rows.filter((r) => r.gate).length;
-}
-
 /** The newest runs failed in a row, newest first: «failed the last N times» when more than one. */
 export function failStreak(row: Pick<AutomationRow, 'history'>): number {
   let n = 0;
@@ -482,61 +466,6 @@ export function failStreak(row: Pick<AutomationRow, 'history'>): number {
     n++;
   }
   return n;
-}
-
-/** The view's status filter: all, the ones in order, the problems. */
-export type StatusFilter = 'all' | 'ok' | 'problems';
-
-export function isProblem(row: AutomationRow): boolean {
-  return row.level !== 'va';
-}
-
-export function matchesStatus(row: AutomationRow, f: StatusFilter): boolean {
-  return f === 'all' || (f === 'problems' ? isProblem(row) : !isProblem(row));
-}
-
-export interface SystemCount {
-  system: AutomationSystem;
-  total: number;
-  /** Broken or waiting on you. */
-  toFix: number;
-}
-
-export function systemCounts(rows: AutomationRow[]): SystemCount[] {
-  return AUTOMATION_SYSTEMS.map((system) => {
-    const mine = rows.filter((r) => r.system === system);
-    return { system, total: mine.length, toFix: mine.filter((r) => r.level !== 'va').length };
-  }).filter((c) => c.total > 0);
-}
-
-/** Rows in the view's order: what waits on you first, the costliest next, the switched-off ones last, then by title. */
-export function sortRows(rows: AutomationRow[]): AutomationRow[] {
-  const rank = (r: AutomationRow) => (r.level === 'va' ? (r.enabled === false ? 2 : 1) : 0);
-  return [...rows].sort((a, b) => rank(a) - rank(b) || usageTotal(b.usage) - usageTotal(a.usage) || a.title.localeCompare(b.title, 'it'));
-}
-
-/** A system's rows, in the view's order. */
-export function systemRows(rows: AutomationRow[], system: AutomationSystem): AutomationRow[] {
-  return sortRows(rows.filter((r) => r.system === system));
-}
-
-export interface AreaGroup {
-  area: AutomationArea;
-  rows: AutomationRow[];
-  ok: number;
-  decide: number;
-  broken: number;
-}
-
-/** The rows by what they do for you, as the hub groups them: the areas with a problem first, then the biggest. */
-export function areaGroups(rows: AutomationRow[]): AreaGroup[] {
-  return AUTOMATION_AREAS.map((area) => {
-    const mine = sortRows(rows.filter((r) => (r.area ?? 'manutenzione') === area));
-    const decide = mine.filter((r) => r.level === 'te').length;
-    const broken = mine.filter((r) => r.level === 'rotto').length;
-    return { area, rows: mine, ok: mine.length - decide - broken, decide, broken };
-  }).filter((g) => g.rows.length > 0)
-    .sort((a, b) => Number(b.decide + b.broken > 0) - Number(a.decide + a.broken > 0) || b.rows.length - a.rows.length);
 }
 
 /**
@@ -548,23 +477,6 @@ export function matchesQuery(row: AutomationRow, query: string, systemName = '')
   const q = query.trim().toLocaleLowerCase('it');
   if (!q) return true;
   return [row.title, row.what, row.who, row.means, row.where, systemName].some((t) => (t ?? '').toLocaleLowerCase('it').includes(q));
-}
-
-export interface Verdict {
-  toFix: number;
-  decide: number;
-  broken: number;
-  ok: number;
-  total: number;
-  next: { title: string; at: number } | null;
-}
-
-export function verdictOf(rows: AutomationRow[], now: number): Verdict {
-  const decide = rows.filter((r) => r.level === 'te').length;
-  const broken = rows.filter((r) => r.level === 'rotto').length;
-  let next: Verdict['next'] = null;
-  for (const r of rows) if (r.next !== null && r.next > now && r.enabled !== false && (!next || r.next < next.at)) next = { title: r.title, at: r.next };
-  return { toFix: decide + broken, decide, broken, ok: rows.length - decide - broken, total: rows.length, next };
 }
 
 /** «N da sistemare» of the sidebar row, from the hub's summary; null when it is not one. */

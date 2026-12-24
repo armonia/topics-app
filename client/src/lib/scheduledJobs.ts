@@ -48,14 +48,6 @@ export interface ScheduledJob {
   waitsForSwitchOn: boolean;
 }
 
-/** The jobs to list: those whose name holds the query, the ones waiting to be switched on first. */
-export function listedJobs<T extends Pick<ScheduledJob, 'name' | 'waitsForSwitchOn'>>(jobs: T[], query: string): T[] {
-  const q = query.trim().toLocaleLowerCase('it');
-  return jobs
-    .filter((job) => job.name.toLocaleLowerCase('it').includes(q))
-    .sort((a, b) => Number(b.waitsForSwitchOn) - Number(a.waitsForSwitchOn));
-}
-
 /** What the form writes; the server validates it again and says no in words. */
 export interface JobInput {
   name: string;
