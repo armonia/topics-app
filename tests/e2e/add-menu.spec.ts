@@ -99,7 +99,7 @@ test.describe.serial("Add menu — sistema", () => {
     await resetPaneStore(request, [topicId!]);
     await cleanApp(page);
 
-    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
+    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Aggiungi un pannello"]').first();
     await expect(tabBarPlus).toBeVisible({ timeout: 10_000 });
     await tabBarPlus.click();
     await expect(page.getByTestId("pane-add-menu")).toHaveCount(1);

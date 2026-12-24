@@ -144,7 +144,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
                       broken. `rollbackButtonState` already chose the sentence;
                       the component only shows it. */}
                   {hoveredIdx === cp.idx && button.disabled && (
-                    <span data-testid="checkpoint-blocked-reason" className="text-mini text-amber-600 truncate max-w-[60%]" title={button.title}>
+                    <span data-testid="checkpoint-blocked-reason" className="text-mini text-amber-600 truncate max-w-[60%]">
                       {button.title}
                     </span>
                   )}

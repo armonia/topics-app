@@ -100,7 +100,7 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
       {expandedDetails}
       {hasDelivery && !phoneLead && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-t border-app-border-subtle px-3 py-1.5" data-testid="task-head-delivery">
-          {outcome && <p data-testid="task-head-outcome" className="min-w-0 flex-1 basis-40 truncate text-compact leading-4 text-app-text-heading" title={outcome}>{outcome}</p>}
+          {outcome && <p data-testid="task-head-outcome" className="min-w-0 flex-1 basis-40 truncate text-compact leading-4 text-app-text-heading">{outcome}</p>}
           <ChecksChip task={task} tr={tr} />
           {files != null && files > 0 && (
             <span data-testid="task-head-files" className={CHIP}><FileText className="h-3 w-3 shrink-0 text-app-text-muted" />{tr('board.task.filesCount', { n: files })}</span>

@@ -180,16 +180,6 @@
     "reference": "notices-before-1440.jpg"
   },
   {
-    "component": "client/src/components/Shared/Tooltip.tsx",
-    "widths": {
-      "375": "notices-375.jpg",
-      "768": "notices-768.jpg",
-      "1440": "notices-1440.jpg",
-      "3440": "notices-3440.jpg"
-    },
-    "reference": "notices-before-1440.jpg"
-  },
-  {
     "component": "client/src/components/Shared/TooltipDelegate.tsx",
     "widths": {
       "375": "notices-375.jpg",

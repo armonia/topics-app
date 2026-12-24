@@ -1695,7 +1695,7 @@ export function GroupLayout({
             className="absolute left-0 top-0 w-3 h-full z-20 cursor-grab active:cursor-grabbing flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
             draggable
             onDragStart={handleRowDragStart(rowIdx)}
-            title={`Drag to reorder row ${rowIdx + 1}`}
+            title={tr('names.reorderRow', { n: rowIdx + 1 })}
           >
             <div className="w-1 h-6 bg-app-text-tertiary/40 rounded-full" />
           </div>

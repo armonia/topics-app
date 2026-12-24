@@ -1887,7 +1887,7 @@ export function TopicTree({
           <button
             onClick={() => toggleSection(sectionKey)}
             aria-expanded={!isCollapsed}
-            aria-label={`sezione ${label}`}
+            aria-label={tr('names.section', { label })}
             className={`flex items-center ${ROW_GAP} flex-1 min-w-0 h-full text-left`}
           >
             <Icon size={14} className="text-app-text-secondary flex-shrink-0" />
@@ -2091,7 +2091,7 @@ export function TopicTree({
             scope="project"
             onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
             onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-            triggerTitle="Aggiungi al progetto"
+            triggerTitle={tr('names.addToProject')}
           />
         );
       }}
@@ -2885,10 +2885,10 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             size={ROW_ACTION_GLYPH}
             boxClassName={ROW_ACTION_BOX}
             onIdleClick={() => onCloseTerminal(s.id)}
-            idleTitle="Chiudi terminale"
-            idleAriaLabel={`Chiudi terminale ${s.name}`}
-            pendingTitle="Annulla chiusura"
-            pendingAriaLabel={`Annulla chiusura ${s.name}`}
+            idleTitle={tr('names.closeTerminal')}
+            idleAriaLabel={tr('names.closeTerminalNamed', { name: s.name })}
+            pendingTitle={tr('names.undoClose')}
+            pendingAriaLabel={tr('names.undoCloseNamed', { name: s.name })}
           />
         </span>
       )}
@@ -3065,10 +3065,10 @@ function ProjectArchiveButton({ projectPath, allArchived, onArchive }: ProjectAr
       boxClassName={ROW_ACTION_BOX}
       onIdleClick={() => onArchive(projectPath, true)}
       onDoneClick={() => onArchive(projectPath, false)}
-      idleTitle="Archivia progetto"
-      idleAriaLabel={`Archivia progetto ${projectPath}`}
-      pendingTitle="Annulla archiviazione"
-      pendingAriaLabel={`Annulla archiviazione progetto ${projectPath}`}
+      idleTitle={tr('names.archiveProject')}
+      idleAriaLabel={tr('names.archiveProjectNamed', { name: projectPath })}
+      pendingTitle={tr('names.undoArchive')}
+      pendingAriaLabel={tr('names.undoArchiveNamed', { name: projectPath })}
       doneTitle={tr('sidebar.restoreProject')}
       doneAriaLabel={`${tr('sidebar.restoreProject')} ${projectPath}`}
     />
@@ -3113,6 +3113,7 @@ function ProjectRowActions({
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
 }) {
+  const tr = useT();
   const archiveStatus = usePendingActionStatus(allArchived ? null : `archive-project:${pp}`);
   const forgetStatus = usePendingActionStatus(onForgetClosed ? `forget-closed:${paneId}` : null);
   const status = archiveStatus ?? forgetStatus;
@@ -3139,7 +3140,7 @@ function ProjectRowActions({
               scope="project"
               onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
               onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-              triggerTitle="Add to project"
+              triggerTitle={tr('names.addToProject')}
             />
           )
         )
@@ -3296,10 +3297,10 @@ function BrowserSidebarItem({ bc, itemName, depth, isFocused, isOpen, pinned, on
             // mouse); il GLIFO resta piccolo: il bersaglio cresce, il disegno no.
             boxClassName={ROW_ACTION_BOX}
             onIdleClick={() => onCloseBrowser(bc.id)}
-            idleTitle="Chiudi browser"
-            idleAriaLabel={`Chiudi browser ${itemName}`}
-            pendingTitle="Annulla chiusura"
-            pendingAriaLabel={`Annulla chiusura browser ${itemName}`}
+            idleTitle={tr('names.closeBrowser')}
+            idleAriaLabel={tr('names.closeBrowserNamed', { name: itemName })}
+            pendingTitle={tr('names.undoClose')}
+            pendingAriaLabel={tr('names.undoCloseBrowserNamed', { name: itemName })}
           />
         </span>
       )}

@@ -42,7 +42,6 @@ const OWN_WIDTH: Record<string, { lines: number; why: string }> = {
   'components/Shared/SidebarUpdateBanner.tsx': { lines: 1, why: 'a hint beside its button' },
   'components/Shared/Toast.tsx': { lines: 1, why: 'a passing notice' },
   'components/Shared/TabSheetBody.tsx': { lines: 2, why: 'as wide as the tab it continues, between 288 and 460' },
-  'components/Shared/Tooltip.tsx': { lines: 1, why: 'a tooltip: as wide as its words, up to a ceiling' },
   'components/Shared/TooltipDelegate.tsx': { lines: 1, why: 'the same tooltip' },
   'components/Project/ProjectSidebar.tsx': { lines: 1, why: "the project's column, as a drawer" },
   'components/Project/GitChanges.tsx': { lines: 3, why: 'DEBT: branches and history, moved to `Menu` by #5291' },

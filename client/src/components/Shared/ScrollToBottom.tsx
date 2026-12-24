@@ -1,5 +1,6 @@
 import { aboveChatNotice } from '../../lib/selectionStyles';
 import { ArrowDown } from 'lucide-react';
+import { useT } from '../../hooks/useT';
 
 interface ScrollToBottomProps {
   show: boolean;
@@ -22,6 +23,7 @@ interface ScrollToBottomProps {
  * la cercano le mani — sopra il punto in cui si sta per scrivere.
  */
 export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: ScrollToBottomProps) {
+  const tr = useT();
   if (!show) return null;
 
   return (
@@ -39,8 +41,8 @@ export function ScrollToBottom({ show, newCount, onClick, bottomOffset = 0 }: Sc
         newCount > 0 ? 'px-3 gap-1.5' : 'w-8'
       }`}
       style={{ bottom: aboveChatNotice(bottomOffset + 12) }}
-      title="Scroll to bottom"
-      aria-label="Scroll to bottom"
+      title={tr('names.scrollToBottom')}
+      aria-label={tr('names.scrollToBottom')}
     >
       <ArrowDown size={14} className="flex-shrink-0" />
       {/* Il conteggio è una PAROLA, non un pallino rosso appiccicato: il rosso

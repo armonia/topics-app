@@ -162,7 +162,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
       // Il «+» della barra, che è la strada segnalata.
-      await page.getByTitle("Add pane").first().click();
+      await page.getByTitle("Aggiungi un pannello").first().click();
       await page.getByTestId("pane-add-menu-new-chat").first().click();
 
       await expect(draftTabs(page)).toHaveCount(1, { timeout: 5_000 });

@@ -56,7 +56,7 @@ test.describe("Layout & Navigation", () => {
     // "Welcome to Topics", dove la creazione passa dal "New (⌘N)" della
     // sidebar). Prima questo blocco stava dopo la chiusura ed era avvolto in
     // `if (count() > 0)`: passava sempre, perché il bottone non c'era mai.
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
     // Add pane dropdown is portaled — target its stable testid.
@@ -153,7 +153,7 @@ test.describe("Layout & Navigation", () => {
     expect(initialCount).toBeGreaterThanOrEqual(1);
 
     // Click the Add pane (+) button
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.getByTitle("Aggiungi un pannello");
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 
