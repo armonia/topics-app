@@ -731,6 +731,37 @@ pub trait ChatRows: Send + Sync + 'static {
     fn broadcast(&self, frame: serde_json::Value);
 }
 
+/// The chat as the permission policy reads it (`sessionPolicy` and the folders of the route).
+#[derive(Debug, Clone, Default)]
+pub struct PermissionSession {
+    /// The topic row's own `project_path`; `None` without one.
+    pub project_path: Option<String>,
+    /// The effective policy is «Approva per me».
+    pub reviewing: bool,
+    /// Free by the effective policy; `None` without a topic row (the legacy level answers).
+    pub policy_free: Option<bool>,
+    /// Where the CLI actually runs: a ready worktree, else the project.
+    pub agent_cwd: Option<String>,
+}
+
+/// What the fixed rules and the reviewer read of one request.
+#[derive(Debug, Clone, Default)]
+pub struct Judged {
+    pub tool_name: String,
+    pub input: Option<serde_json::Value>,
+    pub cwd: Option<String>,
+    /// Set for a `run_command`: does its new shell start in the agent's folder?
+    pub new_shell_in_agent_folder: Option<bool>,
+}
+
+/// What the reviewer answers, with the line the agent or the person reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reviewed {
+    Allow,
+    Deny(String),
+    Flag(String),
+}
+
 /// What `permission.ts` needs besides [`ChatRows`].
 pub trait PermissionPorts: ChatRows {
     // Who and what the session is.
@@ -740,6 +771,21 @@ pub trait PermissionPorts: ChatRows {
     /// `ctx.isStreaming(sk)?.messageId`.
     fn streaming_message_id(&self, session_key: &str) -> Option<String>;
     fn session_is_free(&self, autonomy_level: Option<&str>) -> bool;
+
+    // «Approva per me».
+    fn permission_session(&self, session_key: &str) -> PermissionSession;
+    /// `confineCommandCwd`: the folder a command runs in, `None` outside `root`.
+    fn confine_command_cwd(&self, root: &str, asked: Option<&serde_json::Value>) -> Option<String>;
+    /// `fixedRefusal`: why a fixed rule refuses the request.
+    fn fixed_refusal(&self, judged: &Judged, free: bool, reviewed: bool) -> Option<String>;
+    /// The global grants, plus those of the project `project_path` belongs to.
+    fn grant_allows_in_project(&self, tool_name: &str, project_path: Option<&str>) -> bool;
+    fn add_project_tool_grant(&self, session_key: &str, pattern: &str);
+    /// `readDispatchBinding(sk).dispatched`: a board card's chat.
+    fn dispatched(&self, session_key: &str) -> bool;
+    fn review(&self, judged: &Judged, on_card: bool, project_path: Option<&str>) -> impl std::future::Future<Output = Reviewed> + Send;
+    fn remember_reviewed_command(&self, session_key: &str, command: &str, cwd: &str);
+
     /// `isVerifiedPerson`: must be false when in doubt.
     fn is_verified_person(&self, request: &RequestInfo) -> impl std::future::Future<Output = bool> + Send;
     fn person_only_body(&self, what: &str) -> serde_json::Value;
@@ -778,8 +824,6 @@ pub trait PermissionPorts: ChatRows {
 
     // The permission rendez-vous (`permission-bridge.ts`), grants and painting.
     fn take_buffered_decision(&self, session_key: &str, tool_use_id: &str) -> Option<String>;
-    /// `decideGrantForTool(tool) === "allow"`.
-    fn grant_allows(&self, tool_name: &str) -> bool;
     fn begin_permission(&self, session_key: &str, tool_use_id: &str, label: &str) -> bool;
     fn cancel_permission(&self, session_key: &str, tool_use_id: &str, reason: &str);
     fn permission_age_ms(&self, session_key: &str, tool_use_id: &str) -> Option<i64>;
