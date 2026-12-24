@@ -3,8 +3,10 @@
 //! until a slice asks for it.
 
 pub mod api;
+pub mod claude_api_adapter;
 pub mod codex;
 pub mod core;
+pub mod host;
 pub mod muse;
 pub mod openai;
 pub mod ports;
