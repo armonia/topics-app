@@ -13,11 +13,13 @@ mod browser;
 mod goals;
 mod outbound;
 mod person_key;
+mod turn_services;
 pub(crate) mod http;
 pub(crate) mod person;
 
 pub fn install(app: &Arc<App>) {
     person_key::install(app);
+    turn_services::install(app);
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -32,4 +34,5 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// detector are armed by turns, and the answer relay needs the chat route.
 pub fn start(app: &Arc<App>) {
     backfill::start(app);
+    turn_services::start(app);
 }

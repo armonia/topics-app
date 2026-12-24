@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use topics_server_chat::turn::shared_clear_messages_policy::should_honor_clear_messages;
 use topics_server_chat_api::ports::{AbortPorts, ActiveStreamView, IntakePort, SessionStore, StreamPorts};
 use topics_server_chat_around::subagent_wake::SubagentWakeHub;
+use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_db::{activity_log, SystemEnv};
 use topics_server_prompt::EndStreamOpts;
 use topics_server_shared::server::abort_cause;
@@ -99,13 +100,17 @@ impl AbortPorts for Ports {
         }
     }
 
-    fn stop_native_children_of(&self, _session_key: &str) -> i64 {
-        // Nothing public reaches the sub-agents of the native engine.
-        skipped("server-native-agent::NativeSubagents::stop_native_children_of");
-        0
+    fn stop_native_children_of(&self, session_key: &str) -> i64 {
+        let Some(natives) = self.app.services.find::<NativeSubagents>() else {
+            skipped("server-native-agent::NativeSubagents::stop_native_children_of");
+            return 0;
+        };
+        // The abort runs on a blocking thread of the runtime.
+        tokio::runtime::Handle::current().block_on(natives.stop_native_children_of(session_key)) as i64
     }
 
     fn stop_background_only(&self, _session_key: &str, _cause: &str) -> Option<Value> {
+        skipped("server-providers::stopBackgroundWork (the background work of an idle chat is not stopped)");
         None
     }
 
