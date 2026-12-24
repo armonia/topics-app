@@ -83,3 +83,8 @@ export function gitWorktreePath(values: (string | null)[]): string | null {
   if (at < 0 || values[at] !== "worktree" || values[at + 1] !== "add") return null;
   return readArgs(values.slice(at + 2), new Set(["-b", "-B", "--reason"])).operands[0] ?? null;
 }
+
+/** A word the shell expands to the whole tree, read as `.`; null for any other. */
+export function wholeTreeWord(text: string): string | null {
+  return /^(\*|\.\/\*|\$PWD\/?|\$\{PWD\}\/?|\$\(pwd\)\/?)$/.test(text.replaceAll('"', "")) ? "." : null;
+}

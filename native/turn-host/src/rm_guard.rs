@@ -510,14 +510,6 @@ fn judge_find(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
     None
 }
 
-/// A word the shell expands to the whole tree, read as `.`; None for any other.
-fn whole_tree_word(text: &str) -> Option<String> {
-    let bare = text.replace('"', "");
-    let folder = bare.strip_suffix('/').unwrap_or(&bare);
-    let whole = bare == "*" || bare == "./*" || matches!(folder, "$PWD" | "${PWD}" | "$(pwd)");
-    whole.then(|| ".".to_string())
-}
-
 /// What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders.
 fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: bool) -> Reason {
     let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
@@ -533,7 +525,7 @@ fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: boo
             }
             return None;
         }
-        let words: Vec<Option<String>> = values.iter().zip(args).map(|(v, w)| v.clone().or_else(|| whole_tree_word(&w.text))).collect();
+        let words: Vec<Option<String>> = values.iter().zip(args).map(|(v, w)| v.clone().or_else(|| crate::git_guard::whole_tree_word(&w.text))).collect();
         return crate::git_guard::refusal(&words);
     }
     if name == "mv" || name == "ln" {

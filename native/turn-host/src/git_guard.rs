@@ -100,3 +100,11 @@ pub fn worktree_path(values: &[Option<String>]) -> Option<String> {
     }
     read_args(&values[at + 2..], &["-b", "-B", "--reason"]).operands.first().map(|s| s.to_string())
 }
+
+/// A word the shell expands to the whole tree, read as `.`; None for any other.
+pub fn whole_tree_word(text: &str) -> Option<String> {
+    let bare = text.replace('"', "");
+    let folder = bare.strip_suffix('/').unwrap_or(&bare);
+    let whole = bare == "*" || bare == "./*" || matches!(folder, "$PWD" | "${PWD}" | "$(pwd)");
+    whole.then(|| ".".to_string())
+}
