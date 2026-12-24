@@ -775,6 +775,31 @@ test.describe("newtab-arc", () => {
     await expect(over(page)).toHaveCount(0);
   });
 
+  test("NEWTAB-ARC-06f: over the page it opens empty every time, and undo gives back the text", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
+    await openNewTab(page, browserProcessPageV2);
+    const input = over(page).getByTestId("browser-new-tab-input");
+    await page.keyboard.press("Meta+p");
+    await input.fill("guide");
+    await page.keyboard.press("Meta+p");
+    await expect(over(page)).toHaveCount(0);
+    await page.keyboard.press("Meta+k");
+    await expect(input).toHaveValue("");
+    await input.press("Meta+z");
+    await expect(input).toHaveValue("guide");
+  });
+
+  test("NEWTAB-ARC-01j: an empty field is one line at every width the window takes", async ({ page, browserProcessPageV2 }) => {
+    test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-01" });
+    const { scope } = await openNewTab(page, browserProcessPageV2);
+    const input = scope.getByTestId("browser-new-tab-input");
+    for (const width of [768, 375, 1440, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(input).toBeVisible();
+      await expect.poll(async () => (await input.boundingBox())?.height ?? 999, { message: `at ${width}` }).toBeLessThan(60);
+    }
+  });
+
   test("NEWTAB-ARC-06e: the theme, the layout and every form are found by name", async ({ page, browserProcessPageV2 }) => {
     test.info().annotations.push({ type: "spec", description: "NEWTAB-ARC-06" });
     await openNewTab(page, browserProcessPageV2);
