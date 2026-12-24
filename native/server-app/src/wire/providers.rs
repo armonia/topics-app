@@ -3,16 +3,17 @@
 //! route under `/api/providers` (the free router's are in `free_router.rs`).
 //!
 //! In the registry for the other areas: `Arc<Registry>`, `Arc<SnapshotManager>`,
-//! `Arc<Plugs>`, `Arc<PublishedWindows>`; [`ChatRouting`] and [`ListPrices`] are
-//! the resolver's ports.
+//! `Arc<Plugs>`, `Arc<PublishedWindows>` and `server-shared`'s `ProviderHolds`
+//! (`providers/holds.rs`); [`ChatRouting`] and [`ListPrices`] are the
+//! resolver's ports.
 //!
-//! What has no owner in this process yet (`Plugs`, each says so once in the log):
-//! the provider holds (taken from `server-shared`'s `ProviderHolds` when somebody
-//! puts it in the registry), the human hold and the history rehydrate of a fresh
-//! CLI session. Two more fail closed or are left out: loosening the Claude Code
-//! permission mode is refused (nobody can verify a person here), and removing
-//! `topics` does not fail its sub-agents' turns (`nativeEngineRemoved`). Nothing
-//! calls `Registry::stop_all` at shutdown: the wiring has no hook for it.
+//! Two things fail closed or are left out: loosening the Claude Code permission
+//! mode is refused (nobody can verify a person here), and removing `topics`
+//! reaches its sub-agents only once somebody puts `NativeSubagents` in the
+//! registry. Nothing calls `Registry::stop_all` at shutdown: the wiring has no
+//! hook for it.
+
+mod holds;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,6 +53,10 @@ use topics_server_providers::registry::resolve::{RouteVia, TopicsEngine};
 use topics_server_providers::registry::small::TurnUsage;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_providers::registry::Registry;
+use topics_server_chat::resume::permission_bridge::{PermissionBridge, PERMISSION_TTL_MS};
+use topics_server_native_agent::host::NativeAgent;
+use topics_server_native_agent::subagent::NativeSubagents;
+use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::provider_hold::ProviderHolds as SharedHolds;
 
 use crate::App;
@@ -88,6 +93,7 @@ pub fn install(app: &Arc<App>) {
     let registry = Arc::new(Registry::new(factory.clone(), holds.clone(), holds));
     let windows = Arc::new(PublishedWindows::default());
     let snapshot = SnapshotManager::new(registry.clone(), windows.clone());
+    holds::install(app);
     app.services.put(plugs);
     app.services.put(windows);
     app.services.put(registry.clone());
@@ -118,6 +124,8 @@ pub fn start(app: &Arc<App>) {
     if let Some(holds) = app.services.find::<SharedHolds>() {
         providers.host.plugs.set_holds(Arc::new(Walls(holds)));
     }
+    holds::start(app);
+    plug_neighbours(app, &providers.host.plugs);
 
     // Every change of the snapshot goes to the windows, one frame per burst.
     let pending = Arc::new(AtomicBool::new(false));
@@ -141,6 +149,25 @@ pub fn start(app: &Arc<App>) {
     // The warm-up diagnoses every provider, which reaches the vendors.
     if !quiet_skip("provider snapshot warm-up") {
         tokio::spawn(providers.snapshot.refresh(None));
+    }
+}
+
+/// `isHumanHold` over the two places a person is waited for, and the stored
+/// history a fresh command-line session is handed.
+fn plug_neighbours(app: &Arc<App>, plugs: &Plugs) {
+    let weak = Arc::downgrade(app);
+    plugs.set_human_hold(Arc::new(move |session_key| {
+        let Some(app) = weak.upgrade() else { return false };
+        let asked = app.services.find::<AskUserBridge>().is_some_and(|a| a.has_pending_ask(session_key));
+        asked
+            || app
+                .services
+                .find::<PermissionBridge>()
+                .and_then(|p| p.pending_age_ms(session_key, topics_server_core::js::now_ms()))
+                .is_some_and(|age| age < PERMISSION_TTL_MS)
+    }));
+    if let Some(agent) = app.services.find::<NativeAgent>() {
+        plugs.set_handoff(agent.handoff_source());
     }
 }
 
@@ -722,7 +749,15 @@ async fn configure_cli(axum::Extension(area): Area, body: Bytes) -> Response {
 async fn remove(axum::Extension(area): Area, uri: Uri) -> Response {
     let name = uri.path().rsplit('/').next().unwrap_or("");
     if name == "topics" {
-        eprintln!("[providers] not wired: nativeEngineRemoved (the engine's sub-agents are not told)");
+        // Not a shutdown: the turns of its sub-agents fail now, before it stops.
+        match area.factory.app.upgrade().and_then(|app| app.services.find::<NativeSubagents>()) {
+            Some(children) => {
+                if let Err(error) = tokio::task::spawn_blocking(move || children.engine_removed()).await {
+                    eprintln!("[providers] the sub-agents of the engine could not be told: {error}");
+                }
+            }
+            None => eprintln!("[providers] not wired: server-native-agent::NativeSubagents, nativeEngineRemoved tells nobody"),
+        }
     }
     area.registry.remove(name);
     ok()
