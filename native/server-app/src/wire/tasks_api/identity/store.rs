@@ -59,7 +59,8 @@ pub(super) fn archive_topic(env: &Env, topic: Value) -> Answer {
 /// The turn in flight is memory of the chat area: its registry, if it put it here.
 pub(super) fn stream(env: &Env, session_key: &str) -> Answer {
     let Some(streams) = env.app.services.find::<Mutex<StreamRegistry>>() else {
-        return Err(not_wired("server-prompt::StreamRegistry::is_streaming"));
+        // The chat area has registered no streams, so no turn can be running in this process.
+        return Ok(Value::Null);
     };
     let streams = streams.lock().unwrap_or_else(|p| p.into_inner());
     Ok(streams.is_streaming(session_key).map_or(Value::Null, |s| {
