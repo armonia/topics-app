@@ -1169,6 +1169,14 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run check:deadcode-blindspots
 
+      # THE SERVER CONTRACT (tests/contract, RUSTSRV-01): the answers a second server
+      # must match, judged on every change so a red is seen by whoever caused it. A step
+      # here and not a job of its own: this job is already set up and is not the critical
+      # path, so it takes no extra runner and no extra place in the queue (about 10 s).
+      - name: Server contract (HTTP, WebSocket, SSE)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun run test:contract
+
       # Il prefisso di una migration non è una scelta libera di chi scrive il
       # file. Col contatore due card in parallelo se lo prendevano uguale senza
       # potersene accorgere: il numero si sceglie alla NASCITA e si verifica
@@ -2456,7 +2464,10 @@ jobs:
           retention-days: 1
 
   e2e:
-    timeout-minutes: 25
+    # 25 was too close: shard 6 took 15 to 21 minutes of tests plus 3 of setup on the same code, by the
+    # speed of the GitHub machine it got. On 23/12 it was cut at 25:14 with nothing red (run 51459441895), and the
+    # whole merge group was thrown away with it.
+    timeout-minutes: 40
     # Per SHARD, from the map of the `hcloud` job (see the top of it): PC, permanent
     # node, or ubuntu-latest for a shard the map does not name. The map is only
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of

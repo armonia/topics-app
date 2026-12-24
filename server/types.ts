@@ -402,6 +402,14 @@ export interface ActiveStream {
    * the rules live in `lib/live-tool-tail.ts`.
    */
   liveToolTails?: Map<string, string>;
+  /**
+   * Set on a turn re-adopted after a restart that took its row back: the
+   * timeline the replay has re-emitted so far. The row keeps the body written
+   * before the restart until the replay reaches it (`reattachMerge.ts`), while
+   * the frames that follow start over: whoever reads the turn in flight reads
+   * this, or appends the replay to what it already contains.
+   */
+  replayedBlocks?: () => ContentBlock[];
 }
 
 /** The wait announced by `StreamHandler.onRetry`, plus WHEN it was announced. */
@@ -494,6 +502,8 @@ export interface AppContext {
    *  broadcast: used when the recipient is known and the frame carries no
    *  entity to filter on (see `auth:shares-changed`). */
   sendToDevice: (deviceId: string, message: OutboundMessage) => void;
+  /** A frame to every window of one person (never a guest's); returns how many it reached. */
+  sendToPerson: (personId: string, message: OutboundMessage) => number;
   /**
    * Where the relay lives, and this machine's two names. `baseUrl: null` = off,
    * and then the "share outside the network" gesture is not offered at all.

@@ -86,6 +86,7 @@ describe("auto-name global coordinator invariant", () => {
     } as unknown as AppContext;
     const router = createAutoNameRouter(ctx, {
       detectProjectPathFromMessages: () => "/work/selected",
+      bindTopicToProject: () => { throw new Error("the coordinator must never be bound"); },
       resolveProvider: () => {
         providerResolutions += 1;
         throw new Error("the coordinator must not reach generic autoname provider resolution");

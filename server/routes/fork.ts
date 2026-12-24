@@ -174,7 +174,7 @@ export function createForkRouter(ctx: AppContext, deps: ForkDeps): RouteHandler 
         disabledContextSources: parent.disabledContextSources,
         sortOrder: (db.prepare("SELECT COUNT(*) AS n FROM topics").get() as { n: number }).n,
         provider: sideQuestion ? provider.name : tools ? LIMITED_CHAT_PROVIDER : parent.provider ?? null, model: parent.model ?? null, effort: parent.effort ?? null,
-        autonomyLevel: parent.autonomyLevel, fastMode: parent.fastMode, topicsRouting: parent.topicsRouting ?? null,
+        autonomyLevel: parent.autonomyLevel, permissionPolicy: parent.permissionPolicy ?? null, fastMode: parent.fastMode, topicsRouting: parent.topicsRouting ?? null,
         projectPath: parent.projectPath, standalone: parent.standalone, worktreeId: parent.worktreeId ?? null,
       };
       saveSingleTopic(topic);

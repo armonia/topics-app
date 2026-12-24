@@ -27,7 +27,7 @@ export const SLICES: Slice[] = [
   {
     id: "S3",
     title: "Files and git",
-    routers: ["filesRouter", "branchesRouter", "openRouter", "readableViewRouter", "mediaRouter"],
+    routers: ["filesRouter", "branchesRouter", "openRouter", "readableViewRouter", "mediaRouter", "diskSpaceRouter"],
     modules: [],
   },
   {

@@ -16,7 +16,7 @@ import { announceBannerOf, createAnnounceLedger, type AnnounceSettings } from '.
 import { claimBannerIn, type ClaimStorage } from '../lib/notify/messageBannerClaim';
 import type { AttentionSnapshot } from '../../../shared/attention';
 
-const ON: AnnounceSettings = { notificationsEnabled: true, notifyEvenWhenFocused: false, pushSubscribed: false };
+const ON: AnnounceSettings = { notificationsEnabled: true, notifyEvenWhenFocused: false, pushSubscribed: false, device: 'mac' };
 
 function row(over: Partial<AttentionSnapshot>): AttentionSnapshot {
   return {
