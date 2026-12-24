@@ -7,6 +7,11 @@ pub fn is_space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
+/// `String.prototype.trim`.
+pub fn trim(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+
 /// `String.prototype.slice(0, max)`: the length is in UTF-16 units. A pair cut in
 /// half is dropped, where JavaScript keeps a lone surrogate.
 pub fn slice_units(s: &str, max: usize) -> String {

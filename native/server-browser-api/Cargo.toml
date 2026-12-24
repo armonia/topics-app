@@ -14,6 +14,8 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy", "http1"] }
+# The trait of the resolver the framing probe connects through.
+tower-service = "0.3"
 bytes = "1"
 # The local clock of a log line: it works in a process with threads.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
