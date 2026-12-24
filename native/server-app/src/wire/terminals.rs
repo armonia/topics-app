@@ -9,7 +9,9 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use axum::Router;
-use serde_json::Value;
+use serde_json::{json, Value};
+use topics_server_browser::BrowserEngine;
+use topics_server_browser::ChromiumEngine;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::Ctx;
@@ -24,6 +26,7 @@ use crate::App;
 struct Registry {
     app: Weak<App>,
     said: Mutex<HashSet<&'static str>>,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Registry {
@@ -144,8 +147,17 @@ impl Neighbours for Registry {
         }
     }
 
-    fn close_browser(&self, _: &str) {
-        self.missing("server-browser::close the context of a terminal (setTerminalBrowserCloser)");
+    /// `setTerminalBrowserCloser`: the pane is closed and its context destroyed.
+    fn close_browser(&self, context_id: &str) {
+        let Some(app) = self.app.upgrade() else { return };
+        app.ctx.events.publish(json!({ "type": "browser:close-pane", "contextId": context_id }));
+        if let Some(engine) = self.find::<ChromiumEngine>("server-browser::service::ChromiumEngine") {
+            let context = context_id.to_string();
+            self.runtime.spawn(async move {
+                // No such context is the common case, and nothing to say.
+                let _ = engine.destroy_context(&context).await;
+            });
+        }
     }
 
     fn holds_frozen_tree(&self, id: &str) -> bool {
@@ -164,7 +176,7 @@ impl Neighbours for Registry {
 }
 
 pub fn install(app: &Arc<App>) {
-    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default() });
+    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default(), runtime: tokio::runtime::Handle::current() });
     let terminals = Terminals::new(app.ctx.clone(), app.root.clone(), neighbours);
     app.services.put(Arc::new(TerminalsHandle(terminals.clone())));
     app.services.put(terminals);
