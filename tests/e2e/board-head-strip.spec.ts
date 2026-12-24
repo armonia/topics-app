@@ -13,6 +13,7 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore } from './helpers/
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { beat } from './helpers/evidence';
 import { projectIdForPath } from '../../shared/board';
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -77,7 +78,7 @@ test.afterAll(async ({ request }) => {
 });
 
 // Top level on purpose: Playwright refuses `use({ video })` inside a describe group.
-test.use({ video: 'on' });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe('the head of the task drawer', () => {
   test('a review shows its delivery band and the decisions with no click, and the thread stays', async ({ page, request }) => {
