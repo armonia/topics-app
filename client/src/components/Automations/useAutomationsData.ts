@@ -67,6 +67,9 @@ export interface AutomationsData {
   ranAt: Readonly<Record<string, number>>;
   refusal: JobRefusal | null;
   clearRefusal(): void;
+  /** Why the last «Get it fixed» pressed on a row did not start; null when none failed. */
+  fixRefusal: string | null;
+  clearFixRefusal(): void;
   retry(): Promise<void>;
   command(row: AutomationRow, c: JobCommand): Promise<boolean>;
   /** Written and read back (`error` null, `ref` the hub's id of the row, for the undo button), or the hub's reason. */
@@ -74,6 +77,8 @@ export interface AutomationsData {
   /** Takes back a feedback row by its id; null when done and read back. */
   undo(ref: string): Promise<string | null>;
   fix(key: string): Promise<{ ok: boolean; already: boolean; why: string | null }>;
+  /** The same from a row with no room for an answer: a failure goes to `fixRefusal`. */
+  fixFromRow(key: string): Promise<void>;
 }
 
 /** Nothing is read while the hub is not part of the installation (`enabled`). `describe` words the schedule of a Jarvis job the hub leaves out (a switched-off one). */
@@ -88,6 +93,7 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
   const [fixing, setFixing] = useState<Set<string>>(() => new Set());
   const [ranAt, setRanAt] = useState<Record<string, number>>({});
   const [refusal, setRefusal] = useState<JobRefusal | null>(null);
+  const [fixRefusal, setFixRefusal] = useState<string | null>(null);
   // Jobs deleted from here: the hub keeps their card until its next round of jarvis-channels.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const alive = useRef(true);
@@ -179,12 +185,19 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
     return { ok: r.ok, already: r.ok && b?.already === true, why: r.ok ? null : r.error ?? `HTTP ${r.status || 502}` };
   }, []);
 
+  const fixFromRow = useCallback(async (key: string) => {
+    setFixRefusal(null);
+    const r = await fix(key);
+    if (!r.ok && alive.current) setFixRefusal(r.why ?? '');
+  }, [fix]);
+
   const rows = useMemo(
     () => withCronJobs(model?.rows ?? [], jobs, describe).filter((r) => !removed.has(r.key)),
     [model, jobs, describe, removed],
   );
   const hubDown = enabled && (modelFailing || summary?.error !== undefined);
   const clearRefusal = useCallback(() => setRefusal(null), []);
+  const clearFixRefusal = useCallback(() => setFixRefusal(null), []);
 
-  return { rows, model, readAt, hubDown, gatewayDown, calendar, fixing, ranAt, refusal, clearRefusal, retry, command, feedback, undo, fix };
+  return { rows, model, readAt, hubDown, gatewayDown, calendar, fixing, ranAt, refusal, clearRefusal, fixRefusal, clearFixRefusal, retry, command, feedback, undo, fix, fixFromRow };
 }

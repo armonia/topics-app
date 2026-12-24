@@ -86,7 +86,8 @@ export interface AutomationRow {
   what: string | null;
   last: { at: number | null; outcome: RunOutcome | null; exit: number | null; error: string | null };
   /** The runs of the last day, newest first, as the hub keeps them. */
-  day: Array<{ at: number; outcome: RunOutcome }>;
+  /** `n`: rounds with that outcome around then, when more than one. */
+  day: Array<{ at: number; outcome: RunOutcome; n?: number }>;
   runsToday: number;
   feedback: AutomationFeedback;
   /** The fingerprint the hub stamps on a vote, to tell when a job changed after it. */
@@ -511,8 +512,8 @@ export function dayStrip(day: AutomationRow['day'], now: number, next: number | 
   for (const d of day) {
     const ago = Math.floor((now - d.at) / 3_600_000);
     if (ago < 0 || ago >= STRIP_BACK) continue;
-    runs++;
-    if (d.outcome === 'error') failed++;
+    runs += d.n ?? 1;
+    if (d.outcome === 'error') failed += d.n ?? 1;
     const i = nowIndex - ago;
     if (weight[d.outcome] > weight[cells[i]!]) cells[i] = d.outcome;
   }

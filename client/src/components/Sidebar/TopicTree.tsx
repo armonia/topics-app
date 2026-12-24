@@ -202,6 +202,8 @@ const ProjectHubMenu = lazy(async () => {
 });
 
 const BOARD_ID = utilityPanelId('board');
+/** The Agents page, and a tab saved when Automations was a page of its own: one tile stands for both. */
+const AGENTS_TABS = [utilityPanelId('agents'), utilityPanelId('automations')];
 /** Nome e glifo NON si riscrivono qui: `PANE_CONFIG` li espone già, ed è la
  *  stessa fonte da cui la barra delle tab e il builder pescano i propri. La
  *  copia a mano che stava qui aveva già DERIVATO — diceva `LayoutGrid` mentre
@@ -2301,7 +2303,7 @@ export function TopicTree({
         {/* Automations sit above the Board, with how many need fixing (HUBBR-14). */}
         {/* Automazioni, Agenti and Board on ONE row of equal tiles (NAV_ROW); an empty one is not drawn. */}
         <div className={NAV_ROW} data-testid="sidebar-nav-row">
-          <AgentsRow open={agentsOpen} focused={focusedTopicId === '__agents__'} onClose={onCloseTab ? () => onCloseTab('__agents__') : undefined} />
+          <AgentsRow open={agentsOpen} focused={AGENTS_TABS.includes(focusedTopicId ?? '')} onClose={onCloseTab ? () => { for (const id of AGENTS_TABS) if (openPanels.includes(id)) onCloseTab(id); } : undefined} />
           {boardRow}
         </div>
 

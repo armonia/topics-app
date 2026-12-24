@@ -63,7 +63,8 @@ function Row({ row, page, post, open, onToggle }: { row: ChannelRow; page: Agent
   );
 }
 
-export function ChannelsView({ page, post }: { page: AgentsPageData; post: Post }) {
+/** `note`: how the last choice went, in words. */
+export function ChannelsView({ page, post, note }: { page: AgentsPageData; post: Post; note: string | null }) {
   const tr = useT();
   const [openId, setOpenId] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -75,6 +76,7 @@ export function ChannelsView({ page, post }: { page: AgentsPageData; post: Post 
   return (
     <div data-testid="channels-view">
       <h1 className="m-0 text-headline font-semibold text-app-text">{tr('ag.channels')}</h1>
+      {note && <p role="status" data-testid="agent-note" className="m-0 mt-2 text-compact text-app-text-secondary">{note}</p>}
       {down && <p role="status" data-testid="channels-down" className={`m-0 mt-2 text-compact ${WARNING_TEXT}`}>{tr('ag.channelsDown', { why: down })}</p>}
       {channels.length === 0
         ? <p className="mt-4 max-w-prose text-compact text-app-text-secondary" data-testid="channels-empty">{tr('ag.noChannels')}</p>

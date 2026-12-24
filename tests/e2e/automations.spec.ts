@@ -40,7 +40,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
-import { automationHead, openAutomations } from "./helpers/agents-door";
+import { automationHead, openAgentsPlace, openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -300,6 +300,67 @@ test.describe("automations", () => {
     await expect(detail.getByTestId("automation-detail-commands")).toHaveCount(0);
     await detail.getByTestId("automation-run-cost-ask").first().click();
     await expect(detail.getByTestId("automation-run-cost").first()).toHaveText("2 agenti · 0,42% della settimana");
+  });
+
+  test("an action that fails says why where it was pressed: «Now» and the agent's page", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const cron = await fakeCron(page);
+    cron.refuseRun = true;
+    const refuse = (error: string) => ({ status: 500, contentType: "application/json", body: JSON.stringify({ error }) });
+    await page.route("**/api/hub/fix", (route) => route.fulfill(refuse("il freno tiene ferma la coda")));
+    const made = await request.post(`${E2E_BASE}/api/scheduled-jobs`, { data: { name: "Bandi da accendere", createdBy: "external-cli", enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } } });
+    const { id } = await made.json() as { id: string };
+    try {
+      await goToApp(page);
+      const pane = await openAgentsPlace(page, "now");
+      const broken = pane.getByTestId("now-stopped").getByTestId("now-row").filter({ hasText: "Indice dei documenti" });
+      await expect(broken).toBeVisible({ timeout: 20_000 });
+
+      await broken.getByTestId("now-fix").click();
+      await expect(pane.getByTestId("automations-fix-refusal")).toHaveText("Non partita: il freno tiene ferma la coda");
+      await pane.getByTestId("automations-fix-refusal").getByRole("button").click();
+      await expect(pane.getByTestId("automations-fix-refusal")).toHaveCount(0);
+
+      await broken.getByTestId("now-retry").click();
+      await expect(pane.getByTestId("automations-refusal")).toContainText("Esecuzione non partita");
+
+      const waiting = pane.getByTestId("now-waits").getByTestId("now-row").filter({ hasText: "Bandi da accendere" });
+      await page.route(`**/api/scheduled-jobs/${id}`, (route) => route.fulfill(refuse(route.request().method() === "PATCH" ? "non si accende" : "non si toglie")));
+      await waiting.getByTestId("now-switch-on").click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si accende");
+      await waiting.getByTestId("now-remove").click();
+      await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
+      await expect(pane.getByTestId("sj-error")).toHaveText("non si toglie");
+      await expect(waiting).toBeVisible();
+      await page.screenshot({ path: "test-results/visual-proof/agents-now-refused-1440.png" });
+
+      // Another place starts clean.
+      await pane.getByTestId("agents-place-automations").click();
+      await expect(pane.getByTestId("sj-error")).toHaveCount(0);
+    } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await request.delete(`${E2E_BASE}/api/scheduled-jobs/${id}`);
+    }
+  });
+
+  test("the list is asked while the page is on screen, and not behind another tab", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await fakeCron(page);
+    let reads = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && new URL(r.url()).pathname === "/api/scheduled-jobs") reads++; });
+    await goToApp(page);
+    await openAutomations(page);
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(1);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
+    await expect(page.getByTestId("agents-pane")).toBeHidden();
+    // Two beats of the reading, on the page's own clock: at most the read already on its way comes in.
+    const behind = reads;
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 9_000)));
+    expect(reads).toBeLessThanOrEqual(behind + 1);
+    const settled = reads;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(settled);
   });
 
   test("phone, 390 px: one column, the row opens in place, nothing wider than the screen", async ({ browser }, testInfo) => {
