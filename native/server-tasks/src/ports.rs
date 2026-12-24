@@ -45,14 +45,21 @@ pub trait WorktreePorts: Clock {
 }
 
 // ---------------------------------------------------------------------------
-// Everything outside the board service (side/).
+// Card news, approvals, pull requests, spend caps and the other services
+// around one card (side/cards/).
 // ---------------------------------------------------------------------------
-pub trait SidePorts: Clock {
+pub trait CardPorts: Clock {
+}
+
+// ---------------------------------------------------------------------------
+// Attempts, models, diffs, browser tabs and intake of a run (side/runs/).
+// ---------------------------------------------------------------------------
+pub trait RunPorts: Clock {
 }
 
 // ---------------------------------------------------------------------------
 // All of them.
 // ---------------------------------------------------------------------------
-pub trait Ports: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + SidePorts {}
+pub trait Ports: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + CardPorts + RunPorts {}
 
-impl<T: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + SidePorts> Ports for T {}
+impl<T: QueryPorts + CommentPorts + WritePorts + StatusPorts + WorktreePorts + CardPorts + RunPorts> Ports for T {}
