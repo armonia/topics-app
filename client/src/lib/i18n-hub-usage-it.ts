@@ -89,7 +89,7 @@ const HUB_USAGE_IT: Dict = {
   'hubUsage.listTitle': 'stima, sulla settimana di un account',
   'hubUsage.removed': 'tolto',
   'hubUsage.removedTitle': 'Ha consumato in questa finestra ma il proxy non lo ha più fra i suoi account.',
-  'hubUsage.carried': '{tokens} token · {share} di una settimana · {n} rich.',
+  'hubUsage.carried': '{tokens} token · {n} rich.',
   'hubUsage.detail.line': '{n} rich. · {tokens} token · ultima {when}',
   'hubUsage.detail.personal': 'Tuo (sessioni a mano)',
   'hubUsage.detail.codex': 'Tuo · Codex (quota Codex, non sommata sopra)',

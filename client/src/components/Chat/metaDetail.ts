@@ -1,5 +1,12 @@
 import { cacheBreakdown, costBreakdown, safeNum } from '../../lib/cacheBreakdown';
 import { friendlyModelLabel } from '../../lib/modelLabel';
+import { onClaudePlan } from '../../../../shared/provider-labels';
+import type { UsageUnit } from '../../../../shared/usage-amount';
+
+/** Why the amount is in that unit. Tokens have two reasons: a missing history, or work no Claude plan paid for. */
+export function whyKey(unit: UsageUnit, provider: string | null | undefined, model: string | null | undefined): string {
+  return unit === 'tokens' && !onClaudePlan(provider, model) ? 'chat.meta.why.tokensOther' : `chat.meta.why.${unit}`;
+}
 
 export interface MetaDetailRow {
   label: string;
