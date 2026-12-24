@@ -167,7 +167,12 @@ function bunWorld(s: Scenario) {
       return edit(args.taskId, (c) => { c.dispatchState = args.state ?? null; c.dispatchError = args.error ?? null; });
     },
     setDispatchWeight: (args: Row) => { note("setDispatchWeight", args); return edit(args.taskId, (c) => { c.dispatchWeight = args.weight ?? null; }); },
-    setModel: (args: Row) => { note("setModel", args); return edit(args.taskId, (c) => { c.model = args.model ?? null; }); },
+    setModel: (args: Row) => {
+      note("setModel", args);
+      const fail = take("setModel");
+      if (fail) throw thrown(fail);
+      return edit(args.taskId, (c) => { c.model = args.model ?? null; });
+    },
     bindTopic: (args: Row) => { note("bindTopic", args); return edit(args.taskId, (c) => { c.assignedTopicId = args.topicId ?? null; }); },
     bumpDispatchAttempt: (args: Row) => {
       note("bumpDispatchAttempt", args);

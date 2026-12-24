@@ -53,13 +53,21 @@ pub mod fake_impl {
             Some(self.script("planUsage")).filter(|u| !u.is_null())
         }
         fn is_provider_held(&self, provider: &str, now_ms: i64) -> bool {
-            let held = self.state().holds.get(provider).is_some_and(|h| h["untilMs"].as_f64().is_some_and(|u| u as i64 > now_ms));
+            // The hold key of a runtime, as `runtimeHoldKey` maps it.
+            let key = crate::ports_core::CorePorts::provider_hold_key(self, provider).unwrap_or_else(|| format!("runtime:{provider}"));
+            let held = self.state().holds.get(&key).is_some_and(|h| h["untilMs"].as_f64().is_some_and(|u| u as i64 > now_ms));
             held
         }
         fn is_free_model_id(&self, model: &str) -> bool {
+            if let Some(free) = self.script("freeModels").get(model).and_then(Value::as_bool) {
+                return free;
+            }
             model.starts_with("free")
         }
         fn newest_claude_sonnet(&self) -> String {
+            if let Some(model) = self.script("sonnet").as_str() {
+                return model.to_string();
+            }
             "claude-sonnet".into()
         }
     }
