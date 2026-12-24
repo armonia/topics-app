@@ -4,8 +4,10 @@ import { loadedFieldOver, loadedNewTabPage, loadNewTabPage } from '../../lib/new
 import type { NewTabPage } from './NewTabPage';
 import type { FieldOver } from '../Shared/FieldOver';
 
+type Read<T> = { (): T | null };
+
 /** What `read` gives, now or once the chunk is here. */
-function useLoaded<T>(read: () => T | null): T | null {
+function useLoaded<T>(read: Read<T>) {
   // Read once per mount: already here when the app has been idle, so the first
   // frame is the field itself.
   const [{ value, failed }, setLoaded] = useState<{ value: T | null; failed?: unknown }>(() => ({ value: read() }));
