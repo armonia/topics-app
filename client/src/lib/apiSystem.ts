@@ -1,6 +1,6 @@
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
-import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
+import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
@@ -289,14 +289,14 @@ export interface AppBehaviorSettings extends SessionDefaultSettings {
   worktreeMaxPerProject: number | null;
   /** Free GB under which dispatch stops. `null` = 12. */
   worktreeDiskFloorGb: number | null;
-  /** `shared` | `per-worktree`. `null` = shared. */
-  cargoTargetMode: 'shared' | 'per-worktree' | null;
+  cargoTargetMode: 'shared' | 'per-worktree' | null; // `null` = shared
   /** `off` | `merged`: may cleanup remove worktrees made outside the root. `null` = off. */
   gcForeign: 'off' | 'merged' | null;
+  worktreeGcMode: 'list' | 'remove' | null; // the timed cleanup only logs its plan, or acts on it; `null` = list
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */
-  claudeWorktreeHooks: 'off' | 'topics' | null;
+  claudeWorktreeHooks: 'off' | 'topics' | null; defaultPermissionPolicy?: PermissionPolicy | null;
   worktreeQuarantineDays: number | null;
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
@@ -538,9 +538,9 @@ export const projectsApi = {
   },
   async update(
     id: string,
-    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean },
+    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null },
   ): Promise<Project> {
-    return request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    return request<Project>(`/projects/${id}`, { method: 'PATCH', personGesture: true, headers: { 'X-Topics-Action-Origin': 'interface' /* policy and rules are the person's */ }, body: JSON.stringify(patch) });
   },
   async archive(id: string): Promise<Project> {
     return request<Project>(`/projects/${id}/archive`, { method: 'POST' });

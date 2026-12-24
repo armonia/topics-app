@@ -1,16 +1,14 @@
 /**
- * What a sub-agent weighs and how long its kind takes: the two numbers the
- * rows of the live-work strip carry next to their name.
+ * What a sub-agent weighs: the number the rows of the live-work strip carry
+ * next to their name.
  *
  * Nothing here is invented. The weight is the provider's own report: a native
  * child's registry and last measured context, a CLI child's transcript (the
  * tokens of its last call are its context). With no report the fields are
- * absent and the UI draws nothing. The estimate is read from the children of
- * the same runtime that already finished, and exists only past the sample
- * floor of `estimateBasis`.
+ * absent and the UI draws nothing. How long its kind takes is written when it
+ * is born (`insertSubagent`).
  */
 import type { Database } from "bun:sqlite";
-import { HISTORY_CAP, estimateBasis, type EstimateBasis } from "../../shared/task-countdown";
 import type { WorkWeight } from "../../shared/live-work";
 import { getSessionContext } from "../db/session-context";
 import { readNativeUsage } from "../providers/native-usage-registry";
@@ -59,21 +57,4 @@ export function cliChildWeight(row: Pick<SubagentRow, "cwd" | "claudeSessionId">
 
 function emptyUsage(): SessionUsage {
   return { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, cacheReadTokens: 0, billableTokens: 0 };
-}
-
-/**
- * The estimate of a child of a runtime, from the children of that runtime that
- * finished, by the rows of the `subagents` table (created to ended), the most
- * recent first. `undefined` below the sample floor: no history, no estimate.
- */
-export function childEstimate(db: Database, runtime: SubagentRow["runtime"]): EstimateBasis | undefined {
-  const rows = db
-    .query(
-      `SELECT created_at AS c, ended_at AS e FROM subagents
-        WHERE COALESCE(runtime, 'claude-code') = ? AND ended_at IS NOT NULL AND state IN ('retired', 'stopped')
-        ORDER BY ended_at DESC LIMIT ?`,
-    )
-    .all(runtime, HISTORY_CAP) as Array<{ c: string; e: string }>;
-  const durations = rows.map((r) => ({ agentMs: Date.parse(r.e) - Date.parse(r.c) }));
-  return estimateBasis(durations) ?? undefined;
 }

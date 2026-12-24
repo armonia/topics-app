@@ -7,11 +7,11 @@ A new chat SHALL NOT inherit «Free» (`yolo`) from the last chat. «Free» chos
 #### Scenario: A new chat after «Free» was the last choice, and no key
 - **GIVEN** the last autonomy chosen on this device is «Free» and the server holds no key and refuses
 - **WHEN** the person opens a new chat and sends the first message
-- **THEN** no write asks for «Free», nothing is refused, no notice shows, and the composer says «Acts» (`tests/e2e/new-chat-person-signature.spec.ts`)
+- **THEN** no write asks for «Free», nothing is refused, no notice shows, the chat follows the default permission policy, and the composer names no level (`tests/e2e/new-chat-person-signature.spec.ts`)
 
 #### Scenario: «Free» chosen on a draft the server would refuse
-- **WHEN** the person picks «Free» on a chat not yet sent
-- **THEN** the level stays as it was and a message says why
+- **WHEN** a chat not yet sent asks for «Free»
+- **THEN** the level stays as it was and a message says why (the composer has no level picker: the policy is chosen in the settings)
 
 #### Scenario: A refused automatic write
 - **GIVEN** a server with no key
