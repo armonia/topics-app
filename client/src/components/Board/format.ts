@@ -104,17 +104,11 @@ export function fmtAttesa(iso: string | null, now = Date.now()): string | null {
   return `${g}g`;
 }
 
-/** Compact duration: 42s · 7m · 1h12m. */
-export const fmtMs = (ms: number): string => {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  return `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}`;
-};
+/** Compact duration: 42 s, 7 min, 1 h 12. */
+export const fmtMs = (ms: number): string => durationText(ms, { round: true });
 
 /** Live duration — seconds ALWAYS visible so the ticker is seen moving on
- *  in-progress cards (45s · 12m 05s · 1h 20m). fmtMs stays for static totals. */
+ *  in-progress cards (45 s · 12 min 05 s · 1 h 20). fmtMs stays for static totals. */
 export const fmtLive = (ms: number): string => durationText(ms, { seconds: true, round: true });
 
 /** How much of a tool input the card prints: one line under the foot, never a paragraph. */

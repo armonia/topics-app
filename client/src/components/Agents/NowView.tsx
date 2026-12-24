@@ -18,7 +18,7 @@ import { AutomationsCalendar } from '../Automations/AutomationsCalendar';
 import { useItemActions } from '../Automations/useItemActions';
 import { sentence, useItemWhen } from '../Automations/itemWords';
 import { lastRunWords } from '../Automations/automationsUi';
-import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { AgentMeter } from '../Board/WorkMeter';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { jobRowTitle, openJobRow } from '../Sidebar/jobRowWords';
 import { healthSentence } from '../System/healthSentence';
@@ -159,7 +159,7 @@ export function NowView({ page }: { page: AgentsPageData }) {
         >
           {running.map((row) => (
             <Line key={row.key} icon={row.idleSince || row.onCommand ? <Pause size={15} className="text-app-text-secondary" /> : <SparkLoader size={12} state={row.pending ? 'pending' : undefined} activity="think" />} title={jobRowTitle(tr, row)} detail={[row.project, row.runner ?? row.model].filter(Boolean).join(' · ')} onOpen={row.target ? () => openJobRow(row) : undefined}>
-              {row.target ? <ChildWorkMeter id={row.target.id} /> : row.at !== null && <span className="text-mini tabular-nums text-app-text-secondary">{ago(row.at)}</span>}
+              {row.target ? <AgentMeter id={row.target.id} /> : row.at !== null && <span className="text-mini tabular-nums text-app-text-secondary">{ago(row.at)}</span>}
             </Line>
           ))}
           {answering.map((turn, i) => <Line key={`${turn.created}:${i}`} icon={<ChannelMark channel={turn.channel} />} title={turn.title ?? tr('ag.privateChat')} detail={`${reg?.agents.find((a) => a.id === turn.agent)?.name ?? turn.agent} · ${tr('ag.answering')}`} />)}

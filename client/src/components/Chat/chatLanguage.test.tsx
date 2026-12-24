@@ -23,7 +23,7 @@ describe('chat speaks one language', () => {
     const turn = { variant: 'inline' as const, latencyMs: 252_000, promptTokens: 48_210, cacheReadTokens: 40_100, cacheCreationTokens: 0, cacheCreation1hTokens: 0, completionTokens: 3_120, costCents: 41, model: 'claude-sonnet-4-5' };
     const draw = (extra: object) => renderToStaticMarkup(createElement(MessageMetaFooter, { ...turn, ...extra }));
     const plan = draw({ provider: 'topics', quotaPct: 0.31 });
-    expect(plan).toContain('4m 12s');
+    expect(plan).toContain('4 min 12 s');
     expect(plan).toContain('≈0,31% sett.');
     expect(plan).not.toContain('$');
     expect(plan).not.toContain('·');

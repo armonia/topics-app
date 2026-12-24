@@ -32,7 +32,8 @@ import { useChildRow, useTopicAtWork } from '../../state/childWork';
 import { loaderArcClass, type LoaderState } from './loaderState';
 import { useTopicLoaderState } from '../../state/agentActionHooks';
 import { WorkCountChips } from '../Sidebar/BoardTileCounts';
-import { runningLine, workLine } from '../../lib/workLine';
+import { childWork } from '../../lib/meterReading';
+import { contextText, meterSentence, runningSentence, weightContext } from '../../lib/meterText';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { RenameField } from '../Shared/RenameField';
@@ -161,7 +162,7 @@ function BoardSlot(props: TabSlotProps) {
   const counts = useBoardWorkCounts(projectPath, lit.count);
   const working = counts.find((c) => c.kind === 'working')?.n ?? 0;
   const pending = counts.find((c) => c.kind === 'pending')?.n ?? 0;
-  const timeLeft = runningLine(tr, useBoardRunning(projectPath));
+  const timeLeft = runningSentence(tr, useBoardRunning(projectPath));
   const summary = [
     ...lit.groups.map((g) => tr(`attention.board.reason.${g.status}`, { n: g.count })),
     ...(working > 0 ? [`${tr('board.counts.working', { n: working })}${timeLeft ? ` (${timeLeft})` : ''}`] : []),
@@ -404,8 +405,8 @@ export function TabLabel({
     }
   }
   if (child && hoveredAt > 0) {
-    const line = workLine(tr, { clock: { bookedMs: 0, since: child.startedAt, plan: child.estimate }, now: hoveredAt, weight: child.weight });
-    if (line) elapsed = elapsed ? `${elapsed}\n${line}` : line;
+    // Its time against its estimate says how long it has run: the turn's own clock next to it was a second number.
+    elapsed = [meterSentence(tr, childWork(child), hoveredAt), contextText(tr, weightContext(child.weight))].filter(Boolean).join('\n');
   }
   return (
     <span

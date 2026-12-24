@@ -12,8 +12,7 @@ import { Menu } from '../Shared/Menu';
 import { StatusIcon, QueueReasonChip } from './atoms';
 import { POPOVER_ITEM } from '@/lib/popoverStyles';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { TaskSessionWeight } from './TaskSessionWeight';
-import { CardConsumption } from '../Processes/SessionConsumption';
+import { TaskAgents, TaskUsage } from './TaskUsage';
 import { SectionHeader } from './sectionAccordion';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { TaskModelSelector } from '../Shared/ModelSelector/TaskModelSelector';
@@ -613,11 +612,9 @@ detailsOpen && task ? (
           <WorkMeter size="detail" work={cardWork(task)} />
         </section>
       )}
+      <TaskAgents task={task} />
+      <TaskUsage task={task} />
       <BarCard saveField={saveField} task={task} tr={tr} />
-      {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
-          same answer as the load screen and the Processes view. Nothing while it is not running. */}
-      {task.status === 'in_progress' && <div className="px-3 pt-3"><CardConsumption cardId={task.id} /></div>}
-      {(task.agentTokens > 0 || task.agentCacheReadTokens > 0) && <div className="px-3 pt-3"><TaskSessionWeight assignedTopicId={task.assignedTopicId} counterTokens={task.agentTokens} cacheReadTokens={task.agentCacheReadTokens} costCents={task.agentCostCents} /></div>}
       <MetadataCard boardDispatchModel={boardDispatchModel} busy={busy} changeAutoMergeIntent={changeAutoMergeIntent} changeModel={changeModel} changeNode={changeNode}
         changePriority={changePriority} changeTopicsRouting={changeTopicsRouting} drawerRouting={drawerRouting} labelBtnRef={labelBtnRef}
         labelMenuOpen={labelMenuOpen} machines={machines} modelBtnRef={modelBtnRef} modelMenuOpen={modelMenuOpen} modelTrigger={modelTrigger}
