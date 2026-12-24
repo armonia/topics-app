@@ -7,7 +7,7 @@ mod ports;
 use std::sync::Arc;
 
 use axum::extract::Request as AxumRequest;
-use axum::http::Method;
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
@@ -55,13 +55,21 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
 
 pub(super) fn start(_app: &Arc<App>) {}
 
+fn not_found() -> Response {
+    let mut response = Response::new(axum::body::Body::from("Not Found"));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain;charset=utf-8"));
+    response
+}
+
 async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let (head, body) = req.into_parts();
     let Ok(body) = axum::body::to_bytes(body, 16 * 1024 * 1024).await else { return Reply::error(413, "body too large") };
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
         let (method, path) = (head.method.as_str(), head.uri.path());
-        let ports = ports::Ports { host: &host };
+        let target = head.uri.path_and_query().map_or(path, |p| p.as_str());
+        let ports = ports::Ports { host: &host, method, target, body: &body };
         let answered = if let Some(answer) = edit::edit(&ports, method, path, &head.headers, &body) {
             Some(answer.into_response())
         } else {
@@ -82,7 +90,7 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
         };
         match host.failure() {
             Some((status, why)) => Reply::error(status, &why),
-            None => answered.unwrap_or_else(|| Reply::error(404, "Not found")),
+            None => answered.unwrap_or_else(not_found),
         }
     })
     .await;
