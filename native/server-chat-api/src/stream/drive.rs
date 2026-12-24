@@ -25,6 +25,8 @@ pub enum TurnMessage {
     HookVerdict { verdict: Value, goal_bought_turn: bool },
     /// The end was decided outside (abort route, stale sweeper).
     ExternalAbort,
+    /// Answered once everything queued before it has been applied.
+    Barrier(oneshot::Sender<()>),
     /// The window that sent the message stopped reading.
     ClientGone,
     /// The server is closing: write what is held, then answer.
@@ -82,6 +84,9 @@ impl ChatStream {
             TurnMessage::ControlToolDone { id, outcome } => self.on_control_tool_done(&id, outcome),
             TurnMessage::HookVerdict { verdict, goal_bought_turn } => self.on_hook_verdict(verdict, goal_bought_turn),
             TurnMessage::ExternalAbort => self.on_external_abort(),
+            TurnMessage::Barrier(done) => {
+                let _ = done.send(());
+            }
             TurnMessage::ClientGone => self.client_disconnected(),
             TurnMessage::Shutdown(done) => {
                 self.flush();
@@ -157,4 +162,21 @@ pub async fn drive_turn(
         }
     }
     end_request(port, &scope);
+}
+
+/// The bytes of a turn's SSE answer as they are queued. Dropping the body only
+/// drops the receiver: the turn never notices more than a failed send.
+struct Queued(mpsc::UnboundedReceiver<Vec<u8>>);
+
+impl futures_core::Stream for Queued {
+    type Item = Result<Vec<u8>, std::convert::Infallible>;
+
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
+        self.0.poll_recv(cx).map(|chunk| chunk.map(Ok))
+    }
+}
+
+/// A response body fed by a channel, one frame per chunk, nothing held back.
+pub fn sse_body(chunks: mpsc::UnboundedReceiver<Vec<u8>>) -> axum::body::Body {
+    axum::body::Body::from_stream(Queued(chunks))
 }

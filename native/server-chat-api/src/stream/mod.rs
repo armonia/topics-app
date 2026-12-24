@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::ports::{StreamPorts, TurnBody};
 use js::{object, spread};
 
-pub use drive::{drive_turn, TurnMessage};
+pub use drive::{drive_turn, sse_body, TurnMessage};
 pub use handler::{ProviderEvent, ToolDone};
 
 /// What the first half of the engine resolved before the stream starts.
