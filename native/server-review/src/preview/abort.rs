@@ -90,3 +90,44 @@ impl AbortSignal {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn settled_waits_for_the_work_and_for_the_work_it_starts() {
+        let signal = AbortSignal::default();
+        let done = Arc::new(AtomicUsize::new(0));
+        let (outer, inner, late) = (done.clone(), done.clone(), signal.clone());
+        signal.work_on_abort(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            late.work_on_abort(async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                inner.fetch_add(1, Ordering::SeqCst);
+            });
+            outer.fetch_add(1, Ordering::SeqCst);
+        });
+        let removed = signal.work_on_abort(async { panic!("removed before the abort") });
+        signal.off(removed);
+        signal.abort();
+        assert!(signal.is_aborted());
+        // Two callers can wait for the same abort.
+        tokio::join!(signal.settled(), signal.settled());
+        assert_eq!(done.load(Ordering::SeqCst), 2);
+        signal.abort();
+        signal.settled().await;
+        assert_eq!(done.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_work_that_panics_does_not_hang_who_waits() {
+        let signal = AbortSignal::default();
+        signal.work_on_abort(async { panic!("on purpose") });
+        signal.abort();
+        tokio::time::timeout(Duration::from_secs(5), signal.settled()).await.unwrap();
+    }
+}
