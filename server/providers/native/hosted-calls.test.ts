@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stopOwnAiBridges, testBridgeSocket } from "../../../scripts/stray-ai-bridges";
@@ -97,6 +98,15 @@ async function sentBy(run: () => Promise<unknown>, inServer: boolean) {
   // On Windows the server's loop looks for the CLI's version in the user's real profile, not in this test's HOME.
   const own = ["anthropic-beta", "anthropic-version", "authorization", "content-type", ...(process.platform === "win32" ? [] : ["user-agent"]), "x-topics-cwd"];
   return { body: JSON.stringify(sent[0]!.body), headers: Object.fromEntries(own.map((k) => [k, headers[k]])) };
+}
+
+/** The first point where two bodies differ, 200 characters around it: the runner's own diff cuts a body this long before it gets there. */
+function firstDifference(received: string, expected: string): string | null {
+  if (received === expected) return null;
+  let at = 0;
+  while (received[at] === expected[at]) at++;
+  const around = (s: string) => JSON.stringify(s.slice(Math.max(0, at - 100), at + 100));
+  return `at character ${at}\nreceived ${around(received)}\nexpected ${around(expected)}`;
 }
 
 describe("complete() in the turn host", () => {
@@ -228,10 +238,26 @@ describe("the prompt cache's keep-alive in the turn host", () => {
       const mine = turn("ok", over);
       const untouched = JSON.stringify(mine.history);
       const before = await sentBy(() => pingPromptCache(mine, token, home), false);
-      expect(await sentBy(() => pingFromHost(mine, home), false)).toEqual(before);
+      const hosted = await sentBy(() => pingFromHost(mine, home), false);
+      expect(firstDifference(hosted.body, before.body)).toBeNull();
+      expect(hosted).toEqual(before);
       expect(JSON.stringify(mine.history)).toBe(untouched);
     }, 30_000);
   }
+
+  // The tool list is long enough to arrive in several chunks, and its length decides where they end.
+  test("the fake API records a character cut across two chunks as it was sent", async () => {
+    const body = Buffer.from(JSON.stringify({ messages: [{ role: "user", content: "SCEN:ok a — b" }] }));
+    const cut = body.indexOf("—") + 1;
+    const from = fake.requests.length;
+    await new Promise<void>((resolve, reject) => {
+      const req = request(`${fake.baseUrl}/v1/messages`, { method: "POST" }, (res) => { res.resume().on("end", resolve); });
+      req.on("error", reject);
+      req.write(body.subarray(0, cut));
+      setTimeout(() => req.end(body.subarray(cut)), 50);
+    });
+    expect(JSON.stringify(fake.requests[from]!.body)).toBe(body.toString());
+  }, 30_000);
 
   test("it says what it read, and a refusal rejects with the reason", async () => {
     const token = (await getAccessToken())!;
