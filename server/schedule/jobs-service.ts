@@ -13,6 +13,7 @@ import { firstOccurrence, nextOccurrence, ScheduleError, validateSchedule, zoneU
 import { normalizeCommandAction } from "./command-spec";
 import { normalizeAgentAction, type KnownAgentChoices } from "./agent-action";
 import { deviceTimeZone } from "../lib/device-time-zone";
+import { startRecord, UNJUDGED_START, verdictAllows, type StartSubject, type StartVerdict } from "./unsigned-start";
 import { parseJob, parseRun, type ScheduledJob, type JobAction, type JobPolicy, type RunRow, type ScheduledJobRow } from "./store";
 
 export class JobsError extends Error {
@@ -62,8 +63,9 @@ export interface CreateInput {
 /**
  * What the route knows about who is asking. Kept out of the body on purpose: a caller must not be able to write it.
  * `signed: false` = the request did not carry the person's signature, whatever name `createdBy` declares.
+ * `start`: without the signature, the judgement of what would start (PERMPOL-08); absent or about another action, nothing starts.
  */
-export interface CreateCaller { signed: boolean }
+export interface CreateCaller { signed: boolean; start?: StartVerdict }
 export type UpdateInput = Omit<CreateInput, "id" | "createdBy">;
 
 export interface ScheduledJobView {
@@ -190,7 +192,23 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
   /** The owner's choice about the jobs agents make, read at every use: it holds from the next request. */
   const agentJobMode = () => options.agentJobMode?.() ?? "ask";
 
+  const placed = (action: JobAction, projectId: string | null): StartSubject => ({ action, projectId, projectPath: projectId ? options.projectPath(projectId) : null });
+
+  /** What a request without the signature would start, or null when it starts nothing new: `create` without an id, a change with one. */
+  function startWithoutPerson(input: UpdateInput, id?: string): StartSubject | null {
+    const row = id === undefined ? null : live(id);
+    const current = row && parseJob(row);
+    const enabled = input.enabled ?? current?.enabled ?? true;
+    if (enabled !== true || current?.action.kind === "card") return null;
+    const action = current && input.action === undefined ? current.action : parseAction(input.action);
+    const projectId = current && input.projectId === undefined ? current.projectId : projectOf(input.projectId);
+    if (current?.enabled && isDeepStrictEqual([action, projectId], [current.action, current.projectId])) return null;
+    return placed(action, projectId);
+  }
+
   const service = {
+    startWithoutPerson,
+
     list(filter: { projectId?: string } = {}): ScheduledJobView[] {
       const rows = filter.projectId
         ? db.query("SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND project_id = ? ORDER BY created_at, id").all(filter.projectId)
@@ -210,13 +228,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       // R26: with `ask`, a job asked ON without the person is born in pause and waits for them; one asked off waits for nobody.
       // The missing signature decides, not only the name: `jarvis-channels` is an agent too. Not a security fence: an agent already has a shell.
       const byAgent = !caller.signed || createdBy.startsWith(AGENT_CREATOR_PREFIX);
-      const pausedByAgent = byAgent && enabled && agentJobMode() === "ask";
-      if (pausedByAgent) enabled = false;
       // The state the caller ASKED for decides about the past: a job an agent pauses still has to be a job that can run once turned on.
       const schedule = parseSchedule(input.schedule, asked);
       const action = parseAction(input.action);
       const projectId = projectOf(input.projectId);
       checkWhere(projectId, action);
+      // PERMPOL-08: with `auto` too, only what the fixed refusals and the permission policy let through starts without the person.
+      const judged = !caller.signed && verdictAllows(caller.start, { action, projectId }) ? caller.start : null;
+      const pausedByAgent = byAgent && enabled && (agentJobMode() === "ask" || (!caller.signed && !judged));
+      if (pausedByAgent) enabled = false;
+      const unsignedStart = caller.signed ? null : judged ? startRecord(judged) : UNJUDGED_START;
       let id: string;
       if (input.id === undefined) id = crypto.randomUUID();
       else if (typeof input.id === "string" && JOB_ID.test(input.id)) {
@@ -230,10 +251,10 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       const next = enabled ? firstOccurrence(schedule, at, resolveLocal) : null;
       const deliver = deliverOf(input.deliver);
       const shadow = shadowOf(input.shadow, false);
-      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      db.prepare(`INSERT INTO scheduled_jobs (id, name, project_id, schedule_json, action_json, deliver_json, deliver_since, policy_json, enabled, awaiting_owner, next_run_at, next_run_zone, created_by, created_at, updated_at, shadow, unsigned_start)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliver ? at.toISOString() : null, JSON.stringify(policyOf(input.policy)),
-          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0);
+          enabled ? 1 : 0, pausedByAgent ? 1 : 0, next?.toISOString() ?? null, next ? zoneUsedBy(schedule, resolveLocal) : null, createdBy, at.toISOString(), at.toISOString(), shadow ? 1 : 0, unsignedStart);
       if (pausedByAgent) options.onPausedByAgent?.({ id, name });
       return view(read(id)!);
     },
@@ -251,7 +272,7 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
     },
 
     /** A change never turns a recurring job into a one-time one or the other way, and never changes the kind of its action. */
-    update(id: string, input: UpdateInput, { revokeApproval = false } = {}): ScheduledJobView {
+    update(id: string, input: UpdateInput, caller: CreateCaller & { revokeApproval?: boolean } = { signed: true }): ScheduledJobView {
       const row = live(id);
       const current = parseJob(row);
       const name = input.name === undefined ? current.name : parseName(input.name);
@@ -266,6 +287,13 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       }
       const projectId = input.projectId === undefined ? current.projectId : projectOf(input.projectId);
       checkWhere(projectId, action);
+      // What this request starts, or rewrites, without the signature: judged (PERMPOL-08), or it waits for the person.
+      const started = caller.signed ? null : startWithoutPerson(input, id);
+      const judged = started && verdictAllows(caller.start, started) ? caller.start : null;
+      const revokeApproval = caller.revokeApproval === true || (started !== null && !judged);
+      const actionChanged = !isDeepStrictEqual([action, projectId], [current.action, current.projectId]);
+      const unsignedStart = caller.signed ? (actionChanged || input.enabled === true ? null : row.unsigned_start)
+        : judged && !revokeApproval ? startRecord(judged) : actionChanged ? UNJUDGED_START : row.unsigned_start;
       const enabled = revokeApproval ? false : input.enabled === undefined ? current.enabled : input.enabled;
       if (typeof enabled !== "boolean") throw new JobsError("enabled must be true or false.");
       const policy = input.policy === undefined ? current.policy : policyOf(input.policy);
@@ -298,8 +326,8 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
         handoverReason = typeof input.handoverReason === "string" ? input.handoverReason.trim().slice(0, 500) : "";
         if (!handoverReason) throw new JobsError("Taking a job out of shadow mode needs a handoverReason.", 409);
       }
-      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=? WHERE id=?")
-        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, id);
+      db.prepare("UPDATE scheduled_jobs SET name=?, project_id=?, schedule_json=?, action_json=?, deliver_json=?, deliver_since=?, policy_json=?, enabled=?, awaiting_owner=?, next_run_at=?, next_run_zone=?, updated_at=?, shadow=?, unsigned_start=? WHERE id=?")
+        .run(name, projectId, JSON.stringify(schedule), JSON.stringify(action), deliver, deliverSince, JSON.stringify(policy), enabled ? 1 : 0, awaitingOwner, next, nextZone, at.toISOString(), shadow ? 1 : 0, unsignedStart, id);
       if (handover) db.prepare("INSERT INTO scheduled_job_handovers (job_id, at, actor, reason) VALUES (?, ?, ?, ?)").run(id, at.toISOString(), handoverActor, handoverReason);
       if (current.enabled && !enabled) turnedOff(current);
       if (revokeApproval) options.onPausedByAgent?.({ id, name });
@@ -315,9 +343,16 @@ export function createJobsService(db: Database, options: JobsServiceOptions) {
       turnedOff(current);
     },
 
-    runNow(id: string): RunView {
+    runNow(id: string, caller: CreateCaller = { signed: true }): RunView {
       if (live(id).awaiting_owner) throw new JobsError("This job was created without the person's signature and waits for the owner to turn it on.", 409);
       if (live(id).shadow) throw new JobsError("This job is in shadow mode: it only records what it would run.", 409);
+      // Running a job that is off is starting it for one run: the person's own, or judged like a switch-on (PERMPOL-08).
+      const started = startWithoutPerson({ enabled: true }, id);
+      if (started) {
+        const judged = !caller.signed && verdictAllows(caller.start, started) ? caller.start : null;
+        if (!caller.signed && !judged) throw new JobsError("This job is off and the permission policy does not let it run without the person.", 403);
+        db.prepare("UPDATE scheduled_jobs SET unsigned_start = ? WHERE id = ?").run(judged && startRecord(judged), id);
+      }
       const run = options.engine.runNow(id);
       if (!run) throw new JobsError("The run could not be created.", 409);
       return runView(db.query("SELECT * FROM scheduled_job_runs WHERE id = ?").get(run.id) as RunRow);

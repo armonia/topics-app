@@ -102,3 +102,31 @@ Con la policy `review`, un allow del revisore SHALL rispondere allow senza panne
 - **GIVEN** la stessa richiesta in una chat normale
 - **WHEN** il revisore la segnala
 - **THEN** resta in attesa della persona
+
+### Requirement: PERMPOL-08 - Un lavoro programmato che parte senza la persona segue gli stessi divieti e la stessa policy
+
+Con `agentJobs` su `auto` (PERSON-SIG-13) un lavoro a comando che una richiesta senza firma accende, riscrive da acceso o fa girare da spento SHALL essere giudicato prima di partire, come un `run_command`: prima i divieti fissi di PERMPOL-03, sul comando con le sue variabili, su ciò che una shell riceve con `-c` o da stdin e nella cartella in cui parte; poi la policy. La policy SHALL essere la più stretta fra quella del progetto, quella della cartella indicata e, se la richiesta porta la credenziale di una chat, quella della chat.
+
+Un divieto fisso o un deny del revisore SHALL rispondere 403 con la ragione e non scrivere niente. Con la policy `ask`, o se il revisore segnala o non risponde, il lavoro SHALL restare spento in attesa della persona, che viene avvisata; far girare un lavoro spento SHALL rispondere 403. Dall'interfaccia la stessa richiesta SHALL rispondere `person_only`, così l'app la firma. Ciò che la persona firma SHALL partire come prima.
+
+A ogni avvio il server SHALL riapplicare i divieti fissi, e SHALL NOT avviare un comando diverso da quello giudicato né uno la cui policy è diventata più stretta: il giro chiude `failed_to_start` con il motivo, e nessun modello è interpellato. La chat di un lavoro ad agente acceso senza la persona SHALL nascere con una policy non più larga di quella con cui è stato giudicato. I lavori accesi dalla persona, o esistenti prima di questa regola, SHALL NOT cambiare.
+
+#### Scenario: comando vietato
+- **GIVEN** `agentJobs` su `auto` e un progetto con qualunque policy tranne `yolo`
+- **WHEN** un agente crea, accende, riscrive o fa girare un lavoro con un push che riscrive un ramo, o con un cambio di ramo nel checkout da cui gira il server
+- **THEN** la risposta è 403 con la ragione della regola fissa, nessun processo parte e nessun modello è interpellato
+
+#### Scenario: progetto che chiede sempre
+- **GIVEN** `agentJobs` su `auto` e un progetto con policy `ask`
+- **WHEN** un agente crea un lavoro a comando acceso
+- **THEN** il lavoro nasce spento, aspetta la persona e lei è avvisata; parte solo dopo la sua firma
+
+#### Scenario: il revisore decide
+- **GIVEN** `agentJobs` su `auto` e un progetto con policy `review`
+- **WHEN** un agente crea un lavoro a comando
+- **THEN** con allow parte all'ora prevista senza un secondo giudizio, con deny riceve 403, con flag o senza risposta il lavoro aspetta la persona
+
+#### Scenario: il mondo cambia dopo l'accensione
+- **GIVEN** un lavoro giudicato e acceso
+- **WHEN** la sua cartella diventa il checkout da cui gira il server, o la policy del progetto passa ad `ask`
+- **THEN** il giro successivo chiude `failed_to_start` con il motivo e nessun processo parte

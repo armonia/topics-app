@@ -20,6 +20,10 @@ import { JobsError, type createJobsService } from "../schedule/jobs-service";
 import { readJsonObject } from "../lib/json-body";
 import { ConvertError, convertAgentJobToCard } from "../schedule/convert-agent-job";
 import { isPersonByInterface, isVerifiedPerson, personOnlyBody } from "../lib/person-signature";
+import { resolveRequestSigner } from "../lib/request-signer";
+import { effectivePolicyForTopic, type PermissionPolicy } from "../lib/permission-policy";
+import { AGENT_AUTHOR_PREFIX } from "../../shared/comment-author";
+import { judgeUnsignedStart, type StartJudgeOptions, type StartSubject, type StartVerdict } from "../schedule/unsigned-start";
 
 export interface StartsControl {
   pauseStarts(): void;
@@ -32,6 +36,7 @@ export function createScheduledJobsRouter(
   ctx: AppContext, jobs: ReturnType<typeof createJobsService>, starts: StartsControl,
   /** Every model id the providers know right now; an empty answer means nothing can be checked. */
   knownModels: () => Promise<string[]> = async () => [],
+  judgeOptions: StartJudgeOptions = {},
 ): RouteHandler {
   const { json } = ctx;
   const body = readJsonObject;
@@ -42,6 +47,21 @@ export function createScheduledJobsRouter(
     const known = await knownModels();
     if (known.length > 0 && !known.includes(model.trim())) throw new JobsError(`Unknown model "${model.trim()}".`);
   };
+  /** The policy of the chat whose credential the request carries, or null when it names none. */
+  const authorPolicy = (req: Request): PermissionPolicy | null => {
+    const { author } = resolveRequestSigner(req, ctx.db);
+    try {
+      const row = ctx.db.prepare("SELECT permission_policy, project_path FROM topics WHERE id = ?").get(author.slice(AGENT_AUTHOR_PREFIX.length)) as { permission_policy: string | null; project_path: string | null } | null;
+      return row && effectivePolicyForTopic(ctx.db, row);
+    } catch { return null; }
+  };
+  /** PERMPOL-08: what would start without the signature, judged; undefined when nothing does or the owner's setting already stops it. */
+  const judge = async (req: Request, subject: StartSubject | null): Promise<StartVerdict | undefined> =>
+    subject && jobs.agentJobMode() === "auto" ? judgeUnsignedStart(ctx.db, subject, authorPolicy(req), judgeOptions) : undefined;
+  /** The app signs on `person_only` and sends it again: the person may start what the policy stops for an agent. */
+  const refused = (req: Request, verdict: StartVerdict) => isPersonByInterface(req, ctx.db)
+    ? json(personOnlyBody("starting a job the permission policy stops"), 403)
+    : json({ error: verdict.reason, code: "permission_refused" }, 403);
   const state = () => ({ startsPaused: starts.isPaused(), inFlight: starts.inFlight() });
 
   return async function scheduledJobsRouter(req, url, pathname, method) {
@@ -55,7 +75,9 @@ export function createScheduledJobsRouter(
           // The service decides, with the owner's `agentJobs` setting, whether an unsigned job starts or waits for them.
           const signed = await isVerifiedPerson(req, ctx.db);
           await checkModel(input);
-          return json(jobs.create(input, { signed }), 201);
+          const start = signed ? undefined : await judge(req, jobs.startWithoutPerson(input));
+          if (start?.verdict === "deny") return refused(req, start);
+          return json(jobs.create(input, { signed, start }), 201);
         }
         return null;
       }
@@ -76,20 +98,26 @@ export function createScheduledJobsRouter(
           // Every await comes before the gates: what they read is what the update writes over.
           await checkModel(input);
           const signed = await isVerifiedPerson(req, ctx.db);
+          const start = signed ? undefined : await judge(req, jobs.startWithoutPerson(input, id));
           if (input.enabled === true && !signed && reserved()) return json(personOnlyBody("switching a scheduled job on"), 403);
           const revokeApproval = !signed && reserved() && jobs.changesApproved(id, input);
           // The app signs on a `person_only` refusal, so the person's own edit keeps the approval. The mark grants
           // nothing: an agent that forges it is only refused.
           if (revokeApproval && isPersonByInterface(req, ctx.db)) return json(personOnlyBody("changing an approved scheduled job"), 403);
-          return json(jobs.update(id, input, { revokeApproval }));
+          // A flag is the person's to answer: from the app they sign it, from an agent the job waits for them.
+          if (start && (start.verdict === "deny" || (start.verdict === "flag" && isPersonByInterface(req, ctx.db)))) return refused(req, start);
+          return json(jobs.update(id, input, { signed, start, revokeApproval }));
         }
         if (method === "DELETE") { jobs.remove(id); return json({ ok: true }); }
         return null;
       }
       if (parts.length === 2 && method === "POST" && parts[1] === "run") {
         // Running a job that is off is switching it on for one run.
-        if (!jobs.get(id).enabled && reserved() && !(await isVerifiedPerson(req, ctx.db))) return json(personOnlyBody("running a job that is switched off"), 403);
-        return json(jobs.runNow(id), 202);
+        const signed = await isVerifiedPerson(req, ctx.db);
+        const start = signed ? undefined : await judge(req, jobs.startWithoutPerson({ enabled: true }, id));
+        if (!jobs.get(id).enabled && reserved() && !signed) return json(personOnlyBody("running a job that is switched off"), 403);
+        if (start && start.verdict !== "allow") return refused(req, start);
+        return json(jobs.runNow(id, { signed, start }), 202);
       }
       if (parts.length === 2 && method === "POST" && parts[1] === "postpone") return json(jobs.postpone(id, await body(req)));
       if (parts.length === 2 && method === "POST" && parts[1] === "convert-to-card") {
