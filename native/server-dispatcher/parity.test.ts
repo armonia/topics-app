@@ -20,6 +20,7 @@ import { fallbackCases } from "./parity/fallback";
 import { usageCases } from "./parity/usage";
 import { eventsCases } from "./parity/events";
 import { turnEndCases } from "./parity/turn_end";
+import { tickCases } from "./parity/tick";
 
 const driver = startDriver();
 afterAll(() => driver.stop());
@@ -32,3 +33,4 @@ turnEndCases(driver);
 eventsCases(driver);
 usageCases(driver);
 fallbackCases(driver);
+tickCases(driver);
