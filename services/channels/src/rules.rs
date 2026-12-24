@@ -178,6 +178,11 @@ impl Rules {
         self.agents.iter().any(|a| a.channel == m.channel && a.chat.as_deref() == Some(m.chat.as_str()) && a.account.as_deref() == Some(m.account.as_str()))
     }
 
+    /// `agents` binds this chat to one precise account, whichever it is: the chat belongs to an agent («*» is nobody).
+    pub fn chat_is_bound(&self, m: &Inbound) -> bool {
+        self.agents.iter().any(|a| a.channel == m.channel && a.chat.as_deref() == Some(m.chat.as_str()) && a.account.as_deref().is_some_and(|x| x != "*"))
+    }
+
     pub fn is_owner(&self, m: &Inbound) -> bool {
         in_list(&self.owners, &m.channel, &m.user)
     }

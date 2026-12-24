@@ -276,10 +276,10 @@ export const MIRROR_CANCEL_TIMEOUT_MS = 10_000;
 /** How long a node that does not answer keeps its card's run after a restart before the card goes back to the queue. */
 export const NODE_REATTACH_PATIENCE_MS = 30 * 60_000;
 
-/** The node never answered: no route, or no answer in time. A node that answered with any status did. */
-function nodeDidNotAnswer(err: unknown): boolean {
-  if (isNodeError(err)) return err.status === null && err.reason === "unreachable";
-  return err instanceof Error && /^no answer in \d+ ms$/.test(err.message);
+/** Only «not found» says the run is gone. No route, a 429, a 500 or an unreadable login say nothing about it. */
+function runIsGone(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return status === 404 || status === 410;
 }
 
 /** How long a mirror the node refused (an HTTP verdict, e.g. 409) waits before the sweep asks again. */
@@ -2326,11 +2326,11 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
       // after it CANCELLED the run that was still working on the node, to start
       // it over. Measured: b8599947, e6e7045a, 9921f549 lost their run at every
       // restart from 04/12 to 05/12, never once because the node said it was
-      // closed. So a node that did not answer keeps the card's run: the next
-      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of silence
-      // does the card go back to the queue. A node that ANSWERED (404, a closed
-      // status, below) is believed at once, as before.
-      if (nodeDidNotAnswer(err)) {
+      // closed. So any error but «not found» keeps the card's run: the next
+      // reconcile asks again, and only past `NODE_REATTACH_PATIENCE_MS` of it
+      // does the card go back to the queue. A 404 (or a closed status, below)
+      // is believed at once, as before.
+      if (!runIsGone(err)) {
         const t = (host.now ?? Date.now)();
         const since = unansweredSince.get(task.id) ?? t;
         if (!unansweredSince.has(task.id)) {
