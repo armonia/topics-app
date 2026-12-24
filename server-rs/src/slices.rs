@@ -52,6 +52,7 @@ mod mcp_slice;
     slices
     vec![Box::new(files_slice::Files::default()), Box::new(metering_slice::Metering)]
     vec![Box::new(files_slice::Files::default()), Box::new(chat_api_slice::ChatApi)]
+    vec![Box::new(files_slice::Files::default()), Box::new(hub::Sockets)]
 }
 
 pub struct Enabled {
@@ -107,11 +108,17 @@ mod prefs;
 mod terminals;
 
 mod browser_api;
+mod hub;
 
 pub fn router(app: Arc<App>) -> Router {
     let mut routes: Router = Router::new();
     if let Some(enabled) = &app.slices {
         for slice in &enabled.slices {
+            // The app socket needs the proxy and no guard: Bun decides who opens it.
+            if slice.id() == hub::ID {
+                routes = routes.merge(hub::router(&app).with_state(app.clone()));
+                continue;
+            }
             let router = slice.router().with_state(enabled.ctx.clone());
             routes = routes.merge(router.route_layer(axum::middleware::from_fn_with_state(app.clone(), guard)));
         }
