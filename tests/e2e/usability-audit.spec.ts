@@ -100,9 +100,9 @@ const EXCEPTIONS: Exception[] = [
   { kind: "target-size", selector: /topic-row-(archive|close)|row-close-tab|row-archive-closed|span\.row-actions/, viewport: "phone", floor: { w: 36, h: 44 }, why: "the command rail at the end of a row: two 36px commands side by side, a 44px area each would overlap and the last in the DOM would take the other's taps (index.css, `.tap-expand-y`)" },
   { kind: "target-size", selector: /topic-row-(archive|close)/, viewport: "desktop", floor: { w: 22, h: 28 }, why: "the sidebar resize handle (App.tsx, `left: sidebarWidth - 8`) covers the last 6px of the row's circle (archive, or close on an open tab): its band sits INSIDE the sidebar because a native WKWebView pane flush on the content side eats every pixel past the edge, so moving it out would leave nothing to grab next to a browser pane (pre-existing on main, seen once rows were measured hovered)" },
   { kind: "target-size", selector: /mobile-pane-find|sidebar-reopen/, viewport: "phone", floor: { w: 36, h: 36 }, why: "the pane's chrome row is 40 tall (CHROME-METRIC-01): a 44 box does not fit in it, and its overflow clips the projected area" },
-  // (The board toolbar's two phone exceptions - the 24px search input and the
-  // 36px glyphs - are gone since 05/10: under a finger the row's controls are
-  // 44 tall themselves, KANBAN-MOBILE-02.)
+  { kind: "target-steal", selector: /testid=scroll-to-bottom$/, viewport: "phone", why: "the arrow floats over the transcript: its 44px area takes that square from the full-width row under it, which stays tappable on both sides" },
+  // (The board toolbar's two phone exceptions are gone since 05/10: under a finger its
+  // controls are 44 tall themselves, KANBAN-MOBILE-02.)
 ];
 
 interface Violation {
@@ -176,8 +176,8 @@ async function seedChat(request: APIRequestContext): Promise<void> {
   await seedMessage(request, { sessionKey, role: "user", content: "Set up the cache." });
   await seedMessage(request, {
     sessionKey, role: "assistant", content: answer,
-    toolCalls: [read, ask, bash],
-    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+    toolCalls: [read, { ...read, id: "ux-fold-read-2" }, ask, bash], // two calls: one alone does not fold
+    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: { ...read, id: "ux-fold-read-2" } }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
   });
 }
 

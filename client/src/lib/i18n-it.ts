@@ -3144,7 +3144,7 @@ const IT: Dict = {
   'questionsDeck.next': "Domanda successiva",
   'questionsDeck.fold': 'Riduci',
   'questionsDeck.unfold': 'Apri',
-  'questionsDeck.inBox': "Risposta nel riquadro sopra",
+  'questionsDeck.inBox': "Risposta nel riquadro sotto",
   'openQuestion.title': 'Domanda per te',
   'openQuestion.other': 'Altro',
   'openQuestion.otherPlaceholder': 'Altro: scrivi la tua risposta',
