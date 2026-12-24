@@ -3,6 +3,8 @@
 
 use serde_json::{Map, Value};
 
+pub use topics_server_core::js::{iso_time, now_ms, number, stringify};
+
 /// A property name JavaScript enumerates first, in ascending order.
 fn array_index(key: &str) -> Option<u32> {
     let n: u32 = key.parse().ok()?;
@@ -18,95 +20,46 @@ pub fn entries(map: &Map<String, Value>) -> Vec<(&String, &Value)> {
     out
 }
 
-pub fn number(value: f64) -> String {
-    if !value.is_finite() {
-        return "null".into();
-    }
-    if value == 0.0 {
-        return "0".into();
-    }
-    let scientific = format!("{:e}", value.abs());
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let n = exponent.parse::<i32>().unwrap_or(0) + 1;
-    let body = if k <= n && n <= 21 {
-        format!("{digits}{}", "0".repeat((n - k) as usize))
-    } else if 0 < n && n <= 21 {
-        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
-    } else if -6 < n && n <= 0 {
-        format!("0.{}{digits}", "0".repeat((-n) as usize))
-    } else {
-        let sign = if n > 0 { '+' } else { '-' };
-        let head = if k == 1 { digits.clone() } else { format!("{}.{}", &digits[..1], &digits[1..]) };
-        format!("{head}e{sign}{}", (n - 1).abs())
-    };
-    if value < 0.0 {
-        format!("-{body}")
-    } else {
-        body
-    }
-}
-
-fn write(out: &mut String, value: &Value, indent: Option<usize>) {
+fn write(out: &mut String, value: &Value, depth: usize) {
     let line = |out: &mut String, depth: usize| {
         out.push('\n');
         out.push_str(&"  ".repeat(depth));
     };
     match value {
-        Value::Number(n) => out.push_str(&number(n.as_f64().unwrap_or(f64::NAN))),
-        Value::Array(items) => {
+        Value::Array(items) if !items.is_empty() => {
             out.push('[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
-                if let Some(depth) = indent {
-                    line(out, depth + 1);
-                }
-                write(out, item, indent.map(|d| d + 1));
+                line(out, depth + 1);
+                write(out, item, depth + 1);
             }
-            if let (Some(depth), false) = (indent, items.is_empty()) {
-                line(out, depth);
-            }
+            line(out, depth);
             out.push(']');
         }
-        Value::Object(map) => {
+        Value::Object(map) if !map.is_empty() => {
             out.push('{');
             for (i, (key, item)) in entries(map).into_iter().enumerate() {
                 if i > 0 {
                     out.push(',');
                 }
-                if let Some(depth) = indent {
-                    line(out, depth + 1);
-                }
-                out.push_str(&Value::String(key.clone()).to_string());
-                out.push(':');
-                if indent.is_some() {
-                    out.push(' ');
-                }
-                write(out, item, indent.map(|d| d + 1));
+                line(out, depth + 1);
+                out.push_str(&Value::from(key.as_str()).to_string());
+                out.push_str(": ");
+                write(out, item, depth + 1);
             }
-            if let (Some(depth), false) = (indent, map.is_empty()) {
-                line(out, depth);
-            }
+            line(out, depth);
             out.push('}');
         }
-        other => out.push_str(&other.to_string()),
+        other => out.push_str(&stringify(other)),
     }
-}
-
-/// `JSON.stringify(value)`.
-pub fn stringify(value: &Value) -> String {
-    let mut out = String::new();
-    write(&mut out, value, None);
-    out
 }
 
 /// `JSON.stringify(value, null, 2)`.
 pub fn stringify_pretty(value: &Value) -> String {
     let mut out = String::new();
-    write(&mut out, value, Some(0));
+    write(&mut out, value, 0);
     out
 }
 

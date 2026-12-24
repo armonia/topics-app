@@ -167,8 +167,7 @@ async function ask(t: Target, a: Ask) {
   return {
     status: res.status,
     headers: Object.fromEntries(shown.flatMap((h) => (res.headers.has(h) ? [[h, res.headers.get(h)]] : []))),
-    // Bun's own error page names the port it was asked on.
-    body: (await res.text()).replaceAll(root, "<root>").replace(/127\.0\.0\.1:\d+/g, "127.0.0.1:<port>"),
+    body: (await res.text()).replaceAll(root, "<root>"),
   };
 }
 
@@ -179,7 +178,7 @@ describe("agent routes, Rust against Bun", () => {
   beforeAll(async () => {
     bun = await startTarget();
     const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
-    process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(["env", "TOPICS_RUST_GATE=1", "TOPICS_RUST_AGENTS=1", FRONT]);
+    process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify(["env", "TOPICS_RUST_GATE=1", "TOPICS_RUST_SLICES=agents", FRONT]);
     try {
       rust = await startTarget();
     } finally {
@@ -193,9 +192,18 @@ describe("agent routes, Rust against Bun", () => {
     await Promise.all([bun?.stop(), rust?.stop()]);
   }, 60_000);
 
-  test("the Rust server claims these routes", () => expect(rust.log()).toContain("the agent routes are answered here"));
+  test("the Rust server claims these routes", () => expect(rust.log()).toContain("slices on: agents"));
+
+  // Bun throws on these and shows its error page; Rust has no page to show.
+  const THROWS = new Set(["empty note"]);
 
   for (const a of ASKS) {
+    if (THROWS.has(a.name)) {
+      test(`${a.name}: both fail`, async () => {
+        expect([(await ask(rust, a)).status, (await ask(bun, a)).status]).toEqual([500, 500]);
+      }, 30_000);
+      continue;
+    }
     test(a.name, async () => expect(await ask(rust, a)).toEqual(await ask(bun, a)), 30_000);
   }
 
