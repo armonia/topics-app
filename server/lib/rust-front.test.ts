@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rustFrontEnabled, startRustFront } from "./rust-front";
+import { rustFrontEnabled, rustGateEnabled, startRustFront } from "./rust-front";
 
 let dir = "";
 let fake = "";
@@ -50,4 +50,11 @@ test("off unless the setting says so", () => {
 test("the environment wins, in both directions", () => {
   expect(rustFrontEnabled({ TOPICS_RUST_FRONT: "0" }, `{"rustFrontEnabled":true}`)).toBe(false);
   expect(rustFrontEnabled({ TOPICS_RUST_FRONT: "1" }, null)).toBe(true);
+});
+
+test("the gate has its own switch, off unless said, and the environment wins", () => {
+  for (const row of [null, "{}", "not json", `{"rustFrontEnabled":true}`, `{"rustGateEnabled":"yes"}`]) expect(rustGateEnabled({}, row)).toBe(false);
+  expect(rustGateEnabled({}, `{"rustGateEnabled":true}`)).toBe(true);
+  expect(rustGateEnabled({ TOPICS_RUST_GATE: "0" }, `{"rustGateEnabled":true}`)).toBe(false);
+  expect(rustGateEnabled({ TOPICS_RUST_GATE: "1" }, null)).toBe(true);
 });
