@@ -1,14 +1,14 @@
 //! Is it the person who asks? `server/lib/person-signature.ts` with the signer
 //! rules of the shared crate and the key stores of the system crate behind its port.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::HeaderMap;
 use serde_json::Value;
 use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
-use topics_server_chat_around::topics_gate::Headers;
+use topics_server_chat_around::topics_gate::{self, Headers};
 use topics_server_core::js::now_ms;
-use topics_server_core::{dirs, Caller, Ctx};
+use topics_server_core::{dirs, Ctx};
 use topics_server_metering::machine::session_token::{session_proof, SessionProof};
 use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort};
 use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
@@ -30,12 +30,35 @@ fn percent_decoded(text: &str) -> Option<String> {
 
 pub(crate) struct Person {
     pub app: Arc<App>,
-    pub caller: Caller,
+    /// The device of the request's cookie, resolved before any read that needs it:
+    /// a read inside a read could wait for the pool it is holding.
+    identity: Mutex<Option<DeviceIdentity>>,
 }
 
 impl Person {
-    pub fn new(app: &Arc<App>, ctx: &Ctx) -> Self {
-        Self { app: app.clone(), caller: ctx.caller.clone() }
+    pub fn new(app: &Arc<App>, _ctx: &Ctx) -> Self {
+        Self { app: app.clone(), identity: Mutex::default() }
+    }
+
+    /// `resolveIdentity` of the cookie alone, judged by the gate as a remote
+    /// request would be: on this computer the gate asks for no cookie.
+    pub fn prepare(&self, headers: &Headers) {
+        let mut only = Headers::default();
+        only.add("host", "localhost");
+        if let Some(cookie) = headers.get("cookie") {
+            only.add("cookie", cookie);
+        }
+        let config = topics_gate::Config { auth_off: false, allowed_origins: Vec::new(), daemon_token: None, now_ms: now_ms() };
+        let request = topics_gate::Request { method: "GET", pathname: "/api/topics", headers: &only, peer_ip: Some("203.0.113.1"), via_tunnel: true };
+        let outcome = self.app.ctx.db.read_blocking(|db| Ok(topics_gate::decide(db, &config, &request))).ok().and_then(Result::ok);
+        // A screen or a node is refused on this path, and is not the paired phone.
+        let found = outcome.filter(|o| o.refusal.is_none()).and_then(|o| o.identity).map(|id| DeviceIdentity {
+            device: id.device_id.is_some() && id.role == topics_server_core::Role::Owner,
+            confined: id.principal.is_some_and(|p| p.confined),
+            screen: false,
+            node: false,
+        });
+        *self.identity.lock().unwrap_or_else(PoisonError::into_inner) = found;
     }
 
     fn home() -> String {
@@ -52,6 +75,7 @@ impl Person {
 
     pub fn by_interface(&self, headers: &HeaderMap) -> bool {
         let headers = headers_of(headers);
+        self.prepare(&headers);
         let home = Self::home();
         let read = self.app.ctx.db.read_blocking(|db| Ok(person_signature::is_person_by_interface(&headers, Some(db), &home, self)));
         read.unwrap_or(false)
@@ -68,6 +92,7 @@ impl Person {
     pub fn verified(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
         let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
         let home = Self::home();
+        self.prepare(&request.headers);
         let required = std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").ok();
         let handle = tokio::runtime::Handle::current();
         let verdict = self.app.ctx.db.read_blocking(|db| {
@@ -105,9 +130,8 @@ impl RequestSignerPort for Person {
 }
 
 impl PersonPort for Person {
-    /// The gate has already judged the cookie of this request.
     fn resolve_identity(&self, _cookie_header: Option<&str>) -> Option<DeviceIdentity> {
-        Some(DeviceIdentity { device: self.caller.device.is_some() && self.caller.is_owner(), confined: self.caller.confined, screen: false, node: false })
+        *self.identity.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn root_anchored(&self) -> bool {
@@ -124,7 +148,7 @@ impl PersonPort for Person {
 
     fn observe_person_key(&self, raw: &str) {
         if let (_, Some(change)) = self.keys().observe(Some(raw)) {
-            self.app.ctx.events.publish(change);
+            super::person_key::announce_change(&self.app, change);
         }
     }
 
