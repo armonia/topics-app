@@ -11,7 +11,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("wire-rounds-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&path).unwrap();
-        Self(std::fs::canonicalize(path).unwrap())
+        Self(topics_server_core::paths::real(&path).unwrap())
     }
 }
 

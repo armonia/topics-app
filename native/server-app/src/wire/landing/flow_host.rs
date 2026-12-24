@@ -621,7 +621,7 @@ mod tests {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let path = std::env::temp_dir().join(format!("wire-flow-host-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
             std::fs::create_dir_all(&path).unwrap();
-            Self(std::fs::canonicalize(path).unwrap())
+            Self(topics_server_core::paths::real(&path).unwrap())
         }
     }
 
@@ -665,6 +665,7 @@ mod tests {
     fn repository(dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         git(dir, &["init", "-q", "-b", "main"]);
+        git(dir, &["config", "core.autocrlf", "false"]);
         git(dir, &["config", "user.name", "t"]);
         git(dir, &["config", "user.email", "t@example.invalid"]);
         let commit = |file: &str| {

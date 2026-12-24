@@ -18,7 +18,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("wire-preview-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&path).unwrap();
-        Self(std::fs::canonicalize(path).unwrap())
+        Self(topics_server_core::paths::real(&path).unwrap())
     }
     fn text(&self) -> String {
         self.0.to_string_lossy().into_owned()
@@ -182,6 +182,8 @@ async fn only_an_address_of_this_machine_is_asked() {
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
+            // Closing on an unread request resets the connection on Windows.
+            let _ = socket.read(&mut [0u8; 1024]).await;
             let _ = socket.write_all(b"HTTP/1.0 200 OK\r\n\r\nhello").await;
         }
     });
