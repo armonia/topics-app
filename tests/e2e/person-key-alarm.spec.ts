@@ -8,6 +8,7 @@
  * expired wait can be closed and does not come back. A key the server trusts and this app lacks is still an alarm.
  *
  * The shell is faked by `helpers/fake-tauri-shell.ts`. @covers PERSONKEY-ALARM-01
+ * @covers PERSON-GESTURE-01
  */
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
@@ -46,8 +47,12 @@ async function start(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
-const refusedAction = (page: Page) =>
-  page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}" }).then((r) => r.status));
+/** A refused write: what the person just chose carries `personGesture`, what the app sends by itself does not. */
+const refusedAction = (page: Page, personGesture = true) =>
+  page.evaluate((mark) => {
+    const init = { method: "PUT", body: "{}", ...(mark ? { personGesture: true } : {}) };
+    return fetch("/api/app-settings", init).then((r) => r.status);
+  }, personGesture);
 const anything = (page: Page) => page.locator('[data-testid^="person-key"]');
 
 for (const width of [375, 1440]) {
@@ -65,6 +70,13 @@ for (const width of [375, 1440]) {
       await openTopic(page, new RegExp(topic.name));
       await expect(page.locator("[data-drawer]").first()).toHaveAttribute("data-drawer", "closed");
     }
+
+    // A write the app sent by itself is refused: nothing for the person.
+    const questions: string[] = [];
+    page.on("request", (r) => { if (r.url().endsWith("/api/person-key")) questions.push(r.method()); });
+    expect(await refusedAction(page, false)).toBe(403);
+    expect(questions, "an automatic write does not even ask about the key").toHaveLength(0);
+    await expect(anything(page)).toHaveCount(0);
 
     // An action is refused: the notice, reachable with the sidebar open (1440) and closed (375).
     expect(await refusedAction(page)).toBe(403);
