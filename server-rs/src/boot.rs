@@ -271,7 +271,7 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         config,
     });
     let commit = boot_commit(&app.config.root);
-    let control = daemon::Control::new(app.config.public_dir.clone(), home.clone(), commit, stop.clone());
+    let control = daemon::Control::new(app.config.public_dir.clone(), home.clone(), commit, stop.clone(), solo_app.clone());
     let router = daemon::layer(slices::router(app.clone()), control);
     solo_app.start();
     let handle = solo_app.services.find::<Mutex<Option<Database>>>();
