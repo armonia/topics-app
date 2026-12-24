@@ -1,19 +1,19 @@
-//! `native/server-machine` in the server without Bun: the queue of heavy
-//! commands, the self-check round's reading, the mail rules, the engine log, the
-//! quota readings and the hub's usage.
+//! `native/server-machine` in the server without Bun: the self-check round's
+//! reading, the mail rules, the engine log, the quota readings and the hub's
+//! usage. `/api/heavy-slot*` is served by `wire/capacity` (the one queue of the
+//! process), so it is not mounted here.
 //!
 //! The library decides the reads; the writes of the mail rules are those of
 //! `server-attention` (the owner of the rules), which this process may now run
 //! because there is no second writer of `mail_rules` left.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use axum::routing::{any, get, post, MethodRouter};
+use axum::routing::{any, get, MethodRouter};
 use axum::Router;
 use topics_server_core::{Ctx, Reply};
 use topics_server_machine::slice::{self, State};
@@ -25,39 +25,27 @@ mod mail_rules;
 
 /// The bodies these routes read are a few fields.
 const MAX_BODY: usize = 1024 * 1024;
-/// The board's poll in Bun, which is what keeps its CPU figure recent.
-const SAMPLE_EVERY: Duration = Duration::from_secs(15);
 
 struct Host {
-    /// Also in the registry: the one queue of heavy commands of this process.
-    state: Arc<State>,
+    /// The cache of the proxy's rows.
+    state: State,
     env: Env,
 }
 
-pub fn install(app: &Arc<App>) {
-    app.services.put::<State>(Arc::new(State::default()));
-}
+pub fn install(_app: &Arc<App>) {}
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
     let env = Env { user_home: app.ctx.home.clone(), ..Env::from_process() };
-    let host = Arc::new(Host { state: app.services.get::<State>(), env });
+    let host = Arc::new(Host { state: State::default(), env });
     let on_get = || {
         let host = host.clone();
         only(get(move |ctx: Ctx, req: Request| answer(host, ctx, req)))
-    };
-    let on_post = || {
-        let host = host.clone();
-        only(post(move |ctx: Ctx, req: Request| answer(host, ctx, req)))
     };
     let rules = || {
         let host = host.clone();
         any(move |ctx: Ctx, req: Request| mail_rules_route(host, ctx, req))
     };
     Router::new()
-        .route("/api/heavy-slot", on_get())
-        .route("/api/heavy-slot/acquire", on_post())
-        .route("/api/heavy-slot/renew", on_post())
-        .route("/api/heavy-slot/release", on_post())
         .route("/api/topics-check", on_get())
         .route("/api/mail-rules", rules())
         .route("/api/mail-rules/", rules())
@@ -68,16 +56,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/hub-usage.csv", on_get())
 }
 
-pub fn start(app: &Arc<App>) {
-    let state = app.services.get::<State>();
-    tokio::spawn(async move {
-        let mut beat = tokio::time::interval(SAMPLE_EVERY);
-        loop {
-            beat.tick().await;
-            state.sample_pressure();
-        }
-    });
-}
+pub fn start(_app: &Arc<App>) {}
 
 /// What Bun says when no router takes a path with that method.
 fn not_found() -> Response {
