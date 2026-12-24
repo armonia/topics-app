@@ -1,0 +1,27 @@
+[package]
+name = "topics-server-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "What every slice of the Rust server builds on: database, calls to Bun, events, replies, switches."
+
+[dependencies]
+axum = { version = "0.8", default-features = false }
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
+# `hooks`: the authorizer that keeps every table to one writer.
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+# The number format of `JSON.stringify`.
+ryu-js = "1"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+# Who is calling: the roles of the access gate and its read-only connection.
+topics-gate = { path = "../gate" }
+# The path boundary of slice S3, shared by every slice that takes a path.
+topics-server-files = { path = "../server-files" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }

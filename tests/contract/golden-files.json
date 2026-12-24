@@ -1,0 +1,2575 @@
+{
+ "POST register the files project": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "channelChat": "null",
+   "color": "null",
+   "createdAt": "string",
+   "icon": "null",
+   "id": "string",
+   "incognito": "boolean",
+   "mergeMode": "string",
+   "name": "string",
+   "orgId": "string",
+   "ownerPersonId": "string",
+   "parentId": "null",
+   "path": "string",
+   "publishMode": "string",
+   "slug": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST register the plain folder": {
+  "request": "POST /api/projects",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "channelChat": "null",
+   "color": "null",
+   "createdAt": "string",
+   "icon": "null",
+   "id": "string",
+   "incognito": "boolean",
+   "mergeMode": "string",
+   "name": "string",
+   "orgId": "string",
+   "ownerPersonId": "string",
+   "parentId": "null",
+   "path": "string",
+   "publishMode": "string",
+   "slug": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET read refused: a folder outside every project": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a folder outside every project": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a parent reached with dot-dot": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a parent reached with dot-dot": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a sibling that shares the prefix": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a sibling that shares the prefix": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a symlink that leads outside": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a symlink that leads outside": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a file behind a symlinked folder": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a file behind a symlinked folder": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a symlink to a file outside": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a symlink to a file outside": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a dangling symlink": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a dangling symlink": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: the reserved credentials folder": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: the reserved credentials folder": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: the credentials folder in another case": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: the credentials folder in another case": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a symlink to the credentials folder": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a symlink to the credentials folder": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a Windows drive path": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a Windows drive path": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a Windows path with forward slashes": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a Windows path with forward slashes": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a UNC path": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a UNC path": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: backslashes used to climb": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: backslashes used to climb": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET read refused: a home shorthand outside every project": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST write refused: a home shorthand outside every project": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET a symlink that stays inside is followed": {
+  "request": "GET /api/files/content",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "export const answer = 43;\n"
+ },
+ "GET a home shorthand into a project": {
+  "request": "GET /api/files/content",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "export const answer = 43;\n"
+ },
+ "GET content of a missing file": {
+  "request": "GET /api/files/content",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "File not found"
+ },
+ "GET content without a path": {
+  "request": "GET /api/files/content",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path parameter required"
+  }
+ },
+ "GET tree of the files project": {
+  "request": "GET /api/files",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store",
+   "access-control-expose-headers": "ETag",
+   "etag": "present"
+  },
+  "body": [
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": ".gitignore",
+    "path": "<scratch>/projects/files/.gitignore",
+    "size": 51,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "Cargo.toml",
+    "path": "<scratch>/projects/files/Cargo.toml",
+    "size": 48,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "Makefile",
+    "path": "<scratch>/projects/files/Makefile",
+    "size": 42,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "long.txt",
+    "path": "<scratch>/projects/files/long.txt",
+    "size": 253,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "new-name.txt",
+    "path": "<scratch>/projects/files/new-name.txt",
+    "size": 14,
+    "type": "file"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "package.json",
+    "path": "<scratch>/projects/files/package.json",
+    "size": 87,
+    "type": "file"
+   },
+   {
+    "children": [
+     {
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "name": "index.ts",
+      "path": "<scratch>/projects/files/src/index.ts",
+      "size": 26,
+      "type": "file"
+     },
+     {
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "name": "staged.ts",
+      "path": "<scratch>/projects/files/src/staged.ts",
+      "size": 28,
+      "type": "file"
+     },
+     {
+      "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+      "name": "util.ts",
+      "path": "<scratch>/projects/files/src/util.ts",
+      "size": 44,
+      "type": "file"
+     }
+    ],
+    "name": "src",
+    "path": "<scratch>/projects/files/src",
+    "type": "dir"
+   },
+   {
+    "modified": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "name": "untracked.txt",
+    "path": "<scratch>/projects/files/untracked.txt",
+    "size": 4,
+    "type": "file"
+   }
+  ]
+ },
+ "GET tree of a file": {
+  "request": "GET /api/files",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path is not a directory"
+  }
+ },
+ "GET tree of a missing folder": {
+  "request": "GET /api/files",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "directory not found"
+  }
+ },
+ "GET flat list": {
+  "request": "GET /api/files/flat",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "files": [
+    ".gitignore",
+    "Cargo.toml",
+    "Makefile",
+    "long.txt",
+    "new-name.txt",
+    "package.json",
+    "src/index.ts",
+    "src/staged.ts",
+    "src/util.ts",
+    "untracked.txt"
+   ]
+  }
+ },
+ "GET search": {
+  "request": "GET /api/files/search",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": [
+    {
+     "file": "src/index.ts",
+     "line": "export const answer = 43;",
+     "lineNumber": 1,
+     "match": "export const"
+    },
+    {
+     "file": "src/staged.ts",
+     "line": "export const staged = true;",
+     "lineNumber": 1,
+     "match": "export const"
+    },
+    {
+     "file": "src/util.ts",
+     "line": "export const one = 1;",
+     "lineNumber": 1,
+     "match": "export const"
+    },
+    {
+     "file": "src/util.ts",
+     "line": "export const two = 2;",
+     "lineNumber": 2,
+     "match": "export const"
+    }
+   ]
+  }
+ },
+ "GET search, regex and case": {
+  "request": "GET /api/files/search",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "results": [
+    {
+     "file": "src/index.ts",
+     "line": "export const answer = 43;",
+     "lineNumber": 1,
+     "match": "ans.er"
+    }
+   ]
+  }
+ },
+ "GET search without a query": {
+  "request": "GET /api/files/search",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "q and path parameters required"
+  }
+ },
+ "GET search outside every project": {
+  "request": "GET /api/files/search",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET package scripts": {
+  "request": "GET /api/files/package-scripts",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "engines": {
+    "node": ">=20"
+   },
+   "found": [
+    "package.json",
+    "Makefile",
+    "Cargo.toml"
+   ],
+   "looked": [
+    "package.json",
+    "Makefile",
+    "Cargo.toml",
+    "pyproject.toml",
+    "deno.json",
+    "composer.json",
+    "justfile",
+    "Taskfile.yml"
+   ],
+   "scripts": [
+    {
+     "argv": [
+      "npm",
+      "run",
+      "build"
+     ],
+     "detail": "tsc",
+     "from": "package.json",
+     "id": "package.json#build",
+     "name": "build"
+    },
+    {
+     "argv": [
+      "npm",
+      "run",
+      "test"
+     ],
+     "detail": "bun test",
+     "from": "package.json",
+     "id": "package.json#test",
+     "name": "test"
+    },
+    {
+     "argv": [
+      "make",
+      "all"
+     ],
+     "detail": "make all",
+     "from": "Makefile",
+     "id": "Makefile#all",
+     "name": "all"
+    },
+    {
+     "argv": [
+      "make",
+      "build"
+     ],
+     "detail": "make build",
+     "from": "Makefile",
+     "id": "Makefile#build",
+     "name": "build"
+    },
+    {
+     "argv": [
+      "cargo",
+      "build"
+     ],
+     "detail": "cargo build",
+     "from": "Cargo.toml",
+     "id": "Cargo.toml#build",
+     "name": "build"
+    },
+    {
+     "argv": [
+      "cargo",
+      "test"
+     ],
+     "detail": "cargo test",
+     "from": "Cargo.toml",
+     "id": "Cargo.toml#test",
+     "name": "test"
+    },
+    {
+     "argv": [
+      "cargo",
+      "run"
+     ],
+     "detail": "cargo run",
+     "from": "Cargo.toml",
+     "id": "Cargo.toml#run",
+     "name": "run"
+    }
+   ]
+  }
+ },
+ "GET status with every kind of change": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "gone.txt",
+     "staged": {
+      "added": 0,
+      "removed": 1
+     },
+     "status": "D "
+    },
+    {
+     "path": "long.txt",
+     "status": " M",
+     "unstaged": {
+      "added": 2,
+      "removed": 2
+     }
+    },
+    {
+     "path": "src/index.ts",
+     "status": " M",
+     "unstaged": {
+      "added": 1,
+      "removed": 1
+     }
+    },
+    {
+     "path": "src/staged.ts",
+     "staged": {
+      "added": 1,
+      "removed": 0
+     },
+     "status": "A "
+    },
+    {
+     "path": "dangling",
+     "status": "??"
+    },
+    {
+     "path": "escape-dir",
+     "status": "??"
+    },
+    {
+     "path": "escape-file",
+     "status": "??"
+    },
+    {
+     "path": "inside-link",
+     "status": "??"
+    },
+    {
+     "path": "secret-link",
+     "status": "??"
+    },
+    {
+     "path": "untracked.txt",
+     "status": "??"
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "Contract",
+    "hash": "<hex>",
+    "message": "second"
+   },
+   "repoName": ""
+  }
+ },
+ "GET status of a subfolder": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "index.ts",
+     "status": " M",
+     "unstaged": {
+      "added": 1,
+      "removed": 1
+     }
+    },
+    {
+     "path": "staged.ts",
+     "staged": {
+      "added": 1,
+      "removed": 0
+     },
+     "status": "A "
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "Contract",
+    "hash": "<hex>",
+    "message": "second"
+   },
+   "repoName": "files"
+  }
+ },
+ "GET status of a folder that is not a repository": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "",
+   "files": [],
+   "lastCommit": null,
+   "notGit": true
+  }
+ },
+ "GET status outside every project": {
+  "request": "GET /api/git/status",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "GET diff of the tree": {
+  "request": "GET /api/git/diff",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "diff --git a/long.txt b/long.txt\nindex <hex>..<hex> 100644\n--- a/long.txt\n+++ b/long.txt\n@@ -1,5 +1,5 @@\n line 1\n-line 2\n+second changed\n line 3\n line 4\n line 5\n@@ -25,6 +25,6 @@ line 24\n line 25\n line 26\n line 27\n-line 28\n+twenty-eighth changed\n line 29\n line 30\n"
+ },
+ "GET diff of a staged file": {
+  "request": "GET /api/git/diff",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "diff --git a/src/staged.ts b/src/staged.ts\nnew file mode 100644\nindex 0000000..<hex>\n--- /dev/null\n+++ b/src/staged.ts\n@@ -0,0 +1 @@\n+export const staged = true;\n"
+ },
+ "GET show at HEAD": {
+  "request": "GET /api/git/show",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n"
+ },
+ "GET show at HEAD from a subfolder": {
+  "request": "GET /api/git/show",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "export const answer = 42;\n"
+ },
+ "GET show the index side": {
+  "request": "GET /api/git/show",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "export const staged = true;\n"
+ },
+ "GET show a file that revision does not have": {
+  "request": "GET /api/git/show",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": ""
+ },
+ "GET show with a bad revision": {
+  "request": "GET /api/git/show",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid rev"
+  }
+ },
+ "GET show with a bad side": {
+  "request": "GET /api/git/show",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid side"
+  }
+ },
+ "GET hunks of the tree": {
+  "request": "GET /api/git/hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "hunks": [
+    {
+     "added": 1,
+     "context": "",
+     "index": 0,
+     "oldStart": 1,
+     "removed": 1
+    },
+    {
+     "added": 1,
+     "context": "line 24",
+     "index": 1,
+     "oldStart": 25,
+     "removed": 1
+    }
+   ]
+  }
+ },
+ "GET hunks of the index": {
+  "request": "GET /api/git/hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "hunks": [
+    {
+     "added": 1,
+     "context": "",
+     "index": 0,
+     "oldStart": 0,
+     "removed": 0
+    }
+   ]
+  }
+ },
+ "GET line changes": {
+  "request": "GET /api/git/line-changes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "changes": [
+    {
+     "from": 1,
+     "to": 5,
+     "type": "modified"
+    },
+    {
+     "from": 25,
+     "to": 30,
+     "type": "modified"
+    }
+   ]
+  }
+ },
+ "GET log of the repository": {
+  "request": "GET /api/git/log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "ago": "<ago>",
+    "author": "Contract",
+    "date": "<time dddd-dd-ddTdd:dd:ddZ>",
+    "hash": "<hex>",
+    "message": "second",
+    "shortHash": "<hex>"
+   },
+   {
+    "ago": "<ago>",
+    "author": "Contract",
+    "date": "<time dddd-dd-ddTdd:dd:ddZ>",
+    "hash": "<hex>",
+    "message": "initial",
+    "shortHash": "<hex>"
+   }
+  ]
+ },
+ "GET log of a subfolder": {
+  "request": "GET /api/git/log",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "GET files of a commit": {
+  "request": "GET /api/git/commit-files",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ago": "<ago>",
+   "author": "Contract",
+   "date": "<time dddd-dd-ddTdd:dd:ddZ>",
+   "files": [
+    {
+     "added": 0,
+     "origPath": "old-name.txt",
+     "path": "new-name.txt",
+     "removed": 0,
+     "status": "R"
+    },
+    {
+     "added": 1,
+     "path": "src/util.ts",
+     "removed": 0,
+     "status": "M"
+    }
+   ],
+   "hash": "<hex>",
+   "message": "second",
+   "shortHash": "<hex>"
+  }
+ },
+ "GET files of a commit, from a subfolder": {
+  "request": "GET /api/git/commit-files",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ago": "<ago>",
+   "author": "Contract",
+   "date": "<time dddd-dd-ddTdd:dd:ddZ>",
+   "files": [
+    {
+     "added": 1,
+     "path": "util.ts",
+     "removed": 0,
+     "status": "M"
+    }
+   ],
+   "hash": "<hex>",
+   "message": "second",
+   "shortHash": "<hex>"
+  }
+ },
+ "GET files of a commit that is not there": {
+  "request": "GET /api/git/commit-files",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Commit not found"
+  }
+ },
+ "GET files of a commit with a bad hash": {
+  "request": "GET /api/git/commit-files",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid hash"
+  }
+ },
+ "GET branches": {
+  "request": "GET /api/git/branches",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "ahead": 0,
+    "behind": 0,
+    "current": true,
+    "isRemote": false,
+    "name": "main"
+   },
+   {
+    "ahead": 0,
+    "behind": 0,
+    "current": false,
+    "isRemote": false,
+    "name": "side"
+   },
+   {
+    "ahead": 0,
+    "behind": 0,
+    "current": false,
+    "isRemote": true,
+    "name": "origin/main",
+    "remote": "origin",
+    "shortName": "main"
+   },
+   {
+    "ahead": 0,
+    "behind": 0,
+    "current": false,
+    "isRemote": true,
+    "name": "origin/side",
+    "remote": "origin",
+    "shortName": "side"
+   }
+  ]
+ },
+ "GET branches of a folder that is not a repository": {
+  "request": "GET /api/git/branches",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": []
+ },
+ "GET remotes": {
+  "request": "GET /api/git/remotes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "fetchUrl": "<scratch>/remotes/files.git",
+    "name": "origin",
+    "pushUrl": "<scratch>/remotes/files.git"
+   }
+  ]
+ },
+ "GET diff summary": {
+  "request": "GET /api/git/diff-summary",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "files": {
+    "added": [
+     "staged.ts"
+    ],
+    "deleted": [
+     "gone.txt"
+    ],
+    "modified": [
+     "long.txt",
+     "index.ts"
+    ],
+    "untracked": [
+     "dangling",
+     "escape-dir",
+     "escape-file",
+     "inside-link",
+     "secret-link",
+     "untracked.txt"
+    ]
+   },
+   "message": "update long.txt, index.ts; add staged.ts; remove gone.txt; add 6 new files",
+   "stat": "gone.txt      | 1 -\n long.txt      | 4 ++--\n src/index.ts  | 2 +-\n src/staged.ts | 1 +\n 4 files changed, 4 insertions(+), 4 deletions(-)"
+  }
+ },
+ "POST apply a hunk: stage": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET hunks after staging one": {
+  "request": "GET /api/git/hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "hunks": [
+    {
+     "added": 1,
+     "context": "line 24",
+     "index": 0,
+     "oldStart": 25,
+     "removed": 1
+    }
+   ]
+  }
+ },
+ "POST apply a hunk: unstage": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST apply a hunk: discard": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST apply a hunk that is gone": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Those hunks are gone: reload the diff"
+  }
+ },
+ "POST apply hunks with a bad action": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid action"
+  }
+ },
+ "POST apply hunks without hunks": {
+  "request": "POST /api/git/apply-hunks",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path, file and hunks are required"
+  }
+ },
+ "POST stage a batch": {
+  "request": "POST /api/git/stage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST stage a file that is not there": {
+  "request": "POST /api/git/stage",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Failed to stage some files",
+   "failed": [
+    "nope.txt"
+   ],
+   "ok": false
+  }
+ },
+ "POST stage without files": {
+  "request": "POST /api/git/stage",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path and file(s) required"
+  }
+ },
+ "POST unstage one": {
+  "request": "POST /api/git/unstage",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST unstage all": {
+  "request": "POST /api/git/unstage-all",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET status after unstaging all": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "gone.txt",
+     "status": " D",
+     "unstaged": {
+      "added": 0,
+      "removed": 1
+     }
+    },
+    {
+     "path": "long.txt",
+     "status": " M",
+     "unstaged": {
+      "added": 1,
+      "removed": 1
+     }
+    },
+    {
+     "path": "src/index.ts",
+     "status": " M",
+     "unstaged": {
+      "added": 1,
+      "removed": 1
+     }
+    },
+    {
+     "path": "dangling",
+     "status": "??"
+    },
+    {
+     "path": "escape-dir",
+     "status": "??"
+    },
+    {
+     "path": "escape-file",
+     "status": "??"
+    },
+    {
+     "path": "inside-link",
+     "status": "??"
+    },
+    {
+     "path": "secret-link",
+     "status": "??"
+    },
+    {
+     "path": "src/staged.ts",
+     "status": "??"
+    },
+    {
+     "path": "untracked.txt",
+     "status": "??"
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "Contract",
+    "hash": "<hex>",
+    "message": "second"
+   },
+   "repoName": ""
+  }
+ },
+ "POST discard a tracked and an untracked file": {
+  "request": "POST /api/git/discard",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST discard outside the folder": {
+  "request": "POST /api/git/discard",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Failed to discard some files",
+   "failed": [
+    "../../outside/outside.txt"
+   ],
+   "ok": false
+  }
+ },
+ "POST stage all of a subfolder": {
+  "request": "POST /api/git/stage-all",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST stage all of a folder with no repository": {
+  "request": "POST /api/git/stage-all",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Not inside a git repo of its own"
+  }
+ },
+ "POST stage all": {
+  "request": "POST /api/git/stage-all",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST commit": {
+  "request": "POST /api/git/commit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "output": "[main <hex>] from the contract\n 8 files changed, 7 insertions(+), 2 deletions(-)\n create mode 120000 dangling\n create mode 120000 escape-dir\n create mode 120000 escape-file\n delete mode 100644 gone.txt\n create mode 120000 inside-link\n create mode 120000 secret-link\n create mode 100644 src/staged.ts"
+  }
+ },
+ "POST commit with nothing staged": {
+  "request": "POST /api/git/commit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST commit without a message": {
+  "request": "POST /api/git/commit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path and message required"
+  }
+ },
+ "POST push": {
+  "request": "POST /api/git/push",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "output"
+  ]
+ },
+ "POST fetch": {
+  "request": "POST /api/git/fetch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "output"
+  ]
+ },
+ "POST pull": {
+  "request": "POST /api/git/pull",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "ok",
+   "output"
+  ]
+ },
+ "POST push of a folder with no repository": {
+  "request": "POST /api/git/push",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST checkout a branch": {
+  "request": "POST /api/git/checkout",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": "side",
+   "ok": true
+  }
+ },
+ "POST checkout a bad name": {
+  "request": "POST /api/git/checkout",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid branch name"
+  }
+ },
+ "POST checkout a branch that is not there": {
+  "request": "POST /api/git/checkout",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST checkout back": {
+  "request": "POST /api/git/checkout",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": "main",
+   "ok": true
+  }
+ },
+ "POST create a branch": {
+  "request": "POST /api/git/create-branch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "branch": "feature/one",
+   "ok": true
+  }
+ },
+ "POST create a branch that exists": {
+  "request": "POST /api/git/create-branch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST delete a branch": {
+  "request": "POST /api/git/delete-branch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST delete a branch with a bad name": {
+  "request": "POST /api/git/delete-branch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid branch name"
+  }
+ },
+ "POST add a remote": {
+  "request": "POST /api/git/remote-add",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST add a remote that looks like a flag": {
+  "request": "POST /api/git/remote-add",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid remote url"
+  }
+ },
+ "GET remotes after the add": {
+  "request": "GET /api/git/remotes",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "fetchUrl": "<scratch>/remotes/files.git",
+    "name": "origin",
+    "pushUrl": "<scratch>/remotes/files.git"
+   },
+   {
+    "fetchUrl": "https://example.com/r.git",
+    "name": "second",
+    "pushUrl": "https://example.com/r.git"
+   }
+  ]
+ },
+ "POST remove a remote": {
+  "request": "POST /api/git/remote-remove",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST remove a remote that is not there": {
+  "request": "POST /api/git/remote-remove",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST commit message: not a repository": {
+  "request": "POST /api/git/ai-commit-message",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Not a git repository"
+  }
+ },
+ "POST init a repository": {
+  "request": "POST /api/git/init",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET status of the new repository": {
+  "request": "GET /api/git/status",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ahead": 0,
+   "behind": 0,
+   "branch": "main",
+   "files": [
+    {
+     "path": "note.txt",
+     "status": "??"
+    }
+   ],
+   "folderUntracked": false,
+   "lastCommit": {
+    "ago": "<ago>",
+    "author": "",
+    "hash": "",
+    "message": ""
+   },
+   "repoName": ""
+  }
+ },
+ "GET branches of the new repository": {
+  "request": "GET /api/git/branches",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   {
+    "ahead": 0,
+    "behind": 0,
+    "current": true,
+    "isRemote": false,
+    "name": "main"
+   }
+  ]
+ },
+ "POST commit message: nothing staged": {
+  "request": "POST /api/git/ai-commit-message",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_staged_changes",
+   "error": "Nothing staged to describe"
+  }
+ },
+ "POST save a file": {
+  "request": "POST /api/files/save",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "path": "<scratch>/projects/files/saved.txt"
+  }
+ },
+ "POST save without content": {
+  "request": "POST /api/files/save",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path and content required"
+  }
+ },
+ "POST apply an edit": {
+  "request": "POST /api/files/apply-edit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "method": "exact",
+   "ok": true
+  }
+ },
+ "POST apply an edit across line endings": {
+  "request": "POST /api/files/apply-edit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "method": "normalized",
+   "ok": true
+  }
+ },
+ "POST apply an edit that does not match": {
+  "request": "POST /api/files/apply-edit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Search text not found in file",
+   "ok": false
+  }
+ },
+ "POST apply an edit to a missing file": {
+  "request": "POST /api/files/apply-edit",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "File not found"
+  }
+ },
+ "POST apply an edit without a search": {
+  "request": "POST /api/files/apply-edit",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "filePath, searchText, and replaceText required"
+  }
+ },
+ "POST undo the edit": {
+  "request": "POST /api/files/undo-edit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET content after the undo": {
+  "request": "GET /api/files/content",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8"
+  },
+  "body": "ALPHA\r\nbeta  \r\ngamma\n"
+ },
+ "POST undo with no backup": {
+  "request": "POST /api/files/undo-edit",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No backup available for this file",
+   "ok": false
+  }
+ },
+ "POST create a file": {
+  "request": "POST /api/files/create",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "path": "<scratch>/projects/files/made/new.txt"
+  }
+ },
+ "POST create a folder": {
+  "request": "POST /api/files/create",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "path": "<scratch>/projects/files/made/dir"
+  }
+ },
+ "POST create what exists": {
+  "request": "POST /api/files/create",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Path already exists"
+  }
+ },
+ "POST rename": {
+  "request": "POST /api/files/rename",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "path": "<scratch>/projects/files/made/renamed.txt"
+  }
+ },
+ "POST rename a missing file": {
+  "request": "POST /api/files/rename",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Source path not found"
+  }
+ },
+ "POST rename onto a file": {
+  "request": "POST /api/files/rename",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Destination already exists"
+  }
+ },
+ "POST rename out of the project": {
+  "request": "POST /api/files/rename",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST move": {
+  "request": "POST /api/files/move",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST move out of the project": {
+  "request": "POST /api/files/move",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST copy a folder": {
+  "request": "POST /api/files/copy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST copy onto itself": {
+  "request": "POST /api/files/copy",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Destination already exists"
+  }
+ },
+ "POST copy from outside": {
+  "request": "POST /api/files/copy",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST duplicate a file": {
+  "request": "POST /api/files/duplicate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "newPath": "<scratch>/projects/files/long copy.txt",
+   "ok": true
+  }
+ },
+ "POST duplicate it again": {
+  "request": "POST /api/files/duplicate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "newPath": "<scratch>/projects/files/long copy 2.txt",
+   "ok": true
+  }
+ },
+ "POST duplicate the duplicate": {
+  "request": "POST /api/files/duplicate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "newPath": "<scratch>/projects/files/long copy 3.txt",
+   "ok": true
+  }
+ },
+ "POST duplicate a folder": {
+  "request": "POST /api/files/duplicate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "newPath": "<scratch>/projects/files/made copy",
+   "ok": true
+  }
+ },
+ "POST duplicate a missing file": {
+  "request": "POST /api/files/duplicate",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Path not found"
+  }
+ },
+ "DELETE delete a folder": {
+  "request": "DELETE /api/files/delete",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "trashed": true
+  }
+ },
+ "DELETE delete a missing file": {
+  "request": "DELETE /api/files/delete",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Path not found"
+  }
+ },
+ "DELETE delete outside every project": {
+  "request": "DELETE /api/files/delete",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST reveal a missing path": {
+  "request": "POST /api/files/reveal",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Path not found"
+  }
+ },
+ "POST reveal with an unknown action": {
+  "request": "POST /api/files/reveal",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Unknown action"
+  }
+ },
+ "POST open a file is refused": {
+  "request": "POST /api/files/reveal",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Not a folder"
+  }
+ },
+ "POST reveal outside every project": {
+  "request": "POST /api/files/reveal",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid path"
+  }
+ },
+ "POST upload into the project": {
+  "request": "POST /api/files/upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "uploaded": [
+    "<scratch>/projects/files/made/up/a.txt",
+    "<scratch>/projects/files/made/up/a (1).txt"
+   ]
+  }
+ },
+ "POST upload that climbs out": {
+  "request": "POST /api/files/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid file path"
+  }
+ },
+ "POST upload with backslashes that climb out": {
+  "request": "POST /api/files/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid file path"
+  }
+ },
+ "POST upload through a symlink": {
+  "request": "POST /api/files/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid file path"
+  }
+ },
+ "POST upload outside every project": {
+  "request": "POST /api/files/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid target directory"
+  }
+ },
+ "POST upload nothing": {
+  "request": "POST /api/files/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No files provided"
+  }
+ },
+ "POST upload an attachment": {
+  "request": "POST /api/upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "filename": "note one.txt",
+   "path": "<scratch>/uploads/<ms>-note_one.txt",
+   "size": 8
+  }
+ },
+ "GET read the attachment back": {
+  "request": "GET /api/media",
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8",
+   "cache-control": "public, max-age=3600",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "attached"
+ },
+ "GET read a range of it": {
+  "request": "GET /api/media",
+  "status": 206,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8",
+   "cache-control": "public, max-age=3600",
+   "x-content-type-options": "nosniff"
+  },
+  "body": "ttac"
+ },
+ "GET read past its end": {
+  "request": "GET /api/media",
+  "status": 416,
+  "headers": {},
+  "body": ""
+ },
+ "POST upload active content": {
+  "request": "POST /api/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "File type not allowed: text/html. Active content (HTML, SVG, scripts) cannot be stored here."
+  }
+ },
+ "POST upload without a file": {
+  "request": "POST /api/upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "file required"
+  }
+ },
+ "GET media outside every folder": {
+  "request": "GET /api/media",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "forbidden: invalid path"
+  }
+ },
+ "GET media that is a folder": {
+  "request": "GET /api/media",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "path is a directory"
+  }
+ },
+ "POST paste an image": {
+  "request": "POST /api/upload-image",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "url": "<scratch>/uploads/<ms>-paste.png"
+  }
+ },
+ "POST paste without a data url": {
+  "request": "POST /api/upload-image",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Invalid data URL format"
+  }
+ },
+ "POST a topic for context files": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "POST upload a context file": {
+  "request": "POST /api/context-upload",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "filename": "context.txt",
+   "path": "<scratch>/context-files/<uuid>/<ms>-context.txt",
+   "size": 7
+  }
+ },
+ "POST upload a context file with a bad topic": {
+  "request": "POST /api/context-upload",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid topicId"
+  }
+ },
+ "DELETE delete a context file outside its storage": {
+  "request": "DELETE /api/context-file",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "filePath must be inside this topic's context storage"
+  }
+ },
+ "DELETE delete the context file": {
+  "request": "DELETE /api/context-file",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST seed a root message": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "POST switch to a branch": {
+  "request": "POST /api/messages/<uuid>/switch-branch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": [
+    {
+     "activeBranchIndex": "number",
+     "branchIndex": "number",
+     "content": "string",
+     "id": "string",
+     "role": "string",
+     "siblingCount": "number",
+     "timestamp": "string"
+    }
+   ]
+  }
+ },
+ "POST switch without an index": {
+  "request": "POST /api/messages/<uuid>/switch-branch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "branchIndex required"
+  }
+ },
+ "DELETE delete a message": {
+  "request": "DELETE /api/messages/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "messages": []
+  }
+ },
+ "DELETE delete a message that is gone": {
+  "request": "DELETE /api/messages/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "message not found"
+  }
+ },
+ "GET disk space": {
+  "request": "GET /api/disk-space",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "entries",
+   "low",
+   "lowBelowBytes",
+   "measuring",
+   "volume"
+  ]
+ },
+ "POST measure the disk space": {
+  "request": "POST /api/disk-space/measure",
+  "status": 202,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "entries",
+   "low",
+   "lowBelowBytes",
+   "measuring",
+   "volume"
+  ]
+ },
+ "GET what is open": {
+  "request": "GET /api/open",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "at",
+   "counts",
+   "divergences",
+   "retiredPanes",
+   "terminals",
+   "topics"
+  ]
+ },
+ "PUT turn the readable fallback off": {
+  "request": "PUT /api/readable-view/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "fallbackEnabled": "boolean",
+   "model": "string"
+  }
+ },
+ "POST readable view with the fallback off": {
+  "request": "POST /api/readable-view",
+  "status": 200,
+  "headers": {
+   "content-type": "application/x-ndjson; charset=utf-8",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "done": true
+  }
+ },
+ "POST readable view without a value": {
+  "request": "POST /api/readable-view",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "toolName and value are required"
+  }
+ },
+ "POST tool phrase with the fallback off": {
+  "request": "POST /api/tool-phrase",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "phrase": null
+  }
+ },
+ "POST tool phrase without a tool": {
+  "request": "POST /api/tool-phrase",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "toolName is required"
+  }
+ }
+}
