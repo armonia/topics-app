@@ -81,6 +81,10 @@ pub fn start(app: &Arc<App>) {
     if let Some(database) = lock(&handle).as_ref() {
         let db = database.connection();
         repair_ui_state(db, &app.ctx.home.to_string_lossy());
+        // The private boards are told from the others by the owner's name.
+        if let Err(error) = topics_server_shared::services::app_settings::fill_owner_names_from_profile(db) {
+            eprintln!("[Startup] owner names not filled: {error}");
+        }
         snapshot_ui_state(db, "initial snapshot");
     }
 
@@ -387,5 +391,18 @@ mod tests {
         assert_eq!(sweep_archived_task_browser_state(db).unwrap().0, 1);
         let left: String = db.query_row("SELECT key FROM ui_state", [], |r| r.get(0)).unwrap();
         assert_eq!(left, "task-browser-tabs:live");
+    }
+
+    #[test]
+    fn the_owner_names_are_filled_from_the_owners_profile_once() {
+        use topics_server_shared::services::app_settings::{fill_owner_names_from_profile, get_app_settings, resolve_owner_names};
+        let database = opened("owner-names");
+        let db = database.connection();
+        assert_eq!(fill_owner_names_from_profile(db), Ok(false));
+        let seeded = db.execute("UPDATE people SET display_name = 'Ada B Lovelace' WHERE id IN (SELECT person_id FROM installation_owners)", []);
+        assert_eq!(seeded.unwrap(), 1);
+        assert_eq!(fill_owner_names_from_profile(db), Ok(true));
+        assert_eq!(resolve_owner_names(&get_app_settings(db)), vec!["Ada".to_string(), "Lovelace".to_string()]);
+        assert_eq!(fill_owner_names_from_profile(db), Ok(false));
     }
 }

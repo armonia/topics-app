@@ -132,6 +132,16 @@ pub fn free_route_verdict(input: &FreeRouteInput, owner_names: &[String]) -> Fre
     }
 }
 
+/// The verdict the dispatcher asks for. With no owner name a private board named
+/// after the owner cannot be told from any other, so no board goes free.
+pub fn free_route_for_install(input: &FreeRouteInput, owner_names: &[String]) -> FreeRouteVerdict {
+    if owner_names.iter().all(|name| name.is_empty()) {
+        let reason = "nessun nome del proprietario nelle impostazioni: le board private non si distinguono"; // allow-italian: thread note, Italian like every service comment
+        return FreeRouteVerdict { free: false, reason: reason.to_string() };
+    }
+    free_route_verdict(input, owner_names)
+}
+
 /// Rejections recorded in a thread, by the comment mark.
 pub fn count_free_gate_rejections<'a>(contents: impl IntoIterator<Item = Option<&'a str>>) -> usize {
     contents.into_iter().filter(|c| c.unwrap_or("").starts_with(FREE_GATE_REJECT_MARK)).count()
@@ -260,4 +270,22 @@ pub fn free_usage_rows(report: Option<FreeUsageReport>) -> FreeUsageRows {
     let mut rows: Vec<_> = report.channels.into_iter().filter(|c| value(&c.requests) > 0.0 || c.cap.is_some()).collect();
     rows.sort_by(|a, b| value(&b.tokens).total_cmp(&value(&a.tokens)).then_with(|| locale_compare(&a.id, &b.id)));
     FreeUsageRows { used_tokens: report.total_tokens, rows }
+}
+
+#[cfg(test)]
+mod owner_name_tests {
+    use super::*;
+
+    #[test]
+    fn no_owner_name_frees_no_board_and_a_board_named_after_the_owner_stays_private() {
+        let input = |id: &str| FreeRouteInput {
+            board: FreeBoard { id: id.into(), ..Default::default() },
+            text: "rename a label".into(),
+            description: None,
+            gate_rejections: None,
+        };
+        assert!(!free_route_for_install(&input("shop"), &[]).free);
+        assert!(!free_route_for_install(&input("ada-notes"), &["Ada".into()]).free);
+        assert_eq!(free_route_for_install(&input("shop"), &["Ada".into()]), free_route_verdict(&input("shop"), &["Ada".into()]));
+    }
 }
