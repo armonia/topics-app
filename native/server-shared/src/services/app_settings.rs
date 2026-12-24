@@ -304,6 +304,37 @@ pub fn update_app_settings(db: &Connection, patch: &Map<String, Value>) -> Resul
     Ok(get_app_settings(db))
 }
 
+/// Fills an empty `ownerNames` from the profile of the installation's owner, one
+/// entry per word of the name. Returns whether it wrote.
+pub fn fill_owner_names_from_profile(db: &Connection) -> Result<bool, String> {
+    if !resolve_owner_names(&get_app_settings(db)).is_empty() {
+        return Ok(false);
+    }
+    let mut statement = db
+        .prepare("SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id WHERE p.revoked_at IS NULL")
+        .map_err(|e| e.to_string())?;
+    let profiles = statement
+        .query_map([], |row| row.get::<_, Option<String>>(0))
+        .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| e.to_string())?;
+    let mut names: Vec<String> = Vec::new();
+    for word in profiles.iter().flatten().flat_map(|name| name.split_whitespace()) {
+        // An initial would make private every board with that letter. The owner a
+        // migration seeds is called 'Proprietario' until a person renames it.
+        let placeholder = ["owner", "proprietario"].iter().any(|p| word.eq_ignore_ascii_case(p)); // allow-italian: the seeded name
+        if word.chars().count() > 1 && !placeholder && !names.iter().any(|n| n.eq_ignore_ascii_case(word)) {
+            names.push(word.to_string());
+        }
+    }
+    if names.is_empty() {
+        return Ok(false);
+    }
+    let mut patch = Map::new();
+    patch.insert("ownerNames".into(), Value::from(names).to_string().into());
+    update_app_settings(db, &patch)?;
+    Ok(true)
+}
+
 /// The white space `String.prototype.trim` strips (no U+0085, with the BOM).
 pub(crate) fn js_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
