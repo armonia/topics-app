@@ -11,6 +11,8 @@ base64 = "0.22"
 getrandom = "0.3"
 hmac = "0.12"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# ECMAScript regular expressions: patterns written by people and agents are JavaScript ones.
+regress = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
