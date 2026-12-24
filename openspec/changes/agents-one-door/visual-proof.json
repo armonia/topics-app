@@ -1,0 +1,142 @@
+[
+  {
+    "component": "client/src/components/Agents/NowView.tsx",
+    "widths": {
+      "375": "now-375.jpg",
+      "768": "now-768.jpg",
+      "1440": "now-1440.jpg",
+      "3440": "now-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentsPane.tsx",
+    "widths": {
+      "375": "now-375.jpg",
+      "768": "now-768.jpg",
+      "1440": "now-1440.jpg",
+      "3440": "now-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationsView.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/AutomationItemRow.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/JobPanel.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Automations/DayStrip.tsx",
+    "widths": {
+      "375": "automations-375.jpg",
+      "768": "automations-768.jpg",
+      "1440": "automations-1440.jpg",
+      "3440": "automations-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/ChannelsView.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/ChannelTree.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentDetail.tsx",
+    "widths": {
+      "375": "agent-375.jpg",
+      "768": "agent-768.jpg",
+      "1440": "agent-1440.jpg",
+      "3440": "agent-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentSessions.tsx",
+    "widths": {
+      "375": "agent-375.jpg",
+      "768": "agent-768.jpg",
+      "1440": "agent-1440.jpg",
+      "3440": "agent-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentConfigure.tsx",
+    "widths": {
+      "375": "agent-375.jpg",
+      "768": "agent-768.jpg",
+      "1440": "agent-1440.jpg",
+      "3440": "agent-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/NewAgentForm.tsx",
+    "widths": {
+      "375": "now-375.jpg",
+      "768": "now-768.jpg",
+      "1440": "now-1440.jpg",
+      "3440": "now-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AgentsRow.tsx",
+    "widths": {
+      "375": "now-375.jpg",
+      "768": "now-768.jpg",
+      "1440": "now-1440.jpg",
+      "3440": "now-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Agents/AgentConfigPieces.tsx",
+    "widths": {
+      "375": "channels-375.jpg",
+      "768": "channels-768.jpg",
+      "1440": "channels-1440.jpg",
+      "3440": "channels-3440.jpg"
+    },
+    "reference": "before-agents-1440.jpg"
+  }
+]

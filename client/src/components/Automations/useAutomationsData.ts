@@ -183,7 +183,7 @@ export function useAutomationsData(enabled: boolean, describe?: (job: CronJob) =
     () => withCronJobs(model?.rows ?? [], jobs, describe).filter((r) => !removed.has(r.key)),
     [model, jobs, describe, removed],
   );
-  const hubDown = modelFailing || summary?.error !== undefined;
+  const hubDown = enabled && (modelFailing || summary?.error !== undefined);
   const clearRefusal = useCallback(() => setRefusal(null), []);
 
   return { rows, model, readAt, hubDown, gatewayDown, calendar, fixing, ranAt, refusal, clearRefusal, retry, command, feedback, undo, fix };

@@ -31,6 +31,8 @@ const AGENTS_EN: Dict = {
   'agents.when.daily': 'every day at {time}',
   'agents.when.weekly': 'every {day} at {time}',
   'agents.when.everyMinutes': 'every {n} minutes',
+  'agents.when.hourly': 'every hour',
+  'ag.threads': 'Threads',
   'agents.when.everyHours': 'every {n} hours',
   'agents.when.at': 'on {when}',
   'agents.when.custom': 'on a custom schedule',

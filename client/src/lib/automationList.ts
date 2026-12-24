@@ -4,7 +4,7 @@
  * and an agent's page read, filter and group the same list.
  */
 import { agentName, MAIN_AGENT } from './agentSessions';
-import type { AutomationArea, AutomationLevel, AutomationRow, AutomationSystem } from './automations';
+import { matchesQuery, type AutomationArea, type AutomationLevel, type AutomationRow, type AutomationSystem } from './automations';
 import type { JobRun, ScheduledJob } from './scheduledJobs';
 
 export type ItemKind = 'agent' | 'card' | 'command' | 'app';
@@ -88,7 +88,8 @@ export function matchesItem(item: AutomationItem, filter: ItemFilter, query: str
   if (filter === 'look' && !needsLook(item)) return false;
   if (filter === 'off' && item.enabled) return false;
   const q = query.trim().toLocaleLowerCase();
-  return !q || [item.title, item.project, item.agent, item.hub?.what, item.hub?.where].some((text) => text?.toLocaleLowerCase().includes(q));
+  // The hub's rows answer as they always did: also by what they do, their model and their system.
+  return !q || (item.hub !== null && matchesQuery(item.hub, query)) || [item.title, item.project, item.agent].some((text) => text?.toLocaleLowerCase().includes(q));
 }
 
 export interface ItemGroup { id: string; name: string | null; items: AutomationItem[] }

@@ -24,7 +24,7 @@ const AUTOMATIONS_EN: Dict = {
   'auto.readAt': 'data from {time}',
   'auto.reading': 'Reading',
   'auto.hubDown': 'Hub down since {time}: numbers from then, commands off.',
-  'auto.hubDownNever': 'The hub does not answer: no automations to show.',
+  'auto.hubDownNever': 'The hub does not answer: its automations are missing.',
   'auto.retry': 'Retry',
   'auto.tab.list': 'Automations',
   'auto.tab.calendar': 'Calendar',

@@ -28,7 +28,8 @@ function countWords(subjects: ProjectLinkSubject[], tr: Tr): string {
   return parts.join(` ${tr('pl.and')} `);
 }
 
-export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked(): void }) {
+/** `kind` keeps to the channels, on their own page. */
+export function ProjectLinksPanel({ query, kind, onLinked }: { query: string; kind?: ProjectLinkSubject['kind']; onLinked(): void }) {
   const tr = useT();
   const toast = useToast();
   const [view, setView] = useState<ProjectLinksView | null>(null);
@@ -42,9 +43,9 @@ export function ProjectLinksPanel({ query, onLinked }: { query: string; onLinked
   const read = useCallback(async () => {
     try {
       const next = await projectLinksApi.read();
-      if (alive.current) setView(next);
+      if (alive.current) setView(kind ? { ...next, subjects: next.subjects.filter((subject) => subject.kind === kind) } : next);
     } catch { /* an older server or a dropped line: the view goes on without this part */ }
-  }, []);
+  }, [kind]);
   useEffect(() => {
     alive.current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- first read on mount: the state is set after the fetch resolves

@@ -43,7 +43,7 @@ export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: Sc
   return (
     <div data-testid="sj-panel">
       {job.waitsForSwitchOn && <p className={`m-0 mb-2 text-compact ${WARNING_TEXT}`} data-testid="sj-waits">{tr('sj.waits')}</p>}
-      {data.error && <p role="alert" className="m-0 mb-2 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
+      {data.error && part !== 'convert' && <p role="alert" className="m-0 mb-2 text-mini text-red-600 dark:text-red-400" data-testid="sj-error">{data.error}</p>}
       <RunHistory job={job} data={data} />
       {!job.shadow && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -73,7 +73,7 @@ function ConvertToCard({ job, data, onDone }: { job: ScheduledJob; data: Schedul
     if (ok) onDone();
   };
   return (
-    <div className="grid gap-2 px-3 pb-2" data-testid="sj-convert-form" role="group" aria-label={tr('sj.convert', { name: job.name })}>
+    <div className="mt-3 grid gap-2" data-testid="sj-convert-form" role="group" aria-label={tr('sj.convert', { name: job.name })}>
       <p className="m-0 text-mini text-app-text-secondary">{tr('sj.convert.body')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Select value={projectId} options={options} ariaLabel={tr('sj.convert.board')} testId="sj-convert-board" onChange={setProjectId} />
@@ -110,10 +110,10 @@ function RunHistory({ job, data }: { job: ScheduledJob; data: ScheduledJobsData 
     void readRuns(job.id).then((list) => { if (alive) setRuns(list); });
     return () => { alive = false; };
   }, [readRuns, job.id, lastId, lastStatus]);
-  if (runs === null) return <p className="m-0 px-3 pb-2 text-mini text-app-text-muted">{tr('auto.reading')}</p>;
-  if (runs.length === 0) return <p className="m-0 px-3 pb-2 text-mini text-app-text-muted" data-testid="sj-no-runs">{tr('sj.noRuns')}</p>;
+  if (runs === null) return <p className="m-0 pb-2 text-mini text-app-text-muted">{tr('auto.reading')}</p>;
+  if (runs.length === 0) return <p className="m-0 pb-2 text-mini text-app-text-muted" data-testid="sj-no-runs">{tr('sj.noRuns')}</p>;
   return (
-    <ol className="m-0 list-none px-3 pb-2" data-testid="sj-runs">
+    <ol className="m-0 list-none p-0 pb-2" data-testid="sj-runs">
       {runs.map((run) => {
         const why = [run.cause ? (KNOWN_CAUSES.has(run.cause) ? tr(`sj.cause.${run.cause}`) : run.cause) : null, run.reason, run.missedCount > 1 ? tr('sj.missed', { n: run.missedCount }) : null].filter(Boolean).join(' · ');
         const output = [run.stdout, run.stderr].filter((part): part is string => !!part && part.trim() !== '').join('\n');

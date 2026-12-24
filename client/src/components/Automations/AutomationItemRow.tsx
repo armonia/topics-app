@@ -92,7 +92,7 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
           : <Switch checked={item.enabled} disabled={blocked === 'off'} label={tr('auto.cmd.toggle', { title: item.title })} testId="automation-toggle" onChange={(on) => actions.enable(item, on)} />}
         <Chevron size={14} className="flex-none text-app-text-muted" aria-hidden="true" />
       </div>
-      {open && <div className="px-3 pb-3 pl-10 @max-3xl:pl-3" data-testid="automation-open">{children}</div>}
+      {open && <div className="px-3 pb-3 pl-10 pt-2 @max-3xl:pl-3" data-testid="automation-open">{children}</div>}
       {menu.menu}
     </li>
   );
