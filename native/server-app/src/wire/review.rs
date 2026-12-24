@@ -9,36 +9,41 @@
 //! Cards are read and written through [`Board`] (`TaskService` on the one
 //! writer), the landing columns through `server-landing` (`landing::records`).
 //!
-//! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`]
-//! and [`PreviewTexts`]. Not there on purpose: `PrWaits` (no chat can be woken,
-//! so a wait would be accepted and never answered), `CiPhase` (no land and no
-//! dispatcher: a card entered in it would never leave) and `ReviewSweep` (no
-//! door to the delivery routes of `server-tasks-api`).
+//! In the registry: [`ReviewHost`], [`ChecksGate`], [`Previews`], [`ChatWiring`],
+//! [`PreviewTexts`] and `PrWaits`. Not there on purpose: `CiPhase` (no resume: a
+//! card sent back from it would have no agent; [`ci_run`] builds one for the
+//! watch of main alone) and `ReviewSweep` (no checks round can be started).
 //!
 //! No route: every route that reaches this crate is in the router of
 //! `server-tasks-api` (card land, preview, checks) or `server-chat-api`
 //! (`/api/topics/previews`, `/api/topics/:id/preview`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use axum::Router;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::{Ctx, Db};
+use topics_server_core::{Caller, Ctx, Db, Role};
+use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
+use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_prompt::service::PromptService;
+use topics_server_review::api::ci::{self as ci_api, commit_ci_green, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
+use topics_server_shared::server::{project_scripts, quiet_mode};
+use topics_server_system_around::integrations::backlog_triage;
+use topics_server_tasks_api::own_changes_between;
 use topics_server_landing::history::{landing_files::landing_files, Git};
 use topics_server_landing::ports::{self as landing, Runner as _};
 use topics_server_landing::records::{path::find_stalled_cards, sheet};
 use topics_server_fleet::api::commands::Commands;
 use topics_server_review::api::checks as checks_api;
-use topics_server_review::api::ci::{commit_ci_green, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_review::api::preview as preview_api;
 use topics_server_review::ports::checks as cp;
@@ -65,6 +70,11 @@ pub(crate) type ChecksGate = checks_api::ChecksGate;
 
 const KILL_GRACE: Duration = Duration::from_secs(5);
 const ORPHAN_SWEEP_DELAY: Duration = Duration::from_secs(10);
+/// The timers of `onAutoLand` in `server/boot/tasks-router.ts`.
+const MAIN_WATCH_FIRST: Duration = Duration::from_secs(90);
+const MAIN_WATCH_EVERY: Duration = Duration::from_secs(600);
+/// The name Bun gives to every wake at `whenResumeAllowed`.
+const WAKES: &str = "chat wakes (owed answers, process exits, mail, sub-agents, card outcomes, goals)";
 /// `MACHINE_ROW_SQL` of `shared/board-questions.ts`, a fixed SQL fragment.
 const MACHINE_ROW_SQL: &str = "typeof(blocks) = 'text' AND (blocks LIKE '%\"kind\":\"goal-nudge\"%' OR blocks LIKE '%\"kind\":\"command-wake\"%')";
 const REMEASURE_COLUMNS: RetryColumns =
@@ -97,7 +107,7 @@ fn claimed_pids(services: &crate::Registry) -> Option<ClaimedPids> {
         return Some(given.as_ref().clone());
     }
     let commands = services.find::<Commands>()?;
-    Some(ClaimedPids(Arc::new(move || commands.list_running_script_pids())))
+    Some(ClaimedPids(Arc::new(move || commands.tracked_script_roots())))
 }
 
 /// One write on the board's writer, for a synchronous port on any thread of the
@@ -144,11 +154,13 @@ struct Inner {
     root: PathBuf,
     runs: Mutex<Vec<Arc<cp::FreezableRun>>>,
     stale_checks: checks_api::StaleChecksNoter,
+    /// Every area's routes, for the in-process chat wake.
+    routes: OnceLock<Router<Ctx>>,
 }
 
 impl ReviewHost {
     fn new(app: &Arc<App>) -> Self {
-        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default() }))
+        Self(Arc::new(Inner { app: Arc::downgrade(app), ctx: app.ctx.clone(), root: app.root.clone(), runs: Mutex::default(), stale_checks: Default::default(), routes: OnceLock::new() }))
     }
 
     fn find<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
@@ -165,6 +177,11 @@ impl ReviewHost {
 
     fn board(&self) -> Result<Arc<Board>, String> {
         self.find::<Board>().ok_or_else(|| not_wired("server-tasks::TaskService (no board)"))
+    }
+
+    /// The CI phase, once somebody puts it in the registry.
+    fn phase(&self) -> Result<Arc<ci_api::CiPhase>, String> {
+        self.find::<ci_api::CiPhase>().ok_or_else(|| not_wired("server-review::CiPhase (needs server-dispatcher resume: a card sent back would have no agent)"))
     }
 
     /// One write of the board, from a synchronous port.
@@ -249,6 +266,28 @@ impl ReviewHost {
     }
 }
 
+/// The one git question `own_changes_between` of `server-tasks-api` asks of its ports.
+fn git_ports(db: Db) -> topics_server_tasks_api::Forward<impl Fn(&str, Vec<Value>) -> topics_server_tasks_api::Answer + Send + Sync> {
+    let call = |name: &str, args: Vec<Value>| match name {
+        "constants" => Ok(json!({ "SPAWN_TIMEOUT": { "write": 120_000 } })),
+        "run_git" => {
+            let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
+            let words: Vec<String> = args.get(1).and_then(Value::as_array).map(|a| a.iter().map(|w| text(Some(w))).collect()).unwrap_or_default();
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            let ms = args.get(2).and_then(Value::as_u64).unwrap_or(120_000);
+            let out = topics_server_worktrees::api::run_git(Path::new(&text(args.first())), &words, Vec::new(), Duration::from_millis(ms));
+            Ok(json!({ "code": out.code, "stdout": out.stdout, "stderr": out.stderr }))
+        }
+        other => Err(topics_server_tasks_api::PortError::new(not_wired(other))),
+    };
+    topics_server_tasks_api::Forward { call, db }
+}
+
+/// `quietSkip`: true, and said once, on a copy that acts on nothing outside itself.
+fn quiet(what: &str) -> bool {
+    quiet_mode::quiet_skip(what, &topics_server_shared::api::process_env())
+}
+
 /// The name this machine registers itself with; `None` when it cannot be told.
 pub(super) fn hostname() -> Option<String> {
     let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
@@ -319,9 +358,8 @@ impl cp::CheckWords for ReviewHost {
     fn unit_ci_cmd(&self) -> String {
         board_contract::UNIT_CI_CHECK.1.to_string()
     }
-    /// `GATES_STEPS` is nowhere in Rust: empty, so no command is taken for a gate step and dropped.
     fn gates_steps(&self) -> Vec<String> {
-        Vec::new()
+        rounds::gates_steps()
     }
     fn delivery_stopped_note(&self) -> String {
         rework_notes::DELIVERY_STOPPED_NOTE.to_string()
@@ -480,7 +518,7 @@ impl cp::ChecksLights for ReviewHost {
         self.tell(task_id);
     }
     fn resume(&self, task_id: &str) {
-        eprintln!("[review] resume {task_id}: {}", not_wired("server-tasks-api::settleDelivery"));
+        eprintln!("[review] resume {task_id}: {}", not_wired("server-landing::LandingDesk::settle_delivery"));
     }
     fn warn(&self, line: &str) {
         eprintln!("{line}");
@@ -540,22 +578,30 @@ fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTas
 
 impl cp::ReviewDesk for ReviewHost {
     fn run_checks_gate(&self, _task_id: &str, _project_id: &str, _leg_ms: i64, _first: bool) -> cp::BoxFuture<Result<topics_server_review::api::checks::ChecksLeg, String>> {
-        Box::pin(async { refuse("server-tasks-api::runChecksGate") })
+        Box::pin(async { refuse("server-landing::LandingDesk::run_checks_gate") })
     }
     fn capture_delivery(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::capture_delivery (needs the branch and own-commit questions of server-worktrees)") })
+        Box::pin(async { refuse("server-landing::LandingDesk::capture_delivery") })
     }
     fn node_measure(&self, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-landing::NodeDeliveryMeter has no MeterPorts (nodes, tasks)") })
+        Box::pin(async { refuse("server-landing::LandingDesk::measure_node_delivery") })
     }
-    fn bounce_red(&self, _project_id: &str, _task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
-        Box::pin(async { refuse("server-tasks-api::bounceRed") })
+    fn bounce_red(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<bool, String>> {
+        let (phase, project, task) = (self.phase(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { phase?.bounce_red(&project, &task).await })
     }
-    fn after_delivery(&self, _project_id: &str, _task_id: &str) -> cp::BoxFuture<Result<(), String>> {
-        Box::pin(async { refuse("server-tasks-api::afterDelivery") })
+    fn after_delivery(&self, project_id: &str, task_id: &str) -> cp::BoxFuture<Result<(), String>> {
+        let (phase, project, task) = (self.phase(), project_id.to_string(), task_id.to_string());
+        Box::pin(async move { phase?.after_delivery(&project, &task).await })
     }
-    fn bounce_with_reason(&self, _project_id: &str, _task_id: &str, _why: &str, _no_outcome: bool) -> Result<bool, String> {
-        refuse("server-tasks-api::bounceWithReason")
+    fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
+        let phase = self.phase()?;
+        let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
+        let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+        std::thread::scope(|scope| {
+            scope.spawn(move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how))).join().map_err(|_| "the bounce stopped".to_string())
+        })
     }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
@@ -641,6 +687,10 @@ macro_rules! asynk {
         }
     };
 }
+
+// Declared here: they use `reshape!` and `asynk!`.
+mod ci_run;
+mod rounds;
 
 impl ci::Contract for ReviewHost {
     fn is_ci_check(&self, cmd: &str) -> bool {
@@ -771,105 +821,6 @@ impl ci::Board for ReviewHost {
     });
 }
 
-const RED_BOUNCE: &str = "server-shared::services::red_bounce";
-
-/// `red-bounce.ts` is in no crate yet. Every answer here keeps a card where it
-/// is: nothing is bounced, a person's word is assumed, no wait matches.
-impl ci::Rounds for ReviewHost {
-    fn max_auto_bounces(&self) -> i64 {
-        0
-    }
-    fn is_person_word(&self, _comment: &Value) -> bool {
-        true
-    }
-    fn bounces_since_human(&self, _comments: &[Value]) -> i64 {
-        i64::MAX
-    }
-    fn verdict(&self, _card: &Value, _comments: &[Value], _turn_live: bool) -> ci::BounceVerdict {
-        ci::BounceVerdict { bounce: false, round: 0, exhausted: false }
-    }
-    fn bounce_message(&self, _round: i64, _why: &str, _fail_lines: &[String]) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    fn exhausted_message(&self, _round: i64, _why: &str) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    fn scheduled_message(&self, _round: i64, _why: &str) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    fn main_red_note(&self) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    fn fresh_session_note(&self) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    /// Never empty: an empty prefix would match every reason.
-    fn inherited_wait(&self) -> String {
-        not_wired(RED_BOUNCE)
-    }
-    fn inherited_window_ms(&self) -> i64 {
-        0
-    }
-    fn inherited_check(&self, _wait_reason: Option<&str>) -> Option<String> {
-        None
-    }
-    /// True: a red that main may show is not sent back to the agent.
-    fn main_shows_red(&self, _check: &str, _main_failed: &[String]) -> bool {
-        true
-    }
-    fn inherited_red(&self, _failed: &[String], _main_failed: &[String], _others: &HashMap<String, i64>) -> Option<String> {
-        None
-    }
-    fn checks_comment(&self, _checks: &[ci::CheckRun], _commit: Option<&str>) -> String {
-        not_wired("server-shared (formatChecksComment on ci::CheckRun)")
-    }
-    fn fail_lines(&self, _checks: &[ci::CheckRun]) -> Vec<String> {
-        vec![not_wired(RED_BOUNCE)]
-    }
-    /// True: a file whose place cannot be told needs a person.
-    fn is_person_place(&self, _file: &str, _extra: &[Value]) -> bool {
-        true
-    }
-    /// A command that fails: never read as a pass.
-    fn scheduled_review_cmd(&self, _commit: &str) -> String {
-        "echo 'not wired: server-metering::review (scheduledReviewCmd)' >&2; exit 97".to_string()
-    }
-    asynk!(fn note_stale_checks<'a, 'b, 'c>(&'z self, task_id: &'a str, checks_commit: Option<&'b str>, delivery_commit: &'c str) -> () {
-        self.0.stale_checks.note(self, task_id, checks_commit, delivery_commit, |content| {
-            let added = cp::BounceDesk::add_service_comment(self, task_id, content);
-            if let Err(error) = &added {
-                eprintln!("[review] stale checks note for {task_id}: {error}");
-            }
-            added
-        });
-    });
-}
-
-impl ci::Claims for ReviewHost {
-    /// Needs `server-metering::review::ReviewPolicy`, not wired: no words, so no claim is reported.
-    fn words(&self, _comments: &[Value]) -> String {
-        String::new()
-    }
-    /// Not wired: `server-metering` keeps `claimed_main_shas` private. No claim is reported.
-    fn claimed_shas(&self, _words: &str) -> Vec<String> {
-        Vec::new()
-    }
-    /// Not wired: `server-metering` keeps `land_is_denied_in_words` private.
-    fn denies_the_land(&self, _words: &str) -> bool {
-        false
-    }
-    // Needs `server-metering::review::ReviewSystem`, not wired. `None`: could not tell.
-    asynk!(fn false_claims<'a, 'b>(&'z self, _repo: &'a str, _words: &'b str) -> Option<Vec<String>> {
-        None
-    });
-    asynk!(fn since_main<'a, 'b>(&'z self, _repo: &'a str, _commit: &'b str) -> Option<(i64, i64)> {
-        None
-    });
-    fn note(&self, _claims: &[String], _commits: i64, _files: i64) -> String {
-        not_wired("server-metering::review (mainClaimReviewNote)")
-    }
-}
-
 impl ci::LandingPath for ReviewHost {
     fn stall_minutes(&self) -> i64 {
         STALL_MINUTES
@@ -891,28 +842,11 @@ impl ci::LandingPath for ReviewHost {
     });
 }
 
-/// `server/services/integration-queue.ts` (`server-capacity`) has no Rust
-/// queue: nothing is queued, so nothing lands through it.
-impl ci::IntegrationQueue for ReviewHost {
-    fn request(&self, project_id: &str, task_id: &str) {
-        eprintln!("[review] {task_id} of {project_id} not queued: {}", not_wired("server-capacity::createIntegrationQueue"));
-    }
-    fn pending(&self, _project_id: &str) -> Vec<String> {
-        Vec::new()
-    }
-    asynk!(fn idle<'a>(&'z self, _project_id: &'a str) -> () {});
-}
-
-/// `server-system-around::integrations::integration_measure` needs a host
-/// nobody wrote: the verdict is "unmeasured", never a pass.
 impl ci::Integration for ReviewHost {
-    asynk!(fn measure<'a, 'b, 'c>(&'z self, _repo: &'a str, _cards: &'b [(String, String)], _checks: &'c [ci::ReviewCheck]) -> ci::Measure {
-        let why = not_wired("server-system-around::integrations::integration_measure::measure_integration");
-        ci::Measure { verdict: "unmeasured".into(), why: Some(why), ..ci::Measure::default() }
+    asynk!(fn measure<'a, 'b, 'c>(&'z self, repo: &'a str, cards: &'b [(String, String)], checks: &'c [ci::ReviewCheck]) -> ci::Measure {
+        ci_run::measure(self.clone(), repo, cards, checks).await
     });
 }
-
-const ENQUEUE: &str = "server-landing::enqueueLand";
 
 /// `landing-path.ts`.
 const STALL_MINUTES: i64 = 60;
@@ -943,17 +877,29 @@ impl Spawn for RunnerSpawn {
 }
 
 impl ci::Lands for ReviewHost {
-    /// Only the queue mode: the other optional doors are behind nothing that
-    /// works (`integration_repo` would feed the integration queue nobody built).
+    /// The doors this host has. No dispatcher: nothing is resumed or launched.
     fn offers(&self) -> ci::Offers {
-        ci::Offers { merge_queue_mode: true, ..ci::Offers::default() }
+        ci::Offers { integration_repo: true, merge_queue_mode: true, landed_by_pull_request: true, main_ci: true, files_between: true, dispatcher: false }
     }
     // True: a card whose turn cannot be read is left alone.
     asynk!(fn turn_is_live<'a>(&'z self, _task: &'a ci::Task) -> bool {
         true
     });
-    asynk!(fn land_direct<'a, 'b, 'c>(&'z self, _project_id: &'a str, _task_id: &'b str, _options: &'c ci::LandOptions) -> Value {
-        json!({ "error": not_wired(ENQUEUE) })
+    // The answer of `landDirect`: the ticket of the queued land, or why nothing was queued.
+    asynk!(fn land_direct<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, options: &'c ci::LandOptions) -> Value {
+        let (project, task, force, automatic) = (project_id.to_string(), task_id.to_string(), options.force, options.recheck);
+        let queued = self
+            .desk(move |desk| {
+                // The automatic land carries its last look, which needs the open turns counted.
+                if automatic {
+                    desk.try_auto_land(&project, &task)?;
+                }
+                desk.land_direct(&project, &task, force, "")
+            })
+            .await
+            .and_then(|ticket| ticket)
+            .and_then(|ticket| serde_json::to_value(ticket).map_err(|e| e.to_string()));
+        queued.unwrap_or_else(|error| json!({ "error": error }))
     });
     asynk!(fn mark_land_pending<'a>(&'z self, task_id: &'a str) -> () {
         let id = task_id.to_string();
@@ -974,8 +920,9 @@ impl ci::Lands for ReviewHost {
         let phase = serde_json::to_value(ticket.phase).ok().and_then(word)?;
         Some(ci::LandStatus { phase, outcome: ticket.outcome.and_then(|o| serde_json::to_value(o).ok()).and_then(word) })
     });
-    asynk!(fn try_auto_land<'a, 'b>(&'z self, _project_id: &'a str, _task_id: &'b str) -> ci::Got<()> {
-        refuse(ENQUEUE)
+    asynk!(fn try_auto_land<'a, 'b>(&'z self, project_id: &'a str, task_id: &'b str) -> ci::Got<()> {
+        let (project, task) = (project_id.to_string(), task_id.to_string());
+        self.desk(move |desk| desk.try_auto_land(&project, &task)).await?
     });
     asynk!(fn integration_repo<'a>(&'z self, task_id: &'a str) -> Option<String> {
         let task_id = task_id.to_string();
@@ -995,14 +942,21 @@ impl ci::Lands for ReviewHost {
         let (task_id, commit) = (task_id.to_string(), commit.to_string());
         self.desk(move |desk| desk.landed_by_pull_request(&task_id, &commit)).await?
     });
-    asynk!(fn files_between<'a, 'b, 'c>(&'z self, _task_id: &'a str, _from: &'b str, _to: &'c str) -> Option<Vec<String>> {
-        None
+    asynk!(fn files_between<'a, 'b, 'c>(&'z self, task_id: &'a str, from: &'b str, to: &'c str) -> Option<Vec<String>> {
+        // Shas are arguments of git: one that reads as an option is not asked.
+        if from.starts_with('-') || to.starts_with('-') {
+            return None;
+        }
+        let (task_id, from, to) = (task_id.to_string(), from.to_string(), to.to_string());
+        let db = self.db().clone();
+        let repo = self.desk(move |desk| desk.delivery_ref(&task_id).map(|found| found.repo_path)).await.ok().flatten()?;
+        tokio::task::spawn_blocking(move || own_changes_between(&git_ports(db), &repo, &from, &to).ok().flatten()).await.ok().flatten()
     });
     asynk!(fn resume<'a, 'b>(&'z self, _task_id: &'a str, _message: &'b str) -> ci::Got<()> {
-        refuse("server-dispatcher::TaskDispatcher::resume")
+        refuse("server-dispatcher::TaskDispatcher::resume (no dispatcher in the registry)")
     });
     asynk!(fn enter_todo<'a, 'b>(&'z self, _project_id: &'a str, task_id: &'b str) -> () {
-        eprintln!("[review] enter todo {task_id}: {}", not_wired("server-dispatcher::TaskDispatcher::on_enter_todo"));
+        eprintln!("[review] enter todo {task_id}: {}", not_wired("server-dispatcher::TaskDispatcher::on_enter_todo (no dispatcher in the registry)"));
     });
 }
 
@@ -1042,8 +996,28 @@ impl ci::Chats for ReviewHost {
             Err(_) => true,
         }
     });
-    asynk!(fn wake<'a, 'b, 'c>(&'z self, _wait_id: &'a str, _session_key: &'b str, _text: Option<&'c str>) -> ci::Got<ci::Wake> {
-        refuse("server-attention::api::chat_wake (no ChatWakePorts in wire/attention.rs)")
+    // One turn through the server's own chat route, where Bun allows a resume:
+    // not on a quiet copy, only on the primary.
+    asynk!(fn wake<'a, 'b, 'c>(&'z self, wait_id: &'a str, session_key: &'b str, text: Option<&'c str>) -> ci::Got<ci::Wake> {
+        let app = self.0.app.upgrade().ok_or("the server is closing")?;
+        if quiet(WAKES) || app.services.find::<PrimaryRole>().is_some_and(|role| !role.is_primary()) {
+            return Ok(ci::Wake::Retry);
+        }
+        let routes = self.0.routes.get_or_init(|| app.router()).clone();
+        let owner = Caller { role: Some(Role::Owner), address: std::net::Ipv4Addr::LOCALHOST.into(), via_tunnel: false, ..Caller::unknown() };
+        let host = self.clone();
+        // `chat_open` of the door: a chat that cannot be read is not given up, the route answers for it.
+        let open = Arc::new(move |key: &str| {
+            let key = key.to_string();
+            host.read_now(|db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, Option<i64>>(0)).optional())
+                .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
+        });
+        let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
+        Ok(match topics_server_attention::post::chat_door::wake_through_router(routes, app.ctx.clone(), owner, open, &target).await {
+            ChatWake::Done => ci::Wake::Done,
+            ChatWake::Retry => ci::Wake::Retry,
+            ChatWake::Gone => ci::Wake::Gone,
+        })
     });
 }
 
@@ -1108,9 +1082,8 @@ impl ev::ModelRunner for ReviewHost {
         let provider = self.provider(None)?;
         Ok(provider.connected().then(|| provider.name().to_string()))
     }
-    /// Not wired: `CHEAP_MODEL` of `server-system-around::integrations::backlog_triage` is private.
-    fn cheap_model(&self, _provider: &str) -> Option<String> {
-        None
+    fn cheap_model(&self, provider: &str) -> Option<String> {
+        backlog_triage::cheap_model(provider).map(str::to_string)
     }
     async fn complete(&self, provider: &str, prompt: &str, options: &ev::CompletionOptions) -> ev::PortResult<Option<String>> {
         let provider = self.provider(Some(provider))?;
@@ -1454,13 +1427,8 @@ impl pv::PreviewHost for ReviewHost {
     async fn touches_interface(&self, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
         Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, "main").await)
     }
-    /// The command of `TOPICS_PREVIEW_CMD`; a `package.json` script needs the
-    /// project scripts, which are not wired here.
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
-        match preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self) {
-            Some(command) if command.cmd.is_empty() => host_refuse("server-shared::server::project_scripts::run_script_argv"),
-            command => Ok(command),
-        }
+        Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
     }
     /// The memory floor of the cards is unknown, so no new server is admitted.
     async fn admit_chat_preview(&self) -> pv::HostResult<Option<String>> {
@@ -1539,11 +1507,26 @@ impl pv::PreviewHost for ReviewHost {
         }
         Ok(pids)
     }
-    /// Not wired: `server-fleet::Commands` has no door for a preview. It is not listed in the panel.
+    /// Lists the dev server in the Processes panel.
     async fn register_process(&self, entry: &preview_api::RegisteredPreview) {
-        eprintln!("[preview] {} on :{}: {}", entry.source_id, entry.port, not_wired("server-fleet: registerPreviewProcess"));
+        let Some(commands) = self.find::<Commands>() else {
+            return eprintln!("[preview] {} on :{}: {}", entry.source_id, entry.port, not_wired("server-fleet::api::commands::Commands"));
+        };
+        let entry = entry.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            commands.register_preview_process(&entry.source_id, entry.port, entry.pid.map(i64::from), &entry.command, &entry.cwd)
+        });
+        if let Err(error) = done.await {
+            eprintln!("[preview] not listed: {error}");
+        }
     }
-    async fn unregister_process(&self, _source_id: &str) {}
+    async fn unregister_process(&self, source_id: &str) {
+        let Some(commands) = self.find::<Commands>() else { return };
+        let source = source_id.to_string();
+        if let Err(error) = tokio::task::spawn_blocking(move || commands.unregister_preview_process(&source)).await {
+            eprintln!("[preview] still listed: {error}");
+        }
+    }
 
     async fn probe(&self, url: &str) -> pv::HostResult<bool> {
         Ok(matches!(tokio::time::timeout(Duration::from_secs(3), http_get(url, 0)).await, Ok(Some(_))))
@@ -1622,8 +1605,32 @@ impl pv::PreviewHost for ReviewHost {
         }
         Ok(())
     }
-    async fn post_chat_message(&self, _topic_id: &str, _content: &str, _media: &[String]) -> pv::HostResult<()> {
-        host_refuse("server-prompt::thread::Thread::append_local_message (no Thread ports wired)")
+    /// The words and the screenshot of a chat preview, as an assistant row.
+    async fn post_chat_message(&self, topic_id: &str, content: &str, media: &[String]) -> pv::HostResult<()> {
+        let Some(prompt) = self.find::<PromptService>() else { return host_refuse("server-prompt::service::PromptService") };
+        let id = topic_id.to_string();
+        let key: Option<Option<String>> = self.read(move |db| db.query_row("SELECT session_key FROM topics WHERE id = ?1", [id], |r| r.get(0)).optional()).await?;
+        let Some(key) = key.flatten().filter(|k| !k.is_empty()) else { return Ok(()) };
+        // The screenshot is served from the media folder the card previews use.
+        let images: String = media
+            .iter()
+            .map(|m| format!("\n\n![Anteprima](/media/task-previews/{})", Path::new(m).file_name().unwrap_or_default().to_string_lossy())) // allow-italian: the alt text Bun writes
+            .collect();
+        let text = format!("{content}{images}");
+        let (at, said) = (key.clone(), text.clone());
+        let stored = self
+            .db()
+            .write(move |db| Ok(prompt.thread(db).append_local_message(&at, "assistant", &said, &Default::default(), None, None)))
+            .await
+            .map_err(|e| pv::HostError(e.to_string()))?
+            .map_err(|e| pv::HostError(e.to_string()))?;
+        let message = json!({ "id": stored.get("id"), "role": "assistant", "content": text, "timestamp": stored.get("timestamp") });
+        self.0.ctx.events.publish(json!({ "type": "message", "sessionKey": key, "message": message }));
+        let preview = String::from_utf16_lossy(&content.encode_utf16().take(100).collect::<Vec<_>>());
+        self.0.ctx.events.publish(json!({
+            "type": "message:new", "topicId": topic_id, "sessionKey": key, "role": "assistant", "messageId": stored.get("id"), "content": text, "preview": preview,
+        }));
+        Ok(())
     }
 
     /// Any existing file on the card is kept, unless a person asked for a new shot.
@@ -1671,21 +1678,18 @@ impl ReviewHost {
     }
 }
 
-/// `project-scripts.ts` is empty in `server-shared`: no command comes out of
-/// these, and no install is ever run.
 impl pv::ProjectTools for ReviewHost {
-    fn install_argv(&self, _dir: &str) -> Vec<String> {
-        Vec::new()
+    fn install_argv(&self, dir: &str) -> Vec<String> {
+        project_scripts::install_argv(Path::new(dir))
     }
-    fn run_script_argv(&self, _dir: &str, _script: &str) -> Vec<String> {
-        Vec::new()
+    fn run_script_argv(&self, dir: &str, script: &str) -> Vec<String> {
+        project_scripts::run_script_argv(Path::new(dir), &[script.to_string()])
     }
-    fn package_manager_missing(&self, _dir: &str) -> bool {
-        true
+    fn package_manager_missing(&self, dir: &str) -> bool {
+        project_scripts::missing_package_manager(dir, project_scripts::which).is_some()
     }
-    /// `None`: a preview never moves to another machine without the install command.
-    fn which(&self, _bin: &str) -> Option<String> {
-        None
+    fn which(&self, bin: &str) -> Option<String> {
+        project_scripts::which(bin)
     }
 }
 
@@ -1778,6 +1782,10 @@ pub fn install(app: &Arc<App>) {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let lanes = checks_lanes(std::env::var("TOPICS_CHECKS_LANES").ok().as_deref(), cores);
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
+    let shared = Arc::new(host.clone());
+    let reader = ci_api::GhPrReader { spawn: host.capped(), cwd: app.root.to_string_lossy().into_owned() };
+    // The chat reads its open waits again at the next periodic reading of `wire/attention`.
+    app.services.put(Arc::new(PrWaits::new(app.ctx.db.clone(), Arc::new(reader), shared, Arc::new(|_| {}))));
 
     let previews = preview_api::PreviewManager::new(
         host.clone(),
@@ -1805,13 +1813,36 @@ pub fn router(_app: &Arc<App>) -> Router<Ctx> {
 }
 
 /// Said once at start: the watchers Bun arms for this area that stay off here.
-const NOT_ARMED: &str = "[review] not armed: pull request waits (not wired: server-attention::chat_wake); review sweep, auto-land sweep and the watch of main's CI (not wired: server-tasks-api::runChecksGate, server-landing::enqueueLand, server-dispatcher); periodic sweep of the checks lights (not wired: server-tasks-api::settleDelivery)";
+const NOT_ARMED: &str = "[review] not armed: review sweep (not wired: server-landing::LandingDesk::run_checks_gate, capture_delivery, measure_node_delivery, server-dispatcher resume, and so no CI phase); auto-land sweep (not wired: server-landing::LandingDesk::sweep_auto_land); periodic sweep of the checks lights (not wired: server-landing::LandingDesk::settle_delivery)";
 
 pub fn start(app: &Arc<App>) {
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| eprintln!("{NOT_ARMED}"));
     clear_dead_lights(app);
     arm_orphan_sweep(app, ORPHAN_SWEEP_DELAY);
+    if !quiet("pull request waits") {
+        if let Some(waits) = app.services.find::<PrWaits>() {
+            waits.start();
+        }
+    }
+    // Bun's watch runs inside the auto-land sweep, and quiet mode arms neither.
+    if !quiet("auto-land sweep") {
+        arm_main_watch(app, MAIN_WATCH_FIRST, MAIN_WATCH_EVERY);
+    }
+}
+
+/// The CI of main looked at, for the red no card owns: nothing else of the CI
+/// phase runs. The card it opens waits in `todo` for a dispatcher.
+fn arm_main_watch(app: &Arc<App>, first: Duration, every: Duration) -> Option<tokio::task::JoinHandle<()>> {
+    let host = app.services.find::<ReviewHost>()?;
+    let phase = ci_run::ci_phase(&host);
+    Some(tokio::spawn(async move {
+        tokio::time::sleep(first).await;
+        loop {
+            phase.watch_main_all().await;
+            tokio::time::sleep(every).await;
+        }
+    }))
 }
 
 /// Bun's boot pass of `routes/tasks-checks-delivery.ts`: no run is alive yet, so
@@ -1848,7 +1879,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use topics_server_review::ports::checks::{BounceDesk, ReviewDesk, SlotLines};
-    use topics_server_review::ports::ci::{Board, Chats, Git, Integration, LandingPath, Lands, RerunStore, Rounds};
+    use topics_server_review::ports::ci::{Board, Chats, Claims, Git, Integration, LandingPath, Lands, RerunStore, Rounds};
     use topics_server_review::ports::evidence::{ChannelBridge, TaskCards};
     use topics_server_review::ports::preview::{PreviewHost, PreviewProcess};
 
@@ -1915,6 +1946,9 @@ mod tests {
     fn repository(dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         git(dir, &["init", "-q", "-b", "main"]);
+        // The server's own merges must not depend on the runner's git identity.
+        git(dir, &["config", "user.name", "Test"]);
+        git(dir, &["config", "user.email", "test@example.invalid"]);
         std::fs::write(dir.join("work.txt"), "one\n").unwrap();
         git(dir, &["add", "work.txt"]);
         git(dir, &["commit", "-qm", "one"]);
@@ -1936,6 +1970,9 @@ mod tests {
         assert!(app.services.find::<Previews>().is_some());
         assert!(app.services.find::<ChatWiring>().is_some());
         assert!(app.services.find::<PreviewTexts>().is_some());
+        assert!(app.services.find::<PrWaits>().is_some());
+        // Not there: a card entered in it would never leave.
+        assert!(app.services.find::<ci_api::CiPhase>().is_none());
         assert!(app.services.find::<Previews>().unwrap().list_chats().is_empty());
     }
 
@@ -1950,7 +1987,8 @@ mod tests {
         // No land was ever queued: there is none to wait for and none to report.
         assert!(Lands::when_landed(&*host, "t").await.is_none());
         assert!(Lands::land_status(&*host, "t").await.is_none());
-        said(Chats::wake(&*host, "w", "s", None).await.unwrap_err());
+        // A chat nobody has is gone: nothing is posted to it.
+        assert_eq!(Chats::wake(&*host, "w", "s", None).await.unwrap(), ci::Wake::Gone);
         said(PreviewHost::admit_chat_preview(&*host).await.unwrap_err().0);
         // Signatures without an error: the answer that leaves the work where it is.
         assert!(!Rounds::verdict(&*host, &Value::Null, &[], false).bounce);
@@ -2247,10 +2285,6 @@ mod tests {
             preview_api::PreviewConfig { media_dir: folder.0.to_string_lossy().into_owned(), port_range: Some((port, port)), ..Default::default() },
         );
 
-        // Nothing says which servers are claimed: a sweep does nothing.
-        assert!(sweeper.sweep_orphans().await.is_empty());
-        assert!(server.alive());
-
         // Claimed by the panel: left alone.
         let claims = Arc::new(Mutex::new(vec![pid]));
         let shared = claims.clone();
@@ -2270,6 +2304,151 @@ mod tests {
         assert!(!server.alive());
         unsaved_work_is_there(&repo);
         assert!(arm_orphan_sweep(&app, Duration::from_secs(3600)).map(|task| task.abort()).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_red_is_read_and_worded_by_the_rules_of_the_neighbours() {
+        let folder = Folder::new("rounds");
+        let app = app(&folder);
+        let host = host(&app);
+        let h = &*host;
+        let card = json!({ "status": "review", "archived": false, "checksState": "fail", "checksCommit": "abc1234567", "deliveryCommit": "abc1234567" });
+        assert_eq!(Rounds::verdict(h, &card, &[], false), ci::BounceVerdict { bounce: true, round: 1, exhausted: false });
+        assert!(!Rounds::verdict(h, &card, &[], true).bounce);
+        let sent = json!({ "author": "system", "content": Rounds::bounce_message(h, 1, "red", &[]) });
+        let thrice = vec![sent.clone(), sent.clone(), sent.clone()];
+        assert_eq!(Rounds::verdict(h, &card, &thrice, false), ci::BounceVerdict { bounce: false, round: 0, exhausted: true });
+        // A word of a person starts the count again.
+        let person = json!({ "author": "user", "kind": "comment", "content": "try the other way" });
+        assert!(Rounds::is_person_word(h, &person) && !Rounds::is_person_word(h, &sent));
+        assert_eq!(Rounds::bounces_since_human(h, &[sent.clone(), person, sent]), 1);
+
+        let red = ci::CheckRun { name: "unit".into(), cmd: "github-ci:unit".into(), code: Some(1), tail: "x\n(fail) a > b\n(fail) a > b".into(), ..Default::default() };
+        let said = Rounds::checks_comment(h, std::slice::from_ref(&red), Some("abc1234567"));
+        assert!(said.contains("`unit`") && said.contains("abc12345"), "{said}");
+        assert_eq!(Rounds::fail_lines(h, &[red]), ["(fail) a > b"]);
+        assert!(Rounds::is_person_place(h, "client/src/a.tsx", &[]));
+        assert!(!Rounds::is_person_place(h, "server/a.ts", &[]));
+        assert!(Rounds::is_person_place(h, "server/a.ts", &[json!({ "pattern": "server/**", "why": "mine" })]));
+        assert!(Rounds::is_person_place(h, "server/a.ts", &[json!(7)]));
+        let inherited = Rounds::inherited_red(h, &["unit-ci".into()], &["unit".into()], &Default::default());
+        assert_eq!(inherited.as_deref(), Some("unit-ci"));
+        let waits = format!("{}unit-ci", Rounds::inherited_wait(h));
+        assert_eq!(Rounds::inherited_check(h, Some(&waits)).as_deref(), Some("unit-ci"));
+
+        let thread = [json!({ "author": "agent:x", "content": "It is already on main as abc1234." }), json!({ "author": "user", "content": "are you sure" })];
+        let words = Claims::words(h, &thread);
+        assert_eq!(words, "It is already on main as abc1234.");
+        assert_eq!(Claims::claimed_shas(h, &words), ["abc1234"]);
+        assert!(Claims::denies_the_land(h, &words));
+        assert!(!Claims::note(h, &["abc1234".into()], 2, 3).is_empty());
+        // Not a repository: git could not tell.
+        assert_eq!(Claims::since_main(h, &folder.0.to_string_lossy(), "abc1234").await, None);
+    }
+
+    /// The integration measure up to the CI: a card that conflicts with main goes
+    /// back, and the work in the repository of the person stays as it was.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_measure_of_a_batch_runs_in_its_own_checkout() {
+        let folder = Folder::new("measure");
+        let app = app(&folder);
+        let root = folder.0.join("worktrees");
+        app.services.put(Arc::new(ci_run::WorktreeRoot(root.clone())));
+        let host = host(&app);
+        let origin = folder.0.join("origin.git");
+        std::fs::create_dir_all(&origin).unwrap();
+        git(&origin, &["init", "-q", "--bare", "-b", "main"]);
+        let repo = folder.0.join("repo");
+        repository(&repo);
+        git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        // A branch made aside, so the dirty tree of the person is never switched.
+        let side = folder.0.join("side");
+        git(&repo, &["worktree", "add", "-q", "-b", "card", &side.to_string_lossy()]);
+        std::fs::write(side.join("work.txt"), "from the card\n").unwrap();
+        git(&side, &["commit", "-qam", "card"]);
+        let card = git(&side, &["rev-parse", "HEAD"]).trim().to_string();
+        git(&side, &["switch", "-q", "-c", "other", "main"]);
+        std::fs::write(side.join("work.txt"), "from main\n").unwrap();
+        git(&side, &["commit", "-qam", "main moved"]);
+        git(&side, &["push", "-q", "origin", "other:main"]);
+        git(&repo, &["worktree", "remove", "--force", &side.to_string_lossy()]);
+
+        let measure = Integration::measure(&*host, &repo.to_string_lossy(), &[("t1".into(), card)], &[]).await;
+        assert_eq!(measure.verdict, "empty", "{measure:?}");
+        assert_eq!(measure.conflicts.len(), 1);
+        assert!(measure.conflicts[0].why.contains("work.txt"), "{measure:?}");
+        unsaved_work_is_there(&repo);
+        assert_eq!(std::fs::read_dir(root.join("_scratch").join("integrazione")).unwrap().count(), 0);
+        let option = Integration::measure(&*host, &repo.to_string_lossy(), &[("t1".into(), "--upload-pack=x".into())], &[]).await;
+        assert_eq!(option.verdict, "unmeasured");
+    }
+
+    #[derive(Default)]
+    struct Hooks(Mutex<Vec<String>>);
+
+    impl Hooks {
+        fn did(&self, what: &str) {
+            lock(&self.0).push(what.to_string());
+        }
+    }
+
+    impl ci::QueueHooks for Hooks {
+        fn landed(&self) -> bool {
+            false
+        }
+        fn collect_ms(&self) -> Option<u64> {
+            Some(0)
+        }
+        asynk!(fn measure<'a, 'b>(&'z self, _project_id: &'a str, task_ids: &'b [String]) -> ci::Got<ci::Measure> {
+            self.did("measure");
+            Ok(ci::Measure { measured: task_ids.to_vec(), verdict: "pass".into(), commit: Some("abc1234567".into()), ..Default::default() })
+        });
+        asynk!(fn land<'a, 'b>(&'z self, _project_id: &'a str, task_id: &'b str) -> ci::Got<()> {
+            self.did(&format!("land {task_id}"));
+            Ok(())
+        });
+        asynk!(fn bounce<'a, 'b, 'c>(&'z self, _project_id: &'a str, _task_id: &'b str, _why: &'c str) -> ci::Got<()> {
+            self.did("bounce");
+            Ok(())
+        });
+        asynk!(fn give_up<'a, 'b, 'c>(&'z self, _project_id: &'a str, _task_id: &'b str, _why: &'c str) -> () {});
+        asynk!(fn still_wanted<'a, 'b>(&'z self, _project_id: &'a str, _task_id: &'b str) -> bool {
+            true
+        });
+        asynk!(fn note<'a, 'b>(&'z self, _task_id: &'a str, _text: &'b str) -> () {
+            self.did("note");
+        });
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_queue_of_the_capacity_crate_runs_on_the_hooks_of_the_phase() {
+        let hooks = Arc::new(Hooks::default());
+        let queue = ci_run::make_queue()(hooks.clone());
+        queue.request("p", "t1");
+        queue.idle("p").await;
+        assert!(queue.pending("p").is_empty());
+        assert_eq!(*lock(&hooks.0), ["measure", "note", "land t1"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_preview_is_listed_and_not_claimed_and_its_words_reach_the_chat() {
+        let folder = Folder::new("listed");
+        let app = app(&folder);
+        sql(&app, "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('c1','a','a','s1','x','x');".into()).await;
+        let host = host(&app);
+        let commands = app.services.get::<Commands>();
+        let entry = preview_api::RegisteredPreview { source_id: "t1".into(), port: 4100, pid: Some(std::process::id()), command: "bun run dev".into(), cwd: "/w".into() };
+        PreviewHost::register_process(&*host, &entry).await;
+        assert!(commands.list_running_script_pids().contains(&std::process::id()));
+        // Its own preview is what the orphan sweep is there to collect.
+        assert!(!(claimed_pids(&app.services).unwrap().0)().contains(&std::process::id()));
+        PreviewHost::unregister_process(&*host, "t1").await;
+        assert!(!commands.list_running_script_pids().contains(&std::process::id()));
+
+        PreviewHost::post_chat_message(&*host, "c1", "Ready.", &["/data/media/task-previews/shot.jpg".into()]).await.unwrap();
+        let said = column(&app, "SELECT content FROM messages WHERE session_key = 's1' AND role = 'assistant'").unwrap();
+        assert_eq!(said, "Ready.\n\n![Anteprima](/media/task-previews/shot.jpg)");
+        PreviewHost::post_chat_message(&*host, "nobody", "Ready.", &[]).await.unwrap();
     }
 
     #[test]

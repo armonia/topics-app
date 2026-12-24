@@ -91,33 +91,10 @@ fn text<'a>(row: &'a Value, key: &str) -> &'a str {
 
 // ── Frames ──────────────────────────────────────────────────────────────────
 
-/// A frame with the whole row goes out only when every paired device may see
-/// the project: the sockets here take one frame for all, and Bun decides socket
-/// by socket (`broadcastProject`). Otherwise it is withheld: a missed update is
-/// cured by a reload, a leaked name and path are not.
-fn row_frames(db: &Connection, device: Option<&str>, kind: &str, project: &Value) -> Vec<Value> {
-    let everyone = || -> rusqlite::Result<bool> {
-        let mut statement = db.prepare("SELECT id FROM devices WHERE revoked_at IS NULL")?;
-        let devices = statement.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        for id in devices.iter().map(String::as_str).chain(device) {
-            if !visibility::viewer(db, Some(id))?.sees(project) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    };
-    // A database from before devices has none to hide from.
-    let has_devices = db.query_row("SELECT 1 FROM sqlite_master WHERE name = 'devices'", [], |_| Ok(())).optional();
-    let visible = match has_devices {
-        Ok(None) => true,
-        Ok(Some(())) => everyone().unwrap_or(false),
-        Err(_) => false,
-    };
-    if !visible {
-        eprintln!("[projects] {kind} not sent: not wired: hub::broadcastProject (per-viewer fan-out)");
-        return Vec::new();
-    }
-    vec![json!({ "type": kind, "project": project, "payload_version": 1 })]
+/// The answer of a write that changed a row, with the row's frame: the host
+/// sends it window by window (`Outcome::project`).
+fn told(reply: Reply, frames: Vec<Value>, kind: &'static str, project: &Value) -> Outcome {
+    Outcome { frames, project: Some((kind, project.clone())), ..reply.into() }
 }
 
 /// `unpinProjectFromUiState`: every record loses the pin, with a new `server_seq`.
@@ -319,8 +296,7 @@ fn create(env: &Env, db: &Connection, request: &Request) -> rusqlite::Result<Out
         return Err(error);
     }
     let Some(project) = by(db, "id", &id)? else { return Err(rusqlite::Error::QueryReturnedNoRows) };
-    let frames = row_frames(db, request.device_id, "project:new", &project);
-    Ok(Outcome { reply: Reply::json(201, project), frames, raw: None })
+    Ok(told(Reply::json(201, project.clone()), Vec::new(), "project:new", &project))
 }
 
 // ── The single project ──────────────────────────────────────────────────────
@@ -506,8 +482,7 @@ fn patch(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outco
         db.execute(&sql, rusqlite::params_from_iter(values.iter()))?;
     }
     let Some(project) = by(db, "id", id)? else { return refuse(404, NOT_FOUND) };
-    let frames = row_frames(db, request.device_id, "project:updated", &project);
-    Ok(Outcome { reply: Reply::ok(project), frames, raw: None })
+    Ok(told(Reply::ok(project.clone()), Vec::new(), "project:updated", &project))
 }
 
 /// The row only: the folder, its repository and its files stay where they are.
@@ -528,7 +503,8 @@ fn delete(db: &Connection, request: &Request, id: &str) -> rusqlite::Result<Outc
         Vec::new()
     });
     frames.push(json!({ "type": "project:deleted", "project": { "id": id }, "payload_version": 1 }));
-    Ok(Outcome { reply: Reply::ok(json!({ "ok": true })), frames, raw: None })
+    let unwatch = Some(text(&doomed, "path").to_owned());
+    Ok(Outcome { frames, unwatch, ..Reply::ok(json!({ "ok": true })).into() })
 }
 
 fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool) -> rusqlite::Result<Outcome> {
@@ -547,11 +523,22 @@ fn set_archived(db: &Connection, request: &Request, id: &str, archived: bool) ->
         });
     }
     let kind = if archived { "project:archived" } else { "project:updated" };
-    frames.extend(row_frames(db, request.device_id, kind, &project));
-    Ok(Outcome { reply: Reply::ok(project), frames, raw: None })
+    Ok(told(Reply::ok(project.clone()), frames, kind, &project))
 }
 
 // ── Session defaults ────────────────────────────────────────────────────────
+
+/// `writeProjectSessionDefaults`: the five columns of a project's row. Also what
+/// a chat area asks for (`write_project_defaults` of its ports).
+pub fn write_project_defaults(db: &Connection, project_id: &str, d: &SessionDefaults) -> Result<(), String> {
+    db.execute(
+        "UPDATE projects SET session_default_provider = ?, session_default_model = ?, session_default_effort = ?, \
+         session_default_fast = ?, session_default_subagent_model = ? WHERE id = ?",
+        params![d.provider, d.model, d.effort, d.fast, d.subagent_model, project_id],
+    )
+    .map(drop)
+    .map_err(|e| e.to_string())
+}
 
 struct Defaults<'a>(&'a Connection);
 
@@ -567,14 +554,7 @@ impl DefaultsHost for Defaults<'_> {
         None
     }
     fn write_project_defaults(&self, project_id: &str, d: &SessionDefaults) -> Result<(), String> {
-        self.0
-            .execute(
-                "UPDATE projects SET session_default_provider = ?, session_default_model = ?, session_default_effort = ?, \
-                 session_default_fast = ?, session_default_subagent_model = ? WHERE id = ?",
-                params![d.provider, d.model, d.effort, d.fast, d.subagent_model, project_id],
-            )
-            .map(drop)
-            .map_err(|e| e.to_string())
+        write_project_defaults(self.0, project_id, d)
     }
 }
 
