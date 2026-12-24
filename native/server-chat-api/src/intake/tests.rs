@@ -1,0 +1,247 @@
+use serde_json::{json, Value};
+
+use super::fake::{FakePort, FakeRoute, FakeSeam};
+use super::*;
+use crate::ports::{IntakePort, ProviderInfo};
+
+fn topic() -> Value {
+    json!({ "id": "t1", "sessionKey": "topic:t1", "provider": "topics" })
+}
+
+fn world(extra: Value) -> Value {
+    let mut world = json!({ "topic": topic(), "providers": { "topics": { "name": "topics", "streaming": true } }, "provider": { "name": "topics", "streaming": true } });
+    if let (Some(into), Some(from)) = (world.as_object_mut(), extra.as_object()) {
+        into.extend(from.clone());
+    }
+    world
+}
+
+fn request(body: Value) -> ChatRequest {
+    ChatRequest { body: Some(body), ..ChatRequest::default() }
+}
+
+fn say(text: &str) -> Value {
+    json!({ "sessionKey": "topic:t1", "messages": [{ "role": "user", "content": text }] })
+}
+
+fn run(extra: Value, body: Value) -> (Outcome, FakePort) {
+    let port = FakePort::new(world(extra));
+    let outcome = intake(&port, &IntakeState::default(), request(body));
+    (outcome, port)
+}
+
+fn answered(outcome: Outcome) -> (u16, Value) {
+    match outcome {
+        Outcome::Answer(Answer::Json { status, body }) | Outcome::Queued { answer: Answer::Json { status, body }, .. } => (status, body),
+        other => panic!("not a JSON answer: {other:?}"),
+    }
+}
+
+fn names(port: &FakePort) -> Vec<String> {
+    port.recorded().iter().map(|e| e[0].as_str().unwrap_or("").to_string()).collect()
+}
+
+#[test]
+fn holds_leave_no_row() {
+    for (extra, code) in [
+        (json!({ "quiet": true }), "quiet"),
+        (json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true }), "project_paused"),
+        (json!({ "saving": { "held": true, "until": 1 } }), "saving_phase"),
+        (json!({ "saving": { "released": true } }), "saving_phase_lifted"),
+    ] {
+        let mut body = say("hello");
+        body["origin"] = "composer".into();
+        let (outcome, port) = run(extra, body);
+        let (status, answer) = answered(outcome);
+        assert_eq!((status, answer["code"].as_str()), (202, Some(code)));
+        assert!(!names(&port).contains(&"append".to_string()));
+    }
+}
+
+#[test]
+fn a_paused_project_keeps_the_body_to_send_again() {
+    let extra = json!({ "origin": { "kind": "automation", "source": "cron" }, "projectId": "p", "projectPaused": true, "agentAuth": true });
+    let (_, port) = run(extra, say("hello"));
+    let held = port.recorded().into_iter().find(|e| e[0] == "hold").map(|e| e[1].clone()).unwrap_or_default();
+    assert_eq!(held["key"], "chat:topic:t1:hello");
+    let replay: Value = serde_json::from_str(held["payload"].as_str().unwrap_or("")).unwrap_or_default();
+    assert_eq!((&replay["fromAgent"], &replay["originSource"]), (&json!(true), &json!("cron")));
+}
+
+#[test]
+fn a_sub_agents_chat_refuses_other_agents() {
+    let extra = json!({ "agentAuth": true, "subagent": { "id": "a1", "runtime": "topics" } });
+    let (status, body) = answered(run(extra, say("x")).0);
+    assert_eq!((status, body["code"].as_str()), (409, Some("subagent_chat")));
+}
+
+#[test]
+fn owed_answers_go_first_and_return_when_the_turn_does_not_start() {
+    let owed = json!({ "relay": true, "owed": { "answers": [{ "content": "yes" }] } });
+    let (outcome, port) = run(owed.clone(), say("then deploy"));
+    let Outcome::Proceed(scope) = outcome else { panic!("should proceed") };
+    assert_eq!(scope.turn_user_content, "yes\n\nthen deploy");
+    assert_eq!(scope.carried.len(), 1);
+    assert!(!names(&port).contains(&"notCarried".to_string()));
+    // The insert of the person's row fails: the answers are owed again.
+    let mut failing = owed;
+    failing["appendError"] = "disk".into();
+    let (_, port) = run(failing, say("then deploy"));
+    assert!(names(&port).contains(&"notCarried".to_string()));
+}
+
+#[test]
+fn an_answer_already_carried_is_refused() {
+    let mut body = say("yes");
+    body["questionAnswer"] = json!({ "toolCallId": "c1" });
+    let (status, answer) = answered(run(json!({ "relay": true }), body).0);
+    assert_eq!((status, answer["code"].as_str()), (409, Some("answer_not_owed")));
+}
+
+#[test]
+fn an_idle_delivery_is_queued() {
+    let mut body = say("later");
+    body["deliverWhenIdle"] = true.into();
+    let (outcome, _) = run(json!({ "streaming": { "messageId": "m" }, "lastUserText": "later" }), body);
+    let Outcome::Queued { item, answer } = outcome else { panic!("should queue") };
+    assert_eq!(item.id, "idle-uuid");
+    assert_eq!(answer, Answer::json(202, json!({ "queued": true, "steerId": "idle-uuid", "code": "queued_until_idle" })));
+}
+
+#[test]
+fn a_resend_of_a_pending_steer_gets_the_same_answer() {
+    let port = FakePort::new(world(json!({ "streaming": { "messageId": "m" }, "steerId": "s1", "steerStates": { "topic:t1 s1": { "state": "pending" } } })));
+    let state = IntakeState::default();
+    let mut body = say("more");
+    body["steer"] = true.into();
+    body["clientMessageId"] = "k".into();
+    assert_eq!(answered(intake(&port, &state, request(body.clone()))).1["steerId"], "s1");
+    assert_eq!(answered(intake(&port, &state, request(body))).1["duplicate"], true);
+}
+
+#[test]
+fn the_first_turn_pins_the_provider_and_a_checkpoint_is_marked() {
+    let mut t = topic();
+    t["provider"] = Value::Null;
+    t["projectPath"] = "/p".into();
+    let port = FakePort::new(world(json!({ "topic": t, "checkpoints": true })));
+    let Outcome::Proceed(mut scope) = intake(&port, &IntakeState::default(), request(say("  fix\n\n the  bug  "))) else { panic!("should proceed") };
+    assert_eq!(scope.turn_checkpoint_mark, Some(("/p".into(), "fix the bug".into())));
+    assert!(resolve_turn_provider(&port, &mut scope).is_none());
+    assert!(names(&port).contains(&"saveTopic".to_string()));
+}
+
+fn turn(provider: &str) -> TurnScope {
+    TurnScope {
+        session_key: "topic:t1".into(),
+        matched_topic: Some(topic()),
+        topic_provider: ProviderInfo { name: provider.into(), ..ProviderInfo::default() },
+        ..TurnScope::default()
+    }
+}
+
+#[tokio::test]
+async fn the_send_options_and_the_nudge() {
+    let port = FakePort::new(world(json!({ "ceiling": { "action": "nudge" }, "recall": "note", "claudeSessionId": "c" })));
+    let mut scope = turn("topics");
+    scope.override_model = Some("m".into());
+    scope.carried = vec![("r".into(), "a".into())];
+    let envelope = json!({ "userMessage": { "content": "hi" } });
+    let plan = prepare_send(&port, &scope, &envelope, "p", Some("turn")).await;
+    // The recall is appended to the person's words, replacing the nudge, as Bun does.
+    assert_eq!(plan.user_content, "hi\n\n<memory-recall>\nnote\n</memory-recall>");
+    assert_eq!(plan.options, json!({ "rowId": "p", "turnId": "turn", "model": "m", "messageRows": 2 }));
+    assert_eq!((plan.mode, plan.rekey_from.as_deref(), plan.marked_inline), (SendMode::Send, Some("c#0"), true));
+}
+
+#[tokio::test]
+async fn how_a_drive_settles() {
+    let port = FakePort::new(world(json!({})));
+    let plan = prepare_send(&port, &turn("claude"), &json!({ "userMessage": { "content": "x" } }), "p", None).await;
+    let mut seam = FakeSeam::default();
+    drive_outcome(&port, &mut seam, &turn("claude"), &plan, "p", DriveEnd::Done { run_id: None, not_sent: true }).await;
+    assert_eq!(seam.calls, ["undo"]);
+    let mut woken = turn("claude");
+    woken.is_woken = true;
+    let mut seam = FakeSeam::default();
+    drive_outcome(&port, &mut seam, &woken, &plan, "p", DriveEnd::Failed("WOKEN_TURN_GONE".into())).await;
+    assert_eq!(seam.calls, ["undo", "[DONE]", "close"]);
+    assert!(seam.finalized);
+    let mut seam = FakeSeam::default();
+    drive_outcome(&port, &mut seam, &turn("claude"), &plan, "p", DriveEnd::Failed("boom".into())).await;
+    assert_eq!(seam.calls.len(), 6);
+    assert_eq!(seam.calls[1], "fail p");
+    assert!(seam.calls[2].contains("failed: boom"));
+}
+
+#[tokio::test]
+async fn a_streaming_fallback_opens_the_row_and_hands_the_body_over() {
+    let port = FakePort::new(world(json!({ "http": { "status": 200, "contentType": "text/event-stream" } })));
+    let mut scope = turn("x");
+    scope.topic_provider.has_stream_http = true;
+    run_http_fallback(&port, &scope, &json!([])).await.unwrap_or_else(|_| panic!("fallback"));
+    let seen = names(&port);
+    for step in ["startStream", "broadcast", "register", "consume"] {
+        assert!(seen.contains(&step.to_string()), "{step}");
+    }
+    let tools = GatewayTools { port: &port, session_key: "topic:t1", topic_id: Some("t1".into()), partial_id: "partial-1" };
+    tools.tool_start("c", "Read", None, 3);
+    tools.tool_update("c", "half");
+    tools.tool_result("c", "done");
+    gateway_done(&port, &scope, "partial-1", "text");
+    assert!(names(&port).contains(&"unread".to_string()));
+}
+
+fn item() -> SteerItem {
+    SteerItem { id: "s1".into(), text: "more".into(), meta: SteerMeta { dispatched: true, ..SteerMeta::default() } }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_returned_steer_is_sent_again_and_gives_up_after_five_refusals() {
+    let port = FakePort::new(world(json!({})));
+    let route = FakeRoute::default();
+    let state = IntakeState::default();
+    assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::GaveUp);
+    let asked = route.asked.lock().map(|a| a.clone()).unwrap_or_default();
+    assert_eq!(asked.len(), 5);
+    assert_eq!((&asked[0]["clientMessageId"], &asked[0]["dispatched"]), (&json!("s1"), &json!(true)));
+    let route = FakeRoute::default();
+    if let Ok(mut answers) = route.answers.lock() {
+        answers.push(Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))));
+        answers.push(Ok(Answer::Sse { body: String::new() }));
+    }
+    assert_eq!(replay_returned_steer(&port, &state, &route, "topic:t1", &item()).await, ReplayOutcome::Sent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_held_turn_waits_for_the_busy_chat() {
+    let route = FakeRoute::default();
+    if let Ok(mut answers) = route.answers.lock() {
+        answers.push(Ok(Answer::json(409, json!({ "code": "stream_in_flight" }))));
+        answers.push(Ok(Answer::json(202, json!({}))));
+    }
+    resend_held_chat(&route, "topic:t1", "{\"sessionKey\":\"topic:t1\"}").await;
+    assert_eq!(route.asked.lock().map(|a| a.len()).unwrap_or(0), 2);
+}
+
+#[test]
+fn a_taken_steer_writes_its_row_and_the_hold_writes_its_panel() {
+    let port = FakePort::new(world(json!({})));
+    steered_taken(&port, &IntakeState::default(), "topic:t1", &item());
+    assert!(names(&port).contains(&"steerRow".to_string()));
+    assert!(store_user_row(&port, "topic:t1", "x", Some("k"), None).is_some());
+    assert!(paint_panel(&port, "topic:t1", &json!({ "id": "c" })).is_some());
+    settle_panel(&port, "topic:t1", &json!({ "rowId": "r", "toolCallId": "c", "question": "q" }), "yes");
+    assert!(names(&port).contains(&"toolFields".to_string()));
+    assert_eq!(port.is_streaming("topic:t1"), None);
+}
+
+#[test]
+fn a_crashed_turn_is_closed_and_answers_502() {
+    let port = FakePort::new(world(json!({})));
+    let answer = close_crashed_turn(&port, &turn("x"), Some("p"), "boom");
+    assert_eq!(answer, Answer::json(502, json!({ "error": "Gateway WS error: boom" })));
+    for step in ["endStream", "crashed", "turnEnded"] {
+        assert!(names(&port).contains(&step.to_string()), "{step}");
+    }
+}
