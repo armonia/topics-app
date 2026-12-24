@@ -55,18 +55,23 @@ async fn answer(routes: Arc<Routes>, ctx: Ctx, req: Asked) -> Response {
     }
 }
 
+/// `ctx.json({ error }, status)`, which these routes use: never stored.
+fn refusal(status: u16, message: &str) -> Response {
+    Reply::json_status(status, json!({ "error": message }))
+}
+
 /// `POST /api/agent-config/<kind>`.
 async fn config_edit(env: Arc<Env>, ctx: Ctx, kind: &'static str, body: Bytes) -> Response {
     let text = String::from_utf8_lossy(&body);
     let Ok(body) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(&text)) else {
-        return Reply::json_status(400, json!({ "error": "invalid JSON body" }));
+        return refusal(400, "invalid JSON body");
     };
     // The edit would switch a job on again in the old scheduler while Topics already runs it.
     if let Some(id) = body.get("id").and_then(Value::as_str).filter(|_| kind == "job") {
         let asked = id.to_string();
         match ctx.db.read(move |db| Ok(owned_by_topics(db, &asked).map_err(|e| e.to_string()))).await {
             Ok(Ok(false)) => {}
-            Ok(Ok(true)) => return Reply::error(409, &owned_by_topics_message(id)),
+            Ok(Ok(true)) => return refusal(409, &owned_by_topics_message(id)),
             Ok(Err(e)) => return Reply::error(500, &e),
             Err(e) => return Reply::error(500, &e.to_string()),
         }
@@ -79,7 +84,7 @@ async fn config_edit(env: Arc<Env>, ctx: Ctx, kind: &'static str, body: Bytes) -
     .await;
     match done {
         Ok(Ok(value)) => Reply::json(value),
-        Ok(Err(message)) => Reply::error(400, &message),
+        Ok(Err(message)) => refusal(400, &message),
         Err(e) => Reply::error(500, &e.to_string()),
     }
 }
@@ -89,13 +94,13 @@ async fn stale_threads(Query(query): Query<Vec<(String, String)>>) -> Response {
     let param = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let token = std::env::var("DISCORD_BOT_TOKEN").ok().filter(|t| !t.is_empty());
     let (Some(token), Some(guild)) = (token, param("guild").filter(|g| !g.is_empty())) else {
-        return Reply::error(400, "DISCORD_BOT_TOKEN and ?guild= are required");
+        return refusal(400, "DISCORD_BOT_TOKEN and ?guild= are required");
     };
     let max = param("maxAgeHours").map_or(24.0, topics_server_agents::js::parse_number);
     let max = if max.is_finite() { max } else { 24.0 };
     match stale::query(stale::API, &token, guild, topics_server_agents::js::now_ms(), max).await {
         Ok(found) => Reply::json(json!({ "stale": found })),
-        Err(e) => Reply::error(502, &format!("discord query failed: {e}")),
+        Err(e) => refusal(502, &format!("discord query failed: {e}")),
     }
 }
 

@@ -68,7 +68,8 @@ pub async fn import(ctx: &Ctx, body: &[u8], ports: Arc<dyn Ports>, host: Arc<dyn
     let read = tokio::task::spawn_blocking(move || crate::transcript::read_transcript(&provider, &path, key.as_deref(), &home, ports.as_ref())).await;
     match read {
         Err(e) => Reply::error(500, &e.to_string()),
-        Ok(TranscriptImport::Refused { status, error }) => Reply::error(status, &error),
+        // Bun answers these with `ctx.json`, which is never stored.
+        Ok(TranscriptImport::Refused { status, error }) => Reply::json_status(status, json!({ "error": error })),
         Ok(TranscriptImport::Read { session_key, messages }) => {
             let imported = messages.len();
             match host.save_local_messages(&session_key, messages).await {
