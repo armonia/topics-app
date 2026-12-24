@@ -49,7 +49,7 @@ export interface NewTabSources {
   projectWords: readonly string[];
   slashCommands: readonly string[];
   /** What can be done by name: its label, then its explanation. */
-  actions: readonly { id: string; label: string; hint: string }[];
+  actions: readonly { id: string; label: string; hint: string; /** The page of Topics it opens, when `places` has it too. */ place?: string }[];
   /** The terminal agents installed here, with what a person may call them. */
   agents: readonly { id: string; words: readonly string[] }[];
   projectPath?: string;
@@ -434,10 +434,12 @@ export function wideResults(rawText: string, index: NewTabIndex, shown: Readonly
   const text = rawText.trim();
   if (!text || isLongText(text)) return [];
   const objects = objectsNamed(text, index).map((o) => o.row);
+  // A page already proposed by its name is not proposed again as a command.
+  const opens = new Set(index.sources.actions.filter((a) => a.place && shown.has(`place:${a.place}`)).map((a) => `action:${a.id}`));
   const groups: Record<WideGroupId, NewTabCandidate[]> = {
     chats: objects.filter((r) => r.kind === 'chat'),
     projects: objects.filter((r) => r.kind === 'project'),
-    actions: actionsNamed(text, index, 'hay'),
+    actions: actionsNamed(text, index, 'hay').filter((r) => !opens.has(r.key)),
     files: filesContaining(text, index, WIDE_MAX.files),
     history: findHistoryRows(index.sources.history, { query: text }).map((row): NewTabCandidate => ({ key: `history:${row.id}`, kind: 'history', row })),
   };

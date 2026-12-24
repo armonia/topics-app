@@ -236,9 +236,9 @@ test.describe("Command Palette", () => {
     // Test 1: The palette search mechanism (shared by file results) surfaces a
     // seeded topic as an option — same option/listbox structure files use.
     await commandPalettePage.search(`E2E-CmdAlpha-${TS}`);
-    const topicOption = commandPalettePage.overlay.getByRole("option", {
-      name: new RegExp(`E2E-CmdAlpha-${TS}`),
-    });
+    const topicOption = commandPalettePage.overlay
+      .locator('[data-kind="chat"]')
+      .filter({ hasText: `E2E-CmdAlpha-${TS}` });
     await expect(topicOption).toBeVisible();
 
     // Test 2: Verify the listbox structure exists (files would appear in this same container)
@@ -359,7 +359,7 @@ test.describe("Command Palette", () => {
     await commandPalettePage.search(needle);
     await expect(commandPalettePage.overlay.getByText(/Messaggi/i)).toBeVisible();
     const hit = commandPalettePage.overlay
-      .getByRole("option")
+      .locator('[data-kind="message"]')
       .filter({ hasText: needle })
       .first();
     await hit.click();
@@ -575,7 +575,7 @@ test.describe("Command Palette", () => {
 
     // Click on the message result
     const messageOption = commandPalettePage.overlay
-      .getByRole("option")
+      .locator('[data-kind="message"]')
       .filter({ hasText: /Navigation target/ });
     await expect(messageOption).toBeVisible();
     await messageOption.click();

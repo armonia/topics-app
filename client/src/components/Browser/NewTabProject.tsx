@@ -10,12 +10,14 @@ import { Button } from '../../ui/primitives/Button';
 import type { NewTabProject as Project } from '../../lib/newtabClassify';
 import { useT } from '../../hooks/useT';
 
-export function NewTabProject({ projects, value, onChange, onClosed }: {
+export function NewTabProject({ projects, value, onChange, onClosed, tall }: {
   projects: readonly Project[];
   value: string | undefined;
   onChange: (path: string | undefined) => void;
   /** The caret goes back to the field. */
   onClosed: () => void;
+  /** The phone layout: as tall as a finger, whatever points. */
+  tall?: boolean;
 }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -36,7 +38,7 @@ export function NewTabProject({ projects, value, onChange, onClosed }: {
         expanded={open}
         title={tr('newTab.project.pick', { name })}
         testId="new-tab-project"
-        className="max-w-40 coarse:h-11"
+        className={`max-w-40 ${tall ? 'h-11' : 'coarse:h-11'}`}
       >
         <span className="min-w-0 truncate @max-xl/newtab:sr-only">{name}</span>
       </Button>

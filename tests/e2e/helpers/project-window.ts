@@ -52,4 +52,6 @@ export async function addPaneInProject(page: Page, itemTestId: string): Promise<
   const item = page.getByTestId(itemTestId).first();
   await expect(item).toBeVisible({ timeout: 5000 });
   await item.click();
+  // The tab has become what was asked for: until then it is still the empty one, with fewer commands.
+  await expect(item).toBeHidden({ timeout: 10000 });
 }

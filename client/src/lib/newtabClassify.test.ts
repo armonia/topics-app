@@ -53,6 +53,12 @@ describe('the wide list over the page', () => {
     expect(chats.rows).toHaveLength(50);
     expect(chats.rows.some((r) => shown.has(r.key))).toBe(false);
   });
+  test('a page proposed by its name is not proposed again as a command', () => {
+    const both = indexNewTab({ ...base, actions: [{ id: 'home-notifications', label: 'Notifications', hint: 'Sounds', place: 'notifications' }, { id: 'mute', label: 'Mute notifications', hint: '' }] });
+    const rows = newTabCandidates('notifications', both);
+    expect(rows[0].kind).toBe('place');
+    expect(wideResults('notifications', both, new Set(rows.map((r) => r.key))).flatMap((g) => g.rows).map((r) => r.key)).toEqual(['action:mute']);
+  });
   test('an action is found by its explanation too, and by its name in the short list', () => {
     expect(wideResults('stay open', index, shownOf('stay open')).find((g) => g.id === 'actions')?.rows).toEqual([{ key: 'action:reset-panels', kind: 'action', id: 'reset-panels' }]);
     expect(first('panels')).toEqual({ key: 'action:reset-panels', kind: 'action', id: 'reset-panels' });

@@ -382,7 +382,7 @@ test.describe("ogni modulo vive dove si usa", () => {
         await page.keyboard.press("Meta+k");
         await expect(palette).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
-      await palette.getByRole("textbox").first().fill("Strumenti MCP");
+      await palette.getByTestId("browser-new-tab-input").fill("Strumenti MCP");
       await palette.locator('[data-testid="new-tab-row"][data-value="home-tools"]').click();
       const panel = page.getByTestId("home-panel-tools");
       await expect(panel).toBeVisible();
@@ -533,7 +533,7 @@ test.describe("il calendario si apre dalla sua tessera", () => {
       await page.keyboard.press("Meta+k");
       await expect(palette).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
-    await palette.getByRole("textbox").first().fill("Calendario");
+    await palette.getByTestId("browser-new-tab-input").fill("Calendario");
     await palette.locator('[data-testid="new-tab-row"][data-value="home-calendar"]').click();
     await expect(palette).toHaveCount(0);
     const panel = page.getByTestId("home-panel-calendar");

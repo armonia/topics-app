@@ -10,6 +10,7 @@ import type { LatestFile } from '../../../shared/latest-file';
 import { filesApi } from '../lib/api';
 import { request } from '../lib/apiBase';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
+import { useHubEverRead } from '../state/hubLive';
 import { buildHistoryRows, findHistoryRows, type HistoryRange, type HistoryRowKind } from '../lib/historyRows';
 import { indexNewTab, type NewTabCandidate, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
 import { isRealUrl } from '../state/pane/browserPaneUrl';
@@ -142,6 +143,8 @@ export const NEW_TAB_PLACES = {
   system: { page: 'system-page', label: 'newTab.place.system' },
 } as const;
 export type NewTabPlaceId = keyof typeof NEW_TAB_PLACES;
+/** Pages of the hub: where it never answered they do not exist (HUBBR-04). */
+const HUB_PLACES: ReadonlySet<string> = new Set(['automations', 'agents', 'system'] satisfies NewTabPlaceId[]);
 
 /** Every project with a chat, a folder in the workspace or a window open, the
  *  most recently used first. */
@@ -191,14 +194,15 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
     .filter((p) => p.type === 'browser' && p.id !== seatPaneId && isRealUrl(p.url))
     .map((p) => ({ paneId: p.id, title: p.title ?? '', url: p.url! })), [panes, seatPaneId]);
   const history = useMemo(() => buildHistoryRows({ closedTabs, pages: visits }), [closedTabs, visits]);
+  const hub = useHubEverRead();
   const words = useMemo(() => {
     const list = (key: string) => tr(key).split(',');
     return {
       history: list('newTab.words.history'),
       project: list('newTab.words.project'),
-      places: Object.entries(NEW_TAB_PLACES).map(([id, p]): NewTabPlace => ({ id, words: [tr(p.label), ...list(`newTab.words.${id}`)] })),
+      places: Object.entries(NEW_TAB_PLACES).filter(([id]) => hub || !HUB_PLACES.has(id)).map(([id, p]): NewTabPlace => ({ id, words: [tr(p.label), ...list(`newTab.words.${id}`)] })),
     };
-  }, [tr]);
+  }, [tr, hub]);
 
   const index = useMemo(() => indexNewTab({
     chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,

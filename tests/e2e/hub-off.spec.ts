@@ -91,8 +91,9 @@ async function expectNoPaletteEntry(page: Page) {
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByTestId("command-palette");
   await expect(palette).toBeVisible();
-  await palette.getByRole("textbox").fill("Sistema");
-  await expect(page.getByTestId("palette-system")).toHaveCount(0);
+  await palette.getByTestId("browser-new-tab-input").fill("Sistema");
+  await expect(palette.getByRole("option").first(), "the field has answered").toBeVisible();
+  await expect(palette.locator('[data-value="system"]')).toHaveCount(0);
   await expect(palette).not.toContainText("agenti, allarmi e automazioni");
   await page.keyboard.press("Escape");
   await expect(palette).toBeHidden();

@@ -32,6 +32,8 @@ export interface FieldAction {
   id: string;
   label: string;
   hint: string;
+  /** The page of the field's own list it opens (`NEW_TAB_PLACES`). */
+  place?: string;
   icon: ReactNode;
   run: () => void;
 }
@@ -89,8 +91,8 @@ export function useFieldActions(seatPaneId: string | undefined): readonly FieldA
         hint: tr('newTab.action.themeNow', { name: tr(`appearance.theme.${theme === 'light' || theme === 'dark' ? theme : 'system'}`) }),
         icon: icon(theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor),
       },
-      ...(hub ? HUB.map(([id, label, hint, Icon, run]) => ({ id, label: tr(label), hint: tr(hint), icon: icon(Icon), run })) : []),
-      ...HOMES.map(([home, label, Icon]) => ({ id: `home-${home}`, label: tr(label), hint: tr(`home.palette.${home}`), icon: icon(Icon), run: () => { openHome(home); } })),
+      ...(hub ? HUB.map(([id, label, hint, Icon, run]) => ({ id, place: id === 'agent-sessions' ? 'agents' : id === 'automations' ? id : undefined, label: tr(label), hint: tr(hint), icon: icon(Icon), run })) : []),
+      ...HOMES.map(([home, label, Icon]) => ({ id: `home-${home}`, place: home, label: tr(label), hint: tr(`home.palette.${home}`), icon: icon(Icon), run: () => { openHome(home); } })),
     ];
   }, [target, copyTabLink, isMobile, hub, theme, tr]);
 }

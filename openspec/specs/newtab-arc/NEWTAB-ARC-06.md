@@ -11,7 +11,8 @@ Over the page the field SHALL also list, below its rows, everything else the
 text names: chats, projects, commands, files, the history, and the messages
 that say it. A search of the messages that did not answer SHALL say so. Every
 command of the app (theme, panels, link of the tab, forms, places of the hub)
-SHALL be found by its name.
+SHALL be found by its name, once: a page already proposed is not a command too.
+Where the hub never answered its pages SHALL NOT be proposed.
 
 #### Scenario: no key is lost
 - **GIVEN** any page with the caret in a chat

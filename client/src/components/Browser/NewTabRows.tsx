@@ -108,7 +108,7 @@ export function NewTabOption({ row, id, active, enterLabel, modLabel, forgetLabe
         </span>
         {row.detail && <span className="block truncate text-mini text-app-text-muted">{row.detail}</span>}
       </span>
-      {row.keys && <span className="flex @max-xl/newtab:hidden"><KeyHint>{row.keys}</KeyHint></span>}
+      {row.keys && <span className="flex @max-xl/newtab:hidden" data-testid="new-tab-row-keys"><KeyHint>{row.keys}</KeyHint></span>}
       {active
         ? <span className="flex @max-xl/newtab:hidden"><KeyHint on>{enterLabel}</KeyHint></span>
         : row.chat && <span className="flex gap-1 @max-xl/newtab:hidden"><KeyHint>{modLabel}</KeyHint><KeyHint>{enterLabel}</KeyHint></span>}
