@@ -76,9 +76,19 @@ export function withBunGate<T>(world: World, use: (run: (request: GateRequest) =
   setSystemTime(new Date(world.now));
   const log = console.log;
   console.log = () => {};
+  // One database for every question: what a question writes is rolled back before the next.
+  const db = openWorld(world);
   try {
-    return use((request) => runOne(world, request));
+    return use((request) => {
+      db.run("BEGIN");
+      try {
+        return runOne(db, request);
+      } finally {
+        db.run("ROLLBACK");
+      }
+    });
   } finally {
+    db.close();
     console.log = log;
     setSystemTime();
     for (const [name, value] of saved) {
@@ -89,12 +99,11 @@ export function withBunGate<T>(world: World, use: (run: (request: GateRequest) =
   }
 }
 
-function runOne(world: World, r: GateRequest): Verdict {
+function runOne(db: Database, r: GateRequest): Verdict {
   if (r.authOff) process.env.TOPICS_AUTH_OFF = "1";
   else delete process.env.TOPICS_AUTH_OFF;
   process.env.TOPICS_ALLOWED_ORIGINS = r.allowedOrigins ?? "";
 
-  const db = openWorld(world);
   const lastSeen = () => db.query("SELECT id, last_seen_at FROM devices ORDER BY id").all() as Array<{ id: string; last_seen_at: number | null }>;
   const nodes = () => (db.query("SELECT device_id FROM node_devices ORDER BY device_id").all() as Array<{ device_id: string }>).map((n) => n.device_id);
   const [seenBefore, nodesBefore] = [lastSeen(), nodes()];
@@ -116,7 +125,6 @@ function runOne(world: World, r: GateRequest): Verdict {
   try {
     refused = gate(req, server, new URL(req.url).pathname, r.method, false);
   } catch {
-    db.close();
     return { verdict: "error" };
   }
 
@@ -133,7 +141,6 @@ function runOne(world: World, r: GateRequest): Verdict {
   const effects = lastSeen().flatMap((d, i) => (d.last_seen_at === seenBefore[i]!.last_seen_at ? [] : [`touch:${d.id}`]));
   effects.push(...nodes().filter((id) => !nodesBefore.includes(id)).map((id) => `node:${id}`));
   if (effects.length) out.effects = effects;
-  db.close();
   return out;
 }
 
