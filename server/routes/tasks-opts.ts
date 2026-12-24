@@ -237,6 +237,8 @@ export interface TasksRouterOpts {
     measureNodeDeliveryBeforeReview: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
+    /** Queue the land of a card again, through every gate of the land button. */
+    relaunchLand: (projectId: string, taskId: string) => void;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
     startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;
