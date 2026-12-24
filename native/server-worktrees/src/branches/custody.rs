@@ -2,11 +2,11 @@
 //! exist nowhere else, and "cannot tell" never counts as clean.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::support::Scratch;
 use crate::api::{git, run_git, QUERY};
 use crate::cleanup::{is_worktree_junk, real_dirt_paths};
 
@@ -109,33 +109,13 @@ pub fn worktree_has_uncommitted(path: &Path, fallback: Option<(&Path, &str)>) ->
     dirty_against_branch(path, repo, branch)
 }
 
-/// A folder of our own under the temporary directory, removed when dropped.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new() -> Option<Scratch> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        let name = format!("custody-idx-{}-{nanos}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-        let dir = std::env::temp_dir().join(name);
-        std::fs::create_dir(&dir).ok()?;
-        Some(Scratch(dir))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn dirty_against_branch(path: &Path, repo: &Path, branch: &str) -> Option<bool> {
     let common = git(repo, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
     if !common.ok() {
         return None;
     }
-    let scratch = Scratch::new()?;
-    let env = vec![("GIT_INDEX_FILE".to_owned(), scratch.0.join("index").to_string_lossy().into_owned())];
+    let scratch = Scratch::new("custody-idx-")?;
+    let env = vec![("GIT_INDEX_FILE".to_owned(), scratch.path().join("index").to_string_lossy().into_owned())];
     let git_dir = common.stdout.trim();
     let work_tree = path.to_string_lossy();
     let at = |args: &[&str]| {
