@@ -58,8 +58,9 @@ impl IntakePort for Ports {
         topics_server_system_around::security::identities::parse_sender(raw).map(|_| raw.clone())
     }
 
+    /// `senderAllowed`: only the owner declares who a channel message is from.
     fn sender_allowed(&self, _identity: &Value) -> bool {
-        true
+        !self.guest
     }
 
     fn author_for_sender(&self, _sender: &Value) -> Result<Value, String> {
