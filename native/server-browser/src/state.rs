@@ -63,6 +63,8 @@ pub fn write_atomic(path: &Path, data: &[u8], private: bool) -> std::io::Result<
         if private {
             std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
         }
+        #[cfg(not(unix))]
+        let _ = private;
         opts.open(&tmp)?.write_all(data)?;
         std::fs::rename(&tmp, path)
     };
@@ -371,7 +373,7 @@ pub fn site_data_records(state: Option<&Value>) -> Vec<Value> {
     const TYPES: [&str; 3] = ["cookies", "localStorage", "indexedDB"];
     // `localeCompare` on host names: punctuation before digits before letters.
     let mut names: Vec<_> = by_name.into_iter().collect();
-    names.sort_by(|a, b| collate(&a.0).cmp(&collate(&b.0)));
+    names.sort_by_key(|a| collate(&a.0));
     names.into_iter().map(|(n, t)| json!({ "displayName": n, "types": t.iter().map(|&i| TYPES[i]).collect::<Vec<_>>() })).collect()
 }
 

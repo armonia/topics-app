@@ -100,14 +100,11 @@ async fn probe(raw: &str) -> Option<bool> {
             let all: Vec<&str> = res.headers().get_all(name).iter().filter_map(|v| v.to_str().ok()).collect();
             (!all.is_empty()).then(|| all.join(", "))
         };
+        // A 3xx without Location: its own headers decide.
         if res.status().is_redirection() {
-            match header("location") {
-                Some(loc) => {
-                    current = current.join(&loc).ok()?;
-                    continue;
-                }
-                // 3xx without Location: its own headers decide.
-                None => {}
+            if let Some(loc) = header("location") {
+                current = current.join(&loc).ok()?;
+                continue;
             }
         }
         return Some(is_framable(header("x-frame-options").as_deref(), header("content-security-policy").as_deref()));

@@ -175,3 +175,39 @@ async fn idle_contexts_then_the_browser_are_reaped() {
     assert!(engine.is_launched());
     engine.close().await;
 }
+
+/// The `chromium` engine: somebody else's browser over its WebSocket. The pane
+/// gets one tab there, and closing the pane closes that tab only.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pane_on_a_running_chromium_leaves_it_alive() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let _one = ONE.lock().await;
+    let Some(t) = Setup::new("sidecar") else { return };
+    let url = serve().await;
+    let mut theirs = tokio::process::Command::new(launch::chromium_path(None).unwrap())
+        .args(["--headless", "--no-sandbox", "--remote-debugging-port=0", "about:blank"])
+        .arg(format!("--user-data-dir={}", t.dir.join("theirs").display()))
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(theirs.stderr.take().unwrap()).lines();
+    let endpoint = loop {
+        let line = lines.next_line().await.unwrap().expect("no DevTools endpoint");
+        if let Some((_, ws)) = line.split_once("DevTools listening on ") {
+            break ws.trim().to_owned();
+        }
+    };
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
+    let engine = t.engine(|_| {});
+    engine.set_engine_hint("p", EngineKind::Chromium { cdp_endpoint: endpoint });
+    assert_eq!(engine.navigate("p", &url, None).await.unwrap().title, "T");
+    assert_eq!(engine.snapshot("p", None).await.unwrap()["elements"][0]["name"], "get");
+    assert!(!engine.is_launched(), "no browser of ours for this pane");
+    assert!(!engine.flush_storage_state("p").await);
+    assert_eq!(engine.site_data_records("p").await["supported"], false);
+    engine.destroy_context("p").await.unwrap();
+    engine.close().await;
+    assert!(theirs.try_wait().unwrap().is_none(), "their browser was closed");
+    theirs.kill().await.unwrap();
+}
