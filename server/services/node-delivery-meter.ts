@@ -23,6 +23,7 @@
 import { existsSync } from "node:fs";
 import type { ReviewCheck } from "../../shared/board";
 import type { ChecksLeg } from "./checks-gate";
+import type { DeliveryCi, ReviewWaitStore } from "./node-review-gate";
 
 /** A throwaway worktree on the planted branch. */
 export interface NodeDeliveryCheckout {
@@ -47,12 +48,15 @@ export interface NodeDeliveryCheckout {
 export interface MeasureBeforeReviewOpts {
   /** The measure got its slot and starts working now (it may have waited in the queue for it). */
   onSlot?: () => void;
-  /** Longest wait for a measure of the same card already running: past it the answer is undefined (not measured). */
+  /**
+   * Longest wait that holds no slot: for a measure of the same card already running (past it the answer is
+   * undefined, not measured), and, with `beforeSlot`, for GitHub's CI or a free slot.
+   */
   waitCeilingMs?: number;
 }
 
 interface NodeDeliveryMeterDeps {
-  readTask(taskId: string): { status: string; projectId: string; deliveryBranch: string | null; deliveryCommit: string | null } | undefined;
+  readTask(taskId: string): { status: string; projectId: string; deliveryBranch: string | null; deliveryCommit: string | null; nodeRunId?: string | null } | undefined;
   declaredChecks(projectId: string): readonly ReviewCheck[];
   checkout?: (taskId: string) => Promise<NodeDeliveryCheckout | null>;
   /** The router's own gate, pointed at the throwaway checkout. */
@@ -74,6 +78,16 @@ interface NodeDeliveryMeterDeps {
    * red inherited from main). Used by the measure BEFORE review.
    */
   redComment?: (taskId: string) => Promise<string | null>;
+  /**
+   * The measure before review asks GitHub about the delivered commit before it takes a slot, and keeps the ceiling
+   * of that wait on the card (`node-review-gate.ts`). Absent = it queues for a slot straight away.
+   */
+  beforeSlot?: {
+    ci(taskId: string): Promise<DeliveryCi>;
+    wait: ReviewWaitStore;
+    /** How often a CI still running is read again. */
+    pollMs?: number;
+  };
   log?: (line: string) => void;
   legMs?: number;
   /** Legs before giving up on a round that never settles. */
@@ -93,10 +107,17 @@ const inDelivery = (task: { status: string } | undefined): boolean => task?.stat
  */
 const AWAY_LEGS = 2;
 
+/** The queue outlasted its ceiling: the measure never got a slot. */
+const EXPIRED = Symbol("expired");
+type MeasureOutcome = string | null | undefined | typeof EXPIRED;
+
+/** How often a CI still running on the delivered commit is read again. */
+const CI_WAIT_POLL_MS = 60_000;
+
 /** A measure waiting for its slot: whoever asks for the same card meanwhile joins it. */
 interface QueuedMeasure {
   kind: "review" | "beforeReview";
-  done: Promise<string | null | undefined>;
+  done: Promise<MeasureOutcome>;
   onSlot: Array<() => void>;
 }
 
@@ -123,9 +144,21 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   const maxParallel = Math.max(1, deps.maxParallel ?? 3);
   let active = 0;
   const waiters: Array<() => void> = [];
-  async function acquire(): Promise<void> {
-    if (active < maxParallel) { active += 1; return; }
-    await new Promise<void>((resolve) => waiters.push(resolve));
+  /** `false` = `untilMs` passed while queued: no slot was taken. */
+  async function acquire(untilMs?: number): Promise<boolean> {
+    if (active < maxParallel) { active += 1; return true; }
+    return new Promise<boolean>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const take = () => { clearTimeout(timer); resolve(true); };
+      waiters.push(take);
+      if (untilMs === undefined) return;
+      timer = setTimeout(() => {
+        const at = waiters.indexOf(take);
+        if (at < 0) return;
+        waiters.splice(at, 1);
+        resolve(false);
+      }, Math.max(0, untilMs - Date.now()));
+    });
   }
   function releaseSlot(): void {
     const next = waiters.shift();
@@ -198,7 +231,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     kind: QueuedMeasure["kind"],
     onSlot: (() => void) | undefined,
     body: () => Promise<string | null | undefined>,
-  ): Promise<string | null | undefined> {
+    untilMs?: number,
+  ): Promise<MeasureOutcome> {
     const waiting = queued.get(taskId);
     if (waiting) {
       if (waiting.kind === kind) {
@@ -214,9 +248,10 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       return Promise.resolve(undefined);
     }
     const entry: QueuedMeasure = { kind, onSlot: onSlot ? [onSlot] : [], done: Promise.resolve(undefined) };
-    entry.done = (async () => {
-      await acquire();
+    entry.done = (async (): Promise<MeasureOutcome> => {
+      const got = await acquire(untilMs);
       queued.delete(taskId);
+      if (!got) return EXPIRED;
       measuring.add(taskId);
       try {
         for (const fire of entry.onSlot) fire();
@@ -232,6 +267,64 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     // Set after the first `await acquire()` above has yielded: the delete that follows it runs later.
     queued.set(taskId, entry);
     return entry.done;
+  }
+
+  /** The end of this round's wait, read from the card or written there the first time the round has to wait. */
+  function waitDeadline(taskId: string, ceilingMs: number | undefined): number | undefined {
+    const store = deps.beforeSlot?.wait;
+    const task = deps.readTask(taskId);
+    if (!store || !task || ceilingMs === undefined) return undefined;
+    const key = `${task.nodeRunId ?? ""}:${task.deliveryCommit ?? ""}`;
+    const kept = store.read(taskId);
+    if (kept?.key === key) return kept.until;
+    const until = Date.now() + ceilingMs;
+    store.write(taskId, key, until);
+    return until;
+  }
+
+  /**
+   * GitHub first, a slot only when it has nothing to say. `done` = the answer of the measure before review, with no
+   * slot taken; `queue` = measure here, giving up on the queue at `until`.
+   */
+  async function askCiFirst(taskId: string, ceilingMs: number | undefined): Promise<{ done: string | null | undefined } | { queue: number | undefined }> {
+    const gate = deps.beforeSlot!;
+    let waitSaid = false;
+    for (;;) {
+      const task = deps.readTask(taskId);
+      if (!task?.deliveryCommit || !inDelivery(task)) return { done: undefined };
+      const commit = task.deliveryCommit;
+      const ci = await gate.ci(taskId).catch((err: unknown): DeliveryCi => {
+        log(`[node-meter] ${taskId.slice(0, 8)}: CI di GitHub non letta: ${err instanceof Error ? err.message : String(err)}`);
+        return { state: "absent" };
+      });
+      // The delivery moved while GitHub answered: the answer is about another commit.
+      if (deps.readTask(taskId)?.deliveryCommit !== commit) continue;
+      const short = commit.slice(0, 8);
+      if (ci.state === "green") {
+        giveUp(taskId, `CI di GitHub verde su \`${short}\`: va in review senza rimisurarla qui`);
+        gate.wait.clear(taskId);
+        return { done: null };
+      }
+      if (ci.state === "red") {
+        if (ci.red === null) giveUp(taskId, `CI di GitHub rossa su \`${short}\` (${ci.failed.join(", ")}), ma il rosso è ereditato da main: non torna all'agente`);
+        gate.wait.clear(taskId);
+        return { done: ci.red };
+      }
+      const until = waitDeadline(taskId, ceilingMs);
+      if (until !== undefined && Date.now() >= until) {
+        const state = ci.state === "running" ? "è ancora in corso" : "non dà un esito";
+        giveUp(taskId, `attesa prima della review oltre il tetto: la CI di GitHub su \`${short}\` ${state}, va in review senza la misura`);
+        return { done: null };
+      }
+      if (ci.state === "absent") return { queue: until };
+      if (!waitSaid) {
+        waitSaid = true;
+        const end = until === undefined ? "" : ` fino alle ${new Date(until).toISOString().slice(11, 16)}Z`;
+        giveUp(taskId, `CI di GitHub in corso su \`${short}\`: la aspetto senza occupare un posto di misura${end}`);
+      }
+      const poll = gate.pollMs ?? CI_WAIT_POLL_MS;
+      await new Promise((r) => setTimeout(r, until === undefined ? poll : Math.max(0, Math.min(poll, until - Date.now()))));
+    }
   }
 
   /**
@@ -263,7 +356,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
     if (!deps.declaredChecks(first.projectId).length || !deps.checkout) return null;
     const checkout = deps.checkout;
     const redComment = deps.redComment;
-    return inSlot(taskId, "beforeReview", opts?.onSlot, async () => {
+    const body = async () => {
       try {
         const task = deps.readTask(taskId);
         if (!task || !task.deliveryBranch || !task.deliveryCommit) return null;
@@ -285,7 +378,21 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
         giveUp(taskId, `misura prima della review fallita: ${err instanceof Error ? err.message : String(err)}`);
         return null;
       }
-    });
+    };
+    for (;;) {
+      // No await without the gate: the slot is asked for in the caller's own tick.
+      const gate = deps.beforeSlot ? await askCiFirst(taskId, opts?.waitCeilingMs) : { queue: undefined };
+      if ("done" in gate) return gate.done;
+      const out = await inSlot(taskId, "beforeReview", opts?.onSlot, body, gate.queue);
+      // The queue outlasted the ceiling: the next turn asks GitHub once more and says why on the card.
+      if (out === EXPIRED) {
+        giveUp(taskId, "nessun posto di misura libero entro il tetto: ricontrollo la CI di GitHub");
+        continue;
+      }
+      // Measured: the wait of this round is over.
+      if (out !== undefined) deps.beforeSlot?.wait.clear(taskId);
+      return out;
+    }
   }
 
   async function measure(taskId: string): Promise<void> {

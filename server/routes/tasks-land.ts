@@ -4,7 +4,8 @@
 import { ciNoVerdictLandNote, realignedMeasuredNote } from "../../shared/person-copy";
 import { hostname } from "node:os";
 import { barNotQueuedWhy, clock, createLandStall, landHandToPerson } from "../services/land-stall";
-import { commitCiGreen } from "../services/commit-ci-green";
+import { commitCi, commitCiGreen } from "../services/commit-ci-green";
+import { githubRedMessage, sqliteReviewWaitStore, type DeliveryCi } from "../services/node-review-gate";
 import { REVIEWER_ANSWER_NOTE } from "../services/red-bounce";
 import { ciVerdictMissing } from "../../shared/board";
 import { FRESH_SESSION_NOTE } from "../../shared/task-comment-service";
@@ -232,8 +233,24 @@ export function createTasksLand(core: TasksCore, late: TasksLate) {
     log: (line) => console.warn(line),
   });
 
+  /** GitHub's CI of the commit a node delivery carries, with a red inherited from main told apart from the card's own. */
+  const deliveryCi = async (taskId: string): Promise<DeliveryCi> => {
+    const t = svc.get(taskId)?.task;
+    if (!t?.deliveryCommit) return { state: "absent" };
+    const repo = (await opts?.integrationRepo?.(taskId).catch(() => null)) || "";
+    const ci = await commitCi(repo, t.deliveryCommit);
+    if (ci.state !== "red") return ci;
+    const asChecks = ci.failed.map((name) => ({ name, cmd: "", ok: false, code: 1, ms: 0, timedOut: false, tail: "" }));
+    const inherited = await ciPhase.inheritedRedOf(t.projectId, { ...t, checks: asChecks }).catch(() => null);
+    return { state: "red", failed: ci.failed, red: inherited ? null : githubRedMessage(t.deliveryCommit, ci) };
+  };
+
   const nodeMeter = createNodeDeliveryMeter({
-    readTask: (taskId) => svc.get(taskId)?.task,
+    readTask: (taskId) => {
+      const t = svc.get(taskId)?.task;
+      return t && { ...t, nodeRunId: svc.nodeRunOf(taskId) };
+    },
+    beforeSlot: { ci: deliveryCi, wait: sqliteReviewWaitStore(db), pollMs: opts?.nodeCiPollMs },
     declaredChecks: (projectId) => svc.getBoardSettings(projectId).reviewChecks,
     checkout: opts?.nodeDeliveryCheckout,
     runGate: (taskId, projectId, legMs, checkout) => runChecksGate(taskId, projectId, legMs, checkout), cancelGate: (taskId) => late.cancelChecks(taskId),
