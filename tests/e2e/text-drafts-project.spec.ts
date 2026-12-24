@@ -68,9 +68,12 @@ test.describe("Drafts of a project across other projects and a reload", () => {
     await commit.fill("half a commit mess");
 
     // The sidebar tree comes first; the one of the "Files" tab is the last.
-    await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
     const editor = home.getByTestId("editor-tabs").locator(".cm-content");
-    await expect(editor).toContainText("new content", { timeout: 10_000 });
+    // Under load a click that lands while the pane is still settling selects the row and opens nothing.
+    await expect(async () => {
+      await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
+      await expect(editor).toContainText("new content", { timeout: 4_000 });
+    }).toPass({ timeout: 20_000 });
     await editor.click();
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("not saved yet");

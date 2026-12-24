@@ -58,7 +58,9 @@ test.describe("Draft of the free answer to an open question", () => {
       if (route.request().method() !== "POST") return route.fallback();
       calls += 1;
       if (calls === 1) return route.fulfill({ status: 500, body: "refused" });
-      await page.request.post(`/api/test/topics/${topicId}/session-row`, { data: { role: "user", content: "call it harbor" } });
+      // Stored as the chat route stores it: the message names its question, and that is what closes it.
+      const sent = (route.request().postDataJSON() as { messages: { content: string }[] }).messages.at(-1)!.content;
+      await page.request.post(`/api/test/topics/${topicId}/session-row`, { data: { role: "user", content: sent } });
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
     });
     expect((await pose(request, "How should we name the module?")).status()).toBe(201);

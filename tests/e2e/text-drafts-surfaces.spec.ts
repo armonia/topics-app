@@ -33,10 +33,11 @@ import {
 import { startFakeHub } from "./helpers/fake-hub";
 import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
 import { ospite } from "./helpers/ospite";
+import { openTabSheet } from "./helpers/tab-sheet";
 import { E2E_BASE, E2E_TUNNEL_BASE } from "./helpers/test-server";
 
 hermetic(test);
-test.describe.configure({ timeout: 120_000 });
+test.describe.configure({ timeout: 180_000 });
 
 const API = `${E2E_BASE}/api`;
 const SHOTS = "test-results/visual-proof";
@@ -48,18 +49,33 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize(DESKTOP);
 });
 
-/** The field at the four widths. `reopen` puts it back when a layout change dropped it. */
-async function shoot(page: Page, name: string, field: Locator, reopen?: () => Promise<void>): Promise<void> {
+const shown = (target: Locator, timeout: number) => target.waitFor({ state: "visible", timeout }).then(() => true, () => false);
+
+/** Visible now, and not dropped while the layout of a new width settles. */
+async function stays(field: Locator): Promise<boolean> {
+  return (await shown(field, 3_000)) && !(await field.waitFor({ state: "hidden", timeout: 700 }).then(() => true, () => false));
+}
+
+/**
+ * The field at the four widths. A width can move the pane to another layout and
+ * mount it again, closing the form: `reopen` opens it as a person would, and the
+ * draft has to be there again.
+ */
+async function shoot(page: Page, name: string, field: Locator, reopen: () => Promise<void>): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
   for (const size of SIZES) {
     await page.setViewportSize(size);
-    if (reopen && !(await field.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false))) await reopen();
-    await expect(field, `${name} at ${size.width}px`).toBeVisible();
-    await field.scrollIntoViewIfNeeded();
+    await expect(async () => {
+      if (!(await stays(field))) await reopen();
+      // Only when it is out of sight: scrolling to a wide editor would also move it sideways.
+      await field.evaluate((el) => {
+        const { top, bottom } = el.getBoundingClientRect();
+        if (top < 0 || bottom > window.innerHeight) el.scrollIntoView({ block: "center" });
+      }, undefined, { timeout: 2_000 });
+      await expect(field, `${name} at ${size.width}px`).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
     await page.screenshot({ path: `${SHOTS}/${name}-${size.width}.png`, animations: "disabled" });
   }
-  await page.setViewportSize(DESKTOP);
-  if (reopen && !(await field.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false))) await reopen();
 }
 
 function git(cwd: string, ...args: string[]): void {
@@ -70,8 +86,9 @@ test.describe("Drafts of a card and of a worktree", () => {
   const repo = canonicalTmpDir("e2e-draft-card");
   const board = projectIdForPath(repo);
   const description = "The export button does nothing on the second click.";
-  let worktreeId = "";
-  let topicId = "";
+  /** Two of them: the sidebar draws a section per worktree only from the second on. */
+  const worktrees: string[] = [];
+  const topics: string[] = [];
   let taskId = "";
 
   test.beforeAll(async ({ request }) => {
@@ -81,30 +98,32 @@ test.describe("Drafts of a card and of a worktree", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "init");
     const project = (await (await request.post(`${API}/projects`, { data: { name: "draft-card", path: repo } })).json()) as { id: string };
-    const made = (await (await request.post(`${API}/worktrees`, { data: { project_id: project.id, mode: "branch", base_ref: "main" } })).json()) as { id: string };
-    worktreeId = made.id;
-    let absPath = "";
-    await expect.poll(async () => {
-      const row = (await (await request.get(`${API}/worktrees/${worktreeId}`)).json()) as { status: string; absPath: string };
-      absPath = row.absPath;
-      return row.status;
-    }, { timeout: 20_000 }).toBe("ready");
-    writeFileSync(`${absPath}/count.txt`, "one\ntwo\nTHREE\nfour\n");
-    git(absPath, "commit", "-qam", "count up to four");
-    topicId = (await createTopic(request, "Export fix", { projectPath: repo, worktreeId })).id;
+    for (const name of ["Export fix", "Import fix"]) {
+      const { id } = (await (await request.post(`${API}/worktrees`, { data: { project_id: project.id, mode: "branch", base_ref: "main" } })).json()) as { id: string };
+      worktrees.push(id);
+      let absPath = "";
+      await expect.poll(async () => {
+        const row = (await (await request.get(`${API}/worktrees/${id}`)).json()) as { status: string; absPath: string };
+        absPath = row.absPath;
+        return row.status;
+      }, { timeout: 20_000 }).toBe("ready");
+      writeFileSync(`${absPath}/count.txt`, "one\ntwo\nTHREE\nfour\n");
+      git(absPath, "commit", "-qam", "count up to four");
+      topics.push((await createTopic(request, name, { projectPath: repo, worktreeId: id })).id);
+    }
     const task = await request.post(`${API}/boards/${board}/tasks`, {
       data: { text: "Fix the export button", description, status: "todo" },
       headers: { "X-Topics-Action-Origin": "interface" },
     });
     expect(task.ok()).toBe(true);
     taskId = ((await task.json()) as { id: string }).id;
-    expect((await request.post(`${API}/test/tasks/${taskId}/bind-topic`, { data: { topicId } })).ok()).toBe(true);
+    expect((await request.post(`${API}/test/tasks/${taskId}/bind-topic`, { data: { topicId: topics[0] } })).ok()).toBe(true);
   });
 
   test.afterAll(async ({ request }) => {
     if (taskId) await deleteTask(request, board, taskId);
-    if (topicId) await deleteTopic(request, topicId);
-    if (worktreeId) await request.delete(`${API}/worktrees/${worktreeId}`).catch(() => {});
+    for (const id of topics) await deleteTopic(request, id);
+    for (const id of worktrees) await request.delete(`${API}/worktrees/${id}`).catch(() => {});
     removeTmpDir(repo);
   });
 
@@ -126,10 +145,11 @@ test.describe("Drafts of a card and of a worktree", () => {
     const field = page.getByRole("textbox", { name: "Descrizione" });
     const edit = async () => {
       const drawer = page.getByTestId("task-detail-drawer");
+      const section = drawer.getByTestId("task-section-desc");
       const body = drawer.getByTestId("task-desc-body");
-      if (!(await body.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) {
-        await drawer.getByTestId("task-section-desc").click();
-      }
+      if (!(await shown(section, 2_000))) await drawer.getByTestId("task-details-toggle").click();
+      await expect(section).toBeVisible();
+      if (!(await shown(body, 1_000))) await section.click();
       await body.click();
     };
     await openCard(page);
@@ -166,10 +186,10 @@ test.describe("Drafts of a card and of a worktree", () => {
 
   test("the first message of a new topic in a worktree", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TDRAFT-01" });
-    await seedProjectInnerChats(request, repo, [topicId]);
+    await seedProjectInnerChats(request, repo, topics);
     const field = page.getByRole("dialog").getByPlaceholder("What do you want the agent to do first?");
     const openDialog = async () => {
-      const add = page.getByTestId(`worktree-new-topic-${worktreeId}`);
+      const add = page.getByTestId(`worktree-new-topic-${worktrees[0]}`);
       if (!(await add.waitFor({ state: "attached", timeout: 5_000 }).then(() => true, () => false))) {
         await page.locator('[data-testid^="project-toggle-"]').first().click();
       }
@@ -183,7 +203,7 @@ test.describe("Drafts of a card and of a worktree", () => {
     await field.fill(text);
     await page.reload();
     await openDialog();
-    await shoot(page, "new-topic", field);
+    await shoot(page, "new-topic", field, openDialog);
     await expect(field).toHaveValue(text);
   });
 });
@@ -196,7 +216,12 @@ test("the system prompt in the chat settings", async ({ page, request }) => {
     await resetPaneStore(request, [id]);
     const field = page.getByRole("textbox", { name: "System prompt" });
     const openSettings = async () => {
-      await page.locator('[role="main"]').getByText(name).first().dispatchEvent("contextmenu");
+      if ((page.viewportSize()?.width ?? 0) < 768) {
+        await page.goto(`/topic/${id}`);
+        await openTabSheet(page, page.getByTestId("mobile-pane-title").first());
+      } else {
+        await page.locator('[role="main"]').getByText(name).first().dispatchEvent("contextmenu");
+      }
       await page.locator("button").filter({ hasText: /^(Impostazioni della chat|Chat settings)$/ }).click();
       await expect(field).toBeEditable();
     };
@@ -208,7 +233,7 @@ test("the system prompt in the chat settings", async ({ page, request }) => {
     await page.reload();
     await openTopic(page, new RegExp(name));
     await openSettings();
-    await shoot(page, "chat-settings", field);
+    await shoot(page, "chat-settings", field, openSettings);
     await expect(field).toHaveValue(text);
   } finally {
     await deleteTopic(request, id);
@@ -227,9 +252,11 @@ test("the address half typed in an empty browser tab", async ({ page, request })
     await seedProjectPane(request, dir);
     const field = page.locator('[data-browser-pane="draft-newtab"]').getByTestId("browser-new-tab-input");
     const openTab = async () => {
-      if (await field.isVisible()) return;
-      await page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first().click({ timeout: 15_000 });
+      if (!(await field.isVisible())) await page.locator(`[data-pane-id="project:${encodeURIComponent(dir)}"]`).first().click({ timeout: 15_000 });
       await expect(field).toBeVisible({ timeout: 15_000 });
+      // A fresh tab opens its own sheet over the page: a click on the field puts it away.
+      if (await shown(page.getByTestId("tab-sheet"), 3_000)) await field.click();
+      await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
     };
     await goToApp(page);
     await openTab();
@@ -237,7 +264,7 @@ test("the address half typed in an empty browser tab", async ({ page, request })
     await field.fill(text);
     await page.reload();
     await openTab();
-    await shoot(page, "new-tab", field);
+    await shoot(page, "new-tab", field, openTab);
     await expect(field).toHaveValue(text);
   } finally {
     await deleteTopic(request, id);
@@ -262,7 +289,7 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
       }
       await expect(home).toBeVisible({ timeout: 20_000 });
       // With a draft the file is already back as a tab; without one it has to be opened again.
-      if (await editor.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) return;
+      if (await shown(editor, 5_000)) return;
       await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
       await expect(editor).toBeVisible({ timeout: 10_000 });
     };
@@ -274,7 +301,7 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
     await expect(editor).toContainText("still");
     await page.reload();
     await openFile();
-    await shoot(page, "editor", editor);
+    await shoot(page, "editor", editor, openFile);
     await expect(editor).toContainText("A paragraph nobody saved yet, still");
   } finally {
     await cleanupFileProject(request, project);
@@ -315,7 +342,7 @@ test("the instructions of an agent's chat", async ({ page, request }) => {
   await field.fill(text);
   await page.reload();
   await openEditor();
-  await shoot(page, "agent-chat", field);
+  await shoot(page, "agent-chat", field, openEditor);
   await expect(field).toHaveValue(text);
 });
 
@@ -332,7 +359,9 @@ test("the note on an automation", async ({ page, request }) => {
     const pane = page.getByTestId("automations-pane");
     const field = page.getByTestId("automation-vote-text");
     const openNote = async () => {
-      if (!(await pane.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false))) await page.getByTestId("sidebar-automations").click();
+      if (!(await shown(pane, 5_000))) {
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "automations" } })));
+      }
       const detail = page.getByTestId("automation-detail");
       if (!(await detail.isVisible())) await pane.locator('[data-testid="automation-row"][data-key="cron:job-docs"]').click({ timeout: 20_000 });
       await detail.getByTestId("automation-vote-cambia").click();
@@ -344,7 +373,7 @@ test("the note on an automation", async ({ page, request }) => {
     await field.fill(text);
     await page.reload();
     await openNote();
-    await shoot(page, "automation-note", field);
+    await shoot(page, "automation-note", field, openNote);
     await expect(field).toHaveValue(text);
   } finally {
     await hub.close();
@@ -378,7 +407,7 @@ test("the comment and the text of a card shared with a guest", async ({ page, re
     await text.fill("Pick the photos for the home page and the");
     await comment.fill("The third one is too dark, maybe");
     await openEditor();
-    await shoot(page, "guest-card", text);
+    await shoot(page, "guest-card", text, openEditor);
     await expect(text).toHaveValue("Pick the photos for the home page and the");
     await expect(comment).toHaveValue("The third one is too dark, maybe");
   } finally {
