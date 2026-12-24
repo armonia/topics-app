@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
 import { Building2, Github, Link as LinkIcon, Mail, MapPin } from 'lucide-react';
 import { useLocale, useT } from '@/hooks/useT';

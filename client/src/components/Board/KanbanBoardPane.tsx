@@ -7,6 +7,7 @@
  * Review column (approve → done / reject → in_progress). Talks only to the
  * project-scoped board API (client/src/lib/board.ts).
  */
+import '../../lib/i18n-board-words';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
 import { useHeldDraft } from './useHeldDraft';
@@ -74,7 +75,7 @@ import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { CREATED_FLASH_MS, PRIORITY_DOT, PRIORITY_LABEL, TOOLBAR_CONTROL_H, TOOLBAR_ICON_W, type BoardFilters, type LiveUsage, type OpenTask } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
-import { boardCollision } from './format';
+import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
 import { Card } from './Card';
 import { taskActionWord } from './taskActionWords';
