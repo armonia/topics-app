@@ -7,7 +7,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::files::part;
-use crate::{field, fail, ok, paths, project_path, Answer, Body, FileSlice, Host, Request, Response};
+use crate::{field, fail, json_status, ok, paths, project_path, Answer, Body, ContextTopic, ContextTopics, FileSlice, FormPart, Host, Request, Response};
 
 const MAX_UPLOAD: usize = 10 * 1024 * 1024;
 const MULTIPART_SLACK: u64 = 64 * 1024;
@@ -24,6 +24,9 @@ pub(crate) fn route(host: &dyn Host, request: &Request, route: (&str, &str)) -> 
         ("GET", "/api/media") => serve,
         ("POST", "/api/upload-image") => upload_image,
         ("POST", "/api/upload") => upload,
+        // Without the topic store these two are not this library's to answer.
+        ("DELETE", "/api/context-file") if host.context_topics().is_some() => delete_context_file,
+        ("POST", "/api/context-upload") if host.context_topics().is_some() => context_upload,
         _ => return None,
     };
     Some(handler(host, request))
@@ -99,6 +102,9 @@ fn removed(host: &dyn Host, request: &Request) -> Answer {
     Ok(ok(json!({ "removedAt": at })))
 }
 
+// SECURITY (inherited from `isPathAllowed`): the real path is checked only for
+// secrets, not for staying inside a media folder, so a symlink planted in one
+// (an agent's workspace) is served wherever it points.
 fn is_media_path(host: &dyn Host, path: &Path) -> bool {
     let shown = paths::text(path);
     !paths::is_secret(&shown)
@@ -248,24 +254,89 @@ fn upload(host: &dyn Host, request: &Request) -> Answer {
     if file.data.len() > MAX_UPLOAD {
         return Err(too_large());
     }
-    // One underscore per UTF-16 unit, as the JavaScript replace does.
-    let safe: String = name
-        .chars()
+    let safe = safe_name(name);
+    refuse_active(&safe, file)?;
+    let path = store(host, &safe, &file.data).map_err(|e| fail(500, format!("Upload failed: {e}")))?;
+    Ok(ok(json!({ "path": path, "filename": name, "size": file.data.len() })))
+}
+
+/// One underscore per UTF-16 unit, as the JavaScript replace does.
+fn safe_name(name: &str) -> String {
+    name.chars()
         .flat_map(|c| {
             let keep = c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
             std::iter::repeat_n(if keep { c } else { '_' }, if keep { 1 } else { c.len_utf16() })
         })
-        .collect();
-    let served = mime_type(&safe);
+        .collect()
+}
+
+fn refuse_active(safe: &str, file: &FormPart) -> Result<(), Response> {
+    let served = mime_type(safe);
     // Bun derives the type of a part from its file name: the declared one counts only if the name says nothing.
     let declared = match normalize_mime(file.content_type.as_deref().unwrap_or_default()) {
         t if t.is_empty() => normalize_mime(&served),
         t => t,
     };
-    if is_active(&safe, &declared, &served) {
+    if is_active(safe, &declared, &served) {
         let shown = if declared.is_empty() { "unknown" } else { &declared };
         return Err(fail(400, format!("File type not allowed: {shown}. Active content (HTML, SVG, scripts) cannot be stored here.")));
     }
-    let path = store(host, &safe, &file.data).map_err(|e| fail(500, format!("Upload failed: {e}")))?;
+    Ok(())
+}
+
+// --- context files -----------------------------------------------------------
+
+fn topics<'a>(host: &'a dyn Host) -> Result<&'a dyn ContextTopics, Response> {
+    host.context_topics().ok_or_else(|| fail(501, "not wired: topics"))
+}
+
+/// The topic and its folder. The folder is derived from an id that was looked up,
+/// never from a path of the caller.
+fn context_topic(host: &dyn Host, raw: Option<&str>) -> Result<(String, PathBuf), Response> {
+    let id = raw.filter(|id| !id.is_empty()).ok_or_else(|| fail(400, "topicId required"))?;
+    // A single segment, judged before anything touches the disk.
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-')) {
+        return Err(fail(400, "invalid topicId"));
+    }
+    match topics(host)?.topic(id).map_err(|e| fail(500, e))? {
+        ContextTopic::Missing => Err(fail(404, "not found")),
+        ContextTopic::Coordinator => Err(json_status(403, json!({ "error": "the global coordinator cannot use generic context-file storage", "code": "orchestrator_topic_invariant" }))),
+        ContextTopic::Ordinary => Ok((id.to_owned(), paths::join(&host.context_dir(), id))),
+    }
+}
+
+fn delete_context_file(host: &dyn Host, request: &Request) -> Answer {
+    let body = request.json();
+    let (id, directory) = context_topic(host, body["topicId"].as_str())?;
+    let file = field(&body, "filePath").filter(|raw| {
+        let resolved = paths::resolve(raw);
+        resolved != paths::resolve(&directory) && paths::is_inside(&resolved, &directory)
+    });
+    let file = file.ok_or_else(|| fail(400, "filePath must be inside this topic's context storage"))?;
+    // The record only: as in Bun, the file itself stays on disk.
+    topics(host)?.remove_file(&id, file).map_err(|e| fail(500, e))?;
+    Ok(ok(json!({ "ok": true })))
+}
+
+fn context_upload(host: &dyn Host, request: &Request) -> Answer {
+    let Body::Form(parts) = &request.body else {
+        return Err(fail(500, "Upload failed: not a multipart body"));
+    };
+    let id = part(parts, "topicId").filter(|p| p.file_name.is_none()).map(|p| String::from_utf8_lossy(&p.data).into_owned());
+    let target = context_topic(host, id.as_deref());
+    let file = part(parts, "file").and_then(|p| p.file_name.as_deref().map(|name| (p, name)));
+    let (file, name) = file.ok_or_else(|| fail(400, "file required"))?;
+    let (id, directory) = target?;
+    let safe = safe_name(name);
+    refuse_active(&safe, file)?;
+    // 400 and not 413, unlike `/api/upload`: clients read the code.
+    if file.data.len() > MAX_UPLOAD {
+        return Err(fail(400, "File too large. Maximum size is 10MB."));
+    }
+    let failed = |e: String| fail(500, format!("Upload failed: {e}"));
+    fs::create_dir_all(&directory).map_err(|e| failed(e.to_string()))?;
+    let path = paths::text(&directory.join(format!("{}-{safe}", now_ms())));
+    fs::write(&path, &file.data).map_err(|e| failed(e.to_string()))?;
+    topics(host)?.add_file(&id, &path).map_err(failed)?;
     Ok(ok(json!({ "path": path, "filename": name, "size": file.data.len() })))
 }
