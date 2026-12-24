@@ -9,8 +9,14 @@ import { basename } from "path";
 import type { Node, Redirect, Word } from "unbash";
 import { OPAQUE_VARIABLE, wordSkeleton } from "./rm-guard-opaque";
 
-/** Text on stdin. `known` is false when a piece could not be read: it then stands in `source` as an opaque variable. */
-export type Feed = { source: string; known: boolean };
+/**
+ * Text on stdin. `known` is false when a piece could not be read: it then stands
+ * in `source` as an opaque variable. `tooLong` text was dropped: no shell may read it.
+ */
+export type Feed = { source: string; known: boolean; tooLong?: boolean };
+
+/** A pipe whose groups copy their input twice doubles the text at each step: past this length it is not kept. */
+const MAX_FED_TEXT = 128 * 1024;
 
 /** One piece nobody read, and the output of a command nobody read: lines of its own. */
 const UNKNOWN: Feed = { source: OPAQUE_VARIABLE, known: false };
@@ -48,7 +54,9 @@ function wordsFeed(words: Word[], literal: Literal): Feed {
 }
 
 function joinFeeds(feeds: Feed[]): Feed {
-  return { source: feeds.map((f) => f.source).join(""), known: feeds.every((f) => f.known) };
+  const known = feeds.every((f) => f.known);
+  if (feeds.some((f) => f.tooLong) || feeds.reduce((sum, f) => sum + f.source.length, 0) > MAX_FED_TEXT) return { source: "", known, tooLong: true };
+  return { source: feeds.map((f) => f.source).join(""), known };
 }
 
 /** The text a heredoc or here-string hands over, or null for any other redirect. */
