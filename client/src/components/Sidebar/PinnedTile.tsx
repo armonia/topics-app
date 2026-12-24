@@ -74,6 +74,9 @@ function ExpandChevron({ expanded }: { expanded: boolean }) {
  *  bordo, e il bordo si accende solo da selezionata. */
 const TINT_SURFACE = 0.1;
 
+/** What a grid tile shows only once it has room for it beside its icon. */
+const WIDE_TILE_ONLY = 'hidden @min-[76px]/tile:flex';
+
 /**
  * Una tessera dei Fissati.
  *
@@ -579,7 +582,7 @@ export function PinnedTile({
             // goes is the HINT, not the behaviour: the tile still opens on
             // click, and the identity keeps the middle. The same number is
             // `PINNED_GRID_PX.chevronMin`, which the fit rule reads.
-            isRow ? '' : 'hidden @min-[76px]/tile:flex'
+            isRow ? '' : WIDE_TILE_ONLY
           }`}
         >
           <ExpandChevron expanded={expanded} />
@@ -731,7 +734,7 @@ export function PinnedTile({
           }`}
         >
           {askingChats.length > 0 && (
-            <span className={isRow ? 'flex' : 'hidden @min-[76px]/tile:flex'}>
+            <span className={isRow ? 'flex' : WIDE_TILE_ONLY}>
               <QuestionsChip topicIds={askingChats} nameOf={nameOf} onFill={!!tier} />
             </span>
           )}
