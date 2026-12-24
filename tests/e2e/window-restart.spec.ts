@@ -42,10 +42,13 @@ const inProject = (page: Page, id: string) => page.getByTestId("project-window")
 const editorOf = (page: Page) => page.getByTestId("file-pane").locator(".cm-content").filter({ visible: true });
 const tearOff = (page: Page, id: string) =>
   page.evaluate((paneId) => window.dispatchEvent(new CustomEvent("topics:tear-off", { detail: { paneIds: [paneId] }, cancelable: true })), id);
-/** The tabs the server knows in a torn-off group, by group. */
+/** The tabs the server knows in a torn-off group, by group. A tab can still name
+ *  a group that is over: it is in the main window then (`resolvePaneSpace`). */
 async function tornOff(request: APIRequestContext): Promise<Record<string, string>> {
-  const { value } = await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).json() as { value: { panes: Record<string, { spaceId?: string }> } };
-  return Object.fromEntries(Object.entries(value.panes).flatMap(([id, p]) => (p.spaceId?.startsWith("space:window-") ? [[p.spaceId, id]] : [])));
+  const { value } = await (await request.get(`${E2E_BASE}/api/ui-state/pane-store-v2`)).json() as
+    { value: { panes: Record<string, { spaceId?: string }>; spaces?: Record<string, { deleted?: boolean }> } };
+  const alive = (space: string) => !!value.spaces?.[space] && !value.spaces[space].deleted;
+  return Object.fromEntries(Object.entries(value.panes).flatMap(([id, p]) => (p.spaceId?.startsWith("space:window-") && alive(p.spaceId) ? [[p.spaceId, id]] : [])));
 }
 
 for (const windows of [0, 4, 5, 9]) {
