@@ -56,18 +56,18 @@ Il port di S1 aspetta l'unione della PR #5282.
 ## Barra di ciascuna fetta, oltre a quella comune
 
 ### S1. Porta d'ingresso
-- [ ] Il server Rust ascolta, serve bundle e SPA, inoltra a Bun HTTP, SSE e
+- [x] Il server Rust ascolta, serve bundle e SPA, inoltra a Bun HTTP, SSE e
       WebSocket senza bufferizzare.
-- [ ] Bun riceve l'indirizzo vero del chiamante solo dal front (canale privato o
+- [x] Bun riceve l'indirizzo vero del chiamante solo dal front (canale privato o
       segreto per avvio); da chiunque altro lo ignora. I casi LAN di
       `boundary.test.ts` sono verdi.
 - [x] Casi su Bun: SSE di `/api/chat` consegnato pezzo per pezzo, frame binari
       del terminale, compressione verso un dispositivo appaiato, indirizzo vero
       del chiamante.
-- [ ] Nuovi casi: TLS, listener del tunnel.
-- [ ] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
+- [x] Nuovi casi: TLS, listener del tunnel.
+- [x] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
       protezioni della 200).
-- [ ] Se il front muore, il riavvio riporta il servizio senza perdere turni.
+- [x] Se il front muore, il riavvio riporta il servizio senza perdere turni.
 - [ ] Sovraccosto misurato: PSS del front e ms aggiunti per richiesta.
 
 ### S2. Cancello di accesso
