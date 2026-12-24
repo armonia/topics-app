@@ -4046,6 +4046,8 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "topics-server-core",
+ "topics-server-metering",
+ "topics-server-shared",
  "tower",
  "url",
 ]
