@@ -112,6 +112,8 @@ pub(super) struct Ports {
     pub headers: HeaderMap,
     /// The paired device that asks, `None` on this computer.
     pub device: Option<String>,
+    /// A guest of a shared chat: never whoever administers the machine.
+    pub guest: bool,
     /// A request the server built itself: it carries no `Host`.
     pub internal: bool,
     pub live: Mutex<Live>,
@@ -120,7 +122,7 @@ pub(super) struct Ports {
 }
 
 impl Ports {
-    pub fn new(app: Arc<App>, headers: HeaderMap, loopback: bool, device: Option<String>) -> Result<Self, String> {
+    pub fn new(app: Arc<App>, headers: HeaderMap, loopback: bool, device: Option<String>, guest: bool) -> Result<Self, String> {
         let prompt = app.services.find::<PromptService>().ok_or("not wired: server-prompt::PromptService")?;
         let path = app
             .ctx
@@ -133,7 +135,7 @@ impl Ports {
         db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
         let internal = loopback && !headers.contains_key(header::HOST);
-        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, internal, live: Mutex::default(), unsaved: Arc::default() })
+        Ok(Self { app, prompt, db: Mutex::new(db), headers, device, guest, internal, live: Mutex::default(), unsaved: Arc::default() })
     }
 
     pub fn header(&self, name: &str) -> Option<String> {
