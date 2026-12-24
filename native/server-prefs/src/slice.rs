@@ -224,7 +224,8 @@ fn try_answer(env: &Env, route: &Route, req: &Request<'_>, body: &[u8]) -> Optio
     let now = js::now_ms();
     match route {
         Route::VapidKey => ok(push::public_key(data)?),
-        Route::PushDevices => ok(with_db(db_path, |db| push::devices(db, req.param("deviceId").as_deref()).ok())?),
+        // Each person sees their own devices: who is asking is not known here.
+        Route::PushDevices => Some(Answer::Forward),
         Route::Notifications => ok(with_db(db_path, |db| notifications::list(db, req.param("limit").as_deref(), req.param("before").as_deref()).ok())?),
         Route::ClientTrace => {
             if req.method != "POST" {

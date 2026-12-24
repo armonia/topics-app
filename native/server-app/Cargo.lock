@@ -4013,6 +4013,7 @@ dependencies = [
  "libc",
  "p256",
  "regex",
+ "reqwest",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -4022,6 +4023,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "topics-server-core",
+ "topics-server-metering",
  "tower",
  "url",
 ]

@@ -24,6 +24,11 @@ fn every_spelling_of_an_inner_address_is_private() {
         "https://0x7f.1/",
         "https://0177.0.0.1/",
         "https://127.0.0.1./",
+        "https://[fc00::1]/",
+        "https://192.0.0.8/",
+        "https://198.19.0.1/",
+        "https://224.0.0.1/",
+        "https://255.255.255.255/",
     ]
     .into_iter()
     .filter(|url| !private(url))
@@ -33,7 +38,7 @@ fn every_spelling_of_an_inner_address_is_private() {
 
 #[test]
 fn a_public_address_stays_public() {
-    for url in ["https://[::ffff:8.8.8.8]/", "https://[2606:4700::1111]/", "https://example.com./", "https://8.8.8.8/"] {
+    for url in ["https://[::ffff:8.8.8.8]/", "https://[2606:4700::1111]/", "https://example.com./", "https://8.8.8.8/", "https://fcbarcelona.com/", "https://fd-shop.example/", "https://192.0.2.1/"] {
         assert!(!private(url), "{url} refused");
     }
 }

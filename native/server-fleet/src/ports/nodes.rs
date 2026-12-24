@@ -155,6 +155,8 @@ pub trait DiskHost: Send + Sync {
     /// The throwaway folders the temp rule judges.
     fn temp_folders(&self) -> Vec<PathBuf>;
     fn now_ms(&self) -> i64;
+    /// Who holds what on this machine now; `None` when it cannot be read whole.
+    fn read_use(&self) -> impl Future<Output = Option<crate::nodes::disk_use::MachineUse>> + Send;
 }
 
 #[derive(Debug, Clone, Default)]
