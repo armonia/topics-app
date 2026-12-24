@@ -3,7 +3,6 @@
 
 use serde_json::Value;
 
-mod address_shim;
 pub mod digest;
 mod drive;
 #[doc(hidden)]

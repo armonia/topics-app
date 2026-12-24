@@ -36,9 +36,13 @@ const taskGet = (id: string) => {
   return { task: { waitOnPerson: reason ? { reason } : null }, comments: [] };
 };
 
+// `mock.module` holds for the whole `bun test` process: the other parity files
+// must find these modules as they were.
+const stubbed: Array<[string, Record<string, unknown>]> = [];
 async function stub(path: string, over: Record<string, unknown>) {
   const full = join(REPO, path);
   const original = { ...(await import(full)) };
+  stubbed.push([full, original]);
   mock.module(full, () => ({ ...original, ...over }));
 }
 await stub("server/push-triggers.ts", {
@@ -92,6 +96,7 @@ beforeAll(() => {
 });
 afterAll(() => {
   store.resetAttentionStore();
+  for (const [full, original] of stubbed) mock.module(full, () => original);
   driver?.stop();
   rmSync(root, { recursive: true, force: true });
 });
