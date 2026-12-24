@@ -9,7 +9,9 @@
  *    (`origin = 'interface'`), a `guest:` collaborator, or a chat turn that
  *    carries a person id AND the send key a client attaches. The person id alone
  *    proves nothing: a call from this machine with no paired device is signed as
- *    the owner, scripts and agents included.
+ *    the owner, scripts and agents included. A turn saved with the mark of an
+ *    agent's message is `chat`; one without the mark that opens with a prefix
+ *    listed in the `relayedTurnOpenings` setting is `unattributed`.
  *  - `chat` (a chat or an agent): `agent:<id>` of a session known here that is
  *    not the card's own.
  *  - `engine`: `system`, `dispatcher`, `verifier`, the card's own sessions, and
@@ -71,12 +73,9 @@ const LAND_FAILED = "Land NON riuscito";
 const CLOCK_REVIEW = /ripasso a orario|revisione a orario/i;
 const CONFLICT = /conflitto/i;
 const LANDED_REASON = /^landed:/;
-/**
- * Openings of chat turns that are posted on the owner's behalf, so the owner's
- * id on them is not the owner typing: the coordinator's relay, and the automatic
- * "the usage limit is over" wake-up. Stored text, matched as written.
- */
-const RELAYED_TURN_OPENINGS = ["Regia:", "Il limite d'uso è passato", "Il limite d’uso è passato"];
+/** How much of a turn is read to compare its opening; a longer configured prefix is cut. */
+const OPENING_CHARS = 200;
+const PREFIX_CHARS = 100;
 
 export interface AutonomyQuery {
   /** ISO instant, included. */
@@ -145,19 +144,42 @@ function ownTopics(db: Database, task: TaskRow, comments: readonly CommentRow[],
 
 interface ChatTurnRow { at: string; person: string | null; sendKey: string | null; opening: string | null; mark: string }
 
-function chatTurnActor(r: ChatTurnRow): Actor {
+const straightQuotes = (s: string) => s.replaceAll("’", "'");
+
+/** The `relayedTurnOpenings` setting as a list: one prefix per line. Empty by default. */
+export function parseRelayedTurnOpenings(raw: string | null | undefined): string[] {
+  return (raw ?? "").split("\n").map((l) => l.trim().slice(0, PREFIX_CHARS)).filter(Boolean);
+}
+
+/** Whether `text` opens with `prefix` as whole words: the prefix may not stop in the middle of one. */
+function opensWith(text: string, prefix: string): boolean {
+  const t = straightQuotes(text);
+  const p = straightQuotes(prefix);
+  if (!t.startsWith(p)) return false;
+  return !/[\p{L}\p{N}]$/u.test(p) || !/^[\p{L}\p{N}]/u.test(t.slice(p.length));
+}
+
+/** Read from the database being counted, so the script and the worker follow the setting too. */
+function relayedOpenings(db: Database): string[] {
+  if (!db.query("SELECT 1 FROM pragma_table_info('app_settings') WHERE name = 'relayed_turn_openings'").get()) return [];
+  const row = db.query("SELECT relayed_turn_openings AS v FROM app_settings WHERE id = 1").get() as { v: string | null } | null;
+  return parseRelayedTurnOpenings(row?.v);
+}
+
+/** Automations post on a person's behalf: without the agent mark, only the installation can name their openings. */
+function chatTurnActor(r: ChatTurnRow, relayed: readonly string[]): Actor {
   if (r.mark === "chat") return "chat";
   const opening = (r.opening ?? "").trimStart();
-  if (!r.person || !r.sendKey || RELAYED_TURN_OPENINGS.some((o) => opening.startsWith(o))) return "unattributed";
+  if (!r.person || !r.sendKey || relayed.some((p) => opensWith(opening, p))) return "unattributed";
   return "person";
 }
 
 /** Person and chat turns typed into the card's own sessions while it was open. */
-function sessionInterventions(db: Database, own: ReadonlySet<string>, since: string, until: string): Intervention[] {
+function sessionInterventions(db: Database, own: ReadonlySet<string>, since: string, until: string, relayed: readonly string[]): Intervention[] {
   const out: Intervention[] = [];
   for (const topicId of own) {
     const rows = db.query(
-      `SELECT m.timestamp AS at, m.author_person_id AS person, m.client_message_id AS sendKey, substr(m.content, 1, 80) AS opening,
+      `SELECT m.timestamp AS at, m.author_person_id AS person, m.client_message_id AS sendKey, substr(m.content, 1, ${OPENING_CHARS}) AS opening,
          CASE WHEN ${MACHINE_ROW_SQL.replaceAll("blocks", "m.blocks")} THEN 'machine'
               WHEN typeof(m.blocks) = 'text' AND m.blocks LIKE '%"kind":"agent-message"%' THEN 'chat'
               ELSE 'plain' END AS mark
@@ -166,7 +188,7 @@ function sessionInterventions(db: Database, own: ReadonlySet<string>, since: str
     ).all(topicId, since, until) as ChatTurnRow[];
     for (const r of rows) {
       if (r.mark === "machine") continue;
-      out.push({ at: r.at, cls: "message", actor: chatTurnActor(r) });
+      out.push({ at: r.at, cls: "message", actor: chatTurnActor(r, relayed) });
     }
   }
   return out;
@@ -174,7 +196,7 @@ function sessionInterventions(db: Database, own: ReadonlySet<string>, since: str
 
 function analyzeCard(
   db: Database, task: TaskRow, comments: readonly CommentRow[], departedAt: string | null,
-  knownTopics: ReadonlySet<string>, has: { attempts: boolean; approvals: boolean; messages: boolean },
+  knownTopics: ReadonlySet<string>, has: { attempts: boolean; approvals: boolean; messages: boolean; relayed: readonly string[] },
 ): CardReport {
   const own = ownTopics(db, task, comments, has.attempts);
   const since = departedAt ?? "";
@@ -248,7 +270,7 @@ function analyzeCard(
       if (actor !== "engine") add(r.at ?? task.completed_at, cls, actor);
     }
   }
-  if (has.messages) interventions.push(...sessionInterventions(db, own, since, task.completed_at));
+  if (has.messages) interventions.push(...sessionInterventions(db, own, since, task.completed_at, has.relayed));
 
   // A close already listed, signed or not, is not listed a second time.
   if (!interventions.some((i) => i.cls === "approval" || i.cls === "manual_close")) {
@@ -290,6 +312,7 @@ export function cardAutonomy(db: Database, q: AutonomyQuery): AutonomyReport {
     attempts: tableExists(db, "task_attempts"),
     approvals: tableExists(db, "approvals"),
     messages: tableExists(db, "messages") && tableExists(db, "topics"),
+    relayed: relayedOpenings(db),
   };
   const knownTopics = new Set(
     tableExists(db, "topics") ? (db.query("SELECT id FROM topics").all() as { id: string }[]).map((r) => r.id) : [],
