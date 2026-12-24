@@ -25,6 +25,7 @@ use topics_server_fleet::machine::{health, host};
 use topics_server_fleet::nodes::client::normalize_node_base_url;
 use topics_server_fleet::nodes::transport::{FetchRequest, Transport};
 use topics_server_remote_agents::cloud::capacity::cloud_capacity;
+use topics_server_remote_agents::cloud::slots::CLOUD_SLOTS_CEILING;
 use topics_server_system_around::security::model_proxy::{mint_model_token, revoke_model_token};
 use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_worktrees::cleanup::SummarySource;
@@ -37,6 +38,8 @@ use crate::wire::chat_around::person::Person;
 pub type St = Extension<Arc<Machines>>;
 
 const NAME_MAX: usize = 200;
+/// Most cards a person may declare on a paired computer.
+const NODE_DECLARED_SLOTS_MAX: usize = 8;
 
 /// `json(body, status)`.
 pub fn answer(status: u16, body: Value) -> Response {
@@ -286,9 +289,15 @@ async fn patch(m: &Machines, ctx: &Ctx, id: &str, body: &Bytes) -> Response {
     let no_name = !has(&body, "name");
     if has(&body, "slots") && no_name {
         let slots = &body["slots"];
-        let whole = slots.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=8.0).contains(n));
+        // The cloud row is not a computer: its limit goes up to what the measurement can find.
+        let row = match m.store.get(id).await {
+            Ok(row) => row,
+            Err(error) => return internal(error),
+        };
+        let max = if row.is_some_and(|r| is_cloud_base_url(text(&r.base_url))) { CLOUD_SLOTS_CEILING } else { NODE_DECLARED_SLOTS_MAX };
+        let whole = slots.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=max as f64).contains(n));
         if !slots.is_null() && whole.is_none() {
-            return Reply::error(400, "slots must be an integer from 0 to 8 (0 = draining, no new cards)");
+            return Reply::error(400, &format!("slots must be an integer from 0 to {max} (0 = draining, no new cards)"));
         }
         return changed(m, m.store.set_slots(id, whole.map(|n| n as i64)).await);
     }

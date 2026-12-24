@@ -290,6 +290,15 @@ fn legacy_node_slots(m: &OverflowMachine, running: f64, declared: f64) -> f64 {
     declared.max(NODE_SAFETY_CEILING).min(running.max(0.0) + extra)
 }
 
+/// `cloudSeatCount` of the Bun server: the row's number is written only by a person, so it
+/// is a limit on the measured seats. With no limit, every measured seat; 0 stays a drain.
+fn cloud_seat_count(measured: Option<f64>, chosen: Option<f64>) -> Option<f64> {
+    match (measured, chosen) {
+        (Some(measured), Some(chosen)) => Some(measured.min(chosen)),
+        (measured, chosen) => measured.or(chosen),
+    }
+}
+
 /// A cloud session is a Linux box with the repo. Its row is online only while
 /// the cloud is enabled here and the account has an environment.
 fn cloud_machine(row: &OverflowMachineRow, input: &MachineInputs<'_>) -> OverflowMachine {
@@ -300,8 +309,7 @@ fn cloud_machine(row: &OverflowMachineRow, input: &MachineInputs<'_>) -> Overflo
         kind: MachineKind::Cloud,
         online: input.cloud_enabled && row.status == "online" && !refused,
         refused,
-        // The measured number, unless the row declares a drain.
-        slots: if row.slots == Some(0.0) { row.slots } else { input.cloud_slots.or(row.slots) },
+        slots: cloud_seat_count(input.cloud_slots, row.slots),
         capabilities: Some(MachineCapabilities { os: Some("linux".into()), ..Default::default() }),
         ..Default::default()
     }

@@ -42,7 +42,7 @@ pub struct CloudCapacityInput {
     pub live_sessions: i64,
     pub quota_left: Option<f64>,
     pub off_reason: Option<String>,
-    /// The measured seats, when there are any: they beat the row's number.
+    /// The measured seats, when there are any: the row's number lowers them.
     pub measured_slots: Option<i64>,
     pub slots_reason: Option<String>,
     pub accounts: Option<Vec<CloudAccountRow>>,
@@ -54,7 +54,11 @@ pub struct CloudCapacityInput {
 /// and has no capacity to show while there is none.
 pub fn cloud_capacity(i: CloudCapacityInput, slots: Option<i64>) -> CloudCapacity {
     let live = i.live_sessions.max(0);
-    let seats = i.measured_slots.or(slots);
+    // The row's number is a limit a person chose: the lower of the two.
+    let seats = match (i.measured_slots, slots) {
+        (Some(measured), Some(chosen)) => Some(measured.min(chosen)),
+        (measured, chosen) => measured.or(chosen),
+    };
     CloudCapacity {
         live_sessions: live,
         gb_in_use: live.saturating_mul(CLOUD_SESSION_GB),
@@ -96,4 +100,19 @@ pub fn cloud_off_reason(enabled: bool, switched_off: bool, config_dirs: usize, e
         String::new()
     };
     Some(format!("{}{hint}", if env.reason.is_empty() { "no active cloud environment" } else { &env.reason }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // MACHINE-83
+    #[test]
+    fn a_limit_on_the_row_lowers_the_measured_seats() {
+        let seats = |measured, chosen| cloud_capacity(CloudCapacityInput { measured_slots: measured, ..Default::default() }, chosen).slots;
+        assert_eq!(seats(Some(32), Some(8)), Some(8));
+        assert_eq!(seats(Some(32), None), Some(32));
+        assert_eq!(seats(Some(4), Some(16)), Some(4));
+        assert_eq!(seats(Some(32), Some(0)), Some(0));
+    }
 }
