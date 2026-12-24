@@ -4294,6 +4294,7 @@ dependencies = [
  "ryu-js",
  "serde_json",
  "tokio",
+ "topics-server-core",
 ]
 
 [[package]]
@@ -4478,6 +4479,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-core",
  "topics-server-shared",
  "url",
 ]
@@ -4558,6 +4560,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.28.0",
+ "topics-server-core",
  "url",
 ]
 

@@ -10,7 +10,7 @@ license = "MIT"
 [dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 

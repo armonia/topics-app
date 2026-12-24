@@ -118,6 +118,20 @@ fn a_device_is_stamped_a_node_is_learned_and_a_refusal_is_given_here() {
     let origin: String = db.query_row("SELECT origin FROM node_devices WHERE device_id = 'node'", [], |r| r.get(0)).unwrap();
     assert_eq!(origin, "learned");
 
+    // A paired device is never left to the stand-in: not on `HEAD`, not on a signed request.
+    db.execute("UPDATE devices SET last_seen_at = ?1 WHERE id = 'owner'", [old]).unwrap();
+    assert_eq!(status(server.tunnel, "HEAD", "/api/topics", &cookie(OWNER.0)), 404);
+    let seen: i64 = db.query_row("SELECT last_seen_at FROM devices WHERE id = 'owner'", [], |r| r.get(0)).unwrap();
+    assert!(seen > old + 3_600_000, "a HEAD stamps the device too");
+    assert_ne!(status(server.tunnel, "HEAD", "/media/nothing.png", &cookie(OWNER.0)), 501);
+    for header in ["x-topics-person-signature: 1.2.3\r\n", "x-topics-passkey: 1.2.3\r\n"] {
+        let answered = status(server.tunnel, "GET", "/api/topics", &format!("{}{header}", cookie(OWNER.0)));
+        assert!(![401, 403, 501].contains(&answered), "{answered}");
+    }
+    // Two `Cookie` headers are one cookie.
+    let answered = status(server.tunnel, "GET", "/api/topics", &format!("Cookie: a=1\r\n{}", cookie(OWNER.0)));
+    assert!(![401, 403, 501].contains(&answered), "{answered}");
+
     // A known device refused for scope is told so, not "not ported".
     assert_eq!(status(server.tunnel, "GET", "/api/topics", &cookie(NODE.0)), 403);
     // A signature header opens nothing for a caller the gate does not know.

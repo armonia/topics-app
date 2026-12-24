@@ -1,7 +1,7 @@
 //! The nodes of `unbash`, with its laziness: a word is re-read for its parts,
 //! and a substitution for its script, only when somebody asks.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use super::{parser, U};
@@ -245,6 +245,32 @@ pub struct Redirect {
     pub variable_name: Option<U>,
     /// Shared with the lexer, which fills a heredoc body in later.
     pub content: Rc<RefCell<Option<U>>>,
+    /// Where a consumed heredoc body lies in `src`; filled with `content`.
+    pub body: Rc<Cell<Option<HeredocBody>>>,
+    pub(crate) src: Src,
+    pub(crate) depth: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct HeredocBody {
+    pub from: usize,
+    pub to: usize,
+    pub quoted: bool,
+}
+
+impl Redirect {
+    /// `heredocQuoted`: the delimiter was quoted, the body is not expanded.
+    pub fn heredoc_quoted(&self) -> bool {
+        self.body.get().is_some_and(|b| b.quoted)
+    }
+
+    /// The expansions of an unquoted heredoc body (`body.parts` without the literals).
+    pub fn body_expansions(&self) -> Vec<Part> {
+        match self.body.get() {
+            Some(b) if !b.quoted && b.to > b.from => parser::resolve_heredoc(&self.src, b.from, b.to, self.depth),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -346,6 +372,8 @@ pub struct ParseError {
 pub struct Script {
     pub pos: usize,
     pub end: usize,
+    /// The text `pos` and `end` index: the caller's, or a rebuilt one for escaped backticks.
+    pub source: Src,
     pub commands: Vec<Statement>,
     pub errors: Vec<ParseError>,
 }

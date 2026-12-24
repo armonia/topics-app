@@ -16,7 +16,11 @@ rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
 # The number format of `JSON.stringify`.
 ryu-js = "1"
 serde = "1"
-serde_json = { version = "1", features = ["preserve_order"] }
+# The ONE place that decides how numbers are read: `float_roundtrip` reads a
+# decimal back as JavaScript does, to the last bit. Every crate of the server
+# builds on this one, so no other Cargo.toml names the feature
+# (`tests/one_float_reading.rs`).
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # Who is calling: the roles of the access gate and its read-only connection.
 topics-gate = { path = "../gate" }
 # The path boundary of slice S3, shared by every slice that takes a path.
