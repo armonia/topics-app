@@ -122,11 +122,13 @@ async fn client_op(client: &AiBridgeClient, request: &Value) -> Result<Value, Br
     })
 }
 
+type Fetch = oneshot::Sender<Result<bool, String>>;
+
 /// A cursor and the fetches and rewinds it waits on, resolved by the test.
 #[derive(Default)]
 struct Cursor {
     cell: Arc<Mutex<BrokerCursor>>,
-    fetches: Arc<Mutex<Vec<oneshot::Sender<Result<bool, String>>>>>,
+    fetches: Arc<Mutex<Vec<Fetch>>>,
     rewinds: Vec<Option<oneshot::Sender<()>>>,
     log: Arc<Mutex<Vec<Value>>>,
 }
