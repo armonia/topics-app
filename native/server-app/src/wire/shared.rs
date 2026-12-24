@@ -28,10 +28,6 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::response::Response;
-use axum::routing::get;
-use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_attention::api::topic_subject;
 use topics_server_attention::attention::store::AttentionStore;
@@ -47,7 +43,7 @@ use topics_server_chat_around::utils::{store, topics};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
-use topics_server_core::{dirs, js, Ctx, Reply};
+use topics_server_core::{dirs, js};
 use topics_server_machine::time::device_zone;
 use topics_server_metering::money::history::{usage_history_file, ReadingsCache};
 use topics_server_native_agent::access::base_url;
@@ -432,29 +428,6 @@ fn start_holds(app: &Arc<App>) {
     }
 }
 
-/// `GET /api/open` (`routes/open.ts`): what is open, and where the registers
-/// disagree. Read only: repairing belongs to the reconciliation at boot.
-async fn open(State(ctx): State<Ctx>) -> Response {
-    let listed = ctx.db.read(|db| Ok(retirement::list_open(db))).await;
-    let inventory = match listed {
-        Ok(Ok(inventory)) => inventory,
-        Ok(Err(error)) => return Reply::error(500, &error),
-        Err(error) => return Reply::error(500, &error.to_string()),
-    };
-    let counts = json!({
-        "topics": inventory.topics.len(),
-        "terminals": inventory.terminals.len(),
-        "divergences": inventory.divergences.len(),
-    });
-    match serde_json::to_value(&inventory) {
-        Ok(mut body) => {
-            body["counts"] = counts;
-            Reply::json(body)
-        }
-        Err(error) => Reply::error(500, &error.to_string()),
-    }
-}
-
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(holds(app)));
     app.services.put(Arc::new(ShutdownHooks::default()));
@@ -462,10 +435,6 @@ pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(default_lifecycle_hooks(move || home.clone(), Arc::new(SharedPorts))));
     app.services.put(Arc::new(Mutex::new(ProfileStatsCache::default())));
     app.services.put(Arc::new(SharedPorts));
-}
-
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new().route("/api/open", get(open))
 }
 
 /// The reconciliations of Bun's boot that only touch the database, run before
@@ -493,6 +462,7 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use topics_server_core::Ctx;
 
     /// A tab closed and never honoured, as a boot finds it: with everything else installed.
     #[tokio::test(flavor = "multi_thread")]
