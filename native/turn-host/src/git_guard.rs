@@ -12,11 +12,10 @@ fn whole_tree(pathspec: &str) -> bool {
 
 /// `unreadPathspec`: what a word that is not literal still says as a pathspec.
 pub fn unread_pathspec(text: &str) -> Option<String> {
-    let bare = text.strip_prefix('"').unwrap_or(text);
-    if matches!(bare.strip_suffix('"').unwrap_or(bare), "$PWD" | "${PWD}") {
-        return Some(".".to_string());
-    }
-    whole_tree(text).then(|| text.to_string())
+    let open = text.strip_prefix('"').unwrap_or(text);
+    let rest = open.strip_prefix("${PWD}").or_else(|| open.strip_prefix("$PWD").filter(|r| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')));
+    let here = rest.map_or_else(|| text.to_string(), |r| format!(".{}", r.strip_prefix('"').unwrap_or(r))).replace('"', "");
+    whole_tree(&here).then_some(here)
 }
 
 struct Args<'a> {
