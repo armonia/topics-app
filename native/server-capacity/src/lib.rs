@@ -5,6 +5,7 @@
 
 pub mod api;
 pub mod capacity;
+pub mod js_compat;
 pub mod overflow;
 pub mod ports;
 pub mod queues;

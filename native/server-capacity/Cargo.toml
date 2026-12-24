@@ -12,6 +12,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 
 [profile.release]
 opt-level = 3
