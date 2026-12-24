@@ -4633,6 +4633,7 @@ dependencies = [
  "topics-server-tasks-api",
  "topics-server-terminals",
  "topics-server-usage",
+ "topics-server-worktrees",
  "tower",
  "url",
 ]

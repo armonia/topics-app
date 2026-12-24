@@ -273,11 +273,7 @@ async fn commit_message(app: Arc<App>, _ctx: Ctx, req: Request) -> Response {
         Ok(Err(refusal)) => return respond(refusal),
         Err(_) => return Reply::error(500, "Internal Server Error"),
     };
-    // The registry of model providers is put there by its own wiring.
-    let Some(providers) = app.services.find::<Providers>() else {
-        eprintln!("[solo] not wired: server-providers::Registry");
-        return Reply::error(501, "not wired: topics_server_providers::registry::Registry::get(\"claude-code\")");
-    };
+    let providers = app.services.get::<Providers>();
     let provider = match providers.get(Some("claude-code")) {
         Ok(provider) => provider,
         Err(error) => return Reply::error(500, &format!("AI commit message error: {error}")),
