@@ -5111,16 +5111,20 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   opacity: 0;
 }
 
-/* Out of the window no zone inside it promises anything (`lib/paneDragFlag`).
-   Only not painted: the layouts keep their target, and coming back shows it. */
-[data-drag-outside] :is([data-grid-split-overlay], [data-full-row-zone], [data-row-gap-zone], [data-drag-preview]) {
+/* Off the panes no zone of theirs promises anything (`lib/paneDragFlag`): out of
+   the window nothing does, on the column only its own targets do. Only not
+   painted: the layouts keep their target, and coming back shows it. */
+[data-drag-outside] :is([data-grid-split-overlay], [data-full-row-zone], [data-row-gap-zone]),
+[data-drag-outside='window'] [data-drag-preview] {
   opacity: 0 !important;
 }
-[data-drag-outside] [data-drop-active] {
+[data-drag-outside='window'] [data-drop-active],
+[data-drag-outside='column'] [data-drop-active]:not([data-sidebar] *) {
   outline-color: transparent;
   background-color: transparent;
 }
-[data-drag-outside] [data-drop-active]::after {
+[data-drag-outside='window'] [data-drop-active]::after,
+[data-drag-outside='column'] [data-drop-active]:not([data-sidebar] *)::after {
   opacity: 0;
 }
 

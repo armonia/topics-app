@@ -55,3 +55,12 @@ touches SHALL NOT read the store: it looks again when another window writes or e
 - **GIVEN** a card with its title in edit and a subtask half typed
 - **WHEN** its window goes and the card is opened in another one
 - **THEN** both SHALL be there, and the card SHALL be as it was until the person confirms
+
+A title taken up again, or in edit, while the card got another one SHALL NOT be saved by
+leaving the field: the person SHALL see both and choose. A title whose save failed SHALL
+be there when the field opens again, and one being saved SHALL NOT open in edit elsewhere.
+
+#### Scenario: the title changed meanwhile
+- **GIVEN** a title half written, and another one written on the card since
+- **WHEN** the person clicks outside the field
+- **THEN** the card SHALL keep its title, and the person SHALL be able to save either

@@ -89,6 +89,44 @@ describe('text not saved yet', () => {
     expect(entries()).toHaveLength(1);
   });
 
+  test('being saved is nobody else\'s, even once its editor is gone', async () => {
+    const first = createUnsavedText();
+    const gone = first.hold();
+    first.typed(FILE, FILE, 'a', 'mine');
+    let done = (_saved: boolean) => {};
+    const saving = first.saving(FILE, 'mine', () => new Promise<boolean>((end) => { done = end; }));
+    first.letGo(FILE);
+    gone();
+    const second = createUnsavedText();
+    second.hold();
+    expect(await second.takeOver(FILE, FILE)).toBeNull();
+    done(true);
+    expect(await saving).toBe(true);
+    expect(entries()).toEqual([]);
+  });
+
+  test('whose save failed after its editor had gone goes to the next one', async () => {
+    const first = createUnsavedText();
+    const gone = first.hold();
+    first.typed(FILE, FILE, 'a', 'mine');
+    let fail = (_why: Error) => {};
+    const saving = first.saving(FILE, 'mine', () => new Promise<boolean>((_, no) => { fail = no; }));
+    gone();
+    fail(new Error('500'));
+    expect(await saving).toBe(false);
+    expect(await createUnsavedText().takeOver(FILE, FILE)).toMatchObject({ text: 'mine', base: 'a' });
+  });
+
+  test('typed while a save was on its way stays, from the text just saved', async () => {
+    const one = createUnsavedText();
+    one.hold();
+    one.typed(FILE, FILE, 'a', 'mine');
+    const saving = one.saving(FILE, 'mine', async () => true);
+    one.typed(FILE, FILE, 'a', 'mine, and more');
+    await saving;
+    expect(entries()).toMatchObject([{ text: 'mine, and more', base: 'mine' }]);
+  });
+
   test('is looked for when its window dies, and not before', async () => {
     const first = createUnsavedText();
     // Its window holds the lock, and this page does not know the window.

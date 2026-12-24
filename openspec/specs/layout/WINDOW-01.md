@@ -22,6 +22,7 @@ window cannot be opened, the tab SHALL go back to where it was.
 - **WHEN** the pointer goes out, on any side, in the app or on the web
 - **THEN** no zone of that window SHALL be lit, and it SHALL be again when the pointer comes back
 - **AND** on the web a release out there SHALL change nothing
+- **AND** on the column, where a tab can be dropped too, only the column's own target SHALL be lit
 
 #### Scenario: Esc
 - **GIVEN** a tab being dragged outside the window
