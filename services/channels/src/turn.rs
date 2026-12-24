@@ -1509,7 +1509,7 @@ impl TurnQueue {
             crate::route::Route::Mine => {}
             crate::route::Route::Unclaimed => {
                 note(&self.db, "preso_senza_tag", &format!("{}:{} {}", send_key(&m.channel, &m.account), m.chat, m.msg_id.as_deref().unwrap_or("?")));
-                // vale come nominato: `take` rilegge le regole del gruppo, e lì il tag è l'unica cosa che mancava
+                // counts as named: `take` reads the group rules again, and the tag is the only thing that was missing
                 return self.take(&Inbound { mentioned: true, ..m.clone() });
             }
             crate::route::Route::FromOurBot => {
@@ -1529,10 +1529,10 @@ impl TurnQueue {
     /// essere caduto senza che lo shard lo dica, o il messaggio non gli è arrivato. Se arriva dopo, la rete `#agenti`
     /// di `take` lo ferma.
     ///
-    /// Cosa NON copre (limite noto, non costruito): «bot caduto» (`Identities::alive`) è lo stato dello shard Discord. Un
-    /// collegamento morto con gli heartbeat che falliscono ma lo shard ancora «connesso» non si vede: dove Jarvis è
-    /// ammesso senza tag il messaggio ceduto lo riprende dopo `yield_grace`, dove il tag serve resta senza risposta
-    /// (`route::Unclaimed` lo prende solo se nessun altro bot collegato lo prenderebbe).
+    /// What this does NOT cover (known limit, not built): «bot down» (`Identities::alive`) is the state of the Discord
+    /// shard. A dead link whose heartbeats fail while the shard still says «connected» is not seen: where this agent is
+    /// admitted without the tag it takes the yielded message back after `yield_grace`; where the tag is needed the message
+    /// stays unanswered (`route::Unclaimed` takes it only if no other connected bot of ours would).
     fn take_if_left(self: &Arc<Self>, m: Inbound, to: String) {
         let Some(id) = m.msg_id.clone() else { return };
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };

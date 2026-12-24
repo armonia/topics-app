@@ -80,4 +80,6 @@ test("the untagged message of the owner that nobody would take keeps its Rust te
   expect(file).toContain("fn an_untagged_message_of_owner_nobody_would_take_goes_to_jarvis");
   expect(file).toContain("fn when_every_agent_wants_the_tag_only_one_takes_it");
   expect(file).toContain("fn the_tag_still_counts_for_others_and_for_people");
+  expect(file).toContain("fn in_a_chat_bound_to_nobody_the_tag_is_still_needed");
+  expect(file).toContain("fn a_reply_to_our_agent_that_is_off_goes_to_the_one_left");
 });

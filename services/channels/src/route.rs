@@ -18,10 +18,9 @@
 // - si cede solo a un bot collegato (`alive`); e chi cede, se dopo `yield_grace` nessun agente ha preso il messaggio
 //   (il bot scelto è caduto senza dirlo, o il messaggio non gli è arrivato), lo prende lui (turn.rs);
 // - i privati non si contendono: ogni bot ha la sua chat;
-// - «solo se mi taggano» serve a lasciar rispondere l'altro nostro agente. Se non c'è nessun altro che prende il
-//   messaggio del proprietario, il tag non serve: lo prende uno di quelli che l'avrebbero scartato (`Unclaimed`).
-//   23/12, thread dei pagamenti in #quadra-growth: Visione lì è spenta e Jarvis voleva il tag, 12 messaggi del
-//   proprietario in due giorni scartati senza dirlo a nessuno.
+// - in a chat that `agents` binds to one account, «only when tagged» is how an agent leaves room to another of ours. If
+//   no connected agent takes an untagged message of the owner there, one of those the tag stopped does (`Unclaimed`).
+//   In a chat bound to nobody the tag separates the agent from the people, so it keeps its meaning.
 //
 // La scelta la fa ogni account da solo, con le stesse regole e gli stessi dati: nessuno aspetta l'altro e il
 // risultato non dipende da chi arriva prima. In più `turn.rs` annota il messaggio preso in `seen` per (canale, chat,
@@ -87,8 +86,8 @@ pub fn named(i: &Identity, m: &Inbound) -> bool {
 pub enum Route {
     /// tocca a chi l'ha ricevuto (le regole del gruppo decidono poi se diventa un turno)
     Mine,
-    /// messaggio del proprietario senza tag che nessun nostro agente prenderebbe: tocca a chi l'ha ricevuto, anche se la
-    /// sua regola chiede la menzione
+    /// an untagged message of the owner, in a chat bound to an agent, that none of ours would take: the receiver takes it
+    /// even though its rule asks for the tag
     Unclaimed,
     /// lo prende un altro nostro account
     Yield(String),
@@ -101,14 +100,26 @@ fn as_seen_by(i: &Identity, m: &Inbound) -> Inbound {
     Inbound { account: i.account.clone(), mentioned: named(i, m), mentions_others: m.mention_ids.iter().any(|x| *x != i.id), ..m.clone() }
 }
 
-/// Il messaggio è del proprietario, fermato solo dal tag mancante, e nessun altro nostro bot collegato lo prende. Fra più
-/// bot fermati allo stesso modo vince il proprietario del canale, poi «default»: uno solo, uguale per tutti.
-/// Solo Discord: su WhatsApp e Telegram il tag separa Jarvis dalle persone del gruppo, non da un altro nostro agente.
+/// The message is for someone who is not one of our bots: a person or a foreign bot named or answered, a role that is not
+/// ours, @everyone or @here. One of our own bots does not count, even when it is down: nobody else would answer for it.
+/// Roles and @everyone are read from the text, the only place where `Inbound` carries them.
+fn addressed_to_others(ours: &[Identity], m: &Inbound) -> bool {
+    static ROLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<@&\d+>").unwrap());
+    static EVERYONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\W)@(?:everyone|here)\b").unwrap());
+    let is_ours = |id: &str| ours.iter().any(|i| i.id == id);
+    let our_role = |tag: &str| ours.iter().any(|i| i.patterns.iter().any(|p| p.is_match(tag)));
+    // the answered author is checked on its own: Discord does not always list it among the mentions
+    m.mention_ids.iter().map(String::as_str).chain(m.reply_to.as_deref()).any(|id| !is_ours(id))
+        || ROLE.find_iter(&m.text).any(|t| !our_role(t.as_str()))
+        || EVERYONE.is_match(&m.text)
+}
+
+/// A message of the owner stopped only by the missing tag, in a chat bound to an agent, that no other connected bot of
+/// ours takes. Among several bots stopped the same way the owner of the chat wins, then «default»: one, the same for all.
+/// Discord only: on WhatsApp and Telegram the tag separates the agent from the people of the group.
 fn unclaimed_is_mine(rules: &Rules, ours: &[Identity], m: &Inbound) -> bool {
-    // una risposta a un'altra persona non è per noi, anche se Discord non ne ha messo l'autore fra le menzioni
-    let to_a_person = m.reply_to.as_deref().is_some_and(|r| !ours.iter().any(|i| i.id == r));
-    let stopped_by_tag = |v: &Inbound| !v.mentions_others && rules.admit(v) == Err("senza_menzione");
-    if m.channel != "discord" || !rules.is_owner(m) || to_a_person || !stopped_by_tag(m) {
+    let stopped_by_tag = |v: &Inbound| rules.admit(v) == Err("senza_menzione");
+    if m.channel != "discord" || !rules.is_owner(m) || !rules.chat_is_bound(m) || addressed_to_others(ours, m) || !stopped_by_tag(m) {
         return false;
     }
     let others: Vec<Inbound> = ours.iter().filter(|i| i.account != m.account && i.alive).map(|i| as_seen_by(i, m)).collect();
