@@ -9,7 +9,7 @@ import type { UsageRange } from '../../hooks/useProjectUsage';
 import { KPICardGrid } from './KPICardGrid';
 import { TimeSeriesChart } from './TimeSeriesChart';
 import { RangeSelector } from './RangeSelector';
-import { BarChart3, Coins } from 'lucide-react';
+import { BarChart3, Gauge } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Spinner } from '../Shared/Spinner';
 import { lazyWarm } from '../../lib/lazyWarm';
@@ -82,7 +82,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   const projectUsage = (
     <section data-testid="dashboard-project-usage" className="bg-surface border border-app-border rounded-lg">
       <div className="flex items-center gap-1.75 border-b border-app-border-subtle px-3 py-2.25">
-        <Coins size={13} className="text-app-text-muted" aria-hidden="true" />
+        <Gauge size={13} className="text-app-text-muted" aria-hidden="true" />
         <h2 className="m-0 flex-1 text-compact font-semibold text-app-text">{tr('usage.perProject')}</h2>
       </div>
       <Suspense fallback={<div className="p-3 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
