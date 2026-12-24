@@ -2,7 +2,7 @@
 //! quota pause sweep and the resume of sessions stopped on the plan limit.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -18,8 +18,12 @@ use topics_server_metering::machine::ports::{
     FleetHost, FleetSummaryInput, GovernorHost, LimitResumeBoot, LimitResumeHost, ProcessTree, QuotaHost, QuotaSweepHost,
 };
 use topics_server_metering::machine::quota_sweep::{PauseChange, ProjectRow};
+use topics_server_metering::money::project_limit;
+use topics_server_shared::ports::{LimitContext, ProjectLimits};
+use topics_server_shared::services::project_pause::{self, PauseTransition};
+use topics_server_chat::turn::turn_gate::HeldTurns;
 
-use super::host::topic_key_matches_sql;
+use super::host::{topic_key_matches_sql, MeteringWorkspace};
 use super::services::MoneyServices;
 use super::{boot_timer_delay, e2e, not_wired, quiet_skip};
 use crate::App;
@@ -239,38 +243,80 @@ impl LimitResumeBoot for Resume {
     }
 }
 
-/// The pause itself is `server-shared::services::project_pause`, still empty:
-/// every reconcile is refused and said, so no pause opens or closes.
-struct Sweep {
+/// The limits as `server-shared`'s pause rules ask for them, out of this crate's book.
+struct PauseLimits {
     money: Arc<MoneyServices>,
+    home: PathBuf,
+}
+
+impl ProjectLimits for PauseLimits {
+    fn limit_context(&self, db: &Connection, now_ms: i64) -> LimitContext {
+        let context = self.money.limits().context(db, &MeteringWorkspace::new(db, &self.home), now_ms as f64);
+        LimitContext {
+            default_value: context.defaults.value,
+            default_unit: context.defaults.unit.as_str().into(),
+            no_default: context.no_default.into_iter().collect(),
+        }
+    }
+
+    fn stored_limit(&self, limit_24h_pct: Option<f64>, limit_none: bool) -> Result<Option<f64>, ()> {
+        project_limit::stored_limit(limit_24h_pct, f64::from(u8::from(limit_none))).ok_or(())
+    }
+
+    fn unit_of_row(&self, row_unit: Option<&str>) -> String {
+        project_limit::unit_of_row(row_unit).as_str().into()
+    }
+
+    fn resolve_project_limit(&self, project_id: &str, stored: Result<Option<f64>, ()>, ctx: Option<&LimitContext>) -> Option<f64> {
+        let context = ctx.map(|c| project_limit::LimitContext {
+            defaults: project_limit::LimitDefaults {
+                value: c.default_value,
+                unit: project_limit::LimitUnit::parse(&c.default_unit).unwrap_or(project_limit::FALLBACK_LIMIT_DEFAULTS.unit),
+            },
+            no_default: c.no_default.iter().cloned().collect(),
+        });
+        project_limit::resolve_project_limit(project_id, stored.ok(), context.as_ref())
+    }
+}
+
+/// The opener of project pauses: the rules are `server-shared`'s.
+struct Sweep {
+    limits: PauseLimits,
     ctx: Ctx,
+    app: Weak<App>,
 }
 
 impl QuotaSweepHost for Sweep {
     fn project_rows(&self, _db: &Connection, now: f64) -> Result<Option<Vec<ProjectRow>>, String> {
-        let Some(reading) = self.money.quota.shared(now) else { return Ok(None) };
+        let Some(reading) = self.limits.money.quota.shared(now) else { return Ok(None) };
         serde_json::from_value(reading.data["projects"].clone()).map(Some).map_err(|e| e.to_string())
     }
 
     fn note_agent_home(&self, project_id: &str, project_path: Option<&str>) {
-        self.money.limits().note_agent_home(project_id, project_path);
+        self.limits.money.limits().note_agent_home(project_id, project_path);
     }
 
-    fn reconcile_pause(&self, _db: &Connection, _project_id: &str, _points: Option<f64>, _now: f64) -> Result<Option<PauseChange>, String> {
-        Err(not_wired("server-shared::services::project_pause::reconcile_pause"))
+    fn reconcile_pause(&self, db: &Connection, project_id: &str, points: Option<f64>, now: f64) -> Result<Option<PauseChange>, String> {
+        let change = project_pause::reconcile_pause(db, &self.limits, project_id, points, now as i64).map_err(|e| e.to_string())?;
+        Ok(change.map(|c| match c {
+            PauseTransition::Opened => PauseChange::Opened,
+            PauseTransition::Closed => PauseChange::Closed,
+        }))
     }
 
-    fn is_paused(&self, _db: &Connection, _project_id: &str) -> Result<bool, String> {
-        Err(not_wired("server-shared::services::project_pause::is_paused_now"))
+    fn is_paused(&self, db: &Connection, project_id: &str) -> Result<bool, String> {
+        Ok(project_pause::project_is_paused(db, Some(project_id), now() as i64))
     }
 
     fn log(&self, message: &str) {
         eprintln!("{message}");
     }
 
-    fn pause_info(&self, _project_id: &str, _points: Option<f64>) -> Value {
-        not_wired("server-shared::services::project_pause::project_pause_info");
-        Value::Null
+    fn pause_info(&self, project_id: &str, points: Option<f64>) -> Value {
+        let read = self.ctx.db.read_blocking(|db| {
+            Ok(project_pause::project_pause_info(db, &self.limits, project_id, points, now() as i64))
+        });
+        read.ok().and_then(|info| serde_json::to_value(info).ok()).unwrap_or(Value::Null)
     }
 
     fn broadcast(&self, frame: Value) {
@@ -291,8 +337,13 @@ impl QuotaSweepHost for Sweep {
         not_wired("server-attention::record_system_notice");
     }
 
-    fn resumed(&self, _project_id: &str) {
-        not_wired("server-chat::turn_gate::fire_project_resumed");
+    fn resumed(&self, project_id: &str) {
+        match self.app.upgrade().and_then(|app| app.services.find::<HeldTurns>()) {
+            Some(gate) => gate.fire_project_resumed(project_id),
+            None => {
+                not_wired("server-chat::turn::turn_gate::HeldTurns");
+            }
+        }
     }
 }
 
@@ -370,7 +421,8 @@ fn start_resume(app: &Arc<App>) {
 
 pub fn start(app: &Arc<App>) {
     if !quiet_skip("project quota sweep (owner alerts)") {
-        let sweep = Sweep { money: app.services.get::<MoneyServices>(), ctx: app.ctx.clone() };
+        let limits = PauseLimits { money: app.services.get::<MoneyServices>(), home: app.ctx.home.clone() };
+        let sweep = Sweep { limits, ctx: app.ctx.clone(), app: Arc::downgrade(app) };
         let sweep = Arc::new(QuotaSweep::new(Arc::new(sweep)));
         app.services.put(sweep.clone());
         start_sweep(app.services.get::<MoneyServices>(), app.ctx.clone(), sweep);
