@@ -1,0 +1,161 @@
+//! Is it the person who asks? `server/lib/person-signature.ts` with the signer
+//! rules of the shared crate and the key stores of the system crate behind its port.
+
+use std::sync::Arc;
+
+use axum::http::HeaderMap;
+use serde_json::Value;
+use topics_server_chat::resume::person_key_approval::PersonKeyApprovals;
+use topics_server_chat_around::topics_gate::Headers;
+use topics_server_core::js::now_ms;
+use topics_server_core::{dirs, Caller, Ctx};
+use topics_server_metering::machine::session_token::{session_proof, SessionProof};
+use topics_server_shared::ports::{DeviceIdentity, PersonPort, RequestSignerPort};
+use topics_server_shared::server::person_signature::{self, PersonContext, PersonRequest};
+use topics_server_shared::server::request_signer::{resolve_request_signer, RequestSigner};
+use topics_server_system_around::security::passkey::passkey_assertion_nonce;
+use topics_server_system_around::security::person_key::{root_anchor_path, PersonKeyCode, PersonKeys};
+
+use crate::App;
+
+pub(crate) fn headers_of(map: &HeaderMap) -> Headers {
+    Headers::from_wire(map.iter().map(|(n, v)| (n.as_str(), v.as_bytes())))
+}
+
+fn percent_decoded(text: &str) -> Option<String> {
+    let path = format!("/{text}");
+    let found = topics_server_chat_around::utils::match_route(&path, "/:v").ok().flatten()?;
+    found.get("v").and_then(Value::as_str).map(str::to_string)
+}
+
+pub(crate) struct Person {
+    pub app: Arc<App>,
+    pub caller: Caller,
+}
+
+impl Person {
+    pub fn new(app: &Arc<App>, ctx: &Ctx) -> Self {
+        Self { app: app.clone(), caller: ctx.caller.clone() }
+    }
+
+    fn home() -> String {
+        dirs::topics_home().to_string_lossy().into_owned()
+    }
+
+    /// The installed store, or a reader of the same files: reading keeps no state.
+    pub fn keys(&self) -> Arc<PersonKeys> {
+        self.app.services.find::<PersonKeys>().unwrap_or_else(|| {
+            let platform = if cfg!(target_os = "macos") { "darwin" } else { std::env::consts::OS };
+            Arc::new(PersonKeys::new(dirs::topics_home(), root_anchor_path(platform), None))
+        })
+    }
+
+    pub fn by_interface(&self, headers: &HeaderMap) -> bool {
+        let headers = headers_of(headers);
+        let home = Self::home();
+        let read = self.app.ctx.db.read_blocking(|db| Ok(person_signature::is_person_by_interface(&headers, Some(db), &home, self)));
+        read.unwrap_or(false)
+    }
+
+    pub fn signer_is_human(&self, headers: &HeaderMap) -> bool {
+        let headers = headers_of(headers);
+        let home = Self::home();
+        let read = self.app.ctx.db.read_blocking(|db| Ok(resolve_request_signer(&headers, Some(db), &home, self) == RequestSigner::Human));
+        read.unwrap_or(false)
+    }
+
+    /// Blocking: call it from a blocking thread or inside `block_in_place`. False when in doubt.
+    pub fn verified(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        let required = std::env::var("TOPICS_REQUIRE_PERSON_SIGNATURE").ok();
+        let handle = tokio::runtime::Handle::current();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: required.as_deref() };
+            Ok(handle.block_on(person_signature::is_verified_person(&request, &context, self)))
+        });
+        verdict.unwrap_or(false)
+    }
+
+    pub fn only_body(what: &str) -> Value {
+        // `leggiRelayUrl`: an http(s) address without query, or nothing.
+        let relay = std::env::var("TOPICS_RELAY_URL").ok().map(|u| u.trim().trim_end_matches('/').to_string());
+        let relay = relay.filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+        person_signature::person_only_body(what, relay.as_deref())
+    }
+}
+
+impl RequestSignerPort for Person {
+    fn carries_agent_credential(&self, headers: &Headers) -> bool {
+        topics_server_review::evidence::api::carries_agent_credential(|name| headers.get(name))
+    }
+
+    fn has_session_token(&self, headers: &Headers) -> bool {
+        headers.get("x-topics-session-token").is_some_and(|v| !v.trim().is_empty())
+    }
+
+    fn claimed_session_key(&self, headers: &Headers) -> Option<String> {
+        percent_decoded(headers.get("x-topics-session-key").map(str::trim).filter(|v| !v.is_empty())?)
+    }
+
+    fn session_proof_valid(&self, headers: &Headers, home: &str, session_key: &str) -> bool {
+        let presented = headers.get("x-topics-session-token");
+        matches!(session_proof(presented, std::path::Path::new(home), session_key), Ok(SessionProof::Valid))
+    }
+}
+
+impl PersonPort for Person {
+    /// The gate has already judged the cookie of this request.
+    fn resolve_identity(&self, _cookie_header: Option<&str>) -> Option<DeviceIdentity> {
+        Some(DeviceIdentity { device: self.caller.device.is_some() && self.caller.is_owner(), confined: self.caller.confined, screen: false, node: false })
+    }
+
+    fn root_anchored(&self) -> bool {
+        self.keys().root_folder().is_some()
+    }
+
+    async fn current_person_key(&self, _home: &str) -> Option<String> {
+        self.keys().read()
+    }
+
+    async fn write_person_key(&self, _home: &str, raw: &str, replace: bool) -> Result<(), ()> {
+        self.keys().write(raw, replace).map_err(|error| eprintln!("[person-key] {error}"))
+    }
+
+    fn observe_person_key(&self, raw: &str) {
+        if let (_, Some(change)) = self.keys().observe(Some(raw)) {
+            self.app.ctx.events.publish(change);
+        }
+    }
+
+    fn passkey_header(&self, headers: &Headers) -> Option<String> {
+        headers.get("x-topics-passkey").map(str::to_string)
+    }
+
+    fn passkey_assertion_is_valid(&self, header: &str, payload: &str, ts: f64, now: f64) -> bool {
+        passkey_assertion_nonce(&self.keys(), header, payload, ts, now).is_some()
+    }
+
+    fn code_channel_configured(&self) -> bool {
+        std::env::var("TOPICS_PERSON_KEY_CODE_COMMAND").is_ok_and(|c| !c.trim().is_empty())
+    }
+
+    /// A code can only have been sent by the installed sender.
+    fn consume_person_key_code(&self, code: &Value) -> bool {
+        self.app.services.find::<PersonKeyCode>().is_some_and(|c| c.consume(code, now_ms()))
+    }
+
+    fn consume_person_key_approval(&self, fingerprint: &str, now: f64) -> bool {
+        self.app.services.find::<PersonKeyApprovals>().is_some_and(|a| a.consume(fingerprint, now as i64))
+    }
+
+    fn may_announce_enroll_request(&self, now: f64) -> bool {
+        self.app.services.find::<PersonKeyApprovals>().is_some_and(|a| a.may_announce(now as i64))
+    }
+
+    fn announce_enroll_request(&self, fingerprint: &str) {
+        if let Some(approvals) = self.app.services.find::<PersonKeyApprovals>() {
+            approvals.announce(fingerprint);
+        }
+    }
+}
