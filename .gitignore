@@ -533,3 +533,5 @@ __pycache__/
 /proof/
 /tools/out/
 /native/turn-host/target/
+
+/native/gate/target/

@@ -5,12 +5,13 @@
 use std::time::Duration;
 
 use axum::body::Body;
-use hyper::header::{HeaderValue, CONNECTION, EXPECT, UPGRADE};
+use hyper::header::{HeaderName, HeaderValue, CONNECTION, EXPECT, UPGRADE};
 use hyper::{Request, Response, StatusCode, Uri, Version};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
 use crate::channel::{self, Caller};
+use crate::gate::Verdict;
 
 pub struct Proxy {
     client: Client<HttpConnector, Body>,
@@ -48,6 +49,10 @@ impl Proxy {
         // The `100 Continue` was already answered on the public side.
         req.headers_mut().remove(EXPECT);
         channel::stamp(req.headers_mut(), caller, &self.secret);
+        // After the stamp, which drops whatever the client sent under the prefix.
+        if let Some(Verdict(verdict)) = req.extensions().get().cloned() {
+            req.headers_mut().insert(HeaderName::from_static(channel::GATE), verdict);
+        }
 
         let mut res = match self.client.request(req).await {
             Ok(res) => res,

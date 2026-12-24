@@ -138,10 +138,12 @@ export function PerfSection() {
     : null;
   const [rustBridgeEnabled, setRustBridgeEnabled] = useState(() => loadSettings().rustPtyBridgeEnabled);
   const [rustFrontEnabled, setRustFrontEnabled] = useState(() => loadSettings().rustFrontEnabled);
+  const [rustGateEnabled, setRustGateEnabled] = useState(() => loadSettings().rustGateEnabled);
   useEffect(() => {
     const update = () => {
       setRustBridgeEnabled(loadSettings().rustPtyBridgeEnabled);
       setRustFrontEnabled(loadSettings().rustFrontEnabled);
+      setRustGateEnabled(loadSettings().rustGateEnabled);
     };
     window.addEventListener(SETTINGS_CHANGED_EVENT, update);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, update);
@@ -530,6 +532,13 @@ export function PerfSection() {
         onChange={(checked) => saveSettings({ ...loadSettings(), rustFrontEnabled: checked })}
         testId="perf-rust-front"
       />
+      {rustFrontEnabled && <SwitchRow
+        label={tr('perf.rustGate.setting')}
+        hint={tr('perf.rustGate.hint')}
+        checked={rustGateEnabled}
+        onChange={(checked) => saveSettings({ ...loadSettings(), rustGateEnabled: checked })}
+        testId="perf-rust-gate"
+      />}
     </div>
   );
 }
