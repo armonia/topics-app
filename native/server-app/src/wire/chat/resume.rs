@@ -1,0 +1,339 @@
+//! The resume of the turns a restart cut: the boot sweep of the half-written
+//! rows, the server as `resume_interrupted_turns` sees it, and its clock.
+
+use std::collections::HashSet;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+use tokio::runtime::Handle;
+use topics_server_chat::api::{HeldTurns, KeptPartials, TurnLedger, TurnSource};
+use topics_server_chat::ports::{BackgroundCommand, ConversationRow, ProviderHoldNow, RecordedEnd, ResendChain, ResumeHost, ResumeRole, RouteHead, TopicRef};
+use topics_server_chat::resume::resume_gate::ResumeRefusal;
+use topics_server_chat::resume::resume_sweep_clock::{register_resume_nudge, ResumeSweepClock, RESUME_NUDGE, RESUME_SWEEP};
+use topics_server_chat::resume::ripresa_boot::{resume_interrupted_turns, Ceilings, ResumeSweeper, Sweep};
+use topics_server_chat::turn::turn_gate::project_folder_of_topic;
+use topics_server_chat_around::steered_row::NOT_STEERED_ROW;
+use topics_server_chat_around::utils::topics::topic_by_session_key;
+use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
+use topics_server_core::js::now_ms;
+use topics_server_core::rusqlite::{self, Connection};
+use topics_server_prompt::api::StreamRegistry;
+use topics_server_providers::registry::Registry;
+use topics_server_shared::server::background_notice::{is_background_notice_row, rows_back};
+use topics_server_shared::server::provider_hold::ProviderHolds;
+use topics_server_shared::server::resend_count;
+use topics_server_shared::server::subagent_store::{get_subagent_by_session_key, is_adopted_subagent};
+use topics_server_shared::services::project_pause::project_is_paused;
+use topics_server_shared::shared::{prompt_number, provider_hold};
+use topics_server_usage::projects::project_id_for_path;
+
+use super::ports::{CutNotices, MessageColumns, Role, Topics};
+use super::route;
+use super::state::{lock, set_turn, TurnEnds};
+use crate::App;
+
+/// The texts the boot writes on the tools it finds orphaned (`lib/orphan-tool-sweep.ts`).
+const ORPHAN_ERRORS: [&str; 2] = [
+    "Interrotto: la sessione è terminata prima del risultato", // allow-italian: text Bun stores
+    "Interrotto: la sessione si è chiusa mentre il permesso era a schermo", // allow-italian: text Bun stores
+];
+
+/// A connection for a sweep. `Db::write` cannot serve it: a sweep waits for the
+/// turns it resends, and those write through the same door.
+pub(crate) fn open_connection(app: &App) -> Result<Connection, String> {
+    let path = app
+        .ctx
+        .db
+        .read_blocking(|db| Ok(db.path().map(str::to_string)))
+        .map_err(|e| e.to_string())?
+        .filter(|p| !p.is_empty())
+        .ok_or("the database has no file")?;
+    let db = Connection::open(path).map_err(|e| e.to_string())?;
+    db.busy_timeout(std::time::Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+/// What the passes keep between them, and who they speak for.
+pub(crate) struct Resume {
+    app: Arc<App>,
+    handle: Handle,
+    sweeper: ResumeSweeper,
+    booted_at_ms: f64,
+    /// Sessions held in the ledger since boot, until the sweep has decided about them.
+    boot_holds: Mutex<HashSet<String>>,
+}
+
+impl Resume {
+    pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
+        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default() })
+    }
+
+    /// One pass, on the calling thread (never a runtime one). `only` limits it
+    /// to one session.
+    pub(crate) fn pass(self: &Arc<Self>, only: Option<&str>) {
+        // Nothing is judged while the route that resends is missing: a refusal
+        // would be written on the chats as if the turn had been tried.
+        match self.handle.block_on(route::post(&self.app, "/api/chat", "{}".to_string())) {
+            Ok(answer) if ![404, 405, 501].contains(&answer.status().as_u16()) => {}
+            _ => {
+                eprintln!("[solo] not wired: server-chat-api::POST /api/chat, the cut turns are not resumed");
+                return;
+            }
+        }
+        let db = match open_connection(&self.app) {
+            Ok(db) => db,
+            Err(error) => {
+                eprintln!("[ripresa] no database: {error}");
+                return;
+            }
+        };
+        let sweep = Sweep { db: &db, host: &Host(self.clone()), blobs: &MessageColumns, notices: &CutNotices };
+        resume_interrupted_turns(&self.sweeper, &sweep, Ceilings::default(), only);
+    }
+
+    fn release_boot_hold(&self, session_key: &str) {
+        if lock(&self.boot_holds).remove(session_key) {
+            set_turn(&self.app, session_key, TurnSource::Boot, false);
+        }
+    }
+
+    /// The first thing after a restart: every half-written row of a turn that
+    /// cannot have survived is closed, with its text, and its chat is told. A
+    /// turn a provider process may still hold is left alone until the chat
+    /// takes a new one. Returns (rows closed, chats kept).
+    pub(crate) fn boot_partial_sweep(&self) -> Result<(usize, usize), String> {
+        let db = open_connection(&self.app)?;
+        let sessions: Vec<(String, Option<String>)> = db
+            .prepare("SELECT DISTINCT m.session_key, t.provider FROM messages m LEFT JOIN topics t ON t.session_key = m.session_key WHERE m.partial = 1")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(|e: rusqlite::Error| e.to_string())?;
+        for (session, _) in &sessions {
+            lock(&self.boot_holds).insert(session.clone());
+            set_turn(&self.app, session, TurnSource::Boot, true);
+        }
+        // A `direct-*` turn lived inside the old process: it is gone for sure.
+        // Every other engine runs a child that may outlive the server, and
+        // nothing here can list those children yet.
+        let may_live: HashSet<String> = sessions
+            .iter()
+            .filter(|(_, provider)| !provider.as_deref().is_some_and(topics_server_shared::shared::direct_endpoints::is_direct_provider_name))
+            .map(|(session, _)| session.clone())
+            .collect();
+        if !may_live.is_empty() {
+            eprintln!("[solo] not wired: server-providers::live_broker_sessions, {} half-written chat(s) are kept as they are", may_live.len());
+        }
+        let kept = self.app.services.get::<KeptPartials>();
+        let swept = kept.run_boot_partial_sweep(&db, true, &may_live).map_err(|e| e.to_string())?;
+        Ok((swept.cleared, swept.kept))
+    }
+
+    /// Arms the periodic sweep and the early one, and runs the pass of the boot.
+    pub(crate) fn start(self: &Arc<Self>) -> ResumeSweepClock {
+        let me = self.clone();
+        let clock = ResumeSweepClock::new(RESUME_SWEEP, RESUME_NUDGE, move || me.pass(None));
+        register_resume_nudge(Some(clock.clone()));
+        let me = self.clone();
+        let started = clock.clone();
+        std::thread::spawn(move || {
+            me.pass(None);
+            started.start();
+        });
+        clock
+    }
+}
+
+struct Host(Arc<Resume>);
+
+impl Host {
+    fn app(&self) -> &App {
+        &self.0.app
+    }
+}
+
+impl ResumeHost for Host {
+    fn topic_by_session_key(&self, session_key: &str) -> Option<TopicRef> {
+        let key = session_key.to_string();
+        let topic = self.app().ctx.db.read_blocking(|db| topic_by_session_key(db, &Topics, &key)).ok().flatten()?;
+        Some(TopicRef {
+            id: topic["id"].as_str().map(str::to_string),
+            archived: topic["archived"].as_bool().unwrap_or(false),
+            provider: topic["provider"].as_str().map(str::to_string),
+            json: topic,
+        })
+    }
+
+    fn default_provider(&self) -> Option<String> {
+        self.app().services.find::<Registry>().and_then(|r| r.default_name())
+    }
+
+    fn is_streaming(&self, session_key: &str) -> bool {
+        self.app().services.find::<Mutex<StreamRegistry>>().is_some_and(|s| lock(&s).is_streaming(session_key).is_some())
+    }
+
+    fn turn_open(&self, session_key: &str) -> bool {
+        self.app().services.find::<Mutex<TurnLedger>>().is_some_and(|l| lock(&l).is_open(session_key, &[TurnSource::Boot]))
+    }
+
+    fn provider_busy(&self, session_key: &str) -> bool {
+        // With no provider installed, no send of this process can be queued.
+        let Some(registry) = self.app().services.find::<Registry>() else { return false };
+        self.0.handle.block_on(registry.session_has_pending_send(session_key))
+    }
+
+    fn last_turn_end(&self, session_key: &str) -> Option<RecordedEnd> {
+        let (info, at) = self.app().services.find::<TurnEnds>()?.read(session_key)?;
+        Some(RecordedEnd { info, at_ms: at as f64 })
+    }
+
+    fn booted_at_ms(&self) -> f64 {
+        self.0.booted_at_ms
+    }
+
+    fn broadcast(&self, frame: Value) {
+        self.app().ctx.events.publish(frame);
+    }
+
+    fn decided(&self, resuming: &[String]) {
+        let done: Vec<String> = lock(&self.0.boot_holds).iter().filter(|k| !resuming.contains(k)).cloned().collect();
+        for session in done {
+            self.0.release_boot_hold(&session);
+        }
+    }
+
+    fn resend_started(&self, session_key: &str) {
+        self.0.release_boot_hold(session_key);
+    }
+
+    fn background_commands(&self, _session_key: &str) -> Vec<BackgroundCommand> {
+        // `run_command` processes do not outlive the server that started them here.
+        Vec::new()
+    }
+
+    fn abandon_cut(&self, session_key: &str, _failure: Option<&str>) {
+        let child = self.app().ctx.db.read_blocking(|db| Ok(get_subagent_by_session_key(db, session_key).is_some())).unwrap_or(false);
+        if child {
+            eprintln!("[solo] not wired: server-native-agent::abandon_cut_turn, the parent of {session_key} is not told its turn is lost");
+        }
+    }
+
+    fn rate_limit_free(&self) -> Option<bool> {
+        None
+    }
+
+    fn may_resume(&self) -> Option<ResumeRefusal> {
+        Role.refusal()
+    }
+
+    fn send(&self, session_key: &str, body: String) -> Receiver<RouteHead> {
+        let (head, answered) = channel();
+        let app = self.0.app.clone();
+        let session = session_key.to_string();
+        self.0.handle.spawn(async move {
+            match route::post(&app, "/api/chat", body).await {
+                Err(error) => drop(head.send(RouteHead::Failed(error))),
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    if !response.status().is_success() {
+                        let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024).await.unwrap_or_default();
+                        let said: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+                        let field = |name: &str| said[name].as_str().map(str::to_string);
+                        eprintln!("[ripresa] {session}: the chat route answered {status}");
+                        drop(head.send(RouteHead::Refused { status, error: field("error"), code: field("code") }));
+                        return;
+                    }
+                    let (drained, end) = channel();
+                    drop(head.send(RouteHead::Accepted { status, drained: Some(end) }));
+                    // Read to the end even when the sweep stopped listening.
+                    drop(drained.send(route::drain(response.into_body()).await));
+                }
+            }
+        });
+        answered
+    }
+
+    fn provider_hold_key(&self, provider: &str) -> Option<String> {
+        provider_hold::provider_hold_key(provider).map(str::to_string)
+    }
+
+    fn provider_hold(&self, now_ms: f64, key: &str) -> Option<ProviderHoldNow> {
+        let hold = self.app().services.find::<ProviderHolds>()?.provider_hold(now_ms, Some(key))?;
+        let window = serde_json::to_value(&hold.window).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+        Some(ProviderHoldNow { window, reason: hold.reason })
+    }
+
+    fn last_api_answer_ms(&self) -> f64 {
+        self.app().services.find::<ProviderHolds>().map_or(0.0, |h| h.last_api_answer_ms())
+    }
+
+    fn has_waiting_ask(&self, tool_calls: Option<&str>, blocks: Option<&str>) -> bool {
+        waiting_ask_started_at(tool_calls, blocks, Some(0.0), false).is_some()
+    }
+
+    fn last_conversation_row(&self, db: &Connection, session_key: &str, below_rowid: Option<i64>) -> rusqlite::Result<Option<ConversationRow>> {
+        for row in rows_back(db, &MessageColumns, session_key, below_rowid) {
+            let row = row?;
+            if !is_background_notice_row(row.decoded.as_ref()) {
+                return Ok(Some(ConversationRow { id: row.id, role: row.role, blocks: row.blocks, timestamp: row.timestamp }));
+            }
+        }
+        Ok(None)
+    }
+
+    fn not_steered_row(&self) -> String {
+        NOT_STEERED_ROW.to_string()
+    }
+
+    fn machine_row_sql(&self) -> String {
+        prompt_number::machine_row_sql()
+    }
+
+    fn orphan_error_texts(&self) -> Vec<String> {
+        ORPHAN_ERRORS.map(str::to_string).to_vec()
+    }
+
+    fn subagent_cut_not_owed(&self, db: &Connection, session_key: &str) -> bool {
+        get_subagent_by_session_key(db, session_key)
+            .is_some_and(|child| child.runtime == "topics" && child.state != "running" && !is_adopted_subagent(db, &child.id))
+    }
+
+    fn hold_if_paused(&self, db: &Connection, topic_id: Option<&str>, session_key: &str) -> bool {
+        let Some(folder) = project_folder_of_topic(db, topic_id) else { return false };
+        let project = project_id_for_path(&folder);
+        if !project_is_paused(db, Some(&project), now_ms()) {
+            return false;
+        }
+        if let Some(held) = self.app().services.find::<HeldTurns>() {
+            let resume = self.0.clone();
+            let session = session_key.to_string();
+            held.hold_until_resumed(&project, &format!("boot-resume:{session_key}"), move || {
+                std::thread::spawn(move || resume.pass(Some(&session)));
+                Ok(())
+            });
+        }
+        true
+    }
+
+    fn resend_chain_of(&self, db: &Connection, session_key: &str, message_id: &str) -> rusqlite::Result<Option<ResendChain>> {
+        Ok(resend_count::resend_chain_of(db, session_key, message_id)?.map(|c| ResendChain { message_id: c.message_id, attempts: c.attempts as i64, free_probes: c.free_probes as i64 }))
+    }
+
+    fn chat_has_counts(&self, db: &Connection, session_key: &str) -> rusqlite::Result<bool> {
+        resend_count::chat_has_counts(db, session_key)
+    }
+
+    fn attempts_on_row(&self, blocks: &[Value]) -> i64 {
+        resend_count::attempts_on_row(&Value::Array(blocks.to_vec())) as i64
+    }
+
+    fn attempts_in_chain(&self, db: &Connection, session_key: &str, row_id: &str) -> rusqlite::Result<i64> {
+        Ok(resend_count::attempts_in_chain(db, &MessageColumns, session_key, row_id)? as i64)
+    }
+
+    fn record_resend(&self, db: &Connection, session_key: &str, chain: &ResendChain) -> rusqlite::Result<()> {
+        let chain = resend_count::ResendChain { message_id: chain.message_id.clone(), attempts: chain.attempts as f64, free_probes: chain.free_probes as f64 };
+        resend_count::record_resend(db, session_key, &chain)
+    }
+}
+
