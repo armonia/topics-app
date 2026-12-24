@@ -10,7 +10,7 @@ function rig() {
     deps: {
       now: () => state.now,
       hasVisitor: async () => state.visitor,
-      standby: (_port, onRequest) => { state.onRequest = onRequest; return { stop: () => { state.onRequest = null; } }; },
+      holdPort: (_port, onRequest) => { state.onRequest = onRequest; return { stop: () => { state.onRequest = null; } }; },
     },
     live,
     log: () => {},
@@ -50,7 +50,7 @@ describe("a preview nobody opens goes to sleep", () => {
     const port = probe.port!;
     probe.stop(true);
     let asked = 0;
-    const standby = holdPreviewPort(port, () => { asked++; })!;
+    const hold = holdPreviewPort(port, () => { asked++; })!;
     try {
       for (let i = 0; i < 2; i++) {
         const res = await fetch(`http://127.0.0.1:${port}/`);
@@ -60,6 +60,6 @@ describe("a preview nobody opens goes to sleep", () => {
       }
       await Bun.sleep(200);
       expect(asked).toBe(1);
-    } finally { standby.stop(); }
+    } finally { hold.stop(); }
   });
 });

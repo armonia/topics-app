@@ -8,13 +8,13 @@
 export const PREVIEW_IDLE_MS = 30 * 60_000;
 
 /** The listener that stands on a sleeping preview's port. */
-export interface Standby { stop(): void }
+export interface PortHold { stop(): void }
 
 export interface PreviewIdleDeps {
   /** True when somebody is connected to the preview; null when it cannot be told (never closed then). */
   hasVisitor?(port: number): Promise<boolean | null>;
   /** Holds `port` and calls `onRequest` at the first request. Absent: previews are never put to sleep. */
-  standby?(port: number, onRequest: () => void): Standby | null;
+  holdPort?(port: number, onRequest: () => void): PortHold | null;
   idleMs?: number;
   now?(): number;
 }
@@ -31,14 +31,14 @@ export function createPreviewIdle(ctx: IdleContext) {
   const idleMs = ctx.deps.idleMs ?? PREVIEW_IDLE_MS;
   const now = ctx.deps.now ?? (() => Date.now());
   const seen = new Map<string, number>();
-  const asleep = new Map<string, { port: number; standby: Standby }>();
+  const asleep = new Map<string, { port: number; hold: PortHold }>();
 
   /** The port of a sleeping preview, freed for whoever starts it again (or drops it). */
   function release(sourceId: string): number | null {
     const s = asleep.get(sourceId);
     if (!s) return null;
     asleep.delete(sourceId);
-    s.standby.stop();
+    s.hold.stop();
     return s.port;
   }
 
@@ -47,13 +47,13 @@ export function createPreviewIdle(ctx: IdleContext) {
     seen.delete(sourceId);
     if (!p) return;
     await ctx.teardown(sourceId);
-    if (!ctx.deps.standby) return;
-    const standby = ctx.deps.standby(p.port, () => { void ctx.wake(sourceId); });
-    if (standby) asleep.set(sourceId, { port: p.port, standby });
+    if (!ctx.deps.holdPort) return;
+    const hold = ctx.deps.holdPort(p.port, () => { void ctx.wake(sourceId); });
+    if (hold) asleep.set(sourceId, { port: p.port, hold });
   }
 
   async function sweep(): Promise<void> {
-    if (!ctx.deps.hasVisitor || !ctx.deps.standby) return;
+    if (!ctx.deps.hasVisitor || !ctx.deps.holdPort) return;
     for (const [sourceId, p] of [...ctx.live]) {
       let visitor: boolean | null = null;
       try { visitor = await ctx.deps.hasVisitor(p.port); } catch (err) { ctx.log(`[preview] visitor probe failed on :${p.port}`, err); }

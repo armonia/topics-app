@@ -177,7 +177,7 @@ export function bootPreviewDelivery(scope: AfterQuiescence) {
       const table = await readTcpTable();
       return table ? hasVisitor(table, port) : null;
     },
-    standby: (port, onRequest) => holdPreviewPort(port, onRequest),
+    holdPort: (port, onRequest) => holdPreviewPort(port, onRequest),
     // Cancello d'IDENTITÀ. `probe` dice solo che la porta parla; queste due dicono
     // CHI parla. Il listener è quasi sempre un discendente del figlio che
     // spawniamo (`bun run dev` → server), quindi il pid da solo non basta: il cwd
