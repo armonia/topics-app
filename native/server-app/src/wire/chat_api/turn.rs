@@ -3,8 +3,7 @@
 //!
 //! Each turn runs on a blocking thread of its own, with its own database
 //! connection: the port methods are synchronous. The SSE answer is only a
-//! reader of the turn. On SIGTERM every live turn writes its row before the
-//! process ends.
+//! reader of the turn. When the server stops, every live turn's row is written.
 
 mod abort;
 mod intake;
@@ -78,42 +77,9 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/chat/steer", get(move |RawQuery(query): RawQuery| steer_route(steer.clone(), query)))
 }
 
-/// Tells every live turn to write what it holds, and waits for it.
-async fn stop_turns(app: &App) {
-    let turns: Vec<_> = lock(&router_state(app).turns).iter().map(|t| t.1.clone()).collect();
-    let mut waiting = Vec::new();
-    for turn in turns {
-        let (done, wrote) = oneshot::channel();
-        if turn.send(TurnMessage::Shutdown(done)).is_ok() {
-            waiting.push(wrote);
-        }
-    }
-    for wrote in waiting {
-        if tokio::time::timeout(Duration::from_secs(5), wrote).await.is_err() {
-            eprintln!("[chat] a live turn did not answer while stopping");
-        }
-    }
-}
-
-pub(super) fn start(app: &Arc<App>) {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        let (Ok(mut term), Ok(mut interrupt)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
-            eprintln!("[chat] no signal handler: a stop will not flush the live turns");
-            return;
-        };
-        let app = app.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = interrupt.recv() => {}
-            }
-            stop_turns(&app).await;
-            std::process::exit(0);
-        });
-    }
-}
+/// Nothing to arm: what a live turn has not written is a writer in
+/// `TurnBodyFlushers`, which `wire/chat.rs` flushes while the runtime stops.
+pub(super) fn start(_app: &Arc<App>) {}
 
 fn sse_response(body: Body) -> Response {
     let mut response = Response::new(body);

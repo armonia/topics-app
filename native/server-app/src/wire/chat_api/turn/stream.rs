@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use topics_server_chat::api::KeptPartials;
+use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
 use topics_server_chat::external::chat_turn_origin;
@@ -25,7 +25,7 @@ use topics_server_prompt::{EndStreamOpts, Message};
 use topics_server_providers::{AbortReason, Capability, StopCause};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
 
-use super::ports::{lock, skipped, Ports};
+use super::ports::{lock, skipped, Ports, Writer};
 use crate::wire::chat::TurnEnds;
 
 /// How a row's compressed columns are read.
@@ -179,6 +179,11 @@ impl StreamPorts for Ports {
     }
 
     fn update_stream_content(&self, session_key: &str, content: &str, thinking: &str) {
+        {
+            let mut unsaved = lock(&self.unsaved);
+            unsaved.content = content.to_string();
+            unsaved.thinking = thinking.to_string();
+        }
         self.prompt.streams().update_stream_content(self.now(), session_key, content, thinking);
     }
 
@@ -226,6 +231,10 @@ impl StreamPorts for Ports {
             _ => t.create_partial_message(session_key, "assistant"),
         });
         let Some(mut row) = row else { return Value::Null };
+        {
+            let mut unsaved = lock(&self.unsaved);
+            unsaved.row_id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        }
         if let Some(born) = row.get("timestamp").and_then(Value::as_str).map(topics_server_shared::services::daemon_state::date_parse).filter(|t| t.is_finite()) {
             row.insert("timestamp".into(), json!(born as i64));
         }
@@ -327,15 +336,34 @@ impl StreamPorts for Ports {
                 patch["content"] = whole["content"].clone();
             }
         }
+        {
+            let mut unsaved = lock(&self.unsaved);
+            unsaved.row_id = body.row_id.to_string();
+            unsaved.blocks = patch["blocks"].as_array().cloned().unwrap_or_default();
+            // The timeline already holds the whole text, written with it or not.
+            unsaved.written = body.content.to_string();
+            unsaved.content = body.content.to_string();
+        }
         let patch = map(patch);
         self.thread("persist the turn", |t| t.update_last_message(body.session_key, &patch, Some(body.row_id)));
     }
 
     fn dispose_body(&self) {}
 
-    fn register_body_flush(&self, _session_key: &str) {}
+    fn register_body_flush(&self, session_key: &str) {
+        let Some(flushers) = self.app.services.find::<TurnBodyFlushers>() else { return skipped("server-chat::TurnBodyFlushers") };
+        let Some(Some(path)) = self.db("database file", |db| Ok(db.path().map(str::to_string))) else { return };
+        lock(&self.unsaved).session_key = session_key.to_string();
+        let writer = Writer { unsaved: self.unsaved.clone(), prompt: self.prompt.clone(), path };
+        lock(&self.live).flush = Some(flushers.register(session_key, Arc::new(writer)));
+    }
 
-    fn release_body_flush(&self, _session_key: &str) {}
+    fn release_body_flush(&self, _session_key: &str) {
+        let registration = lock(&self.live).flush.take();
+        if let (Some(flushers), Some(registration)) = (self.app.services.find::<TurnBodyFlushers>(), registration) {
+            flushers.unregister(&registration);
+        }
+    }
 
     fn stop_turn_body(&self, _row_id: &str) {}
 
