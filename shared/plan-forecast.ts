@@ -12,7 +12,15 @@ const CONFIDENCE = 0.9;
 /** Past six months there is no date to give. */
 const HORIZON_BLOCKS = 180 * 6;
 
-/** A queue an open card sits in. A key, not a sentence: the screen names it. */
+/** The first estimate is written once, so it waits for a pace worth keeping: this many closures in the window... */
+const FIRST_ETA_CLOSURES = 10;
+/** ...or, on a small big card, as many as are still open, and never fewer than this. */
+const FIRST_ETA_MIN_CLOSURES = 3;
+
+/**
+ * A queue an open card sits in. A key, not a sentence: the screen names it.
+ * The brake is only this label and its hours: nothing is stopped or moved.
+ */
 export type BrakeQueue =
   | "waiting_person" | "review" | "blocked" | "waiting_condition" | "queued" | "backlog" | "stalled";
 
@@ -47,6 +55,7 @@ export interface PlanForecast {
   branches: ForecastBranch[];
   /** When every card is closed, with 90% confidence; null = closed, or no pace to read. */
   eta90: string | null;
+  /** The first eta90 read from enough history (`enoughForFirstEta`); null until then. */
   firstEta90: string | null;
   /** eta90 (or the real end) minus the first estimate, in hours; positive = late. */
   delayHours: number | null;
@@ -95,12 +104,19 @@ export function blocksAt90(pastBlocks: readonly number[], remaining: number): nu
   return null;
 }
 
+const inPaceWindow = (at: number, nowMs: number): boolean => at <= nowMs && nowMs - at < PACE_WINDOW_MS;
+
+/** Is the history long enough for the estimate of today to be kept as the first one? */
+export function enoughForFirstEta(closedAtMs: readonly number[], remaining: number, nowMs: number): boolean {
+  const closed = closedAtMs.filter((at) => inPaceWindow(at, nowMs)).length;
+  return closed >= Math.min(FIRST_ETA_CLOSURES, Math.max(FIRST_ETA_MIN_CLOSURES, remaining));
+}
+
 /** The date `remaining` cards are closed by, at 90%, from the closure times seen so far. */
 export function eta90Of(closedAtMs: readonly number[], remaining: number, nowMs: number): number | null {
   const blocks = new Array<number>(PACE_WINDOW_MS / PACE_BLOCK_MS).fill(0);
   for (const at of closedAtMs) {
-    const age = nowMs - at;
-    if (age >= 0 && age < PACE_WINDOW_MS) blocks[Math.floor(age / PACE_BLOCK_MS)]!++;
+    if (inPaceWindow(at, nowMs)) blocks[Math.floor((nowMs - at) / PACE_BLOCK_MS)]!++;
   }
   const k = blocksAt90(blocks, remaining);
   return k === null || k === 0 ? null : nowMs + k * PACE_BLOCK_MS;

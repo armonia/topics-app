@@ -2,7 +2,7 @@
  * @covers KANBAN-PLAN-FORECAST-01
  */
 import { describe, expect, test } from "bun:test";
-import { PACE_BLOCK_MS, blocksAt90, eta90Of } from "./plan-forecast";
+import { PACE_BLOCK_MS, blocksAt90, enoughForFirstEta, eta90Of } from "./plan-forecast";
 
 describe("blocksAt90", () => {
   test("a steady pace gives the plain division", () => {
@@ -26,5 +26,18 @@ describe("eta90Of", () => {
     expect(eta90Of([now - 5 * 86_400_000], 3, now)).toBeNull();
     const everyBlock = Array.from({ length: 24 }, (_, i) => now - i * PACE_BLOCK_MS - 1);
     expect(eta90Of(everyBlock, 3, now)).toBe(now + 3 * PACE_BLOCK_MS);
+  });
+});
+
+describe("enoughForFirstEta", () => {
+  const now = 10 * 86_400_000;
+  const closed = (n: number) => new Array<number>(n).fill(now - 1000);
+  test("ten closures, or as many as are open and at least three", () => {
+    expect(enoughForFirstEta(closed(3), 40, now)).toBe(false);
+    expect(enoughForFirstEta(closed(9), 40, now)).toBe(false);
+    expect(enoughForFirstEta(closed(10), 40, now)).toBe(true);
+    expect(enoughForFirstEta(closed(2), 1, now)).toBe(false);
+    expect(enoughForFirstEta(closed(3), 2, now)).toBe(true);
+    expect(enoughForFirstEta(new Array<number>(20).fill(now - 5 * 86_400_000), 2, now)).toBe(false);
   });
 });
