@@ -82,10 +82,17 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
       throw err;
     }
     if (!settleNativeViewOpen(open, deps.invoke)) throw new Error('the background page was closed while opening');
+    // Re-asked after each await: a released page must not be held again, and a
+    // pane that took the view over owns its bounds.
+    const ours = (): boolean => entries.get(id) === entry && alone(id);
+    if (!ours()) return;
     await deps.invoke('browser_set_bounds', { id, ...PARKED_RECT });
+    if (!ours()) return;
     // The hold turns occlusion detection off; hiding and showing afterwards makes
     // WebKit re-read the page's visibility. A shell without the command still works.
     await deps.invoke('browser_background_hold', { id, hold: true }).catch(() => {});
+    if (!ours()) return;
+    // Never split: a page left hidden would stay so.
     await deps.invoke('browser_set_visible', { id, visible: false });
     await deps.invoke('browser_set_visible', { id, visible: true });
   }
@@ -136,7 +143,7 @@ export function createBackgroundPaneHosts(deps: BackgroundPaneDeps): BackgroundP
       // A pane holding the view is the executor: registering would only be refused.
       if (!alone(id)) return;
       await park(id, known);
-      connect(id, known);
+      if (entries.get(id) === known && alone(id)) connect(id, known);
       return;
     }
     const entry: Entry = { url: url || 'about:blank', run: null, idle: null, unsubscribe: () => {} };

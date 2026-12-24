@@ -53,9 +53,13 @@ pub(crate) fn browser_background_hold(app: tauri::AppHandle, id: String, hold: b
         #[cfg(target_os = "macos")]
         {
             use tauri::Manager;
-            hold_app_nap(&id, hold);
-            // A closed pane has nothing left to restore.
-            let Some(wv) = app.get_webview(&crate::browser_panes::browser_label(&id)) else {
+            let webview = app.get_webview(&crate::browser_panes::browser_label(&id));
+            // Never held for a pane that is gone: no later call would end it.
+            // Released either way: the token outlives a closed pane.
+            if webview.is_some() || !hold {
+                hold_app_nap(&id, hold);
+            }
+            let Some(wv) = webview else {
                 return if hold { Err("no such browser pane".into()) } else { Ok(()) };
             };
             wv.with_webview(move |platform| unsafe {
