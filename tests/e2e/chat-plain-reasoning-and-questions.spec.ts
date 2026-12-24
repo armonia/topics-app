@@ -172,7 +172,8 @@ test.describe("Plain reasoning and readable questions", () => {
     await last.hover();
     await expect.poll(async () => {
       const gap = await above();
-      if (gap < 20 || gap > 150) await page.mouse.wheel(0, gap < 20 ? -(80 - gap) : gap - 80);
+      // The gap grows as the reader goes down: a negative delta (up) brings it back to 80.
+      if (gap < 20 || gap > 150) await page.mouse.wheel(0, 80 - gap);
       return gap >= 20 && gap <= 150;
     }, { timeout: 30_000, intervals: [300] }).toBe(true);
     await asked;
