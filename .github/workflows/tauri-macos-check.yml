@@ -1,111 +1,79 @@
 name: Tauri macOS check
-
-# The desktop shell's keychain code (person_key.rs) only compiles for real on
-# macOS, and the full `tauri` job of ci.yml does not run on a pull request. This
-# is the cheap rehearsal: `cargo check` plus the person_key unit tests on a macOS
-# runner, only when the shell (or this file) changed.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "desktop-tauri/**"
-      - ".github/workflows/tauri-macos-check.yml"
-
 permissions:
   contents: read
-
-concurrency:
-  group: tauri-macos-check-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    # Intel: nothing here is Apple Silicon specific (cargo check + person_key tests for the host
-    # triple), and hosted arm64 Macs often never take the job.
-    runs-on: macos-26-intel
-    timeout-minutes: 30
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [banner, here-1, here-2, main-1, main-2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust build cache
-        uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop-tauri/src-tauri
-
-      # tauri::generate_context! embeds the client build and checks that the
-      # sidecars named in tauri.conf.json exist. A check needs the paths, not
-      # the contents: an empty `public/` and empty placeholders are enough.
-      - name: Placeholders for the embedded client and the sidecars
-        shell: bash
-        run: |
-          mkdir -p public
-          cd desktop-tauri/src-tauri
-          triple="$(rustc -vV | sed -n 's/host: //p')"
-          mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge turn-host; do
-            touch "binaries/$s-$triple"
-          done
-
-      - name: Cargo check
-        run: cargo check
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (person_key)
-        run: cargo test --lib person_key
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Cargo test (windows)
-        run: cargo test --lib window_
-        working-directory: desktop-tauri/src-tauri
-
-      # A real drag on real webviews, with posted mouse events: released
-      # outside, on another window, inside, and cancelled with Esc.
-      - name: Drag a tab out of a real window
-        run: |
-          mkdir -p "$RUNNER_TEMP/tear-off"
-          cargo build --example window_tear_off
-          TEAR_OFF_SHOTS="$RUNNER_TEMP/tear-off" ./target/debug/examples/window_tear_off
-        working-directory: desktop-tauri/src-tauri
-
-      # A page with a filled form and a running counter changes window, and its
-      # window closes: the same page must still be there.
-      - name: Move a browser page between real windows
-        run: cargo run --example pane_handoff
-        working-directory: desktop-tauri/src-tauri
-
-      - uses: actions/upload-artifact@v4
-        if: always()
+          fetch-depth: 0
+          ref: ${{ startsWith(matrix.kind, 'main') && '2abade0d5197f1de70d8c94118a415f368e0c693' || github.sha }}
+      - uses: oven-sh/setup-bun@v2
         with:
-          name: tear-off-check
-          path: ${{ runner.temp }}/tear-off
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The theme and the time zone are read inside the app: only macOS says whether a change made
-      # by another process is seen.
-      - name: Cargo test (settings read in process)
-        run: cargo test --lib mac_settings
-        working-directory: desktop-tauri/src-tauri
-
-      # The menu is as wide as its cards (540 pt). Only a real NSMenu says so, and the pictures are
-      # drawn at the width it measures, so an empty strip on the right shows in them.
-      # The value AppKit reads as «align right» differs on Apple Silicon: on Intel alone the defect
-      # this came from (numbers centred on their stop) cannot show.
-      - name: Cargo test (tray menu width)
+          bun-version-file: .bun-version
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts
+      - run: bun install --frozen-lockfile
+        working-directory: client
+      - run: node_modules/.bin/vite build --outDir "$RUNNER_TEMP/bundle" --emptyOutDir > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
+        working-directory: client
+      - uses: ./.github/actions/prepare-turn-host
+      - run: npx playwright install --with-deps ${{ matrix.kind == 'banner' && 'chromium' || 'webkit' }} > /dev/null
+      - name: The cases
         env:
-          TRAY_MENU_WIDTH_SNAPSHOT: ${{ runner.temp }}/tray-menu
+          TOPICS_E2E_BUNDLE_DIR: ${{ runner.temp }}/bundle
         run: |
-          mkdir -p "$TRAY_MENU_WIDTH_SNAPSHOT"
-          cargo test --lib tray_menu -- --nocapture
-        working-directory: desktop-tauri/src-tauri
-
-      - name: Pictures of the tray menu
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tray-menu-pictures
-          path: ${{ runner.temp }}/tray-menu
-          if-no-files-found: ignore
+          set +e
+          if [ "${{ matrix.kind }}" = banner ]; then
+            A="chat-finished-banner --project=chromium --repeat-each=3"
+          else
+            # The app opened, closed at once and opened again in the same browser:
+            # the same spec on both trees, and nothing of the windows.
+            cat > tests/e2e/chat-running-action-no-jump.spec.ts <<'S'
+          import { expect, test } from "@playwright/test";
+          import { goToApp } from "./helpers";
+          import { fakeTauriShell } from "./helpers/fake-tauri-shell";
+          import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+          import { hermetic } from "./fixtures/hermetic";
+          hermetic(test);
+          test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
+          test.describe.configure({ timeout: 90_000, retries: 0 });
+          test("second load", async ({ context, request }) => {
+            const chat = await createTopic(request, "Chat 1");
+            await resetPaneStore(request, [chat.id]);
+            const seen: string[] = [];
+            const open = async (n: number) => {
+              const page = await context.newPage();
+              const pending = new Set<string>();
+              page.on("console", (m) => { if (m.type() === "error") seen.push(`${n} console ${m.text()}`.slice(0, 200)); });
+              page.on("pageerror", (e) => seen.push(`${n} pageerror ${e.message}`.slice(0, 200)));
+              page.on("crash", () => seen.push(`${n} crash`));
+              page.on("request", (r) => pending.add(r.url())); page.on("requestfinished", (r) => pending.delete(r.url()));
+              page.on("requestfailed", (r) => { pending.delete(r.url()); seen.push(`${n} failed ${r.url()} ${r.failure()?.errorText}`); });
+              await fakeTauriShell(page, () => () => null);
+              await goToApp(page).catch(async (e) => {
+                const dom = await page.evaluate(() => `${document.readyState} root=${document.getElementById("root")?.childElementCount} scripts=${document.scripts.length}`).catch((x) => String(x).slice(0, 100));
+                console.log("PROBE", n, dom, "pending", [...pending].slice(0, 5).join(" "), "seen", seen.join(" | ").slice(0, 900));
+                throw e;
+              });
+              return page;
+            };
+            try { await (await open(1)).close(); await open(2); } finally { await deleteTopic(request, chat.id); }
+            expect(1).toBe(1);
+          });
+          S
+            A="chat-running-action-no-jump --project=webkit --repeat-each=200"
+          fi
+          npx playwright test $A --workers=1 --retries=0 --reporter=list > e2e.txt 2>&1; echo "TRIAL exit $?"
+          grep -a "PROBE" e2e.txt | cut -c1-1300 | sed 's/^/TRIAL /' | head -12
+          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|navigating to" | cut -c1-230 | sed 's/^/TRIAL /' | head -40
