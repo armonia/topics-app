@@ -1,16 +1,475 @@
-//! `native/server-browser-api` in the server without Bun. Not wired yet.
+//! `native/server-browser-api` in the server without Bun: the routes of
+//! `server/routes/browser.ts` over the Chromium engine of the browser wiring,
+//! the panes of the Mac and the services of the neighbours.
+//!
+//! The engine and the panes are asked to the registry when a request arrives:
+//! `wire/browser.rs` owns them.
 
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
+use axum::body::Body;
+use axum::http::{header, HeaderName, HeaderValue, Request, StatusCode};
+use axum::response::Response;
+use axum::routing::any;
 use axum::Router;
-use topics_server_core::Ctx;
+use serde_json::{json, Value};
+use topics_server_agents_around::api::{has_dom_resource_token, routed_resource_url, Moondream, Viewport as VisionViewport};
+use topics_server_agents_around::machine::process_env;
+use topics_server_agents_around::ports::{VisionReply, VisionTransport};
+use topics_server_browser::{ActPayload, BrowserEngine as _, ChromiumEngine, EngineError, EngineKind, ImageFormat, InputKind, InputPayload, Point, RefAction, ScreenshotOptions, Viewport};
+use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
+use topics_server_browser_api::snapshot::Snapshot;
+use topics_server_browser_api::{
+    async_trait, handle_stateful, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, NativePanes, PanesHandle, Reply, Resource,
+    ToolCaches, Vision,
+};
+use topics_server_chat_around::utils::{paths, Roots};
+use topics_server_core::{dirs, rusqlite, Ctx};
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
-
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+/// A macro: this crate names no `serde` to bound a function with.
+macro_rules! as_json {
+    ($value:expr) => {
+        serde_json::to_value($value).map_err(|e| e.to_string())
+    };
 }
 
+/// `maxRequestBodySize` of Bun.
+const MAX_BODY: usize = 256 * 1024 * 1024;
+
+/// What the routes keep between requests.
+#[derive(Default)]
+struct State {
+    caches: ToolCaches,
+    vision: Arc<Moondream>,
+    probe: FramingProbe,
+}
+
+pub fn install(app: &Arc<App>) {
+    let state = Arc::new(State::default());
+    let forget = state.clone();
+    app.services.put(Arc::new(EngineSupport {
+        forget_context: Box::new(move |id| {
+            forget.caches.clear(id);
+            forget.vision.reset_counter(id);
+        }),
+    }));
+    app.services.put(state);
+}
+
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    let app = app.clone();
+    let route = any(move |req: Request<Body>| {
+        let app = app.clone();
+        async move { answer(app, req).await }
+    });
+    ["/api/browser/status", "/api/browser/recorder.js", "/api/browser/resource", "/api/browsers", "/api/browsers/", "/api/browsers/{*rest}"]
+        .into_iter()
+        .fold(Router::new(), |router, path| router.route(path, route.clone()))
+}
+
+/// `browser.ts` arms no timer of its own: the reapers belong to the engine.
 pub fn start(_app: &Arc<App>) {}
+
+async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
+    let (parts, body) = req.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, MAX_BODY).await else { return respond(Reply::error(413, "Payload Too Large")) };
+    let request = topics_server_browser_api::Request {
+        method: parts.method.as_str().to_string(),
+        path: parts.uri.path().to_string(),
+        query: topics_server_browser_api::parse_query(parts.uri.query().unwrap_or("")),
+        content_type: parts.headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string),
+        body: body.to_vec(),
+    };
+    let state = app.services.get::<State>();
+    let ctx = app.ctx.clone();
+    let db = move |run: &mut dyn FnMut(&rusqlite::Connection)| {
+        // SQLite waits on a busy database: off the threads that move bytes.
+        tokio::task::block_in_place(|| {
+            let read = ctx.db.read_blocking(|connection| {
+                run(connection);
+                Ok(())
+            });
+            if let Err(error) = read {
+                eprintln!("[browser] database: {error}");
+            }
+        });
+    };
+    if let Some(reply) = stateless(&request, &state.probe, &db).await {
+        return respond(reply);
+    }
+    let Some(chromium) = app.services.find::<ChromiumEngine>() else {
+        return not_ported(&request, "not wired: server-browser::ChromiumEngine");
+    };
+    let engine = Engine(chromium);
+    let panes = app.services.find::<PanesHandle>();
+    let panes: &dyn NativePanes = match &panes {
+        Some(handle) => &*handle.0,
+        None => &NoPanes,
+    };
+    let files = Files::new(&app);
+    let vision = SharedVision(state.vision.clone());
+    let deps = Deps {
+        data_dir: app.ctx.data_dir.clone(),
+        topics_home: dirs::topics_home(),
+        external_states_dir: external_states_dir(),
+        engine: &engine,
+        panes,
+        local_files: Some(&files),
+        caches: &state.caches,
+        vision: &vision,
+        dom: &Mirror,
+        db: &db,
+    };
+    match handle_stateful(&deps, &request).await {
+        Some(reply) => respond(reply),
+        None => not_ported(&request, "no such route"),
+    }
+}
+
+/// The line and the status of the stand-in of `server-rs`, for a path under a claimed prefix.
+fn not_ported(request: &topics_server_browser_api::Request, why: &str) -> Response {
+    let line = format!("{} {}", request.method, request.path);
+    eprintln!("[solo] not ported: {line} ({why})");
+    respond(Reply::error(501, &format!("not ported: {line} ({why})")))
+}
+
+fn respond(reply: Reply) -> Response {
+    let mut response = Response::new(Body::from(reply.body));
+    *response.status_mut() = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    for (name, value) in reply.headers {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response.headers_mut().insert(HeaderName::from_static(name), value);
+        }
+    }
+    response
+}
+
+/// The companion tool's saved logins: opt-in by environment only. Bun also
+/// adopts one tool's own folder under the home when it exists; a server without
+/// Bun names no such folder.
+fn external_states_dir() -> Option<PathBuf> {
+    ["TOPICS_EXTERNAL_STATES_DIR", "JARVIS_STATES_DIR"].into_iter().find_map(|name| std::env::var_os(name).filter(|v| !v.is_empty())).map(PathBuf::from)
+}
+
+/// `setLocalFileServing` of `server/boot/listen.ts`.
+struct Files {
+    roots: Roots,
+    origin: String,
+}
+
+impl Files {
+    fn new(app: &App) -> Self {
+        let state_dir = dirs::state_dir(&app.root);
+        let roots = Roots::new(&state_dir, state_dir.join("context-files"), dirs::app_data_dir(), dirs::topics_home(), app.ctx.home.clone(), None);
+        // The scheme follows the listener, as `server-rs` decides it.
+        let certs = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| app.root.join("certs"));
+        let tls = std::env::var_os("NO_TLS").is_none_or(|v| v.is_empty()) && certs.join("fullchain.pem").is_file() && certs.join("key.pem").is_file();
+        Self { roots, origin: format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port) }
+    }
+}
+
+impl LocalFiles for Files {
+    fn is_path_allowed(&self, path: &str) -> bool {
+        paths::is_path_allowed(path, &self.roots)
+    }
+    fn resolve_project_path(&self, _: &str) -> Result<Option<String>> {
+        Err("not wired: server-chat-around::KnownDirs::resolve_project_path (the project folders)".into())
+    }
+    fn exists(&self, path: &str) -> bool {
+        Path::new(path).exists()
+    }
+    fn origin(&self) -> String {
+        self.origin.clone()
+    }
+}
+
+/// No `/ws/browser`: there is no viewer, no host and no delegate to speak of.
+struct NoPanes;
+
+#[async_trait]
+impl NativePanes for NoPanes {
+    fn viewer_count(&self, _: &str) -> u64 {
+        0
+    }
+    fn is_hosting(&self, _: &str) -> bool {
+        false
+    }
+    fn hosted_page(&self, _: &str) -> Option<Value> {
+        None
+    }
+    fn host_command(&self, _: &str, _: Value) {}
+    fn is_delegated(&self, _: &str) -> bool {
+        false
+    }
+    async fn delegate_op(&self, _: &str, _: &str, _: Value) -> Result<Value> {
+        Err("not wired: server-browser::NativePanes::delegate_op".into())
+    }
+}
+
+struct Mirror;
+
+impl DomResources for Mirror {
+    fn is_routable(&self, context: &str, url: &str) -> bool {
+        routed_resource_url(context, url).is_some()
+    }
+    fn has_token(&self, context: &str, token: Option<&str>) -> bool {
+        has_dom_resource_token(context, token)
+    }
+}
+
+/// The POST of the vision client, which runs on a blocking thread.
+struct Transport(tokio::runtime::Handle);
+
+impl VisionTransport for Transport {
+    fn post(&self, url: &str, headers: &[(&str, &str)], body: &str, timeout_ms: u64) -> Result<VisionReply> {
+        let (status, body) = self.0.block_on(topics_server_browser_api::https_post(url, headers, body, Duration::from_millis(timeout_ms)))?;
+        Ok(VisionReply { status, body })
+    }
+}
+
+struct SharedVision(Arc<Moondream>);
+
+impl SharedVision {
+    async fn ask(&self, call: impl FnOnce(&Moondream, &Transport) -> Result<Value> + Send + 'static) -> Result<Value> {
+        let client = self.0.clone();
+        let transport = Transport(tokio::runtime::Handle::current());
+        tokio::task::spawn_blocking(move || call(&client, &transport)).await.map_err(|e| e.to_string())?
+    }
+}
+
+#[async_trait]
+impl Vision for SharedVision {
+    fn reset(&self, id: &str) {
+        self.0.reset_counter(id);
+    }
+    async fn describe_image(&self, id: &str, image_base64: &str, question: Option<&str>) -> Result<Value> {
+        let (id, image, question) = (id.to_owned(), image_base64.to_owned(), question.map(str::to_owned));
+        self.ask(move |client, transport| client.describe_image(transport, &process_env, &id, &image, question.as_deref(), None, None)).await
+    }
+    async fn point_object(&self, id: &str, image_base64: &str, description: &str, viewport: &Value) -> Result<Value> {
+        let (id, image, description) = (id.to_owned(), image_base64.to_owned(), description.to_owned());
+        let size = |key: &str| viewport[key].as_f64().unwrap_or(0.0);
+        let viewport = VisionViewport { width: size("width"), height: size("height") };
+        self.ask(move |client, transport| client.point_object(transport, &process_env, &id, &image, &description, &viewport, None)).await
+    }
+}
+
+fn message(error: EngineError) -> String {
+    error.0
+}
+
+fn kind_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "undefined",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        _ => "object",
+    }
+}
+
+/// The checks Playwright makes on what a body put in a call.
+fn number(value: &Value, what: &str) -> Result<f64> {
+    value.as_f64().ok_or_else(|| format!("{what}: expected float, got {}", kind_of(value)))
+}
+
+fn text<'a>(value: &'a Value, what: &str) -> Result<&'a str> {
+    value.as_str().ok_or_else(|| format!("{what}: expected string, got {}", kind_of(value)))
+}
+
+fn size(value: &Value, what: &str) -> Result<u32> {
+    Ok(number(value, what)?.round().clamp(0.0, f64::from(u32::MAX)) as u32)
+}
+
+/// A ref as the page stamps it; anything else matches no element.
+fn element(reference: f64) -> Option<u64> {
+    (reference.fract() == 0.0 && reference >= 0.0 && reference < 9e15).then_some(reference as u64)
+}
+
+/// The routes' view of the engine.
+struct Engine(Arc<ChromiumEngine>);
+
+#[async_trait]
+impl BrowserEngine for Engine {
+    fn is_launched(&self) -> bool {
+        self.0.is_launched()
+    }
+    fn list_contexts(&self) -> Vec<Value> {
+        self.0.list_contexts().into_iter().filter_map(|c| as_json!(c).ok()).collect()
+    }
+    fn engine_info(&self) -> Value {
+        // Both disk walks once per process, as Bun memoizes them.
+        static INFO: OnceLock<Value> = OnceLock::new();
+        INFO.get_or_init(|| {
+            use topics_server_browser::sidecar::{discover_engines, extension_dirs, home_dir, pick_extensions};
+            let engines = discover_engines();
+            json!({ "enabled": true, "chromium": {
+                "available": !engines.is_empty(),
+                "engine": engines.first().map(|e| e.name),
+                "extensions": pick_extensions(&extension_dirs(&home_dir())).len(),
+            } })
+        })
+        .clone()
+    }
+    fn url_of(&self, id: &str) -> Option<Value> {
+        self.0.url_of(id).and_then(|info| as_json!(info).ok())
+    }
+    fn console_messages(&self, id: &str) -> Value {
+        as_json!(self.0.console_messages(id)).unwrap_or_else(|_| json!([]))
+    }
+    fn broadcast_agent_active(&self, id: &str, active: bool) {
+        self.0.broadcast_agent_active(id, active);
+    }
+    fn set_agent_action(&self, id: &str, action: &str) {
+        self.0.set_agent_action(id, Some(action));
+    }
+    fn release_engine(&self, id: &str) {
+        topics_server_browser::slice::engine_registry().release(id);
+        self.0.set_engine_hint(id, EngineKind::Default);
+    }
+
+    async fn navigate(&self, id: &str, url: &str) -> Result<Value> {
+        as_json!(self.0.navigate(id, url, None).await.map_err(message)?)
+    }
+    async fn go_back(&self, id: &str) -> Result<Value> {
+        as_json!(self.0.go_back(id).await.map_err(message)?)
+    }
+    async fn go_forward(&self, id: &str) -> Result<Value> {
+        as_json!(self.0.go_forward(id).await.map_err(message)?)
+    }
+    async fn reload(&self, id: &str) -> Result<()> {
+        self.0.reload(id).await.map_err(message)
+    }
+    async fn click(&self, id: &str, x: &Value, y: &Value, button: &Value, _modifiers: &Value) -> Result<()> {
+        // `modifiers` reaches no key in Bun either: `page.mouse.click` has no such option.
+        let at = Point { x: number(x, "mouse.click: x")?, y: number(y, "mouse.click: y")? };
+        self.0.click(id, at, button.as_str()).await.map_err(message)
+    }
+    async fn click_selector(&self, id: &str, selector: &Value, button: &Value) -> Result<()> {
+        self.0.click_selector(id, text(selector, "page.click: selector")?, button.as_str()).await.map_err(message)
+    }
+    async fn fill_selector(&self, id: &str, selector: &Value, value: &Value) -> Result<()> {
+        let (selector, value) = (text(selector, "page.fill: selector")?, text(value, "page.fill: value")?);
+        self.0.fill_selector(id, selector, value).await.map_err(message)
+    }
+    async fn type_text(&self, id: &str, value: &Value) -> Result<()> {
+        self.0.type_text(id, text(value, "keyboard.type: text")?).await.map_err(message)
+    }
+    async fn keypress(&self, id: &str, key: &Value) -> Result<()> {
+        self.0.keypress(id, text(key, "keyboard.press: key")?).await.map_err(message)
+    }
+    async fn scroll(&self, id: &str, x: &Value, y: &Value, delta_x: &Value, delta_y: &Value) -> Result<()> {
+        let at = Point { x: number(x, "mouse.move: x")?, y: number(y, "mouse.move: y")? };
+        let (dx, dy) = (number(delta_x, "mouse.wheel: deltaX")?, number(delta_y, "mouse.wheel: deltaY")?);
+        self.0.scroll(id, at, dx, dy).await.map_err(message)
+    }
+    async fn hover(&self, id: &str, x: &Value, y: &Value) -> Result<()> {
+        let at = Point { x: number(x, "mouse.move: x")?, y: number(y, "mouse.move: y")? };
+        self.0.hover(id, at).await.map_err(message)
+    }
+    async fn resize(&self, id: &str, width: &Value, height: &Value) -> Result<()> {
+        let to = Viewport { width: size(width, "page.setViewportSize: width")?, height: size(height, "page.setViewportSize: height")? };
+        self.0.resize(id, to, None).await.map_err(message)
+    }
+    async fn evaluate(&self, id: &str, script: &Value) -> Result<Value> {
+        self.0.evaluate(id, text(script, "page.evaluate: expression")?).await.map_err(message)
+    }
+    async fn screenshot(&self, id: &str, options: ShotOptions) -> Result<Vec<u8>> {
+        let options = ScreenshotOptions {
+            format: if options.format.as_deref() == Some("png") { ImageFormat::Png } else { ImageFormat::Jpeg },
+            quality: options.quality.map(|q| q.clamp(0.0, 100.0) as u8),
+            full_page: options.full_page == Some(true),
+        };
+        self.0.screenshot(id, options).await.map_err(message)
+    }
+    async fn accessibility_snapshot(&self, id: &str) -> Result<Ariasnapshot> {
+        let snap = self.0.accessibility_snapshot(id).await.map_err(message)?;
+        Ok(Ariasnapshot { url: snap.url, title: snap.title, aria_snapshot: snap.aria_snapshot })
+    }
+    async fn save_cookies(&self, id: &str) -> Result<()> {
+        self.0.save_cookies(id).await;
+        Ok(())
+    }
+    async fn load_cookies(&self, id: &str) -> Result<()> {
+        self.0.load_cookies(id).await;
+        Ok(())
+    }
+    async fn destroy_context(&self, id: &str) -> Result<()> {
+        self.0.destroy_context(id).await.map_err(message)
+    }
+    async fn site_data_records(&self, id: &str) -> Result<Value> {
+        Ok(self.0.site_data_records(id).await)
+    }
+    async fn forget_site(&self, id: &str, display_names: &[String]) -> Result<ForgetResult> {
+        let done = self.0.forget_site(id, display_names).await;
+        Ok(ForgetResult { supported: done["supported"] == true, removed: done["removed"].as_u64().unwrap_or(0), error: done["error"].as_str().map(str::to_owned) })
+    }
+    async fn element_at_point(&self, id: &str, x: f64, y: f64) -> Result<Option<Value>> {
+        Ok(self.0.resolve_element_at(id, Point { x, y }).await)
+    }
+    async fn describe_element_at_point(&self, id: &str, x: f64, y: f64, screenshot: bool) -> Result<Option<Value>> {
+        Ok(self.0.describe_element_at(id, Point { x, y }, screenshot).await)
+    }
+    async fn fetch_resource(&self, id: &str, url: &str) -> Result<Option<Resource>> {
+        let found = self.0.fetch_resource(id, url).await.map_err(message)?;
+        Ok(found.map(|r| Resource { status: r.status, content_type: r.content_type, body: r.body }))
+    }
+
+    async fn snapshot(&self, id: &str, max: f64) -> Result<Snapshot> {
+        let raw = self.0.snapshot(id, Some(max.clamp(0.0, f64::from(u32::MAX)) as u32)).await.map_err(message)?;
+        serde_json::from_value(raw).map_err(|e| format!("snapshot: {e}"))
+    }
+    async fn act_by_ref(&self, id: &str, reference: f64, action: &str, text: Option<&str>, value: Option<&str>, key: Option<&str>) -> Result<()> {
+        let Some(action) = RefAction::parse(action) else { return Err(format!("not wired: server-browser::RefAction has no \"{action}\"")) };
+        let Some(target) = element(reference) else { return Err(format!("ref {reference} not found on the page (stale snapshot? call browser_observe again, then act)")) };
+        let payload = ActPayload { text: text.map(str::to_owned), value: value.map(str::to_owned), key: key.map(str::to_owned) };
+        self.0.act_by_ref(id, target, action, payload).await.map_err(message)
+    }
+    async fn get_text(&self, id: &str, reference: Option<f64>, max: Option<f64>) -> Result<Value> {
+        // A ref that matches nothing reads as empty, not as the whole page.
+        let reference = reference.map(|r| element(r).unwrap_or(u64::MAX));
+        let read = self.0.get_text(id, reference, max.map(|m| m.max(0.0) as u64)).await.map_err(message)?;
+        Ok(json!({ "text": read.text, "truncated": read.truncated, "length": read.length }))
+    }
+    async fn extract_fields(&self, id: &str, fields: &Value) -> Result<Value> {
+        self.0.extract_fields(id, fields.clone()).await.map_err(message)
+    }
+    async fn eval_expression(&self, id: &str, expression: &str) -> Result<Value> {
+        self.0.eval_expression(id, expression).await.map_err(message)
+    }
+    async fn dispatch_input(&self, id: &str, kind: &str, payload: Value) -> Result<()> {
+        let kind = match kind {
+            "click" => InputKind::Click,
+            "type" => InputKind::Type,
+            "scroll" => InputKind::Scroll,
+            "mousemove" => InputKind::MouseMove,
+            "keypress" => InputKind::Keypress,
+            other => return Err(format!("dispatchInput: unknown action {other}")),
+        };
+        let n = |key: &str| payload[key].as_f64();
+        let s = |key: &str| payload[key].as_str().map(str::to_owned);
+        let input = InputPayload { x: n("x"), y: n("y"), text: s("text"), key: s("key"), delta_x: n("deltaX"), delta_y: n("deltaY"), button: s("button") };
+        self.0.dispatch_input(id, kind, input).await.map_err(message)
+    }
+    async fn annotated_screenshot(&self, id: &str, max_elements: f64) -> Result<String> {
+        let elements = self.0.extract_indexed_elements(id, Some(max_elements.clamp(0.0, f64::from(u32::MAX)) as u32)).await.map_err(message)?;
+        self.0.annotated_screenshot(id, elements, None).await.map_err(message)
+    }
+    async fn viewport(&self, id: &str) -> Result<Value> {
+        let size = self.0.viewport(id).await.map_err(message)?;
+        Ok(json!({ "width": size.width, "height": size.height }))
+    }
+    async fn settle(&self, id: &str) {
+        let _ = self.0.settle(id, 800).await;
+    }
+    async fn export_storage_state(&self, id: &str) -> Result<Value> {
+        self.0.export_storage_state(id).await.map_err(message)
+    }
+    async fn import_storage_state(&self, id: &str, state: &Value) -> Result<Value> {
+        self.0.import_storage_state(id, state.clone()).await.map_err(message)
+    }
+}
