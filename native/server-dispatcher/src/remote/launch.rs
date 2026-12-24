@@ -156,7 +156,10 @@ impl RemoteNodeLane {
         };
         self.emit_result(self.host.update(&args), &format!("nodo: la card {id} non ha lasciato la macchina fissa")); // allow-italian: dispatcher log
         let content = if stalled_before {
-            let requires = if task.get("requires").is_some_and(Value::is_array) { strings(task, "requires").join(", ") } else { "nessuno dichiarato".to_owned() }; // allow-italian: card thread text
+            let mut requires = strings(task, "requires").join(", ");
+            if requires.is_empty() {
+                requires = "nessuno dichiarato".to_owned(); // allow-italian: card thread text
+            }
             format!("{SOLE_MACHINE_HEAD}: la corsa su «{name}» si è fermata di nuovo, e «{name}» è l'unica macchina online che soddisfa i requisiti della card ({requires}). Non la rilancio da sola: vuoi che riprovi su «{name}», che cambi i requisiti della card o che la chiuda?") // allow-italian: card thread text
         } else {
             format!("{SOLE_MACHINE_HEAD}: {note} Nessun'altra macchina online soddisfa i requisiti della card: resta idonea su «{name}» e riparte lì. Se si ferma ancora, va in review con una domanda.") // allow-italian: card thread text
