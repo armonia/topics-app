@@ -1,0 +1,28 @@
+[package]
+name = "topics-server-agents"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# The agent routes of the Topics server (part of slice S8 of the Rust port), with no
+# transport: whoever listens hands over a `Request` and writes back the `Reply`.
+
+[dependencies]
+brotli = "8"
+flate2 = "1"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+unicode-normalization = "0.1"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
