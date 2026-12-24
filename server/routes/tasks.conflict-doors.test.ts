@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { createTasksRouter } from "./tasks";
 import { freshDb, makeCtx } from "./tasks-test-support";
-import { branch, card, commit, dropRepos, git, moveMain, repo, root } from "./conflict-repo-test-support";
+import { branch, card, commit, dropRepos, git, moveMain, repo, root } from "./conflict-repo.fixture";
 import { createLandConflicts } from "./tasks-land-conflict";
 import { createTaskService } from "../services/tasks";
 import { conflictRounds, createConflictStep, redoneBranch, withoutRedoneBranches } from "../services/conflict-step";
