@@ -240,7 +240,8 @@ test.describe("Nuovo topic · una sola chat vuota nei progetti", () => {
     // The «+» is revealed by hovering the project's row.
     await page.getByText(/e2e-new-chat-project-/).first().hover();
     await projectRowPlus(page).click();
-    await page.getByTestId("new-tab-create-new-chat").first().click();
+    // The one in front: a tab still leaving for its chat is behind it.
+    await page.getByTestId("new-tab-create-new-chat").locator("visible=true").first().click();
   }
 
   async function openProject(page: Page) {
