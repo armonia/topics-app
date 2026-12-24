@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { PROJECT_LINKS_DDL } from "../db/test-schema";
 import { createProjectStore, ParentRefusedError } from "./project-store";
 
 function storeWithFamilyColumns() {
@@ -16,9 +17,10 @@ function storeWithFamilyColumns() {
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0
+    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, permission_policy TEXT, permission_rules TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
+  db.exec(PROJECT_LINKS_DDL);
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261124110000-projects-parent-merge.sql"), "utf8"));
   db.run(readFileSync(join(import.meta.dir, "../db/migrations/20261210060000-project-publish-mode.sql"), "utf8"));
   const store = createProjectStore(db);

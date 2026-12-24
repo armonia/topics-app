@@ -92,7 +92,8 @@ export interface FakeAnthropic {
    * GET answers by path, for the pages next to the Messages API: the plan's
    * windows (`/api/oauth/usage`), the account engine's dashboard
    * (`/api/proxy-status`). Gets the `authorization` sent, so an answer can
-   * depend on the account; mutable between tests. Any other path answers `{}`.
+   * depend on the account; mutable between tests. A promise holds the answer
+   * until it resolves. Any other path answers `{}`.
    */
   pages: Record<string, (authorization: string) => unknown>;
   /**
@@ -161,6 +162,8 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
   let n = 0;
   const server: Server = createServer((req, res) => {
     let raw = "";
+    // A chunk can end inside a UTF-8 character: decoded one by one, the two halves become U+FFFD.
+    req.setEncoding("utf8");
     req.on("data", (c) => { raw += c; });
     req.on("end", async () => {
       if (req.method === "POST" && req.url?.startsWith("/v1/oauth/token")) {
@@ -175,7 +178,7 @@ export async function startFakeAnthropic(scripts: Record<string, FakeRound[]>): 
       }
       if (req.method !== "POST" || !req.url?.startsWith("/v1/messages")) {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(pages[req.url ?? ""]?.(String(req.headers.authorization ?? "")) ?? {}));
+        res.end(JSON.stringify((await pages[req.url ?? ""]?.(String(req.headers.authorization ?? ""))) ?? {}));
         return;
       }
       let body: { model?: string; messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ name: string }>; [k: string]: unknown } = {};

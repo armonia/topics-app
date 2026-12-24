@@ -30,7 +30,7 @@ import { useChildRow, useTopicAtWork } from '../../state/childWork';
 import { loaderArcClass, type LoaderState } from './loaderState';
 import { useTopicLoaderState } from '../../state/agentActionHooks';
 import { WorkCountChips } from '../Sidebar/BoardTileCounts';
-import { childBasis, runningLine, workLine } from '../../lib/workLine';
+import { runningLine, workLine } from '../../lib/workLine';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { NotificationBadge } from '../Shared/NotificationBadge';
@@ -389,7 +389,7 @@ export function TabLabel({
     }
   }
   if (child && hoveredAt > 0) {
-    const line = workLine(tr, { basis: childBasis(child.estimateMs, child.estimateHistoryMs), elapsedMs: hoveredAt - Date.parse(child.startedAt), weight: child.weight });
+    const line = workLine(tr, { clock: { bookedMs: 0, since: child.startedAt, plan: child.estimate }, now: hoveredAt, weight: child.weight });
     if (line) elapsed = elapsed ? `${elapsed}\n${line}` : line;
   }
   return (

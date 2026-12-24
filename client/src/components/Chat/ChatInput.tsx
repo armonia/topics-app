@@ -1,8 +1,10 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash } from 'lucide-react';
+import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2 } from 'lucide-react';
+import { readableAnswers } from '../../../../shared/open-questions';
 import { decideComposerAction } from './composerAction';
+import type { ComposerFieldHeight } from './useComposerFieldHeight';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from './composerStyles';
 import { offeredSlashCommands } from './slashCommands';
 import { engineRow } from './commandMap';
@@ -45,7 +47,7 @@ import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
-import { AutonomyPicker } from './AutonomyPicker';
+import { PermissionPolicyLabel } from './PermissionPolicyLabel';
 import { fastModeUi } from '../../lib/fastMode';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { shortcut } from '../../lib/shortcutLabel';
@@ -299,6 +301,8 @@ interface ChatInputProps {
    * notes). Same gate as ChatPane's ⌘U handler.
    */
   isFocused: boolean;
+  /** Whether the text outgrows the field, and the switch between its two sizes (`useComposerFieldHeight`). */
+  fieldHeight: ComposerFieldHeight;
   topic: Topic;
   currentMessages: ChatMessage[];
   currentStreaming: boolean;
@@ -358,8 +362,7 @@ interface ChatInputProps {
   onTopicsRoutingChange?: (next: boolean) => void;
   /** Quanto può fare da sé la chat. Sempre in vista nel composer: decide
    *  `--permission-mode` della sessione, cioè se l'agente può toccare i file. */
-  autonomy?: import('../../types').AutonomyLevel | null;
-  onAutonomyChange?: (level: import('../../types').AutonomyLevel) => void;
+  onPermissionPolicyChange?: (policy: import('../../../../shared/types').PermissionPolicy | null) => void;
   /** Per-topic effort-tier override (migration 033). null = provider default. */
   effort?: string | null;
   onEffortChange?: (effort: string | null) => void;
@@ -388,8 +391,6 @@ export interface ComposerControls {
   openModel: () => void;
   openEffort: () => void;
   openContext: () => void;
-  /** The autonomy selector (`/permissions`). */
-  openAutonomy: () => void;
   /** The fast-mode switch, focused (`/fast`). */
   openFast: () => void;
   /** The «/» menu, whole (`/help`). */
@@ -405,6 +406,7 @@ export interface ComposerControls {
 export function ChatInput({
   isMobile,
   isFocused,
+  fieldHeight,
   topic,
   currentMessages,
   currentStreaming,
@@ -447,8 +449,7 @@ export function ChatInput({
   onProviderOnlyChange,
   topicsRouting,
   onTopicsRoutingChange,
-  autonomy,
-  onAutonomyChange,
+  onPermissionPolicyChange,
   effort,
   onEffortChange,
   defaultProviderLabel,
@@ -630,7 +631,6 @@ export function ChatInput({
   const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
-  const openAutonomyRef = useRef<(() => void) | null>(null);
   // `/help`, `/resume` and the «Comandi /» row of the «+» open the «/» menu
   // from outside the field: the field is given the text and the focus.
   const openSlashMenuRef = useRef<((text: string) => void) | null>(null);
@@ -641,7 +641,6 @@ export function ChatInput({
     controlsRef.current = {
       openModel: () => openModelRef.current?.(),
       openEffort: () => openModelRef.current?.('open', 'effort'),
-      openAutonomy: () => openAutonomyRef.current?.(),
       openFast: () => openModelRef.current?.('open', 'fast'),
       openCommands: () => openSlashMenuRef.current?.('/'),
       openResume: (filter) => openSlashMenuRef.current?.(`/resume ${filter ?? ''}`),
@@ -695,7 +694,19 @@ export function ChatInput({
       if (!anchor || !panel) return;
       const rect = anchor.getBoundingClientRect();
       const frame = fixedFrame();
-      panel.style.bottom = `${frame.bottom - rect.top + 6}px`;
+      // The wanted height, cut to the side it opens on. In an empty chat the
+      // composer sits mid-page: with a fixed height the panel ran past the top
+      // of the window and took its header, close button included, with it.
+      // Both sides are measured inside the fixed frame, never against the
+      // window: with an iPad keyboard up the anchor's rect carries the page's
+      // scroll, and the side would flip just because the keyboard came up.
+      const wanted = Math.min((frame.bottom - frame.top) * 0.6, 560);
+      const above = rect.top - frame.top - 6 - 8;
+      const below = frame.bottom - rect.bottom - 6 - 8;
+      const opensAbove = above >= wanted || above >= below;
+      panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
+      panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
+      panel.style.top = opensAbove ? 'auto' : `${rect.bottom + 6 - frame.top}px`;
       panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 380 - 8)) - frame.left}px`;
       panel.style.visibility = 'visible';
     };
@@ -1230,44 +1241,10 @@ export function ChatInput({
     parentOnKeyDown(e);
   };
 
+  const replySaid = readableAnswers(replyingTo?.content ?? '');
+  const expandLabel = tr(fieldHeight.expanded ? 'chat.composer.reduce' : 'chat.composer.enlarge');
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
   const hasContext = !isGlobalOrchestrator && (mentionedFiles.length > 0 || contextFilePaths.length > 0);
-
-  // ── L'altezza del campo la decide il testo, non le righe ─────────────────
-  //
-  // Il campo nasce alto una riga e cresce con quello che scrivi, fino a 140px
-  // (poi scorre). Stava in ChatPane, su `[message]`: è tornato qui perché
-  // dipende anche dalla LARGHEZZA del campo, e quella la conosce solo il
-  // composer. `useLayoutEffect` perché la correzione deve arrivare prima del
-  // disegno, o si vede lampeggiare l'altezza vecchia.
-  const MAX_COMPOSER_H = 140;
-  useLayoutEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-  }, [message, textareaRef]);
-
-  // …e quando la pane si allarga o si stringe. Trascinare un divisore o
-  // rimpicciolire la finestra cambia quante righe occupa lo stesso testo, e
-  // senza questo restava l'altezza della larghezza di prima: sotto il testo
-  // avanzava il vuoto (o, stringendo, l'ultima riga finiva sotto il bordo).
-  // Si reagisce alla sola LARGHEZZA: l'altezza la scriviamo noi qui dentro, e
-  // ascoltarla sarebbe un anello che si rincorre.
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    let lastWidth = ta.clientWidth;
-    const ro = new ResizeObserver(() => {
-      const w = ta.clientWidth;
-      if (w === lastWidth) return;
-      lastWidth = w;
-      ta.style.height = 'auto';
-      ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-    });
-    ro.observe(ta);
-    return () => ro.disconnect();
-  }, [textareaRef]);
 
   return (
     <>
@@ -1589,7 +1566,7 @@ export function ChatInput({
                     {tr(replyingTo.role === 'user' ? 'chat.reply.toYourself' : 'chat.reply.toAssistant')}
                   </div>
                   <div className="text-mini text-app-text-secondary truncate">
-                    {replyingTo.content.slice(0, 80)}{replyingTo.content.length > 80 ? '…' : ''}
+                    {replySaid.slice(0, 80)}{replySaid.length > 80 ? '…' : ''}
                   </div>
                 </div>
                 <button type="button" aria-label={tr('chat.cancelReply')} onClick={() => setReplyingTo(null)} className="text-app-text-tertiary hover:text-app-text p-0.5">
@@ -1636,7 +1613,24 @@ export function ChatInput({
                 `items-end`: quando il testo va a capo la colonna cresce verso
                 l'alto e i bottoni restano incollati al fondo, allineati alla
                 riga che stai scrivendo. */}
-            <div className="flex items-end gap-1 px-1.5 py-1.5">
+            <div className="relative flex items-end gap-1 px-1.5 py-1.5">
+              {/* Over the column of the send buttons, which is empty that high
+                  up: it covers no text and the row keeps its width. */}
+              {fieldHeight.overflows && (
+                <button
+                  type="button"
+                  data-testid="composer-expand"
+                  aria-pressed={fieldHeight.expanded}
+                  title={expandLabel}
+                  aria-label={expandLabel}
+                  // The caret stays in the text: the button must not take the focus.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={fieldHeight.toggle}
+                  className={`${COMPOSER_ICON_BUTTON} absolute top-1.5 right-1.5 z-10 flex items-center justify-center rounded-lg text-app-text-muted hover:text-app-text hover:bg-app-hover transition-colors`}
+                >
+                  {fieldHeight.expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
               <AddMenu
                 onAttach={() => fileInputRef.current?.click()}
                 onExport={onExportConversation}
@@ -1676,7 +1670,7 @@ export function ChatInput({
                 aria-describedby="chat-input-hint"
                 placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
                 className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}
-                style={{ minHeight: '32px', maxHeight: '140px' }}
+                style={{ minHeight: '32px' }}
                 rows={1}
                 disabled={uploading}
               />
@@ -1811,8 +1805,8 @@ export function ChatInput({
                   pastiglia in fondo alla fila. Le altre tre dicono COME
                   risponde (veloce, quale modello, quanto ci pensa) e stanno
                   dietro, nell'ordine in cui le si cambia. */}
-              {onAutonomyChange && (
-                <AutonomyPicker value={autonomy ?? null} onChange={onAutonomyChange} openRef={openAutonomyRef} />
+              {onPermissionPolicyChange && (
+                <PermissionPolicyLabel policy={topic.permissionPolicy} onReset={() => onPermissionPolicyChange(null)} />
               )}
               {/* Il «Plan Mode» stava QUI, ed era il secondo modo di fare la
                   stessa cosa: un interruttore in localStorage che iniettava

@@ -13,6 +13,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { spawnCapped, type Got } from "../services/ci-evidence";
+import { judgeChecks, readHeadChecks, type ChecksVerdict } from "./checks";
 
 export type PrUntil = "merged" | "dequeued" | "checks_done";
 export const PR_UNTIL: readonly PrUntil[] = ["merged", "dequeued", "checks_done"];
@@ -27,8 +28,10 @@ export interface PrSnapshot {
   queuePosition: number | null;
   /** Open, out of the queue, and the last queue event a removal: its reason. */
   ejectedReason: string | null;
-  /** Rollup of the head commit's checks: PENDING until SUCCESS, FAILURE or ERROR; null when there are none. */
+  /** Verdict on the head commit's checks (`judgeChecks`): PENDING while any is queued or running; UNKNOWN when they could not be read; null when there are none. */
   checks: string | null;
+  /** The checks that are not green, by name. */
+  checkNotes?: string;
 }
 
 export type PrReader = (repo: string, number: number) => Promise<Got<PrSnapshot | null>>;
@@ -78,7 +81,7 @@ const toWait = (r: Row): PrWait => ({
 function describe(s: PrSnapshot): string {
   const queue = s.inMergeQueue ? `in the merge queue (${s.queueState ?? "state unknown"}${s.queuePosition != null ? `, position ${s.queuePosition}` : ""})`
     : s.ejectedReason != null ? `thrown out of the merge queue (${flat(s.ejectedReason, 80) || "no reason given"})` : "not in the merge queue";
-  return `${s.state}, ${queue}, checks ${s.checks ?? "none"}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}`;
+  return `${s.state}, ${queue}${s.mergeCommit ? `, merge commit ${s.mergeCommit.slice(0, 12)}` : ""}, checks ${s.checks ?? "none"}${s.checkNotes ? `; ${s.checkNotes}` : ""}`;
 }
 
 /** The outcome when the event happened, `null` while the wait goes on. A merged or closed pull request ends every wait: nothing else can happen. */
@@ -86,7 +89,7 @@ export function outcomeOf(until: PrUntil, s: PrSnapshot): string | null {
   if (s.state === "MERGED") return "merged";
   if (s.state === "CLOSED") return "closed without merging";
   if (until === "dequeued" && !s.inMergeQueue && s.ejectedReason != null) return "dequeued";
-  if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED") return `checks done (${s.checks})`;
+  if (until === "checks_done" && s.checks && s.checks !== "PENDING" && s.checks !== "EXPECTED" && s.checks !== "UNKNOWN") return `checks done (${s.checks})`;
   return null;
 }
 
@@ -191,7 +194,16 @@ interface GraphqlPullRequest {
   timelineItems?: { nodes?: { __typename?: string; reason?: string }[] };
 }
 
-/** The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change". */
+async function judgeHead(rollup: string, repo: string, number: number, run: typeof spawnCapped): Promise<ChecksVerdict> {
+  try { return judgeChecks(rollup, await readHeadChecks(repo, number, run), (n) => flat(n, 80)); }
+  catch (e) { return { checks: "UNKNOWN", notes: `checks unreadable: ${flat(e instanceof Error ? e.message : String(e), 200)}` }; }
+}
+
+/**
+ * The production reader: one GraphQL call by PR number. A call that fails is `ok: false`, never "no change".
+ * The checks are read one by one (REST) only when the rollup cannot be trusted: red, or not green on a finished
+ * pull request. That second read failing never hides a merge or a removal from the queue.
+ */
 export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
   return async (repo, number) => {
     const [owner, name] = repo.split("/");
@@ -203,11 +215,16 @@ export function ghPrReader(run: typeof spawnCapped = spawnCapped): PrReader {
       const state = pr.state === "MERGED" || pr.state === "CLOSED" ? pr.state : "OPEN";
       const last = (pr.timelineItems?.nodes ?? []).at(-1);
       const queued = state === "OPEN" && pr.mergeQueueEntry != null;
+      const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null;
+      let judged: { checks: string | null; notes?: string } = { checks: rollup };
+      if (rollup === "FAILURE" || rollup === "ERROR" || (rollup && rollup !== "SUCCESS" && state !== "OPEN")) {
+        judged = await judgeHead(rollup, repo, number, run);
+      }
       return { ok: true, value: {
         state: state as PrSnapshot["state"], mergeCommit: pr.mergeCommit?.oid ?? null, inMergeQueue: queued,
         queueState: pr.mergeQueueEntry?.state ?? null, queuePosition: pr.mergeQueueEntry?.position ?? null,
         ejectedReason: state === "OPEN" && !queued && last?.__typename === "RemovedFromMergeQueueEvent" ? last.reason ?? "" : null,
-        checks: pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null,
+        checks: judged.checks, checkNotes: judged.notes,
       } };
     } catch (e) { return { ok: false, error: `gh api graphql: unreadable answer (${e instanceof Error ? e.message : String(e)})` }; }
   };

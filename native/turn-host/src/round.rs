@@ -19,6 +19,21 @@ const BETA_OAUTH: &str = "oauth-2025-04-20";
 const BETA_1M: &str = "context-1m-2025-08-07";
 pub const DEFAULT_MAX_TOKENS: u64 = 64_000;
 
+/// `modelMaxOutputTokens` of the server (`lib/native-parity.ts`): the models that take less than 128k.
+pub fn model_max_output_tokens(model: &str) -> u64 {
+    static SMALLER: std::sync::LazyLock<[(regex::Regex, u64); 3]> = std::sync::LazyLock::new(|| {
+        [
+            (r"(?:opus|sonnet|haiku)-4-5(?:\D|$)|sonnet-4(?:-0)?(?:-\d{8})?$|3-7-sonnet", 64_000),
+            (r"opus-4(?:-[01])?(?:-\d{8})?$", 32_000),
+            (r"3-5-haiku", 8_192),
+        ]
+        .map(|(re, max)| (regex::Regex::new(re).expect("a literal pattern"), max))
+    });
+    let lower = model.trim().to_lowercase();
+    let bare = lower.split('[').next().unwrap_or("");
+    SMALLER.iter().find(|(re, _)| re.is_match(bare)).map_or(128_000, |(_, max)| *max)
+}
+
 /// The request body of one round (`buildRoundRequest`): the keys in its order,
 /// the system and tool marks set here, the message mark already in place
 /// (`cache::mark_history`). The tools are this history's deferred list.
@@ -37,7 +52,7 @@ pub fn build_body(spec: &Value, history: &[Value], max_tokens: u64) -> (Value, b
     crate::cache::mark_system(&mut system, crate::cache::mark_for(spec));
     let mut body = json!({
         "model": bare,
-        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)),
+        "max_tokens": max_tokens.max(u64::from(cfg.min_max_tokens)).min(model_max_output_tokens(bare)),
         "stream": true,
         "messages": history,
         "system": system,
@@ -316,6 +331,8 @@ pub async fn round_with_retry(
                 }
             }
             Action::Wait { attempt, delay_ms, reason } => {
+                // Said before the plan's windows are read (up to 10 s): a caller whose time ends meanwhile has the reason.
+                emit(json!({"e":"refused","reason":reason}));
                 if let Some(next) = next_account(client, token, &reason, ctl).await.map_err(RoundErr::Failed)? {
                     *token = next;
                     log(&format!("{reason}: account spent, switching to the next one (attempt {}/{max})", attempt + 1));
@@ -423,9 +440,64 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
             assert_eq!(headers_wait(None, 900).await, "silent");
-            assert_eq!(headers_wait(Some(700), 900).await, "answered");
+            // The hold outlasts the answer by seconds: a loaded runner that answers late is still inside it.
+            assert_eq!(headers_wait(Some(5_000), 900).await, "answered");
             // Extended once, to the end of the hold plus one bound.
             assert_eq!(headers_wait(Some(400), 3_000).await, "silent");
+        });
+    }
+
+    /// What a turn has said when, after a refusal with `status`, it either asks for the plan's windows (never answered here) or announces its wait.
+    async fn said_after(status: u16) -> Vec<Value> {
+        use std::sync::{Arc, Mutex};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::env::set_var("ANTHROPIC_BASE_URL", &base);
+        std::env::set_var("OAUTH_USAGE_URL_OVERRIDE", format!("{base}/usage"));
+        let moment = Arc::new(tokio::sync::Notify::new());
+        let asked = moment.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let asked = asked.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    if buf[..n].starts_with(b"GET /usage") {
+                        asked.notify_one();
+                        std::future::pending::<()>().await;
+                    }
+                    let _ = socket.write_all(format!("HTTP/1.1 {status} Refused\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}").as_bytes()).await;
+                });
+            }
+        });
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let (heard, waits) = (said.clone(), moment.clone());
+        let mut emit = move |e: Value| {
+            if e["e"] == "retry" {
+                waits.notify_one();
+            }
+            heard.lock().unwrap().push(e);
+        };
+        let spec = json!({"model":"claude-sonnet-5-5","history":[{"role":"user","content":"hi"}]});
+        let (client, mut token, mut ctl) = (reqwest::Client::new(), "t".to_string(), Ctl::idle());
+        let round = round_with_retry(&client, &spec, spec["history"].as_array().unwrap(), 100, &mut token, &mut ctl, &mut emit);
+        tokio::select! {
+            _ = round => panic!("the round ended"),
+            _ = moment.notified() => {}
+        }
+        let events = said.lock().unwrap().clone();
+        events.into_iter().filter(|e| e["e"] == "refused" || e["e"] == "retry").collect()
+    }
+
+    #[test]
+    fn a_refusal_is_said_before_the_windows_are_read_and_an_overload_is_not_the_plans_limit() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            assert_eq!(said_after(429).await, [json!({"e":"refused","reason":"API 429"})]);
+            let overloaded = said_after(529).await;
+            assert_eq!(overloaded[0], json!({"e":"refused","reason":"API 529"}));
+            assert_eq!(overloaded[1]["info"]["reason"], "API 529");
         });
     }
 }

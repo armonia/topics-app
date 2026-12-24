@@ -9,6 +9,10 @@
  * reported "did not answer". Here the squatter is planted on purpose: a bench
  * that only probes the drawn port fails the boot below.
  *
+ * The other listeners are off (port 0): they never move, so a drawn number
+ * taken in the meantime kills the boot with EADDRINUSE (run 51225852680, on the
+ * tunnel port), and nothing here talks to them.
+ *
  * @covers MACHINE-01
  */
 import { afterAll, expect, test } from "bun:test";
@@ -28,11 +32,13 @@ test("a foreign HTTP server on the drawn port: the bench reaches the server wher
     const s = makeServer("moved");
     const drawn = squatter.port!;
     s.port = drawn;
+    s.tunnelPort = s.tunnelHttpPort = s.modelProxyPort = 0;
     const bootError = await bootOnce(s, { deadlineMs: BOOT_DEADLINE_MS }).then(() => null, (err: Error) => err.message);
     const log = readFileSync(join(s.root, "server-1.log"), "utf8");
     // The scenario really happened: the server saw the squatter and moved.
     expect(log).toContain(`[Daemon] port ${drawn} is held by`);
     expect(bootError).toBeNull();
+    expect(log).not.toMatch(/\[(Tunnel|ModelProxy)\]/);
     expect(s.port).not.toBe(drawn);
     expect((await fetch(`${base(s)}/api/system/status`)).status).toBe(200);
   } finally {

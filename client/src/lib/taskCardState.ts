@@ -42,7 +42,7 @@ export function isAwaitedCard(task: Pick<BoardTask, 'status' | 'dispatchState'>)
 
 /** The cards `topicId` opened that are still going: what its sidebar row and waiting line name. */
 export function openCardsOf(tasks: readonly BoardTask[], topicId: string, extraIds: ReadonlySet<string> = new Set()): BoardTask[] {
-  return tasks.filter((t) => (t.openerTopicId === topicId || extraIds.has(t.id)) && isAwaitedCard(t));
+  return tasks.filter((t) => (t.openerTopicId === topicId || extraIds.has(t.id) || extraIds.has(t.id.slice(0, 8))) && isAwaitedCard(t));
 }
 
 /** The one phase to glyph map: the chat card draws these with `StatusIcon`. */

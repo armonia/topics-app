@@ -6,7 +6,7 @@
 //! Shape: `{ "<workspace path>": ["~/Projects", "~/bin"] }`. A missing,
 //! unreadable or malformed file means no extra roots.
 
-use crate::js_path::{relative, resolve_abs};
+use crate::js_path::{is_absolute, relative, resolve_abs};
 use serde_json::Value;
 use std::path::Path;
 
@@ -41,7 +41,7 @@ pub fn load(file: Option<&str>, workspace: &str, home: &Path) -> Vec<String> {
     for (ws, list) in map {
         let Value::Array(list) = list else { continue };
         let key = expand_home(&ws, home);
-        if !key.starts_with('/') || !same(&key, workspace) {
+        if !is_absolute(&key) || !same(&key, workspace) {
             continue;
         }
         for r in list.iter().filter_map(Value::as_str) {
@@ -50,12 +50,12 @@ pub fn load(file: Option<&str>, workspace: &str, home: &Path) -> Vec<String> {
             }
             let expanded = expand_home(crate::js_text::trim(r), home);
             // The server resolves a relative root against its own cwd, which this host does not know: none is taken.
-            if !expanded.starts_with('/') {
+            if !is_absolute(&expanded) {
                 continue;
             }
             let abs = resolve_abs(&expanded);
             // A filesystem root is a generic widening, not a declaration.
-            if abs != "/" {
+            if Path::new(&abs).parent().is_some() {
                 roots.push(abs);
             }
         }
@@ -87,6 +87,21 @@ mod tests {
         assert!(load(Some(&f), "/w/p", home).is_empty());
         assert!(inside_any("/x/extra/a/b", &["/x/extra".into()]));
         assert!(!inside_any("/x/extra2/a", &["/x/extra".into()]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Every path there starts from a drive: asked for a leading `/`, the file declared nothing.
+    #[cfg(windows)]
+    #[test]
+    fn roots_declared_from_a_drive_count_and_a_whole_drive_does_not() {
+        let dir = std::env::temp_dir().join(format!("turn-host-roots-drive-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("native-write-roots.json");
+        std::fs::write(&file, r#"{"C:\\Work\\p": ["D:\\extra", "~/bin", "C:\\", "E:/", "rel"]}"#).unwrap();
+        let roots = load(Some(&file.to_string_lossy()), r"c:\work\p", Path::new(r"C:\Users\me"));
+        assert_eq!(roots, vec!["D:/extra".to_string(), "C:/Users/me/bin".to_string()]);
+        assert!(inside_any(r"D:\extra\a.txt", &roots));
+        assert!(!inside_any(r"D:\extra2\a.txt", &roots));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

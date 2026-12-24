@@ -25,7 +25,7 @@ const TREE = join(import.meta.dir, "../../..");
 /** In a checkout or a release the sources are there to build from; an installed app has none, and its own copy came with it. */
 const howToFix = (tree: string) => (existsSync(join(tree, "scripts/ensure-turn-host.sh")) ? BUILD_HINT : INSTALL_HINT);
 const INSTALL_HINT = "install Topics again: this file is part of the app";
-const BUILD_HINT = "build it with `bash scripts/ensure-turn-host.sh` in the Topics checkout (it needs Rust, https://rustup.rs), or point TOPICS_NATIVE_HOST_BIN at one";
+const BUILD_HINT = "build it with `bash scripts/ensure-turn-host.sh` in the Topics checkout (it needs Rust, https://rustup.rs), or point TOPICS_TURN_HOST_BIN at one";
 
 /** What `turnHostBinary` reads from the machine, injected by the tests. */
 export interface TurnHostLookup {
@@ -36,14 +36,15 @@ export interface TurnHostLookup {
 }
 
 /**
- * In order: `TOPICS_NATIVE_HOST_BIN`; `turn-host` beside the running executable
+ * In order: `TOPICS_TURN_HOST_BIN`; `turn-host` beside the running executable
  * (an install); the release build next to the sources. Windows names carry `.exe`.
  */
 export function turnHostBinary(env: Record<string, string | undefined> = process.env, lookup: TurnHostLookup = {}): string {
-  if (env.TOPICS_NATIVE_HOST_BIN) return env.TOPICS_NATIVE_HOST_BIN;
+  if (env.TOPICS_TURN_HOST_BIN) return env.TOPICS_TURN_HOST_BIN;
   const name = (lookup.platform ?? process.platform) === "win32" ? "turn-host.exe" : "turn-host";
   const beside = join(dirname(lookup.execPath ?? process.execPath), name);
-  if ((lookup.exists ?? existsSync)(beside)) return beside;
+  // An install has no sources to look in: a missing file is named where it should be.
+  if ((lookup.exists ?? existsSync)(beside) || !existsSync(join(TREE, "scripts/ensure-turn-host.sh"))) return beside;
   return join(TREE, "native/turn-host/target/release", name);
 }
 
@@ -54,6 +55,8 @@ export class TurnHostStartError extends Error {
     this.name = "TurnHostStartError";
   }
 }
+
+export const BROKER_OFF_MESSAGE = "The turn could not start: this server runs with TOPICS_AI_BRIDGE=0, which turns off the process that hosts the turns. Remove it and restart the server.";
 
 export function missingHostMessage(bin: string, tree = TREE): string {
   return `The turn could not start: the turn host binary is missing at ${bin}. To fix it, ${howToFix(tree)}.`;
@@ -122,7 +125,7 @@ export async function bootTurnHost(opts: { env?: Record<string, string | undefin
   const tree = opts.tree ?? TREE;
   const env = opts.env ?? process.env;
   const own = join(tree, "native/turn-host/target/release/turn-host");
-  const bin = opts.tree && !env.TOPICS_NATIVE_HOST_BIN ? own : turnHostBinary(env);
+  const bin = opts.tree && !env.TOPICS_TURN_HOST_BIN ? own : turnHostBinary(env);
   const script = join(tree, "scripts/ensure-turn-host.sh");
   if (bin === own && process.platform !== "win32" && existsSync(script)) {
     if (!existsSync(bin)) console.error(`[turn-host] the binary is missing at ${bin}: building it now, native turns wait for it`);

@@ -94,7 +94,7 @@ fn last_lines(db: &crate::store::Db, now: i64) -> Vec<Last> {
 }
 
 /// The owner turn born from that message: the latest one in the chat group created from its arrival on. A reply of the
-/// main channel moves into a thread, so a message without thread also finds turns living in a thread of that chat. Not a cron, not
+/// main channel may move into a thread, so a message without thread also finds turns living in a thread of that chat. Not a cron, not
 /// work handed to Jarvis, not a system recall, not in the wall.
 fn turn_of(db: &crate::store::Db, l: &Last) -> Option<(i64, String, String, String, String, Meta)> {
     let (id, key, channel, chat_type, status, meta): (i64, String, String, String, String, String) = db
@@ -115,7 +115,7 @@ fn turn_of(db: &crate::store::Db, l: &Last) -> Option<(i64, String, String, Stri
     Some((id, key, channel, chat_type, status, serde_json::from_str(&meta).ok()?))
 }
 
-/// A main-channel message already answered in a thread: our reply opens a thread under the message, so a later line of ours
+/// A main-channel message already answered in a thread: our reply may land in a thread, so a later line of ours
 /// in any thread of that chat means the message is not unanswered (the thread's own last line is judged on its own).
 fn answered_in_thread(db: &crate::store::Db, l: &Last) -> bool {
     if l.thread.is_some() {

@@ -398,7 +398,7 @@
     },
 
     "client/src/lib/i18n-it.ts": {
-      "lines": 4100,
+      "lines": 3295,
       "why": [
         "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
         "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
@@ -642,6 +642,7 @@
     "server/routes/topics.ts": 1506,
 
 
+    "server/services/app-settings.ts": 802,
     "server/services/ci-evidence.test.ts": 967,
 
     "server/services/ci-evidence.ts": 1364,
@@ -785,5 +786,10 @@
     "tests/unit/ws-outbound-schema.test.ts": 946
   },
 
-  "exceptions": {}
+  "exceptions": {
+    "server/services/app-settings.ts": {
+      "why": "Two approved pull requests add a setting each (default permission policy, worktree cleanup mode): neither crosses 800 alone, together they reach 802. To split in its own change.",
+      "expires": "2027-01-15"
+    }
+  }
 }

@@ -46,6 +46,7 @@ import { createLandStall, type StallRound } from "./land-stall";
 import { agentAskInThread, askNeedsPerson, type PersonPath } from "../../shared/workflow";
 import { whoCloses } from "../../shared/task-labels";
 import { commentAuthorLabel } from "../../shared/comment-author";
+import { isHeldByBounceCap } from "./tasks/review-bounce";
 import { isCiEvidenceCheck, isPersonSpeech, isThreadSpeech, type CheckRun } from "../../shared/board";
 
 /** What the verdict reads off the card, and nothing else. */
@@ -68,6 +69,8 @@ export interface AutoLandCard {
   deliveryBranch: string | null;
   deliveryCommit: string | null;
   humanAsk?: string | null;
+  /** Holds the question line of the bounce cap (`tasks/review-bounce.ts`). */
+  description?: string | null;
   /** The class the question was asked under (`shared/ask-class.ts`). */
   humanAskClass?: string | null;
   /** A run that ended on an error (a quota stop with half a commit): never a clean delivery. */
@@ -159,6 +162,7 @@ export function autoLandVerdict(
   // Only a question that belongs to a person (copy to see, money, public, real people, irreversible)
   // holds the land. "ok?" and a technical choice do not: the system takes it (`askNeedsPerson`, shared/workflow.ts).
   if (askNeedsPerson(card.humanAsk ?? "", card.humanAskClass)) return no("the card asks the person something");
+  if (isHeldByBounceCap(card.description)) return no("the bounce cap left the card waiting for a person");
   if ((card.dispatchError ?? "").trim()) return no("the run ended on an error: the delivery may be partial");
   if (personSpokeSinceReview(card.reviewAt ?? null, thread)) return no("a person wrote on the card after it entered review");
   if (agentAskInThread(thread)) return no("the agent's last word is a question");

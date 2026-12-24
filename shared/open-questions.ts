@@ -29,3 +29,79 @@ export function openQuestionAnswerLead(q: Pick<OpenQuestion, 'id' | 'question'>)
 export function answersOpenQuestion(content: string, q: Pick<OpenQuestion, 'id' | 'question'>): boolean {
   return content.includes(openQuestionAnswerLead(q));
 }
+
+/** A message taken apart: what was typed, and the answers to open questions it carries. */
+export type OpenQuestionPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'answer'; lead: string; question: string; answer: string };
+
+// Both wordings (the Italian one was sent before the fixed English text). A lead
+// opens the message or follows the blank line that joins queued messages.
+const LEAD_START = /(?<=^|\n\n)(?:Answer to open question|Risposta alla domanda aperta) [0-9a-f]{8} «/g;
+const PART_SEPARATOR = '\n\n';
+
+/** Where the question's own «»» closes, at or after `from`; -1 when it never does (a cut text). */
+function questionEnd(text: string, from: number): number {
+  let depth = 1;
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === '«') depth++;
+    else if (text[i] === '»' && --depth === 0) {
+      if (text[i + 1] === ':') return i;
+      break;
+    }
+  }
+  // Quotes left open inside the question: the first close that ends a lead.
+  return text.indexOf('»:', from);
+}
+
+/**
+ * The parts of a message, in order. The person never sees the lead: every place
+ * that shows a message of theirs reads it from here or from `readableAnswers`.
+ */
+export function splitOpenQuestionAnswers(content: string): OpenQuestionPart[] {
+  const text = content.trim();
+  const found: { start: number; from: number; end: number }[] = [];
+  let past = 0;
+  for (const m of text.matchAll(LEAD_START)) {
+    if (m.index < past) continue;
+    const from = m.index + m[0].length;
+    const end = questionEnd(text, from);
+    if (end < 0) continue;
+    found.push({ start: m.index, from, end });
+    past = end;
+  }
+  const parts: OpenQuestionPart[] = [];
+  const typed = text.slice(0, found[0]?.start ?? text.length).trim();
+  if (typed) parts.push({ kind: 'text', text: typed });
+  found.forEach(({ start, from, end }, i) => {
+    parts.push({
+      kind: 'answer',
+      lead: text.slice(start, end + 2),
+      question: text.slice(from, end),
+      answer: text.slice(end + 2, found[i + 1]?.start ?? text.length).trim(),
+    });
+  });
+  return parts;
+}
+
+export const carriesAnswer = (parts: readonly OpenQuestionPart[]): boolean => parts.some((p) => p.kind === 'answer');
+
+/** The message the agent gets back from its parts: the leads are written again as they were. */
+export function joinOpenQuestionParts(parts: readonly OpenQuestionPart[]): string {
+  return parts.map((p) => (p.kind === 'answer' ? `${p.lead} ${p.answer}` : p.text)).join(PART_SEPARATOR);
+}
+
+/**
+ * The same message as plain text, «question → answer», for the places that have
+ * no room for the two lines (previews, search, copy, titles). A text cut in the
+ * middle of a question loses its lead all the same.
+ */
+export function readableAnswers(content: string): string {
+  if (!content.includes('«')) return content;
+  const parts = splitOpenQuestionAnswers(content);
+  const last = parts[parts.length - 1];
+  const text = carriesAnswer(parts)
+    ? parts.map((p) => (p.kind === 'answer' ? `${p.question} → ${p.answer}` : p.text)).join(PART_SEPARATOR)
+    : content;
+  return last?.kind === 'text' ? text.replace(LEAD_START, '') : text;
+}

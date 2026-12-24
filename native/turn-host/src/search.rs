@@ -195,10 +195,16 @@ fn without_data_volume(p: &str) -> Option<&str> {
     }
 }
 
+/// The root `p` starts from: `/`, or its drive on Windows (`C:\\`).
+fn root_of(p: &Path) -> PathBuf {
+    let spelled = text(&lexical(p));
+    PathBuf::from(format!("{}{}", spelled.split('/').next().unwrap_or(""), std::path::MAIN_SEPARATOR))
+}
+
 /// `p` with every link resolved by `lstat` + `readlink`, refused as soon as a prefix is one `stop` names.
 fn follow_links(p: &Path, stop: &dyn Fn(&Path) -> bool) -> Followed {
     let abs = lexical(p);
-    let mut cur = PathBuf::from("/");
+    let mut cur = root_of(&abs);
     let mut rest: std::collections::VecDeque<String> = abs.components().filter_map(|c| match c {
         Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
         _ => None,
@@ -236,11 +242,17 @@ fn follow_links(p: &Path, stop: &dyn Fn(&Path) -> bool) -> Followed {
             return Followed::Missing;
         }
         // A relative target continues from the folder that holds the link; its components are walked, never collapsed.
-        if target.starts_with('/') {
-            cur = PathBuf::from("/");
+        let target = Path::new(&target);
+        if target.has_root() {
+            cur = root_of(if target.is_absolute() { target } else { &cur });
         }
-        for (i, seg) in target.split('/').filter(|s| !s.is_empty()).enumerate() {
-            rest.insert(i, seg.to_string());
+        let segments = target.components().filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            Component::ParentDir => Some("..".to_string()),
+            _ => None,
+        });
+        for (i, seg) in segments.enumerate() {
+            rest.insert(i, seg);
         }
     }
     Followed::Path(cur)
@@ -249,6 +261,16 @@ fn follow_links(p: &Path, stop: &dyn Fn(&Path) -> bool) -> Followed {
 /// Our own folders (workspace, HOME): real path when there is one.
 fn real_or_self(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| lexical(p))
+}
+
+/// How a link-free path is compared with the workspace's real one. On Windows
+/// the real path comes back as `\\?\C:\...`, with the long names and the case
+/// of the disk: both sides go through it, or the workspace is outside itself.
+fn comparable(p: &Path) -> String {
+    if cfg!(windows) {
+        return key(&real_or_self(p));
+    }
+    text(&lexical(p))
 }
 
 /// `resolveSearchRoot`: where a native search may start.
@@ -260,7 +282,7 @@ pub fn resolve_search_root(workspace: &Path, root: &Path, home: &Path) -> Search
         Followed::Refused => SearchRoot::Refused { reason: format!("another app's private data, not searched: {shown}"), missing: false },
         Followed::Missing => SearchRoot::Refused { reason: format!("no such folder: {shown}"), missing: true },
         Followed::Unreadable => SearchRoot::Refused { reason: format!("cannot read: {shown}"), missing: false },
-        Followed::Path(p) if !inside(&text(&p), &text(&lexical(&ws))) => {
+        Followed::Path(p) if !inside(&comparable(&p), &comparable(&ws)) => {
             SearchRoot::Refused { reason: format!("outside the workspace once its links are followed: {shown}"), missing: false }
         }
         Followed::Path(p) => SearchRoot::Ok { root: p, home },
@@ -616,6 +638,22 @@ mod tests {
 
     fn m(p: &str, s: &str) -> bool {
         Glob::new(p).is_match(s)
+    }
+
+    #[test]
+    fn a_search_may_start_at_the_workspace_and_under_it_but_not_beside_it() {
+        let base = std::env::temp_dir().join(format!("turn-host-search-root-{}", std::process::id()));
+        let ws = base.join("Work");
+        std::fs::create_dir_all(ws.join("sub")).unwrap();
+        std::fs::create_dir_all(base.join("other")).unwrap();
+        let may = |root: &Path| matches!(resolve_search_root(&ws, root, &base.join("home")), SearchRoot::Ok { .. });
+        // The temp folder can be spelled through a link (macOS): the walk follows it.
+        assert!(may(&ws));
+        assert!(may(&ws.join("sub")));
+        assert!(!may(&base.join("other")));
+        #[cfg(windows)]
+        assert!(may(Path::new(&text(&ws).to_uppercase().replace('\\', "/"))));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

@@ -52,7 +52,8 @@ import { arg, collectErrors, serveDist } from "./ui-app/serve.mjs";
 import { POINTER } from "./ui-app/walk-runner.mjs";
 
 const DIST = arg("dist") ?? "dist-ui";
-const VIDEO = arg("video") ? resolve(arg("video")) : undefined;
+// Not while a Mac's screen is locked: tests/e2e/helpers/recording.ts.
+const VIDEO = arg("video") && (process.platform !== "darwin" || (await import("../tests/e2e/helpers/recording.ts")).settleRecording(true, false)) ? resolve(arg("video")) : undefined;
 const SHOTS = arg("shots") ? resolve(arg("shots")) : undefined;
 const ONLY = arg("only")?.split(",");
 const IDS = ["c1", "c2", "c3", "c4", "c5", "c6", "c7"];

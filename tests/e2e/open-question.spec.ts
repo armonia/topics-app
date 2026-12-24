@@ -181,6 +181,14 @@ test.describe("Open question pinned in chat", () => {
     const row = page.getByRole("treeitem", { name: new RegExp(topicName) }).first();
     await expect(row).toContainText("Ship it today? → Yes", { timeout: 10_000 });
     await expect(row).not.toContainText("Answer to open question");
+    // The search of the palette reads the same row the same way.
+    await page.keyboard.press("Meta+k");
+    const palette = page.getByTestId("command-palette");
+    await expect(palette.getByRole("combobox").or(palette.locator("input")).first()).toBeFocused();
+    await page.keyboard.type("Ship it today");
+    await expect(palette).toContainText("Ship it today? → Yes", { timeout: 10_000 });
+    await expect(palette).not.toContainText("Answer to open question");
+    await page.keyboard.press("Escape");
     await row.screenshot({ path: "test-results/open-question-sidebar-preview.png" });
   });
 

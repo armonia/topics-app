@@ -235,6 +235,11 @@ fn message(home: &Path, argv: &[String]) -> i32 {
 
 #[allow(clippy::too_many_arguments)]
 async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, deliver: bool, channel: Option<&str>, to: Option<&str>, as_json: bool) -> i32 {
+    // no text, no turn: an empty message used to reach the owner's private chat. Both `agent` and `gateway call agent` pass here
+    if text.trim().is_empty() {
+        eprintln!("agent: testo vuoto, nessun turno avviato (serve --message, --message-file o params.message con del testo)");
+        return 2;
+    }
     // a key that is neither `agent:<id>:...` (no chat: goes to the main chat) nor a channel key is refused: it used to run silently in the owner's conversation
     if let Some(k) = sk {
         if !k.starts_with("agent:") && channel_session(sk).is_none() {
@@ -298,8 +303,20 @@ async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, de
     }
 }
 
+const AGENT_USAGE: &str = "uso: agent (-m|--message T | --message-file F) [--session-key K] [--agent ID] [--channel C --to DEST] [--deliver] [--json]";
+const GATEWAY_USAGE: &str = "uso: gateway call agent --params '{\"message\": \"T\", \"sessionKey\": \"K\", \"agentId\": \"ID\", \"deliver\": true}'";
+
+/// `--help` / `-h` asks for the usage line: it must never start a turn.
+fn wants_help(o: &HashMap<String, String>, pos: &[String]) -> bool {
+    o.contains_key("help") || pos.iter().any(|a| a == "-h")
+}
+
 async fn agent(home: &Path, argv: &[String]) -> i32 {
-    let (mut o, _) = opts(argv, &["message", "message-file", "session-key", "agent", "channel", "to", "target", "timeout", "thinking", "reply-to", "reply-channel", "reply-account", "session-id"], &[("-m", "--message")]);
+    let (mut o, pos) = opts(argv, &["message", "message-file", "session-key", "agent", "channel", "to", "target", "timeout", "thinking", "reply-to", "reply-channel", "reply-account", "session-id"], &[("-m", "--message")]);
+    if wants_help(&o, &pos) {
+        println!("{AGENT_USAGE}");
+        return 0;
+    }
     if let Some(f) = o.get("message-file").cloned() {
         o.insert("message".into(), std::fs::read_to_string(engine::exp(&f)).unwrap_or_default());
     }
@@ -308,10 +325,15 @@ async fn agent(home: &Path, argv: &[String]) -> i32 {
 }
 
 async fn gateway(home: &Path, argv: &[String]) -> i32 {
+    // only the options are read: a "--help" inside --params is message text
+    let (o, pos) = opts(argv, &["params", "timeout"], &[]);
+    if wants_help(&o, &pos) {
+        println!("{GATEWAY_USAGE}");
+        return 0;
+    }
     if argv.len() < 2 || argv[0] != "call" || argv[1] != "agent" {
         return unsupported(&format!("gateway {}", argv.iter().take(2).cloned().collect::<Vec<_>>().join(" ")));
     }
-    let (o, _) = opts(&argv[2..], &["params", "timeout"], &[]);
     let p: Value = serde_json::from_str(o.get("params").map_or("{}", |s| s)).unwrap_or(Value::Null);
     turn(home, p["message"].as_str().unwrap_or(""), p["sessionKey"].as_str(), p["agentId"].as_str(), p["deliver"] == true, None, None, true).await
 }

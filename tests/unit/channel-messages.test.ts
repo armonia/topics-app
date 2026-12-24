@@ -1,7 +1,7 @@
 /**
  * Binds the channel-messages requirements to the Rust tests that prove them: the service tests run in the
  * `channels` CI job (`cargo test --lib`), this file fails when one of them is renamed or removed.
- * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01
+ * @covers CHANNELS-01, CHANNELS-02, CHANNELS-03, CHANNELS-04, CHANNELS-PROGRESS-01, CHANNELS-STEER-01, CHANNELS-STALE-01, CHANNELS-CONFIRM-01, CHANNELS-05, CHANNELS-ACCESS-01, CHANNELS-UNTAGGED-01, CHANNELS-CLI-01
  */
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -58,4 +58,35 @@ test("the six-hour stall threshold and the resume-round grace keep their Rust te
 test("the confirmation shown once and answered from its thread keeps its Rust test", () => {
   const file = readFileSync(join(SRC, "../tests/confirm_in_thread.rs"), "utf8");
   expect(file).toContain("fn a_confirmation_answers_from_its_thread_and_is_shown_once");
+});
+
+test("a job that ran to its end and left the list keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/tick.rs"), "utf8");
+  expect(file).toContain("fn a_finished_command_that_left_the_list_is_not_announced_as_lost");
+  expect(file).toContain("fn a_finished_third_attempt_that_left_the_list_gets_no_final_notice");
+  expect(file).toContain("fn a_lost_relaunch_is_checked_first_and_stays_silent_when_it_had_its_effect");
+});
+
+test("the resume after lost access to Claude keeps its Rust tests", () => {
+  const wake = readFileSync(join(SRC, "../tests/wake.rs"), "utf8");
+  const quota = readFileSync(join(SRC, "../tests/quota.rs"), "utf8");
+  expect(wake).toContain("fn a_job_stopped_by_lost_access_is_handed_over_again_when_access_returns_without_a_nudge");
+  expect(quota).toContain("fn lost_access_holds_the_owners_message_and_resumes_without_a_nudge");
+  expect(quota).toContain("fn lost_access_never_waits_for_the_hubs_reset_time");
+});
+
+test("the untagged message of the owner that nobody would take keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/risposte_doppie.rs"), "utf8");
+  expect(file).toContain("fn an_untagged_message_of_owner_nobody_would_take_goes_to_jarvis");
+  expect(file).toContain("fn when_every_agent_wants_the_tag_only_one_takes_it");
+  expect(file).toContain("fn the_tag_still_counts_for_others_and_for_people");
+  expect(file).toContain("fn in_a_chat_bound_to_nobody_the_tag_is_still_needed");
+  expect(file).toContain("fn a_reply_to_our_agent_that_is_off_goes_to_the_one_left");
+});
+
+test("the command line call with no text keeps its Rust tests", () => {
+  const file = readFileSync(join(SRC, "../tests/compat.rs"), "utf8");
+  expect(file).toContain("fn an_empty_message_is_refused_before_any_turn_starts");
+  expect(file).toContain("fn agent_help_prints_usage_and_starts_no_turn");
+  expect(file).toContain("fn a_real_message_still_starts_its_turn");
 });
