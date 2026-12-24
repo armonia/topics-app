@@ -1,6 +1,6 @@
 /** @covers SCHED-15, PERSON-SIG-16 */
 import { describe, expect, test } from 'bun:test';
-import { listedJobs, scheduledJobsApi, shownVersion } from './scheduledJobs';
+import { jobAuthor, listedJobs, scheduledJobsApi, shownVersion } from './scheduledJobs';
 
 const job = (name: string, waitsForSwitchOn = false) => ({ name, waitsForSwitchOn });
 const names = (list: Array<{ name: string }>) => list.map((j) => j.name);
@@ -37,5 +37,14 @@ describe('what the person starts names the version on screen', () => {
     } finally { globalThis.fetch = original; }
     expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }], ['convert-to-card', { projectId: 'board', seen: 'v2' }]]);
     expect(shownVersion(null, 'j2')).toBeUndefined();
+  });
+});
+
+describe('jobAuthor', () => {
+  test('words the person, an agent with its short chat id when known, and any stored name', () => {
+    expect(['user', 'agent:0123456789ab', 'agent:unidentified', 'importer', 'jarvis-channels'].map(jobAuthor)).toEqual([
+      { kind: 'you', name: '' }, { kind: 'agent', name: '01234567' }, { kind: 'agent', name: '' },
+      { kind: 'importer', name: '' }, { kind: 'named', name: 'jarvis-channels' },
+    ]);
   });
 });
