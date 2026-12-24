@@ -5,6 +5,9 @@
 //! a neighbour that is not in the registry is said once, by the name of what is
 //! missing, and nothing is made up in its place.
 
+mod attention;
+mod project_path;
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -20,6 +23,8 @@ use topics_server_browser::ChromiumEngine;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::{dirs, Ctx};
+use topics_server_files::host::ServerHost;
+use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_subagents::{Subagents, Term};
 use topics_server_shared::server::swap_freeze_hold::SwapFreezeHold;
 use topics_server_shared::services::daemon_state;
@@ -33,6 +38,7 @@ struct Registry {
     app: Weak<App>,
     said: Mutex<HashSet<&'static str>>,
     runtime: tokio::runtime::Handle,
+    attention: attention::Feed,
 }
 
 impl Registry {
@@ -104,19 +110,16 @@ impl Neighbours for Registry {
         })
     }
 
-    fn attention_activity(&self, _: &str, kind: &str, _: Option<&str>, _: bool) {
-        // Only claude panes move the attention state.
-        if kind == "claude-code" || kind == "claude-code-team" {
-            self.missing("server-attention::attention::wire::terminal_activity");
-        }
+    fn attention_activity(&self, id: &str, kind: &str, claude_session_id: Option<&str>, busy: bool) {
+        self.attention.activity(id, kind, claude_session_id, busy);
     }
 
-    fn attention_exited(&self, _: &str, _: bool) {
-        self.missing("server-attention::attention::wire::terminal_exited");
+    fn attention_exited(&self, id: &str, by_person: bool) {
+        self.attention.exited(id, by_person);
     }
 
-    fn attention_closed(&self, _: &str) {
-        self.missing("server-attention::attention::wire::terminal_closed");
+    fn attention_closed(&self, id: &str) {
+        self.attention.closed(id);
     }
 
     fn child_phase(&self, id: &str) -> Option<Value> {
@@ -170,19 +173,21 @@ impl Neighbours for Registry {
         self.find::<SwapFreezeHold>("server-shared::server::swap_freeze_hold::SwapFreezeHold").is_some_and(|hold| hold.is_swap_freeze_hold(id))
     }
 
-    fn resolve_project_path(&self, _: &str) -> Option<String> {
-        self.missing("server::utils::resolveProjectPath (a paired device may only open a terminal in a broad folder)");
-        None
+    fn resolve_project_path(&self, path: &str) -> Option<String> {
+        let host = self.find::<ServerHost>("server-files::host::ServerHost")?;
+        project_path::resolve(&*host, path)
     }
 
+    /// `setTerminalMemPressure`: at the ceiling while the machine is in sustained swap.
     fn memory_at_ceiling(&self) -> Option<bool> {
-        self.missing("server-capacity::memory pressure (setTerminalMemPressure)");
-        None
+        Some(self.find::<MemSignal>("server-fleet::nodes::mem_signal::MemSignal")?.swap().sustained)
     }
 }
 
 pub fn install(app: &Arc<App>) {
-    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default(), runtime: tokio::runtime::Handle::current() });
+    let runtime = tokio::runtime::Handle::current();
+    let attention = attention::Feed::start(Arc::downgrade(app), &runtime);
+    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default(), runtime, attention });
     let terminals = Terminals::new(app.ctx.clone(), app.root.clone(), neighbours);
     app.services.put(Arc::new(TerminalsHandle(terminals.clone())));
     app.services.put(terminals);
