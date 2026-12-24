@@ -536,7 +536,7 @@ fn select_attempt(call: &mut Call, project_id: &str, task_id: &str, attempt_id: 
         }))?;
         // The card's worktree is now the winner's: the preview has something to show.
         if call.has("preparePreview")? {
-            let _ = call.ports.prepare_preview(json!(task_id), Value::Null); // started, not awaited
+            let _ = call.ports.prepare_preview(json!(task_id), json!({ "background": true })); // started, not awaited
         }
         let task = call.task(task_id, Some(project_id))?.unwrap_or(task);
         call.task_updated(project_id, task.clone())?;
