@@ -93,13 +93,15 @@ test('every question once, in every combination', () => {
       ...tiles.map((i) => tileOf(i, st)),
     ];
     const places = placeQuestions(rows, asking, climbFrom(topics, (p) => (isMerged && p === KID ? DAD : undefined), () => undefined));
-    const said = [...places.values()].flat().sort();
-    if (JSON.stringify(said) !== JSON.stringify([...asking].sort())) throw new Error(JSON.stringify({ isMerged, isNested, pinned, view, front, open, places: [...places] }));
     const drawn = drawnKeys(rows);
+    // Once each; a pinned chat whose row is drawn too is the one with two places, both its own.
+    const said = [...places.values()].flat().sort();
+    const twice = pinned === 'chat' && drawn.includes(inDad[0]!.id) ? [inDad[0]!.id] : [];
+    if (JSON.stringify(said) !== JSON.stringify([...asking, ...twice].sort())) throw new Error(JSON.stringify({ isMerged, isNested, pinned, view, front, open, places: [...places] }));
     for (const [key, chats] of places) {
       expect(drawn).toContain(key);
       // Nobody speaks for a chat whose own row is drawn.
-      for (const id of chats) if (drawn.includes(id)) expect(key).toBe(id);
+      for (const id of chats) if (drawn.includes(id)) expect([id, tileKey(id)]).toContain(key);
     }
     seen += 1;
   }

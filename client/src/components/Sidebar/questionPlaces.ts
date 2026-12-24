@@ -5,6 +5,10 @@
  * is drawn does: its mother, its project, the project it is merged into, its
  * group, its section, its tile.
  *
+ * One case has two places on purpose: a pinned chat of a project is drawn as a
+ * tile and again among the project's rows. Both ARE the chat, so both say it,
+ * like their notification number.
+ *
  * `columnRows` says which rows are drawn and `placeQuestions` gives the
  * questions out, both pure. The rows only read their own share: a row that
  * counted for itself missed, or counted twice, a different case each time.
@@ -95,10 +99,11 @@ export type QuestionPlaces = ReadonlyMap<string, readonly string[]>;
 /** Which chats each row speaks for. A chat with no row and nobody above it is left out: the bell still lists it. */
 export function placeQuestions(rows: readonly ColumnRow[], asking: Iterable<string>, climb: (id: string) => readonly string[]): QuestionPlaces {
   const home = new Map<string, ColumnRow>();
+  const own = new Map<string, ColumnRow[]>();
   const folded: [ColumnRow, readonly ColumnRow[]][] = [];
   const take = (id: string, row: ColumnRow) => { if (!home.has(id)) home.set(id, row); };
   const draw = (row: ColumnRow) => {
-    for (const id of row.ids) take(id, row);
+    for (const id of row.ids) { take(id, row); own.set(id, [...(own.get(id) ?? []), row]); }
     row.shown.forEach(draw);
     folded.push([row, row.folded]);
   };
@@ -119,8 +124,10 @@ export function placeQuestions(rows: readonly ColumnRow[], asking: Iterable<stri
   };
   const places = new Map<string, string[]>();
   for (const id of asking) {
-    const key = find(id, new Set())?.key;
-    if (key !== undefined) places.set(key, [...(places.get(key) ?? []), id]);
+    const above = find(id, new Set());
+    for (const { key } of own.get(id) ?? (above ? [above] : [])) {
+      if (key !== undefined) places.set(key, [...(places.get(key) ?? []), id]);
+    }
   }
   return places;
 }
