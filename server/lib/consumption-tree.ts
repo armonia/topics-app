@@ -1,0 +1,337 @@
+/**
+ * THE MACHINE AS A TREE: the pure half of `services/consumption-tree.ts`.
+ *
+ * It takes one computation of the consumption (`session-consumption.ts`, on a
+ * table whose CPU was measured over one window) and nests it:
+ * machine -> Topics and the rest -> project -> session -> sub-agent -> command
+ * -> process. Every level under the root is the sum of its children; what no
+ * process accounts for is a row of its own, never spread over the others.
+ */
+import { channelKindOfIcon } from "../../shared/channel-origin";
+import type {
+  ConsumptionNode, ConsumptionNodeKind, ConsumptionNodeState, ConsumptionQueueReason,
+} from "../../shared/consumption-tree";
+import type { SessionConsumption } from "../../shared/session-consumption";
+import type { ConsumptionReading } from "../services/session-consumption";
+import { programOf, type AttrRow } from "./session-attribution";
+
+/** Longest list of processes under a command, and of programs outside Topics. */
+const MAX_PROCESSES = 12;
+const MAX_PROGRAMS = 15;
+const MAX_TITLE = 140;
+/** A process or command below this share of one core is waiting, not working. */
+const BUSY_CORE_PCT = 1;
+const APP_BUNDLE = /\/Topics[^/]*\.app\/Contents\//;
+
+export interface QueuedCommand { pid: number; position: number }
+export interface QueuedCard { id: string; title: string; project: string | null; boardId: string; position: number }
+
+export interface TreeInput {
+  reading: ConsumptionReading;
+  /** The table the reading was computed on: `cpu` in % of one core, null = not measured. */
+  rows: readonly AttrRow[];
+  cores: number;
+  /** CPU of ended processes by the live pid that reaped them, % of one core. */
+  reaped: ReadonlyMap<number, number>;
+  /** The machine's own total: CPU % and used memory. */
+  totalCpuPct: number | null;
+  totalMemMB: number | null;
+  startedAt: (pid: number) => number | null;
+  responsibleOf?: (pid: number) => number | null;
+  /** Chat points of the weekly quota over 24 h, by topic id. */
+  quota: Readonly<Record<string, number>>;
+  queuedCommands: readonly QueuedCommand[];
+  queuedCards: readonly QueuedCard[];
+  isCloud: (machine: string) => boolean;
+  redact: (text: string) => string;
+}
+
+type Extra = Partial<Omit<ConsumptionNode, "id" | "kind">>;
+
+const node = (id: string, kind: ConsumptionNodeKind, extra: Extra = {}): ConsumptionNode => ({
+  id, kind, title: null, cpuPct: null, memMB: null, startedAt: null, state: null, reason: null,
+  quotaPct: null, elsewhere: null, count: null, open: null, children: [], ...extra,
+});
+
+const sum = (values: Array<number | null>): number | null =>
+  values.reduce<number | null>((acc, v) => (v === null ? acc : (acc ?? 0) + v), null);
+const weight = (n: ConsumptionNode) => (n.cpuPct ?? 0) * 1e9 + (n.memMB ?? 0);
+const heaviestFirst = (a: ConsumptionNode, b: ConsumptionNode) => weight(b) - weight(a) || a.id.localeCompare(b.id);
+
+const STATE_RANK: ConsumptionNodeState[] = ["working", "queued", "waiting", "idle"];
+
+/** A parent is its children: sums what runs here, and takes the earliest start and the busiest state. */
+function group(id: string, kind: ConsumptionNodeKind, children: ConsumptionNode[], extra: Extra = {}): ConsumptionNode {
+  const here = children.filter((c) => c.elsewhere === null);
+  const starts = children.flatMap((c) => (c.startedAt === null ? [] : [c.startedAt]));
+  const states = children.flatMap((c) => (c.state === null ? [] : [c.state]));
+  const state = STATE_RANK.find((s) => states.includes(s)) ?? null;
+  return node(id, kind, {
+    cpuPct: sum(here.map((c) => c.cpuPct)), memMB: sum(here.map((c) => c.memMB)),
+    startedAt: starts.length ? Math.min(...starts) : null, state,
+    reason: state === "queued" ? children.find((c) => c.reason)?.reason ?? null : null,
+    ...extra,
+    children: [...children].sort(heaviestFirst),
+  });
+}
+
+/** Keeps the heaviest `max` rows and folds the others into one, so the parent's sum does not change. */
+function fold(id: string, rows: ConsumptionNode[], max: number): ConsumptionNode[] {
+  const sorted = [...rows].sort(heaviestFirst);
+  if (sorted.length <= max + 1) return sorted;
+  const rest = sorted.slice(max);
+  return [...sorted.slice(0, max), node(`${id}:more`, "more", {
+    cpuPct: sum(rest.map((r) => r.cpuPct)), memMB: sum(rest.map((r) => r.memMB)),
+    count: rest.reduce((s, r) => s + (r.count ?? 1), 0),
+  })];
+}
+
+export function buildConsumptionTree(input: TreeInput): { root: ConsumptionNode; overPct: number | null } {
+  const { reading, cores } = input;
+  const { attribution, answer, heads } = reading;
+  const byPid = new Map(input.rows.map((r) => [r.pid, r]));
+  const owners = attribution?.owners ?? new Map();
+  const share = (coreCpu: number | null) => (coreCpu === null ? null : coreCpu / cores);
+  const mb = (kb: number) => kb / 1024;
+
+  const queuedUnder = new Map<number, ConsumptionQueueReason>();
+  for (const q of input.queuedCommands) {
+    // The waiter and everything above it up to its head: the command row and its session read as queued.
+    for (let pid: number | undefined = q.pid, i = 0; pid !== undefined && i < 64; pid = byPid.get(pid)?.ppid, i++) {
+      if (!byPid.has(pid)) break;
+      queuedUnder.set(pid, { code: "check-slot", position: q.position });
+    }
+  }
+
+  const stateOf = (pid: number, coreCpu: number | null): Pick<ConsumptionNode, "state" | "reason"> => {
+    const reason = queuedUnder.get(pid) ?? null;
+    if (reason) return { state: "queued", reason };
+    return { state: coreCpu === null ? null : coreCpu >= BUSY_CORE_PCT ? "working" : "waiting", reason: null };
+  };
+
+  const processNode = (r: AttrRow) => node(`pid:${r.pid}`, "process", {
+    title: programOf(r.command), cpuPct: share(r.cpu), memMB: mb(r.memKB),
+    startedAt: input.startedAt(r.pid), ...stateOf(r.pid, r.cpu),
+  });
+  const endedNode = (id: string, pids: readonly number[]): ConsumptionNode[] => {
+    const cpu = sum(pids.map((pid) => input.reaped.get(pid) ?? null));
+    return cpu === null || cpu === 0 ? [] : [node(`${id}:ended`, "ended", { cpuPct: cpu / cores })];
+  };
+  const commandNode = (rootPid: number, rows: AttrRow[]) => {
+    const top = byPid.get(rootPid)!;
+    const id = `cmd:${rootPid}`;
+    const title = input.redact(top.command).slice(0, MAX_TITLE);
+    return group(id, "command", [...fold(id, rows.map(processNode), MAX_PROCESSES), ...endedNode(id, rows.map((r) => r.pid))], {
+      title, ...stateOf(rootPid, sum(rows.map((r) => r.cpu))),
+    });
+  };
+
+  /** The processes one key registered, as commands; an agent's own process stays a row beside them. */
+  const commandsOf = (idPrefix: string, pids: number[]): ConsumptionNode[] => {
+    const mine = new Set(pids);
+    const kids = new Map<number, number[]>();
+    const tops: number[] = [];
+    for (const pid of pids) {
+      const ppid = byPid.get(pid)!.ppid;
+      if (mine.has(ppid)) kids.set(ppid, [...(kids.get(ppid) ?? []), pid]); else tops.push(pid);
+    }
+    const subtree = (from: number): AttrRow[] => {
+      const out: AttrRow[] = [];
+      const stack = [from];
+      const seen = new Set<number>();
+      while (stack.length) {
+        const pid = stack.pop()!;
+        if (seen.has(pid)) continue;
+        seen.add(pid);
+        out.push(byPid.get(pid)!);
+        stack.push(...(kids.get(pid) ?? []));
+      }
+      return out;
+    };
+    return tops.flatMap((top) => {
+      if (heads.get(top)?.kind !== "agent") return [commandNode(top, subtree(top))];
+      return [processNode(byPid.get(top)!), ...endedNode(`${idPrefix}:agent:${top}`, [top]), ...(kids.get(top) ?? []).map((c) => commandNode(c, subtree(c)))];
+    });
+  };
+
+  // Which pids each registering key holds, per unit: the sub-agents are told apart here.
+  const pidsOfKey = new Map<string, Map<string, number[]>>();
+  for (const [pid, owner] of owners) {
+    if (owner.kind !== "unit") continue;
+    const key = heads.get(owner.head)?.key ?? owner.unit;
+    const keys = pidsOfKey.get(owner.unit) ?? new Map<string, number[]>();
+    keys.set(key, [...(keys.get(key) ?? []), pid]);
+    pidsOfKey.set(owner.unit, keys);
+  }
+  const subByKey = new Map(reading.subagents.map((s) => [s.key, s]));
+  const childrenOfKey = new Map<string, string[]>();
+  for (const s of reading.subagents) childrenOfKey.set(s.parentKey, [...(childrenOfKey.get(s.parentKey) ?? []), s.key]);
+
+  /** The key a sub-agent hangs from inside a unit: itself or the topmost one that is not a sub-agent. */
+  const rootKeyOf = (key: string): string => {
+    let k = key;
+    for (let i = 0; i < 8 && subByKey.has(k); i++) k = subByKey.get(k)!.parentKey;
+    return k;
+  };
+
+  const subagentNode = (key: string, keys: Map<string, number[]>, depth: number): ConsumptionNode => {
+    const s = subByKey.get(key)!;
+    const pids = keys.get(key) ?? [];
+    const nested = depth < 4 ? (childrenOfKey.get(key) ?? []).map((k) => subagentNode(k, keys, depth + 1)) : [];
+    const id = `sub:${key}`;
+    const elsewhere = s.machine === null ? null : input.isCloud(s.machine) ? "cloud" as const : "pc" as const;
+    const built = group(id, "subagent", [...commandsOf(id, pids), ...nested], { title: s.name, elsewhere, open: { sessionKey: key } });
+    if (built.state === null) built.state = "working";
+    built.startedAt = s.startedAt ?? built.startedAt;
+    return built;
+  };
+
+  const unitNodes = (unit: string): ConsumptionNode[] => {
+    const keys = pidsOfKey.get(unit) ?? new Map<string, number[]>();
+    const own = [...keys].flatMap(([key, pids]) => (subByKey.has(key) ? [] : commandsOf(unit, pids)));
+    // Its sub-agents, with processes or without (a native one runs inside the server).
+    const spawners = new Set([unit, reading.cardChats.get(unit) ?? unit, ...keys.keys()].map(rootKeyOf));
+    const subs = reading.subagents.filter((s) => !subByKey.has(s.parentKey) && spawners.has(s.parentKey));
+    return [...own, ...subs.map((s) => subagentNode(s.key, keys, 0))];
+  };
+
+  const shareNodes = (unit: string): ConsumptionNode[] => (attribution?.units.get(unit)?.shares ?? []).map((s) =>
+    node(`${unit}:share:${s.root}`, "share", { title: s.root, cpuPct: share(s.cpu), memMB: mb(s.kb), count: s.of }));
+
+  const projects = new Map<string, ConsumptionNode[]>();
+  const addToProject = (project: string | null, n: ConsumptionNode) => {
+    const k = project ?? "";
+    projects.set(k, [...(projects.get(k) ?? []), n]);
+  };
+
+  const sessionNode = (s: SessionConsumption): ConsumptionNode => {
+    const topicKey = s.key.startsWith("topic:") ? s.key : null;
+    const chatKey = topicKey ?? reading.cardChats.get(s.key) ?? null;
+    const topic = chatKey ? reading.topics.get(chatKey) : undefined;
+    const remote = s.remote.map((r, i) => node(`${s.key}:remote:${i}`, "command", {
+      title: r.what, elsewhere: r.where && input.isCloud(r.where) ? "cloud" : "pc", startedAt: r.since,
+      cpuPct: r.cpuPct, memMB: r.memMB, state: "working",
+    }));
+    const kind: ConsumptionNodeKind = s.kind === "chat" && channelKindOfIcon(topic?.icon) ? "channel" : s.kind;
+    const built = group(s.key, kind, [...unitNodes(s.key), ...shareNodes(s.key), ...remote], {
+      title: s.title,
+      quotaPct: topic ? input.quota[topic.id] ?? null : null,
+      elsewhere: null,
+      open: {
+        ...(s.cardId ? { cardId: s.cardId, ...(s.boardId ? { boardId: s.boardId } : {}) } : {}),
+        ...(topic ? { topicId: topic.id } : {}),
+        ...(chatKey ? { sessionKey: chatKey } : {}),
+        ...(s.kind === "terminal" ? { terminalId: s.key.slice("terminal:".length) } : {}),
+      },
+    });
+    // A session on another machine is marked; what it still holds here is in its children and counts.
+    if (s.machine !== null && built.children.every((c) => c.elsewhere !== null)) built.elsewhere = input.isCloud(s.machine) ? "cloud" : "pc";
+    built.startedAt = s.startedAt;
+    const queued = built.children.find((c) => c.state === "queued");
+    built.state = s.awaiting ? "waiting" : queued ? "queued" : "working";
+    built.reason = built.state === "queued" ? queued!.reason : null;
+    return built;
+  };
+
+  for (const s of answer.sessions) addToProject(s.project, sessionNode(s));
+  for (const i of reading.idle) {
+    const topic = i.topicKey ? reading.topics.get(i.topicKey) : undefined;
+    const built = group(i.key, channelKindOfIcon(topic?.icon) ? "channel" : i.key.startsWith("terminal:") ? "terminal" : "chat", [...unitNodes(i.key), ...shareNodes(i.key)], {
+      title: i.title, quotaPct: topic ? input.quota[topic.id] ?? null : null,
+      open: { ...(topic ? { topicId: topic.id } : {}), ...(i.topicKey ? { sessionKey: i.topicKey } : {}) },
+    });
+    // No output and no turn, yet a command of its own may still be burning: the rows say which.
+    built.state ??= "idle";
+    if (built.state === "waiting") built.state = "idle";
+    addToProject(i.project, built);
+  }
+  for (const c of input.queuedCards) {
+    addToProject(c.project, node(`card:${c.id}`, "card", {
+      title: c.title, state: "queued", reason: { code: "memory", position: c.position }, open: { cardId: c.id, boardId: c.boardId },
+    }));
+  }
+
+  // Topics' own processes no session carries: a shared root nobody uses, a project script of nobody.
+  const sharedRoots = new Set([...(attribution?.units.values() ?? [])].flatMap((u) => u.shares.map((s) => s.root)));
+  const service: AttrRow[] = [];
+  const serverPids: number[] = [];
+  const outside: AttrRow[] = [];
+  const app: AttrRow[] = [];
+  for (const r of input.rows) {
+    const owner = owners.get(r.pid);
+    if (!owner) {
+      const responsible = input.responsibleOf?.(r.pid);
+      const bundled = APP_BUNDLE.test(r.command) || (!!responsible && APP_BUNDLE.test(byPid.get(responsible)?.command ?? ""));
+      (bundled ? app : outside).push(r);
+    } else if (owner.kind === "unowned") service.push(r);
+    else if (owner.kind === "root") {
+      // A shared root's memory is already in the sessions' slices; what it reaped is not.
+      if (sharedRoots.has(owner.id)) serverPids.push(r.pid); else service.push(r);
+    }
+  }
+
+  const topics: ConsumptionNode[] = [...projects].map(([name, sessions]) =>
+    group(`project:${name}`, "project", sessions, { title: name || null }));
+  const serviceRows = [...fold("service", service.map(processNode), MAX_PROCESSES), ...endedNode("service", [...service.map((r) => r.pid), ...serverPids])];
+  if (serviceRows.length) topics.push(group("service", "service", serviceRows, { state: null }));
+  if (app.length) topics.push(group("app", "app", [...fold("app", app.map(processNode), MAX_PROCESSES), ...endedNode("app", app.map((r) => r.pid))], { state: null }));
+
+  // Outside Topics, by program. What init collected belongs to nobody we can name.
+  const programs = new Map<string, AttrRow[]>();
+  for (const r of outside) {
+    const name = programOf(r.command);
+    programs.set(name, [...(programs.get(name) ?? []), r]);
+  }
+  const programNodes = [...programs].map(([name, rows]) => {
+    const reaped = sum(rows.filter((r) => r.pid !== 1).map((r) => input.reaped.get(r.pid) ?? null));
+    return node(`program:${name}`, "program", {
+      title: name, count: rows.length, memMB: mb(rows.reduce((s, r) => s + r.memKB, 0)),
+      cpuPct: share(sum([...rows.map((r) => r.cpu), reaped])),
+    });
+  });
+  const other = group("other", "other", fold("other", programNodes, MAX_PROGRAMS), { state: null, startedAt: null });
+  const topicsNode = group("topics", "topics", topics, { state: null });
+
+  const accountedCpu = sum([topicsNode.cpuPct, other.cpuPct]);
+  const accountedMem = sum([topicsNode.memMB, other.memMB]);
+  const collected = share(input.reaped.get(1) ?? null);
+  const total = input.totalCpuPct;
+  const looseCpu = total === null || accountedCpu === null ? null : Math.max(0, total - accountedCpu);
+  const collectedCpu = looseCpu === null || collected === null ? null : Math.min(collected, looseCpu);
+  const unattributed = node("unattributed", "unattributed", {
+    cpuPct: looseCpu,
+    memMB: input.totalMemMB === null || accountedMem === null ? null : Math.max(0, input.totalMemMB - accountedMem),
+    children: looseCpu === null ? [] : [
+      ...(collectedCpu === null ? [] : [node("unattributed:collected", "collected", { cpuPct: collectedCpu })]),
+      node("unattributed:kernel", "kernel", { cpuPct: looseCpu - (collectedCpu ?? 0) }),
+    ],
+  });
+
+  const root = node("machine", "machine", {
+    cpuPct: total, memMB: input.totalMemMB,
+    children: [...[topicsNode, other].sort(heaviestFirst), unattributed],
+  });
+  const overPct = total === null || accountedCpu === null ? null : Math.max(0, accountedCpu - total);
+  return { root: rounded(root), overPct: overPct === null ? null : round2(overPct) };
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function rounded(n: ConsumptionNode): ConsumptionNode {
+  return {
+    ...n,
+    cpuPct: n.cpuPct === null ? null : round2(n.cpuPct),
+    memMB: n.memMB === null ? null : round2(n.memMB),
+    children: n.children.map(rounded),
+  };
+}
+
+/** One session's branch: its row by node id, or by the chat key it opens. */
+export function findBranch(root: ConsumptionNode, key: string): ConsumptionNode | null {
+  if (root.id === key || root.open?.sessionKey === key) return root;
+  for (const c of root.children) {
+    const hit = findBranch(c, key);
+    if (hit) return hit;
+  }
+  return null;
+}
