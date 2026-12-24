@@ -12,6 +12,7 @@
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
 export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
+import type { MachinePayment } from '../../../shared/usage-amount';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
 import type { CardWorkFields } from '../../../shared/work-measure';
 import type { BoardWorkflow, WorkflowRules, WorkflowRulesRow } from '../../../shared/workflow';
@@ -1059,6 +1060,8 @@ export interface GlobalSettings {
    *  pretend to be complete. */
   agentUnpricedCostTokens24h: number;
   agentUnpricedCostTokensTotal: number;
+  /** How the engines that run cards are paid for; absent from an older server. */
+  agentPayment?: MachinePayment;
   /** The default engine of a board with none of its own ('auto' = not set). */
   dispatchModel?: string;
   /** The default fallback order of a board with none of its own; `null` = built-in. */

@@ -20,9 +20,9 @@ import { join } from "path";
 
 export const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 
-function fromSettings(): string | undefined {
+function fromSettings(env: NodeJS.ProcessEnv): string | undefined {
   // `HOME` before `homedir()`: on macOS the latter ignores `HOME` (auth.ts).
-  const home = process.env.HOME || homedir();
+  const home = env.HOME || homedir();
   try {
     const parsed = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")) as {
       env?: Record<string, unknown>;
@@ -36,9 +36,9 @@ function fromSettings(): string | undefined {
 }
 
 /** The base URL the Claude Code CLI would use, read fresh at every call. */
-export function anthropicBaseUrl(): string {
-  const fromEnv = process.env.ANTHROPIC_BASE_URL?.trim();
-  return (fromEnv || fromSettings() || DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
+export function anthropicBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = env.ANTHROPIC_BASE_URL?.trim();
+  return (fromEnv || fromSettings(env) || DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, "");
 }
 
 /**
