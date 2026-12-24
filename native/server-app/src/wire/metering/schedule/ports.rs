@@ -1,10 +1,11 @@
 //! The port traits of `schedule/ports.rs` over what the neighbours offer.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use serde_json::{json, Value};
-use topics_server_core::rusqlite::{types::Value as Column, Connection, OptionalExtension};
+use axum::http::HeaderMap;
+use serde_json::Value;
+use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_core::Ctx;
 use topics_server_fleet::api::commands::{process_group_alive, read_process_group_identity, Commands, JobCommandSpec};
 use topics_server_metering::schedule::agent::AgentAction;
@@ -12,16 +13,17 @@ use topics_server_metering::schedule::command::CommandAction;
 use topics_server_metering::schedule::deliver::send::Sender;
 use topics_server_metering::schedule::engine::{Executor, StartResult};
 use topics_server_metering::schedule::jobs::JobsHooks;
-use topics_server_metering::schedule::ports::{
-    self, ChatReply, ChatRuntime, CommandSpec, GroupIdentity, NewCard, ProcessGroup, ProcessRegistry,
-};
+use topics_server_metering::schedule::ports::{self, CommandSpec, GroupIdentity, NewCard, ProcessGroup, ProcessRegistry};
 use topics_server_metering::schedule::store::{Fail, Job, RunRow};
+use topics_server_providers::registry::Registry;
 use topics_server_shared::ports::BoardIds;
+use topics_server_tasks::api::CreateTaskInput;
+use topics_server_tasks::TaskService;
 
+use crate::wire::chat_around::person::Person;
 use crate::App;
 
 const NO_PROCESSES: &str = "not wired: server-fleet::Commands";
-const NO_CHAT: &str = "not wired: server-chat::ChatRuntime";
 
 /// `isQuietMode` and `quietSkip` of `server/lib/quiet-mode.ts`.
 pub fn quiet(what: &str) -> bool {
@@ -76,12 +78,45 @@ impl BoardIds for Ids {
     }
 }
 
-/// Creating a card needs the board's ports, which only the tasks area can build.
-pub struct NotWiredBoard;
+/// The codecs of a topic row.
+pub(super) struct Topics;
 
-impl ports::Board for NotWiredBoard {
-    fn create_scheduled_card(&self, _db: &Connection, _card: &NewCard) -> Result<String, String> {
-        Err("not wired: server-tasks::TaskService::create".into())
+impl topics_server_chat_around::ports::TopicPorts for Topics {
+    fn global_orchestrator_topic_ids(&self, db: &Connection) -> topics_server_core::rusqlite::Result<Vec<String>> {
+        Ok(topics_server_chat::checks::global_orchestrator_session::list_global_orchestrator_topic_ids(db))
+    }
+    fn limited_chat_keys(&self, db: &Connection) -> topics_server_core::rusqlite::Result<Vec<String>> {
+        Ok(topics_server_chat::external::chat_tools::limited_chat_keys(Some(db))?.into_iter().collect())
+    }
+    fn chat_tools(&self, db: &Connection, session_key: &str) -> topics_server_core::rusqlite::Result<Option<Vec<String>>> {
+        topics_server_chat::external::chat_tools::read_chat_tools(Some(db), session_key)
+    }
+}
+
+/// The board of `server-tasks`, on the connection of the run's own transaction.
+pub struct Board {
+    pub app: Weak<App>,
+}
+
+impl ports::Board for Board {
+    fn create_scheduled_card(&self, db: &Connection, card: &NewCard) -> Result<String, String> {
+        let board = self.app.upgrade().and_then(|app| app.services.find::<crate::wire::tasks::Board>()).ok_or("not wired: server-tasks::TaskService::create")?;
+        let input = CreateTaskInput {
+            project_id: card.project_id.clone(),
+            text: card.text.clone(),
+            status: Some(card.status.clone()).filter(|s| !s.is_empty()),
+            description: card.description.clone(),
+            model: card.model.clone(),
+            agent_id: card.agent_id.clone(),
+            created_by: Some(card.created_by.to_string()),
+            ..Default::default()
+        };
+        let task = TaskService::new(db, &*board).create(&input).map_err(|e| e.message)?;
+        for label in &card.labels {
+            db.execute("INSERT INTO task_labels (task_id, label, source, created_at) VALUES (?, ?, 'human', ?)", params![task.id, label, card.label_created_at])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(task.id)
     }
     fn project_id_for_path(&self, path: &str) -> String {
         Ids.project_id_for_path(path)
@@ -194,61 +229,6 @@ impl Executor for CommandExecutor {
     }
 }
 
-/// The agent action without a chat: a start fails with the reason, and runs
-/// left open are not judged by a chat that cannot be asked.
-pub struct AgentExecutor {
-    pub action: Arc<AgentAction>,
-}
-
-impl Executor for AgentExecutor {
-    fn start(&self, db: &Connection, job: &Job, run: &RunRow, now: i64) -> Result<StartResult, Fail> {
-        self.action.start(db, job, run, now)
-    }
-    fn held(&self, job: &Job, now: i64) -> Option<String> {
-        self.action.held(job, now)
-    }
-}
-
-pub struct NotWiredChat;
-
-impl ChatRuntime for NotWiredChat {
-    fn post(&self, _path: &str, _body: &Value) -> Result<ChatReply, String> {
-        Err(format!("{NO_CHAT}::post"))
-    }
-    fn abort(&self, session_key: &str) {
-        eprintln!("[schedule] {NO_CHAT}::abort ({session_key})");
-    }
-    // Only asked for a turn this process sent, and it cannot send one.
-    fn turn_live(&self, _session_key: &str) -> bool {
-        false
-    }
-    fn create_chat(&self, _name: &str, _project_id: Option<&str>, _agent_id: Option<&str>) -> Result<String, String> {
-        Err(format!("{NO_CHAT}::create_chat"))
-    }
-    fn archive_chat(&self, session_key: &str) {
-        eprintln!("[schedule] {NO_CHAT}::archive_chat ({session_key}): the chat stays");
-    }
-    // "Open" is the answer that archives nothing.
-    fn has_open_question(&self, _db: &Connection, _session_key: &str) -> bool {
-        true
-    }
-    fn resend_attempts(&self, _db: &Connection, _session_key: &str, _message_id: &str) -> Option<i64> {
-        None
-    }
-    fn decode_column(&self, column: &Column) -> Option<String> {
-        match column {
-            Column::Text(text) => Some(text.clone()),
-            _ => None,
-        }
-    }
-    fn brake_window(&self, _provider_key: &str) -> Option<String> {
-        None
-    }
-    fn resume_limits(&self) -> (i64, i64) {
-        (0, 0)
-    }
-}
-
 pub struct Bell {
     pub app: Weak<App>,
 }
@@ -284,7 +264,7 @@ pub struct Hooks {
 }
 
 /// `registryHome`.
-fn registry_home(home: &Path) -> std::path::PathBuf {
+pub(super) fn registry_home(home: &Path) -> std::path::PathBuf {
     match std::env::var("JARVIS_CHANNELS_HOME").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
         Some(set) => set.into(),
         None => home.join("Library/Application Support/jarvis-channels"),
@@ -323,24 +303,50 @@ impl JobsHooks for Hooks {
     }
 }
 
-/// Who is asking. Proving it is the person needs the signer and passkey checks
-/// of the auth area: until they are public, nobody is verified.
-pub struct RouteHost;
+/// One request of the scheduled jobs: who is asking and what the providers list.
+pub struct RouteHost {
+    pub app: Weak<App>,
+    pub method: String,
+    /// Path and query as they came: what the person's signature covers.
+    pub target: String,
+    pub headers: HeaderMap,
+    pub body: Vec<u8>,
+    /// Judged once: a signature's nonce is usable once.
+    pub verdict: OnceLock<bool>,
+    /// The models of the connected providers, read before the database is taken.
+    pub models: Vec<String>,
+}
 
 impl ports::ScheduleRouteHost for RouteHost {
     fn verified_person(&self) -> bool {
-        eprintln!("[schedule] not wired: server-people::is_verified_person, treated as not verified");
-        false
-    }
-    fn person_only_body(&self, what: &str) -> Value {
-        json!({
-            "error": format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"),
-            "code": "person_only",
+        *self.verdict.get_or_init(|| {
+            self.app.upgrade().is_some_and(|app| Person::new(&app, &app.ctx).verified(&self.method, &self.target, &self.headers, &self.body))
         })
     }
-    fn known_models(&self) -> Vec<String> {
-        // Empty means nothing can be checked, as with no provider connected.
-        eprintln!("[schedule] not wired: server-providers::list_models, the model of an agent job is not checked");
-        Vec::new()
+    fn person_only_body(&self, what: &str) -> Value {
+        Person::only_body(what)
     }
+    fn known_models(&self) -> Vec<String> {
+        self.models.clone()
+    }
+}
+
+/// Every model id of the connected providers (`boot/routers-second.ts`); empty
+/// means nothing can be checked. Blocks: call it from a blocking thread.
+pub fn connected_models(app: &Weak<App>) -> Vec<String> {
+    let Some(registry) = app.upgrade().and_then(|app| app.services.find::<Registry>()) else {
+        eprintln!("[schedule] not wired: server-providers::Registry, the model of an agent job is not checked");
+        return Vec::new();
+    };
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return Vec::new() };
+    let mut models: Vec<String> = Vec::new();
+    for listed in registry.list().into_iter().filter(|p| p.connected) {
+        let Some(provider) = registry.try_get(Some(&listed.name)) else { continue };
+        for model in runtime.block_on(provider.list_models()).and_then(Result::ok).unwrap_or_default() {
+            if !models.contains(&model) {
+                models.push(model);
+            }
+        }
+    }
+    models
 }
