@@ -132,7 +132,8 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     }, SECTION);
     expect(violations).toEqual([]);
 
-    // Delete asks first, then the job and its history are gone.
+    // Delete asks first, then the job and its history are gone. The phone width mounted the view again, folded.
+    if ((await row.getAttribute("data-open")) !== "true") await automationHead(row).click();
     await row.getByTestId("sj-more").click();
     await page.getByTestId("sj-delete").click();
     await page.getByRole("button", { name: "Cancella", exact: true }).click();
