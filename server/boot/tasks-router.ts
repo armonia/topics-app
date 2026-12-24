@@ -15,7 +15,7 @@ import { supersedeEarlierRounds } from "../services/ci-supersede";
 import { defaultRunGit, worktreeDirtProbe, worktreeRealDirt } from "../services/task-automerge";
 import { branchInMain, commitInMain, releasedDeliverySafe } from "./released-delivery";
 import { listRepoWorktrees } from "../services/worktree-owner";
-import { systemTrash } from "../lib/trash";
+import { folderTrash } from "../services/topics-trash";
 import { killAgentProcessTree } from "../lib/kill-agent-tree";
 import { integrationBranchSync } from "../services/integration-branch";
 import { branchStatusFromRepo, commitIsAncestor, publishedMainRef, resolveCommit } from "../services/branch-status";
@@ -100,7 +100,7 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
   // The roots come from the worktree root, which the copied DB can name (`app_settings.worktree_root`): in a
   // quiet copy those checkouts and their registrations in the repos belong to the real primary.
   if (!quietSkip("boot sweep of scratch and node-check checkouts")) sweepThrowawayCheckouts(nodeChecks);
-  const folderTrash = systemTrash();
+  const cardTrash = folderTrash(ctx.db);
   const tasksRouter = createTasksRouter(ctx, taskDispatcher, {
     mailWaits: () => late.mailWaits,
     prWaits: () => late.prWaits,
@@ -322,11 +322,11 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
     },
     // Post-landing reap: merged (or empty) worktrees have no remaining value —
     // the manager path takes branch + row and moves the folder to the Trash, serialized per project.
-    folderTrash,
+    folderTrash: cardTrash,
     deleteTaskWorktree: async (taskId) => {
       const wt = worktreeOfTask(taskId);
       if (!wt) return false;
-      return ctx.worktreeManager.delete(wt.id, { toTrash: folderTrash });
+      return ctx.worktreeManager.delete(wt.id, { toTrash: cardTrash });
     },
     // Reap the task's live preview server on land / approve / close.
     teardownPreview: (taskId) => late.previewManager?.teardown(taskId) ?? Promise.resolve(),

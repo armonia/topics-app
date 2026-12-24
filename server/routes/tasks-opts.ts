@@ -346,7 +346,7 @@ export interface TasksRouterOpts {
    * keeping it is how 30+ stale worktrees accumulated.
    */
   deleteTaskWorktree?: (taskId: string) => Promise<boolean>;
-  /** Where the folder of a losing attempt goes: the system's Trash. Null or absent: the folder stays, and the card says so. */
+  /** Where the folder of a losing attempt goes: the Trash (`folderTrash`). Null or absent: the folder stays, and the card says so. */
   folderTrash?: MoveToTrash | null;
   /**
    * Tear down the task's live preview server (booted at review-time by the
