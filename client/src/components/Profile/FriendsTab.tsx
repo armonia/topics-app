@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
 import { type FriendPerson } from '@/lib/api';
 import { useFriendship } from '@/hooks/useFriendship';

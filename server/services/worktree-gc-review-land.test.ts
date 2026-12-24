@@ -189,6 +189,7 @@ describe("una card in review che viene landata", () => {
         svc.release({ taskId, requeue: false, parkState: "failed", by: "system", reason: notice });
         return trees.delete(wt.id);
       },
+      ownIgnored: async () => null,
       reap: async (wtId) => trees.delete(wtId),
       freeCheckout: async (wtId) => trees.delete(wtId),
       noteOnTask: (taskId, content) => { svc.addComment({ taskId, author: "system", content }); },

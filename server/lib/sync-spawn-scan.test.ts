@@ -60,6 +60,7 @@ const ALLOWED: Array<{ file: string; snippet: string; why: string }> = [
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"log\", \"-1\"", why: "D20 visual proof: the last commit that wrote this card's proof directory, to decide the cost-skip, once per delivery capture, 5 s timeout" },
   { file: "server/services/integration-branch.ts", snippet: "Bun.spawnSync([\"git\", ...args]", why: "integrationBranchSync: two short local git config reads, 5 s timeout, for the synchronous land target resolver, once per approve or delivery check. Never on a timer" },
   { file: "server/services/visual-proof.ts", snippet: "execFileSync(\"git\", [\"diff\", \"--name-only\", fromCommit", why: "D20 visual proof: whether the proven files changed since that commit, once per delivery capture, 5 s timeout" },
+  { file: "server/lib/leased-push.ts", snippet: "spawnSync(\"git\", [\"-C\", cwd, ...args]", why: "the permission reviewer, only for a line with a leased push: up to six short local git config and ref reads, 5 s timeout, that must answer before the push may leave the fixed refusal" },
 ];
 
 function walk(dir: string, out: string[]): void {
