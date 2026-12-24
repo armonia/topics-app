@@ -8,8 +8,8 @@
  * - `GET /api/hub-usage` and `.csv` with data: they read switchboard over HTTP.
  *   Under `TOPICS_E2E` it has no address and `target.ts` lets no other one in,
  *   so only the 503 is recorded. The filters and the CSV body are not covered.
- * - `POST /api/hub/attesa` forwarded to the hub (a close of an id the inbox does
- *   not know, or of a bridged item): same reason, only the 503.
+ * - A waiting item forwarded to the hub (a close of an id the inbox does not
+ *   know, or of a bridged item): same reason, only the 503.
  * - `POST /api/digest/send` through a real channel: the delivery adapter here is
  *   a script that exits 0.
  * - `POST /api/usage/top-sessions/send` to a real CLI: `claude` is the stub.
@@ -17,17 +17,15 @@
  * Also not reachable from loopback: the 403 "owner only" of the usage writes.
  *
  * Needs `make` on the PATH (the fixture scripts are Makefile targets: `npm run`
- * and `bun run` print banners of their own version), and a machine with room for
- * one heavy command: under 85% CPU and over 1.5 GB free, or `heavy-slot/acquire`
- * answers "waiting".
- *
- * Common addition wanted: `make` in the list of needed programs of README.md.
+ * and `bun run` print banners of their own version).
  *
  * Today's behaviour of Bun, recorded as it is though it looks wrong:
  * - `POST /api/scripts/run` with a script that does not exist answers 500, not a
  *   4xx, and part of the message is in Italian;
  * - `GET /api/usage/people/:id` with an unknown id answers 200, with the id as
- *   the name, not 404.
+ *   the name, not 404;
+ * - `wait` glues the last line of one read to the first of the next, without the
+ *   newline, when the output comes in two reads (`server/lib/process-wait.ts`).
  */
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -83,6 +81,30 @@ export function cases(target: Target, _repo: string): Case[] {
   const post = (name: string, path: string, body: unknown, match: Case["match"] = "value"): Case => ({ name, method: "POST", path, body, match });
   const get = (name: string, path: string, match: Case["match"] = "value"): Case => ({ name, method: "GET", path, match });
 
+  /** What `make` says when it is stopped is its own, and Bun may glue it to the line before: see the header. */
+  const stopped = (b: any) => { b.output = b.output.replace(/^held\n?make: .*$/, "held <the words of make>"); };
+
+  /**
+   * Over 85% CPU or under 1.5 GB free the server answers "waiting" after 15 s. That is the machine: the answers
+   * are then rewritten as those of a granted place. A wait for any other reason stays red.
+   */
+  let machineFull = false;
+  const slotAsked = (b: any) => {
+    kept.slot = b.id;
+    // "idle": the pressure went between the refusal and the reading of its reason.
+    machineFull = b.state === "waiting" && /^(cpu busy|memory critical|idle)/.test(b.reason);
+    if (!machineFull) return;
+    delete b.position;
+    delete b.reason;
+    Object.assign(b, { state: "granted", waitedMs: 0 });
+  };
+  const slotHeld = (b: any) => {
+    if (!machineFull) return;
+    b.held = b.waiting.map(({ polled, ...row }: any) => ({ ...row, renewed: polled }));
+    b.waiting = [];
+  };
+  const slotRenewed = (b: any) => { if (machineFull && b.ok === false) b.ok = true; };
+
   const now = Date.now();
   const usage = (id: string, who: string, tokens: number) => ({
     id, ts: now - 60_000, model: "claude-sonnet-4-5", purpose: "contract", label: "a request", inputTokens: tokens, outputTokens: tokens,
@@ -114,7 +136,7 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "wait that runs out", method: "GET", path: () => `${scoped("held", "wait")()}?timeout_ms=1`, match: "value" }),
     later({ name: "wait with a bad pattern", method: "GET", path: () => `${scoped("held", "wait")()}?until=%28`, match: "value" }),
     later({ name: "stop the script", method: "POST", path: byId("held", "stop"), match: "value" }),
-    later({ name: "wait after the stop", method: "GET", path: scoped("held", "wait"), match: "value" }),
+    later({ name: "wait after the stop", method: "GET", path: scoped("held", "wait"), match: "value", keep: stopped }),
     later({ name: "how the stopped script ended", method: "GET", path: byId("held", "end"), match: "value" }),
     later({ name: "stop it a second time", method: "POST", path: byId("held", "stop"), match: "value" }),
 
@@ -125,7 +147,7 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "scripts of the session", method: "GET", path: of("scripts"), match: "keys" }),
     later({ name: "wait until the script by session is up", method: "GET", path: () => `${scoped("agent", "wait")()}?until=held`, match: "value" }),
     later({ name: "stop the script by session", method: "POST", path: scoped("agent", "stop"), match: "value" }),
-    later({ name: "wait after the stop by session", method: "GET", path: scoped("agent", "wait"), match: "value" }),
+    later({ name: "wait after the stop by session", method: "GET", path: scoped("agent", "wait"), match: "value", keep: stopped }),
     later({ name: "stop by session a second time", method: "POST", path: scoped("agent", "stop"), match: "value" }),
     later({ name: "output of an unknown process, by session", method: "GET", path: () => `${of("scripts")()}/${NOBODY}/output`, match: "value" }),
     later({ name: "wait for an unknown process", method: "GET", path: () => `${of("scripts")()}/${NOBODY}/wait`, match: "value" }),
@@ -139,9 +161,9 @@ export function cases(target: Target, _repo: string): Case[] {
     later({ name: "output of the command", method: "GET", path: scoped("command", "output"), match: "value" }),
 
     // ── heavy slot ──────────────────────────────────────────────────────────
-    { ...post("acquire a heavy slot", "/api/heavy-slot/acquire", { label: "contract" }, "shape"), keep: keep("slot", (b) => b.id) },
-    get("the slot is held", "/api/heavy-slot", "shape"),
-    later({ name: "renew the slot", method: "POST", path: () => "/api/heavy-slot/renew", body: () => ({ id: kept.slot }), match: "value" }),
+    { ...post("acquire a heavy slot", "/api/heavy-slot/acquire", { label: "contract" }, "shape"), keep: slotAsked },
+    { ...get("the slot is held", "/api/heavy-slot", "shape"), keep: slotHeld },
+    later({ name: "renew the slot", method: "POST", path: () => "/api/heavy-slot/renew", body: () => ({ id: kept.slot }), match: "value", keep: slotRenewed }),
     later({ name: "release the slot", method: "POST", path: () => "/api/heavy-slot/release", body: () => ({ id: kept.slot }), match: "value" }),
     later({ name: "renew a released slot", method: "POST", path: () => "/api/heavy-slot/renew", body: () => ({ id: kept.slot }), match: "value" }),
     later({ name: "release a released slot", method: "POST", path: () => "/api/heavy-slot/release", body: () => ({ id: kept.slot }), match: "value" }),

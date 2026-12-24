@@ -32,7 +32,7 @@ The server gets an environment from an allow list and a stub for every agent CLI
 so what the machine has installed or exports does not show in an answer (Bun is
 started with `--no-env-file`; the one program named by an answer, the browser
 engine, is masked). It needs
-`git`, `node` (PTY bridge) and `ps` on the PATH.
+`git`, `node` (PTY bridge), `ps` and `make` (slice `s7`) on the PATH.
 
 Not covered yet: POST/PATCH/DELETE of most routes, routes with a parameter in the
 path, `Range` requests on media (206), `/ws/browser`, `/ws/voice`, TLS, the tunnel listener, guests. The coverage
