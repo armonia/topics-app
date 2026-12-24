@@ -241,6 +241,24 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
   );
 }
 
+// One index per list, so the rows of the column that ask share a single pass over it.
+let indexedList: readonly BoardTask[] | null = null;
+let atWorkByTopic: ReadonlyMap<string, BoardTask> = new Map();
+
+function cardAtWork(topicId: string): BoardTask | null {
+  if (indexedList !== tasks) {
+    indexedList = tasks;
+    atWorkByTopic = new Map(tasks.flatMap((t) => t.status === 'in_progress' && t.assignedTopicId ? [[t.assignedTopicId, t] as const] : []));
+  }
+  return atWorkByTopic.get(topicId) ?? null;
+}
+
+/** The card in progress this chat works for, or `null`. Wakes the caller only when that card changes. */
+export function useCardAtWork(topicId: string | undefined): BoardTask | null {
+  const read = () => (topicId ? cardAtWork(topicId) : null);
+  return useSyncExternalStore(topicId ? subscribeBoardTasks : noSubscription, read, read);
+}
+
 /** «La prima lettura è tornata?», reattivo (vedi `hasLoadedBoardTasks`). */
 export function useBoardTasksLoaded(enabled = true): boolean {
   return useSyncExternalStore(
