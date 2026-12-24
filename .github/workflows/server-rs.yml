@@ -5,9 +5,9 @@ name: Rust server
 # changes the crate, on the three systems, and costs the rest of the repo nothing.
 on:
   push:
-    paths: ["server-rs/**", "native/gate/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", ".github/workflows/server-rs.yml"]
   pull_request:
-    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "server/boot/listen.ts", "server/lib/front-channel.ts", "server/lib/rust-front.ts", "server/routes/access-gate.ts", "native/gate/**", "native/server-*/**", "native/src/**", "native/Cargo.toml", "tests/gate-table/**", "tests/contract/**", ".github/workflows/server-rs.yml"]
 
 concurrency:
   group: server-rs-${{ github.ref }}
@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     name: build (${{ matrix.os }})
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -43,6 +43,17 @@ jobs:
       - name: Unit tests
         run: cargo test --release --locked
         working-directory: server-rs
+
+      # Every crate of a slice, found by name: a new `native/server-*` needs no line here.
+      # One target folder for all, so a dependency is built once and cached once.
+      - name: Server crates
+        shell: bash
+        run: |
+          for manifest in native/server-*/Cargo.toml; do
+            echo "::group::$manifest"
+            cargo test --release --locked --manifest-path "$manifest" --target-dir server-rs/target
+            echo "::endgroup::"
+          done
 
       # The access gate on the truth table of the Bun gate, on the three systems too.
       - name: Access gate
@@ -81,4 +92,5 @@ jobs:
           TOPICS_CONTRACT_SERVER_CMD="[\"$BIN\"]" bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD='["env","TOPICS_RUST_FRONT=1","bun","--no-env-file","server.ts"]' bun run test:contract
           TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"$BIN\"]" bun run test:contract
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_GATE=1\",\"TOPICS_RUST_SLICES=all\",\"$BIN\"]" bun run test:contract
           TOPICS_RUST_FRONT_BIN="$BIN" bun test tests/integration/rust-front.test.ts tests/integration/rust-gate.test.ts --timeout 90000
