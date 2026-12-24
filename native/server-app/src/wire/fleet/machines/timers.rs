@@ -8,7 +8,8 @@ use serde_json::json;
 use topics_server_fleet::nodes::offload_orphans::{sweep_offload_orphans, SystemOffload};
 use topics_server_fleet::wiring::Processes;
 
-use super::ports::{self, not_wired, quiet_mode};
+use super::memory;
+use super::ports::quiet_mode;
 use super::routes_delegated::tick_revocations;
 use super::services::Machines;
 
@@ -35,8 +36,7 @@ async fn heartbeat(m: &Arc<Machines>, probe_outside: bool) {
         Ok(local) => m.emit("machine:upserted", json!(local)),
         Err(error) => eprintln!("[Heartbeat] tick failed: {error}"),
     }
-    // The cloud row has no heartbeat of its own: the cloud lane refreshes it.
-    not_wired("remote-agents::cloud_node_heartbeat (the cloud row is not refreshed)");
+    // The cloud row has no heartbeat of its own: `wire/remote_agents` refreshes it.
     if probe_outside {
         let m = m.clone();
         tokio::spawn(async move { m.probe.tick().await });
@@ -99,9 +99,7 @@ pub fn start(m: &Arc<Machines>) {
                 tokio::spawn(async move { health.tick().await });
             }
         });
-        if ports::setting(&m.db, "machine_health_json").is_some_and(|s| s.contains("historyDays")) {
-            not_wired("prompt::memory_read_ports (the memory history is not written)");
-        }
+        memory::start(m, boot_delay(HEALTH_FIRST));
 
         // It deletes folders under the root the machine row names, which a copy of the DB names too.
         let machines = m.clone();

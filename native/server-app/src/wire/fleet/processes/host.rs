@@ -7,7 +7,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -16,9 +16,13 @@ use topics_server_core::{dirs, js, Ctx};
 use topics_server_fleet::api::commands::*;
 use topics_server_fleet::api::processes as machine;
 use topics_server_fleet::ports::commands::{ExitWake, Host, LogBuffer, StdoutTarget, Tail, WakeRequest};
+use topics_server_metering::machine::job_quota::JobQuota;
 use topics_server_system_around::api::ListenAddress;
 use topics_server_system_around::housekeeping::{log_buffer, state};
 use topics_server_system_around::processes::{command_runs, command_work, ports::FramePort};
+
+use super::wake::ExitWakes;
+use crate::App;
 
 /// Frames for every window.
 pub(super) struct Frames<'a>(pub &'a Ctx);
@@ -45,6 +49,8 @@ pub(super) struct WireHost {
     pub kick: tokio::sync::Notify,
     pub runs: Mutex<command_runs::CommandRuns>,
     quota_said: AtomicBool,
+    pub wakes: ExitWakes,
+    app: Weak<App>,
 }
 
 pub(super) fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -56,9 +62,11 @@ fn env_var(name: &str) -> Option<String> {
 }
 
 impl WireHost {
-    pub fn new(ctx: Ctx) -> Self {
+    pub fn new(app: &Arc<App>) -> Self {
         WireHost {
-            ctx,
+            ctx: app.ctx.clone(),
+            wakes: ExitWakes::new(app),
+            app: Arc::downgrade(app),
             handle: Handle::current(),
             listen: Mutex::default(),
             forgotten: Mutex::default(),
@@ -159,16 +167,12 @@ impl Host for WireHost {
         machine::WAKE_TAIL_LINES
     }
 
-    /// The chat of this server takes no wake yet: the row keeps it owed, so it
-    /// goes out once the chat is wired.
     fn request_exit_wake(&self, request: WakeRequest) {
-        eprintln!("[process-wake] not wired: chat::post_chat; the end of {} is not told to topic {}", request.process_id, request.topic_id);
-        (request.fail)();
+        self.wakes.request(request);
     }
 
-    fn wake_delivered(&self, _session_key: &str, _process_id: &str) -> bool {
-        // No wake has ever gone out of this server (see above).
-        false
+    fn wake_delivered(&self, session_key: &str, process_id: &str) -> bool {
+        self.wakes.delivered(session_key, process_id)
     }
 
     fn command_env(&self, extra: Vec<(String, String)>) -> HashMap<String, String> {
@@ -176,10 +180,21 @@ impl Host for WireHost {
         augment_env(base.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))), extra)
     }
 
-    fn apply_job_quota(&self, session_key: &str, _env: &mut HashMap<String, String>) {
-        let card = self.text_of("SELECT t.id FROM tasks t JOIN topics p ON p.id = t.assigned_topic_id WHERE p.session_key = ?", session_key);
-        if card.is_some() && !self.quota_said.swap(true, Ordering::Relaxed) {
-            eprintln!("[processes] not wired: dispatcher::apply_job_quota; a card's command runs without its core quota");
+    fn apply_job_quota(&self, session_key: &str, env: &mut HashMap<String, String>) {
+        let Some(quota) = self.app.upgrade().and_then(|app| app.services.find::<JobQuota>()) else {
+            let card = self.text_of("SELECT t.id FROM tasks t JOIN topics p ON p.id = t.assigned_topic_id WHERE p.session_key = ?", session_key);
+            if card.is_some() && !self.quota_said.swap(true, Ordering::Relaxed) {
+                eprintln!("[processes] not wired: server-metering::JobQuota; a card's command runs without its core quota");
+            }
+            return;
+        };
+        let mut pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let path = env_var("PATH").unwrap_or_default();
+        match self.ctx.db.read_blocking(|db| Ok(quota.apply(db, session_key, &mut pairs, &path))) {
+            Ok(Some(_)) => env.extend(pairs),
+            // Not a card's chat: the environment stays as it was.
+            Ok(None) => {}
+            Err(error) => eprintln!("[processes] the core quota of {session_key} was not read: {error}"),
         }
     }
 
