@@ -8,10 +8,23 @@ description = "Codex, Muse, OpenAI-compatible providers and the choice of provid
 
 [dependencies]
 async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.3"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
+tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util", "fs"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "process", "io-util", "io-std", "fs", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+panic = "unwind"
