@@ -110,6 +110,12 @@ export interface OpenPaneFlowOptions {
   navigationFatal?: boolean;
   /** The parent chat of a sub-agent: where a forced page is filed. */
   hostTopicId?: string;
+  /**
+   * The caller only wants the page shown, not loaded again (the auto-open before
+   * a page op): a context already on `url` is left as it is, with the form the
+   * agent is filling still in it.
+   */
+  keepPage?: boolean;
   /** The surface, when it does not write where the person reads: its note goes back to the agent. */
   surface?: OpenPaneSurface;
   /** Told what the navigation threw, before the 500 goes out: the route logs it. */
@@ -195,7 +201,8 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
     let resolvedUrl = url;
     let pageTitle = "";
     let navError = "";
-    try {
+    const stays = opts.keepPage === true && service.getUrl?.(contextId)?.url === url;
+    if (!stays) try {
       const result = (await dispatch(
         "browser_open",
         { url },
@@ -232,7 +239,8 @@ export function makeOpenPaneFlow(deps: OpenPaneFlowDeps) {
         : opts.forceOpen === false
           ? false
           : await forceOpenAndWait(contextId, resolvedUrl, opts.hostTopicId);
-    const media = navError ? undefined : await shownMedia({ url, contextId, service, dispatch });
+    // No photo for a page nobody asked to open again: it is kept for good.
+    const media = navError || stays ? undefined : await shownMedia({ url, contextId, service, dispatch });
     const portWarning = await portOwnershipWarning(resolvedUrl, projectPath);
     const warning = [navError ? `navigation failed: ${navError}` : "", portWarning ?? ""]
       .filter(Boolean)

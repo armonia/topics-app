@@ -6,6 +6,7 @@ import { openInTopicWindow } from '../../lib/topicWindowDoor';
 import { claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps } from './agentPageFiling';
 import { loadTopicWindowStore } from './topicBrowserWindowLazy';
 import { __resetTopicWindows } from '../../state/topicBrowserWindow';
+import { getOffscreenPages, releaseOffscreenPages } from '../../state/offscreenAgentPages';
 
 const CHAT = 'chat-off-screen';
 const PROJECT_CHAT = 'project-chat-off-screen';
@@ -34,6 +35,7 @@ afterEach(() => {
   uninstall();
   globalThis.fetch = originalFetch;
   __resetTopicWindows();
+  releaseOffscreenPages(() => true);
 });
 
 async function sheetsOf(topicId: string) {
@@ -88,6 +90,27 @@ describe('an agent page belongs to its chat, on screen or not', () => {
     expect(released).toEqual([]);
     await reuniteDoubledPages(paneIds, { topics: deps.topics, focusedPaneId: null }, done, release);
     expect(released).toEqual([CHAT]);
+  });
+
+  it('keeps a native view for a page filed off screen, where this window holds them', async () => {
+    deps = { ...deps, holdsNativeView: (id) => id === CHAT };
+    claimAgentPage({ contextId: CHAT, url: 'https://example.test/a' }, deps);
+    claimAgentPage({ contextId: 'child', hostTopicId: PARENT, url: 'https://example.test/c' }, deps);
+    await sheetsOf(PARENT);
+    await sheetsOf(CHAT);
+    expect(getOffscreenPages().map((p) => p.contextId)).toEqual([CHAT]);
+    await closeAgentSheet(CHAT);
+    expect(getOffscreenPages()).toEqual([]);
+  });
+
+  it('follows a filed page without bringing it to the front again', async () => {
+    claimAgentPage({ contextId: 'one', hostTopicId: PARENT, url: 'https://example.test/1' }, deps);
+    claimAgentPage({ contextId: 'two', hostTopicId: PARENT, url: 'https://example.test/2' }, deps);
+    await sheetsOf(PARENT);
+    claimAgentPage({ contextId: 'one', hostTopicId: PARENT, url: 'https://example.test/1b' }, deps);
+    const window = await sheetsOf(PARENT);
+    expect(window.activeContextId).toBe('two');
+    expect(window.tabs.map((t) => t.url)).toEqual(['https://example.test/1b', 'https://example.test/2']);
   });
 
   it('closes the sheet when the agent closes its page', async () => {

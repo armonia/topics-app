@@ -8,6 +8,11 @@ import { createPaneId, getBrowserOrigin } from '../../state/pane/adapters';
 import { projectPanesLocalKey } from '../../state/pane/adapters/projectLayoutSync';
 import { isProjectBrowserPaneOpen } from '../../state/pane/adapters/projectBrowserPanes';
 import { resolveTerminalBrowserContext } from '../../state/browserSpawner';
+import { onServerHydrated } from '../../state/pane/middleware/serverHydrated';
+import { releaseOffscreenPages } from '../../state/offscreenAgentPages';
+import { isTauri } from '../../lib/shell';
+import { isMainWindow } from '../../lib/windowRole';
+import { isTopicShownInAnotherWindow } from '../../state/windowPresence';
 import type { WSMessage } from '../../types';
 import {
   claimAgentPage, closeAgentSheet, installUnmountedChatFiler, reuniteDoubledPages, type AgentPageDeps,
@@ -40,6 +45,7 @@ export function useAgentPageFiling(args: {
   const deps = useCallback((): AgentPageDeps => ({
     isMobile,
     topics: topicsRef.current,
+    holdsNativeView: (topicId) => isTauri && isMainWindow() && !isTopicShownInAnotherWindow(topicId),
     layoutHolds: (contextId) => {
       const paneId = createPaneId('browser', contextId);
       const projectPath = getBrowserOrigin(contextId)?.projectPath ?? topicsRef.current[contextId]?.projectPath;
@@ -56,6 +62,7 @@ export function useAgentPageFiling(args: {
   useEffect(() => onWSMessage((msg) => {
     // An agent-owned chat: its page is filed in a chat window, never tiled.
     if (msg.type === 'browser:file-sheet') claimAgentPage(msg, deps());
+    if (msg.type === 'browser:close-pane') releaseOffscreenPages((p) => p.contextId === msg.contextId);
     // Only the agent's close: an archive deletes the window record itself.
     if (msg.type === 'browser:close-pane' && msg.closeSheet) {
       void closeAgentSheet(resolveTerminalBrowserContext(msg.contextId), msg.hostTopicId);
@@ -63,15 +70,25 @@ export function useAgentPageFiling(args: {
   }), [onWSMessage, deps]);
 
   const reunited = useRef(new Set<string>());
+  const paneIdsAtLoad = useRef<string[] | null>(null);
   useEffect(() => {
     if (isMobile) return;
-    const run = () => void reuniteDoubledPages(
-      Object.keys(usePaneStore.getState().panes),
-      { topics, focusedPaneId: focusedPanelIdRef.current },
-      reunited.current,
-    );
-    run();
-    return usePaneStore.subscribe((s) => s.panes, run);
+    const run = () => {
+      const panes = usePaneStore.getState().panes;
+      void reuniteDoubledPages(
+        (paneIdsAtLoad.current ?? []).filter((id) => panes[id]),
+        { topics, focusedPaneId: focusedPanelIdRef.current },
+        reunited.current,
+      );
+    };
+    let stop = (): void => {};
+    const stopWaiting = onServerHydrated(() => {
+      paneIdsAtLoad.current ??= Object.keys(usePaneStore.getState().panes);
+      run();
+      // A pane in front waits until the person moves off it.
+      stop = usePaneStore.subscribe((s) => s.focusedPaneId, run);
+    });
+    return () => { stopWaiting(); stop(); };
   }, [isMobile, topics, focusedPanelIdRef]);
 
   return deps;

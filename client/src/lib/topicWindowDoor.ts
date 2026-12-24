@@ -54,11 +54,20 @@ const doors = new Map<string, TopicWindowDoor>();
 export function registerTopicWindowDoor(topicId: string, door: TopicWindowDoor): () => void {
   if (!topicId) return () => {};
   doors.set(topicId, door);
+  for (const listener of doorListeners) listener(topicId);
   return () => {
     // Only drop it if it is still ours: a remount registers before the previous
     // effect cleans up, and deleting then would shut a live door.
     if (doors.get(topicId) === door) doors.delete(topicId);
   };
+}
+
+const doorListeners = new Set<(topicId: string) => void>();
+
+/** Told whenever a chat comes on screen and opens its door. */
+export function onTopicWindowDoor(listener: (topicId: string) => void): () => void {
+  doorListeners.add(listener);
+  return () => { doorListeners.delete(listener); };
 }
 
 /**

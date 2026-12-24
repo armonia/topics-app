@@ -42,8 +42,12 @@ export function reclaimPaneFromLayout(contextId: string): void {
  * Only a page some layout here actually holds is touched: the move mark of the
  * native view is for a surface that is about to let go, and a mark nobody takes
  * would park the close of a sheet closed in the next seconds.
+ *
+ * Under 768 px there is no chat window: the tab is the only place this device
+ * can show the page, so it stays.
  */
 export function releaseArrivedSheetFromLayout(contextId: string): boolean {
+  if (typeof window !== 'undefined' && window.innerWidth < 768) return false;
   const paneId = createPaneId('browser', contextId);
   if (!usePaneStore.getState().panes[paneId] && !isProjectBrowserPaneOpen(contextId)) return false;
   beginNativeViewMove(contextId);
