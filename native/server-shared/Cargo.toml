@@ -11,6 +11,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
+indexmap = { version = "2", features = ["serde"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+unicode-normalization = "0.1"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
