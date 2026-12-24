@@ -1,0 +1,2185 @@
+{
+ "POST realtime token without a transcription engine": {
+  "request": "POST /api/stt/realtime-token",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "no transcription engine available"
+  }
+ },
+ "POST report an empty voice note": {
+  "request": "POST /api/stt/vuota",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST report an empty voice note with a broken body": {
+  "request": "POST /api/stt/vuota",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST transcribe a form without audio": {
+  "request": "POST /api/stt",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "audio file required"
+  }
+ },
+ "POST transcribe without any engine": {
+  "request": "POST /api/stt",
+  "status": 503,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST transcribe audio over the limit": {
+  "request": "POST /api/stt",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "audio troppo grande (max 25 MB)"
+  }
+ },
+ "POST transcribe a body that is not a form": {
+  "request": "POST /api/stt",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "error"
+  ]
+ },
+ "POST speech without text": {
+  "request": "POST /api/tts",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "text required"
+  }
+ },
+ "POST speech of a text over the limit": {
+  "request": "POST /api/tts",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "text too long (max 5000 chars)"
+  }
+ },
+ "POST speech without a key": {
+  "request": "POST /api/tts",
+  "status": 500,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "ELEVENLABS_API_KEY not configured"
+  }
+ },
+ "POST voice intent: approve": {
+  "request": "POST /api/voice/intent",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "intent": "approve",
+   "source": "keyword"
+  }
+ },
+ "POST voice intent: close": {
+  "request": "POST /api/voice/intent",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "intent": "close",
+   "source": "keyword"
+  }
+ },
+ "POST voice intent: feedback": {
+  "request": "POST /api/voice/intent",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "intent": "feedback",
+   "source": "keyword",
+   "text": "the header is still misaligned"
+  }
+ },
+ "POST voice intent without text": {
+  "request": "POST /api/voice/intent",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "text required"
+  }
+ },
+ "POST setup: create a topic": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "updatedAt"
+  ]
+ },
+ "POST setup: seed a question": {
+  "request": "POST /api/test/seed-message",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "id": "string",
+   "ok": "boolean"
+  }
+ },
+ "GET analyze the context of a chat": {
+  "request": "GET /api/context/analyze",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "budgetLimit": "number",
+   "budgetPercent": "number",
+   "layers": {
+    "agent": "number",
+    "base": "number",
+    "memory": "number",
+    "rules": "number",
+    "tools": "number",
+    "turn": "number"
+   },
+   "sources": [
+    {
+     "category": "string",
+     "countInBudget": "boolean",
+     "editable": "boolean",
+     "enabled": "boolean",
+     "id": "string",
+     "label": "string",
+     "layer": "string",
+     "preview": "string",
+     "tokens": "number"
+    }
+   ],
+   "totalTokens": "number",
+   "warnings": []
+  }
+ },
+ "GET analyze the context without a chat": {
+  "request": "GET /api/context/analyze",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topicId parameter required"
+  }
+ },
+ "GET analyze the context of a missing chat": {
+  "request": "GET /api/context/analyze",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "GET preview the context": {
+  "request": "GET /api/topics/<uuid>/context-preview",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "envelope": {
+    "diagnostics": {
+     "assembledAt": "number",
+     "budgetLimit": "number",
+     "budgetPercent": "number",
+     "droppedHistoryTurns": "number",
+     "fastMode": "boolean",
+     "historyEntries": [
+      {
+       "bytesDropped": "number",
+       "excluded": "boolean",
+       "role": "string",
+       "storedMessageId": "string",
+       "strippedMarkers": []
+      }
+     ],
+     "totalTokens": "number",
+     "warnings": []
+    },
+    "history": [
+     {
+      "content": "string",
+      "role": "string"
+     }
+    ],
+    "providerName": "string",
+    "providerStrategy": "string",
+    "sessionKey": "string",
+    "sessionMeta": {
+     "fastMode": "boolean",
+     "modelName": "null",
+     "planMode": "boolean",
+     "projectPath": "null",
+     "topicName": "string",
+     "totalStoredMessages": "number",
+     "workingDir": "null",
+     "worktreeId": "null"
+    },
+    "systemBlocks": [
+     {
+      "category": "string",
+      "content": "string",
+      "countInBudget": "boolean",
+      "editable": "boolean",
+      "enabled": "boolean",
+      "id": "string",
+      "injectedByTopicsApp": "boolean",
+      "label": "string",
+      "sourceUri": "string",
+      "tokens": "number"
+     }
+    ],
+    "topicId": "string",
+    "userMessage": {
+     "content": "string",
+     "messageId": "string"
+    }
+   },
+   "payload": {
+    "adaptationNotes": [
+     "string"
+    ],
+    "inlineSlots": [
+     {
+      "hash": "string",
+      "slot": "string"
+     }
+    ],
+    "userContent": "string"
+   }
+  }
+ },
+ "GET preview the context of a missing chat": {
+  "request": "GET /api/topics/<uuid>/context-preview",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "GET context snapshots": {
+  "request": "GET /api/topics/<uuid>/context-snapshots",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "snapshots": []
+  }
+ },
+ "GET context snapshots of a missing chat": {
+  "request": "GET /api/topics/<uuid>/context-snapshots",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "DELETE clear the context snapshots": {
+  "request": "DELETE /api/topics/<uuid>/context-snapshots",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "removed": 0
+  }
+ },
+ "GET context snapshots after the clear": {
+  "request": "GET /api/topics/<uuid>/context-snapshots",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "snapshots": []
+  }
+ },
+ "DELETE clear the snapshots of a missing chat": {
+  "request": "DELETE /api/topics/<uuid>/context-snapshots",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic not found"
+  }
+ },
+ "GET memory of a chat, empty": {
+  "request": "GET /api/memory/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "maxTopicBytes": 10240,
+   "topicContent": "",
+   "topicId": "<uuid>"
+  }
+ },
+ "GET memory of a missing chat": {
+  "request": "GET /api/memory/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topic not found"
+  }
+ },
+ "PUT write the memory": {
+  "request": "PUT /api/memory/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET memory after the write": {
+  "request": "GET /api/memory/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "maxTopicBytes": 10240,
+   "topicContent": "The heron is grey.",
+   "topicId": "<uuid>"
+  }
+ },
+ "PUT write the memory without content": {
+  "request": "PUT /api/memory/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "content required"
+  }
+ },
+ "PUT write a memory over the limit": {
+  "request": "PUT /api/memory/<uuid>",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic memory exceeds 10KB limit"
+  }
+ },
+ "PUT write the memory of a missing chat": {
+  "request": "PUT /api/memory/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topic not found"
+  }
+ },
+ "POST append to the memory": {
+  "request": "POST /api/memory/<uuid>/append",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET memory after the append": {
+  "request": "GET /api/memory/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "maxTopicBytes": 10240,
+   "topicContent": "The heron is grey.\n\n- [<time dddd-dd-dd dd:dd>] It fishes at dawn.",
+   "topicId": "<uuid>"
+  }
+ },
+ "POST append without content": {
+  "request": "POST /api/memory/<uuid>/append",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "content required"
+  }
+ },
+ "POST append over the limit": {
+  "request": "POST /api/memory/<uuid>/append",
+  "status": 413,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Topic memory would exceed 10KB limit"
+  }
+ },
+ "POST append to the memory of a missing chat": {
+  "request": "POST /api/memory/<uuid>/append",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topic not found"
+  }
+ },
+ "DELETE clear the memory": {
+  "request": "DELETE /api/memory/topic/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET memory after the clear": {
+  "request": "GET /api/memory/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "maxTopicBytes": 10240,
+   "topicContent": "",
+   "topicId": "<uuid>"
+  }
+ },
+ "DELETE clear the memory of a missing chat": {
+  "request": "DELETE /api/memory/topic/<uuid>",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "topic not found"
+  }
+ },
+ "POST gateway without the daemon token": {
+  "request": "POST /api/mcp/gateway",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "POST gateway initialize": {
+  "request": "POST /api/mcp/gateway",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "id": 1,
+   "jsonrpc": "2.0",
+   "result": {
+    "capabilities": {
+     "tools": {
+      "listChanged": false
+     }
+    },
+    "protocolVersion": "2025-03-26",
+    "serverInfo": {
+     "name": "topics-gateway",
+     "version": "1.0.0"
+    }
+   }
+  }
+ },
+ "POST gateway call without a session": {
+  "request": "POST /api/mcp/gateway",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": {
+    "code": -32000,
+    "message": "Bad Request: Mcp-Session-Id header is required"
+   },
+   "id": null,
+   "jsonrpc": "2.0"
+  }
+ },
+ "POST gateway call with an unknown session": {
+  "request": "POST /api/mcp/gateway",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": {
+    "code": -32001,
+    "message": "Session not found"
+   },
+   "id": null,
+   "jsonrpc": "2.0"
+  }
+ },
+ "GET gateway has no stream": {
+  "request": "GET /api/mcp/gateway",
+  "status": 405,
+  "headers": {},
+  "body": ""
+ },
+ "POST fleet call without the daemon token": {
+  "request": "POST /api/mcp/call",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "POST fleet call without a name": {
+  "request": "POST /api/mcp/call",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name required"
+  }
+ },
+ "POST fleet call of a tool nobody mounted": {
+  "request": "POST /api/mcp/call",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "result": {
+    "content": "unknown MCP tool: mcp__none__tool",
+    "isError": true
+   },
+   "specs": []
+  }
+ },
+ "POST topics tool without the daemon token": {
+  "request": "POST /api/topics-tools/call",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "POST topics tool without a name": {
+  "request": "POST /api/topics-tools/call",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "name required"
+  }
+ },
+ "POST topics tool without a session": {
+  "request": "POST /api/topics-tools/call",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "sessionKey required"
+  }
+ },
+ "POST run a topics tool": {
+  "request": "POST /api/topics-tools/call",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "result": {
+    "content": "No sub-agents spawned."
+   }
+  }
+ },
+ "POST run an unknown topics tool": {
+  "request": "POST /api/topics-tools/call",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "result": {
+    "content": "tool sconosciuto: no_such_tool",
+    "isError": true
+   }
+  }
+ },
+ "POST load a skill without the daemon token": {
+  "request": "POST /api/skills/load",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "daemon token required"
+  }
+ },
+ "POST load a skill": {
+  "request": "POST /api/skills/load",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "result": {
+    "content": "---\nname: contract-skill\ndescription: fixture\n---\n\nDo the contract thing.\n"
+   }
+  }
+ },
+ "POST load an unknown skill": {
+  "request": "POST /api/skills/load",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "result": {
+    "content": "skill sconosciuta: no-such-skill. Usa solo i nomi elencati nel prompt di sistema.",
+    "isError": true
+   }
+  }
+ },
+ "POST load a skill with a broken body": {
+  "request": "POST /api/skills/load",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "a JSON object is required"
+  }
+ },
+ "POST park a server": {
+  "request": "POST /api/agent-tools/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentFilters": {},
+   "extraMcpFiles": [],
+   "extraSkillDirs": [],
+   "parkedMcp": [
+    "contract-server"
+   ]
+  }
+ },
+ "POST tool settings after the park": {
+  "request": "POST /api/agent-tools/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentFilters": {},
+   "extraMcpFiles": [],
+   "extraSkillDirs": [],
+   "parkedMcp": [
+    "contract-server"
+   ]
+  }
+ },
+ "POST mount the server again": {
+  "request": "POST /api/agent-tools/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentFilters": {},
+   "extraMcpFiles": [],
+   "extraSkillDirs": [],
+   "parkedMcp": []
+  }
+ },
+ "POST set the filter of an agent": {
+  "request": "POST /api/agent-tools/agent-filter",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentFilters": {
+    "contract": {
+     "mode": "selected",
+     "servers": [
+      "contract-server"
+     ]
+    }
+   },
+   "extraMcpFiles": [],
+   "extraSkillDirs": [],
+   "parkedMcp": []
+  }
+ },
+ "POST tool settings after the filter": {
+  "request": "POST /api/agent-tools/settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agentFilters": {
+    "contract": {
+     "mode": "selected",
+     "servers": [
+      "contract-server"
+     ]
+    }
+   },
+   "extraMcpFiles": [],
+   "extraSkillDirs": [],
+   "parkedMcp": []
+  }
+ },
+ "POST set a filter without an agent": {
+  "request": "POST /api/agent-tools/agent-filter",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "agent required"
+  }
+ },
+ "POST set a filter with a wrong mode": {
+  "request": "POST /api/agent-tools/agent-filter",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "mode must be 'all' or 'selected'"
+  }
+ },
+ "POST refresh the fleet": {
+  "request": "POST /api/mcp/fleet/refresh",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "enabled": true,
+   "mounted": true,
+   "mounting": false,
+   "servers": [],
+   "source": "<scratch>/.claude.json"
+  }
+ },
+ "POST sign in without a server": {
+  "request": "POST /api/mcp/oauth/start",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "a server name is required"
+  }
+ },
+ "POST sign in to a server that is not configured": {
+  "request": "POST /api/mcp/oauth/start",
+  "status": 502,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "server 'no-such-server' is not a configured http MCP server"
+  }
+ },
+ "POST refresh the snapshot of an unknown provider": {
+  "request": "POST /api/providers/snapshot/refresh",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "POST configure openai without a key": {
+  "request": "POST /api/providers/openai/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "api_config_invalid",
+   "error": "Enter a valid API key.",
+   "ok": false
+  }
+ },
+ "POST configure openai with a broken body": {
+  "request": "POST /api/providers/openai/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "api_config_invalid",
+   "error": "Invalid provider configuration.",
+   "ok": false
+  }
+ },
+ "POST configure claude with the API unreachable": {
+  "request": "POST /api/providers/claude/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "api_key_rejected",
+   "error": "API key rejected. Check the key and provider permissions.",
+   "ok": false
+  }
+ },
+ "PUT default provider without a name": {
+  "request": "PUT /api/providers/default",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Missing 'provider' in request body",
+   "ok": false
+  }
+ },
+ "PUT default provider that is not registered": {
+  "request": "PUT /api/providers/default",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Provider \"no-such-provider\" not registered",
+   "ok": false
+  }
+ },
+ "POST configure claude-code without a model": {
+  "request": "POST /api/providers/claude-code/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Missing 'model' in request body",
+   "ok": false
+  }
+ },
+ "POST configure claude-code": {
+  "request": "POST /api/providers/claude-code/configure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "provider": {
+    "capabilities": [
+     "streaming",
+     "coding-tasks",
+     "tools",
+     "sessions",
+     "abort"
+    ],
+    "connected": true,
+    "name": "claude-code"
+   }
+  }
+ },
+ "PUT setup: tighten the permission mode": {
+  "request": "PUT /api/app-settings",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "default",
+   "ok",
+   "settings"
+  ]
+ },
+ "POST loosen the permission mode without a person": {
+  "request": "POST /api/providers/claude-code/configure",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "person_only",
+   "error": "loosening the Claude Code permission mode is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused"
+  }
+ },
+ "PUT set the default provider": {
+  "request": "PUT /api/providers/default",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "default": "claude-code",
+   "ok": true
+  }
+ },
+ "GET providers after the choice": {
+  "request": "GET /api/providers",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "default": "claude-code",
+   "providers": [
+    "claude-code"
+   ]
+  }
+ },
+ "POST locate a CLI of an unknown agent": {
+  "request": "POST /api/providers/cli/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Unknown agent.",
+   "ok": false
+  }
+ },
+ "POST locate a CLI at a path with nothing": {
+  "request": "POST /api/providers/cli/configure",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "There is nothing at that path.",
+   "ok": false
+  }
+ },
+ "POST locate a CLI": {
+  "request": "POST /api/providers/cli/configure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "id": "codex",
+     "installed": true,
+     "manualPath": "<scratch>/.local/bin/codex",
+     "manualPathBroken": false,
+     "path": "<scratch>/.local/bin/codex"
+    }
+   ],
+   "ok": true,
+   "path": "<scratch>/.local/bin/codex"
+  }
+ },
+ "GET agent CLIs after the path": {
+  "request": "GET /api/providers/cli",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "id": "codex",
+     "installed": true,
+     "manualPath": "<scratch>/.local/bin/codex",
+     "manualPathBroken": false,
+     "path": "<scratch>/.local/bin/codex"
+    }
+   ]
+  }
+ },
+ "POST forget the path of a CLI": {
+  "request": "POST /api/providers/cli/configure",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "agents": [
+    {
+     "id": "codex",
+     "installed": true,
+     "manualPath": null,
+     "manualPathBroken": false,
+     "path": "<scratch>/.local/bin/codex"
+    }
+   ],
+   "ok": true,
+   "path": null
+  }
+ },
+ "GET endpoints, none": {
+  "request": "GET /api/providers/endpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "endpoints": []
+  }
+ },
+ "POST test an endpoint without a name": {
+  "request": "POST /api/providers/endpoints/test",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "The endpoint needs a name.",
+   "ok": false
+  }
+ },
+ "POST test an endpoint that does not answer": {
+  "request": "POST /api/providers/endpoints/test",
+  "status": 502,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Contract endpoint is not answering. Check that it is running and reachable.",
+   "models": [],
+   "ok": false
+  }
+ },
+ "POST test an endpoint": {
+  "request": "POST /api/providers/endpoints/test",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "models": [
+    "contract-model"
+   ],
+   "ok": true
+  }
+ },
+ "POST save an endpoint without its token": {
+  "request": "POST /api/providers/endpoints",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "This endpoint needs a token.",
+   "ok": false
+  }
+ },
+ "POST save an endpoint that does not answer": {
+  "request": "POST /api/providers/endpoints",
+  "status": 502,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "Contract endpoint is not answering. Check that it is running and reachable.",
+   "ok": false
+  }
+ },
+ "POST save an endpoint with a broken body": {
+  "request": "POST /api/providers/endpoints",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "The endpoint must be an object.",
+   "ok": false
+  }
+ },
+ "POST save an endpoint": {
+  "request": "POST /api/providers/endpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "endpoint": {
+    "auth": "bearer",
+    "baseUrl": "http://127.0.0.1:<port>/v1",
+    "hasToken": true,
+    "id": "contract-endpoint",
+    "includeUsage": true,
+    "label": "Contract endpoint"
+   },
+   "models": [
+    "contract-model"
+   ],
+   "ok": true
+  }
+ },
+ "GET endpoints after the save": {
+  "request": "GET /api/providers/endpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "endpoints": [
+    {
+     "auth": "bearer",
+     "baseUrl": "http://127.0.0.1:<port>/v1",
+     "hasToken": true,
+     "id": "contract-endpoint",
+     "includeUsage": true,
+     "label": "Contract endpoint"
+    }
+   ]
+  }
+ },
+ "DELETE delete an endpoint": {
+  "request": "DELETE /api/providers/endpoints/contract-endpoint",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true
+  }
+ },
+ "GET endpoints after the delete": {
+  "request": "GET /api/providers/endpoints",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "endpoints": []
+  }
+ },
+ "DELETE delete an endpoint that is not there": {
+  "request": "DELETE /api/providers/endpoints/contract-endpoint",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "No such endpoint.",
+   "ok": false
+  }
+ },
+ "POST translate where no translator works": {
+  "request": "POST /api/reasoning/translate",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "available": false,
+   "sentences": [],
+   "target": "it"
+  }
+ },
+ "POST translate without text": {
+  "request": "POST /api/reasoning/translate",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "text must be a non-empty string of at most 100000 characters"
+  }
+ },
+ "POST translate a text over the limit": {
+  "request": "POST /api/reasoning/translate",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "text must be a non-empty string of at most 100000 characters"
+  }
+ },
+ "GET threads of a card": {
+  "request": "GET /api/agent-channels/card/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "threads": [
+    {
+     "card": "<hex>",
+     "chat": "1001",
+     "link": "https://example.com/t/2002",
+     "thread": "2002",
+     "title": "Contract thread"
+    }
+   ]
+  }
+ },
+ "GET threads of a card without any": {
+  "request": "GET /api/agent-channels/card/no-such-card",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "threads": []
+  }
+ },
+ "GET permissions of an agent": {
+  "request": "GET /api/agent-permissions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [
+    {
+     "account": "default",
+     "channel": "discord",
+     "chat": "1001",
+     "denied": [],
+     "mention": true,
+     "senders": [
+      "owner-1"
+     ]
+    }
+   ],
+   "owners": [
+    "owner-1"
+   ],
+   "policy": {
+    "path": "<scratch>/Library/Application Support/jarvis-channels/policy.md",
+    "rules": "Answer only when asked.\n"
+   },
+   "trusted": [
+    "trusted-1"
+   ]
+  }
+ },
+ "GET permissions of an unknown agent": {
+  "request": "GET /api/agent-permissions",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chats": [],
+   "owners": [
+    "owner-1"
+   ],
+   "policy": {
+    "path": "<scratch>/Library/Application Support/jarvis-channels/policy.md",
+    "rules": "Answer only when asked.\n"
+   },
+   "trusted": [
+    "trusted-1"
+   ]
+  }
+ },
+ "GET permissions without an agent": {
+  "request": "GET /api/agent-permissions",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "agent is required"
+  }
+ },
+ "GET turns the engine stopped": {
+  "request": "GET /api/agent-permissions/stopped",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "page": 1,
+   "pageSize": 20,
+   "rows": [
+    {
+     "agent": "contract",
+     "channel": "discord",
+     "chat": "1002",
+     "chatTitle": null,
+     "created": "<ms>",
+     "reason": "gruppo_spento"
+    },
+    {
+     "agent": "contract",
+     "channel": "discord",
+     "chat": "1001",
+     "chatTitle": "Contract room",
+     "created": "<ms>",
+     "reason": "senza_menzione"
+    }
+   ],
+   "total": 2
+  }
+ },
+ "GET stopped turns by reason, second page": {
+  "request": "GET /api/agent-permissions/stopped",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "page": 2,
+   "pageSize": 1,
+   "rows": [],
+   "total": 1
+  }
+ },
+ "POST leave a handoff": {
+  "request": "POST /api/handoffs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "body": "Carry on from the tests.",
+   "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "deliveredAt": null,
+   "deliveredTo": null,
+   "fromSession": "topic:from",
+   "id": "<uuid>",
+   "toCard": null,
+   "toSession": "topic:to"
+  }
+ },
+ "POST leave a handoff without a body": {
+  "request": "POST /api/handoffs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "body required"
+  }
+ },
+ "POST leave a handoff with a broken body": {
+  "request": "POST /api/handoffs",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON body"
+  }
+ },
+ "GET handoffs waiting": {
+  "request": "GET /api/handoffs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoffs": [
+    {
+     "body": "Carry on from the tests.",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "deliveredAt": null,
+     "deliveredTo": null,
+     "fromSession": "topic:from",
+     "id": "<uuid>",
+     "toCard": null,
+     "toSession": "topic:to"
+    }
+   ]
+  }
+ },
+ "GET take the next handoff": {
+  "request": "GET /api/handoffs/next",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoff": {
+    "body": "Carry on from the tests.",
+    "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "deliveredAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+    "deliveredTo": "topic:to",
+    "fromSession": "topic:from",
+    "id": "<uuid>",
+    "toCard": null,
+    "toSession": "topic:to"
+   }
+  }
+ },
+ "GET take it again": {
+  "request": "GET /api/handoffs/next",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoff": null
+  }
+ },
+ "GET take a handoff without naming who": {
+  "request": "GET /api/handoffs/next",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoff": null
+  }
+ },
+ "GET handoffs after the delivery": {
+  "request": "GET /api/handoffs",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "handoffs": [
+    {
+     "body": "Carry on from the tests.",
+     "createdAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "deliveredAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "deliveredTo": "topic:to",
+     "fromSession": "topic:from",
+     "id": "<uuid>",
+     "toCard": null,
+     "toSession": "topic:to"
+    }
+   ]
+  }
+ },
+ "POST retire an unknown system": {
+  "request": "POST /api/memory-stores/retire",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown system"
+  }
+ },
+ "POST retire a system not marked retired": {
+  "request": "POST /api/memory-stores/retire",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "system is not marked retired in memory-stores.json"
+  }
+ },
+ "POST retire with a broken body": {
+  "request": "POST /api/memory-stores/retire",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON body"
+  }
+ },
+ "POST retire a system": {
+  "request": "POST /api/memory-stores/retire",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archivedTo": "<scratch>/Library/Application Support/jarvis-channels/memory-archive/<stamp>-old-notes",
+   "hooksRemoved": 1,
+   "ok": true,
+   "settingsBackup": "<scratch>/old-notes-settings.json.bak-<stamp>"
+  }
+ },
+ "POST retire it again": {
+  "request": "POST /api/memory-stores/retire",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archivedTo": null,
+   "hooksRemoved": 0,
+   "ok": true,
+   "settingsBackup": null
+  }
+ },
+ "POST reindex the documents": {
+  "request": "POST /api/memory-stores/docs-reindex",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chunks": 2,
+   "documents": 2,
+   "ok": true,
+   "rebuilt": 2
+  }
+ },
+ "GET documents after the reindex": {
+  "request": "GET /api/memory-stores/docs-stats",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "chunks": 2,
+   "documents": 2,
+   "rebuilt": 0
+  }
+ },
+ "GET read a memory card": {
+  "request": "GET /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": "---\nname: heron\ndescription: the fixture bird\n---\n\nThe heron stands on one leg.\n"
+  }
+ },
+ "GET read a card of an unknown store": {
+  "request": "GET /api/memory-stores/agent:nobody/cards/heron.md",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown store"
+  }
+ },
+ "POST write a memory card": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "backup": "<scratch>/agents/contract/memory/backups/heron.md.<stamp>",
+   "ok": true
+  }
+ },
+ "GET card after the write": {
+  "request": "GET /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": "The heron flies south.\n"
+  }
+ },
+ "POST write a card without content": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "content required"
+  }
+ },
+ "POST write a card with a broken body": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON body"
+  }
+ },
+ "POST write a card that is not markdown": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.txt",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "card file must end in .md"
+  }
+ },
+ "POST archive a memory card": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.md/archive",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archivePath": "<scratch>/agents/contract/memory/ARCHIVE.md",
+   "backup": "<scratch>/agents/contract/memory/backups/heron.md.<stamp>",
+   "ok": true
+  }
+ },
+ "GET card after the archive": {
+  "request": "GET /api/memory-stores/agent:contract/cards/heron.md",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": ""
+  }
+ },
+ "GET archive file after the archive": {
+  "request": "GET /api/memory-stores/agent:contract/cards/ARCHIVE.md",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "content": "The heron flies south.\n"
+  }
+ },
+ "POST archive a card outside markdown": {
+  "request": "POST /api/memory-stores/agent:contract/cards/heron.txt/archive",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "card file must end in .md"
+  }
+ },
+ "POST deny a tool": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "backup": "<scratch>/.claude/backups/topics-harness/settings.json.<stamp>.bak",
+   "changed": true,
+   "ok": true,
+   "settings": {
+    "deny": [
+     "WebFetch"
+    ],
+    "skillOverrides": {}
+   }
+  }
+ },
+ "POST deny it again": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "backup": null,
+   "changed": false,
+   "ok": true,
+   "settings": {
+    "deny": [
+     "WebFetch"
+    ],
+    "skillOverrides": {}
+   }
+  }
+ },
+ "POST show a skill by name only": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "backup": "<scratch>/.claude/backups/topics-harness/settings.json.<stamp>.bak",
+   "changed": true,
+   "ok": true,
+   "settings": {
+    "deny": [
+     "WebFetch"
+    ],
+    "skillOverrides": {
+     "contract-skill": "name-only"
+    }
+   }
+  }
+ },
+ "POST switch a skill to a state that does not exist": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "state must be one of on, name-only, user-invocable-only"
+  }
+ },
+ "POST switch nothing": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "expected { deny, on } or { skill, state }"
+  }
+ },
+ "POST switch with a broken body": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON body"
+  }
+ },
+ "POST switch over settings that are not JSON": {
+  "request": "POST /api/harness-startup/switch",
+  "status": 409,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "settings.json is not a valid JSON object: not written"
+  }
+ },
+ "POST park a gateway child": {
+  "request": "POST /api/tool-sources/park",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "parked": true
+  }
+ },
+ "GET tool sources after the park": {
+  "request": "GET /api/tool-sources",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "sources": [
+    {
+     "id": "child:contract-gateway/contract-child",
+     "label": "contract-child",
+     "lever": {
+      "child": "contract-child",
+      "gateway": "contract-gateway",
+      "parked": true,
+      "type": "park"
+     }
+    }
+   ]
+  }
+ },
+ "POST mount the gateway child": {
+  "request": "POST /api/tool-sources/park",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "parked": false
+  }
+ },
+ "POST park with a gateway that does not answer": {
+  "request": "POST /api/tool-sources/park",
+  "status": 502,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "gateway did not answer"
+  }
+ },
+ "POST park on an unknown gateway": {
+  "request": "POST /api/tool-sources/park",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "unknown gateway"
+  }
+ },
+ "POST park without a child": {
+  "request": "POST /api/tool-sources/park",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "expected { gateway, child, parked }"
+  }
+ },
+ "POST park with a broken body": {
+  "request": "POST /api/tool-sources/park",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "error": "invalid JSON body"
+  }
+ },
+ "POST setup: adopt a Claude Code session": {
+  "request": "POST /api/topics/adopt-claude",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "archived",
+   "color",
+   "contextFiles",
+   "createdAt",
+   "icon",
+   "id",
+   "importedMessages",
+   "links",
+   "name",
+   "parentId",
+   "pinnedMessages",
+   "projectPath",
+   "provider",
+   "sessionKey",
+   "slug",
+   "sortOrder",
+   "systemPrompt",
+   "topicsRouting",
+   "updatedAt",
+   "worktreePath"
+  ]
+ },
+ "POST hook without the token": {
+  "request": "POST /api/claude-hooks/SessionStart",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid hook token"
+  }
+ },
+ "POST hook with a wrong token": {
+  "request": "POST /api/claude-hooks/SessionStart",
+  "status": 401,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Invalid hook token"
+  }
+ },
+ "POST hook addressed to another host": {
+  "request": "POST /api/claude-hooks/SessionStart",
+  "status": 403,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "code": "host_not_allowed",
+   "error": "host not allowed"
+  }
+ },
+ "POST hook with a broken body": {
+  "request": "POST /api/claude-hooks/SessionStart",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Body must be a JSON object"
+  }
+ },
+ "POST hook without a session": {
+  "request": "POST /api/claude-hooks/SessionStart",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "Missing session_id in payload"
+  }
+ },
+ "POST hook of a session nobody tracks": {
+  "request": "POST /api/claude-hooks/Stop",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "result": "unknown-session"
+  }
+ },
+ "POST hook of an unknown event": {
+  "request": "POST /api/claude-hooks/NoSuchEvent",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "result": "unknown-event"
+  }
+ },
+ "POST hook: a prompt was sent": {
+  "request": "POST /api/claude-hooks/UserPromptSubmit",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "ok": true,
+   "result": "ok"
+  }
+ },
+ "GET the Claude session of a chat after the hook": {
+  "request": "GET /api/claude-sessions/by-key/topic:<id>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "session": {
+    "claudeSessionId": "<uuid>",
+    "createdAt": "<ms>",
+    "importOffset": "<n>",
+    "jsonlOffset": 0,
+    "jsonlPath": "<scratch>/.claude/projects/contract/<uuid>.jsonl",
+    "lastHookAt": "<ms>",
+    "phase": "running",
+    "phaseUpdatedAt": "<ms>",
+    "rev": "<n>",
+    "sessionKey": "topic:<id>",
+    "updatedAt": "<ms>"
+   }
+  }
+ },
+ "GET the Claude session of an unknown chat": {
+  "request": "GET /api/claude-sessions/by-key/no-such-key",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json"
+  },
+  "body": {
+   "error": "No Claude session for this sessionKey"
+  }
+ }
+}
