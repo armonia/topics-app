@@ -3,7 +3,7 @@
 //! accusation nobody may be able to sustain any more.
 
 use topics_server_core::js::iso_time;
-use topics_server_core::rusqlite::{Connection, Row};
+use topics_server_core::rusqlite::{self, Connection, Row};
 
 use super::landing_audit::AuditTask;
 use super::text::parse_date;
@@ -45,12 +45,12 @@ pub fn list_landing_audit_candidates(db: &Connection, now_iso: &str) -> Result<V
             status: row.get(4)?,
         })
     };
-    let read = || {
+    let read = || -> rusqlite::Result<Vec<AuditTask>> {
         let mut query = db.prepare(QUERY)?;
         let rows = query.query_map([iso_time(now - SETTLED_LANDING_RECHECK_MS)], candidate)?;
         rows.collect()
     };
-    read().map_err(|error: topics_server_core::rusqlite::Error| error.to_string())
+    read().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
