@@ -3,7 +3,7 @@
  * background command that ends are announced by whoever changes them, and the
  * server's one broadcast hands the frame to the close states.
  *
- * @covers CHAT-CLOSE-02
+ * @covers CHAT-CLOSE-02, TURN-CEILING-01
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cleanupTestDataDir, createTestAppContext, PROJECT_ROOT, setupTestDataDir, testTmpDir } from "../../tests/integration/helpers";
@@ -14,6 +14,8 @@ import { openQuestionAnswerLead } from "../../shared/open-questions";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import type { Topic } from "../types";
 import { createAppContext } from "../utils";
+import { queuedTurnFrame } from "../boot/turn-ceiling-wiring";
+import { createTurnCeiling, setSharedTurnCeiling, turnCeilingDefaults, turnInLine } from "../services/turn-ceiling";
 import { startCloseStates } from "./service";
 
 const ROOT = testTmpDir("close-state-live");
@@ -73,5 +75,40 @@ test("answering, closing a goal and a command that ends each reach the windows b
     expect(phases).toEqual(["working", "closable"]);
   } finally {
     states.stop();
+  }
+});
+
+test("a turn in line under the machine's ceiling is work: the chat is closable only once it has gone", async () => {
+  const ctx = await createTestAppContext();
+  const { broadcastToAll } = createAppContext(PROJECT_ROOT);
+  const at = new Date().toISOString();
+  ctx.saveSingleTopic({ id: "t2", name: "In line", slug: "in-line", parentId: null, links: [], sessionKey: "topic:in-line", color: "#5865f2", icon: "MessageSquare", createdAt: at, updatedAt: at, archived: false } as Topic);
+  ctx.appendLocalMessage("topic:in-line", "user", "Go");
+  ctx.appendLocalMessage("topic:in-line", "assistant", "Delivered. You can close this.");
+  let open = ["topic:other"];
+  const ceiling = createTurnCeiling(
+    { activeSessions: () => open, loadPerCore: () => null, setTimer: () => 1, clearTimer: () => {}, onQueued: (key, queued) => broadcastToAll(queuedTurnFrame(key, queued)) },
+    { ...turnCeilingDefaults(12, {}), maxActive: 1 },
+  );
+  setSharedTurnCeiling(ceiling);
+  const phases: (string | undefined)[] = [];
+  const states = startCloseStates({ db: ctx.db, phrases: () => DEFAULT_CLOSE_PHRASES, working: (topic) => turnInLine(topic.sessionKey), coalesceMs: 0, broadcast: (m: WSCloseStateUpdatedMessage) => { if (m.topicId === "t2") phases.push(m.state?.phase); } });
+  const told = async (count: number) => { for (let i = 0; i < 200 && phases.length < count; i++) await Bun.sleep(10); };
+  try {
+    states.refresh();
+    expect(states.published("t2")?.phase).toBe("closable");
+    const place = ceiling.admit("topic:in-line");
+    await told(1);
+    expect(phases).toEqual(["working"]);
+    expect(states.verdicts().get("t2")?.archivable).toBe(false);
+    open = [];
+    ceiling.pump();
+    await place;
+    await told(2);
+    expect(phases).toEqual(["working", "closable"]);
+  } finally {
+    states.stop();
+    ceiling.stop();
+    setSharedTurnCeiling(null);
   }
 });

@@ -41,6 +41,7 @@ import { ageFinishedSubjects, listAttentionSnapshots, litSubjectCount, setBadgeS
 import { createNeedsYouRouter } from "../routes/needs-you";
 import type { NeedsYouRow } from "../../shared/needs-you";
 import { resolveDockCount, resolveFinishedSeenAfterHours, resolveFinishedSessionPhrases } from "../services/attention-settings";
+import { turnInLine } from "../services/turn-ceiling";
 import { hasOpenTodos, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions } from "../services/finished-session-archive";
 import { runGit } from "../lib/run-git";
 import { createTerminalRouter, setTerminalBrowserCloser, retireTerminalSession } from "../routes/terminal";
@@ -202,6 +203,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
     // `off` stops the automatic archive, not the reading of what a chat says.
     phrases: () => { const own = resolveFinishedSessionPhrases(); return own.length ? own : DEFAULT_CLOSE_PHRASES; },
     working: (topic) => activeStreams.has(topic.sessionKey)
+      || turnInLine(topic.sessionKey)
       || getAttention(topicSubject(topic.id)).background.some((t) => !t.recurring && !isExternalWaitKind(t.kind)),
     asking: (topicId) => { const a = getAttention(topicSubject(topicId)); return a.state === "needs-you" ? a.detail ?? "" : null; },
     // The route runs `turn-end` hooks on the native runtime alone and never continues a sub-agent's chat.
@@ -564,7 +566,7 @@ export function bootRoutersFirst(scope: AfterTracker) {
         verdicts: () => closeStates.verdicts(),
         archive: (id) => retirementConsequences.archiveTopic(id, "finished-session"),
         isLive: (sk) => unsaved.has(sk) || sessionIsLive({
-          turnRunning: (k) => activeStreams.has(k),
+          turnRunning: (k) => activeStreams.has(k) || turnInLine(k),
           cliBackground: (k) => sessionBackgroundState(k) !== "none",
           childAgent: (k) => subagentWakeState(k) !== "none",
           commandRunning: (k) => [...runningScripts.values()].some((sp) => sp.status === "running" && sp.cmd?.sessionKey === k),

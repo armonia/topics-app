@@ -367,7 +367,7 @@ export function createCloseStates(deps: CloseStateDeps) {
 /** The frames after which the last words of a chat may be others. */
 const MESSAGE_FRAMES = new Set(["message:new", "stream:end", "stream:error", "topic:created"]);
 /** The frames of the other facts; the cards' are every `task:*` one. */
-const FACT_FRAMES = new Set(["goal:updated", "open-questions:updated", "mail-wait:changed", "background:changed", "topic:archived", "topic:updated", "cron:updated"]);
+const FACT_FRAMES = new Set(["goal:updated", "open-questions:updated", "mail-wait:changed", "background:changed", "turn:queued", "topic:archived", "topic:updated", "cron:updated"]);
 
 export type CloseStates = ReturnType<typeof createCloseStates>;
 
