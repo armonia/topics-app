@@ -21,6 +21,9 @@ pub enum CiStep {
     DraftPr,
 }
 
+/// Hears a step that failed for the board's own machinery.
+pub type OnFault = dyn Fn(CiStep, &str) + Send + Sync;
+
 impl CiStep {
     pub fn name(self) -> &'static str {
         match self {
@@ -48,7 +51,7 @@ pub fn is_board_fault(error: &str) -> bool {
 
 /// Says a failed step in the server log; the caller hears of it only when the
 /// cause is the board's machinery.
-pub fn report_step_fault(task_id: &str, sha: &str, step: CiStep, reason: &str, on_fault: Option<&(dyn Fn(CiStep, &str) + Send + Sync)>) {
+pub fn report_step_fault(task_id: &str, sha: &str, step: CiStep, reason: &str, on_fault: Option<&OnFault>) {
     eprintln!("[ci-evidence] {} {} failed on {}: {reason}", js::cut(task_id, 8), step.name(), js::cut(sha, 8));
     if let Some(report) = on_fault.filter(|_| is_board_fault(reason)) {
         report(step, reason);
