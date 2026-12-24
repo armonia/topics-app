@@ -21,20 +21,18 @@ export interface NoCodeDeps {
 }
 
 /** The agent saying its card repeats another one, by id. */
-const DUPLICATE_OF = /\b(?:doppione|duplicat[oa]|duplicate)\s+(?:di|della|del|of)\s+(?:(?:la\s+)?card\s+)?`?([0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?)/i; // allow-italian: matches the agent's words
-const DENIAL = /(?:\b(?:non|not|no|n[eé]|nemmeno|neanche|neppure|never|nessun[oa]?)\b|n['’]t\b)/i; // allow-italian: matches the agent's words
+const DUPLICATE_OF = /^[\s*_>#-]*(?:(?:(?:this|questa)(?:\s+(?:card|consegna|delivery))?|card|la\s+card)\s+)?(?:(?:è|e'|is|it['’]s|it\s+is)\s+)?(?:(?:un|il|an?|the)\s+)?(?:doppione|duplicat[oa]|duplicate)\s+(?:di|della|del|of)\s+(?:(?:la\s+)?card\s+)?`?([0-9a-f]{8}(?:-[0-9a-f]{4}){0,3}(?:-[0-9a-f]{12})?)/i; // allow-italian: matches the agent's words
+const ON_DUPLICATES = /doppion|duplicat/i; // allow-italian: matches the agent's words
+/** A denial, a doubt or a second thought, wherever it stands in the message: one of them and a person decides. */
+const TAKES_BACK = /(?:(?<![\p{L}\p{N}])(?:non|not|no|n[eé]|nemmeno|neanche|neppure|never|cannot|nessun[oa]?|ma|però|tuttavia|invece|anzi|but|however|although|though|instead|actually|forse|credo|penso|probabilmente|sembra(?:va)?|pare(?:va)?|maybe|perhaps|probably|might|seems?|seemed|esclud\p{L}*|smentisc\p{L}*|sbagliat\p{L}*|falso|wrong|mistaken)(?![\p{L}\p{N}])|n['’]t(?!\p{L}))/iu; // allow-italian: matches the agent's words
 
-/** The card the agent's latest words on the subject call this one a copy of; a denial withdraws it. */
+/** The card the agent's latest message on the subject calls this one a copy of: said outright, and taken back nowhere in it. */
 function duplicateSaid(agentLines: string[]): string | undefined {
-  for (const content of [...agentLines].reverse()) {
-    let denied = false;
-    for (const sentence of content.split(/[.!?;\n]+/)) {
-      const m = DUPLICATE_OF.exec(sentence);
-      if (!m) continue;
-      if (!DENIAL.test(sentence.slice(0, m.index))) return m[1];
-      denied = true;
-    }
-    if (denied) return undefined;
+  const content = agentLines.findLast((line) => ON_DUPLICATES.test(line));
+  if (!content || TAKES_BACK.test(content)) return undefined;
+  for (const sentence of content.match(/[^.!?;\n]+[.!?;]?/g) ?? []) {
+    const id = sentence.endsWith("?") ? undefined : DUPLICATE_OF.exec(sentence)?.[1];
+    if (id) return id;
   }
   return undefined;
 }

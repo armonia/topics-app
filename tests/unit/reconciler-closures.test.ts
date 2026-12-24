@@ -151,10 +151,11 @@ describe("a delivery without code", () => {
     r.world.onMain = true;
     const open = r.card("status = 'backlog'");
     const ofDone = r.codeless(`Doppione di ${done.slice(0, 8)}: niente da fare.`);
+    const outright = [`È un doppione della card ${done.slice(0, 8)}.`, `Verificato.\n**Card doppione di \`${done}\`**`].map((said) => r.codeless(said));
     const ofOpen = r.codeless(`This is a duplicate of card ${open.slice(0, 8)}.`);
     const ofNothing = r.codeless("duplicate of deadbeef");
     await r.boot()();
-    expect(r.status(ofDone)).toBe("done");
+    expect([ofDone, ...outright].map(r.status)).toEqual(["done", "done", "done"]);
     expect(r.status(ofOpen)).toBe("review");
     expect(r.reason(ofOpen)).toContain("not done on main yet");
     expect(r.status(ofNothing)).toBe("review");
@@ -176,12 +177,16 @@ describe("a delivery without code", () => {
     const done = r.card("status = 'done', delivery_commit = ?", COMMIT);
     r.world.onMain = true;
     const short = done.slice(0, 8);
-    const denied = [`Non è un doppione della card ${short}.`, `This isn't a duplicate of ${short}.`, `No, not a duplicate of card ${short}`]
+    const denied = [
+      `Sembrava un doppione della card ${short}, ma mancava il caso vuoto.`, `È un doppione della card ${short}? No, tocca un'altra pagina.`,
+      `Escludo che sia un doppione della card ${short}.`, `È un doppione della card ${short}?`, `Ho cercato un doppione della card ${short}.`,
+      `Doppione della card ${short}. Anzi, lo escludo.`, `This is a duplicate of ${short}, but it covers one case more.`,
+      `Non è un doppione della card ${short}.`, `This isn't a duplicate of ${short}.`, `No, not a duplicate of card ${short}`]
       .map((said) => r.codeless(said));
     const withdrawn = r.codeless(`Doppione di ${short}.`);
     r.svc.addComment({ taskId: withdrawn, author: `agent:${withdrawn}`, content: `Ho riletto: non è un doppione di ${short}.` });
     await r.boot()();
-    expect([...denied, withdrawn].map(r.status)).toEqual(["review", "review", "review", "review"]);
+    expect([...denied, withdrawn].map(r.status)).toEqual([...denied, withdrawn].map(() => "review"));
   });
 });
 
