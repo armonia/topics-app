@@ -1,0 +1,40 @@
+[package]
+name = "topics-server-free-router"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# The free router of the Topics server (`server/providers/free-router/`) as a library:
+# no transport in front of it and no global state. Database, credentials, clock,
+# log and upstream HTTP all come from the host.
+
+[features]
+default = ["driver"]
+# The parity driver (`src/bin/driver.rs`) and its SQLite. A host that links the
+# library turns this off with `default-features = false`.
+driver = ["dep:rusqlite", "tokio/rt-multi-thread", "tokio/macros"]
+
+[[bin]]
+name = "driver"
+required-features = ["driver"]
+
+[dependencies]
+bytes = "1"
+futures-core = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "brotli", "deflate", "zstd"] }
+rusqlite = { version = "0.37", features = ["bundled"], optional = true }
+ryu-js = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
