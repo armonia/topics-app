@@ -22,9 +22,27 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 tokio-util = { version = "0.7", features = ["io"] }
 topics-native = { path = "..", default-features = false }
 topics-server-core = { path = "../server-core" }
+sha1 = "0.10"
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The host of the agent (`src/host/`): the real services of the other crates.
+topics-server-files = { path = "../server-files" }
+topics-server-agents-around = { path = "../server-agents-around" }
+topics-server-chat = { path = "../server-chat" }
+topics-server-chat-around = { path = "../server-chat-around" }
+topics-server-mcp = { path = "../server-mcp" }
+topics-server-metering = { path = "../server-metering" }
+topics-server-prompt = { path = "../server-prompt" }
+topics-server-providers = { path = "../server-providers" }
+topics-server-shared = { path = "../server-shared" }
+topics-server-tasks = { path = "../server-tasks" }
+topics-server-claude-code = { path = "../server-claude-code" }
+topics-server-fleet = { path = "../server-fleet" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
