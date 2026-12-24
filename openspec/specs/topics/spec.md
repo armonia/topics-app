@@ -1026,6 +1026,11 @@ A chat created through `POST /api/topics` inside a project with its first messag
 - **WHEN** the sidebar is built
 - **THEN** the project row SHALL hold the handed-over chat as a closed row, and SHALL NOT hold the card session
 
+#### Scenario: A chat an agent hands over sits under the project, not with the agent
+- **GIVEN** a chat in an agent's folder
+- **WHEN** a chat is created with `POST /api/topics` for a project, with its first message, and later renamed
+- **THEN** the project row SHALL hold it with no tab, and it SHALL NOT be one of the agent's sessions
+
 #### Scenario: A project made by a sub-agent of an agent's chat is visible
 - **GIVEN** a sub-agent (a `subagents` row) whose parent is a chat in an agent's folder
 - **WHEN** it creates a project with `create_project` and its turn ends
