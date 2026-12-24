@@ -37,6 +37,10 @@ fn levels() {
 
 #[test]
 fn what_cannot_be_undone_is_refused() {
+    // Unset on a bare Linux runner, and then `$TMPDIR` is rightly a path nobody can name.
+    if std::env::var_os("TMPDIR").is_none() {
+        std::env::set_var("TMPDIR", "/tmp");
+    }
     for command in [
         "rm -rf build", "rm -fr /home/x", "git reset --hard HEAD~3", "git clean -fd", "git push --force origin main", "git push -f", "git branch -D main",
         "chmod -R 777 .", "dd if=/dev/zero of=/dev/disk2", "rm -rf /", "rm -rf ~", "rm -rf $HOME", "echo 'rm -rf /' > note.md", "bash -c 'rm -rf /'",

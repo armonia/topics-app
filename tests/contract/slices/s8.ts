@@ -384,8 +384,13 @@ export function cases(target: Target, repo: string): Case[] {
     post("hook of an unknown event", "/api/claude-hooks/NoSuchEvent", { session_id: CLAUDE_SESSION }, { headers: hook }),
     post("hook: a prompt was sent", "/api/claude-hooks/UserPromptSubmit", { session_id: CLAUDE_SESSION, prompt: "hello" }, { headers: hook }),
     get("the Claude session of a chat after the hook", () => `/api/claude-sessions/by-key/${encodeURIComponent(kept.claude!)}`, {
-      // The byte offsets follow the length of the scratch path.
-      keep: (b) => { if (b.session) b.session.importOffset = b.session.importOffset > 0 ? "<n>" : b.session.importOffset; },
+      // The byte offsets follow the length of the scratch path. `jsonlOffset` also
+      // follows the clock: 0 until the transcript tail has swept (every 1.5 s).
+      keep: (b) => {
+        if (!b.session) return;
+        if (b.session.importOffset > 0) b.session.importOffset = "<n>";
+        if (typeof b.session.jsonlOffset === "number") b.session.jsonlOffset = "<n>";
+      },
     }),
     get("the Claude session of an unknown chat", "/api/claude-sessions/by-key/no-such-key"),
   ];
