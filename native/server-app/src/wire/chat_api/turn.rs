@@ -7,6 +7,7 @@
 
 mod abort;
 mod around;
+mod background;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod ports;
@@ -276,6 +277,11 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
     let input = stream_input(&ports, &scope);
     let stream = ChatStream::start(ports.clone() as Arc<dyn StreamPorts>, input, Windows::from_env());
     let row_id = stream.row_id().to_string();
+    // The message that carries an owed answer has its stream.
+    let carry = scope.carry.as_ref().and_then(super::approvals::relay::carry_of);
+    if let (Some(relay), Some(carry)) = (ports.app.services.find::<topics_server_chat_around::answer_relay::AnswerRelay>(), carry) {
+        relay.mark_turn_started(&carry);
+    }
     let _ = answer.send(sse_response(api::sse_body(body)));
     let turn_id = ports.db("turn id", |db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row_id], |r| r.get::<_, Option<String>>(0))).flatten();
     let plan = api::prepare_send(&*ports, &scope, &envelope, &row_id, turn_id.as_deref()).await;

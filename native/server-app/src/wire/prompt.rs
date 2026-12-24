@@ -2,6 +2,7 @@
 //! assembly and of the message thread, and the service the turn engine uses.
 
 mod context_ports;
+mod import_sinks;
 mod memory_watch;
 mod thread_ports;
 
@@ -25,6 +26,7 @@ pub fn install(app: &Arc<App>) {
     let context = context_ports::Context::new(Arc::downgrade(app));
     let thread = thread_ports::Threads::new(Arc::downgrade(app));
     app.services.put(Arc::new(PromptService::new(Box::new(context), Box::new(thread))));
+    import_sinks::install(app);
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {

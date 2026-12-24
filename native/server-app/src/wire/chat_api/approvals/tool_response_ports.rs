@@ -11,6 +11,7 @@ use topics_server_attention::api::MailSender;
 use topics_server_chat_api::ports::{AnswerBinding, ResumeProvider, ToolResponsePorts};
 use topics_server_chat_around::answer_relay::AnswerRelay;
 use topics_server_chat_around::ask_answer_routing::{self, AskRow};
+use topics_server_chat_around::saving_hold::SavingHold;
 use topics_server_core::js::now_ms;
 use topics_server_shared::server::ask_user_bridge::{AskUserBridgeOptions, ASK_NOT_CURRENT_LINE};
 use topics_server_shared::server::outbound_gate;
@@ -47,9 +48,25 @@ impl ToolResponsePorts for Ports {
         Some(block_in_place(|| cards::approvable(board, host, session_key, ids)))
     }
 
-    /// The saving hold opens its panels from the chat route, which does not hold turns here yet.
-    fn saving_hold_answer(&self, _session_key: &str, _tool_call_id: &str, _answers: &Value) -> Option<Option<Value>> {
-        None
+    /// The saving-phase panel has no turn: its click goes to the hold.
+    fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &Value) -> Option<Option<Value>> {
+        let hold = self.app().services.find::<SavingHold>()?;
+        if !hold.owns(session_key, tool_call_id) {
+            return None;
+        }
+        let answers = answers.as_object().cloned().unwrap_or_default();
+        let done = block_in_place(|| hold.answer(session_key, tool_call_id, &answers));
+        let (choice, release) = match done {
+            Ok(done) => done,
+            Err(error) => {
+                eprintln!("[saving-hold] the click on {session_key} failed: {error}");
+                return Some(None);
+            }
+        };
+        if let Some(release) = release {
+            tokio::runtime::Handle::current().spawn(async move { hold.deliver(release).await });
+        }
+        Some(choice.map(Value::from))
     }
 
     fn row_carrying_ask(&self, rows: &[Value], tool_call_id: &str) -> Option<String> {
