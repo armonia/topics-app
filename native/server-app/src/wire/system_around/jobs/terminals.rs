@@ -1,9 +1,9 @@
 //! `server/routes/live-terminals.ts`: every live terminal of the machine. The
-//! tmux panes and the Terminal.app tabs are read here; Topics' own PTYs belong to
-//! the terminals crate, which does not offer them.
+//! tmux panes and the Terminal.app tabs are read here; Topics' own PTYs are
+//! asked to the `TopicsPtys` of the agents-around wiring.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use axum::body::Bytes;
 use axum::http::Uri;
@@ -16,23 +16,29 @@ use topics_server_system_around::integrations::jsx;
 use topics_server_system_around::processes::live_terminals::{ChangeLog, LiveTerminal, LiveTerminals, Outside, SystemRunner};
 use topics_server_system_around::processes::ports::TopicsTerminalsPort;
 
+use crate::wire::agents_around::TopicsPtys;
 use crate::App;
 
 const MAX_SEND_UNITS: usize = 16_000;
-const NOT_WIRED_SCREEN: &str = "not wired: server-terminals::readTopicsTerminalScreen";
-const NOT_WIRED_SEND: &str = "not wired: server-terminals::writeTopicsTerminal";
 
-struct TopicsPtys;
+/// Topics' own PTYs, found when asked.
+struct Ptys(Weak<App>);
 
-impl TopicsTerminalsPort for TopicsPtys {
+impl Ptys {
+    fn found(&self) -> Option<Arc<TopicsPtys>> {
+        self.0.upgrade()?.services.find::<TopicsPtys>()
+    }
+}
+
+impl TopicsTerminalsPort for Ptys {
     fn topics(&self) -> Option<Vec<LiveTerminal>> {
-        None
+        self.found()?.topics()
     }
-    fn topics_screen(&self, _session_id: &str) -> Result<Option<String>, String> {
-        Err(NOT_WIRED_SCREEN.into())
+    fn topics_screen(&self, session_id: &str) -> Result<Option<String>, String> {
+        self.found().ok_or("not wired: wire::agents_around::TopicsPtys")?.topics_screen(session_id)
     }
-    fn topics_send(&self, _session_id: &str, _data: &str) -> bool {
-        false
+    fn topics_send(&self, session_id: &str, data: &str) -> bool {
+        self.found().is_some_and(|p| p.topics_send(session_id, data))
     }
 }
 
@@ -51,9 +57,9 @@ impl ChangeLog for Said {
         }
     }
     fn log(&mut self, line: &str) {
-        // The unwired roster would repeat this at every scan.
+        // A source that stays unreadable would repeat this at every scan.
         if self.1.as_deref() != Some(line) {
-            println!("[live-terminals] {line} (not wired: server-terminals::listTopicsLiveTerminals)");
+            println!("[live-terminals] {line}");
             self.1 = Some(line.to_string());
         }
     }
@@ -62,6 +68,7 @@ impl ChangeLog for Said {
 /// The one list of the process and what it last said.
 #[derive(Clone)]
 struct Service {
+    app: Weak<App>,
     list: Arc<Mutex<LiveTerminals>>,
     said: Arc<Mutex<Said>>,
 }
@@ -73,7 +80,7 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let mut list = service.list.lock().unwrap_or_else(PoisonError::into_inner);
             let mut said = service.said.lock().unwrap_or_else(PoisonError::into_inner);
-            let (mut runner, topics) = (SystemRunner, TopicsPtys);
+            let (mut runner, topics) = (SystemRunner, Ptys(service.app.clone()));
             work(&mut list, &mut Outside { runner: &mut runner, topics: &topics, log: &mut *said, now: js::now_ms() })
         })
         .await
@@ -120,9 +127,6 @@ fn id_of(uri: &Uri) -> Option<String> {
 
 async fn screen(Extension(service): Extension<Service>, uri: Uri) -> Response {
     let Some(id) = id_of(&uri) else { return Reply::error(400, "bad id") };
-    if id.starts_with("topics:") {
-        return Reply::error(501, NOT_WIRED_SCREEN);
-    }
     match service.with(move |list, out| list.screen(&id, out)).await {
         Ok(Some(screen)) => Reply::json(screen),
         Ok(None) => Reply::error(404, "terminal not found"),
@@ -141,9 +145,6 @@ async fn send(Extension(service): Extension<Service>, uri: Uri, body: Bytes) -> 
     if jsx::len16(&text) > MAX_SEND_UNITS {
         return Reply::error(413, "text too long");
     }
-    if id.starts_with("topics:") {
-        return Reply::error(501, NOT_WIRED_SEND);
-    }
     match service.with(move |list, out| list.send(&id, &text, enter, out)).await {
         Ok(Ok(true)) => Reply::json(json!({ "ok": true })),
         Ok(Ok(false)) => Reply::error(404, "terminal not found"),
@@ -153,7 +154,7 @@ async fn send(Extension(service): Extension<Service>, uri: Uri, body: Bytes) -> 
 }
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
-    let service = Service { list: app.services.get::<Mutex<LiveTerminals>>(), said: Arc::default() };
+    let service = Service { app: Arc::downgrade(app), list: app.services.get::<Mutex<LiveTerminals>>(), said: Arc::default() };
     Router::new()
         .route("/api/live-terminals", get(list))
         .route("/api/live-terminals/{id}/screen", get(screen))
