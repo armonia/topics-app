@@ -1,7 +1,6 @@
 //! `server/utils/worktree-naming.ts`: the random `adjective-noun` of a worktree.
 
 use std::collections::hash_map::RandomState;
-use std::collections::HashSet;
 use std::hash::{BuildHasher, Hasher};
 
 const MAX_RETRIES: usize = 5;
@@ -128,10 +127,10 @@ fn pick(list: &[&'static str]) -> &'static str {
 }
 
 /// After five taken names a random suffix settles it.
-pub fn generate_worktree_name(taken: &HashSet<String>) -> String {
+pub fn generate_worktree_name(taken: impl Fn(&str) -> bool) -> String {
     for _ in 0..MAX_RETRIES {
         let candidate = format!("{}-{}", pick(ADJECTIVES), pick(NOUNS));
-        if !taken.contains(&candidate) {
+        if !taken(&candidate) {
             return candidate;
         }
     }
