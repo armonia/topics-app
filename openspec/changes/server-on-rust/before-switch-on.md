@@ -18,16 +18,22 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Difetti di Bun riprodotti, da correggere nei due server
 
-- `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`.
-- `framable` risolve il nome due volte, e il controllo si può aggirare fra l'una e l'altra.
+- Corretto in Rust, aperto in Bun: `isPrivateHost` del ponte del Mac lascia passare `[::ffff:127.0.0.1]`. Prova: `server-agents-around/tests/private_host.rs`.
+- Corretto (main per Bun): `framable` risolveva il nome due volte. In Rust il controllo è alla connessione. Prova: `the_connection_refuses_a_name_that_resolves_inside` (`server-browser-api`).
 - Corretto: chiave Ed25519 di ordine piccolo (main per Bun; Rust: `security_low_order_keys`, `person_key_small_order`).
 - Corretto in Rust, aperto in Bun: un `admin` di un'organizzazione può diventare `owner` e retrocedere il proprietario. Prova: `an_admin_neither_becomes_owner_nor_touches_one` (`server-people/tests/solo.rs`).
 - Corretto in Rust, aperto in Bun: un'identità non ospite può cambiare nome ed email di chiunque. Prova: `a_name_and_address_are_changed_by_the_person_or_by_who_administers_them`.
 - Corretto in Rust, aperto in Bun: `POST /api/connections` salva comandi eseguiti dal server senza chiedere una persona. Prova: `solo_gate` e `tests/contract/divergences.test.ts`.
 - Corretto in Rust, aperto in Bun: due approvazioni creano due dispositivi, e un `personId` sconosciuto ne crea uno `owner` senza persona. Prova: `a_pairing_is_decided_once_and_an_unknown_person_gets_no_device` e `tests/contract/divergences.test.ts`.
-- Il webhook di pagamento accetta firme con data nel futuro.
+- Corretto in Rust, aperto in Bun: il webhook di pagamento accetta firme con data nel futuro. Prova: `a_delivery_is_judged_by_its_signature_then_its_installation` (`server-system-around`).
 - Corretto: cancellazione dentro `(( … ))` prima di una redirezione (#5438).
 - Corretto: un ospite imparato come nodo dal nome del programma (#5405).
+
+## Portando main, dal 24/12
+
+- **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le due migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
+- **«Approva per me» non è tutto collegato**: la CLI non sceglie il modo di permesso dalla politica, il selettore del livello non scrive `permission_policy`, `run_command` non chiama `command_start_refusal`, `child_policy_pin` e il motore nativo non leggono la politica, nessuna rotta chiama `permission/widening.rs`.
+- **Preferenze avvisi non portate**: senza, `notices/person-announce.ts`, `sendNotice` di `person-key.ts` e `is_person_for_own_setting` non hanno chi li usi.
 
 ## Da misurare
 
@@ -56,6 +62,6 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 - In Rust ferma tutto ciò che ferma Bun: 315.000 comandi, nessuno più permissivo.
 - In tutti e due i server passano 59 modi di perdere file, molti ordinari (`find -delete`, `git clean -d -f`, `mkdir -p` su una cartella esistente che poi si può cancellare). La cura è in una card a parte; le 29 prove ignorate di `native/server-native-agent/tests/guard_holes.rs` vanno riaccese quando arriva in Rust.
-- Il controllo sul checkout di produzione non è ancora collegato: senza, ogni comando che contiene «git» viene rifiutato.
-- `native/turn-host/src/rm_guard.rs` è una seconda guardia, non verificata.
+- Chiuso: il controllo sul checkout di produzione è collegato. Prova: `the_real_live_checkout_guard_judges_git_commands` (`server-native-agent`).
+- Chiuso: `native/turn-host/src/rm_guard.rs` è identico a main e passa il contratto `turn-host-guards-contract` di main (15/15).
 - Un comando con 1 MB di heredoc supera i 60 secondi.
