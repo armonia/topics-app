@@ -201,6 +201,7 @@ function bunWorld(s: Scenario) {
     queueCards: (ids: string[]) => clone(ids.map((id) => cards.get(id)).filter(Boolean)),
     cardsByIds: (ids: string[]) => clone(ids.map((id) => cards.get(id)).filter(Boolean)),
     memoryWaiterIds: () => [],
+    boardsWithQueuedTodos: () => [],
     getSpendCaps: () => ({ perTaskCents: 0, perDayCents: 0 }),
     claimNudge: (args: Row) => args.text,
     projectPaused: () => false,
