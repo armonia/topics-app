@@ -189,3 +189,16 @@ impl FramingProbe {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tower_service::Service;
+
+    /// The connection resolves through `PublicOnly`: a name that answered a public address to the guard and an inside one here reaches nothing.
+    #[tokio::test]
+    async fn the_connection_refuses_a_name_that_resolves_inside() {
+        let error = PublicOnly.call("localhost".parse().expect("a name")).await.expect_err("loopback");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+}
