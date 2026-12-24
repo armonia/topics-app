@@ -67,7 +67,9 @@ import { NotificationBadge } from '@/components/Shared/NotificationBadge';
 import { sidebarRowCard, NAV_ROW, NAV_TILE_LABEL, NAV_TILE_BADGE, NAV_TILE_SIDE, rowIndent, ROW_CHEVRON_SLOT_BARE, ROW_PX, ROW_GAP, ROW_H, ROW_INSET, COLUMN_GAP, ROW_ACTION_BOX, ROW_ACTION_GLYPH, ROW_GLYPH, ROW_GLYPH_SLOT, ROW_CARD, ROW_TRAIL, ROW_ACTIONS, ARCHIVED_ROW, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, ON_FILL_TEXT, ON_FILL_TEXT_SOFT, SIDEBAR_HOVER, TAB_LABEL, TAB_LABEL_TYPE } from '@/lib/selectionStyles';
 import { startDragPreview } from '@/lib/dragPreview';
 import { useLongPress, openContextMenuAt } from '@/hooks/useLongPress';
-import { SessionActivity, ProjectElapsed } from '@/components/Shared/SessionActivity';
+import { TerminalStatusLine, ProjectElapsed } from '@/components/Shared/SessionActivity';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { useSubjectWork } from '@/state/subjectWork';
 import { RelativeTime } from '@/components/Shared/RelativeTime';
 import { DropdownPortal } from '@/components/Shared/DropdownPortal';
 import { useMobile } from '@/hooks/useMobile';
@@ -2732,6 +2734,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
   // the terminal has been SEEN in any window (ATTN-06), not when the row is
   // selected: the same rule as the chat row.
   const attentionTier = useTerminalAttentionFill(s.id);
+  const work = useSubjectWork(s.id);
   const onFill = attentionTier !== null;
 
   return (
@@ -2790,7 +2793,7 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
             porterebbe via. */}
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.75">
           <span data-row-name="terminal" className={`truncate-tight ${onFill ? 'font-semibold' : ''}`}>{s.name}</span>
-          <SessionActivity subjectId={s.id} onFill={onFill} />
+          <TerminalStatusLine subjectId={s.id} onFill={onFill} />
         </span>
         {projectName && (
           <span className={`text-mini truncate max-w-20 ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`} title={s.cwd}>
@@ -2821,11 +2824,11 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
         {/* Relative last-activity — same trailing timestamp BrowserSidebarItem
             shows, so it's visible AT A GLANCE why this row sorts above/below
             another (real last touch, not frozen createdAt). */}
-        <RelativeTime
+        {work ? <WorkedMinutes work={work} onFill={onFill} /> : <RelativeTime
           at={lastActivity}
           suffix={tr('activity.updatedAgo', { label: '{label}' })}
           className={`flex-shrink-0 text-mini tabular-nums ${onFill ? ON_FILL_TEXT_SOFT : 'text-app-text-tertiary'}`}
-        />
+        />}
         {/* Pinned ("Fissato") trailing glyph — mirrors the chat row's rail. */}
         {pinned && (
           <span
