@@ -5,7 +5,7 @@ use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -109,6 +109,8 @@ pub struct RunLive {
     queued: AtomicBool,
     on_freeze: Option<Callback>,
     on_thaw: Option<Callback>,
+    /// A reading below moved. Set once, by the registry that keeps the run.
+    on_change: OnceLock<Callback>,
 }
 
 impl FreezableRun {
@@ -117,12 +119,22 @@ impl FreezableRun {
         self.live.on_thaw = Some(Box::new(on_thaw));
         self
     }
+    /// Calls `f` after every new tree reading and every change of queue. The first one stays.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.live.on_change.set(Box::new(f));
+    }
+    fn changed(&self) {
+        if let Some(f) = self.live.on_change.get() {
+            f();
+        }
+    }
     /// The memory of the tree at the latest sample.
     pub fn tree_kb(&self) -> Option<f64> {
         *lock(&self.live.tree_kb)
     }
     pub fn set_tree_kb(&self, kb: f64) {
         *lock(&self.live.tree_kb) = Some(kb);
+        self.changed();
     }
     /// Waiting for a gate slot: nothing to freeze.
     pub fn queued(&self) -> bool {
@@ -130,6 +142,7 @@ impl FreezableRun {
     }
     pub fn set_queued(&self, queued: bool) {
         self.live.queued.store(queued, Ordering::SeqCst);
+        self.changed();
     }
     /// The governor stopped the tree: its deadline stops too.
     pub fn frozen(&self) {

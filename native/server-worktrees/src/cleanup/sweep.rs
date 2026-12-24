@@ -98,7 +98,14 @@ impl Sweep<'_> {
     fn one(&mut self, wt: &GcWorktree, now_ms: i64) -> Result<(), String> {
         let host = self.host;
         let name = Self::name(wt).to_owned();
-        let held = if host.live_inside(wt) {
+        let inside = match host.live_inside(wt) {
+            Ok(inside) => inside,
+            Err(why) => {
+                self.summary.keep(&format!("nessuno sa dire chi c'è nella cartella: {why}"));
+                return Ok(());
+            }
+        };
+        let held = if inside {
             Some("sessione viva nella cartella")
         } else if host.foreign(wt) {
             Some("cartella fuori dai worktree di Topics")
@@ -115,9 +122,16 @@ impl Sweep<'_> {
         }
         let task = host.resolve_task(&wt.id)?;
         let task_id = task.as_ref().map(|t| t.task_id.as_str());
-        if task_id.is_some_and(|id| host.is_busy(id)) {
-            self.summary.keep("turno in corso sul task");
-            return Ok(());
+        match task_id.map(|id| host.is_busy(id)) {
+            None | Some(Ok(false)) => {}
+            Some(Ok(true)) => {
+                self.summary.keep("turno in corso sul task");
+                return Ok(());
+            }
+            Some(Err(why)) => {
+                self.summary.keep(&format!("nessuno sa dire se il task ha un turno in corso: {why}"));
+                return Ok(());
+            }
         }
         let status = task.as_ref().map(|t: &TaskRef| t.status);
         let archived = task.as_ref().is_some_and(|t| t.archived);
