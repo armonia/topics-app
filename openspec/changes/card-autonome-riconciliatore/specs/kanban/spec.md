@@ -29,6 +29,31 @@ A ogni giro il server SHALL leggere per ogni card aperta lo stato vero (ramo, PR
 - **WHEN** il cloud non ha posto per due lanci di fila
 - **THEN** resta in coda col motivo e non va in review
 
+#### Scenario: chi accende il riconciliatore
+- **GIVEN** una board con il riconciliatore spento
+- **WHEN** la richiesta di metterlo su `on` non è di una persona
+- **THEN** è rifiutata con `person_only` e la board resta com'era
+
+#### Scenario: land caduto su una card «no»
+- **GIVEN** una card con `auto_merge_intent = no` e un land deciso prima
+- **WHEN** passa il giro
+- **THEN** il riconciliatore non lo rilancia: aspetta una persona
+
+#### Scenario: land caduto rilanciato dalla sua porta
+- **GIVEN** un land deciso che non è arrivato su main
+- **WHEN** il riconciliatore lo rilancia
+- **THEN** quello automatico ripassa dall'atterraggio automatico con tutti i suoi controlli, quello di una persona riprende come suo
+
+#### Scenario: il riallineamento della board non è lavoro della card
+- **GIVEN** un ramo con sopra solo fusioni che portano main dentro, senza niente scritto a mano
+- **WHEN** si chiede se tutto il ramo è su main
+- **THEN** quelle fusioni non contano; una fusione con un conflitto risolto o un file aggiunto conta
+
+#### Scenario: doppione negato o senza prova
+- **GIVEN** una consegna senza codice che nomina un'altra card
+- **WHEN** la frase nega il doppione, oppure quella card è done senza commit e la consegna non porta una prova
+- **THEN** la card non si chiude
+
 ### Requirement: KANBAN-RECON-02 — Ogni azione si può ripetere senza danni
 
 Ogni azione SHALL avere una chiave (card, passo, commit, numero del giro) scritta nel database prima dell'effetto. Dopo un riavvio il riconciliatore SHALL verificare sullo stato se l'effetto c'è già prima di rifarlo. Nessuna coda di lavoro SHALL vivere solo in memoria.

@@ -6,7 +6,7 @@
  */
 import { afterAll, describe, expect, it } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runMigrations } from "../../server/db";
@@ -46,7 +46,7 @@ function rig() {
     svc,
     recover: async () => { world.recoveries += 1; },
     // The land that always falls: accepted, and main never moves.
-    relaunchLand: () => { world.lands += 1; return true; },
+    relaunchLand: async () => { world.lands += 1; },
     outsideMain: async () => world.outside,
     changed: () => {},
     now: () => clock.now,
@@ -88,6 +88,18 @@ describe("a land that keeps falling", () => {
     await r.boot()();
     expect(r.world.lands).toBe(MERGE_MAX_ATTEMPTS + 1);
   });
+
+  for (const who of ["auto", "human"] as const) {
+    it(`never relaunches the ${who} land of a card marked "no"`, async () => {
+      const r = rig();
+      const id = r.inReview();
+      r.svc.setLandIntent({ taskId: id, who });
+      r.db.run("UPDATE tasks SET auto_merge_intent = 'no' WHERE id = ?", [id]);
+      await r.boot()();
+      expect(r.world.lands).toBe(0);
+      expect(r.ledger.card(id)!.decision.kind).toBe("person");
+    });
+  }
 
   it("never queues a land nobody decided", async () => {
     const r = rig();
@@ -194,5 +206,64 @@ describe("the whole branch on main, on a real repository", () => {
     await g("push", "-q", "origin", "topics/x");
     await g("reset", "-q", "--hard", first);
     expect(await commitOutsideMain(git, repo, "topics/x", first, "main")).toBe(second);
+  });
+
+  it("does not count the board's realign merges, and still sees what a merge adds by hand", async () => {
+    const root = mkdtempSync(join(tmpdir(), "outside-main-merge-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    await git(["git", "init", "-q", "-b", "main", repo], root);
+    const g = async (...a: string[]) => (await git(["git", ...a], repo)).out.trim();
+    const write = async (file: string, text: string) => {
+      writeFileSync(join(repo, file), text);
+      await g("add", file);
+      await g("commit", "-q", "-m", file);
+      return g("rev-parse", "HEAD");
+    };
+    await write("base.txt", "base");
+    await g("checkout", "-q", "-b", "topics/x");
+    const work = await write("work.txt", "work");
+    await g("checkout", "-q", "main");
+    await g("merge", "-q", "--no-ff", "topics/x", "-m", "land");
+    // Twice: main moves on and the board brings it into the branch before a land.
+    for (const n of ["1", "2"]) {
+      await g("checkout", "-q", "main");
+      await write(`main${n}.txt`, n);
+      await g("checkout", "-q", "topics/x");
+      await g("merge", "-q", "--no-ff", "main", "-m", "Riporta main nel ramo prima del land");
+    }
+    expect(await commitOutsideMain(git, repo, "topics/x", work, "main")).toBeNull();
+
+    // The same merge with a file a hand slipped into it is work of the card.
+    writeFileSync(join(repo, "slipped.txt"), "only in the merge");
+    await g("add", "slipped.txt");
+    await g("commit", "-q", "--amend", "--no-edit");
+    expect(await commitOutsideMain(git, repo, "topics/x", work, "main")).toBe(await g("rev-parse", "HEAD"));
+
+    // And so is a conflict resolved inside the merge.
+    await g("reset", "-q", "--hard", "HEAD^1");
+    await write("same.txt", "branch");
+    await g("checkout", "-q", "main");
+    await g("merge", "-q", "--no-ff", "topics/x", "-m", "land again");
+    await g("checkout", "-q", "topics/x");
+    const landed = await write("same.txt", "branch, later");
+    await g("checkout", "-q", "main");
+    await g("merge", "-q", "--no-ff", "topics/x", "-m", "land later");
+    await write("same.txt", "main");
+    await g("checkout", "-q", "topics/x");
+    await g("merge", "-q", "--no-ff", "main", "-m", "clean realign");
+    expect(await commitOutsideMain(git, repo, "topics/x", landed, "main")).toBeNull();
+    await write("same.txt", "branch again");
+    const unlanded = await g("rev-parse", "HEAD");
+    await g("checkout", "-q", "main");
+    await write("same.txt", "main again");
+    await g("checkout", "-q", "topics/x");
+    await g("merge", "-q", "main");
+    writeFileSync(join(repo, "same.txt"), "resolved by hand");
+    await g("add", "same.txt");
+    await g("commit", "-q", "-m", "resolved");
+    // Asked from a delivery already on main: only the branch tip, the resolved merge, is in question.
+    expect(unlanded).not.toBe(await g("rev-parse", "HEAD"));
+    expect(await commitOutsideMain(git, repo, "topics/x", landed, "main")).toBe(await g("rev-parse", "HEAD"));
   });
 });

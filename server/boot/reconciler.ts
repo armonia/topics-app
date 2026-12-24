@@ -49,7 +49,8 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     turnAlive: (taskId) => deps.isInFlight(taskId) || !!late.checksGateIsRunning?.(taskId),
     machineBlock: () => late.resourceBlock?.(),
     quotaSpentUntil: () => providerHold()?.untilMs ?? null,
-    landPending: (taskId) => ["queued", "running"].includes(deps.landPhase(taskId) ?? ""),
+    // An automatic land that waits for open turns is in progress too: asking again would count as a retry.
+    landPending: (taskId) => ["queued", "running"].includes(deps.landPhase(taskId) ?? "") || !!late.autoLandIsWaiting?.(taskId),
     repoOf,
     outsideMain,
     machineRed: readMachineRed,
@@ -70,10 +71,9 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
   const effects = createTopicsEffects({
     svc: deps.svc,
     recover: deps.recover,
-    relaunchLand: (projectId, taskId) => {
-      if (!late.relaunchLand) return false;
-      late.relaunchLand(projectId, taskId);
-      return true;
+    relaunchLand: async (projectId, taskId) => {
+      if (!late.relaunchLand) throw new Error("the land queue is not ready");
+      await late.relaunchLand(projectId, taskId);
     },
     outsideMain: async (taskId) => {
       const task = deps.svc.get(taskId)?.task;

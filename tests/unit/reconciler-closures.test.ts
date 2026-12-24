@@ -35,6 +35,7 @@ function rig() {
   const world = {
     outside: null as string | null | undefined,
     lands: 0,
+    onMain: false,
     attempt: 1,
     conclusion: "failure",
     step: "Set up job",
@@ -48,7 +49,7 @@ function rig() {
     jobs: async () => ({ ok: true, value: [job(world.step)] }),
   };
   const repoOf = async () => "/repo";
-  const onMain = async () => false;
+  const onMain = async () => world.onMain;
   const outsideMain = async () => world.outside;
   const run = async (argv: string[]) => {
     if (argv[0] !== "gh") return { code: 0, out: "git@github.com:o/r.git\n", err: "" };
@@ -70,7 +71,7 @@ function rig() {
   const effects = createTopicsEffects({
     svc,
     recover: async () => {},
-    relaunchLand: () => { world.lands += 1; return true; },
+    relaunchLand: async () => { world.lands += 1; },
     outsideMain,
     noCode: (id) => readNoCode(id, { svc, repoOf, onMain, outsideMain }),
     rerunCi: (_id, head) => rerunMachineRed("/repo", head, run, port),
@@ -133,7 +134,8 @@ describe("a delivery without code", () => {
 
   it("closes a duplicate of a done card, and waits while the other one is open", async () => {
     const r = rig();
-    const done = r.card("status = 'done'");
+    const done = r.card("status = 'done', delivery_commit = ?", COMMIT);
+    r.world.onMain = true;
     const open = r.card("status = 'backlog'");
     const ofDone = r.codeless(`Doppione di ${done.slice(0, 8)}: niente da fare.`);
     const ofOpen = r.codeless(`This is a duplicate of card ${open.slice(0, 8)}.`);
@@ -144,6 +146,29 @@ describe("a delivery without code", () => {
     expect(r.reason(ofOpen)).toContain("not done on main yet");
     expect(r.status(ofNothing)).toBe("review");
     expect(r.reason(ofNothing)).toContain("not on this board");
+  });
+
+  it("takes a done card with no commit as proof of nothing, unless the delivery carries its own", async () => {
+    const r = rig();
+    const empty = r.card("status = 'done'");
+    const bare = r.codeless(`Doppione di ${empty.slice(0, 8)}: niente da fare.`);
+    const proven = r.codeless(`Doppione di ${empty.slice(0, 8)}.\n${PROOF}`);
+    await r.boot()();
+    expect([r.status(bare), r.status(proven)]).toEqual(["review", "done"]);
+    expect(r.reason(bare)).toContain("done with no commit");
+  });
+
+  it("reads a denial as no duplicate at all, the earlier claim included", async () => {
+    const r = rig();
+    const done = r.card("status = 'done', delivery_commit = ?", COMMIT);
+    r.world.onMain = true;
+    const short = done.slice(0, 8);
+    const denied = [`Non è un doppione della card ${short}.`, `This isn't a duplicate of ${short}.`, `No, not a duplicate of card ${short}`]
+      .map((said) => r.codeless(said));
+    const withdrawn = r.codeless(`Doppione di ${short}.`);
+    r.svc.addComment({ taskId: withdrawn, author: `agent:${withdrawn}`, content: `Ho riletto: non è un doppione di ${short}.` });
+    await r.boot()();
+    expect([...denied, withdrawn].map(r.status)).toEqual(["review", "review", "review", "review"]);
   });
 });
 

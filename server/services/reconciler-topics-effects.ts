@@ -17,8 +17,8 @@ export interface TopicsEffectsDeps {
   svc: Pick<TaskService, "get" | "addComment" | "settleLanded" | "recordLandingState" | "setLandIntent" | "reviewDecision">;
   /** The dispatcher's recovery of cards with no live turn. Not awaited: a pass serves every card. */
   recover(): Promise<void>;
-  /** Queue the land again; false = the land queue does not exist yet. */
-  relaunchLand(projectId: string, taskId: string): boolean;
+  /** Ask for the land again through the door of whoever decided it; throws with the reason when it does not. */
+  relaunchLand(projectId: string, taskId: string): Promise<void>;
   /** Same question the decision asked, asked again right before closing. */
   outsideMain(taskId: string): Promise<string | null | undefined>;
   /** Same proof the decision read for a delivery without code, read again. */
@@ -52,6 +52,7 @@ const REASONS: Array<[RegExp, string]> = [
   [/^delivered without a commit and without proof.*$/, "consegnata senza commit e senza prova: la chiude una persona"],
   [/^delivered without a commit, a person decides: (.*)$/s, "consegnata senza commit, decide una persona ($1)"],
   [/^duplicate of card (\w+), which is not done.*$/, "doppione della card `$1`, che non è ancora su main"],
+  [/^said to duplicate card (\w+), which is done with no commit.*$/, "indicata come doppione della card `$1`, chiusa senza commit: la chiude una persona"],
   [/^said to duplicate card (\w+).*$/, "indicata come doppione della card `$1`, che su questa board non c'è"],
   [/^the delivery is to be looked at.*$/, "la consegna va guardata: la chiude una persona"],
   [/^this card waits for a person's approval$/, "aspetta l'approvazione di una persona"],
@@ -102,7 +103,7 @@ export function createTopicsEffects(deps: TopicsEffectsDeps): EffectPort {
         return;
       }
       if (key.step === "merge") {
-        if (!deps.relaunchLand(task.projectId, key.cardId)) throw new Error("the land queue is not ready");
+        await deps.relaunchLand(task.projectId, key.cardId);
         return;
       }
       if (key.step === "rerun_ci") {
