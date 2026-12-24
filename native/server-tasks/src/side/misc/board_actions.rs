@@ -69,7 +69,7 @@ pub fn intercept_board_action(
                 subtrees.push((child.id, ids));
             }
         }
-        let outcome = ports.resolve_parked_children(db, task_id, decision, by).map_err(|e| TaskError::new("internal", e))?;
+        let outcome = svc.resolve_parked_children(task_id, decision, by)?;
         let Some(outcome) = outcome else {
             return reply(409, json!({
                 "error": "questo task non ha più sottotask parcheggiati: la domanda è già stata risolta",
