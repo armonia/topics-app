@@ -43,6 +43,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
       "#!/bin/sh",
       // gh run list --commit <sha> ...  |  gh run list --workflow ci.yml ...  |  gh run view <id> --json jobs
       `echo "$2 $3 $4" >> "${dir}/calls.log"`,
+      `if [ -f "${dir}/down" ]; then exit 1; fi`,
       `if [ "$2" = view ]; then cat "${dir}/view-$3.json"; exit; fi`,
       `if [ "$3" = --commit ]; then file="${dir}/list-$4.json"; else file="${dir}/shared.json"; fi`,
       `cat "$file" 2>/dev/null || echo '[]'`,
@@ -60,6 +61,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     onPush.clear();
     listed.clear();
     rmSync(join(dir, "calls.log"), { force: true });
+    rmSync(join(dir, "down"), { force: true });
     _resetReleaseSpacing();
     // Each case starts with a GitHub that knows no run.
     for (const file of readdirSync(dir)) if (file.endsWith(".json")) rmSync(join(dir, file));
@@ -77,7 +79,9 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   /** What GitHub answers for `commit`. */
   function github(commit: string, ci: Ci): void {
     const id = Number.parseInt(commit.slice(0, 6), 16);
-    const run = { databaseId: id, headSha: ci.head ?? commit, status: ci.status, conclusion: ci.conclusion ?? "", url: "https://github.test/run" };
+    // As on GitHub, a run that concludes again has a new attempt.
+    const attempt = ((listed.get(commit) as { attempt: number } | undefined)?.attempt ?? 0) + 1;
+    const run = { databaseId: id, attempt, headSha: ci.head ?? commit, status: ci.status, conclusion: ci.conclusion ?? "", url: "https://github.test/run" };
     listed.set(commit, run);
     writeFileSync(join(dir, `list-${commit}.json`), JSON.stringify([run]));
     writeFileSync(join(dir, "shared.json"), JSON.stringify([...listed.values()]));
@@ -85,7 +89,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     writeFileSync(join(dir, `view-${id}.json`), JSON.stringify({ jobs: [
       ...(ci.failed ?? []).map((name) => job(name, { name: "Run the tests", status: "completed", conclusion: "failure" })),
       // A lost runner leaves the step it was on unfinished.
-      ...(ci.lost ?? []).map((name) => job(name, { name: "Set up job", status: "in_progress", conclusion: null })),
+      ...(ci.lost ?? []).map((name) => job(name, { name: "Run the tests", status: "in_progress", conclusion: "" })),
       job("verdict", { name: "Red when a blocking job failed", status: "completed", conclusion: "failure" }),
     ] }));
   }
@@ -308,6 +312,20 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     for (let n = 1; n <= 3; n++) expect(calls().filter((c) => c === `list --commit ${sha(n)}`)).toHaveLength(1);
     github(sha(2), { status: "completed", conclusion: "success" });
     await until(() => card(server, ids[1]!).status === "review");
+  });
+
+  test("GitHub not answering for a while does not end the wait for a CI seen running", async () => {
+    const server = await board(undefined, undefined, 100);
+    github(sha(1), { status: "in_progress" });
+    const id = await deliver(server, 1);
+    await until(() => said(server, id).includes("CI di GitHub in corso"));
+    writeFileSync(join(dir, "down"), "");
+    await Bun.sleep(400);
+    expect(checkouts).toBe(0);
+    expect(card(server, id).status).toBe("in_progress");
+    rmSync(join(dir, "down"));
+    github(sha(1), { status: "completed", conclusion: "success" });
+    await until(() => card(server, id).status === "review");
   });
 
   test("a restart in the middle of the measure, after the queue wait ran out, still measures", async () => {
