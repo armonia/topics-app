@@ -107,7 +107,10 @@ fn read_row(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> 
     for (i, name) in names.iter().enumerate() {
         let value = match row.get_ref(i)? {
             ValueRef::Text(t) => SqlValue::Text(String::from_utf8_lossy(t).into_owned()),
-            other => other.into(),
+            ValueRef::Null => SqlValue::Null,
+            ValueRef::Integer(i) => SqlValue::Integer(i),
+            ValueRef::Real(f) => SqlValue::Real(f),
+            ValueRef::Blob(b) => SqlValue::Blob(b.to_vec()),
         };
         out.push((name.clone(), value));
     }
@@ -116,7 +119,7 @@ fn read_row(names: &[String], row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> 
 
 pub(crate) fn all(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut rows = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -127,7 +130,7 @@ pub(crate) fn all(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::
 
 pub(crate) fn first(db: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Option<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut rows = statement.query(params_from_iter(params.iter()))?;
     rows.next()?.map(|row| read_row(&names, row)).transpose()
 }
@@ -165,7 +168,7 @@ pub(crate) fn object(value: Value) -> Map<String, Value> {
 /// The one statement with a named session key (`$sk`), one row of it.
 pub(crate) fn all_named_session(db: &Connection, sql: &str, session_key: &str) -> rusqlite::Result<Option<Row>> {
     let mut statement = db.prepare_cached(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     if let Some(index) = statement.parameter_index("$sk")? {
         statement.raw_bind_parameter(index, session_key)?;
     }

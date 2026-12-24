@@ -14,7 +14,7 @@ icu_collator = "2"
 jiff = "0.2"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # Same version and build as the other server crates: one SQLite in the binary.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # The readers of the health report: agents, memory stores and roles, the channel registry, the rework notes.
 topics-server-agents = { path = "../server-agents" }

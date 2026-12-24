@@ -19,7 +19,7 @@ pub type Row = Map<String, Value>;
 /// Rows as SQLite gives them to Bun: column name -> value.
 pub fn rows(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut out = Vec::new();
     let mut found = statement.query(params)?;
     while let Some(row) = found.next()? {

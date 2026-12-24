@@ -7,10 +7,16 @@ license = "MIT"
 
 # Worktrees and their cleanup (slice "worktree" of the Rust port), with no routes.
 
+# A name of its own: in the one workspace of CI every `driver` is written to the same file,
+# and a test would run the driver of another crate.
+[[bin]]
+name = "driver_worktrees"
+path = "src/bin/driver.rs"
+
 [dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # The same SQLite as server-core.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"

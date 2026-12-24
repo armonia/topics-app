@@ -183,11 +183,9 @@ fn a_registry_name_that_is_not_utf8_is_left_alone() {
     assert_eq!(upgrade(&db), Ok(()));
 }
 
-/// Open difference: Bun links SQLite 3.54.1, the crate 3.50.2, and they write a
-/// REAL as text with a different precision. The migration keeps an entry of
-/// `tool_calls` that is a bare number through `json(value)`.
+/// A REAL written as text keeps the precision of Bun's SQLite (3.54): the
+/// migration keeps a bare number of `tool_calls` through `json(value)`.
 #[test]
-#[ignore = "red: needs the SQLite of rusqlite (shared with native/gate) to match Bun's"]
 fn a_real_turned_into_text_by_a_migration_reads_as_in_bun() {
     let (_folder, db) = before("reprice-5-5-history.sql");
     db.execute_batch(
@@ -205,20 +203,23 @@ fn a_real_turned_into_text_by_a_migration_reads_as_in_bun() {
     );
 }
 
-/// Open difference, latent: no migration calls these yet, but one that does
-/// runs in Bun and stops the Rust server at boot.
+/// No migration calls these yet: one that does runs in Bun, and must not stop
+/// this server at boot (`.cargo/config.toml` builds them into SQLite).
 #[test]
-#[ignore = "red: the bundled SQLite is built without math functions and percentile"]
 fn a_migration_may_use_the_functions_bun_has() {
     let folder = Folder::new();
     std::fs::write(
         folder.0.join("001-x.sql"),
-        "CREATE TABLE t AS SELECT floor(1.5) AS a, pow(2, 3) AS b, median(1) AS c;",
+        // `messages` is read by the backfill that follows a chain without 005, in Bun too.
+        "CREATE TABLE messages (id, session_key, parent_id, sort_order);
+         CREATE TABLE t AS SELECT floor(1.5) AS a, pow(2, 3) AS b, median(1) AS c;",
     )
     .unwrap();
     let db = Connection::open(folder.0.join("db.sqlite")).unwrap();
     let source = MigrationSource::Dir(folder.0.clone());
     run_migrations(&db, &source, &Quiet).unwrap();
+    // As Bun 1.4.5 answers.
+    assert_eq!(one(&db, "SELECT a || ' ' || b || ' ' || c FROM t"), text("1.0 8.0 1.0"));
 }
 
 /// Open difference, on purpose: past some tens of thousands of levels

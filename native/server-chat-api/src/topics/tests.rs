@@ -106,7 +106,7 @@ fn a_dev_server_address_is_followed_unless_it_is_the_server_itself() {
 
 #[test]
 fn a_bind_that_would_loosen_keeps_the_autonomy_of_the_chat() {
-    let fake = Fake::new(json!({ "topics": { "a": topic("a") }, "keptAutonomy": "ask" }));
+    let fake = Fake::new(json!({ "topics": { "a": topic("a") }, "policies": { "": "ask", "/nowhere/new": "yolo" } }));
     assert!(projects::bind_topic_to_project(&fake, "a", "/nowhere/new", false, false));
     let saved = fake.effects().iter().find_map(|e| e.get("save").cloned()).unwrap();
     assert_eq!((&saved["autonomyLevel"], &saved["projectPath"]), (&json!("ask"), &json!("/nowhere/new")));

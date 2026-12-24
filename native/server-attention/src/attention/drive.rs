@@ -132,7 +132,7 @@ fn waiting_script(input: &Value) -> Value {
 
 fn table(db: &Connection) -> rusqlite::Result<Vec<Value>> {
     let mut statement = db.prepare("SELECT * FROM subject_attention ORDER BY subject")?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let rows = statement
         .query_map([], |r| {
             let mut out = serde_json::Map::new();

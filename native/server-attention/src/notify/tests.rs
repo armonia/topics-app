@@ -96,7 +96,8 @@ fn fake_service() -> (String, Seen) {
                     format!("403 Forbidden\r\nContent-Length: {}\r\n\r\n{reason}", reason.len())
                 };
                 keep.lock().unwrap().push((path, head, body));
-                stream.write_all(format!("HTTP/1.1 {answer}").as_bytes()).unwrap();
+                // The stream is dropped after one answer: said, or a client may send the next push on it.
+                stream.write_all(format!("HTTP/1.1 {}", answer.replacen("\r\n", "\r\nConnection: close\r\n", 1)).as_bytes()).unwrap();
             });
         }
     });

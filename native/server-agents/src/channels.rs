@@ -24,7 +24,7 @@ type Row = Map<String, Value>;
 /// The rows of a query, each column under its name, typed as `bun:sqlite` types it.
 fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut found = statement.query(params)?;
     let mut out = Vec::new();
     while let Some(row) = found.next()? {
