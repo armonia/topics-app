@@ -31,9 +31,9 @@ Raccolto dalle consegne delle card. Una riga esce solo con la prova accanto.
 
 ## Portando main, dal 24/12
 
-- **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le due migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
+- **Manifesto delle migrazioni indietro**: `server/db/migrations-embedded.ts` non contiene le tre migrazioni prese da main, quindi su questo ramo `migrations-embedded.test.ts`, `migration-registry-integrity.test.ts` e il caso «missing folder» di `server-db` sono rossi. Si chiude unendo main.
 - **«Approva per me» non è tutto collegato**: la CLI non sceglie il modo di permesso dalla politica, il selettore del livello non scrive `permission_policy`, `run_command` non chiama `command_start_refusal`, `child_policy_pin` e il motore nativo non leggono la politica, nessuna rotta chiama `permission/widening.rs`.
-- **Preferenze avvisi non portate**: senza, `notices/person-announce.ts`, `sendNotice` di `person-key.ts` e `is_person_for_own_setting` non hanno chi li usi.
+- **Preferenze avvisi, portata solo la lettura per l'annuncio**: `announce.noticeType` e `announce.route` per persona ci sono. Restano: la rotta che legge e scrive le preferenze (senza Bun nessuno le cambia: valgono le righe già scritte), `sendNotice` di `push-service.ts` (il push va ancora a tutti i dispositivi, anche per un tipo spento sul telefono) con il `sendNotice` di `person-key.ts`, la notifica di prova e `is_person_for_own_setting`. La parità `server-attention/parity/attention.test.ts` è rossa su questo ramo (6 casi: `noticeType` in più rispetto al Bun vecchio) e passa 13/13 contro `server/` e `shared/` di main.
 
 ## Da misurare
 

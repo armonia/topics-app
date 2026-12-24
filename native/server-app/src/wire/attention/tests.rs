@@ -1,7 +1,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::{json, Value};
+use tokio::io::AsyncReadExt;
 use topics_server_attention::api::AttentionStore;
+use topics_server_attention::notices::preferences::notice_person_of;
+use topics_server_hub::local::{Admission, LocalHub};
+use topics_server_hub::wire::{Decoder, Message};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
@@ -59,4 +64,48 @@ async fn the_external_waits_come_back_at_the_start() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("the pull request wait never reached the state: {}", locked(&store).get_attention("topic:t1"));
+}
+
+/// `announce.route` reaches each window as its own person chose.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_announce_reaches_each_window_with_the_route_of_its_person() {
+    let app = app("route");
+    let db = Connection::open(app.ctx.data_dir.join("topics.db")).unwrap();
+    let owner = notice_person_of(&db, None);
+    db.execute(
+        "INSERT INTO notice_preferences (person_id, type, mac, phone, sound, updated_at) VALUES (?1, 'finished', 0, 1, 0, '2026-01-01')",
+        [&owner],
+    )
+    .unwrap();
+    let hub = app.services.get::<LocalHub>();
+    let (mut window, server) = tokio::io::duplex(1 << 20);
+    tokio::spawn({
+        let hub = (*hub).clone();
+        async move { hub.serve(server, Admission::default()).await }
+    });
+    let mut decoder = Decoder::new(false, true, 1 << 22);
+    let mut published = false;
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(message) = decoder.next_message().expect("a well formed frame") {
+                    return message;
+                }
+                assert!(window.read_buf(&mut decoder.buffer).await.expect("a read") > 0, "closed");
+            }
+        })
+        .await
+        .expect("a frame in time");
+        let Message::Data(data) = message else { continue };
+        let frame: Value = serde_json::from_slice(&data).unwrap();
+        if frame["type"] == "attention:updated" {
+            assert_eq!(frame["announce"]["route"], json!({ "mac": false, "phone": true, "sound": null }));
+            return;
+        }
+        // Published once the window is greeted.
+        if !published {
+            published = true;
+            hub.broadcast_to_all(json!({ "type": "attention:updated", "row": {}, "announce": { "title": "T", "noticeType": "finished" } }));
+        }
+    }
 }
