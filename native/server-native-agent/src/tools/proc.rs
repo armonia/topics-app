@@ -1,8 +1,10 @@
 //! How a tool's process is born and dies: the agent's environment
-//! (`lib/agent-env.ts`), agent priority (`lib/low-priority.ts`) and the kill of
-//! the whole tree (`killProcessTree` of `lib/process-tree.ts`).
+//! (`lib/agent-env.ts`) and agent priority (`lib/low-priority.ts`). The kill
+//! of a whole tree is the host's ([`ProcessTree`]).
 
 use std::path::{Path, PathBuf};
+
+use crate::ports::ProcessTree;
 
 const ENV_ALLOWLIST: &[&str] = &[
     "PATH", "HOME", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "NODE_ENV", "TZ", "USER", "SHELL", "TMPDIR",
@@ -70,56 +72,17 @@ pub(super) fn isolate(command: &mut tokio::process::Command) {
     command.creation_flags(0x0000_0200 | 0x0800_0000); // new process group, no window
 }
 
-#[cfg(unix)]
-mod unix {
-    use std::collections::HashMap;
-    use std::time::Duration;
-
-    const GRACE: Duration = Duration::from_secs(5);
-    const TABLE_DEADLINE: Duration = Duration::from_secs(5);
-
-    /// Every process: its parent and when it started, which tells a reused pid apart.
-    async fn table() -> HashMap<i32, (i32, String)> {
-        let ps = tokio::process::Command::new("ps").args(["-axo", "pid=,ppid=,lstart="]).kill_on_drop(true).output();
-        let Ok(Ok(out)) = tokio::time::timeout(TABLE_DEADLINE, ps).await else { return HashMap::new() };
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let row = |line: &str| {
-            let mut fields = line.split_whitespace();
-            let (pid, parent) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
-            Some((pid, (parent, fields.collect::<Vec<_>>().join(" "))))
-        };
-        text.lines().filter_map(row).collect()
+/// SIGKILL to the group the command leads: what a dropped call can do at once.
+/// pid 0 is no process: kill(0) would hit this process's own group.
+pub(super) fn kill_group(pid: u32) {
+    let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) else { return };
+    #[cfg(unix)]
+    // SAFETY: a plain signal; a target that is gone is an error nobody needs.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
     }
-
-    pub fn signal(pid: i32, sig: i32) {
-        // SAFETY: a plain signal; a target that is gone is an error nobody needs.
-        unsafe { libc::kill(pid, sig) };
-    }
-
-    /// SIGTERM to the descendants, wherever they moved, and to the group the
-    /// command leads; SIGKILL after the grace to whoever is still the same process.
-    pub async fn stop_tree(root: i32) {
-        // The group goes first: it does not wait for `ps`.
-        let before = table().await;
-        let mut tree = vec![root];
-        let mut next = 0;
-        while let Some(&parent) = tree.get(next) {
-            tree.extend(before.iter().filter(|(pid, (p, _))| *p == parent && **pid != parent).map(|(pid, _)| *pid));
-            next += 1;
-        }
-        tree.iter().for_each(|pid| signal(*pid, libc::SIGTERM));
-        signal(-root, libc::SIGTERM);
-        tokio::time::sleep(GRACE).await;
-        let after = table().await;
-        let started = |at: &HashMap<i32, (i32, String)>, pid: i32| at.get(&pid).map(|(_, s)| s.clone());
-        for pid in tree.iter().filter(|pid| after.contains_key(pid) && started(&before, **pid) == started(&after, **pid)) {
-            signal(*pid, libc::SIGKILL);
-        }
-        // The group's id is the leader's pid: not when that pid is another process by now.
-        if !after.contains_key(&root) || started(&before, root) == started(&after, root) {
-            signal(-root, libc::SIGKILL);
-        }
-    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill.exe").args(["/PID", &pid.to_string(), "/T", "/F"]).spawn();
 }
 
 /// The tree of one running command. Dropped while still armed (the caller's
@@ -139,16 +102,10 @@ impl Tree {
     }
 
     /// Stops the command and everything it started, without blocking.
-    pub(super) fn stop(&self) {
-        // pid 0 is no process: kill(0) would hit this process's own group.
-        let Ok(pid) = i32::try_from(self.pid) else { return };
-        if pid == 0 {
-            return;
+    pub(super) fn stop(&self, processes: &dyn ProcessTree) {
+        if self.pid != 0 {
+            processes.kill_tree(self.pid);
         }
-        #[cfg(unix)]
-        tokio::spawn(unix::stop_tree(pid));
-        #[cfg(windows)]
-        let _ = std::process::Command::new("taskkill.exe").args(["/PID", &pid.to_string(), "/T", "/F"]).spawn();
     }
 
     /// The answer went out: what the command left in the background stays.
@@ -159,14 +116,8 @@ impl Tree {
 
 impl Drop for Tree {
     fn drop(&mut self) {
-        if !self.armed || self.pid == 0 {
-            return;
+        if self.armed {
+            kill_group(self.pid);
         }
-        #[cfg(unix)]
-        if let Ok(pid) = i32::try_from(self.pid) {
-            unix::signal(-pid, libc::SIGKILL);
-        }
-        #[cfg(windows)]
-        self.stop();
     }
 }
