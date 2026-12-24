@@ -63,6 +63,9 @@ pub use crate::housekeeping::trash::{move_to_trash, TrashResult};
 
 // ---- plan, views, panes ----
 
-pub fn build_plan(_input: &Value, _now_ms: i64) -> Value {
-    todo!()
-}
+pub use crate::product::hub_live::HubLive;
+pub use crate::product::panes::{canonical_pane_snapshot, compute_cascade, project_pane_id, project_path_of_pane_id};
+pub use crate::product::plan::{build_plan, PlanOptions};
+pub use crate::product::plan_store::{handle as handle_plan_request, PlanRequest, PLAN_TABLES};
+pub use crate::product::projects::{build_project_names, known_project_dirs, list_picker_projects, project_display_name};
+pub use crate::product::view_html::{document_of, render_view_app_shell, render_view_fragment};
