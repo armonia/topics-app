@@ -35,6 +35,7 @@ import { useHubEverRead, useHubLive } from '../../state/hubLive';
 import { providerHoldLabel, type DispatchBrake } from '../../../../shared/provider-hold';
 import { useLayoutMobile } from '../../hooks/useMobile';
 import { Menu } from '../Shared/Menu';
+import { useQuotaShare } from '../../state/quotaRate';
 import { brakeDetail, columnNoteView, heldCount, holdingBrakes, queueChipView, spendWhy, waitingClause, workingClause } from './brakeText';
 import { TOOLBAR_CONTROL_H } from './constants';
 
@@ -84,11 +85,12 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [lifting, setLifting] = useState(false);
   const capState = useGlobalDispatchCap();
+  const share24 = useQuotaShare();
   const now = Date.now();
   const holding = holdingBrakes(state);
   // Below the layout breakpoint the board shows one column, so the "In progress" gauge that names the spend cap is off screen.
   const spend = useLayoutMobile() ? state.spend : null;
-  const view = queueChipView(state, now, tr, locale, spend !== null);
+  const view = queueChipView(state, now, tr, locale, spend ? share24 : null);
   if (!view) return null;
   const metered = meteredProviders(live.pace?.data, live.gates?.data, now);
   const share = (p: string): number | null => (p === 'claude' ? state.claudeFiveHour : metered.find((m) => m.provider === p)?.fiveH ?? null);
@@ -135,7 +137,7 @@ export function BrakeChip({ band = false }: { band?: boolean } = {}) {
         </div>
         {spend && (
           <Row id="spend" held glyph={pause} name={tr('brake.spend.who')} state={tr('brake.pop.held')} stateTone={`font-semibold ${WARNING_TEXT}`}
-            detail={`${capitalize(spendWhy(spend, now, tr, locale))} · ${waitingClause(spend.held.size, tr)}`} pct={Math.min(100, (spend.spentCents / spend.capCents) * 100)} />
+            detail={`${capitalize(spendWhy(spend, now, tr, locale, share24))} · ${waitingClause(spend.held.size, tr)}`} pct={Math.min(100, (spend.spentCents / spend.capCents) * 100)} />
         )}
         {PROVIDERS.map((p) => {
           const wall = state.brakes.find((x) => x.provider === p) ?? null;

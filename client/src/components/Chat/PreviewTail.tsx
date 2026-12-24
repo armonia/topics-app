@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { aboveChatNotice } from '../../lib/selectionStyles';
 import { useTopicPreview } from '../../state/topicPreviews';
 
 /**
@@ -20,7 +21,7 @@ export const PreviewTail = memo(function PreviewTail({ topicId, isMobile, bottom
       data-preview-tail
       aria-hidden
       className={`absolute inset-x-0 z-10 flex pointer-events-none ${isMobile ? 'px-2' : 'px-4'} ${mine ? 'justify-end' : 'justify-start'}`}
-      style={{ bottom }}
+      style={{ bottom: aboveChatNotice(bottom) }}
     >
       <div className={`rounded-lg px-3 py-2 max-w-[85%] text-compact text-primary ${mine ? 'bg-primary/10' : 'bg-app-hover'}`}>
         {preview.text}

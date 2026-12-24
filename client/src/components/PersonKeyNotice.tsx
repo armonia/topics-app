@@ -29,8 +29,9 @@ import {
 import { subscribeFrames } from '@/lib/wsFrameBus';
 import { useT } from '@/hooks/useT';
 import { Button } from '@/ui/primitives/Button';
-import { ConfirmDialog, Dialog } from '@/ui/primitives/Dialog';
 import { TextField } from '@/ui/primitives/Field';
+import { ConfirmDialog } from './Shared/ConfirmDialog';
+import { Dialog } from './Shared/Dialog';
 import { SidebarUpdateBanner } from './Shared/SidebarUpdateBanner';
 import { Spinner } from './Shared/Spinner';
 import { useToast } from './Shared/Toast';
@@ -64,19 +65,21 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
   const canRetry = step === 'phone_expired' || step === 'failed';
   return (
     <Dialog
-      size="sm"
+      width="ask"
       title={tr(`personKey.${step}.title`)}
       closeLabel={tr('personKey.action.close')}
       onClose={onClose}
-      footer={
+      // Reopened, it would send another code: the one being typed is lost.
+      unsaved={step === 'code' && code !== ''}
+      footer={(close) => (
         <>
-          <Button size="lg" onClick={onClose} testId="person-key-close">{tr('personKey.action.close')}</Button>
+          <Button size="lg" onClick={close} testId="person-key-close">{tr('personKey.action.close')}</Button>
           {canRetry && <Button size="lg" variant="primary" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
           {step === 'code' && (sent
             ? <Button size="lg" variant="primary" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
             : <Button size="lg" variant="primary" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
         </>
-      }
+      )}
     >
       <div data-testid="person-key-dialog" data-step={step} role="status">
         <p className="m-0">{tr(`personKey.${step}.body`)}</p>
@@ -165,7 +168,7 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
     return (
       <ConfirmDialog
         title={tr('personKey.approve.title')}
-        body={<>{tr('personKey.approve.body')}<Fingerprint value={request} label={tr('personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" /></>}
+        tone="default"
         confirmLabel={tr('personKey.approve.confirm')}
         cancelLabel={tr('personKey.approve.reject')}
         onConfirm={() => {
@@ -174,7 +177,10 @@ export function PersonKeyNotice({ docked }: { docked: boolean }) {
         }}
         // Nothing to tell the server: without the approval the app's wait runs out by itself.
         onCancel={() => setRequest(null)}
-      />
+      >
+        {tr('personKey.approve.body')}
+        <Fingerprint value={request} label={tr('personKey.fingerprint.onMac')} testId="person-key-approve-fingerprint" />
+      </ConfirmDialog>
     );
   }
 

@@ -36,17 +36,46 @@ const FOCUSABLE =
 
 export function focusableWithin(panel: HTMLElement): HTMLElement[] {
   return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => el.getClientRects().length > 0 && el.getAttribute('aria-hidden') !== 'true',
+    // A roving group keeps its other options at -1. The one in focus counts anyway, or Tab would lose its place.
+    (el) => el.getClientRects().length > 0 && el.getAttribute('aria-hidden') !== 'true' && (!(el.tabIndex < 0) || el === document.activeElement),
   );
+}
+
+/**
+ * A group of choices is ONE stop of Tab, as the browser does by itself: the one
+ * in focus, or the chosen one, or the first. The trap walks the elements on its
+ * own, so it has to know it.
+ */
+export function oneStopPerGroup<T>(items: readonly T[], active: T | null, groupOf: (item: T) => unknown, isChosen: (item: T) => boolean): T[] {
+  const stops = new Map<unknown, T>();
+  for (const item of items) {
+    const group = groupOf(item);
+    if (group == null) continue;
+    const held = stops.get(group);
+    if (held === undefined || item === active || (held !== active && isChosen(item))) stops.set(group, item);
+  }
+  return items.filter((item) => { const group = groupOf(item); return group == null || stops.get(group) === item; });
+}
+
+const isRadio = (el: HTMLElement): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'radio';
+
+/** Not the close button when there is anything else: Enter right after the opening would shut the dialog. */
+function firstStop(panel: HTMLElement): HTMLElement {
+  const items = focusableWithin(panel);
+  return items.find((el) => !el.hasAttribute('data-dialog-close')) ?? items[0] ?? panel;
 }
 
 /**
  * Dove mandare il focus quando si preme Tab dentro un dialogo.
  *
- * `null` = non intervenire, ci pensa il browser (il focus resta comunque dentro
- * la card). Si interviene solo ai due bordi — e quando il focus è FUORI dagli
- * elementi della card (`active === null`), che è il caso del focus iniziale
- * appoggiato sulla card stessa: da lì il Tab deve ENTRARE, non uscire.
+ * Every step is ours, the ones in the middle too. Leaving those to the browser
+ * assumed Tab stops on each button: WebKit on macOS skips buttons unless the
+ * system's keyboard navigation is on, so from the last button Shift+Tab looked
+ * for a text field and landed in the page under the veil.
+ *
+ * `active === null` = the focus is on none of the card's elements, as when it
+ * rests on the card itself at the opening: Tab goes IN. `null` back = nothing
+ * to focus.
  *
  * Generico e senza DOM apposta: è la regola, e la regola si testa da sola.
  */
@@ -55,9 +84,9 @@ export function nextTrapFocus<T>(items: readonly T[], active: T | null, shiftKey
   const first = items[0];
   const last = items[items.length - 1];
   if (active === null) return shiftKey ? last : first;
-  if (shiftKey && active === first) return last;
-  if (!shiftKey && active === last) return first;
-  return null;
+  const i = items.indexOf(active);
+  if (shiftKey) return i <= 0 ? last : items[i - 1];
+  return i === -1 || i === items.length - 1 ? first : items[i + 1];
 }
 
 export interface UseModalDialogOptions {
@@ -120,7 +149,7 @@ export function useModalDialog({
     // finisce nella pagina sotto invece che nel dialogo.
     const target =
       initialFocusRef?.current ??
-      (panelRef.current ? focusableWithin(panelRef.current)[0] ?? panelRef.current : null);
+      (panelRef.current ? firstStop(panelRef.current) : null);
     if (target) {
       // La card non è focalizzabile di suo: rendila tale per il tempo che serve
       // (tabIndex -1 = raggiungibile via focus(), non via Tab).
@@ -157,7 +186,8 @@ export function useModalDialog({
       // La card stessa (tabIndex -1, focus iniziale) conta come "fuori": da lì
       // il Tab deve entrare nel primo elemento, non uscire dal dialogo.
       const active = raw && raw !== panel && panel.contains(raw) ? raw : null;
-      const target = nextTrapFocus(items, active, e.shiftKey);
+      const stops = oneStopPerGroup(items, active, (el) => (isRadio(el) ? el.name : null), (el) => isRadio(el) && el.checked);
+      const target = nextTrapFocus(stops, active, e.shiftKey);
       if (target) { e.preventDefault(); target.focus(); }
     };
 

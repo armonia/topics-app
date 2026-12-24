@@ -114,19 +114,27 @@ function tabLabel(page: Page, paneId: string): Locator {
  *
  * Every chat tab of a freshly loaded window is a preview, and that is not a
  * quirk of the seed — `loadPanelOrder()` hands back `pinned: []` by design, so
- * after any reload the whole strip reads as previews. The zoom is LAYERED under
- * that: the gesture pins first and only zooms a tab that was already pinned. A
- * test that wants to zoom therefore has to spend the first double click, and
- * doing it through a named helper keeps every other case honest about which
- * gesture it is actually measuring.
+ * after any reload the whole strip reads as previews. A named helper keeps every
+ * other case honest about which gesture it is actually measuring.
  */
 async function pinTab(page: Page, paneId: string): Promise<void> {
   const label = tabLabel(page, paneId);
   await expect(label).toBeVisible({ timeout: 10_000 });
   if (await label.evaluate((el) => el.classList.contains("italic"))) {
     await tab(page, paneId).dblclick();
+    // The gesture opens the name for renaming too (LAYOUT-TITLE-03): put it
+    // back. Gone already where an empty browser pane beside took the caret.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("rename-field")).toHaveCount(0);
     await expect(label).not.toHaveClass(/italic/, { timeout: 5_000 });
   }
+}
+
+/** The zoom's key on a tab put in front: ⌘E, or ⌥⌘E for its cell alone. */
+async function zoomKey(page: Page, paneId: string, scope: "derived" | "cell" = "derived"): Promise<void> {
+  await tab(page, paneId).click();
+  await expect(tab(page, paneId)).toHaveAttribute("data-active", "true");
+  await page.keyboard.press(scope === "cell" ? "Meta+Alt+e" : "Meta+e");
 }
 
 /** The zoom is open on the standalone surface. Read off the surface attribute
@@ -381,7 +389,7 @@ async function seedThreeCells(page: Page, request: APIRequestContext): Promise<v
 // ════════════════════════════════════════════════════════════════════════════
 
 test.describe("Ingrandire una conversazione", () => {
-  test("il doppio clic FISSA un'anteprima e non la ingrandisce; su una tab gia' fissata ingrandisce", async ({ page, request }) => {
+  test("il doppio clic FISSA un'anteprima e ne apre il nome, e non ingrandisce mai; ⌘E ingrandisce", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-34" });
     await seedGrid(page, request, { paneIds: [t1, t4, t2], soloCells: [[t2]] });
 
@@ -390,20 +398,26 @@ test.describe("Ingrandire una conversazione", () => {
     // `pinned: []`), which is why the layering matters at all.
     await expect(tabLabel(page, t1)).toHaveClass(/italic/);
 
-    // The double click is spent on pinning it, and nothing is enlarged. The
-    // order IS the requirement: the meaning of the gesture does not change, it
-    // scales.
+    // The double click pins it and opens its name, and nothing is enlarged.
     await tab(page, t1).dblclick();
+    const field = tab(page, t1).getByTestId("rename-field");
+    await expect(field).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(tabLabel(page, t1), "il gesto ha fissato la tab").not.toHaveClass(/italic/);
-    expect(await zoomed(page), "un'anteprima si fissa e basta").toBe(false);
 
-    // Now it is pinned, and the same gesture zooms.
+    // Pinned already, the same gesture still only renames.
     await tab(page, t1).dblclick();
+    await expect(field).toBeFocused();
+    expect(await zoomed(page), "il doppio clic non ingrandisce").toBe(false);
+    await page.keyboard.press("Escape");
+
+    // The zoom has its key.
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
 
     // …and repeating it gives the grid back.
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
     expect((await revealedCells(page)).sort()).toEqual(["solo:" + t2, "standalone"]);
   });
@@ -426,7 +440,7 @@ test.describe("Ingrandire una conversazione", () => {
     const badge = tab(page, t2).locator("[data-notification-count]");
     await expect(badge).toBeVisible({ timeout: 8_000 });
 
-    await tab(page, t2).dblclick();
+    await zoomKey(page, t2);
 
     // BOTH halves, because a proof that sees one of them is green for the wrong
     // reason: the pane became active (its badge is gone) AND only then did its
@@ -465,7 +479,7 @@ test.describe("Ingrandire una conversazione", () => {
     });
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // The chat's cell AND the cell holding the browser that carries its context;
@@ -479,7 +493,7 @@ test.describe("Ingrandire una conversazione", () => {
     await seedGrid(page, request, { paneIds: [t1, t2], soloCells: [[t2]] });
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
 
@@ -512,7 +526,7 @@ test.describe("Ingrandire una conversazione", () => {
     await page.keyboard.press("Escape");
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
 
@@ -546,7 +560,7 @@ test.describe("Ingrandire una conversazione", () => {
     await page.keyboard.press("Escape");
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
 
@@ -579,7 +593,7 @@ test.describe("Ingrandire una conversazione", () => {
     await seedThreeCells(page, request);
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // The point is DERIVED from the declared measure, never picked by eye: half
@@ -635,7 +649,7 @@ test.describe("Ingrandire una conversazione", () => {
     const streaming = page.locator('[data-testid="chat-streaming-indicator"]');
     await expect(streaming).toBeVisible({ timeout: 15_000 });
 
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     await page.keyboard.press("Escape");
@@ -653,7 +667,7 @@ test.describe("Ingrandire una conversazione", () => {
     await page.keyboard.press("Escape");
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     await page.keyboard.press("Escape");
@@ -666,7 +680,7 @@ test.describe("Ingrandire una conversazione", () => {
     await page.keyboard.press("Escape");
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     await page.keyboard.press("Meta+Shift+p");
@@ -712,7 +726,7 @@ test.describe("Ingrandire una conversazione", () => {
 // ════════════════════════════════════════════════════════════════════════════
 
 test.describe("Ingrandimento della sola cella", () => {
-  test("⌥ + doppio clic lascia viva la SOLA cella della chat, e la voce di menu fa la stessa cosa", async ({ page, request }) => {
+  test("⌥⌘E lascia viva la SOLA cella della chat, e la voce di menu fa la stessa cosa", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-40" });
     const browserPane = `browser:${t1}`;
     await seedGrid(page, request, {
@@ -725,13 +739,13 @@ test.describe("Ingrandimento della sola cella", () => {
     // Without the modifier the browser comes along (LAYOUT-36); with it, it goes
     // with the others. Choosing WHICH conversation to isolate is not the same as
     // choosing HOW MUCH of it.
-    await tab(page, t1).dblclick({ modifiers: ["Alt"] });
+    await zoomKey(page, t1, "cell");
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
 
     // Repeating the gesture WITHOUT the modifier still reduces: every trigger
     // reduces while the zoom is open, whatever scope it carries.
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
 
     // The menu twin, same outcome.
@@ -769,12 +783,12 @@ test.describe("Ingrandimento della sola cella", () => {
     await expect(zoomCellEntry(page)).toBeVisible();
     await closeTabSheet(page);
 
-    // The plain double click: it used to be a silent no-op here. Now it leaves
+    // The key: the command used to be a silent no-op here. Now it leaves
     // the anchor's cell alone on screen.
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual(["standalone"]);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
   });
 
@@ -796,9 +810,9 @@ test.describe("Ingrandimento della sola cella", () => {
     // ones after it land on a pinned tab, where the zoom would fire if it were
     // on offer.
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     expect(await zoomed(page)).toBe(false);
-    await tab(page, t1).dblclick({ modifiers: ["Alt"] });
+    await zoomKey(page, t1, "cell");
     expect(await zoomed(page)).toBe(false);
   });
 
@@ -816,8 +830,8 @@ test.describe("Ingrandimento della sola cella", () => {
     // The attribute the surface publishes is the SAME string in both scopes:
     // there is one zoom state with a different set of cells, not two modes.
     const marks: string[] = [];
-    for (const modifiers of [[] as "Alt"[], ["Alt"] as "Alt"[]]) {
-      await tab(page, t1).dblclick({ modifiers });
+    for (const scope of ["derived", "cell"] as const) {
+      await zoomKey(page, t1, scope);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
       marks.push((await surface(page).getAttribute("data-pane-zoom"))!);
 
@@ -831,15 +845,15 @@ test.describe("Ingrandimento della sola cella", () => {
       await closeTabMenu(page, t1);
       expect(await zoomed(page), "chiudere il menu non ha toccato lo zoom").toBe(true);
 
-      await tab(page, t1).dblclick({ modifiers });
+      await zoomKey(page, t1, scope);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
       expect(await cellBoxes(page)).toEqual(rest);
     }
     expect(marks[0], "nessun attributo distingue i due ambiti").toBe(marks[1]);
 
     // The frame, in both scopes.
-    for (const modifiers of [[] as "Alt"[], ["Alt"] as "Alt"[]]) {
-      await tab(page, t1).dblclick({ modifiers });
+    for (const scope of ["derived", "cell"] as const) {
+      await zoomKey(page, t1, scope);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
       const inset = await frameInset(page);
       const box = (await surface(page).boundingBox())!;
@@ -849,8 +863,8 @@ test.describe("Ingrandimento della sola cella", () => {
     }
 
     // Escape, in both scopes.
-    for (const modifiers of [[] as "Alt"[], ["Alt"] as "Alt"[]]) {
-      await tab(page, t1).dblclick({ modifiers });
+    for (const scope of ["derived", "cell"] as const) {
+      await zoomKey(page, t1, scope);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
       await page.keyboard.press("Escape");
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
@@ -883,9 +897,9 @@ test.describe("Ingrandimento della sola cella", () => {
     await expect(sheet).toHaveCount(0);
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
 
     // Waiting FOR the sheet and asking that it never comes: a plain count would
@@ -898,7 +912,7 @@ test.describe("Ingrandimento della sola cella", () => {
 
     // And the consequence the person actually feels: the next Escape is the
     // zoom's, because there is nothing in front of it to spend it on.
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     await page.keyboard.press("Escape");
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
@@ -932,12 +946,12 @@ test.describe("Entrare e uscire non rimonta niente", () => {
     const rowsBefore = await countRowDividers(page);
     const boxesBefore = await cellBoxes(page);
 
-    await tab(page, t2).dblclick();
+    await zoomKey(page, t2);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     // Non-vacuous: something really did collapse.
     expect(await revealedCells(page)).toEqual([solo(t2)]);
 
-    await tab(page, t2).dblclick();
+    await zoomKey(page, t2);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
 
     expect(await cellKeys(page), "l'elenco delle foglie e' identico").toEqual(leavesBefore);
@@ -972,12 +986,12 @@ test.describe("Entrare e uscire non rimonta niente", () => {
       const shellBefore = await shellIds(page);
 
       await pinTab(page, t1);
-      await tab(page, t1).dblclick();
+      await zoomKey(page, t1);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
       // Guard against an empty green: the terminal's cell really did collapse.
       expect(await revealedCells(page)).toEqual(["standalone"]);
 
-      await tab(page, t1).dblclick();
+      await zoomKey(page, t1);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
 
       expect(await shellIds(page), "nessun guscio di pane e' stato rimontato").toEqual(shellBefore);
@@ -1037,7 +1051,7 @@ test.describe("Residenza sotto zoom", () => {
       await tab(page, poolIds[0]).click();
       await pinTab(page, poolIds[0]);
 
-      await tab(page, poolIds[0]).dblclick();
+      await zoomKey(page, poolIds[0]);
       await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
       expect(await revealedCells(page)).toEqual(["standalone"]);
 
@@ -1182,7 +1196,7 @@ test.describe("La cornice e la griglia sotto", () => {
     await page.keyboard.press("Escape");
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     const revealed = await revealedCells(page);
     expect(revealed).toEqual(["standalone"]);
@@ -1238,7 +1252,7 @@ test.describe("La cornice e la griglia sotto", () => {
         await seedGrid(page, ctx.request, { paneIds: [t1, t2], soloCells: [[t2]] });
         await page.keyboard.press("Escape");
         await pinTab(page, t1);
-        await tab(page, t1).dblclick();
+        await zoomKey(page, t1);
         await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
         return page.evaluate(() => {
           const el = document.querySelector(".pane-zoom-scrim") as HTMLElement;
@@ -1293,7 +1307,7 @@ test.describe("La cornice e la griglia sotto", () => {
     // Zoom a cell that is NOT (0,0): that is precisely when a command bolted to
     // the top-left cell would go off screen with the column still closed.
     await pinTab(page, t3);
-    await tab(page, t3).dblclick();
+    await zoomKey(page, t3);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect(await revealedCells(page)).toEqual([solo(t3)]);
 
@@ -1337,7 +1351,7 @@ test.describe("La cornice e la griglia sotto", () => {
     const restingBoxes = await cellBoxes(page);
     const cellsBefore = (await cellKeys(page)).length;
 
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     expect((await revealedCells(page)).sort()).toEqual([solo(browserPane), "standalone"].sort());
 
@@ -1364,7 +1378,7 @@ test.describe("La cornice e la griglia sotto", () => {
       .poll(() => cellBoxes(page), { timeout: 3_000 })
       .toEqual(zoomedBoxes);
 
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
     expect(await cellBoxes(page), "uscendo, la griglia e' quella di prima").toEqual(restingBoxes);
   });
@@ -1385,7 +1399,7 @@ test.describe("La cornice e la griglia sotto", () => {
     const cellsBefore = (await cellKeys(page)).length;
 
     // ── Split Right: it exits, and it applies to the WHOLE grid ───────────
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     await tab(page, t1).click({ button: "right" });
     const splitRight = (await findRowInTabSheet(page, "Dividi a destra")) ?? page.getByText("Dividi a destra", { exact: true });
@@ -1401,9 +1415,9 @@ test.describe("La cornice e la griglia sotto", () => {
     // RE-PINNED between sections, and it is not ceremony: each cell owns its own
     // pinned set (`usePaneOrdering`, seeded from `loadPanelOrder()` = empty), so
     // a tab that lands in a NEW cell after a split is a preview again — and the
-    // first double click there would be spent on the layer below.
+    // tab there would still read as a preview.
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:auto-tile-layout")));
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
@@ -1411,7 +1425,7 @@ test.describe("La cornice e la griglia sotto", () => {
 
     // ── «Reimposta pannelli» ──────────────────────────────────────────────
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:reset-split-layout")));
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(false);
@@ -1420,7 +1434,7 @@ test.describe("La cornice e la griglia sotto", () => {
     // ── the start of a tab drag ───────────────────────────────────────────
     await seedGrid(page, request, { paneIds: [t1, t4, t2], soloCells: [[t2]] });
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
     const dt = await page.evaluateHandle(() => new DataTransfer());
     await tab(page, t1).dispatchEvent("dragstart", { dataTransfer: dt });
@@ -1443,7 +1457,7 @@ test.describe("Le uscite automatiche", () => {
 
     await pinTab(page, t1);
     await tab(page, t1).click();
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // Guard against an empty green: the zoom really was hiding something.
@@ -1468,7 +1482,7 @@ test.describe("Le uscite automatiche", () => {
 
     await pinTab(page, t1);
     await tab(page, t1).click();
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // THE HALF THAT BITES A CRUDE IMPLEMENTATION, and it comes first: switching
@@ -1506,7 +1520,7 @@ test.describe("Le uscite automatiche", () => {
     expect(cellsBefore.length).toBe(3);
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // Leaving is WANTED and not a defect: App keys this subtree on the active
@@ -1530,7 +1544,7 @@ test.describe("Le uscite automatiche", () => {
     const cellsBefore = await cellKeys(page);
 
     await pinTab(page, t1);
-    await tab(page, t1).dblclick();
+    await zoomKey(page, t1);
     await expect.poll(() => zoomed(page), { timeout: 5_000 }).toBe(true);
 
     // `waitUntil: "load"` and never "networkidle": the live WebSocket keeps the
@@ -1638,7 +1652,7 @@ test.describe("Le uscite automatiche", () => {
         if (r.method() === "PUT" && r.url().includes("/api/ui-state/pane-store-v2")) puts++;
       });
 
-      await tab(dev.pageA, t1).dblclick();
+      await zoomKey(dev.pageA, t1);
       await expect.poll(() => zoomed(dev.pageA), { timeout: 5_000 }).toBe(true);
 
       expect(await zoomed(dev.pageB), "sull'altro dispositivo non compare nessuna cornice").toBe(false);

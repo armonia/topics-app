@@ -87,41 +87,52 @@ for (const [label, viewport] of Object.entries({
   });
 }
 
-test("the cap follows the pane, the text and the caret stay, the send gives the size back", async ({ page, request }) => {
-  test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-01" });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.route(/\/api\/chat$/, (route) => route.request().method() === "POST"
-    ? route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" })
-    : route.fallback());
-  const id = await openLongChat(page, request, "Trip to Porto");
-  try {
-    await field(page).fill(lines(80));
-    const tall = await measure(page);
-    await page.setViewportSize({ width: 1280, height: 600 });
-    await expect.poll(async () => (await measure(page)).field).toBeLessThan(tall.field - 100);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await expect.poll(async () => (await measure(page)).field).toBe(tall.field);
+// The phone's field has a larger type and its own padding: every measure is
+// compared with this field's own, not with the desktop's.
+for (const [label, viewport] of Object.entries({ "desktop": { width: 1280, height: 900 }, "phone": { width: 375, height: 740 } })) {
+  test(`the cap follows the pane, the text and the caret stay, the send gives the size back (${label})`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-01" });
+    await page.setViewportSize(viewport);
+    await page.route(/\/api\/chat$/, (route) => route.request().method() === "POST"
+      ? route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" })
+      : route.fallback());
+    const id = await openLongChat(page, request, "Trip to Porto");
+    try {
+      const rest = await measure(page);
+      await field(page).fill(lines(80));
+      const tall = await measure(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height - 200 });
+      // Half of what the pane lost, less what the field cannot give under its floor.
+      await expect.poll(async () => { const m = await measure(page); return Math.abs(m.field - Math.max(140, m.pane / 2 - (m.block - m.field))); }).toBeLessThanOrEqual(2);
+      expect((await measure(page)).field, "the field gave room back").toBeLessThan(tall.field);
+      await page.setViewportSize(viewport);
+      await expect.poll(async () => (await measure(page)).field).toBe(tall.field);
 
-    // The caret in the middle, the field focused: enlarging keeps both.
-    await field(page).evaluate((ta: HTMLTextAreaElement) => { ta.focus(); ta.setSelectionRange(40, 40); });
-    await expand(page).click();
-    const kept = await field(page).evaluate((ta: HTMLTextAreaElement) => ({ at: ta.selectionStart, focused: document.activeElement === ta, text: ta.value }));
-    expect(kept).toEqual({ at: 40, focused: true, text: lines(80) });
+      // The caret in the middle, the field focused: enlarging keeps both.
+      await field(page).evaluate((ta: HTMLTextAreaElement) => { ta.focus(); ta.setSelectionRange(40, 40); });
+      await expand(page).click();
+      const kept = await field(page).evaluate((ta: HTMLTextAreaElement) => ({ at: ta.selectionStart, focused: document.activeElement === ta, text: ta.value }));
+      expect(kept).toEqual({ at: 40, focused: true, text: lines(80) });
 
-    // Writing further down does not scroll the field back to its top.
-    await field(page).evaluate((ta: HTMLTextAreaElement) => { ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollTop = ta.scrollHeight; });
-    await page.keyboard.type("x");
-    expect(await field(page).evaluate((ta: HTMLTextAreaElement) => ta.scrollHeight - ta.clientHeight - ta.scrollTop)).toBeLessThan(30);
+      // Writing further down does not scroll the field back to its top.
+      await field(page).evaluate((ta: HTMLTextAreaElement) => { ta.setSelectionRange(ta.value.length, ta.value.length); ta.scrollTop = ta.scrollHeight; });
+      await page.keyboard.type("x");
+      const below = await field(page).evaluate((ta: HTMLTextAreaElement) => {
+        const css = getComputedStyle(ta);
+        return { px: ta.scrollHeight - ta.clientHeight - ta.scrollTop, line: parseFloat(css.lineHeight) + parseFloat(css.paddingBottom) };
+      });
+      expect(below.px, "the line being written is in view: less than a line of this field is below").toBeLessThan(below.line);
 
-    await page.keyboard.press("Enter");
-    await expect(field(page)).toHaveValue("");
-    expect((await measure(page)).field).toBeLessThan(50);
-    await field(page).fill(lines(80));
-    await expect(expand(page)).toHaveAttribute("aria-pressed", "false");
-  } finally {
-    await deleteTopic(request, id);
-  }
-});
+      await page.keyboard.press("Enter");
+      await expect(field(page)).toHaveValue("");
+      expect((await measure(page)).field, "the size of the empty field").toBe(rest.field);
+      await field(page).fill(lines(80));
+      await expect(expand(page)).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      await deleteTopic(request, id);
+    }
+  });
+}
 
 test("a reader further up is not moved while the field grows", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "CHAT-FIELD-01" });

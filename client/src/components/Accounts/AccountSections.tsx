@@ -6,7 +6,7 @@
  */
 import { Button } from '../../ui/primitives/Button';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, Image as ImageIcon, Info, Lock, Pause, Play, Timer, Unlock, Wallet } from 'lucide-react';
+import { AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, Image as ImageIcon, Info, KeyRound, Lock, Pause, Play, Timer, Unlock } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { useSharesOnly } from '../Shared/rowLook';
 import { addCatalogue } from '../../lib/i18n';
@@ -265,7 +265,7 @@ export function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
   const [busy, setBusy] = useState(false);
   const act = async (c: AccountCommand) => { setBusy(true); await run(c); setBusy(false); };
   return (
-    <Section icon={<Wallet size={13} aria-hidden="true" />} title={tr('accounts.keys')} count={keys.length} aside={tr('accounts.keysOrder')} testId="api-keys">
+    <Section icon={<KeyRound size={13} aria-hidden="true" />} title={tr('accounts.keys')} count={keys.length} aside={tr('accounts.keysOrder')} testId="api-keys">
         {keys.map((k, i) => {
           const up = keyMove(keys, i, -1);
           const down = keyMove(keys, i, 1);
@@ -316,7 +316,6 @@ export function Rules({ settings: s, run }: { settings: ProxySettings; run: Run 
         <Rule label={tr('accounts.rule.hold')}>{pick('usageCapHoldMin', String(s.usageCapHoldMin), [...new Set([...HOLD_STEPS, s.usageCapHoldMin])].sort((a, b) => a - b).map((m) => ({ value: String(m), label: holdLabel(m) })), (v) => void set('usageCapHoldMin', Number(v)))}</Rule>
         <Rule label={tr('accounts.rule.queue')} hint={tr('accounts.rule.queue.hint')}><Switch checked={s.serializeRequests} disabled={busy === 'serializeRequests'} label={tr('accounts.rule.queue')} testId="accounts-rule-serializeRequests" onChange={(v) => void set('serializeRequests', v)} /></Rule>
         {s.serializeRequests && <Rule label={tr('accounts.rule.delay')}>{pick('serializeDelayMs', String(s.serializeDelayMs), [...new Set([...SERIALIZE_DELAYS, s.serializeDelayMs])].sort((a, b) => a - b).map((ms) => ({ value: String(ms), label: ms === 0 ? tr('accounts.noneF') : tr('accounts.ms', { n: ms }) })), (v) => void set('serializeDelayMs', Number(v)))}</Rule>}
-        <Rule label={tr('accounts.rule.usdEur')} hint={tr('accounts.rule.usdEur.hint')}><RateField value={s.usdEur} disabled={busy === 'usdEur'} onSave={(v) => void set('usdEur', v)} /></Rule>
       </Section>
       <Section title={tr('accounts.rules.beta')} testId="accounts-rules-beta">
         <Rule label={tr('accounts.rule.sessionMonitor')} hint={tr('accounts.rule.sessionMonitor.hint')}><Switch checked={s.sessionMonitor} disabled={busy === 'sessionMonitor'} label={tr('accounts.rule.sessionMonitor')} testId="accounts-rule-sessionMonitor" onChange={(v) => void set('sessionMonitor', v)} /></Rule>
@@ -371,36 +370,6 @@ function CapField({ value, label, testId, disabled, onSave }: { value: number | 
       />
       <span className="text-app-text-secondary">%</span>
     </span>
-  );
-}
-
-function rateText(v: number, locale: string): string {
-  return locale === 'it' ? String(v).replace('.', ',') : String(v);
-}
-
-/** The dollar to euro rate, saved on Enter or when the field is left. */
-function RateField({ value, disabled, onSave }: { value: number; disabled: boolean; onSave: (v: number) => void }) {
-  const tr = useT();
-  const locale = useLocale();
-  const [text, setText] = useState(rateText(value, locale));
-  useEffect(() => { setText(rateText(value, locale)); }, [value, locale]);
-  const commit = () => {
-    const v = Number(text.replace(',', '.'));
-    if (Number.isFinite(v) && v > 0 && v <= 10 && v !== value) onSave(v);
-    else setText(rateText(value, locale));
-  };
-  return (
-    <input
-      data-testid="accounts-rule-usdEur"
-      aria-label={tr('accounts.rule.usdEur')}
-      inputMode="decimal"
-      disabled={disabled}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-      className="h-6.5 w-16 flex-none rounded-sm border border-app-border-light bg-elevated px-2 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9"
-    />
   );
 }
 

@@ -277,8 +277,6 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.hint.readable': 'A cheap model lays out the technical results, once per shape',
   'settingsPage.hint.mediaCleanup': 'Old proofs, test videos and duplicates go to the Trash',
   'settingsPage.share.left': '{pct}% still free',
-  'settingsPage.share.tokens': '{tokens} internal tokens · {period}',
-  'settingsPage.share.band': '{when}: internal, {tokens} tokens through the proxy ({n} requests)',
   'settingsPage.share.expiring': '{name}: {pct}% unused, ends on {date} (in {n} d)',
 };
 
