@@ -459,7 +459,7 @@ impl SessionSubjects for ChatSubject<'_> {
 /// The observer of `noteSubagentWaitChanged`: the parent chat's task map gets
 /// its sub-agents as they are now, and every window refetches the background.
 /// Commands and external waits have triggers of their own: left as they are.
-fn note_wait_changed(app: &Weak<App>, parent: &str) {
+pub(crate) fn note_wait_changed(app: &Weak<App>, parent: &str) {
     let Some(app) = app.upgrade() else { return };
     let topic = app.ctx.db.read_blocking(|c| Ok(ChatSubject(c).subject_for_session_key(parent))).ok().flatten();
     let Some(subject) = topic else { return };
