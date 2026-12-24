@@ -3,7 +3,7 @@
  * through a project tab left open on it, not through a pin, not once its folder
  * is deleted. The tab open on the worktree becomes the project's tab.
  *
- * @covers TOPIC-02
+ * @covers WORKTREE-STD-05
  */
 import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";

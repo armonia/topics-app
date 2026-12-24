@@ -3,7 +3,7 @@
  * it: a chat, an open pane, a pin, a browser, a terminal, a deleted folder, a
  * registered project with no chats.
  *
- * @covers TOPIC-02
+ * @covers WORKTREE-STD-05
  */
 import { describe, test, expect, beforeEach, afterAll } from 'bun:test';
 import { buildProjectRootContext, resolveProjectFolder, resolveProjectRoot } from './projectRoot';
