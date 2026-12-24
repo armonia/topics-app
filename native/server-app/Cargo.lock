@@ -4348,11 +4348,19 @@ dependencies = [
 name = "topics-server-projects"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "regex",
  "rusqlite",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
+ "topics-server-chat",
+ "topics-server-chat-api",
+ "topics-server-core",
  "topics-server-files",
+ "topics-server-metering",
+ "topics-server-system-around",
+ "unicode-normalization",
  "url",
 ]
 

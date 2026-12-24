@@ -15,15 +15,22 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 mod checkpoints;
+mod icon;
 mod js;
+pub mod pause;
 mod projects;
 mod quota;
 mod restore;
 mod roots;
 mod rows;
+mod turns;
 mod visibility;
 mod worktrees;
 mod writes;
+
+pub use writes::session_defaults_put;
+
+pub use turns::{capture_turn_checkpoint, drop_turn_checkpoints, TurnCheckpoint};
 
 /// What the host knows about the machine and its folders.
 pub struct Env {
