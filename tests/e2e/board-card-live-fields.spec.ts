@@ -20,11 +20,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { canonicalTmpRoot } from "./helpers/test-server";
 
 hermetic(test);
 
 /** Ad-hoc board id: the general board aggregates every board (BOARD-07). */
-const BOARD_ID = "livefields-e2e001";
+const BOARD_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-livefields`);
 
 test.describe("Board: a frame's field reaches the card", () => {
   // Serial: every test seeds into the same board, so a parallel test moves the
@@ -36,6 +38,7 @@ test.describe("Board: a frame's field reaches the card", () => {
   const created: string[] = [];
 
   async function seed(page: Page, text: string): Promise<string> {
+    await ensureBoardProject(page.request, BOARD_ID);
     const res = await page.request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text, status: "backlog" },
     });
@@ -96,6 +99,7 @@ test.describe("Board: a frame's field reaches the card", () => {
 
   test("the subtask checklist follows a new subtask", async ({ page }) => {
     const { target } = await openBoard(page, "subtasks");
+    await ensureBoardProject(page.request, BOARD_ID);
     const res = await page.request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, {
       data: { text: `Live subtask ${stamp}`, status: "backlog", parentTaskId: target },
     });
