@@ -11,6 +11,7 @@
  *
  * The bell keeps the HISTORY; the preferences are here. Two panels, two jobs.
  */
+import '../../lib/i18n-settings-words';
 import { lazy, Suspense } from 'react';
 import { Bell } from 'lucide-react';
 import { useT } from '@/hooks/useT';

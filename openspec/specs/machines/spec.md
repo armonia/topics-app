@@ -304,6 +304,10 @@ MISURA: `bun test server/services/dispatch-overflow.node-first.test.ts server/se
 - **GIVEN** a card asking for a visual proof and a free node
 - **THEN** the card SHALL go to the cloud
 
+#### Scenario: a before/after that is not a picture
+- **GIVEN** a card whose bar says «before/after» with no image word or viewport width near it
+- **THEN** it SHALL NOT count as a visual proof; next to a screenshot, photo, visual or width (375, 390, 1440) it SHALL
+
 #### Scenario: Linux node before the Windows PC
 - **GIVEN** the Linux node and the Windows PC both online with room, in either store order
 - **THEN** the card SHALL go to the Linux node (order: Linux first, then most free seats, then id; never the heartbeat order)
@@ -372,7 +376,7 @@ MISURA: `bun test server/services/dispatch-overflow.cpu-brake.test.ts server/lib
 
 With no board in hand (the machine-wide verdict of the memory floor), `priceFor` SHALL price one more card at what cards measured on this machine across every board (`machineMeasuredGB`: the 90th percentile of the card trees of the last 24 hours, children included, with their check peaks, from the fifth card; a median would under-price half the cards), never under `reservationForRuntime` (1 GB native, the CLI peak with the CLI). Known lag: the growth of the server tree is split among the cards running together and becomes a vote only when a card ends, so the price follows a heavy card late; the fresh two-minute RAM reading of the floor is what corrects it meanwhile. Only while nothing is measured SHALL it fall back to the list (`estimatedAgentMemCost`, floor 4 GB). A board's own measure, a standard board without one, and a card flagged heavy SHALL keep their current prices. The native floor stays at 6 GB: on 11-13/12/2026, of 2 135 `[memsig]` minutes, sustained swap happened in 90% of the minutes with 3-4 GB held, 51% at 4-5, 8% at 5-6 and 0-1% from 6 GB up.
 
-The votes SHALL survive a server restart: they are written to a file in the data directory, with each check peak folded into its vote. The idle baseline and the readings of turns in flight stay in memory.
+The votes SHALL survive a server restart: they are written to a file in the data directory, with each check peak folded into its vote. The idle baseline and the readings of turns in flight stay in memory. With no idle baseline (a restart with cards in flight, a queue never idle) the server tree weighs nothing, and a card whose own session peak was measured SHALL still vote with it; a card with neither is no vote. In that case the session peak SHALL count only from its third reading, and SHALL never lower the vote already saved for the same card.
 
 MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/dispatch-card-weight.test.ts` green.
 
@@ -388,6 +392,21 @@ MISURA: `bun test server/services/dispatch-card-price.test.ts server/services/di
 - **GIVEN** a board measured from three cards, one of them with a check peak
 - **WHEN** the server restarts
 - **THEN** the board SHALL keep the same measured weight without waiting for new cards
+
+#### Scenario: a queue that is never idle
+- **GIVEN** no idle baseline and three cards whose session peaks were measured
+- **WHEN** their turns end
+- **THEN** the board SHALL be measured from those peaks
+
+#### Scenario: a turn with no baseline does not cheapen a heavy card
+- **GIVEN** three cards saved at 6 GB and no idle baseline
+- **WHEN** each runs another turn whose session peak is 0.5 GB
+- **THEN** the board SHALL still measure 6 GB
+
+#### Scenario: one low reading after a restart
+- **GIVEN** no idle baseline and cards whose sessions were read once, at 0.3 GB
+- **WHEN** their turns end
+- **THEN** they SHALL not vote, and the board SHALL keep the list price until they are read three times
 
 ### Requirement: MACHINE-45 - A card that names a coding runtime leaves the Mac only for a node that reports that runtime ready
 

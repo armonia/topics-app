@@ -66,6 +66,7 @@ import { tabResolverDeps } from "../lib/tab-resolver-deps";
 import { crashedTurnNotice, shortErrorDetail } from "./crashedTurnNotice";
 import type { OutboundMessage } from "../../shared/ws-outbound";
 import { planModeFor } from "../lib/autonomy-mode";
+import { effectivePolicyForTopic } from "../lib/permission-policy";
 import { turnEnded, turnStarted } from "../attention/store";
 import { withCommandTask, withSubagentTask } from "../attention/background-tasks";
 import { externalWaitsOf, withExternalWaits } from "../attention/external-waits";
@@ -82,6 +83,7 @@ import {
 } from "../services/global-orchestrator-session";
 import type { LifecycleHookRunner } from "../services/lifecycle-hooks";
 import { subagentWakeState } from "../lib/subagent-runtime";
+import { LIMITED_CHAT_PROVIDER } from "../lib/chat-tools";
 import { lastUserText, steerState, type SteerItem } from "../lib/turn-steer";
 import { createChatSteering } from "./chat-steer";
 import { authorForSender, parseSender, senderAllowed } from "../lib/person-identities";
@@ -107,7 +109,7 @@ export interface ChatDeps {
    * used by headless reattach and woken turns. */
   resolveProviderByName?: (name: string) => AIProvider;
   detectLocalhostAutoNav: (content: string, topic: Topic | null) => string;
-  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean }) => boolean;
+  bindTopicToProject: (topicId: string, targetDir: string, opts?: { focus?: boolean; gesture?: boolean }) => boolean;
   resolveProjectRef: (ref: string, opts?: { trustRawPaths?: boolean }) => string | null;
   /** The project folders already known: they say where a new project is born. */
   knownProjectPaths?: () => string[];
@@ -564,6 +566,13 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
           code: "orchestrator_provider_required",
         }, 400);
       }
+      // CHAT-FORK-06: only the native engine holds a chat to its list, so a turn on another
+      // one is refused, whether this message names it or the topic's pin was moved. Before the
+      // reattach below, which takes the named provider as is. A model alone cannot lead
+      // elsewhere: `resolveTopicProvider` answers the engine for this pin before it looks at it.
+      if (matchedTopic?.tools && (overrideProvider ?? matchedTopic.provider) !== LIMITED_CHAT_PROVIDER) {
+        return json({ error: "a chat with a limited list of tools runs only on the engine of Topics", code: "limited_chat" }, 409);
+      }
       // Resolve Codex before the user message is persisted. If it is not
       // available, fail explicitly rather than recording a turn that could
       // later be sent through a default/foreign provider.
@@ -642,7 +651,7 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       // forma del Fast Mode qui sotto: flag per-turno OPPURE preferenza del
       // topic. Il flag resta accettato per i chiamanti headless (dispatcher,
       // bridge), che non hanno un composer da cui premere niente.
-      const planMode = planModeFor({ turnFlag: body.planMode === true, autonomy: matchedTopic?.autonomyLevel });
+      const planMode = planModeFor({ turnFlag: body.planMode === true, autonomy: matchedTopic ? effectivePolicyForTopic(db as never, { permission_policy: matchedTopic.permissionPolicy, project_path: matchedTopic.projectPath }) : undefined });
       turn.planMode = planMode;
       // Fast Mode: per-turn flag OR per-topic persisted preference. Either is
       // enough to opt in. Resolution into an actual model id happens after

@@ -130,11 +130,10 @@ describe("dal lettore fino alla colonna", () => {
 
     // Fine turno: esattamente il calcolo del dispatcher (recordUsage).
     const u1 = h.reader.read("topic:c");
-    const after = svc.recordAgentUsage({
+    const after = svc.raiseAgentUsage({
       taskId: task.id,
-      addMs: 1_000,
-      addTokens: Math.max(0, u1.billableTokens - usage0.billableTokens),
-      addCacheReadTokens: Math.max(0, u1.cacheReadTokens - usage0.cacheReadTokens),
+      tokens: Math.max(0, u1.billableTokens - usage0.billableTokens),
+      cacheReadTokens: Math.max(0, u1.cacheReadTokens - usage0.cacheReadTokens),
     });
     // 3k di coordinamento + 200k di lavoro delegato.
     expect(after.agentTokens).toBe(203_000);

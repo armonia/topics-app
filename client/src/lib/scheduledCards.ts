@@ -16,9 +16,9 @@ export const scheduledCardsApi = {
   create: (projectId: string, body: ScheduledCardInput) =>
     req<ScheduledCard>(base(projectId), { method: 'POST', body: JSON.stringify(body) }),
   update: (projectId: string, id: string, body: ScheduledCardInput) =>
-    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify(body) }),
   setEnabled: (projectId: string, id: string, enabled: boolean) =>
-    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
+    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', personGesture: true, body: JSON.stringify({ enabled }) }),
   remove: (projectId: string, id: string) =>
     req<{ ok: boolean }>(`${base(projectId)}/${encode(id)}`, { method: 'DELETE' }),
 };

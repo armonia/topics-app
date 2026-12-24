@@ -1,6 +1,7 @@
 /**
  * The journal of a detached native turn: one JSON line per `StreamHandler`
- * event, written by the turn's own process (`turn-host.ts`) and read back by
+ * event, written by the turn's own process (the Rust turn host,
+ * `native/turn-host`) and read back by
  * the server (`detached-turn.ts`).
  *
  * WHY A JOURNAL. A native turn used to run inside the server process, so a
@@ -25,8 +26,6 @@ import { detectUserInputRequest } from "../ask-user-detector";
 import type { StreamHandler } from "../types";
 import type { ToolSpec } from "./tools";
 
-export const JOURNAL_VERSION = 1;
-
 /** One line of the journal. `e` is the event; the rest is its payload. */
 export type JournalEvent =
   /** `model`: what the turn runs on, so a server that finds it after a restart prices it right. */
@@ -42,6 +41,8 @@ export type JournalEvent =
   | { e: "tool_args"; id: string; args: unknown; partial?: boolean }
   | { e: "tool_activity"; id: string }
   | { e: "retry"; info: { attempt: number; maxAttempts: number; delayMs: number; reason: string } }
+  /** The API refused the call; the wait or the change of account is decided next, and said by `retry`. */
+  | { e: "refused"; reason: string }
   | { e: "tool_result"; id: string; r: string; err?: boolean }
   | { e: "ask"; id: string; name: string; schema?: unknown; input?: unknown }
   | { e: "compaction"; m: unknown }
@@ -115,7 +116,9 @@ export const ACTIVITY_EVERY_MS = 500;
 
 /**
  * A `StreamHandler` that writes each event as a journal line.
- * `write` gets one complete line, newline included.
+ * `write` gets one complete line, newline included. Only tests use it now
+ * that the Rust host writes the journal.
+ * @knipignore
  */
 export function journalingHandler(
   write: (line: string) => void,
@@ -240,6 +243,7 @@ export function journalReader(
       case "tool_args": h.onToolArgsUpdate?.(ev.id, ev.args as never, ev.partial ? { partial: true } : undefined); return;
       case "tool_activity": h.onToolActivity?.(ev.id); return;
       case "retry": h.onRetry?.(ev.info); return;
+      case "refused": h.onRefused?.(ev.reason); return;
       case "tool_result": h.onToolResult(ev.id, ev.r, ev.err); return;
       case "ask": {
         // The Rust host sends the raw input: the schema comes from the same detector the in-process loop uses.

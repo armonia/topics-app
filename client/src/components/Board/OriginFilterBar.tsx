@@ -10,6 +10,7 @@
  * filters as they are, so a chip never reads 0 because of itself. With Done
  * hidden a choice shows no closed card, so none is counted.
  */
+import '../../lib/i18n-board-words';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, EyeOff, Hash, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';

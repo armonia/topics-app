@@ -9,6 +9,7 @@
  * one every 5 minutes, from one async `ps` that never holds the loop.
  */
 import { listSessionCliPids } from "../providers/session-pids";
+import { readProcTableText } from "./process-tree";
 
 export const LOAD_TOP_THRESHOLD = 24;
 export const LOAD_TOP_INTERVAL_MS = 5 * 60_000;
@@ -72,18 +73,9 @@ export function loadTopLine(now: Date, load1: number, groups: LoadTopGroup[]): s
   return `${now.toISOString()} [LOAD-TOP] load1=${load1.toFixed(2)} ${body}`;
 }
 
-/** One `ps`, async, with its own deadline: on timeout only that child is killed (one signal, no group walk). */
-export async function readPsTable(): Promise<string> {
-  const proc = Bun.spawn(["ps", "-axo", "pid=,ppid=,pcpu=,command="], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: PS_DEADLINE_MS, killSignal: "SIGKILL" });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<string>((resolve) => {
-    timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } resolve(""); }, PS_DEADLINE_MS);
-  });
-  try {
-    return await Promise.race([new Response(proc.stdout).text(), deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** The same bounded `ps` reader as the process-tree cache: one child, one deadline, one signal. */
+export function readPsTable(): Promise<string> {
+  return readProcTableText(["ps", "-axo", "pid=,ppid=,pcpu=,command="], PS_DEADLINE_MS);
 }
 
 /** Returns the function the sampler calls on every stall line: it logs at most once per interval. */

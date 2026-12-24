@@ -1,4 +1,4 @@
-import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, type ReactNode } from 'react';
+import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { attentionOf, useAttentionRows, useAttentionStore } from '../state/attention';
 import { boardLitCards, describeProjectAttention, projectAttention, projectAttentionChildren } from '../state/attentionRollups';
 import { chromeAttentionSubjects, notificationsToWithdraw, trayChatItems, type ChromeSubject } from '../state/attentionTotal';
@@ -10,22 +10,40 @@ import { useBoardTasks } from '../lib/boardTasksStore';
 import { trayBoardGroups, trayAgentStates } from '../../../shared/tray-board';
 import { isMainWindow } from '../lib/windowRole';
 import { useT } from './useT';
-import { estimatesByProject } from '../../../shared/task-countdown';
+import { cardClock } from '../../../shared/work-measure';
 import { workLine } from '../lib/workLine';
 import { useMachinesOverview } from './useMachinesOverview';
 import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellOpenQuestion, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellGroups, bellTone, bellTotal, questionsOfLiveChats, type BellGroup, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
 import { useQuestionsToAnswer } from './useQuestionsToAnswer';
+import { useSystemHealth } from '../state/systemHealth';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
 const BellHubSource = lazy(() => import('./BellHubSource'));
+
+/**
+ * The time by the minute, for the menu of the tray: it is read with the window
+ * hidden, when the shared clock of the visible rows is stopped. Still with no
+ * card at work.
+ */
+function useMinuteClock(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const read = () => setNow(Date.now());
+    const first = setTimeout(read, 0); // `now` is as old as the last card at work
+    const timer = setInterval(read, 60_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [running]);
+  return now;
+}
 
 /**
  * THE BELL'S LEDGER: the rows of «Ora» and their total, computed once for the
@@ -101,16 +119,14 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   // the menu (order, exclusions, title cut) is decided and tested in
   // `shared/tray-board`. Here it is read and shipped.
   const boardTasks = useBoardTasks();
+  const now = useMinuteClock(boardTasks.some((t) => t.status === 'in_progress' && !!t.workSince));
   const boardGroups = useMemo(() => {
-    // The same countdown the cards draw, from the same history of closed cards.
-    const estimates = estimatesByProject(boardTasks);
     return trayBoardGroups(boardTasks, {
       lit: boardLitCards(attention, boardTasks, null).map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? '', reason: c.reason })),
-      runningSuffix: (t) => workLine(tr, {
-        basis: estimates.get(t.projectId), elapsedMs: t.agentMs ?? 0, stepsDone: t.subtaskDoneCount, stepsTotal: t.subtaskCount,
-      }),
+      // The same countdown the cards draw, from the same clock.
+      runningSuffix: (t) => workLine(tr, { clock: cardClock(t), now }),
     });
-  }, [boardTasks, attention, tr]);
+  }, [boardTasks, attention, tr, now]);
   // The agents by state, for the strip's left group: counted from the same rows.
   const agentStatesKey = useMemo(() => {
     const subjects = { working: 0, needsYou: 0, error: 0 };
@@ -135,13 +151,12 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const hubPart = useBellHubPart();
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
-  const asked = useQuestionsToAnswer(useMemo(() => openQuestions.flatMap((question): BellOpenQuestion[] => {
-    const chat = Object.values(topics).find((t) => t.id === question.topicId && !t.archived);
-    return chat ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
-  }), [openQuestions, topics]));
+  const asked = useQuestionsToAnswer(useMemo(() => questionsOfLiveChats(openQuestions, topics), [openQuestions, topics]));
+  // The agents' health problems: Topics' own, so they are listed with or without the hub.
+  const { problems } = useSystemHealth();
   const bell = useMemo((): BellLedger => {
     const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked);
+    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked, problems ?? []);
     return {
       model, groups, total: bellTotal(groups), tone: bellTone(groups),
       decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
@@ -149,7 +164,7 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, problems]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.

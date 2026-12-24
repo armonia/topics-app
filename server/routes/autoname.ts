@@ -1,10 +1,13 @@
 import type { AppContext, RouteHandler, Topic } from "../types";
 import type { AIProvider } from "../providers";
 import { isGlobalOrchestratorTopic } from "../services/global-orchestrator-session";
+import { readableAnswers } from "../../shared/open-questions";
 
 export interface AutoNameDeps {
   resolveProvider: (topic?: Topic | null) => AIProvider;
   detectProjectPathFromMessages: (messages: { role: string; content: string }[]) => string | null;
+  /** The one binding gateway: nobody signs this bind, so it never loosens the chat. */
+  bindTopicToProject: (topicId: string, targetDir: string) => boolean;
 }
 
 /**
@@ -17,7 +20,7 @@ export interface AutoNameDeps {
  */
 export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): RouteHandler {
   const { json, getTopicById, loadLocalMessages, saveSingleTopic, broadcastToAll, slugify, matchRoute } = ctx;
-  const { resolveProvider, detectProjectPathFromMessages } = deps;
+  const { resolveProvider, detectProjectPathFromMessages, bindTopicToProject } = deps;
 
   return async function autoNameRouter(_req: Request, _url: URL, pathname: string, method: string): Promise<Response | null> {
     const params = matchRoute(pathname, "/api/topics/:id/auto-name");
@@ -48,17 +51,14 @@ export function createAutoNameRouter(ctx: AppContext, deps: AutoNameDeps): Route
         // sets projectPath, the loser sees the field already populated.
         const freshTopic = getTopicById(params.id);
         if (freshTopic && !freshTopic.projectPath && !isGlobalOrchestratorTopic(ctx.db, freshTopic.id)) {
-          freshTopic.projectPath = suggestedProject;
-          freshTopic.updatedAt = new Date().toISOString();
-          saveSingleTopic(freshTopic);
-          broadcastToAll({ type: "topic:updated", topic: freshTopic });
+          bindTopicToProject(freshTopic.id, suggestedProject);
         }
       }
 
       // Background: ask AI for a smart title (single user message to avoid gateway session issues)
       const topicId = params.id;
       const recentMsgs = localMsgs.slice(-4);
-      const conversationSummary = recentMsgs.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content.slice(0, 150)}`).join('\n');
+      const conversationSummary = recentMsgs.map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${readableAnswers(m.content).slice(0, 150)}`).join('\n');
       (async () => {
         try {
           const aiTopicEarly = getTopicById(topicId);
