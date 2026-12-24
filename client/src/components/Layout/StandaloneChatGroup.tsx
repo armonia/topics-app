@@ -3,6 +3,7 @@ import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, PanelTab, CompactionMarker } from '../../types';
+import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
@@ -120,7 +121,7 @@ interface StandaloneChatGroupProps {
   chatError: Record<string, string | null>;
   sendWS: (msg: WSMessage) => void;
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
-  onUpdateTopic: (id: string, data: UpdateTopicRequest) => Promise<Topic | null>;
+  onUpdateTopic: (id: string, data: UpdateTopicRequest, options?: GestureOptions) => Promise<Topic | null>;
   onToggleSidebar?: () => void;
   /**
    * IL TELEFONO NON DISEGNA LA STRISCIA DELLE TAB.
@@ -1305,7 +1306,7 @@ export function StandaloneChatGroup({
             topic={settingsTopic}
             isOpen={!!settingsTopicId}
             onClose={() => setSettingsTopicId(null)}
-            onUpdate={onUpdateTopic}
+            onUpdate={(id, data) => onUpdateTopic(id, data, { personGesture: true })}
           />
         </Suspense>
       )}

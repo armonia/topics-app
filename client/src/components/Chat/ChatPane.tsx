@@ -368,9 +368,10 @@ function ChatPaneComponent({
   }, [draftKey]);
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   // Niente sfratto mentre c'è roba non ancora salvata da nessuna parte. Bozza,
-  // coda e scroll sono già persistiti e sopravvivono da soli; questi tre no, e
+  // coda e scroll sono già persistiti e sopravvivono da soli; questi no, e
   // uno smontaggio li perderebbe in silenzio.
-  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0 || editingMessage !== null);
+  usePaneHold(pendingImages.length > 0 || pendingFiles.length > 0 || mentionedFiles.length > 0
+    || editingMessage !== null || replyingTo !== null || uploading);
   const { fastMode, providerOverride, providerOnly, effort, topicsRouting, autonomy, setAutonomy, isDraftTopic, handleTopicsRoutingChange, handleProviderOverrideChange, handleProviderOnlyChange, handleEffortChange, defaultProviderLabel, pinnedModel, toggleFastMode, handleAutonomyChange } = useComposerPicks({ topic, onUpdateTopic, toast });
   const [othersTyping, setOthersTyping] = useState(false);
   const [othersTypingText, setOthersTypingText] = useState('');

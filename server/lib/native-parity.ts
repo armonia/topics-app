@@ -426,6 +426,22 @@ const MIN_MAX_TOKENS = 1_024;
 const MAX_MAX_TOKENS = 128_000;
 
 /**
+ * Max output of the synchronous Messages API, for the models below 128k. Source:
+ * https://platform.claude.com/docs/en/about-claude/models/overview (read
+ * 2026-12-23). A model with no row takes 128k, as every release since 4.6 does.
+ */
+const SMALLER_MAX_OUTPUT: ReadonlyArray<[RegExp, number]> = [
+  [/(?:opus|sonnet|haiku)-4-5(?!\d)|sonnet-4(?:-0)?(?:-\d{8})?$|3-7-sonnet/, 64_000],
+  [/opus-4(?:-[01])?(?:-\d{8})?$/, 32_000],
+  [/3-5-haiku/, 8_192],
+];
+
+export function modelMaxOutputTokens(model: string): number {
+  const bare = model.trim().toLowerCase().replace(/\[[^\]]*\]$/, "");
+  return SMALLER_MAX_OUTPUT.find(([re]) => re.test(bare))?.[1] ?? MAX_MAX_TOKENS;
+}
+
+/**
  * A user-set cap, kept inside what the API accepts. `undefined`, NaN or a
  * non-positive value means "nobody set one" and falls back to the default:
  * a setting typed wrong must not turn into a request the API refuses.

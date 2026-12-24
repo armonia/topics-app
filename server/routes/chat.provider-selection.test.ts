@@ -1,4 +1,4 @@
-/** @covers MP-API-01, MSEL-06 */
+/** @covers MP-API-01, MSEL-06, CHAT-FORK-06 */
 import { expect, test } from "bun:test";
 import { createChatRouter } from "./chat";
 import { resolveTopicProvider } from "../providers/resolve-topic-provider";
@@ -151,4 +151,48 @@ test("the legacy chat bound to the engine itself, engine down: the one 409 left,
   expect(response?.status).toBe(409);
   expect(await response!.json()).toMatchObject({ code: "topics_routing_incompatible", provider: "topics" });
   expect(counter.appended).toBe(0);
+});
+
+/** A chat pinned to the engine, with or without a list, and what the route did with one message. */
+async function sendTo(topic: Record<string, unknown>, body: Record<string, unknown>) {
+  const counter = { appended: 0 };
+  const known = Object.fromEntries(["topics", "claude-code", "openai"].map((name) => [name, { name, connected: true, reattach: () => {} }]));
+  const recorder = recordingResolver((t) => routingResolver(known, ["claude-opus-5"])(t));
+  const byName: string[] = [];
+  const router = createChatRouter(routeCtx({ id: "t4", model: "claude-opus-5", topicsRouting: null, ...topic }, counter), {
+    resolveProvider: recorder.resolve as never,
+    // Stops the route here, as the recorder does: what follows is the turn itself.
+    resolveProviderByName: (name: string) => { byName.push(name); throw new Error("stop after resolution"); },
+    browserNavigatedTopics: new Set(), WORKSPACE_DIR: "/tmp",
+  } as unknown as Parameters<typeof createChatRouter>[1]);
+  const response = await send(router, { sessionKey: "topic:t4", ...body });
+  return { status: response!.status, code: (await response!.json() as { code?: string }).code, appended: counter.appended, resolvedTo: recorder.resolvedTo, byName };
+}
+
+const refusedLimited = { status: 409, code: "limited_chat", appended: 0, resolvedTo: [], byName: [] };
+
+test.each([["a turn", {}], ["a reattach", { mode: "reattach" }]])("a limited chat refuses %s on another provider, before anything is stored or asked", async (_what, mode) => {
+  for (const tools of [["read_file"], []]) {
+    for (const provider of ["claude-code", "openai"]) {
+      expect(await sendTo({ provider: "topics", tools }, { ...mode, provider })).toEqual(refusedLimited);
+    }
+  }
+});
+
+test("a limited chat whose pin was moved elsewhere runs nothing there", async () => {
+  expect(await sendTo({ provider: "openai", tools: ["read_file"] }, {})).toEqual(refusedLimited);
+});
+
+test("a limited chat goes on with the engine named, with none, and with a model the engine does not list", async () => {
+  for (const body of [{ provider: "topics" }, {}, { model: "claude-sonnet-5" }]) {
+    const sent = await sendTo({ provider: "topics", tools: ["read_file"] }, body);
+    expect(sent.code).toBe("provider_unavailable");
+    expect(sent.resolvedTo).toEqual(["topics"]);
+  }
+  expect((await sendTo({ provider: "topics", tools: [] }, { mode: "reattach", provider: "topics" })).byName).toEqual(["topics"]);
+});
+
+test("a chat without a list takes another provider for one message, and for a reattach, as before", async () => {
+  expect((await sendTo({ provider: "topics" }, { provider: "openai" })).resolvedTo).toEqual(["openai"]);
+  expect((await sendTo({ provider: "topics" }, { mode: "reattach", provider: "claude-code" })).byName).toEqual(["claude-code"]);
 });
