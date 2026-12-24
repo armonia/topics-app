@@ -22,7 +22,7 @@ use topics_server_native_agent::session::provider::{Fleet, KeepAlive, ProviderDe
 use topics_server_native_agent::session::{Detached, NativeProvider, ProviderConfig};
 use topics_server_native_agent::tools::deps::RoundUsage;
 use topics_server_native_agent::tools::topics::TopicsArgs;
-use topics_server_native_agent::wiring::{tool_deps, ToolPorts, Wiring};
+use topics_server_native_agent::wiring::{tool_deps, GuardPorts, ToolPorts, Wiring};
 
 #[path = "access_fakes.rs"]
 mod access_fakes;
@@ -286,6 +286,7 @@ impl SteerTarget for NoSteer {
     fn close(&self, _: bool, _: bool) {}
 }
 
+#[async_trait::async_trait]
 impl SessionHost for Host {
     fn newest_sonnet(&self) -> String {
         "claude-sonnet-5-5".into()
@@ -320,7 +321,7 @@ impl SessionHost for Host {
     fn session_workspace(&self, bound: Option<&str>, _: &str) -> Option<String> {
         bound.map(str::to_owned)
     }
-    fn ensure_isolated_workspace(&self, _: Option<&str>, _: &str) -> Result<(), String> {
+    async fn ensure_isolated_workspace(&self, _: Option<&str>, _: &str) -> Result<(), String> {
         Ok(())
     }
     fn host_guards(&self) -> Value {
@@ -385,6 +386,41 @@ impl SessionHost for Host {
 
 /// Everything else outside the crate, answering nothing.
 pub struct Nothing;
+
+impl ProcessTree for Nothing {
+    fn kill_tree(&self, pid: u32) {
+        if let Some(pid) = i32::try_from(pid).ok().filter(|p| *p > 0) {
+            #[cfg(unix)]
+            // SAFETY: a plain signal to the group of a child this test started.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+            #[cfg(not(unix))]
+            let _ = pid;
+        }
+    }
+}
+
+impl HostFacts for Nothing {
+    fn production_root(&self) -> Option<String> {
+        None
+    }
+    fn worktree_root(&self) -> String {
+        String::new()
+    }
+    fn deletable_folders_setting(&self) -> Option<String> {
+        None
+    }
+    fn app_data_dir(&self) -> String {
+        String::new()
+    }
+}
+
+impl ProtectedRoots for Nothing {
+    fn is_protected_root(&self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+}
 
 impl ClaudeModels for Nothing {
     fn parse(&self, _: &str) -> Option<(String, u32)> {
@@ -558,7 +594,12 @@ impl World {
 
     fn tool_ports(&self) -> ToolPorts {
         let none = Arc::new(Nothing);
-        ToolPorts { topics: none.clone(), heavy: none.clone(), commands: none.clone(), memo: none.clone(), server: none }
+        ToolPorts { topics: none.clone(), heavy: none.clone(), commands: none.clone(), memo: none.clone(), server: none.clone(), processes: none }
+    }
+
+    fn guard_ports(&self) -> GuardPorts {
+        let none = Arc::new(Nothing);
+        GuardPorts { facts: none.clone(), protected: none, live: None }
     }
 
     pub fn provider(&self) -> NativeProvider {
@@ -578,7 +619,7 @@ impl World {
             images: none.clone(),
             access: self.access(None),
             fleet: none,
-            tools: tool_deps(self.tool_ports(), self.detached.clone()),
+            tools: tool_deps(self.tool_ports(), self.guard_ports(), self.detached.clone()),
             detached: self.detached.clone(),
             db: topics_server_core::Db::new(None, Vec::new()),
             keep_alive,
@@ -588,7 +629,7 @@ impl World {
 }
 
 pub async fn run_wired_turn(w: &World, api: &FakeApi, workspace: &Path, handler: Arc<Heard>) -> Vec<AgentMessage> {
-    let wiring = Wiring { access: w.access(Some(api.url.clone())), fleet: None, tools: tool_deps(w.tool_ports(), w.detached.clone()) };
+    let wiring = Wiring { access: w.access(Some(api.url.clone())), fleet: None, tools: tool_deps(w.tool_ports(), w.guard_ports(), w.detached.clone()), guards: w.guard_ports() };
     let engine = Engine { host: Arc::new(Nothing), deps: Arc::new(wiring), client: reqwest::Client::new() };
     let mut history = vec![AgentMessage { role: ChatRole::User, content: Content::Text("read it".into()) }];
     let mut options = AgentTurnOptions { model: "claude-sonnet-5-5".into(), ..AgentTurnOptions::default() };
