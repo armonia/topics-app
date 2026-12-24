@@ -4137,6 +4137,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "topics-server-chat",
  "topics-server-core",
 ]
 
@@ -4173,6 +4174,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-server-chat",
  "topics-server-core",
  "uuid",
 ]
@@ -4683,6 +4685,7 @@ dependencies = [
  "topics-server-files",
  "topics-server-native-agent",
  "topics-server-shared",
+ "topics-server-tasks",
  "uuid",
 ]
 
