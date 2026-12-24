@@ -12,6 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { gitEnv } from "../../tests/setup/bun-test-preload";
 import { RUST_QUIET_HOURS, spaceEntries } from "../lib/disk-space-entries";
 import { buildFolders } from "../lib/disk-space-rust";
 import { readMachineUse, type MachineUse } from "../lib/disk-space-use";
@@ -264,7 +265,7 @@ test("the folders are those of the known checkouts, the environment and Cargo's 
   const repo = crate("repo");
   crate("repo/native/tool");
   checkouts = [repo];
-  for (const argv of [["init", "-q"], ["add", "-A"]]) expect(Bun.spawnSync(["git", "-C", repo, ...argv]).exitCode).toBe(0);
+  for (const argv of [["init", "-q"], ["add", "-A"]]) expect(Bun.spawnSync(["git", "-C", repo, ...argv], { env: gitEnv() }).exitCode).toBe(0);
   const wanted = ["repo/target", "repo/native/tool/target", "from-config", "from-home", "from-env", "shared"].map((d) => join(root, d));
   for (const dir of [...wanted, join(root, "repo", "stray", "target")]) mkdirSync(dir, { recursive: true });
   put(join(repo, "native", ".cargo", "config.toml"), '[build]\ntarget-dir = "../../from-config"\n');
