@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { MeterWork } from '../../lib/meterReading';
 import IT from '../../lib/i18n-it';
+import EN from '../../lib/i18n-en';
 import { meterReading } from '../../lib/meterReading';
 import { meterText, meterWhy } from '../../lib/meterText';
 import { WorkMeter } from './WorkMeter';
@@ -27,7 +28,9 @@ describe('the words', () => {
     [worked(83), '83 min di 65 min, prima erano 40 min, 18 min oltre'],
     [worked(27, { state: 'done' }), '27 min di 40 min, 13 min in meno'],
     [worked(71, { state: 'done' }), '71 min di 40 min, 31 min in più'],
-    [worked(18, { state: 'failed' }), '18 min di 40 min, fermato'],
+    [worked(18, { state: 'failed' }), '18 min di 40 min, fallito'],
+    // The minute the estimate is reached: a figure under one is exact, no «about» in front of it.
+    [worked(65), '65 min di 65 min, prima erano 40 min, ancora <1 min'],
     [worked(14, { clock: { bookedMs: 14 * MIN } }), '14 min, senza stima'],
     // Past a hundred minutes the hours come out, on every figure of the measure.
     [worked(112), '1 h 52 di 1 h 05, prima erano 40 min, 47 min oltre'],
@@ -37,6 +40,15 @@ describe('the words', () => {
     const work = worked(18, { state: 'still', held: { since: '2026-12-24T10:00:00Z', reason: 'question' } });
     expect(say(work, 12)).toBe('18 min di 40 min, fermo da 12 min');
     expect(meterWhy(tr, work, meterReading(work, 0))).toBe('Fermo su una domanda. Il tempo di lavoro non corre. 7 lavori simili su 10 finiscono entro 40 min.');
+  });
+
+  test('without an estimate it says so, and guesses no reason', () => {
+    const plain = worked(14, { clock: { bookedMs: 14 * MIN } });
+    expect(meterWhy(tr, plain, meterReading(plain, 0))).toBe('Questo lavoro è partito senza una stima.');
+  });
+
+  test('a failure has the same word as the chip of the board, in both languages', () => {
+    for (const words of [IT, EN] as Array<Record<string, string>>) expect(words['meter.failed']).toBe(words['board.dispatch.failed']);
   });
 
   test('a revision says when and why, and claims no share it does not have', () => {

@@ -50,6 +50,9 @@ test('a card says its state from its column, its dispatch and its clock', () => 
   expect(state({ status: 'in_progress' })).toBe('still');
   expect(state({ status: 'in_progress', dispatchState: 'failed' })).toBe('failed');
   expect(state({ status: 'review' })).toBe('done');
+  // Handed over while its column still says in progress: finished, not stopped. Taken up again, it works.
+  expect(state({ status: 'in_progress', dispatchState: 'delivered' })).toBe('done');
+  expect(state({ status: 'in_progress', dispatchState: 'delivered', workSince: since })).toBe('working');
   // Closed by hand after a failure: it is done, like `taskCardPhase` says.
   expect(state({ status: 'done', dispatchState: 'failed' })).toBe('done');
 });
