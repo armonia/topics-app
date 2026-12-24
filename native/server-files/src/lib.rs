@@ -20,6 +20,7 @@ pub mod host;
 mod media;
 pub mod paths;
 mod scripts;
+pub mod served;
 mod trash;
 pub mod watch;
 

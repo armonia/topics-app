@@ -176,6 +176,9 @@ async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInf
         if let Some(res) = solo::before_the_bundle(&app, &req) {
             return res;
         }
+        if let Some(res) = crate::solo_static::answer(&app, req.method().clone(), req.uri().path().to_string()).await {
+            return res;
+        }
     }
     let uri = req.uri();
     match app.assets.answer(req.method(), uri.path(), uri.query(), req.headers()).await {
