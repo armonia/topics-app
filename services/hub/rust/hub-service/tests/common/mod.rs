@@ -2,7 +2,8 @@
 #![allow(dead_code)]
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 pub struct Proc(pub Child);
@@ -13,7 +14,31 @@ impl Drop for Proc {
     }
 }
 
+/// Held while a port probe is open and while a child starts. Tests of one binary are threads of one process: a child
+/// forked while another thread is probing inherits the probe socket until its exec, so the "free" port is still taken
+/// when its server binds it ("Address already in use"), `wait_up` connects to the ghost, and the test then reads an
+/// empty answer, a reset or a dead upstream. Every child of these tests starts through the helpers below.
+static FORK: Mutex<()> = Mutex::new(());
+
+fn no_fork() -> MutexGuard<'static, ()> {
+    FORK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn spawn(cmd: &mut Command) -> Child {
+    let _g = no_fork();
+    cmd.spawn().unwrap()
+}
+
+pub fn status(cmd: &mut Command) -> ExitStatus {
+    spawn(cmd).wait().unwrap()
+}
+
+pub fn output(cmd: &mut Command) -> Output {
+    spawn(cmd.stdout(Stdio::piped()).stderr(Stdio::piped())).wait_with_output().unwrap()
+}
+
 pub fn free_port() -> u16 {
+    let _g = no_fork();
     TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap()
 }
 
@@ -34,7 +59,7 @@ pub fn write(p: &Path, v: &str) {
 
 pub fn fake_anthropic() -> (Proc, u16) {
     let port = free_port();
-    let p = Proc(Command::new(env!("CARGO_BIN_EXE_fake-anthropic")).args(["--port", &port.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    let p = Proc(spawn(Command::new(env!("CARGO_BIN_EXE_fake-anthropic")).args(["--port", &port.to_string()]).stdout(Stdio::null()).stderr(Stdio::null())));
     wait_up(port);
     (p, port)
 }

@@ -95,6 +95,7 @@ import type { BoardFamilyLink } from '../../../shared/project-family';
 import { coalescedFetch } from './coalesceFetch';
 import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
+import type { GestureInit } from './shell/personGesture';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -860,7 +861,7 @@ export { projectIdForPath as boardIdForPath } from '../../../shared/board';
  * from several places (the global feed: useGlobalBoard's mount read and its
  * WebSocket-open re-read, 84 KB each) becomes one request within the window.
  */
-export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: number }): Promise<T> {
+export async function req<T>(path: string, init?: GestureInit, read?: { ttlMs: number }): Promise<T> {
   const fullInit = interfaceInit(init);
   const resp = read
     ? await coalescedFetch(`/api${path}`, fullInit, read)
@@ -868,7 +869,7 @@ export async function req<T>(path: string, init?: RequestInit, read?: { ttlMs: n
   return parseOrThrow<T>(resp);
 }
 
-function interfaceInit(init?: RequestInit): RequestInit {
+function interfaceInit(init?: GestureInit): GestureInit {
   return {
     ...init,
     headers: {
@@ -1458,7 +1459,7 @@ export const boardApi = {
   setWorkflowRules: (projectId: string, patch: WorkflowRulesRow) =>
     req<BoardWorkflowView>(`/boards/${enc(projectId)}/workflow`, { method: 'PUT', body: JSON.stringify(patch) }),
   updateSettings: (projectId: string, patch: BoardSettingsPatch) =>
-    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', body: JSON.stringify(patch) }),
+    req<BoardSettings>(`/boards/${enc(projectId)}/settings`, { method: 'PATCH', personGesture: true, body: JSON.stringify(patch) }),
   /**
    * Lo stato della modalità notturna di una board: accesa sì, ma sta dispacciando
    * o aspettando, e perché. Passa dallo STESSO calcolo del gate del dispatcher,

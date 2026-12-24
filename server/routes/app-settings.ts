@@ -73,6 +73,11 @@ function loosensAgentGuard(patch: Partial<AppSettings>): boolean {
   }
   // A new folder agents may delete widens what they can do; narrowing or clearing stays free.
   if ("agentDeletableFolders" in patch && widensErasableFolders(before.agentDeletableFolders, patch.agentDeletableFolders ?? null)) return true;
+  // A looser app-wide default (toward less control) is the person's, not an agent's.
+  if ("defaultPermissionPolicy" in patch) {
+    const control = ["ask", "review", "auto-apply", "yolo"];
+    if (control.indexOf(patch.defaultPermissionPolicy ?? "review") > control.indexOf(before.defaultPermissionPolicy ?? "review")) return true;
+  }
   return false;
 }
 
@@ -286,6 +291,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   memGateSwapGrowthMb: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MB_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MB) },
   memGateSwapGrowthMin: { kind: "int", clamp: (n) => clampInto(n, MEM_GATE_SWAP_GROWTH_MIN_RANGE, DEFAULT_MEM_GATE_SWAP_GROWTH_MIN) },
   // Folders agents may delete: every entry judged by path alone, one bad entry refuses the value (card 047a51be).
+  defaultPermissionPolicy: { kind: "string", allow: new Set<string>(["review", "ask", "auto-apply", "yolo"]) },
   agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
   // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.

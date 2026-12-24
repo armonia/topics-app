@@ -607,8 +607,16 @@ fn judge_command(c: &Command, st: &mut St) -> Reason {
         return Some(v);
     }
     let name_word = c.name.as_ref()?;
+    let values: Vec<&str> = std::iter::once(name_word).chain(&c.suffix).map(|w| w.value.as_str()).collect();
+    if crate::push_guard::rewrites_remote(&values) {
+        return Some(crate::push_guard::REASON_PUSH);
+    }
     let Some(name_value) = literal_word(name_word, st) else {
-        return if mentions_rm(slice(st.source, c.pos, c.end)) { Some(REASON_UNRESOLVED) } else { judge_opaque_run(&c.suffix, st, st.cwd.as_deref()) };
+        if mentions_rm(slice(st.source, c.pos, c.end)) {
+            return Some(REASON_UNRESOLVED);
+        }
+        // A lone `[` is `test`: its options and paths are not those of an unknown command.
+        return if name_word.text == "[" { None } else { judge_opaque_run(&c.suffix, st, st.cwd.as_deref()) };
     };
     let name = basename(&name_value);
     if matches!(name, "cd" | "pushd" | "popd") {

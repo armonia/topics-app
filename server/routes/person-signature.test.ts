@@ -11,6 +11,7 @@
  * @covers PERSON-SIG-04
  * @covers PERSON-SIG-05
  * @covers PERSON-SIG-11
+ * @covers PERSON-GESTURE-01
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -207,17 +208,25 @@ describe("PERSON-SIG-04: registering the key off macOS (the file store)", () => 
     };
     const k = newKey();
     // The first look at a boot only records: nothing changed that this process knows of.
-    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false });
+    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false, accepted: false });
+    // `accepted` is the reserved routes' own verdict on this caller: the person's mark, never an agent's.
+    const accepted = async (headers: Record<string, string>) => ((await (await call("GET", headers)).json()) as { accepted: boolean }).accepted;
+    expect(await accepted(INTERFACE_MARK)).toBe(true);
+    expect(await accepted({ ...INTERFACE_MARK, ...DAEMON_TOKEN })).toBe(false);
+    process.env.TOPICS_REQUIRE_PERSON_SIGNATURE = "1";
+    expect(await accepted(INTERFACE_MARK)).toBe(false);
+    delete process.env.TOPICS_REQUIRE_PERSON_SIGNATURE;
     expect((await call("POST", DAEMON_TOKEN, { publicKey: k.raw })).status).toBe(403);
     expect((await call("POST", INTERFACE_MARK, { publicKey: k.raw })).status).toBe(200);
     const got = await (await call("GET", {})).json() as { enrolled: boolean; fingerprint: string };
     expect(got.enrolled).toBe(true);
+    expect(await accepted(INTERFACE_MARK)).toBe(false);
     expect(got.fingerprint).toMatch(/^[0-9a-f]{16}$/);
     expect(JSON.stringify(got)).not.toContain(k.raw);
     expect(sent).toEqual([{ type: "person-key:changed", from: null, to: got.fingerprint }]);
     // A key that disappears from under the server is seen on the next read.
     clearTestKey();
-    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false });
+    expect(await (await call("GET", {})).json()).toEqual({ enrolled: false, fingerprint: null, codeChannel: false, accepted: false });
     expect(sent.at(-1)).toEqual({ type: "person-key:changed", from: got.fingerprint, to: null });
   });
 });

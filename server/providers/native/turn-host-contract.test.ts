@@ -1206,6 +1206,8 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
       "cap-prose": [{ text: "first part", cutBelow: ALWAYS }, { text: " and the rest" }],
       "cap-loop": ["a", "b", "c", "d", "e"].map((text) => ({ text, cutBelow: ALWAYS })),
       "cap-ceiling": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-user": [{ tools: echo, cutBelow: ALWAYS }],
+      "cap-prose-tool": [{ text: "first part", cutBelow: ALWAYS }, { text: " then a look.", tools: echo }, { text: " done" }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -1253,6 +1255,16 @@ describe("turn host pool protocol, a round cut by the output cap", () => {
     expect(caps).toEqual([1024, 1024]);
     expect(history.slice(1)).toEqual([text("assistant", "first part"), text("user", RESUME), text("assistant", " and the rest")]);
     expect(done).toMatchObject({ result: "first part and the rest", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("cut inside prose, then a tool round: the final text keeps the piece said before the call", async () => {
+    const { done } = await run("cap-prose-tool");
+    expect(done).toMatchObject({ result: "first part then a look. done", turnEnd: { end: "end_turn" } });
+  }, 40_000);
+
+  test("a user cap above the model's ceiling is lowered to it before the request", async () => {
+    const { caps } = await run("cap-user", { model: "claude-opus-4-1", maxTokens: 100_000 });
+    expect(caps.at(-1)).toBe(32_000);
   }, 40_000);
 
   test("the resumes are three a turn, and a cap already at the model's ceiling is not raised: the turn ends max_tokens", async () => {
