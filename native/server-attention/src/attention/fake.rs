@@ -84,7 +84,7 @@ impl AttentionPorts for Fake {
     fn mark_rows_seen(&self, subject: &str, before: Option<&str>) {
         self.log(json!(["markSeen", subject, before]));
     }
-    fn send_push(&self, payload: Value) -> Result<(), String> {
+    fn send_push(&self, payload: Value, _notice: crate::notices::types::NoticeType) -> Result<(), String> {
         self.log(json!(["push", payload]));
         Ok(())
     }

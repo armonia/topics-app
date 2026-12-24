@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use topics_server_attention::api::{
     badge_count, collect_needs_you, is_attention_subject, job_subject, record_subject_notice, resolve_dock_count, resolve_finished_seen_after_hours, terminal_id_of_subject, topic_id_of_subject, validate_waiting_open, AttentionStore, CardLookup, NotificationRecordInput, PushService, WaitingStore,
 };
+use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::notify::delivery::PushTransport;
 use topics_server_attention::api::HttpTransport;
 use topics_server_attention::notify::webpush::PushRequest;
@@ -220,10 +221,10 @@ impl AttentionPorts for StorePorts {
         log_table::mark_group_notifications_seen(&locked(&self.db), &SystemEnv, subject, before, js::now_ms());
     }
 
-    fn send_push(&self, payload: Value) -> Result<(), String> {
+    fn send_push(&self, payload: Value, notice: NoticeType) -> Result<(), String> {
         // Installed by the prefs wiring, after this one: asked when a push goes out.
         let push = self.app.upgrade().and_then(|app| app.services.find::<PushService>()).ok_or("not wired: server-prefs::PushService")?;
-        topics_server_attention::wiring::send_push(push, &self.runtime, payload)
+        topics_server_attention::wiring::send_push(push, &self.runtime, payload, notice)
     }
 
     fn describe(&self, subject: &str) -> Option<Value> {

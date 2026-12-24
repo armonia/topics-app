@@ -179,12 +179,24 @@ struct Link {
     armed: Option<Instant>,
 }
 
+/// How long a bridge that is still starting may take: its self-test alone can
+/// use three seconds on a loaded machine.
+const BRIDGE_START_DEADLINE: Duration = Duration::from_secs(15);
+
+struct BridgeStart {
+    spawn_error: Option<String>,
+    log_error: Option<String>,
+    exited: Arc<AtomicBool>,
+}
+
 pub struct BridgeClient {
     config: BridgeConfig,
     host: Arc<dyn BridgeHost>,
     link: Mutex<Link>,
     /// One connection attempt at a time.
     connecting: tokio::sync::Mutex<()>,
+    /// Why the last attempt failed, for the callers that waited on it.
+    start_failure: Mutex<Option<String>>,
     watchdog_started: AtomicBool,
     pub suppress_reconnect: AtomicBool,
     pub buffers: PendingBuffers,
@@ -222,6 +234,7 @@ impl BridgeClient {
                 armed: None,
             }),
             connecting: tokio::sync::Mutex::new(()),
+            start_failure: Mutex::new(None),
             watchdog_started: AtomicBool::new(false),
             suppress_reconnect: AtomicBool::new(false),
             buffers: PendingBuffers::default(),
@@ -317,37 +330,34 @@ impl BridgeClient {
         let waited = self.connecting.try_lock().is_err();
         let _guard = self.connecting.lock().await;
         if waited || self.is_ready() {
-            // As in the TypeScript, whoever waited does not start its own attempt.
-            return Ok(());
+            // Whoever waited does not start its own attempt: it failed for them
+            // too, and for the same reason.
+            return match lock(&self.start_failure).clone() {
+                Some(reason) if !self.is_ready() => Err(reason),
+                _ => Ok(()),
+            };
         }
+        *lock(&self.start_failure) = None;
         if self.try_connect().await {
             lock(&self.link).active = ActiveBridge::unknown("reused");
             self.note_bridge_process();
             return Ok(());
         }
-        self.spawn_and_connect().await?;
+        if let Err(reason) = self.spawn_and_connect().await {
+            *lock(&self.start_failure) = Some(reason.clone());
+            return Err(reason);
+        }
         self.note_bridge_process();
         Ok(())
     }
 
-    async fn spawn_and_connect(self: &Arc<Self>) -> Result<(), String> {
-        let config = &self.config;
-        let socket = &config.socket;
-        let bundled = (config.env)("TOPICS_PTY_BRIDGE_BIN").filter(|v| !v.is_empty());
-        let selection = match bundled {
-            Some(bin) => crate::ports::BridgeCommand { cmd: bin.clone(), args: vec![], reason: "override".into(), path: Some(bin) },
-            None => self.host.resolve_bridge_command(),
-        };
-        {
-            let mut link = lock(&self.link);
-            link.active = ActiveBridge { path: selection.path.clone(), ..ActiveBridge::unknown(&selection.reason) };
-        }
-        let log_path = bridge_log_path(socket, &config.platform, &config.tmp_dir);
+    fn spawn_bridge(&self, selection: &crate::ports::BridgeCommand, log_path: &str) -> BridgeStart {
+        let socket = &self.config.socket;
         // Stderr goes to a file, never inherited: the bridge outlives us.
-        let log = std::path::Path::new(&log_path)
+        let log = std::path::Path::new(log_path)
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(&log_path));
+            .and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(log_path));
         let (stderr, log_error) = match log {
             Ok(file) => (Stdio::from(file), None),
             Err(e) => (Stdio::null(), Some(e.to_string())),
@@ -363,26 +373,62 @@ impl BridgeClient {
             .env_clear()
             .envs(self.host.bridge_env());
         detach(&mut command);
+        let exited = Arc::new(AtomicBool::new(false));
         let spawn_error = match command.spawn() {
             Ok(mut child) => {
-                std::thread::spawn(move || child.wait());
+                let gone = exited.clone();
+                std::thread::spawn(move || {
+                    let status = child.wait();
+                    gone.store(true, Ordering::SeqCst);
+                    status
+                });
                 None
             }
             Err(e) => Some(e.to_string()),
         };
-        // The command holds the log file: drop it so only the child does.
-        drop(command);
+        // The command holds the log file: it drops here, so only the child does.
+        BridgeStart { spawn_error, log_error, exited }
+    }
 
-        let deadline = Instant::now() + Duration::from_secs(3);
+    async fn spawn_and_connect(self: &Arc<Self>) -> Result<(), String> {
+        let config = &self.config;
+        let socket = &config.socket;
+        let bundled = (config.env)("TOPICS_PTY_BRIDGE_BIN").filter(|v| !v.is_empty());
+        let selection = match bundled {
+            Some(bin) => crate::ports::BridgeCommand { cmd: bin.clone(), args: vec![], reason: "override".into(), path: Some(bin) },
+            None => self.host.resolve_bridge_command(),
+        };
+        {
+            let mut link = lock(&self.link);
+            link.active = ActiveBridge { path: selection.path.clone(), ..ActiveBridge::unknown(&selection.reason) };
+        }
+        let log_path = bridge_log_path(socket, &config.platform, &config.tmp_dir);
+        let deadline = Instant::now() + BRIDGE_START_DEADLINE;
+        let mut start = self.spawn_bridge(&selection, &log_path);
+        let mut restarted = false;
         while Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
-            if spawn_error.is_some() {
+            // A bridge that never started will not start during the remaining wait.
+            if start.spawn_error.is_some() {
                 break;
             }
+            // Read before the connect: a bridge that exits because a healthy one
+            // already owns the socket leaves a socket that answers.
+            let exited = start.exited.load(Ordering::SeqCst);
             if self.try_connect().await {
                 return Ok(());
             }
+            if !exited {
+                continue;
+            }
+            if restarted {
+                break;
+            }
+            // A bridge whose self-test fails exits to be started again, once.
+            restarted = true;
+            start = self.spawn_bridge(&selection, &log_path);
         }
+        let BridgeStart { spawn_error, log_error, .. } = start;
         let detail = bridge_failure_detail(spawn_error.as_deref(), last_log_line(&log_path).as_deref(), log_error.as_deref(), &log_path);
         Err(format!("Failed to connect to PTY bridge after spawning ({} --socket {socket}){detail}", selection.cmd))
     }
@@ -617,6 +663,75 @@ mod tests {
 
     fn config(socket: String) -> BridgeConfig {
         BridgeConfig { socket, platform: "linux".into(), tmp_dir: "/tmp".into(), env: Box::new(|_| None) }
+    }
+
+    /// A bridge command that is a shell script; the appended flags are ignored.
+    struct Scripted(String);
+    impl BridgeHost for Scripted {
+        fn register_fleet_socket(&self, _: &str, _: &str) {}
+        fn resolve_bridge_command(&self) -> BridgeCommand {
+            BridgeCommand { cmd: "/bin/sh".into(), args: vec!["-c".into(), self.0.clone()], reason: "checkout".into(), path: None }
+        }
+        fn bridge_env(&self) -> Vec<(String, String)> {
+            vec![("PATH".into(), "/usr/bin:/bin".into())]
+        }
+        fn identify_bridge(&self, _: &str) -> Option<(i64, String, String)> {
+            None
+        }
+        fn on_bridge_message(&self, _: Value) {}
+        fn reconcile(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+            Box::pin(async {})
+        }
+        fn broadcast_sessions(&self) {}
+        fn watchdog_step(&self, _: Instant, _: Instant, _: Instant, _: Option<Instant>) -> WatchdogStep {
+            WatchdogStep::Ok
+        }
+        fn log_bridge_recycle_kills(&self, _: &str) {}
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bridge-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_live_bridge_that_is_slow_to_listen_is_waited_for_and_spawned_once() {
+        let dir = scratch("slow");
+        let socket = dir.join("b.sock").to_string_lossy().into_owned();
+        let spawns = dir.join("spawns");
+        let client = BridgeClient::new(config(socket.clone()), Arc::new(Scripted(format!("echo x >> '{}'; sleep 6", spawns.display()))));
+        client.suppress_reconnect.store(true, Ordering::SeqCst);
+        let server = tokio::spawn(async move {
+            // Past the three seconds the wait used to be.
+            tokio::time::sleep(Duration::from_millis(4000)).await;
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            listener.accept().await.unwrap()
+        });
+        client.ensure().await.unwrap();
+        assert_eq!(std::fs::read_to_string(&spawns).unwrap(), "x\n");
+        drop(server.await.unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_bridge_that_dies_is_restarted_once_and_a_waiter_hears_why() {
+        let dir = scratch("dies");
+        let socket = dir.join("b.sock").to_string_lossy().into_owned();
+        let spawns = dir.join("spawns");
+        let script = format!("echo x >> '{}'; sleep 0.3; echo self-test failed >&2; exit 1", spawns.display());
+        let client = BridgeClient::new(config(socket), Arc::new(Scripted(script)));
+        let started = Instant::now();
+        let (first, second) = tokio::join!(client.ensure(), client.ensure());
+        let error = first.unwrap_err();
+        assert!(error.contains("self-test failed"), "{error}");
+        assert_eq!(second, Err(error));
+        assert_eq!(std::fs::read_to_string(&spawns).unwrap(), "x\nx\n");
+        assert!(started.elapsed() < Duration::from_secs(10), "waited the whole deadline");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]

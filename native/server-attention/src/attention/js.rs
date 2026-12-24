@@ -65,9 +65,14 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
-/// `Date.parse` for the ISO 8601 forms the server writes. A time with no zone is
-/// read as UTC (Bun reads it in the server's zone). Other forms give `None`.
+/// `Date.parse`: the ISO 8601 forms the server writes, where a time with no zone
+/// is read as UTC (Bun reads it in the server's zone); the free forms a person or
+/// a mail header writes as the inbox reads them.
 pub(crate) fn parse_date(s: &str) -> Option<i64> {
+    parse_iso(s).or_else(|| crate::inbox::js::date_parse(s))
+}
+
+fn parse_iso(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     let digits = |from: usize, len: usize| -> Option<i64> {
         let part = b.get(from..from + len)?;
@@ -135,6 +140,9 @@ mod tests {
         }
         assert_eq!(parse_date("2026-01-02T03:04:05+01:00"), parse_date("2026-01-02T02:04:05Z"));
         assert_eq!(parse_date("tomorrow"), None);
+        // Not ISO, and a date for `Date.parse`.
+        assert_eq!(parse_date("Fri, 2 Jan 2026 03:04:05 +0100"), parse_date("2026-01-02T02:04:05Z"));
+        assert_eq!(parse_date("January 2, 2026 03:04:05 GMT"), parse_date("2026-01-02T03:04:05Z"));
     }
 
     #[test]
