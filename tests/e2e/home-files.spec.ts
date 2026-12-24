@@ -162,10 +162,14 @@ test.describe("in the app on this computer", () => {
     await notice.getByRole("button").click();
     const compare = page.getByTestId("home-file-compare");
     await expect(compare).toContainText("the bowls are ready.");
-    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-compare.png" });
-    await page.setViewportSize({ width: 375, height: 812 });
-    await page.screenshot({ path: "test-results/visual-proof/home-files-unfinished-compare-375.png" });
-    await page.setViewportSize({ width: 1440, height: 900 });
+    // Another layout draws the tab again, and the comparison starts closed: the line is still there to open it.
+    for (const [width, height] of [[375, 812], [1440, 900]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(compare).toHaveCount(0);
+      await notice.getByRole("button").click();
+      await expect(compare).toContainText("the bowls are ready.");
+      await page.screenshot({ path: `test-results/visual-proof/home-files-unfinished-compare-${width}.png` });
+    }
     await notice.getByRole("button", { name: /text before|testo di prima/i }).click();
     await expect(compare).toContainText("the bowls are drying.");
     await notice.getByRole("button", { name: /you were saving|stavi salvando/i }).click();
