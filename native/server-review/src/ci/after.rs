@@ -515,15 +515,14 @@ impl QueueHooks for AfterHooks {
     }
     /// The board could not measure it, round after round: the mark closes, one
     /// note says so, the card stays done.
-    async fn abandon(&self, _project_id: &str, task_id: &str, why: &str) -> Option<()> {
+    async fn abandon(&self, _project_id: &str, task_id: &str, why: &str) -> Option<Got<()>> {
         let phase = self.0.upgrade()?;
         phase.settle_after(task_id, "faulted").await;
         let words = format!(
             "CI dopo il land non misurata, smetto di riprovare: {}. Il lavoro è già su main e la card resta chiusa; il guasto è della board, la CI di main lo misura comunque al push.",
             js::cut(why, 220)
         );
-        let _ = phase.d.board.add_comment(NewComment::service(task_id, words).replacing(&["CI non misurata"])).await;
-        Some(())
+        Some(phase.d.board.add_comment(NewComment::service(task_id, words).replacing(&["CI non misurata"])).await.map(|_| ()))
     }
     async fn bisect(&self, project_id: &str, task_ids: &[String]) -> Option<Culprits> {
         self.0.upgrade()?.bisect_after_land(project_id, task_ids).await

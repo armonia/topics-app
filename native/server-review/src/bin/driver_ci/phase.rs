@@ -359,6 +359,8 @@ impl IntegrationQueue for FakeQueue {
 
 type Hooks = Arc<std::sync::Mutex<HashMap<&'static str, Arc<dyn QueueHooks>>>>;
 
+// The unit hooks go through `none`, so every arm reads the same way.
+#[allow(clippy::unit_arg)]
 async fn hook(q: &dyn QueueHooks, step: &Value) -> Result<Value, String> {
     let (project, task, why) = (s(step, "project"), s(step, "task"), s(step, "why"));
     let tasks = strings(&step["tasks"]);
@@ -377,7 +379,13 @@ async fn hook(q: &dyn QueueHooks, step: &Value) -> Result<Value, String> {
         "onGreen" => none(q.on_green(task).await),
         "alreadyMerged" => json!(q.already_merged(project, task).await),
         "viaMergeQueue" => json!(q.via_merge_queue(project, task).await),
-        "abandon" => json!(q.abandon(project, task, why).await.is_some()),
+        "abandon" => match q.abandon(project, task, why).await {
+            Some(closed) => {
+                closed?;
+                json!(true)
+            }
+            None => json!(false),
+        },
         "bisect" => json!(q.bisect(project, &tasks).await.map(|c: Culprits| json!({"guilty": c.guilty, "why": c.why}))),
         other => return Err(format!("driver: unknown hook {other}")),
     })
@@ -397,6 +405,7 @@ async fn held(remote: &Remote, id: &str) -> Result<Task, String> {
     Ok(Board::get(remote, id, None).await?.ok_or("driver: no such card")?.task)
 }
 
+#[allow(clippy::unit_arg)]
 async fn step_of(phase: &CiPhase, hooks: &Hooks, remote: &Remote, step: &Value) -> Result<Value, String> {
     let (project, task) = (s(step, "project"), s(step, "task"));
     let options = LandOptions { recheck: step["recheck"] == true, force: step["force"] == true };
