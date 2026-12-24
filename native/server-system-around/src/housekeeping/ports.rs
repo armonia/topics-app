@@ -16,6 +16,25 @@ pub trait ProjectWatchHost: Send + Sync {
     fn broadcast(&self, frame: Value);
 }
 
+/// A host known only at run time, so the watchers can be asked for by type.
+impl<T: ProjectWatchHost + ?Sized> ProjectWatchHost for std::sync::Arc<T> {
+    fn reaches_protected_app_data(&self, path: &str) -> bool {
+        (**self).reaches_protected_app_data(path)
+    }
+    fn invalidate_git_cache(&self, path: &str) -> u64 {
+        (**self).invalidate_git_cache(path)
+    }
+    fn set_git_status_watcher(&self, path: &str, active: bool) {
+        (**self).set_git_status_watcher(path, active)
+    }
+    fn refresh_git_status(&self, path: &str, generation: u64) {
+        (**self).refresh_git_status(path, generation)
+    }
+    fn broadcast(&self, frame: Value) {
+        (**self).broadcast(frame)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiStateRow {
     pub key: String,
