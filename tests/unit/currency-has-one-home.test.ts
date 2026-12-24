@@ -34,6 +34,7 @@ const REAL_MONEY_LINES: Record<string, { line: RegExp; why: string }> = {
   "shared/views-format.ts": { line: /formatPrice\(|style: 'currency'/, why: "the same table" },
   "shared/views-util.ts": { line: /return '(EUR|USD)'/, why: "the same table" },
   "server/lib/native-subagent-spend.ts": { line: /const suffix = /, why: "the name of an environment variable" },
+  "server/providers/native/signal-guard.ts": { line: /awk .*substr\(\$0,2\)/, why: "an awk field in a shell script" },
   "server/lib/decide-yourself.ts": { line: /\\b\(spesa\|/, why: "a regex that recognises talk of money" },
 };
 
