@@ -228,8 +228,11 @@ test.describe("the column with twenty pieces of work", () => {
   });
 
   test("a sub-agent's row under its chat has its own line", async ({ page, request }) => {
-    const child = await createTopic(request, "Revisore dei testi", { parentId: topics[7] });
+    const child = await createTopic(request, "Revisore dei testi");
     try {
+      // The same link a spawned agent has with the chat that launched it.
+      const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { data: { parent: topics[7] }, headers: { "X-Topics-Action-Origin": "interface" } });
+      expect(moved.ok(), await moved.text()).toBe(true);
       await page.setViewportSize({ width: 1440, height: 1000 });
       let waiting = false;
       const agent = (id: string, parentTopicId: string, state: string) => ({
@@ -284,6 +287,7 @@ test.describe("the column with twenty pieces of work", () => {
   test("twenty stopped lines ask for nothing, twenty running ones for one step per tick", async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const WINDOW = 21_000;
+    // The first page of a browser is the fastest: compare the frames of these three only with that in mind.
     await open(page, request, { working: false });
     // The first window is the boot's own work: measured and thrown away.
     await cost(page, page.locator('[aria-label="Topics sidebar"]'), 3_000);
