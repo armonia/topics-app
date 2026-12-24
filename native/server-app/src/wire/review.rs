@@ -1946,6 +1946,9 @@ mod tests {
     fn repository(dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         git(dir, &["init", "-q", "-b", "main"]);
+        // The server's own merges must not depend on the runner's git identity.
+        git(dir, &["config", "user.name", "Test"]);
+        git(dir, &["config", "user.email", "test@example.invalid"]);
         std::fs::write(dir.join("work.txt"), "one\n").unwrap();
         git(dir, &["add", "work.txt"]);
         git(dir, &["commit", "-qm", "one"]);
