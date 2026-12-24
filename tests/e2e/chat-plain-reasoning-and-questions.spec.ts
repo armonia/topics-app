@@ -79,6 +79,12 @@ test.describe("Plain reasoning and readable questions", () => {
 
     const other = page.getByTestId("questions-deck").getByTestId("ask-other");
     const field = other.getByTestId("ask-other-input-0");
+    // The list ends above the free answer, which covers no option and paints no
+    // background of its own.
+    const list = await page.getByTestId("questions-deck").getByTestId("ask-form-body").boundingBox();
+    const box = await other.boundingBox();
+    expect(list!.y + list!.height).toBeLessThanOrEqual(box!.y + 0.5);
+    expect(await other.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     await field.scrollIntoViewIfNeeded();
     await expect(field).toBeInViewport({ ratio: 1 });
     await field.fill("only the builds older than a month, and tell me how much that frees");

@@ -277,6 +277,56 @@ function QuestionsForm({
       .join(', ');
   }
 
+  /* «Altro» — sempre disponibile, come vuole il contratto della SDK,
+                e con la casella SEMPRE APERTA: la risposta che le opzioni non
+                prevedono è quella che costa di più da dare, e farla precedere
+                da un pallino da spuntare è un ostacolo messo proprio lì.
+                Scrivere seleziona; svuotare annulla.
+
+                L'ECCEZIONE è la scelta su un piano. Lì dall'altra parte non c'è
+                nessun modello che legga la prosa: la risposta la interpretiamo
+                noi confrontandola con due etichette esatte
+                (`shared/plan-decision.ts`), quindi qualunque cosa scrivessi che
+                non sia «Approva ed esegui» varrebbe RIFIUTO — e il testo
+                scritto sparirebbe senza che nessuno lo legga. È la stessa
+                ragione per cui il composer non accetta prosa su questa domanda
+                (`answerFromText`): qui la si prende premendo.
+
+     In the deck it sits UNDER the scrolling list, never over it: no option
+     is covered, and on a narrow screen it stays within reach. */
+  function otherAnswer(q: AskUserQuestionItem) {
+    if (isPlanApprovalSchema({ kind: 'questions', questions: [q] })) return null;
+    const qIdx = questions.indexOf(q);
+    const inputType = q.multiSelect ? 'checkbox' : 'radio';
+    return (
+      <div data-testid="ask-other" key={`${toolCallId}-q-${qIdx}-other`} className="shrink-0">
+      <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+        <input
+          type={inputType}
+          name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
+          value={OTHER}
+          checked={picked(q.question, OTHER)}
+          onChange={() => toggle(q, OTHER)}
+          disabled={submitting}
+          className="mt-0.75"
+        />
+        <div className="flex-1 min-w-0">
+          <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
+          <textarea
+            value={otherText[q.question] || ''}
+            onChange={(e) => writeOther(q, e.target.value)}
+            disabled={submitting}
+            rows={2}
+            placeholder={tr('ask.answerPlaceholder')}
+            data-testid={`ask-other-input-${qIdx}`}
+            className="mt-1 w-full text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
+          />
+        </div>
+      </label>
+      </div>
+    );
+  }
+
   return (
     <form
       ref={formRef}
@@ -306,7 +356,7 @@ function QuestionsForm({
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className={inDeck ? 'flex flex-col gap-3 min-h-0 min-w-0 max-w-full' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
+      className={inDeck ? 'flex flex-col gap-3 min-h-0 min-w-0 max-w-full overflow-y-auto' : 'flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5'}
       data-testid={`tool-input-form-${toolCallId}`}
     >
       {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
@@ -319,7 +369,7 @@ function QuestionsForm({
           </span>
         )}
       </div>}
-      <div data-testid="ask-form-body" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1">
+      <div data-testid="ask-form-body" className={`${inDeck ? 'min-h-24' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}>
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
           Enter in here breaks the line instead of approving. */}
@@ -444,55 +494,13 @@ function QuestionsForm({
               });
             })()}
             </div>
-            {/* «Altro» — sempre disponibile, come vuole il contratto della SDK,
-                e con la casella SEMPRE APERTA: la risposta che le opzioni non
-                prevedono è quella che costa di più da dare, e farla precedere
-                da un pallino da spuntare è un ostacolo messo proprio lì.
-                Scrivere seleziona; svuotare annulla.
-
-                L'ECCEZIONE è la scelta su un piano. Lì dall'altra parte non c'è
-                nessun modello che legga la prosa: la risposta la interpretiamo
-                noi confrontandola con due etichette esatte
-                (`shared/plan-decision.ts`), quindi qualunque cosa scrivessi che
-                non sia «Approva ed esegui» varrebbe RIFIUTO — e il testo
-                scritto sparirebbe senza che nessuno lo legga. È la stessa
-                ragione per cui il composer non accetta prosa su questa domanda
-                (`answerFromText`): qui la si prende premendo. */}
-            {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
-            // In the deck the options scroll BEHIND the free answer, so it stays
-            // within reach on a narrow screen. Not on a very short one, where it
-            // would cover the options.
-            <div data-testid="ask-other" className={inDeck ? 'bottom-0 bg-app-bg [@media(min-height:560px)]:sticky' : undefined}>
-            <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
-              <input
-                type={inputType}
-                name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
-                value={OTHER}
-                checked={picked(q.question, OTHER)}
-                onChange={() => toggle(q, OTHER)}
-                disabled={submitting}
-                className="mt-0.75"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
-                <textarea
-                  value={otherText[q.question] || ''}
-                  onChange={(e) => writeOther(q, e.target.value)}
-                  disabled={submitting}
-                  rows={2}
-                  placeholder={tr('ask.answerPlaceholder')}
-                  data-testid={`ask-other-input-${qIdx}`}
-                  className="mt-1 w-full text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
-                />
-              </div>
-            </label>
-            </div>
-            )}
+            {!inDeck && otherAnswer(q)}
           </div>
         </fieldset>
         );
       })}
       </div>
+      {inDeck && (stepped ? [current] : questions).map(otherAnswer)}
       {error && (
         <div className="shrink-0 text-compact text-red-500 bg-red-500/5 rounded px-2 py-1">{error}</div>
       )}

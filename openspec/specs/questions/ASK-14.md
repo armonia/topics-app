@@ -4,7 +4,8 @@ La descrizione dello strumento `ask_user_question` SHALL chiedere domande
 comprensibili da sole, senza rimandi a testo che il pannello non mostra. Nel
 mazzo la domanda SHALL usare il ruolo `title`, le opzioni `body-lg`, le
 descrizioni `prose` attenuato; «Altro», con la sua casella aperta, SHALL essere
-raggiungibile anche a 375 px. La domanda SHALL comparire anche se nasce mentre
+raggiungibile anche a 375 px, e sta sotto
+l'elenco delle opzioni senza coprirne nessuna. La domanda SHALL comparire anche se nasce mentre
 Topics è in secondo piano (entrata spenta sotto `.anims-paused`). La riga dello
 strumento SHALL mostrare un nome tradotto, mai quello grezzo.
 
@@ -21,4 +22,4 @@ strumento SHALL mostrare un nome tradotto, mai quello grezzo.
 - **GIVEN** una domanda con quattro opzioni e descrizioni lunghe
 - **WHEN** la chat è larga 375 px
 - **THEN** «Altro» e la sua casella SHALL essere raggiungibili, senza scorrimento orizzontale
-
+- **AND** l'elenco SHALL finire sopra «Altro», che non ha un fondo proprio
