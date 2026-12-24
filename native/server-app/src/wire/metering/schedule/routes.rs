@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::response::Response;
+use axum::http::{header, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{any, MethodRouter};
 use axum::Router;
 use serde_json::{json, Value};
@@ -29,6 +30,20 @@ pub fn router(schedule: Arc<Schedule>) -> Router<Ctx> {
         .route("/api/scheduled-jobs/", jobs())
         .route("/api/scheduled-jobs/{*rest}", jobs())
         .route("/api/cron/{*rest}", jobs())
+        .route("/api/system/power", power(schedule.clone()))
+}
+
+/// The wake half of `routes/system-health.ts`: any other method is Bun's plain 404.
+fn power(schedule: Arc<Schedule>) -> MethodRouter<Ctx> {
+    any(move |req: Request| {
+        let status = lock(&schedule.wake_status).clone();
+        async move {
+            match *req.method() {
+                Method::GET => Reply::json(json!({ "scheduleWake": status })),
+                _ => (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/plain;charset=utf-8")], "Not Found").into_response(),
+            }
+        }
+    })
 }
 
 /// `URLSearchParams`: `+` is a space and a broken escape stays as written.
