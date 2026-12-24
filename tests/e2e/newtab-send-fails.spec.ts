@@ -10,7 +10,7 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
-import { closeAllBrowserContexts, createTopic, deleteTopic, resetProjectPanes, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
+import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { hermetic } from "./fixtures/hermetic";
 import { mkdirSync } from "node:fs";
@@ -133,8 +133,37 @@ test("a slow server: the message on its way is not also in the chat's field", as
     look();
   }));
   expect(seen).toEqual([""]);
+  // Written meanwhile: neither of the two texts is lost.
+  await composer(page).fill("e aggiungi la data");
   release();
-  await expect(composer(page), "refused in the end: it comes back").toHaveValue(TEXT, { timeout: 10_000 });
+  await expect(composer(page), "refused in the end: it comes back").toHaveValue(`${TEXT}\n\ne aggiungi la data`, { timeout: 10_000 });
+  await page.reload();
+  await expect(composer(page)).toHaveValue(`${TEXT}\n\ne aggiungi la data`, { timeout: 20_000 });
+});
+
+test("a slow server that says yes: what was written meanwhile stays in the chat's field", async ({ page, request }) => {
+  await seedRow(request);
+  await page.route("**/api/chat", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }) : route.fallback()));
+  let release!: () => void;
+  const held = new Promise<void>((ok) => { release = ok; });
+  let born = "";
+  await page.route((url) => isCreate(url.href), async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    const answer = await route.fetch();
+    born = (await answer.json()).id ?? "";
+    await route.fulfill({ response: answer });
+  });
+  await goToApp(page);
+  const field = await openBlank(page);
+  await field.fill(TEXT);
+  await field.press("Control+Enter");
+  await expect(composer(page)).toBeVisible({ timeout: 10_000 });
+  await composer(page).fill("e aggiungi la data");
+  release();
+  await expect(page.locator('[data-testid^="pane-tab-"][data-pane-id^="draft:"]')).toHaveCount(0, { timeout: 15_000 });
+  await expect(composer(page)).toHaveValue("e aggiungi la data");
+  if (born) await deleteTopic(request, born).catch(() => {});
 });
 
 test("closing the tab leaves no text behind, and reopening it brings the text back", async ({ page, request }) => {
@@ -157,6 +186,8 @@ test.describe("inside a project", () => {
   test.beforeEach(async ({ request }) => {
     dir = canonicalTmpDir("e2e-send-fails");
     mkdirSync(dir, { recursive: true });
+    // The project joins the tabs that are there, and the test before leaves an empty one.
+    await resetPaneStore(request, []);
     await resetProjectPanes(request, dir);
     await seedProjectPane(request, dir);
     await seedProjectInnerPanes(request, dir, [{ id: blank, type: "browser", title: "" }]);
