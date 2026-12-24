@@ -286,6 +286,7 @@ wire_enum! {
     PermissionDecision {
         Allow = "allow",
         AllowAlways = "allow_always",
+        AllowAlwaysProject = "allow_always_project",
         Deny = "deny",
         AllowFree = "allow_free",
     }
@@ -299,6 +300,9 @@ pub struct ToolPermissionRequest {
     pub input: Option<Map<String, Value>>,
     #[serde(rename = "requestedAt")]
     pub requested_at: f64,
+    /// Why the reviewer put this request in front of the person, when it did.
+    #[serde(rename = "reviewerNote", default, skip_serializing_if = "Option::is_none")]
+    pub reviewer_note: Option<String>,
     /// Keys the TypeScript type does not name: kept, so nothing is lost on the way out.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -1528,6 +1532,15 @@ wire_enum! {
     }
 }
 
+wire_enum! {
+    PermissionPolicy {
+        Review = "review",
+        Ask = "ask",
+        AutoApply = "auto-apply",
+        Yolo = "yolo",
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ForkedFrom {
     #[serde(rename = "topicId")]
@@ -1604,6 +1617,9 @@ pub struct Topic {
     pub sort_order: Option<f64>,
     #[serde(rename = "autonomyLevel", default, skip_serializing_if = "Option::is_none")]
     pub autonomy_level: Option<AutonomyLevel>,
+    /// The topic's own permission policy; null or absent follows the default.
+    #[serde(rename = "permissionPolicy", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
+    pub permission_policy: Option<Option<PermissionPolicy>>,
     #[serde(rename = "disabledContextSources", default, skip_serializing_if = "Option::is_none")]
     pub disabled_context_sources: Option<Vec<String>>,
     #[serde(default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
@@ -1673,8 +1689,14 @@ pub struct Project {
     pub merge_mode: Option<MergeMode>,
     #[serde(rename = "publishMode", default, skip_serializing_if = "Option::is_none")]
     pub publish_mode: Option<PublishMode>,
-    #[serde(rename = "channelChat", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
-    pub channel_chat: Option<Option<String>>,
+    /// The channel bridge chats under this project, in the order they were linked.
+    #[serde(rename = "channelChats", default, skip_serializing_if = "Option::is_none")]
+    pub channel_chats: Option<Vec<String>>,
+    #[serde(rename = "permissionPolicy", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
+    pub permission_policy: Option<Option<PermissionPolicy>>,
+    /// Plain-words rules the permission reviewer reads.
+    #[serde(rename = "permissionRules", default, deserialize_with = "crate::shared::types::present", skip_serializing_if = "Option::is_none")]
+    pub permission_rules: Option<Option<String>>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
