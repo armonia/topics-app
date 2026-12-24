@@ -7,8 +7,8 @@
 //! of their own: `routes/browser-bridge.ts` belongs to chat-around.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -16,11 +16,24 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::Router;
 use serde_json::{json, Value};
+use topics_server_agents_around::api::load_family_rows;
+use topics_server_agents_around::ports::MergeModes;
 use topics_server_chat::api::open_questions as questions;
 use topics_server_chat::ports::AskImages;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{Ctx, Events, Reply};
+use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_native_agent::access::Access;
+use topics_server_shared::ports as shared_ports;
+use topics_server_shared::services::profile_stats::ProfileStatsCache;
+use topics_server_shared::services::{app_settings, project_path_resolver as resolver, project_store};
+use topics_server_shared::shared::grouping_parent::{self, GroupingParentFields};
+use topics_server_shared::shared::plan::PLAN_SOURCE_KINDS;
+use topics_server_shared::shared::project_family::{family_links, format_project_family_label, merged_parent_map, project_family_label, FamilyRow, MergeMode};
+use topics_server_shared::shared::project_order::{self, ProjectOrderKey};
+use topics_server_shared::shared::{ask_images, project_name, waits_on_person, workflow};
+use topics_server_tasks::pure::board_questions::{pending_question_comment, ThreadRow};
 use topics_server_system_around::api::{LicenseService, PlanRequest};
 use topics_server_system_around::integrations::ports::GoalsStore;
 use topics_server_system_around::product::plan_store;
@@ -32,6 +45,7 @@ use topics_server_system_around::security::public_profile::public_profile;
 pub use topics_server_system_around::security::services::{ModelTokens, OutboundConfig, Secrets};
 use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 
+use super::shared::SharedPorts;
 use crate::App;
 
 mod jobs;
@@ -51,15 +65,22 @@ impl AtomicWrite for Files {
 struct Profile {
     settings: Value,
     owner: Option<String>,
+    /// Counted only when the token of the path is the shared one.
+    stats: Option<Result<Value, String>>,
 }
 
 impl Profile {
-    fn read(db: &Connection) -> Self {
+    fn read(db: &Connection, cache: &Mutex<ProfileStatsCache>, path: &str) -> Self {
         // Bun answers its empty settings when the table cannot be read.
         let settings = topics_server_prefs::settings::read(db).map(Value::Object).unwrap_or_else(|_| json!({}));
         let sql = "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1";
         let owner = db.query_row(sql, [], |r| r.get::<_, Option<String>>(0)).ok().flatten();
-        Self { settings, owner }
+        let shared = settings["profileShareToken"].as_str().filter(|t| !t.is_empty());
+        let stats = shared.filter(|t| path.strip_prefix("/public/profile/") == Some(*t)).map(|_| {
+            let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+            serde_json::to_value(cache.profile_stats_cached(db, now_ms())).map_err(|e| e.to_string())
+        });
+        Self { settings, owner, stats }
     }
 }
 
@@ -68,7 +89,7 @@ impl ProfileSource for Profile {
         self.settings.clone()
     }
     fn profile_stats(&self) -> Result<Value, String> {
-        Err("not wired: server-shared::services::profile_stats".into())
+        self.stats.clone().unwrap_or_else(|| Err("statistics were not read".into()))
     }
     fn owner_name(&self) -> Option<String> {
         self.owner.clone()
@@ -77,7 +98,7 @@ impl ProfileSource for Profile {
 
 struct Login {
     ctx: Ctx,
-    access: &'static topics_server_native_agent::access::Access,
+    access: Arc<Access>,
 }
 
 impl ModelLogin for Login {
@@ -108,22 +129,18 @@ mod futures {
     pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 }
 
-/// `shared/ask-images.ts`, three lines of it (its owner, server-shared, is still empty).
+/// `shared/ask-images.ts` (server-shared).
 struct Pictures;
-
-const MAX_QUESTION_IMAGES: usize = 4;
 
 impl AskImages for Pictures {
     fn clean_image_ref(&self, value: Option<&Value>) -> Option<String> {
-        value?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+        ask_images::clean_image_ref(value?)
     }
     fn clean_image_refs(&self, value: Option<&Value>) -> Vec<String> {
-        let list = value.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        list.iter().filter_map(|v| self.clean_image_ref(Some(v))).take(MAX_QUESTION_IMAGES).collect()
+        value.map(ask_images::clean_image_refs).unwrap_or_default()
     }
     fn question_image_count(&self, images: &[String], options: &Value) -> usize {
-        let of_options = options.as_array().into_iter().flatten().filter_map(|o| o["image"].as_str());
-        images.iter().map(String::as_str).chain(of_options).filter(|r| !r.is_empty()).collect::<std::collections::HashSet<_>>().len()
+        ask_images::question_image_refs(&[json!({ "images": images, "options": options })]).len()
     }
 }
 
@@ -205,50 +222,107 @@ impl GoalsStore for Goals<'_> {
     }
 }
 
-/// The rules the writes of the plan read. The read of the plan needs modules that
-/// server-shared does not have yet: the route says so before building anything,
-/// so the `unimplemented!`s below are never reached.
-struct Rules<'a>(&'a Connection);
+/// The comment rules `wait_on_person` reads (`shared/board-questions.ts`, tasks).
+struct Questions;
 
-const PLAN_NOT_WIRED: &str = "not wired: server-shared::shared::{workflow::awaits_human, grouping_parent, waits_on_person, project_family, project_name, project_order}";
+impl shared_ports::QuestionBlocks for Questions {
+    fn parse_question_block(&self, text: &str) -> Option<(String, Vec<String>)> {
+        shared_ports::QuestionBlocks::parse_question_block(&SharedPorts, text)
+    }
+}
+
+impl shared_ports::BoardQuestions for Questions {
+    fn pending_question_comment(&self, comments: &[Value]) -> Option<String> {
+        let rows: Vec<ThreadRow> = comments.iter().map(|c| serde_json::from_value(c.clone()).unwrap_or_default()).collect();
+        pending_question_comment(&rows).map(|i| rows[i].content.clone())
+    }
+}
+
+struct Modes;
+
+impl MergeModes for Modes {
+    fn is_merge_mode(&self, value: &str) -> bool {
+        MergeMode::parse(value).is_some()
+    }
+}
+
+/// The rules the plan reads, over the connection of the request.
+struct Rules<'a>(&'a Connection);
 
 impl PlanRules for Rules<'_> {
     fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
         topics_server_tasks::pure::board_base::is_agent_working(dispatch_state)
     }
-    fn awaits_human(&self, _card: &Value) -> bool {
-        unimplemented!("not wired: server-shared::shared::workflow::awaits_human")
+    fn awaits_human(&self, card: &Value) -> bool {
+        workflow::awaits_human(card["status"].as_str().unwrap_or(""), card["stage"].as_str())
     }
-    fn is_grouping_parent(&self, _task: &Value, _open_kids: u32) -> bool {
-        unimplemented!("not wired: server-shared::shared::grouping_parent")
+    fn is_grouping_parent(&self, task: &Value, open_kids: u32) -> bool {
+        serde_json::from_value::<GroupingParentFields>(task.clone()).is_ok_and(|t| grouping_parent::is_grouping_parent(&t, open_kids.into()))
     }
-    fn waits_on_person(&self, _task: &Value, _comments: &[Value], _owners: &[String], _now_ms: i64) -> bool {
-        unimplemented!("not wired: server-shared::shared::waits_on_person")
+    fn waits_on_person(&self, task: &Value, comments: &[Value], owner_names: &[String], now_ms: i64) -> bool {
+        waits_on_person::wait_on_person(task, comments, owner_names, now_ms, &Questions).is_some()
     }
     fn scheduled_review_minutes(&self, project_id: &str) -> f64 {
         topics_server_tasks::side::cards::workflow::read_workflow_rules(self.0, project_id).map_or(0.0, |r| r.scheduled_review_minutes as f64)
     }
     fn owner_names(&self) -> Vec<String> {
-        unimplemented!("not wired: server-shared::shared::waits_on_person::parse_owner_names")
+        app_settings::resolve_owner_names(&app_settings::get_app_settings(self.0))
     }
     fn duplicate_groups(&self, cards: &[Value]) -> Vec<(String, Vec<String>)> {
         let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_string();
         let groups = topics_server_tasks::pure::task_similarity::find_duplicate_groups(cards);
         groups.iter().map(|g| (id(&g.survivor), g.duplicates.iter().map(id).collect())).collect()
     }
-    fn family_labels(&self, _ids: &[String], _name_of: &dyn Fn(&str) -> String) -> Vec<String> {
-        unimplemented!("not wired: server-shared::shared::project_family")
+    fn family_labels(&self, ids: &[String], name_of: &dyn Fn(&str) -> String) -> Vec<String> {
+        let rows: Vec<FamilyRow> = load_family_rows(self.0, &Modes)
+            .into_iter()
+            .map(|r| FamilyRow {
+                merge_mode: MergeMode::parse(&r.merge_mode).unwrap_or(MergeMode::Accorpa),
+                id: r.id,
+                name: r.name,
+                path: r.path,
+                archived: r.archived,
+                parent_id: r.parent_id,
+            })
+            .collect();
+        let parents: HashMap<String, String> = merged_parent_map(&family_links(&SharedPorts, &rows)).into_iter().collect();
+        ids.iter().map(|id| format_project_family_label(&project_family_label(id, &parents, name_of))).collect()
     }
-    fn unregistered_project_name(&self, _id: &str) -> String {
-        unimplemented!("not wired: server-shared::shared::project_name")
+    fn unregistered_project_name(&self, id: &str) -> String {
+        project_name::unregistered_project_name(id)
     }
-    fn sort_project_groups(&self, _items: &[(String, String, bool)]) -> Vec<usize> {
-        unimplemented!("not wired: server-shared::shared::project_order")
+    fn sort_project_groups(&self, items: &[(String, String, bool)]) -> Vec<usize> {
+        project_order::sort_project_groups((0..items.len()).collect(), |i| {
+            let (project_id, name, waiting) = items[*i].clone();
+            ProjectOrderKey { project_id, name, waiting }
+        })
     }
-    /// `shared/plan.ts` `PLAN_SOURCE_KINDS`, a constant list (its owner is still empty).
     fn plan_source_kinds(&self) -> Vec<String> {
-        ["topic", "pr", "branch", "commit", "check", "cron", "other"].map(str::to_string).to_vec()
+        PLAN_SOURCE_KINDS.map(String::from).to_vec()
     }
+}
+
+/// `listSelectableProjectDirs` (`server/boot/routers-first.ts`), empty when the
+/// projects cannot be read.
+fn selectable_project_dirs(db: &Connection, data_dir: &Path, home: &Path) -> Vec<String> {
+    let Ok(projects) = project_store::list(db, None) else { return Vec::new() };
+    let registered: Vec<(String, String)> = projects.into_iter().map(|p| (p.path, p.id)).collect();
+    // Each source is best effort on its own.
+    let column = |sql: &str| -> Vec<String> {
+        let read = || -> topics_server_core::rusqlite::Result<Vec<String>> {
+            db.prepare(sql)?.query_map([], |r| r.get::<_, Option<String>>(0))?.filter_map(Result::transpose).collect()
+        };
+        read().unwrap_or_default()
+    };
+    let mut extra = column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''");
+    extra.extend(column("SELECT DISTINCT cwd FROM terminal_sessions"));
+    let workspace = data_dir.join("workspace").to_string_lossy().into_owned();
+    let home = home.to_string_lossy();
+    resolver::build_project_candidates(&registered, &workspace, &extra)
+        .into_iter()
+        .map(|c| c.path)
+        .filter(|p| resolver::is_selectable_project_dir(p, &workspace, &home, None))
+        .collect()
 }
 
 struct Ids;
@@ -361,9 +435,10 @@ async fn billing_route(app: Arc<App>, method: Method, path: &str, headers: Heade
     }
 }
 
-async fn profile_route(ctx: Ctx, method: Method, uri: Uri) -> Response {
+async fn profile_route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri) -> Response {
     let (path, verb) = (uri.path().to_string(), method.to_string());
-    match ctx.db.read(move |db| Ok(public_profile(&Profile::read(db), &path, &verb))).await {
+    let cache = app.services.get::<Mutex<ProfileStatsCache>>();
+    match ctx.db.read(move |db| Ok(public_profile(&Profile::read(db, &cache, &path), &path, &verb))).await {
         Ok(Some(page)) => {
             let mut response = page.body.into_response();
             *response.status_mut() = StatusCode::from_u16(page.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -394,24 +469,50 @@ async fn goals_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Respons
     }
 }
 
+/// The first value of a query parameter, as `URLSearchParams.get` reads it.
+fn search_param(query: Option<&str>, name: &str) -> Option<String> {
+    let decode = |text: &str| {
+        let bytes = text.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut at = 0;
+        while at < bytes.len() {
+            let escaped = (bytes[at] == b'%')
+                .then(|| bytes.get(at + 1..at + 3))
+                .flatten()
+                .filter(|h| h.iter().all(u8::is_ascii_hexdigit))
+                .and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
+            match escaped {
+                Some(byte) => (out.push(byte), at += 3),
+                None => (out.push(if bytes[at] == b'+' { b' ' } else { bytes[at] }), at += 1),
+            };
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let pairs = query?.split('&').filter(|p| !p.is_empty()).map(|p| p.split_once('=').unwrap_or((p, "")));
+    pairs.into_iter().find(|(k, _)| decode(k) == name).map(|(_, v)| decode(v))
+}
+
 async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
     let path = uri.path().to_string();
-    if method == Method::GET {
-        if path != "/api/plan" {
-            return not_found();
-        }
-        eprintln!("[solo] GET /api/plan: {PLAN_NOT_WIRED}");
-        return Reply::error(501, PLAN_NOT_WIRED);
-    }
+    let reads = method == Method::GET;
+    let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
+    let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
-    let answered = ctx
-        .db
-        .write(move |db| {
-            let request = PlanRequest { method: &verb, pathname: &path, project_id: None, include_done: None, body: &body, known_dirs: Vec::new() };
-            Ok(plan_store::handle(db, request, &Rules(db), &Ids))
-        })
-        .await;
+    let handle = move |db: &Connection| {
+        // Only the tree names projects nobody registered.
+        let known_dirs = if reads && path == "/api/plan" { selectable_project_dirs(db, &data_dir, &home) } else { Vec::new() };
+        let request = PlanRequest {
+            method: &verb,
+            pathname: &path,
+            project_id: project_id.as_deref(),
+            include_done: include_done.as_deref(),
+            body: &body,
+            known_dirs,
+        };
+        Ok(plan_store::handle(db, request, &Rules(db), &Ids))
+    };
+    let answered = if reads { ctx.db.read(handle).await } else { ctx.db.write(handle).await };
     match answered {
         Ok(Some(Ok((status, body)))) => Reply::json_status(status, body),
         Ok(None) => not_found(),
@@ -465,7 +566,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     for path in PLAN_PATHS {
         router = router.route(path, any(plan_route));
     }
-    router.route("/public/profile/{*token}", get(profile_route)).merge(jobs::router(app))
+    let profile = app.clone();
+    router
+        .route("/public/profile/{*token}", get(move |ctx: Ctx, method: Method, uri: Uri| profile_route(profile.clone(), ctx, method, uri)))
+        .merge(jobs::router(app))
 }
 
 // ---- start ----
@@ -475,8 +579,8 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 fn start_model_proxy(app: &Arc<App>) {
     let env = environment();
     let Some(port) = model_proxy::model_proxy_port(env.get("TOPICS_MODEL_PROXY_PORT").map(String::as_str)) else { return };
-    let Some(access) = topics_server_native_agent::access::installed() else {
-        eprintln!("[ModelProxy] off: not wired: server-native-agent::access::install");
+    let Some(access) = app.services.find::<Access>() else {
+        eprintln!("[ModelProxy] off: the native agent did not register its Claude login");
         return;
     };
     let upstream = match HttpUpstream::new(Login { ctx: app.ctx.clone(), access }) {
@@ -490,8 +594,7 @@ fn start_model_proxy(app: &Arc<App>) {
         state_dir: app.services.get::<ModelTokens>().state_dir().to_path_buf(),
         upstream: Arc::new(upstream),
         max_body_bytes: model_proxy::MAX_BODY_BYTES,
-        // The epoch of the primary (server-fleet) is not wired: no caller is refused as stale.
-        reject_stale: None,
+        reject_stale: Some(reject_stale(app.clone())),
     };
     tokio::spawn(async move {
         match model_proxy::listen(port, proxy).await {
@@ -501,7 +604,25 @@ fn start_model_proxy(app: &Arc<App>) {
     });
 }
 
+/// `getPrimaryRole()?.rejectStale(req)`: the role is asked at every request.
+fn reject_stale(app: Arc<App>) -> model_proxy::RejectStale {
+    Arc::new(move |headers: &HeaderMap| {
+        let headers: HashMap<String, String> = headers.iter().filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string()))).collect();
+        let refusal = app.services.find::<PrimaryRole>()?.reject_stale(&headers)?;
+        let mut response = refusal.body.into_response();
+        *response.status_mut() = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::CONFLICT);
+        for (name, value) in refusal.headers {
+            response.headers_mut().insert(header::HeaderName::from_static(name), HeaderValue::from_static(value));
+        }
+        Some(response)
+    })
+}
+
 pub fn start(app: &Arc<App>) {
     start_model_proxy(app);
     jobs::start(app);
 }
+
+#[cfg(test)]
+#[path = "system_around/plan_tests.rs"]
+mod plan_tests;

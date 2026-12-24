@@ -9,6 +9,7 @@ description = "Settings, notifications, calendar and views of the Topics server 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = { version = "0.10", features = ["case-insensitive"] }
+futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 iana-time-zone = "0.1"
 # Root collation, the order `localeCompare` gives two event titles.
@@ -19,8 +20,10 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # The same SQLite as the gate: two bundled copies cannot be linked together.
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-# The check and renew commands of the connections.
-tokio = { version = "1", features = ["process", "time", "io-util"] }
+# The check and renew commands of the connections; `rt` for the flush of a streamed line.
+tokio = { version = "1", features = ["process", "time", "io-util", "rt"] }
+# `shared/views-format.ts`: the price of a view in any currency.
+topics-server-shared = { path = "../server-shared" }
 url = "2"
 
 [target.'cfg(unix)'.dependencies]
