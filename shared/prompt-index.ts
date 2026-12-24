@@ -1,6 +1,6 @@
 /**
- * The person's prompts of one chat as a light list: what the pinned line
- * and its list walk through without the messages themselves (CHAT-MYPROMPTS-01).
+ * The person's prompts of one chat as a light list: what the pinned line and
+ * the rail walk through without the messages themselves (CHAT-MYPROMPTS-01).
  */
 import { readableAnswers } from "./open-questions";
 
@@ -68,4 +68,32 @@ export function mergePrompts(server: readonly PromptEntry[], loaded: readonly Pr
   const out: PromptEntry[] = Array.from({ length: above }, (_, i) => ({ id: "", at: 0, n: i + 1, text: "" }));
   for (const p of server) if (p.n <= above) out[p.n - 1] = p;
   return out.concat(loaded);
+}
+
+// The rail: one tick per prompt, or per group of them.
+
+export const RAIL_MAX_TICKS = 60;
+/** Closer than this two ticks are one under a pointer. */
+export const RAIL_MIN_PITCH_PX = 8;
+/** Few ticks stay together instead of spreading over the whole height. */
+const RAIL_MAX_PITCH_PX = 12;
+
+/** How many ticks `count` prompts get in `height` px. */
+export function railBands(count: number, height: number): number {
+  return Math.max(0, Math.min(count, RAIL_MAX_TICKS, Math.floor(height / RAIL_MIN_PITCH_PX)));
+}
+
+export function railPitch(bands: number, height: number): number {
+  return bands === 0 ? 0 : Math.min(RAIL_MAX_PITCH_PX, height / bands);
+}
+
+/** First and last prompt (0-based, included) of a tick: the groups differ by one at most. */
+export function bandPrompts(band: number, count: number, bands: number): [number, number] {
+  if (bands === 0) return [0, 0];
+  return [Math.ceil((band * count) / bands), Math.ceil(((band + 1) * count) / bands) - 1];
+}
+
+/** The tick a prompt (0-based) falls in; -1 without one. */
+export function bandAt(prompt: number, count: number, bands: number): number {
+  return prompt < 0 || count === 0 || bands === 0 ? -1 : Math.floor((prompt * bands) / count);
 }

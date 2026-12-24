@@ -69,6 +69,8 @@ const JUMP_MAX_FRAMES = 180;
 const JUMP_ASK_EVERY = 6;
 /** Frames in place before the old view is taken off it: one drew the rows, one measured them. */
 const JUMP_UNCOVER_FRAMES = 2;
+/** The keys that scroll a page, when no field or control has taken them. */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 const settling = new WeakSet<HTMLElement>();
 
@@ -110,6 +112,13 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     uncover();
     settling.delete(el);
     for (const g of gestures) el.removeEventListener(g, release);
+    window.removeEventListener('keydown', onKey);
+  };
+  // On the window: the list takes no focus, so a key is never born inside it.
+  const onKey = (e: KeyboardEvent): void => {
+    const t = e.target as HTMLElement | null;
+    if (e.defaultPrevented || e.altKey || !SCROLL_KEYS.has(e.key) || t?.closest?.('input, textarea, button, [contenteditable]')) return;
+    release();
   };
   const tick = (): void => {
     const index = indexOf();
@@ -139,6 +148,7 @@ export function holdRowAt(el: HTMLElement, virtuoso: VirtuosoHandle | null, inde
     else release();
   };
   for (const g of gestures) el.addEventListener(g, release, { passive: true });
+  window.addEventListener('keydown', onKey);
   settling.add(el);
   tick();
   return release;
