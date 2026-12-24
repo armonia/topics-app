@@ -312,7 +312,7 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
         window.__shellCalls = [];
         return (cmd: string) => {
           window.__shellCalls!.push(cmd);
-          return cmd === "window_focus_label" ? true : null;
+          return cmd === "window_show_pane" ? true : null;
         };
       });
       // Another window holds X. X has no tab here, so being held elsewhere is
@@ -335,7 +335,7 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       // The click brings the other window forward and opens nothing here: the
       // chat never mounts a pane in this window, and the mark still goes.
       await rowX.click();
-      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain("window_focus_label");
+      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain("window_show_pane");
       await expect(rowX, "the row kept its 'done' mark after the click").not.toHaveAttribute("data-attention", /.+/, { timeout: 10_000 });
       await expect(page.locator('[role="tab"][data-pane-id]', { hasText: nameX })).toHaveCount(0);
     } finally {
