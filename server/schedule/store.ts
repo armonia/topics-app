@@ -68,6 +68,8 @@ export interface ScheduledJobRow {
   deliver_since: string | null;
   /** 1: the job only writes `would_run` rows and launches nothing (R32). */
   shadow: number;
+  /** NULL: the person let it start. Else the judgement it starts under without them (`unsigned-start.ts`). */
+  unsigned_start: string | null;
 }
 
 // The WHERE of the partial index `scheduled_job_runs_open`, written again next
@@ -86,6 +88,7 @@ export interface RunRow {
 export interface ScheduledJob {
   id: string; name: string; projectId: string | null; schedule: JobSchedule; action: JobAction; policy: JobPolicy;
   enabled: boolean; nextRunAt: Date | null; deletedAt: string | null; shadow: boolean;
+  unsignedStart: string | null;
 }
 
 export interface ScheduledRun {
@@ -104,6 +107,7 @@ export function parseJob(row: ScheduledJobRow): ScheduledJob {
     nextRunAt: row.next_run_at ? new Date(row.next_run_at) : null,
     deletedAt: row.deleted_at,
     shadow: row.shadow === 1,
+    unsignedStart: row.unsigned_start ?? null,
   };
 }
 
