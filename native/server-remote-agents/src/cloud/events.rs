@@ -1,110 +1,151 @@
-//! The events of a cloud session as the events of a turn (`claude-cloud/events.ts`).
-//! A pure function over the turn's state.
+//! Translates the events of a cloud session into the chat's [`Event`]s: no
+//! network and no clock. A block with a shape nobody knows is skipped.
 
 use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
-use crate::provider::Event;
+use super::js;
+use crate::provider::{Event, EventSink};
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct TurnState {
     pub text: String,
-    tools: HashSet<String>,
-    asked: HashSet<String>,
+    /// `tool_use` already announced, not repeated if the page comes back.
+    pub tools: HashSet<String>,
+    /// `control_request` already forwarded.
+    pub asked: HashSet<String>,
     pub delivered_branch: Option<String>,
     pub delivered_url: Option<String>,
     pub done: bool,
 }
 
-/// A permission the session asks for.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Ask {
+/// A permission asked by the session; the answer goes through `respond_permission`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermissionAsk {
     pub request_id: String,
     pub tool_name: String,
+    pub input: Option<Value>,
 }
 
-/// The same stream also carries control requests that are not questions (our own
-/// `interrupt`, the archive's `end_session`).
-fn is_permission_ask(request: &Value) -> bool {
-    request["subtype"] == "can_use_tool" || (request["subtype"].is_null() && request["tool_name"].is_string())
+pub(crate) fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
 }
 
-pub fn apply(event: &Value, state: &mut TurnState, emit: &mut dyn FnMut(Event), ask: &mut Vec<Ask>) {
-    let subagent = event["parent_tool_use_id"].as_str().is_some_and(|s| !s.is_empty());
-    match event["type"].as_str() {
-        Some("assistant") if !subagent => {
-            for block in event["message"]["content"].as_array().into_iter().flatten() {
-                match (block["type"].as_str(), block["text"].as_str(), block["thinking"].as_str(), block["id"].as_str()) {
-                    (Some("text"), Some(text), _, _) => {
-                        let delta = format!("{}{text}", if state.text.is_empty() { "" } else { "\n\n" });
-                        state.text.push_str(&delta);
-                        emit(Event::TextDelta { text: delta, full_text: state.text.clone() });
+/// `ev.message.content`, when there is one.
+pub(crate) fn content(ev: &Value) -> Option<&Value> {
+    ev.get("message").and_then(|m| m.get("content"))
+}
+
+pub(crate) fn blocks(ev: &Value) -> &[Value] {
+    content(ev).and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+/// The same stream carries `control_request`s that ask nothing: our own
+/// `interrupt` and the archive's `end_session`.
+pub fn is_permission_ask(ev: &Value) -> bool {
+    if text(ev, "type") != Some("control_request") || text(ev, "request_id").is_none() {
+        return false;
+    }
+    let request = ev.get("request");
+    match request.and_then(|r| r.get("subtype")) {
+        Some(subtype) => subtype.as_str() == Some("can_use_tool"),
+        None => request.is_some_and(|r| text(r, "tool_name").is_some()),
+    }
+}
+
+/// Applies one event to the turn. Returns the permission it asks for, if any.
+pub fn apply_event(ev: &Value, st: &mut TurnState, sink: &dyn EventSink) -> Option<PermissionAsk> {
+    match text(ev, "type")? {
+        // Events of a subagent carry `parent_tool_use_id`: they are not the turn's text.
+        "assistant" if !js::truthy(ev.get("parent_tool_use_id")) => {
+            for block in blocks(ev) {
+                match text(block, "type") {
+                    Some("text") => {
+                        let Some(said) = text(block, "text") else { continue };
+                        let delta = format!("{}{said}", if st.text.is_empty() { "" } else { "\n\n" });
+                        st.text.push_str(&delta);
+                        sink.emit(Event::TextDelta { text: delta, full_text: st.text.clone() });
                     }
-                    (Some("thinking"), _, Some(thinking), _) => emit(Event::ThinkingDelta { text: thinking.into() }),
-                    (Some("tool_use"), _, _, Some(id)) if state.tools.insert(id.to_string()) => {
-                        let name = block["name"].as_str().unwrap_or("tool").to_string();
-                        let args = if block["input"].is_null() { json!({}) } else { block["input"].clone() };
-                        emit(Event::ToolStart { tool_call_id: id.into(), name, args: Some(args) });
+                    Some("thinking") => {
+                        let Some(thought) = text(block, "thinking") else { continue };
+                        sink.emit(Event::ThinkingDelta { text: thought.into() });
+                    }
+                    Some("tool_use") => {
+                        let Some(id) = text(block, "id") else { continue };
+                        if st.tools.insert(id.into()) {
+                            sink.emit(Event::ToolStart {
+                                tool_call_id: id.into(),
+                                name: js::string_or(block.get("name"), "tool"),
+                                args: Some(block.get("input").filter(|i| !i.is_null()).cloned().unwrap_or_else(|| json!({}))),
+                            });
+                        }
                     }
                     _ => {}
                 }
             }
+            None
         }
-        Some("user") if !subagent => {
-            for block in event["message"]["content"].as_array().into_iter().flatten() {
-                let Some(id) = block["tool_use_id"].as_str().filter(|_| block["type"] == "tool_result") else { continue };
-                let result = match &block["content"] {
-                    Value::String(text) => text.clone(),
-                    Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect(),
+        "user" if !js::truthy(ev.get("parent_tool_use_id")) => {
+            for block in blocks(ev) {
+                let (Some("tool_result"), Some(id)) = (text(block, "type"), text(block, "tool_use_id")) else { continue };
+                let result = match block.get("content") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Array(parts)) => parts.iter().filter_map(|p| p.as_object()?.get("text")).map(|t| js::string(Some(t))).collect(),
                     _ => String::new(),
                 };
-                emit(Event::ToolResult { tool_call_id: id.into(), result, is_error: Some(block["is_error"] == true) });
+                sink.emit(Event::ToolResult {
+                    tool_call_id: id.into(),
+                    result,
+                    is_error: Some(block.get("is_error") == Some(&Value::Bool(true))),
+                });
             }
+            None
         }
-        Some("control_request") => {
-            let id = event["request_id"].as_str().unwrap_or("");
-            let request = &event["request"];
-            if id.is_empty() || !is_permission_ask(request) || !state.asked.insert(id.to_string()) {
-                return;
+        "control_request" => {
+            let id = text(ev, "request_id").filter(|id| !id.is_empty())?;
+            if st.asked.contains(id) || !is_permission_ask(ev) {
+                return None;
             }
-            ask.push(Ask { request_id: id.into(), tool_name: request["tool_name"].as_str().unwrap_or("tool").into() });
+            st.asked.insert(id.into());
+            let request = ev.get("request");
+            Some(PermissionAsk {
+                request_id: id.into(),
+                tool_name: js::string_or(request.and_then(|r| r.get("tool_name")), "tool"),
+                input: request.and_then(|r| r.get("input")).cloned(),
+            })
         }
-        Some("system") => {
-            if let (Some("code_change_published"), Some(branch)) = (event["subtype"].as_str(), event["branch"].as_str()) {
-                state.delivered_branch = Some(branch.into());
-                if let Some(url) = event["url"].as_str() {
-                    state.delivered_url = Some(url.into());
+        "system" => {
+            if text(ev, "subtype") == Some("code_change_published") {
+                if let Some(branch) = text(ev, "branch") {
+                    st.delivered_branch = Some(branch.into());
+                    if let Some(url) = text(ev, "url") {
+                        st.delivered_url = Some(url.into());
+                    }
                 }
             }
+            None
         }
-        Some("result") if !state.done => {
-            state.done = true;
-            if event["subtype"] == "success" {
-                let mut message = json!({"result": event["result"].as_str().unwrap_or(&state.text)});
-                if event["duration_ms"].is_number() {
-                    message["durationMs"] = event["duration_ms"].clone();
+        "result" => {
+            if st.done {
+                return None;
+            }
+            st.done = true;
+            if text(ev, "subtype") == Some("success") {
+                let mut message = serde_json::Map::new();
+                message.insert("result".into(), text(ev, "result").unwrap_or(&st.text).into());
+                for (key, from) in [("durationMs", "duration_ms"), ("costUsd", "total_cost_usd")] {
+                    if let Some(n) = ev.get(from).filter(|n| n.is_number()) {
+                        message.insert(key.into(), n.clone());
+                    }
                 }
-                if event["total_cost_usd"].is_number() {
-                    message["costUsd"] = event["total_cost_usd"].clone();
-                }
-                message["raw"] = event.clone();
-                emit(Event::Done { message: Some(message) });
+                message.insert("raw".into(), ev.clone());
+                sink.emit(Event::Done { message: Some(message.into()) });
             } else {
-                emit(Event::Error { error: format!("sessione cloud: turno finito con {}", event["subtype"].as_str().unwrap_or("errore")) });
+                sink.emit(Event::Error { error: format!("sessione cloud: turno finito con {}", js::string_or(ev.get("subtype"), "errore")) });
             }
+            None
         }
-        _ => {}
+        _ => None,
     }
-}
-
-/// Cards and chats run unattended: only the tools that need a person's words are refused.
-pub fn decide_permission(tool: &str) -> (bool, Option<&'static str>) {
-    if matches!(tool, "AskUserQuestion" | "ExitPlanMode") {
-        return (
-            false,
-            Some("No person is watching this session live: do not wait for an answer, pick the most reasonable option and say it in your final message."),
-        );
-    }
-    (true, None)
 }

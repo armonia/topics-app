@@ -447,7 +447,8 @@ fn a_visual_proof_is_read_from_the_words_near_it() {
     }
     // Forty units between the two, where an astral character counts two.
     let apart = |filler: &str, n: usize| bridge(json!({ "text": format!("photo{}before/after", filler.repeat(n)) }));
-    assert!(apart(" ", 40) && !apart(" ", 41) && !apart("\u{1f600}", 21) && !apart("\u{1f600}", 20));
+    // Twenty astral characters are the forty units that still match, as `needsMacBridge` in Bun answers.
+    assert!(apart(" ", 40) && !apart(" ", 41) && !apart("\u{1f600}", 21) && apart("\u{1f600}", 20));
     assert!(bridge(json!({ "text": format!("photo {} before/after", "\u{1f600}".repeat(19)) })));
 }
 

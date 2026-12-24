@@ -232,7 +232,8 @@ export const hook = (rule: "before" | "after", name: string, task: string, more:
 type Outcome = { ok: boolean; value?: unknown; error?: string };
 const outcomeOf = async (run: () => unknown): Promise<Outcome> => {
   try { return { ok: true, value: (await run()) ?? null }; }
-  catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  // The words a runtime adds to a TypeError (`. (In '...', ...)`) are not Bun's code: cut them.
+  catch (e) { return { ok: false, error: e instanceof Error ? e.message.replace(/\. \(In '.*$/s, "") : String(e) }; }
 };
 
 /** What the queue answers itself when a hook is absent. */

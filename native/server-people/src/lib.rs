@@ -12,6 +12,7 @@ mod install;
 mod js;
 mod people;
 mod profile;
+pub mod solo;
 
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;

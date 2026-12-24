@@ -1,10 +1,12 @@
 //! [`crate::provider::Provider`] as the registry's `api::Provider`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use topics_server_core::Db;
 use topics_server_providers::api::{
     self, AbortReason, Capability, ChatMessage, ChatRole, CompletionOptions, CompletionResult, ContextStrategy, Diagnostic, Handler, ProviderError,
     SendOutcome, StreamEvent,
@@ -15,23 +17,36 @@ use crate::acp::helpers::ChatMessage as AcpMessage;
 use crate::acp::process::Env;
 use crate::acp::{AcpProvider, Limits};
 use crate::acp_host::DbHost;
-use crate::cloud::creds::Endpoints;
-use crate::cloud::session::Timings;
-use crate::cloud::ClaudeCloudProvider;
-use crate::host::Deps;
+use crate::cloud::commands::GithubGate;
+use crate::cloud::provider::ClaudeCloudProvider;
+use crate::cloud::BoxFuture;
+use crate::commands::EngineCommands;
 use crate::provider::{Event, EventSink, Provider, SendOptions};
 
-/// `createProvider` for the `acp` and `claude-cloud` kinds: the config object Bun
-/// passes around in, a provider of the registry out. Not started.
-pub fn build(config: &Value, deps: Deps, endpoints: Arc<Endpoints>) -> Result<Arc<dyn api::Provider>, String> {
-    let text = |key: &str| config[key].as_str().map(str::to_string);
-    match config["type"].as_str() {
-        Some("acp") => Ok(Arc::new(Adapter::acp(acp_provider(config, deps, Limits::default())?))),
-        Some("claude-cloud") => {
-            Ok(Arc::new(Adapter::cloud(ClaudeCloudProvider::new(text("account"), text("model"), endpoints, deps, Timings::default()))))
-        }
-        other => Err(format!("Unknown provider type: {}", other.unwrap_or("undefined"))),
+/// What an ACP provider takes from the server.
+#[derive(Clone)]
+pub struct Deps {
+    pub db: Db,
+    /// `process.env` as the server started.
+    pub env: Arc<HashMap<String, String>>,
+    /// The slash commands the engines announced.
+    pub commands: Arc<EngineCommands>,
+}
+
+/// The server's one door to GitHub, as the cloud's git asks for it.
+pub struct Gate(pub Arc<dyn Fn() -> BoxFuture<Result<(), String>> + Send + Sync>);
+
+#[async_trait]
+impl GithubGate for Gate {
+    async fn acquire(&self) -> Result<(), String> {
+        (self.0)().await
     }
+}
+
+/// `createProvider` for the `acp` kind: the config object Bun passes around in,
+/// a provider of the registry out. Not started.
+pub fn build_acp(config: &Value, deps: Deps) -> Result<Arc<dyn api::Provider>, String> {
+    Ok(Arc::new(Adapter::acp(acp_provider(config, deps, Limits::default())?)))
 }
 
 /// The ACP provider of an `AcpProviderConfig` object, on the server's database.

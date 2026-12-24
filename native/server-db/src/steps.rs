@@ -6,6 +6,7 @@ use rusqlite::types::Value;
 use rusqlite::{params, Connection};
 
 use crate::js::{self, Json};
+use crate::migrate::cell;
 use crate::{Env, Error, Result};
 
 /// `TOPICS_APP_KICKOFF_RULES` of `shared/board-base.ts`; the parity test holds
@@ -73,7 +74,7 @@ pub(crate) fn project_id_for_path(path: &str) -> String {
 
 fn values(db: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Value>> {
     let mut statement = db.prepare(sql)?;
-    let rows = statement.query_map(args, |r| r.get(0))?;
+    let rows = statement.query_map(args, |r| cell(r, 0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -120,7 +121,7 @@ fn restrict_machine_like_devices(db: &Connection, now: i64) -> Result<Vec<(Strin
         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.author_device_id = d.id)",
     )?;
     let rows: Vec<(Value, Value)> = statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([], |r| Ok((cell(r, 0)?, cell(r, 1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, _) in &rows {
         db.execute(
@@ -145,8 +146,20 @@ fn scaled_column(raw: &Value, total: f64, in_block: bool) -> Result<Option<Value
     if !text.contains("\"costCents\"") {
         return Ok(None);
     }
-    let Some(Json::Array(mut entries)) = js::parse(&text) else {
+    let scaled = js::on_stack_for(&text, || scaled_json(&text, total, in_block));
+    let Some(json) = scaled else {
         return Ok(None);
+    };
+    Ok(Some(match raw {
+        Value::Text(_) => Value::Text(json),
+        _ => Value::Blob(zstd::bulk::compress(json.as_bytes(), 3)?),
+    }))
+}
+
+/// The JSON of [`scaled_column`]: parsed, scaled and written back.
+fn scaled_json(text: &str, total: f64, in_block: bool) -> Option<String> {
+    let Some(Json::Array(mut entries)) = js::parse(text) else {
+        return None;
     };
     // Where an entry keeps its cost: on itself, or on the `toolCall` of a block.
     fn cost(entry: &mut Json, in_block: bool) -> Option<&mut f64> {
@@ -165,18 +178,14 @@ fn scaled_column(raw: &Value, total: f64, in_block: bool) -> Result<Option<Value
         .filter_map(|e| cost(e, in_block).map(|c| *c))
         .fold(0.0, |a, b| a + b);
     if sum <= total {
-        return Ok(None);
+        return None;
     }
     for entry in &mut entries {
         if let Some(c) = cost(entry, in_block) {
             *c = (*c * total / sum).trunc();
         }
     }
-    let json = Json::Array(entries).stringify();
-    Ok(Some(match raw {
-        Value::Text(_) => Value::Text(json),
-        _ => Value::Blob(zstd::bulk::compress(json.as_bytes(), 3)?),
-    }))
+    Some(Json::Array(entries).stringify())
 }
 
 /// The per-tool costs of the 5.5 reprice, back under the message total. Returns
@@ -196,7 +205,7 @@ fn truncate_tool_costs_to_total(db: &Connection) -> Result<usize> {
     let mut changed = 0;
     for id in ids {
         let (total, tool_calls, blocks): (Value, Value, Value) =
-            read.query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            read.query_row([&id], |r| Ok((cell(r, 0)?, cell(r, 1)?, cell(r, 2)?)))?;
         let total = js::to_number(&total);
         let tool_calls = scaled_column(&tool_calls, total, false)?;
         let blocks = scaled_column(&blocks, total, true)?;
