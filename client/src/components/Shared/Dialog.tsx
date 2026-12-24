@@ -4,6 +4,7 @@ import { MODAL_BACKDROP, MODAL_LAYER, MODAL_PANEL, MODAL_SHEET } from '../../lib
 import { DIALOG_COLUMNS_H, DIALOG_MAX_H, MOBILE_SHEET_MAX_H, dialogWidthCss, type DialogWidth } from '../../lib/popoverStyles';
 import { DialogLayerContext } from '../../lib/dialogLayer';
 import { useExitGhost } from '../../lib/exitGhost';
+import { useConfirm } from '../../hooks/useConfirm';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useMobile } from '../../hooks/useMobile';
 import { useSheetDrag } from '../../hooks/useSheetDrag';
@@ -31,8 +32,10 @@ interface DialogProps {
   titleExtra?: ReactNode;
   /** Commands of the header, before the close button. */
   headerActions?: ReactNode;
-  /** The answers, at the end of the footer. */
-  footer?: ReactNode;
+  /** The answers, at the end of the footer. One that closes takes the `close` it is given: `unsaved` guards it. */
+  footer?: ReactNode | ((close: () => void) => ReactNode);
+  /** Something written that closing would lose: every way out asks first, the finger's flick too. */
+  unsaved?: boolean;
   /** A question: title and text with no header bar, closed by its own answers. */
   question?: boolean;
   /** The body lays itself out (columns that scroll on their own), at a fixed height. */
@@ -53,6 +56,7 @@ export function Dialog({
   titleExtra,
   headerActions,
   footer,
+  unsaved = false,
   question = false,
   ownLayout = false,
   closeLabel,
@@ -68,8 +72,14 @@ export function Dialog({
   const attachLayer = useCallback((el: HTMLDivElement | null) => { layerRef.current = el; setLayer(el); }, []);
   const veilRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  useModalDialog({ onClose, panelRef, initialFocusRef, shelterRef: insidePopover ? layerRef : undefined });
-  useSheetDrag({ enabled: isMobile, sheetRef: panelRef, scrimRef: veilRef, onClose });
+  const confirm = useConfirm();
+  const close = () => {
+    if (!unsaved) { onClose(); return; }
+    void confirm({ title: tr('topic.unsaved.title'), body: tr('topic.unsaved.body'), confirmLabel: tr('topic.unsaved.confirm') })
+      .then((leave) => { if (leave) onClose(); });
+  };
+  useModalDialog({ onClose: close, panelRef, initialFocusRef, shelterRef: insidePopover ? layerRef : undefined });
+  useSheetDrag({ enabled: isMobile, sheetRef: panelRef, scrimRef: veilRef, onClose: close, asksFirst: unsaved });
   useExitGhost(layerRef, true, 'modal');
   const closeWord = closeLabel ?? tr('common.close');
 
@@ -83,7 +93,7 @@ export function Dialog({
       // A portal still bubbles through React to the row that opened it.
       onClick={(e) => e.stopPropagation()}
     >
-      <div ref={veilRef} className={MODAL_BACKDROP} onClick={onClose} aria-hidden="true" />
+      <div ref={veilRef} className={MODAL_BACKDROP} onClick={close} aria-hidden="true" />
       <div
         ref={panelRef}
         role="dialog"
@@ -107,7 +117,7 @@ export function Dialog({
               {titleExtra}
               <div className="ml-auto flex shrink-0 items-center gap-1">
                 {headerActions}
-                <DialogCloseButton label={closeWord} onClick={onClose} />
+                <DialogCloseButton label={closeWord} title={closeWord} onClick={close} />
               </div>
             </header>
           )}
@@ -118,7 +128,7 @@ export function Dialog({
           )}
           {footer && (
             <footer className={`flex shrink-0 items-center justify-end gap-2 px-5 py-3 ${question ? '' : 'border-t border-app-border'}`}>
-              {footer}
+              {typeof footer === 'function' ? footer(close) : footer}
             </footer>
           )}
         </DialogLayerContext.Provider>

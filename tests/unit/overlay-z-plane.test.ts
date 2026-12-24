@@ -44,6 +44,7 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { Z_MODAL, Z_NOTICE } from "../../client/src/lib/popoverStyles";
 
 const RADICE = join(import.meta.dir, "..", "..");
 const SORGENTI = join(RADICE, "client", "src");
@@ -191,6 +192,16 @@ describe("il piano di una superficie a schermo intero si dichiara, non si indovi
       testo: "<div className={`fixed inset-0 ${MODAL_LAYER} flex items-center`} />",
     }];
     expect(scan(sano).colpevoli).toEqual([]);
+  });
+
+  it("what is said over a dialog is above it, on a plane from the scale", () => {
+    // A failed save spoke from `z-[100]`, under the dialog it was about.
+    expect(Z_NOTICE).toBeGreaterThan(Z_MODAL);
+    for (const name of ["Toast", "Tooltip", "TooltipDelegate"]) {
+      const text = readFileSync(join(SORGENTI, "components", "Shared", `${name}.tsx`), "utf8");
+      const byHand = corseDiClassi(text).filter((run) => /(?:^| )fixed(?: |$)/.test(run) && Z_A_MANO.test(run));
+      expect(`${name}: ${/zIndex: Z_NOTICE/.test(text)} ${byHand.length}`).toBe(`${name}: true 0`);
+    }
   });
 
   it("le superfici riparate prendono il piano dalla costante", () => {

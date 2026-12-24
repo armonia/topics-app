@@ -16,6 +16,14 @@ Un selettore aperto da un dialogo SHALL stare sopra il dialogo e prendersi il
 primo Esc. Sotto i 768 px il dialogo SHALL essere un foglio dal bordo basso,
 largo quanto lo schermo, che si chiude anche tirandolo giù.
 
+Un dialogo con qualcosa di scritto e non salvato SHALL chiedere prima di
+chiudersi, con la stessa domanda per ogni via: Esc, velo, tasto di chiusura,
+Annulla e strappo del foglio, che torna al suo posto. Senza niente di scritto
+SHALL chiudersi e basta. La domanda sta nel guscio (`unsaved`). Avvisi e
+suggerimenti SHALL stare sopra il dialogo, su un piano della scala (`Z_NOTICE`).
+Un gruppo di opzioni SHALL essere una sola fermata del Tab, con le frecce
+dentro, e il fuoco d'apertura SHALL evitare il tasto di chiusura se c'è altro.
+
 Tutti i testi SHALL venire dai cataloghi. Un controllo SHALL fallire se nasce un
 dialogo fuori dal guscio, un pannello che galleggia con una larghezza sua o un
 `<select>` nativo non dichiarato. Restano fuori dal guscio, dichiarati col
@@ -39,6 +47,18 @@ le palette SHALL prenderla dalla scala: 880 px ⌘K, 560 px la ricerca nei file,
 #### Scenario: sul telefono
 - **WHEN** apro le scorciatoie su uno schermo largo 375 px
 - **THEN** il dialogo tocca il bordo basso, è largo 375 px e una pressione sul velo lo chiude
+
+#### Scenario: uno strappo con qualcosa di scritto
+- **GIVEN** Nuova chat sul telefono, con un nome e un primo messaggio
+- **WHEN** butto giù il foglio con uno strappo
+- **THEN** il foglio torna su e chiede se chiudere senza salvare
+- **WHEN** rispondo Annulla
+- **THEN** nome e messaggio sono ancora lì
+
+#### Scenario: un salvataggio che fallisce
+- **GIVEN** le impostazioni di una chat aperte
+- **WHEN** il server rifiuta il salvataggio
+- **THEN** l'avviso è disegnato sopra il dialogo e si può chiudere, e il dialogo resta aperto
 
 #### Scenario: un dialogo scritto a mano
 - **GIVEN** un componente che scrive `aria-modal` o usa `MODAL_PANEL` da sé

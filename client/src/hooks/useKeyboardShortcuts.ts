@@ -669,7 +669,8 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         if (m.showFileSearch !== false) { setShowFileSearch(false); e.preventDefault(); return; }
         if (m.showShortcuts) { setShowShortcuts(false); e.preventDefault(); return; }
         if (m.showSearch) { setShowSearch(false); e.preventDefault(); return; }
-        if (m.showNewTopic) { setShowNewTopic(false); e.preventDefault(); return; }
+        // Once on screen it closes by itself: it asks first when something is written.
+        if (m.showNewTopic && !hasOpenModalSurface()) { setShowNewTopic(false); e.preventDefault(); return; }
 
         // I quattro flag sopra sono i modali che QUESTO hook sa chiudere. Ma
         // l'app ne ha molti altri (Impostazioni, roster agenti, editor di

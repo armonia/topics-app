@@ -69,15 +69,17 @@ function EnrollDialog({ step, fingerprint, onRetry, onCode, onClose }: {
       title={tr(`personKey.${step}.title`)}
       closeLabel={tr('personKey.action.close')}
       onClose={onClose}
-      footer={
+      // Reopened, it would send another code: the one being typed is lost.
+      unsaved={step === 'code' && code !== ''}
+      footer={(close) => (
         <>
-          <Button size="lg" onClick={onClose} testId="person-key-close">{tr('personKey.action.close')}</Button>
+          <Button size="lg" onClick={close} testId="person-key-close">{tr('personKey.action.close')}</Button>
           {canRetry && <Button size="lg" variant="primary" onClick={onRetry} testId="person-key-retry">{tr('personKey.action.retry')}</Button>}
           {step === 'code' && (sent
             ? <Button size="lg" variant="primary" onClick={code.length === 6 && (() => onCode(code))} testId="person-key-confirm-code">{tr('personKey.code.confirm')}</Button>
             : <Button size="lg" variant="primary" onClick={() => void requestPersonKeyCode(apiFetch).then(setSent)} testId="person-key-send-code">{tr('personKey.code.send')}</Button>)}
         </>
-      }
+      )}
     >
       <div data-testid="person-key-dialog" data-step={step} role="status">
         <p className="m-0">{tr(`personKey.${step}.body`)}</p>
