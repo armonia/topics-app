@@ -70,7 +70,7 @@ function seeds(now: number): CardSeed[] {
   const docs = runs(now, 60, 2);
   return [
     { key: "cron:job-docs", provider: "jarvis", title: "Indice dei documenti", level: "rotto", when: "ogni ora", cosa: "Reindicizza le note di acme-docs per la ricerca.", reason: "Fallisce da 2 giri: la cartella acme-docs/notes non esiste più", since: now - 73 * MIN, next: now + 47 * MIN, day: docs, exit: 1, error: "cartella non trovata", extra: {
-      purpose: { area: "jarvis-agenti", cosaFaPerTe: "Reindicizza le note di acme-docs per la ricerca.", seSiRompe: "Una ricerca nelle note di acme-docs potrebbe non trovarle." },
+      purpose: { area: "jarvis-agenti", cosaFaPerTe: "Reindicizza le note di acme-docs per la ricerca.", seSiRompe: "Attilio potrebbe cercare una nota di acme-docs e non trovarla." },
       usage: { kind: "tokens", d1: { muse: 12_000 }, d7: { muse: 80_000, claude: 4_000 } },
       who: "Muse Spark, poi Sonnet", means: "niente, se va tutto bene",
       project: { name: "acme-docs", icon: "/api/project-icon?name=acme-docs" },
