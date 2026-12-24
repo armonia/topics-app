@@ -38,7 +38,7 @@ impl FakeHost {
 
 struct FakeDeadline(Option<tokio::task::JoinHandle<()>>);
 
-impl TurnDeadline for FakeDeadline {
+impl CodexTurnDeadline for FakeDeadline {
     fn note_activity(&self) {}
 }
 
@@ -101,7 +101,7 @@ impl CodexHost for FakeHost {
         self.call(format!("demote {session_key}"));
     }
 
-    fn arm_turn_timeout(&self, _session_key: &str, on_expired: Box<dyn FnOnce() + Send>) -> Box<dyn TurnDeadline> {
+    fn arm_turn_timeout(&self, _session_key: &str, on_expired: Box<dyn FnOnce() + Send>) -> Box<dyn CodexTurnDeadline> {
         let task = self.spec["timeoutMs"].as_u64().map(|ms| {
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(ms)).await;

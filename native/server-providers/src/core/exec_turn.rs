@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::ffi::OsStr;
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
@@ -13,7 +14,9 @@ use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-use super::provider::lock;
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 pub const KILL_GRACE: Duration = Duration::from_millis(3_000);
 /// `PROVIDER_TURN_TIMEOUT_MS` of `lib/turn-deadline.ts`.
@@ -125,7 +128,7 @@ impl ChildHandle {
 #[derive(Default)]
 pub struct Turns {
     children: Mutex<HashMap<String, ChildHandle>>,
-    waiting: Mutex<HashMap<String, CancellationToken>>,
+    waiting: Mutex<HashMap<String, Arc<CancellationToken>>>,
 }
 
 impl Turns {
@@ -156,7 +159,7 @@ impl Turns {
             return false;
         }
         // A newer send takes the ticket over; only the latest one can be stopped.
-        let ticket = CancellationToken::new();
+        let ticket = Arc::new(CancellationToken::new());
         lock(&self.waiting).insert(session_key.to_string(), ticket.clone());
         let mut seen: Option<ChildHandle> = None;
         while let Some(child) = self.child(session_key) {
@@ -169,22 +172,22 @@ impl Turns {
             }
         }
         let mut waiting = lock(&self.waiting);
-        // A cancelled ticket is never replaced by an equal one: drop ours only.
-        if !ticket.is_cancelled() {
+        // A newer send may hold the slot: drop our own ticket only.
+        if waiting.get(session_key).is_some_and(|t| Arc::ptr_eq(t, &ticket)) {
             waiting.remove(session_key);
         }
         ticket.is_cancelled()
     }
 
-    /// The Stop of the turn in flight: SIGINT, then SIGKILL after the grace.
-    /// The entry stays: the owner's close removes it.
-    pub fn abort_turn(self: &Arc<Self>, session_key: &str, mark_aborted: impl FnOnce()) {
+    /// Stops the send parked behind the session's child, if any.
+    pub fn cancel_waiting(&self, session_key: &str) {
         if let Some(ticket) = lock(&self.waiting).remove(session_key) {
             ticket.cancel();
         }
-        let Some(child) = self.child(session_key) else { return };
-        mark_aborted();
-        child.kill(Signal::Interrupt);
+    }
+
+    /// SIGKILL after the grace, if the session still holds this child.
+    pub fn kill_after_grace(self: &Arc<Self>, session_key: &str, child: ChildHandle) {
         let turns = self.clone();
         let session_key = session_key.to_string();
         tokio::spawn(async move {
@@ -193,6 +196,16 @@ impl Turns {
                 child.kill(Signal::Kill);
             }
         });
+    }
+
+    /// The Stop of the turn in flight: SIGINT, then SIGKILL after the grace.
+    /// The entry stays: the owner's close removes it.
+    pub fn abort_turn(self: &Arc<Self>, session_key: &str, mark_aborted: impl FnOnce()) {
+        self.cancel_waiting(session_key);
+        let Some(child) = self.child(session_key) else { return };
+        mark_aborted();
+        child.kill(Signal::Interrupt);
+        self.kill_after_grace(session_key, child);
     }
 
     /// SIGTERM, SIGKILL after the grace, and returns once they have exited.
@@ -226,15 +239,15 @@ pub struct OneShot {
     deadline: Duration,
 }
 
-pub fn spawn_collected(
+pub fn spawn_collected<K: AsRef<OsStr>, V: AsRef<OsStr>>(
     bin: &str,
     args: &[String],
     cwd: &Path,
-    env: &HashMap<String, String>,
+    env: impl IntoIterator<Item = (K, V)>,
     timeout: Option<Duration>,
 ) -> std::io::Result<OneShot> {
     let mut command = Command::new(bin);
-    command.args(args).current_dir(cwd).env_clear().envs(env).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.args(args).current_dir(cwd).env_clear().envs(env).kill_on_drop(true).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     command.process_group(0);
     let child = command.spawn()?;
@@ -275,16 +288,17 @@ impl OneShot {
             )
         };
         tokio::pin!(output);
+        let deadline = tokio::time::Instant::now() + self.deadline;
         let mut timed_out = false;
         let (stdout, stderr) = tokio::select! {
             read = &mut output => read,
-            () = tokio::time::sleep(self.deadline) => {
+            () = tokio::time::sleep_until(deadline) => {
                 timed_out = true;
                 Self::kill_group(&mut self.child);
                 output.await
             }
         };
-        let code = match tokio::time::timeout(self.deadline, self.child.wait()).await {
+        let code = match tokio::time::timeout_at(deadline.max(tokio::time::Instant::now() + Duration::from_millis(100)), self.child.wait()).await {
             Ok(status) => status.ok().and_then(|s| s.code()),
             Err(_) => {
                 timed_out = true;
