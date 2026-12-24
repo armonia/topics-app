@@ -139,8 +139,11 @@ export function latestRuns(db: Database, sessionKey: string, messageId: string):
  */
 export function closeRegistryRun(ctx: Pick<AppContext, "db" | "broadcastToAll">, row: {
   processId: string; stopped: boolean; exitCode?: number; completedAt?: string; output: string[]; droppedLines?: number;
+  /** The person refused the password: a Stop of its own name. */
+  passwordCancelled?: boolean;
 }): void {
-  const status: Exclude<RunStatus, "running"> = row.stopped ? "stopped"
+  const status: Exclude<RunStatus, "running"> = row.passwordCancelled ? "cancelled"
+    : row.stopped ? "stopped"
     : row.exitCode === undefined ? "unknown"
     : row.exitCode === 0 ? "done" : "error";
   aliveNotedAt.delete(row.processId);

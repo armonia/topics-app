@@ -458,13 +458,15 @@ export const liveWorkApi = {
   children: () => request<LiveChildren>('/live-work'),
 };
 /** A run of a command from the chat (CHAT-RUN-03): the server's row, one shape on both sides. */
-export type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
+export type { CommandRun as CommandRunInfo, PasswordPrompt } from '../../../shared/command-runs';
 
 export const commandRunsApi = {
   async start(sessionKey: string, run: { messageId: string; blockKey: number; command: string }): Promise<{ runId: string; processId: string; cwd: string; startedAt: string }> {
     return request<{ runId: string; processId: string; cwd: string; startedAt: string }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs`, {
       method: 'POST',
       body: JSON.stringify(run),
+      // The interface mark: only a click of the person's gets a password channel (CHAT-RUN-06).
+      headers: { 'X-Topics-Action-Origin': 'interface' },
     });
   },
 
@@ -472,6 +474,17 @@ export const commandRunsApi = {
   async list(sessionKey: string, messageId: string): Promise<CommandRunInfo[]> {
     const { runs } = await request<{ runs: CommandRunInfo[] }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs?messageId=${encodeURIComponent(messageId)}`);
     return runs;
+  },
+
+  /** The answer to a run's password field (CHAT-RUN-06). The password is in this body and nowhere else. */
+  async answerPassword(sessionKey: string, runId: string, answer: { promptId: string; password?: string; cancel?: true }): Promise<void> {
+    await request(`/sessions/${encodeURIComponent(sessionKey)}/command-runs/${encodeURIComponent(runId)}/password`, {
+      method: 'POST',
+      body: JSON.stringify(answer),
+      // The interface mark, so no agent can answer; `personGesture`, so a phone may be asked to sign.
+      headers: { 'X-Topics-Action-Origin': 'interface' },
+      personGesture: true,
+    });
   },
 };
 

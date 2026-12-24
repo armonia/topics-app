@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stands in for sudo on a test bench, where the server is not root and no real
+# password exists: it asks SUDO_ASKPASS as sudo does, three times at most, then
+# runs what it was given. It must be named `sudo`: the server answers no other.
+try=0
+while [ "$try" -lt 3 ]; do
+  given=$("$SUDO_ASKPASS" "[sudo] password:") || { echo "sudo: no password was provided" >&2; exit 1; }
+  if [ "$given" = 'Fake-Sudo_Right-42' ]; then
+    unset given
+    "$@"
+    exit $?
+  fi
+  unset given
+  echo "Sorry, try again." >&2
+  sleep 1
+  try=$((try + 1))
+done
+echo "sudo: 3 incorrect password attempts" >&2
+exit 1

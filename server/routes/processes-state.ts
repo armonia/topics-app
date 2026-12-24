@@ -105,6 +105,8 @@ export interface ScriptProcess {
 }
 
 export interface CommandMeta {
+  /** A person's run ended by Cancel on its password field (CHAT-RUN-06). */
+  passwordCancelled?: boolean;
   sessionKey: string;
   topicId: string | null;
   /** The topic is owed a wake when it ends; false once nothing is owed. */

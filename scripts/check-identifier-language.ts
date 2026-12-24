@@ -86,6 +86,9 @@ const ROOTS = ["client/src", "server", "shared", "scripts", "tests"];
  * itself.
  */
 export const PROJECT_WORDS = new Set([
+  // sudo and askpass: the Unix command, and the helper it asks a password through (`server/lib/command-askpass.ts`, CHAT-RUN-06).
+  "sudo",
+  "askpass",
   // policies: plural of "policy", the permission policy of many chats at once (`server/lib/permission-policy.ts`).
   "policies",
   // bsize: the block-size field of the OS statfs answer, read to turn free blocks into GB (`server/lib/worktree-disk.ts`, MACHINE-36).

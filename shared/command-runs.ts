@@ -3,7 +3,21 @@
  * CHAT-RUN-03 / CMDRUN-06), as the server keeps it in `command_runs` and the
  * client reads it. One shape for both sides.
  */
-export type RunStatus = "running" | "done" | "error" | "stopped" | "unknown";
+/** `cancelled`: the person pressed Cancel on the password field (CHAT-RUN-06). */
+export type RunStatus = "running" | "done" | "error" | "stopped" | "cancelled" | "unknown";
+
+/** The administrator password a running command waits for (CHAT-RUN-06). Never the password. */
+export interface PasswordPrompt {
+  id: string;
+  user: string;
+  host: string;
+  /** The command line of the `sudo` that asks. */
+  command: string;
+  /** 1 on the first question; higher means the last password was wrong. */
+  attempt: number;
+  /** `checking`: a password was sent and `sudo` has not said yet. */
+  phase: "asking" | "checking";
+}
 
 /** `output` is null while it runs: then it is read from the registry's cursor (`GET /api/scripts/:id/output`). */
 export interface CommandRun {
@@ -17,4 +31,6 @@ export interface CommandRun {
   endedAt: string | null;
   output: string | null;
   droppedLines: number;
+  /** Set while the run waits for the password; absent otherwise. */
+  password?: PasswordPrompt;
 }

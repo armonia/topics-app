@@ -22,6 +22,7 @@ import { formatRunDuration, runDraftText, runDurationMs, shortenHome } from './c
 import { useDisclosureToggle } from './transcriptDisclosure';
 import { DisclosureBody } from './DisclosureBody';
 import { StableToggleLabel } from './StableToggleLabel';
+import { CommandPasswordPrompt } from './CommandPasswordPrompt';
 
 /** A finished output longer than this shows its last lines and a «Show all». */
 const FINISHED_TAIL_LINES = 20;
@@ -118,7 +119,9 @@ export const CommandRunBlock = memo(function CommandRunBlock({ run, sessionKey, 
   const startedAt = Date.parse(run.startedAt);
   const durationMs = runDurationMs(run, now);
   const duration = durationMs === null ? tr('run.durationUnknown') : formatRunDuration(durationMs);
-  const outcome = run.status === 'running' ? tr('run.running')
+  const prompt = running ? run.password : undefined;
+  const outcome = run.status === 'running' ? tr(prompt ? 'run.waitingPassword' : 'run.running')
+    : run.status === 'cancelled' ? tr('run.cancelled')
     : run.status === 'stopped' ? tr('run.stopped')
     : run.status === 'unknown' || run.exitCode === null ? tr('run.unknown')
     : tr('run.exit', { code: run.exitCode });
@@ -180,6 +183,9 @@ export const CommandRunBlock = memo(function CommandRunBlock({ run, sessionKey, 
           )}
         </div>
       </div>
+      {prompt && (
+        <CommandPasswordPrompt prompt={prompt} sessionKey={sessionKey} runId={run.runId} onAnswered={() => refreshMessageRuns(sessionKey, messageId)} />
+      )}
       <DisclosureBody open={!hidden}>
         {!running && lines.length > FINISHED_TAIL_LINES && !showAll && (
           <button type="button" onClick={() => { disclose(headerRef.current); setShowAll(true); }} className="w-full text-left px-2.5 py-1 text-mini text-indigo-300/70 hover:text-indigo-300 border-b border-white/5">

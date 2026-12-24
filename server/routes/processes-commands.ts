@@ -20,6 +20,8 @@ import { topicIdOfSubject } from "../../shared/attention";
 import { addToRecent, endFollow, followLog, followOf, pumpTail, startFollow } from "./processes-output";
 import { existsSync } from "fs";
 import { resolveCommandMaxMinutes } from "../services/app-settings";
+import { closeRunAskpass, openRunAskpass } from "./processes-askpass";
+import type { PasswordPrompt } from "../../shared/command-runs";
 import { exitPathOf, loadProcessRegistry, logPathOf, pidStartTime, saveState, stderrPathOf, stdinPathOf, timeoutMarkPathOf } from "./processes-persist";
 import { broadcastScriptsUpdate, lastLineOf } from "./processes-snapshot";
 import { type ScriptProcess, isJobRun, isPersonRun, recentScripts, runningScripts, _broadcastCtx } from "./processes-state";
@@ -48,6 +50,7 @@ export function finishCommand(sp: ScriptProcess, how: { foundDead?: boolean } = 
   else { sp.status = code === 0 ? "done" : "error"; sp.exitCode = code; }
   // Found dead at boot it ended while the server was down: the boot is not when.
   sp.completedAt = how.foundDead ? endedWhileAway(exitPathOf(sp.processId), logPathOf(sp.processId), sp.startedAt) : new Date().toISOString();
+  closeRunAskpass(sp.processId);
   sp.proc = null;
   runningScripts.delete(sp.processId);
   addToRecent(sp);
@@ -112,7 +115,7 @@ function signalGroupHup(processId: string): void {
 
 /** A person's run ended: its row in `command_runs` closes (`closeRegistryRun`), once the router has a database. */
 export function settlePersonRun(sp: ScriptProcess): void {
-  if (_broadcastCtx && sp.status !== "running" && sp.cmd) closeRegistryRun(_broadcastCtx, { ...sp, stopped: !!sp.cmd.stopped });
+  if (_broadcastCtx && sp.status !== "running" && sp.cmd) closeRegistryRun(_broadcastCtx, { ...sp, stopped: !!sp.cmd.stopped, passwordCancelled: !!sp.cmd.passwordCancelled });
 }
 /**
  * The rows that can be a chat's server, watched for their ports: every
@@ -352,6 +355,8 @@ export function startCommandProcess(input: {
   projectPath: string; cwd: string; command: string; description?: unknown;
   sessionKey: string; topicId: string | null; wake: boolean; db: AppContext["db"];
   origin?: "person";
+  /** A person clicked Run: a `sudo` of this command may ask them for the password (CHAT-RUN-06). */
+  onPassword?: (processId: string, prompt: PasswordPrompt | null) => void;
 }): { processId: string; scriptName: string; pid: number | null; startedAt: string; wake: boolean } | null {
   const o = adoptedByParent(input);
   const processId = crypto.randomUUID();
@@ -373,6 +378,10 @@ export function startCommandProcess(input: {
   // (`providers/claude-code.ts`): the board sends its builds, tests and
   // installs here. A chat's session gets none, and `env` stays as it is.
   applyJobQuota(o.db, o.sessionKey, env);
+  const onPassword = o.origin === "person" ? o.onPassword : undefined;
+  let leader: number | null = null;
+  const askpass = onPassword ? openRunAskpass(processId, () => leader, onPassword) : null;
+  if (askpass) Object.assign(env, askpass.env(env));
   // Before the start: an appending command's file is measured before it writes.
   const stdoutFile = followOf(o.command, o.cwd);
   const logPath = logPathOf(processId);
@@ -380,6 +389,10 @@ export function startCommandProcess(input: {
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn(argv, { cwd: o.cwd, stdin: "ignore", stdout: fd, stderr: fd, detached: true, env });
+    leader = proc.pid;
+  } catch (error) {
+    closeRunAskpass(processId);
+    throw error;
   } finally {
     closeSync(fd);
   }

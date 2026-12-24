@@ -316,6 +316,17 @@ const CHAT_IT: Dict = {
   'chat.meta.costWithCache': '{cost} in tutto (di cui {cache} cache)',
   'chat.meta.inTools': 'in strumenti {duration}',
   'chat.meta.turnDurationTitle': "Durata del turno: dalla richiesta all'ultima uscita",
+  // The administrator password of a run (CHAT-RUN-06).
+  'run.waitingPassword': 'Aspetta la password',
+  'run.cancelled': 'Annullato: password non inserita',
+  'pass.title': 'Il comando chiede la password di {user} su {host}',
+  'pass.field': 'Password',
+  'pass.confirm': 'Conferma',
+  'pass.cancel': 'Annulla',
+  'pass.wrong': 'Password sbagliata, riprova',
+  'pass.failed': 'La password non è arrivata, riprova',
+  'pass.insecure': 'Per inserire la password serve una connessione cifrata',
+  'pass.unsigned': 'Serve la tua conferma per inviare la password da questo dispositivo',
   ...VIEWS_IT,
 };
 

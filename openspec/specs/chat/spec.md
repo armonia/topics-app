@@ -6753,7 +6753,8 @@ il comando va negli appunti e un avviso lo dice. Nessun byte di controllo
 diverso da tab e a capo SHALL arrivare alla shell: un `\r` diventa a capo, gli
 altri (C0, DEL) si tolgono, perché un `ESC[201~` chiuderebbe il bracketed paste
 e farebbe girare le righe dopo. È l'uscita per ciò che
-l'esecuzione in linea non può fare: `sudo`, login, prompt, modificare il
+l'esecuzione in linea non può fare: un `sudo` senza il canale della password
+(CHAT-RUN-06), login, prompt, modificare il
 comando prima di lanciarlo.
 
 #### Scenario: sudo va nel terminale
@@ -6771,6 +6772,56 @@ comando prima di lanciarlo.
 - **GIVEN** un blocco `bash` con `echo safe`, `ESC[201~`, a capo, `touch x`
 - **WHEN** clicchi Apri nel terminale
 - **THEN** alla shell arrivano `echo safe[201~` e `touch x` senza l'ESC, e nessuna riga è stata eseguita
+
+### Requirement: CHAT-RUN-06 — Un `sudo` di un'esecuzione chiede la password nel blocco, e la password non resta da nessuna parte
+
+Quando un `sudo` di un comando avviato con Esegui chiede la password, il blocco
+dell'esecuzione SHALL mostrare un campo fra l'intestazione e l'output: icona
+lucchetto, «Il comando chiede la password di <utente> su <computer>», la riga del
+`sudo` che la chiede (una riga, intera al passaggio del puntatore), il campo
+mascherato con «Conferma» e «Annulla». Nessuna finestra e nessun pannello.
+L'intestazione SHALL dire «Aspetta la password» e il tempo SHALL continuare.
+Invio conferma, Esc annulla. Il fuoco SHALL andare nel campo solo se nessun
+campo di testo né terminale lo ha, senza scorrere la pagina. Il campo SHALL
+svuotarsi appena spedito; a password sbagliata SHALL comparire «Password
+sbagliata, riprova» in uno spazio già riservato. «Annulla» SHALL fermare il
+comando, con esito «Annullato: password non inserita». Finché il campo aspetta,
+la chat SHALL avere nella colonna il segno di una domanda in attesa.
+
+La richiesta passa da `SUDO_ASKPASS`: un helper per quella sola esecuzione, che
+chiama il server su un socket Unix in una cartella 0700 con un codice usa e
+getta (`server/lib/command-askpass.ts`). `sudo` senza `-A` usa l'helper solo se
+non ha un terminale E `DISPLAY` è impostato, quindi l'esecuzione riceve un
+`DISPLAY` segnaposto quando manca. Il canale esiste solo se il server ha una
+shell POSIX e `curl`; altrove resta «Apri nel terminale».
+
+La password SHALL andare solo al `sudo` che l'ha chiesta: non SHALL finire in
+database, log, output, messaggi, argomenti, ambiente, notifiche, né arrivare a
+un agente. Il server SHALL rispondere solo a un `sudo` che gira come root e
+discende da quell'esecuzione. Il canale SHALL esistere solo per un Esegui senza
+credenziali di agente, e scadere con l'esecuzione. La risposta
+(`POST /api/sessions/:key/command-runs/:runId/password`) SHALL essere rifiutata
+a un ospite e a un agente; da un dispositivo diverso dal computer del server
+SHALL richiedere una connessione cifrata e la stessa firma della persona delle
+azioni riservate.
+
+Fuori: le cartelle che macOS protegge, `ssh`, `gpg` e gli altri programmi che
+chiedono password. Un comando ostile che gira già come l'utente non è fermato
+da questi controlli.
+
+#### Scenario: sbagliata, poi giusta
+- **GIVEN** un blocco `sudo …` di una risposta, su un server non root
+- **WHEN** la persona preme Esegui, conferma, inserisce una password sbagliata e poi quella giusta
+- **THEN** il campo chiede di riprovare e l'esecuzione finisce con `exit 0`
+- **AND** la password non è in database, log, output, argomenti né ambiente
+
+#### Scenario: annulla
+- **WHEN** la persona preme Esc nel campo
+- **THEN** l'esito è «Annullato: password non inserita» e ciò che seguiva il `sudo` non gira
+
+#### Scenario: un ospite
+- **GIVEN** una chat condivisa con un ospite, con un'esecuzione che aspetta
+- **THEN** l'ospite non vede il campo e la risposta gli è rifiutata con 403
 
 ### Requirement: CHAT-BROWSER-01 — Un'apertura del browser lascia un segno nel turno, e il segno non si piega
 

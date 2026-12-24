@@ -16,6 +16,7 @@ import { commandStartRefusal } from "../lib/session-policy";
 import { cardIdForTopic, reconcileClosedCommandProcesses } from "./command-process-lifecycle";
 import { closeLostRun } from "../lib/command-runs";
 import { createCommandRunsRoute } from "./command-runs";
+import { runAskpass } from "./processes-askpass";
 import { isWatchedBySession } from "../lib/process-wait";
 import { pushBackgroundChanged } from "../lib/command-background";
 import { isPidAlive } from "../lib/pid-liveness";
@@ -344,6 +345,14 @@ export function createProcessesRouter(ctx: AppContext, options: { productionRoot
 
   // Run under a code block of a reply (`routes/command-runs.ts`): this registry runs it.
   const commandRunsRoute = createCommandRunsRoute(ctx, {
+    askpassOf: runAskpass,
+    cancelPassword(runId) {
+      const sp = runningScripts.get(runId);
+      if (!sp?.cmd) return;
+      // The group's TERM ends the helper along with the shell: nothing after the `sudo` runs.
+      sp.cmd.passwordCancelled = true;
+      stopCommand(sp);
+    },
     start: (o) => startCommandProcess({ projectPath: o.cwd, ...o, wake: false, origin: "person", db: ctx.db }),
     reconcile(runId) {
       const sp = getScript(runId);

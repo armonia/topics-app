@@ -72,7 +72,8 @@ export function TextField({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
-  type?: 'text' | 'search' | 'email' | 'number' | 'date' | 'time' | 'datetime-local';
+  /** `password`: masked, and no offer to remember or correct it. */
+  type?: 'text' | 'search' | 'email' | 'number' | 'date' | 'time' | 'datetime-local' | 'password';
   icon?: LucideIcon;
   hint?: ReactNode;
   /** Set: the field is drawn invalid and says why under it. */
@@ -156,6 +157,7 @@ export function TextField({
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
+          {...(type === 'password' ? { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } : {})}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}

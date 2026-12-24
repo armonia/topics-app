@@ -295,6 +295,17 @@ const CHAT_EN: Dict = {
   'chat.meta.costWithCache': '{cost} total ({cache} of it cache)',
   'chat.meta.inTools': '{duration} in tools',
   'chat.meta.turnDurationTitle': 'Turn duration: from the request to the last output',
+  // The administrator password of a run (CHAT-RUN-06).
+  'run.waitingPassword': 'Waiting for the password',
+  'run.cancelled': 'Cancelled: no password entered',
+  'pass.title': 'The command asks for the password of {user} on {host}',
+  'pass.field': 'Password',
+  'pass.confirm': 'Confirm',
+  'pass.cancel': 'Cancel',
+  'pass.wrong': 'Wrong password, try again',
+  'pass.failed': 'The password did not get through, try again',
+  'pass.insecure': 'Entering the password needs an encrypted connection',
+  'pass.unsigned': 'Sending the password from this device needs your confirmation',
   ...VIEWS_EN,
 };
 
