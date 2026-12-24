@@ -2365,6 +2365,7 @@ version = "0.1.0"
 dependencies = [
  "form_urlencoded",
  "gethostname",
+ "percent-encoding",
  "serde_json",
  "sha2 0.10.9",
  "topics-gate",
