@@ -481,8 +481,8 @@ describe('outbound registry contract', () => {
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
   // 119 -> 120: `close-state:updated`, can a chat be archived or what it waits for (CHAT-CLOSE-02).
   // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
-  test('all 119 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(119);
+  test('all 120 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(120);
   });
 });
 
