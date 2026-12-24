@@ -195,3 +195,35 @@ fn own_commits_and_own_changes_leave_out_what_main_brought_in() {
     // git that cannot say: `None`, never an empty list.
     assert_eq!(own_commit_files(&ports, cwd, "main").unwrap(), None);
 }
+
+#[test]
+fn a_card_is_not_moved_to_a_board_that_fits_no_project() {
+    let moved = Arc::new(Mutex::new(Vec::new()));
+    let seen = moved.clone();
+    let db_path = std::env::temp_dir().join(format!("tasks-api-target-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&db_path);
+    let call = move |name: &str, args: Vec<Value>| -> Answer {
+        Ok(match name {
+            "constants" => json!({ "AUTO_PROJECT_ID": "_auto", "UNASSIGNED_PROJECT_ID": "_none" }),
+            "host_has" => json!(false),
+            "list_project_dirs" => json!(["/work/Shop", "/work/notes"]),
+            "project_id_for_path" => json!(format!("{}-1", args[0].as_str().unwrap_or("").rsplit('/').next().unwrap_or(""))),
+            "svc_move_to_project" => {
+                seen.lock().unwrap().push(args[0]["toProjectId"].clone());
+                json!({ "projectId": args[0]["toProjectId"], "status": "backlog" })
+            }
+            _ => Value::Null,
+        })
+    };
+    let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(Some(db_path), []) }));
+    let move_to = |to: &str| {
+        let body = json!({ "toProjectId": to }).to_string().into_bytes();
+        let request = Request { method: "POST".into(), path: "/api/boards/notes-1/tasks/c1/move".into(), body, ..Request::default() };
+        api.handle(&request).expect("claimed").reply
+    };
+    let refused = move_to("nowhere");
+    assert_eq!(refused.status, 400);
+    assert!(String::from_utf8(refused.body).unwrap().contains("does not match any project"));
+    assert_eq!(move_to("shop").status, 200);
+    assert_eq!(*moved.lock().unwrap(), vec![json!("Shop-1")]);
+}

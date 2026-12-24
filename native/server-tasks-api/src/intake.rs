@@ -135,6 +135,79 @@ fn board_named_in_title(call: &Call, text: &Value) -> Result<Option<String>, Por
     Ok(if words.len() == 1 { if_registered(&words) } else { None })
 }
 
+/// Every board that has a folder on this host, with the directory name; empty
+/// when it cannot list projects.
+fn boards_with_folder(call: &Call) -> Result<Vec<(String, String)>, PortError> {
+    let mut paths = call.project_dirs();
+    let mut boards: Vec<(String, String)> = Vec::new();
+    if paths.is_empty() {
+        return Ok(boards);
+    }
+    let registered = call.ports.db().read_blocking(|db| {
+        let mut read = db.prepare("SELECT path FROM projects WHERE archived = 0 AND path IS NOT NULL")?;
+        let rows = read.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()
+    });
+    paths.extend(registered.unwrap_or_default());
+    let workspace = string(&call.ports.workspace_dir()?);
+    if !workspace.is_empty() {
+        let catch_all = std::path::Path::new(&workspace).join("generale");
+        if catch_all.exists() {
+            paths.push(catch_all.to_string_lossy().into_owned());
+        }
+    }
+    for raw in paths.iter().filter(|p| p.starts_with('/')) {
+        let path = without_slashes(raw);
+        if path.is_empty() {
+            continue;
+        }
+        let id = call.project_id_for(path)?;
+        let name = path.rsplit('/').next().unwrap_or("").to_string();
+        boards.retain(|(board, _)| *board != id);
+        boards.push((id, name));
+    }
+    Ok(boards)
+}
+
+/// The board a caller NAMES as the destination of a card. A short project name
+/// resolves to the real id. A name that fits no project, or several, is refused:
+/// the card would sit on a board with no folder, unable to dispatch.
+pub(crate) fn target_board(call: &Call, raw: &str) -> Result<String, PortError> {
+    let id = board_of_project_row(call, raw)?;
+    let unassigned = call.text("UNASSIGNED_PROJECT_ID")?;
+    if id == unassigned {
+        return Ok(id);
+    }
+    let boards = boards_with_folder(call)?;
+    if boards.is_empty() || boards.iter().any(|(board, _)| *board == id) {
+        return Ok(id);
+    }
+    let wanted = id.to_lowercase();
+    let named: Vec<&String> = boards.iter().filter(|(_, name)| name.to_lowercase() == wanted).map(|(board, _)| board).collect();
+    if let [only] = named[..] {
+        return Ok(only.clone());
+    }
+    // A board with no folder that somebody configured on purpose (`*` holds the global settings).
+    if named.is_empty() && id != "*" {
+        let board = id.clone();
+        let configured = call.ports.db().read_blocking(move |db| {
+            db.prepare("SELECT 1 FROM board_settings WHERE project_id = ?")?.exists([board])
+        });
+        if configured.unwrap_or(false) {
+            return Ok(id);
+        }
+    }
+    let reason = if named.is_empty() { "does not match any project" } else { "names more than one project" };
+    let mut choices: Vec<&str> = if named.is_empty() { boards.iter().map(|(board, _)| board.as_str()).collect() } else { named.iter().map(|b| b.as_str()).collect() };
+    choices.sort_unstable();
+    Err(PortError {
+        name: "TaskServiceError".into(),
+        code: Some("invalid_input".into()),
+        message: format!("board \"{id}\" {reason}. Use one of: {}, {}, {unassigned}", choices.join(", "), call.text("AUTO_PROJECT_ID")?),
+        ..PortError::default()
+    })
+}
+
 /// `resolveBoardId`: project "Auto" becomes a real board. Shared by the create
 /// and by the intake suggester.
 pub(crate) fn resolve_board_id(call: &Call, project_id: &str, text: &Value, description: &Value, by_title: bool) -> Result<String, PortError> {
