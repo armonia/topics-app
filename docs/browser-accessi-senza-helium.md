@@ -30,6 +30,15 @@ Una verifica anti-robot che compare si lascia al titolare dell'account, senza ri
 Lettura dell'esito: se 1 riesce e 2 no, il problema è R1 o R4. Se 2 riesce e 3 no, è R2.
 Lo script di accesso (`claude-cloud-login`) si sposta sul riquadro solo dopo che 2 è riuscita.
 
+Per le prove non usare `request_login`: può importare la sessione da Helium e far
+sembrare riuscito un accesso che nel riquadro non è mai avvenuto. Aprire la pagina con
+`open_browser_pane`, su un contesto senza sessione di Claude.
+
+Da decidere prima del passo 2 della card: il requisito `BROWSER-LOGIN-01` dice che un
+agente davanti a un muro di login non scrive credenziali. Un accesso guidato da solo, mail
+e codice compresi, chiede di cambiarlo oppure di tenere lo script fuori da quella regola,
+scrivendolo nel requisito.
+
 ## 3. Censimento Helium
 
 Dentro questo repository:
@@ -37,7 +46,8 @@ Dentro questo repository:
 | Voce | Lo usa? | Nota |
 |---|---|---|
 | `server/browser-chromium-sidecar.ts` | **Sì, lo avvia** | È il primo motore Chromium scelto. Chiuderlo non conta; disinstallarlo sì: si passa al successivo installato, nell'ordine Chrome, Edge, Brave, Dia, Arc, Vivaldi, Chromium. |
-| `server/integrations/chrome-cookies.ts` | Sì, su richiesta | Legge i cookie di Helium quando l'import lo chiede. |
+| `server/mcp/browser-pane-tools.ts` (`request_login`) | **Sì, da solo** | Prima di interpellare la persona cerca una sessione viva nei browser installati, Helium compreso, e la importa nel riquadro. |
+| `server/integrations/chrome-cookies.ts` | Sì, quando lo chiamano | Legge i cookie di Helium per `request_login` e per l'import esplicito. |
 | `server/browser-tool-spec.ts`, `server/mcp/tool-catalog.ts` | Lo nomina | Voce nell'elenco dei browser importabili. |
 | `server/services/dispatch-card-price.ts` | Lo nomina | Commento sulla RAM. |
 
