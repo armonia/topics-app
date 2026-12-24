@@ -20,6 +20,11 @@ use host::Host;
 
 use crate::App;
 
+/// The topic ports, for the routes of the sessions.
+pub(in crate::wire::chat_api) fn ports(host: &Host) -> ports::Ports<'_> {
+    ports::Ports(host)
+}
+
 pub(super) fn install(_app: &Arc<App>) {}
 
 pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
