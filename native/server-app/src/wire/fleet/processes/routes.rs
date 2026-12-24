@@ -59,7 +59,7 @@ fn truthy_text(value: &Value) -> Option<String> {
 }
 
 /// `URLSearchParams`.
-fn query_of(raw: Option<String>) -> HashMap<String, String> {
+pub(super) fn query_of(raw: Option<String>) -> HashMap<String, String> {
     fn decode(text: &str) -> String {
         let bytes = text.as_bytes();
         let mut out = Vec::with_capacity(bytes.len());
