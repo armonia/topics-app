@@ -34,7 +34,7 @@ pub enum ParsedReply {
     Refused { ok: bool, reason: String },
 }
 
-const YES: [&str; 10] = ["ok", "okay", "yes", "y", "sì", "si", "vai", "va bene", "tutto ok", "okay"]; // allow-italian: reply keywords
+const YES: [&str; 9] = ["ok", "okay", "yes", "y", "sì", "si", "vai", "va bene", "tutto ok"]; // allow-italian: reply keywords
 const BUT: [&str; 4] = ["but", "ma", "except", "tranne"]; // allow-italian: reply keywords
 
 fn squash(s: &str) -> String {
