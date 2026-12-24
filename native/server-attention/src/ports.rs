@@ -303,5 +303,281 @@ pub mod inbox {
 
 
 // ---- post ----
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+
+use topics_server_core::rusqlite;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// A connection to the database for one synchronous step, allowed to write the
+/// tables this crate owns. The statements of one call see the same connection.
+pub trait SqlAccess: Send + Sync {
+    fn run(&self, step: &mut dyn FnMut(&rusqlite::Connection));
+}
+
+impl SqlAccess for Mutex<rusqlite::Connection> {
+    fn run(&self, step: &mut dyn FnMut(&rusqlite::Connection)) {
+        step(&self.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
+
+/// [`SqlAccess::run`] with a result. An error when the access never ran the step.
+pub fn with_db<T>(db: &dyn SqlAccess, step: impl FnOnce(&rusqlite::Connection) -> T) -> Result<T, rusqlite::Error> {
+    let mut step = Some(step);
+    let mut out = None;
+    db.run(&mut |connection| {
+        if let Some(step) = step.take() {
+            out = Some(step(connection));
+        }
+    });
+    out.ok_or(rusqlite::Error::InvalidQuery)
+}
+
+/// The waits and their mailboxes (`createMailWaits`).
+pub trait WaitPorts: Send + Sync {
+    fn now_ms(&self) -> i64;
+    /// `crypto.randomUUID()`.
+    fn new_id(&self) -> String;
+    fn mailboxes(&self) -> Vec<crate::post::waits::store::WaitMailbox>;
+    /// `quietSkip`.
+    fn quiet(&self) -> bool {
+        false
+    }
+    /// A wait was made, matched, expired or withdrawn.
+    fn changed(&self, _wait_id: &str) {}
+    fn broadcast(&self, _frame: serde_json::Value) {}
+    fn is_open(&self, kind: crate::api::WaitOwnerKind, id: &str) -> bool;
+    fn wake_card(&self, wait: &crate::post::waits::store::MailWait) -> crate::post::waits::wake::Wake;
+    fn wake_chat<'a>(&'a self, wait: &'a crate::post::waits::store::MailWait) -> BoxFuture<'a, crate::post::waits::wake::Wake>;
+}
+
+/// The two writes of a card wake: `tasks` belongs to the tasks slice.
+pub trait CardWrites: Send + Sync {
+    /// `addComment` with author `system`, kind `service`, `once`.
+    fn add_wake_comment(&self, task_id: &str, content: &str) -> rusqlite::Result<()>;
+    /// `UPDATE tasks SET dispatch_deferred_until = NULL, dispatch_state = 'queued',
+    /// dispatch_error = NULL, wait_reason = NULL, wait_streak = 0, wait_since = NULL,
+    /// updated_at = at WHERE id = ? AND status = 'todo' AND wait_reason = ?`.
+    fn requeue_waiting_card(&self, task_id: &str, wait_reason: &str, at: &str) -> rusqlite::Result<bool>;
+}
+
+/// `startMailWaits` on the app's own parts.
+pub trait WaitWiringPorts: CardWrites {
+    fn now_ms(&self) -> i64;
+    fn new_id(&self) -> String;
+    /// `currentMailboxes()` (inbox area).
+    fn mailboxes(&self) -> Vec<crate::post::waits::store::WaitMailbox>;
+    fn quiet(&self) -> bool;
+    fn changed(&self, wait_id: &str);
+    fn broadcast(&self, frame: serde_json::Value);
+    fn chat_open(&self, session_key: &str) -> bool;
+    fn on_card_requeued(&self, card: &crate::post::waits::wake::CardRequeued);
+    /// `chatWake`, or `Retry` until the boot has a route to send through.
+    fn wake_chat<'a>(&'a self, wait: &'a crate::post::waits::store::MailWait) -> BoxFuture<'a, crate::post::waits::wake::Wake>;
+}
+
+/// What the chat route answered to a wake.
+pub struct ChatReply {
+    pub status: u16,
+    /// The `code` of a 409 body.
+    pub code: Option<serde_json::Value>,
+    /// One message per chunk of the stream; closed at its end.
+    pub stream: Option<tokio::sync::mpsc::Receiver<()>>,
+}
+
+pub trait ChatWakePorts: Send + Sync {
+    fn chat_open(&self, session_key: &str) -> bool;
+    fn is_busy(&self, session_key: &str) -> bool;
+    fn provider_held(&self, _session_key: &str) -> bool {
+        false
+    }
+    /// `POST /api/chat` with `x-idempotency-key: key`.
+    fn post_chat<'a>(&'a self, key: String, body: serde_json::Value) -> BoxFuture<'a, Option<ChatReply>>;
+    fn log(&self, _message: &str) {}
+}
+
+#[derive(Debug, Clone)]
+pub struct DeliveryRow {
+    pub state: String,
+    pub detail: Option<String>,
+}
+
+/// The register of "once only" sends (`server/schedule/deliver/registry.ts`),
+/// the one writer of `deliveries`. Same conditions and results as there; `settle`
+/// and `mark_told` are the two payload updates of the mail ledger.
+pub trait DeliveryRegister: Send + Sync {
+    fn get(&self, key: &str) -> Result<Option<DeliveryRow>, String>;
+    fn payload_of(&self, key: &str) -> Result<Option<String>, String>;
+    /// `pending` to `delivering`, once.
+    fn start(&self, key: &str) -> Result<bool, String>;
+    /// `pending` to `not_delivered`.
+    fn drop_pending(&self, key: &str, detail: &str) -> Result<bool, String>;
+    /// Only a row still `delivering` moves; `detail` `None` keeps the old one.
+    fn finish(&self, key: &str, state: &str, detail: Option<&str>) -> Result<bool, String>;
+    /// `unknown` to `delivering` while `attempts < max_attempts`.
+    fn resume(&self, key: &str, max_attempts: i64) -> Result<bool, String>;
+    /// `unknown` to `delivered`.
+    fn settle_found(&self, key: &str, detail: &str) -> Result<bool, String>;
+    fn recover_at_boot(&self) -> Result<usize, String>;
+    /// `MailLedger.settle`: sets `$.settled` once on an `unknown` row.
+    fn settle(&self, key: &str, reason: &str) -> Result<bool, String>;
+    /// `MailLedger.markTold`: appends to `$.told`; true the first time.
+    fn mark_told(&self, key: &str, what: &str) -> Result<bool, String>;
+}
+
+/// `outbound-config.ts`.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MailAccount {
+    pub name: String,
+    pub address: String,
+    /// `default` or `exchange`.
+    pub transport: String,
+    pub cli: String,
+}
+
+impl MailAccount {
+    pub fn is_exchange(&self) -> bool {
+        self.transport == "exchange"
+    }
+}
+
+/// `OutboundConfigError`.
+#[derive(Debug, Clone)]
+pub struct ConfigError {
+    pub variable: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum ResolveError {
+    Config(ConfigError),
+    Other(String),
+}
+
+/// `runCli` of `outbound-cli.ts`.
+#[derive(Debug, Clone)]
+pub struct CliRequest {
+    pub file: String,
+    pub argv: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub cwd: Option<String>,
+    pub timeout_ms: u64,
+    /// `None`: the default cap of `runCli`.
+    pub max_output_chars: Option<usize>,
+}
+
+#[derive(Default)]
+pub struct CliRun {
+    /// `None` when killed at the deadline or never started.
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    /// Settles when the last holder of the pipes of a killed child exits.
+    pub drained: Option<BoxFuture<'static, ()>>,
+}
+
+/// The outside of the mail send: roster, CLI, staging, trace and timers.
+pub trait MailSendPorts: Send + Sync {
+    /// `pickAccount(readMailConfig(env), requested)`.
+    fn pick_account(&self, requested: Option<&str>) -> Result<MailAccount, ConfigError>;
+    /// `resolveCliPath(value, variable, { searchDirs })`.
+    fn resolve_cli(&self, value: &str, variable: &str) -> Result<String, ResolveError>;
+    fn run_cli<'a>(&'a self, request: CliRequest) -> BoxFuture<'a, CliRun>;
+    /// `CLI_SEARCH_DIRS`.
+    fn search_dirs(&self) -> Vec<String>;
+    /// A variable of the server's own environment.
+    fn env(&self, name: &str) -> Option<String>;
+    fn verify_frozen(&self, frozen: &crate::post::ledger::FrozenAttachments) -> Result<(), String>;
+    fn discard_staging(&self, dir: &str);
+    /// `CONFIRM_LABEL` of the send gate.
+    fn confirm_label(&self) -> String;
+    /// Writes a line on the card of the session; false when there is none.
+    fn trace(&self, session_key: &str, line: &str) -> bool;
+    /// Run `task` with `MailSend::run_task` after `after` settles and `ms` pass.
+    fn schedule(&self, task: crate::post::send::MailTask, ms: u64, after: Option<BoxFuture<'static, ()>>);
+}
+
+/// `pendingQuestionComment` and `parseQuestionBlock` (`shared/board-questions.ts`).
+pub trait QuestionRules: Send + Sync {
+    fn pending_question_comment(&self, comments: &[serde_json::Value]) -> Option<serde_json::Value>;
+    fn parse_question_block(&self, content: &str) -> Option<(String, Vec<String>)>;
+}
+
+/// The board's comment route (`digest::service::board_comment_poster` over [`TasksRoute`]).
+pub trait CommentPoster: Send + Sync {
+    fn post_card_comment<'a>(&'a self, project_id: String, task_id: String, body: serde_json::Value) -> BoxFuture<'a, Result<crate::post::digest::apply::CardCommentResult, String>>;
+}
+
+/// The tasks router, asked in process (`internalRequest`). `Ok(None)`: no route.
+pub trait TasksRoute: Send + Sync {
+    fn internal_request(&self, method: &str, path: String, headers: &[(&str, &str)], body: String) -> BoxFuture<'_, Result<Option<(u16, serde_json::Value)>, String>>;
+}
+
+#[derive(Debug, Clone, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DigestSchedule {
+    pub hours: Vec<u32>,
+    pub tz: Option<String>,
+    pub max_decisions: i64,
+    pub max_lines: i64,
+}
+
+/// The part of `DeliverySettings` the digest reads.
+#[derive(Debug, Clone, Default)]
+pub struct DigestSettings {
+    pub has_adapter: bool,
+    pub owner: Option<serde_json::Value>,
+    pub quiet_hours: Option<serde_json::Value>,
+    pub digest: Option<DigestSchedule>,
+}
+
+impl DigestSettings {
+    /// The digest's zone, else the one of the quiet hours.
+    pub fn tz(&self) -> Option<String> {
+        self.digest
+            .as_ref()
+            .and_then(|d| d.tz.clone())
+            .or_else(|| self.quiet_hours.as_ref().and_then(|q| q.get("tz")).and_then(|t| t.as_str()).map(str::to_string))
+    }
+}
+
+/// `SendRequest` of `server/schedule/deliver/send.ts`.
+#[derive(Debug, Clone)]
+pub struct DigestSendRequest {
+    pub key: String,
+    pub kind: &'static str,
+    pub text: String,
+    pub values: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Project {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+}
+
+pub trait DigestPorts: Send + Sync {
+    fn now_ms(&self) -> i64;
+    fn settings(&self) -> DigestSettings;
+    /// `needsYouList()` (attention area).
+    fn rows(&self) -> Vec<crate::post::digest::items::DigestRow>;
+    /// The card with its project label (`digest::wiring::project_label`) and
+    /// open question (`digest::service::card_question_of`).
+    fn card_of(&self, task_id: &str) -> Option<crate::post::digest::items::CardDetail>;
+    fn jobs(&self) -> Vec<crate::post::digest::items::JobSummary>;
+    /// `localClock` of the delivery settings.
+    fn local_clock(&self, at_ms: i64, tz: Option<&str>) -> crate::post::digest::render::LocalClock;
+    /// `dueNow` of `server/digest/schedule.ts`: the slot, when one is due.
+    fn due_now(&self, at_ms: i64, tz: Option<&str>, hours: &[u32], quiet_hours: Option<&serde_json::Value>, state: Option<&crate::post::digest::state::DigestState>, items: &[(String, String)]) -> Option<String>;
+    /// The delivery adapter behind the register; the state it came to.
+    fn send(&self, request: DigestSendRequest) -> BoxFuture<'_, Result<String, String>>;
+    fn poster(&self) -> &dyn CommentPoster;
+    fn is_primary(&self) -> bool;
+}
 
 // ---- post end ----
