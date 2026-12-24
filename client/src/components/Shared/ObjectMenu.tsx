@@ -63,7 +63,6 @@ export interface ObjectMenuOptions {
   testId?: string;
   /** Off: the element keeps the system menu (e.g. a card still loading). */
   enabled?: boolean;
-  minWidth?: number;
 }
 
 /** Spread on the object's element. */
@@ -95,7 +94,7 @@ export function objectMenuEntries(items: ObjectMenuOptions['items']): ObjectMenu
   return items.filter((i): i is ObjectMenuEntry => !!i);
 }
 
-export function useObjectMenu({ items, label, testId = 'object-menu', enabled = true, minWidth = 200 }: ObjectMenuOptions): ObjectMenu {
+export function useObjectMenu({ items, label, testId = 'object-menu', enabled = true }: ObjectMenuOptions): ObjectMenu {
   const { isTouch } = useMobile();
   const entries = objectMenuEntries(items);
   const live = enabled && entries.length > 0;
@@ -134,7 +133,7 @@ export function useObjectMenu({ items, label, testId = 'object-menu', enabled = 
   };
 
   const menu = at ? (
-    <ContextMenuPortal open contain exclusive={!at.nested} x={at.x} y={at.y} onClose={close} minWidth={minWidth} testId={testId} ariaLabel={label}>
+    <ContextMenuPortal open contain exclusive={!at.nested} x={at.x} y={at.y} onClose={close} testId={testId} ariaLabel={label}>
       <ObjectMenuItems entries={entries} testId={testId} onPick={close} />
     </ContextMenuPortal>
   ) : null;

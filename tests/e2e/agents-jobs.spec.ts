@@ -49,6 +49,7 @@ import { openProfileMenu } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -329,7 +330,7 @@ test.describe("agents and jobs", () => {
   test("phone, 390 px: the level is a sheet, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
@@ -364,7 +365,7 @@ test.describe("agents and jobs", () => {
       await expect(level.getByTestId("agents-jobs-close")).toBeVisible();
       const covered = await page.evaluate(() => {
         const el = document.querySelector<HTMLElement>('[data-testid="agents-jobs-level"]')!;
-        const sheet = el.closest<HTMLElement>("[data-popover]")!;
+        const sheet = el.closest<HTMLElement>('[data-testid="sidebar-topics-menu-panel"]')!;
         const top = sheet.getBoundingClientRect().top;
         // What is on top just below the sheet's edge is the sheet itself, not the profile menu.
         const hit = document.elementFromPoint(195, top + 30);

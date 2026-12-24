@@ -1,10 +1,3 @@
 {
-  "entries": [
-    {
-      "spec": "sw-navigation-preload.spec.ts",
-      "reason": "WebKit only: the page of /tab/panel/board reaches the server twice, or the worker is not active in 15 s; 7 of 10 attempts red in the queue on 23/12, green in Chromium. The cause (service worker or test) is being measured.",
-      "card": "000442b8",
-      "expires": "2026-12-27"
-    }
-  ]
+  "entries": []
 }
