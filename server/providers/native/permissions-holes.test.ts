@@ -306,3 +306,38 @@ describe("a forced push is read up to the end of its own command", () => {
     expect(FORCED_PUSHES.filter((c) => allows(c))).toEqual([]);
   });
 });
+
+describe("how the words around a delete are read", () => {
+  const passing = [
+    "rm --interactive a", "rm --verbose --dir a", "rm --one-file-system --preserve-root a", "rm --version", "rm -v -i -d a",
+    "rm - a", "rm -- -r a", "rm -- a -rf", "git rm a", "git log --grep rm -r",
+    "env -S \"ls $Z\"", "env -S 'ls -la'", "bash -- clean.sh", "bash --rcfile /tmp/r -c 'ls'",
+    "cat x | bash", "cat x | bash clean.sh && rm a", "cat x | bash -c 'cat' && rm a", "cat x | grep -c . && rm a",
+  ];
+  test.each(passing)("passes: %s", (command) => {
+    expect(allows(command)).toBe(true);
+  });
+
+  const refused = [
+    "rm -r -- a", "rm -{r,f} a", "rm -{v,i} a", "git rm -r a",
+    ...["stdbuf", "caffeinate", "taskpolicy", "chrt", "watch", "unbuffer", "setsid"].map((launcher) => `${launcher} git -C . reset -q --hard`),
+    "find /tmp/x -execdir rm -f a \\;", "find /tmp/x -exec rm -f $Z {} \\;",
+    "find src -exec mv {} /tmp/y \\; && rm -rf /tmp/y", "find -exec mv {} /tmp/y \\; && rm -rf /tmp/y", "find $Z -exec mv {} /tmp/y \\; && rm -rf /tmp/y",
+    "env -S \"rm -rf $Z\"", "env -S 'ls' \"$Z\" && rm a", "bash --rcfile x -c 'rm -rf src'", "bash --init-file x -c 'rm -rf src'",
+    "eval <<< 'rm -rf src'", ". /dev/stdin <<'E'\nrm -rf src\nE", "cat x | bash && rm a", "cat x | source /dev/stdin && rm a",
+  ];
+  test.each(refused)("refused: %s", (command) => {
+    expect(allows(command)).toBe(false);
+  });
+
+  test("the mode given to mkdir is not a folder the turn made", () => {
+    for (const flag of ["-m", "--mode"]) {
+      const created = turn("bash", { command: `mkdir ${flag} 700 fresh${flag}` }, () => {
+        for (const name of ["700", `fresh${flag}`]) mkdirSync(join(project, name), { recursive: true });
+      });
+      expect(allows(`rm -rf fresh${flag}`, created)).toBe(true);
+      expect(allows("rm -rf 700", created)).toBe(false);
+      rmSync(join(project, "700"), { recursive: true });
+    }
+  });
+});
