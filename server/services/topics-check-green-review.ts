@@ -4,6 +4,7 @@
  */
 import type { Database } from "bun:sqlite";
 import { isAgentWorking } from "../../shared/board";
+import { SYSTEM_ASK_CLASS } from "../../shared/ask-class";
 import { waitOnPerson } from "../../shared/waits-on-person";
 import { agentAskInThread, asksOnlyApproval } from "../../shared/workflow";
 import type { StuckCard } from "./topics-check";
@@ -27,8 +28,9 @@ export function greenNotQueuedCards(db: Database, now: number, limitHours: numbe
     const since = Math.max(Date.parse(r.review_at ?? "") || 0, Date.parse(r.checks_at ?? "") || 0);
     const hours = (now - since) / HOUR_MS;
     if (!since || hours < limitHours || isAgentWorking(r.dispatch_state) || r.stage === "human_review") return [];
-    // A bare «ok to land?» is the delivery itself, not something the person has to decide.
-    const ask = r.human_ask?.trim();
+    // A bare «ok to land?» is the delivery itself, not something the person has to decide. A server-written
+    // notice (land failed, CI phase stopped) is not a question either: it is the very stall counted here.
+    const ask = r.human_ask_class === SYSTEM_ASK_CLASS ? null : r.human_ask?.trim();
     const wait = waitOnPerson({ status: "review", description: r.description, human_ask: ask && !asksOnlyApproval(ask) ? ask : null, human_ask_class: r.human_ask_class }, [], { ownerNames });
     if (wait && wait.reason !== "review") return [];
     if (agentAskInThread(thread.all(r.id) as { author: string | null; content: string; kind: string | null }[])) return [];

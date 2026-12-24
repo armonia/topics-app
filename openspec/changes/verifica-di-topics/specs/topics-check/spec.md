@@ -87,7 +87,8 @@ MISURA: `bun test server/services/topics-check-daily.test.ts` con modello finto:
 La voce delle card SHALL contare come ferma ogni card in review con i controlli verdi sul commit
 consegnato, non ancora unita, senza ordine di unione e senza una domanda aperta a una persona,
 passate più di `reviewStuckHours` (default 2) da quando è in review coi controlli verdi. Una
-consegna che offre solo di unire SHALL NOT valere come domanda. Tutte queste card SHALL formare
+consegna che offre solo di unire SHALL NOT valere come domanda, e nemmeno un avviso scritto dal
+server (classe `system`: unione fallita, fase CI ferma). Tutte queste card SHALL formare
 un solo problema di CHECK-03.
 
 MISURA: `bun test server/services/topics-check-green-review.test.ts`.
@@ -99,6 +100,10 @@ MISURA: `bun test server/services/topics-check-green-review.test.ts`.
 #### Scenario: in coda, o in attesa di una persona
 - **GIVEN** una card verde con ordine di unione, oppure con una domanda aperta a una persona
 - **THEN** SHALL NOT contare
+
+#### Scenario: l'unione è fallita
+- **GIVEN** una card verde senza ordine di unione, con l'avviso del server «Fase CI ferma»
+- **THEN** SHALL contare come card verde ferma
 
 #### Scenario: due card verdi ferme
 - **GIVEN** due card verdi ferme e una board per le indagini

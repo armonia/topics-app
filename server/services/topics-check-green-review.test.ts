@@ -58,6 +58,14 @@ describe("green card in review with no land order", () => {
     expect(stuckIds(board(extra))).toEqual([]);
   });
 
+  test.each<[string, Record<string, string | null>]>([
+    ["the land failed", { human_ask: "Fase CI ferma: il land dopo la CI verde non è andato", landing_state: "unverifiable" }],
+    ["the CI phase stopped", { human_ask: "Fase CI ferma: la CI non ha dato un esito" }],
+  ])("a server notice is not a question, the card still counts: %s", (_name, extra) => {
+    const d = board({ ...extra, human_ask_class: "system" });
+    expect(stuckIds(d)).toEqual(["c0"]);
+  });
+
   test("a real question in the thread waits for a person", () => {
     const d = board({});
     say(d, "```question\nQuale effetto per la home?\n- Fluido\n- Goccia\n```");
