@@ -281,7 +281,9 @@ pub struct CreateTaskInput {
     pub requires: Option<Vec<String>>,
     pub model: Option<String>,
     pub topics_routing: Option<bool>,
-    pub machine_id: Option<String>,
+    /// Absent takes the board's dispatch machine; `null` is this machine.
+    #[serde(deserialize_with = "present")]
+    pub machine_id: Patch<String>,
     pub stay_local: Option<bool>,
     pub stay_local_reason: Option<String>,
     pub base_branch: Option<String>,
