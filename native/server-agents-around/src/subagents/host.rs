@@ -48,10 +48,10 @@ impl Inner {
         child.claude_session_id = Some(found.clone());
         let (id, session) = (child.id.clone(), found.clone());
         write(&self.db, &tokio::runtime::Handle::current(), move |c| {
-            c.execute("UPDATE terminal_sessions SET claude_session_id = ? WHERE id = ?", [&session, &id])?;
             rows::set_subagent_session_id(c, &id, &session);
             Ok(())
         });
+        // The roster moves its own resume id, the terminal row with it.
         self.terminals.adopt_session_id(&child.id, &found);
         true
     }
