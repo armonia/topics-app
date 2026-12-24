@@ -10,6 +10,7 @@ import { cleanupTestDataDir, createTestAppContext, setupTestDataDir, testTmpDir 
 import { clearTestKey, enrollTestKey, INTERFACE_MARK, personRequest } from "../lib/person-signature-test-support";
 import { createTopicsRouter } from "./topics";
 import type { Topic } from "../types";
+import { effectivePolicyForTopic, legacyAutonomyForPolicy, policyLooseness, type PermissionPolicy } from "../lib/permission-policy";
 
 const ROOT = testTmpDir("topics-update-autonomy");
 beforeAll(() => setupTestDataDir(`${ROOT}/data`));
@@ -19,12 +20,18 @@ let key: import("node:crypto").KeyObject;
 beforeEach(async () => { key = (await enrollTestKey()).privateKey; });
 afterEach(() => { clearTestKey(); });
 
-async function rig(level: Topic["autonomyLevel"]) {
-  const ctx = await createTestAppContext();
+let sharedCtx: Awaited<ReturnType<typeof createTestAppContext>> | undefined;
+let rigCount = 0;
+
+/** `policy` omitted = the topic pins its own policy equal to the level; `null` = it follows the default. */
+async function rig(level: Topic["autonomyLevel"], policy?: PermissionPolicy | null) {
+  const ctx = (sharedCtx ??= await createTestAppContext());
   const now = new Date().toISOString();
+  const id = `auto-${level}-${rigCount++}`;
   const topic = {
-    id: `auto-${level}`, name: "t", slug: "t", parentId: null, links: [], sessionKey: `topic:auto-${level}`,
+    id, name: "t", slug: "t", parentId: null, links: [], sessionKey: `topic:${id}`,
     color: "#5865f2", icon: "MessageSquare", createdAt: now, updatedAt: now, archived: false, autonomyLevel: level,
+    permissionPolicy: policy === undefined ? level : policy,
   } as Topic;
   ctx.saveSingleTopic(topic);
   const router = createTopicsRouter(ctx);
@@ -54,9 +61,85 @@ describe("PATCH /api/topics/:id autonomyLevel", () => {
     expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe(to);
   });
 
+  test("echoing the current level back does not pin a topic that follows the default", async () => {
+    const h = await rig("auto-apply", null);
+    expect((await h.patch({ autonomyLevel: "auto-apply", permissionPolicy: null })).status).toBe(200);
+    expect(h.ctx.getTopicById(h.topic.id)?.permissionPolicy ?? null).toBeNull();
+    expect((await h.patch({ autonomyLevel: "auto-apply" })).status).toBe(200);
+    expect(h.ctx.getTopicById(h.topic.id)?.permissionPolicy ?? null).toBeNull();
+  });
+
   test("tightening passes without a signature", async () => {
     const h = await rig("yolo");
     expect((await h.patch({ autonomyLevel: "ask" })).status).toBe(200);
     expect(h.ctx.getTopicById(h.topic.id)?.autonomyLevel).toBe("ask");
+  });
+});
+
+const ALL_POLICY_LEVELS: readonly PermissionPolicy[] = ["ask", "review", "auto-apply", "yolo"];
+const BEFORE: readonly (PermissionPolicy | null)[] = [null, ...ALL_POLICY_LEVELS];
+
+function setDefault(policy: PermissionPolicy) {
+  const db = sharedCtx!.db as unknown as { prepare: (q: string) => { run: (...a: unknown[]) => unknown } };
+  db.prepare("UPDATE app_settings SET default_permission_policy = ? WHERE id = 1").run(policy);
+}
+const effective = (topicId: string) => {
+  const t = sharedCtx!.getTopicById(topicId)!;
+  return effectivePolicyForTopic(sharedCtx!.db as never, { permission_policy: t.permissionPolicy ?? null, project_path: t.projectPath ?? null });
+};
+
+// The signature rule is about the policy IN FORCE, before and after: a null follows the default.
+describe("PATCH /api/topics/:id widening is judged on the effective policy", () => {
+  for (const def of ALL_POLICY_LEVELS) {
+    test(`permissionPolicy table under the default ${def}`, async () => {
+      await rig("ask");
+      setDefault(def);
+      for (const before of BEFORE) {
+        for (const after of BEFORE) {
+          const h = await rig("auto-apply", before);
+          const was = effective(h.topic.id);
+          const will = after ?? def;
+          const looser = policyLooseness(will) > policyLooseness(was);
+          const unsigned = await h.patch({ permissionPolicy: after });
+          const label = `default ${def}, ${before} -> ${after}`;
+          if (looser) {
+            expect([label, unsigned.status]).toEqual([label, 403]);
+            expect([label, effective(h.topic.id)]).toEqual([label, was]);
+            expect([label, (await h.patch({ permissionPolicy: after }, true)).status]).toEqual([label, 200]);
+          } else {
+            expect([label, unsigned.status]).toEqual([label, 200]);
+          }
+          expect([label, effective(h.topic.id)]).toEqual([label, will]);
+        }
+      }
+    });
+
+    test(`autonomyLevel table under the default ${def}`, async () => {
+      await rig("ask");
+      setDefault(def);
+      for (const before of BEFORE) {
+        for (const level of ["ask", "auto-apply", "yolo"] as const) {
+          // A stale legacy level on the row must not matter: the policy in force decides.
+          const h = await rig("yolo", before);
+          const was = effective(h.topic.id);
+          const will: PermissionPolicy = level === legacyAutonomyForPolicy(was) ? was : level;
+          const looser = policyLooseness(will) > policyLooseness(was);
+          const unsigned = await h.patch({ autonomyLevel: level });
+          const label = `default ${def}, ${before} -> level ${level}`;
+          expect([label, unsigned.status]).toEqual([label, looser ? 403 : 200]);
+          if (looser) expect([label, (await h.patch({ autonomyLevel: level }, true)).status]).toEqual([label, 200]);
+          expect([label, effective(h.topic.id)]).toEqual([label, will]);
+        }
+      }
+    });
+  }
+
+  test("approving a plan under the «ask» default leaves the plan (signed)", async () => {
+    await rig("ask");
+    setDefault("ask");
+    const h = await rig("auto-apply", null);
+    expect(effective(h.topic.id)).toBe("ask");
+    expect((await h.patch({ autonomyLevel: "auto-apply" }, true)).status).toBe(200);
+    expect(effective(h.topic.id)).toBe("auto-apply");
   });
 });
