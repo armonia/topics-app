@@ -3,77 +3,19 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_FINISHED_PHRASES, hasOpenTodos, LAST_ASSISTANT_SQL, lastAssistantMessages, parsePhrases, pickFinished, saysFinished, sessionIsLive, sweepFinishedSessions, type LiveProbes } from "./finished-session-archive";
+import { runGit } from "../lib/run-git";
+import { hasOpenTodos, LAST_ASSISTANT_SQL, lastAssistantMessages, pickFinished, sessionIsLive, sessionsWithUnsavedWork, sweepFinishedSessions, type ArchiveVerdict, type LiveProbes } from "./finished-session-archive";
+import { DEFAULT_CLOSE_PHRASES, parsePhrases, readClosePhrase } from "../../shared/close-phrase";
 import { resolveFinishedSessionPhrases } from "./attention-settings";
 
 const P = parsePhrases("you can close it, all done here");
 const NOW = Date.parse("2026-12-06T12:00:00Z");
-
-describe("saysFinished", () => {
-  test("matches a phrase, case-insensitive", () => { expect(saysFinished("All done. You can close it.", P)).toBe(true); });
-  test("a phrase in the middle of a sentence does not count", () => {
-    expect(saysFinished("Do not you can close it yet", P)).toBe(false);
-  });
-});
-
-describe("saysFinished, the verifiers' cases (card 5bf179ea)", () => {
-  const IT = parsePhrases("puoi chiuderla");
-  const yes = (t: string) => expect(saysFinished(t, IT)).toBe(true);
-  const no = (t: string) => expect(saysFinished(t, IT)).toBe(false);
-  test("the phrase ending its sentence counts, whatever stands before it", () => {
-    yes("Fatto: PR verde, test 12/12.\n\nPuoi chiuderla.");
-    yes("Tutto consegnato: puoi chiuderla.");
-    yes("Sessione: puoi chiuderla.");
-    yes("**Puoi chiuderla**");
-  });
-  test("a phrase wrapped across a line counts", () => { yes("Puoi\nchiuderla."); });
-  test("anything but a period, an exclamation mark or the line end after it does not count", () => {
-    no("Puoi chiuderla solo a CI verde.");
-    no("Puoi chiuderla: manca la CI.");
-    no("Puoi chiuderla, ma prima la CI.");
-    no("Puoi chiuderla dopodomani.");
-    no("Non ancora: puoi chiuderla quando la CI è verde");
-  });
-  test("a phrase inside a code block does not count", () => { no("```\npuoi chiuderla\n```"); });
-  test("a phrase inside inline code does not count", () => { no("Il controllo cerca `puoi chiuderla.` nel testo"); });
-  test("a condition before it in the same sentence does not count", () => {
-    no("Se l'obiettivo è la v2, puoi chiuderla.");
-    expect(saysFinished("Once CI is green, you can close it.", P)).toBe(false);
-  });
-  test("a quoted phrase does not count", () => { no("Scrivo sempre: «puoi chiuderla.»"); });
-  test("a question does not count", () => { no("Tutto fatto. Puoi chiuderla?"); });
-  test("a question after the phrase vetoes it", () => { no("Fatto, puoi chiuderla. È chiaro?"); });
-  test("a question anywhere in the message vetoes it (topic ca8f98b1, anonymised)", () => {
-    no("Ho chiuso l'obiettivo: il difetto è corretto e provato.\n\n**Ti chiedo una conferma:** l'utente parlava anche del mouse. Ho inteso che fosse la chiusura col bottone: giusto?\n\nCommit e push restano a chi mi ha lanciato. Puoi chiuderla.");
-  });
-  test("a question mark inside a bare URL does not veto", () => { yes("Pubblicato: https://ex.com/p?a=b\n\nPuoi chiuderla."); });
-  test("a question mark inside a markdown link does not veto", () => { yes("Pubblicato: [la pagina](https://ex.com/p?a=b).\n\nPuoi chiuderla."); });
-  test("a question mark inside code does not veto", () => { yes("Ho tolto `DELETE /api/queue?id=x` dalla coda.\n\nPuoi chiuderla."); });
-  test("a choice still open vetoes it", () => {
-    no("Puoi chiuderla.\n\n**Da decidere**\n1. Tenere le emoji.");
-    no("Consiglio la 1.\n\nok / ok ma 2 no\n\nPuoi chiuderla.");
-  });
-  test("«non chiuderla» or «non puoi chiuderla» anywhere vetoes the message", () => {
-    no("non chiuderla: aspetta X");
-    no("Non chiuderla: aspetta la CI.\nPuoi chiuderla.");
-    no("Non puoi chiuderla.");
-  });
-  test("no phrases = never", () => { expect(saysFinished("you can close it", [])).toBe(false); });
-});
-
-describe("saysFinished on 100 real closing messages, hand labelled and anonymised", () => {
-  const corpus = JSON.parse(readFileSync(join(import.meta.dir, "finished-session-archive.corpus.fixture.json"), "utf8")) as Array<{ text: string; done: boolean }>;
-  const phrases = [...DEFAULT_FINISHED_PHRASES];
-  test("no false positive, false negatives under 5%", () => {
-    const fp = corpus.filter((c) => !c.done && saysFinished(c.text, phrases)).map((c) => c.text);
-    const fn = corpus.filter((c) => c.done && !saysFinished(c.text, phrases)).length;
-    expect(corpus.length).toBe(100);
-    expect(fp).toEqual([]);
-    expect(fn).toBeLessThan(5);
-  });
-});
+/** The verdict of each chat with nothing pending: said, or not, by its last message. */
+const verdictsOf = (db: Database) => new Map(lastAssistantMessages(db).map((c): [string, ArchiveVerdict] =>
+  [c.topicId, { archivable: readClosePhrase(c.lastText, P).verdict === "closable" }]));
 
 describe("sessionIsLive", () => {
   const quiet: LiveProbes = { turnRunning: () => false, cliBackground: () => false, childAgent: () => false, commandRunning: () => false, openTodos: () => false };
@@ -150,10 +92,14 @@ describe("lastAssistantMessages matches the old NOT EXISTS query", () => {
 
 describe("pickFinished", () => {
   const c = (topicId: string, at: string) => ({ topicId, sessionKey: `k-${topicId}`, lastText: "ok. you can close it", lastAt: at });
+  const said = (...ids: string[]) => new Map(ids.map((id): [string, ArchiveVerdict] => [id, { archivable: true }]));
   test("waits for the idle time", () => {
-    expect(pickFinished([c("a", "2026-12-06T11:50:00Z"), c("b", "2026-12-06T11:00:00Z")], P, NOW)).toEqual(["b"]);
+    expect(pickFinished([c("a", "2026-12-06T11:50:00Z"), c("b", "2026-12-06T11:00:00Z")], said("a", "b"), NOW)).toEqual(["b"]);
   });
-  test("empty phrases archive nothing", () => { expect(pickFinished([c("b", "2026-12-06T11:00:00Z")], [], NOW)).toEqual([]); });
+  test("a chat its verdict holds, or with none, stays (which ones: `close-state/service.test.ts`)", () => {
+    const old = [c("held", "2026-12-06T11:00:00Z"), c("unknown", "2026-12-06T11:00:00Z")];
+    expect(pickFinished(old, new Map<string, ArchiveVerdict>([["held", { archivable: false }]]), NOW)).toEqual([]);
+  });
 });
 
 describe("sweepFinishedSessions on a real db", () => {
@@ -173,18 +119,21 @@ describe("sweepFinishedSessions on a real db", () => {
   const idle = () => false;
   test("archives only the quiet finished one", () => {
     const archived: string[] = [];
-    const done = sweepFinishedSessions({ db: setup(), phrases: () => P, archive: (id) => archived.push(id), isLive: idle, now: () => NOW });
+    const db = setup();
+    const done = sweepFinishedSessions({ db, verdicts: () => verdictsOf(db), phrases: () => P, archive: (id) => archived.push(id), isLive: idle, now: () => NOW });
     expect(done).toEqual(["done"]);
     expect(archived).toEqual(["done"]);
   });
   test("setting off archives nothing", () => {
-    expect(sweepFinishedSessions({ db: setup(), phrases: () => [], archive: () => { throw new Error("no"); }, isLive: idle, now: () => NOW })).toEqual([]);
+    const db = setup();
+    expect(sweepFinishedSessions({ db, verdicts: () => verdictsOf(db), phrases: () => [], archive: () => { throw new Error("no"); }, isLive: idle, now: () => NOW })).toEqual([]);
   });
   test("live work holds the archive and is never stopped; the next pass takes it once it ends", () => {
     let live = true;
     const archived: string[] = [];
     const asked: string[] = [];
-    const run = () => sweepFinishedSessions({ db: setup(), phrases: () => P, archive: (id) => archived.push(id), isLive: (sk) => { asked.push(sk); return live; }, now: () => NOW });
+    const db = setup();
+    const run = () => sweepFinishedSessions({ db, verdicts: () => verdictsOf(db), phrases: () => P, archive: (id) => archived.push(id), isLive: (sk) => { asked.push(sk); return live; }, now: () => NOW });
     expect(run()).toEqual([]);
     expect(archived).toEqual([]);
     expect(asked).toEqual(["k-done"]);
@@ -201,21 +150,55 @@ describe("sweepFinishedSessions on a real db", () => {
     after("notice", "system", "Command build finished", "2026-12-06T10:05:00Z");
     after("child", "user", "Sub-agent result: done", "2026-12-06T10:06:00Z");
     after("undated", "system", "event", null);
-    expect(sweepFinishedSessions({ db, phrases: () => P, archive: () => {}, isLive: idle, now: () => NOW })).toEqual(["done"]);
+    expect(sweepFinishedSessions({ db, verdicts: () => verdictsOf(db), phrases: () => P, archive: () => {}, isLive: idle, now: () => NOW })).toEqual(["done"]);
   });
   test("an undated closing message counts as new and waits", () => {
-    expect(pickFinished([{ topicId: "x", sessionKey: "k", lastText: "Ok. You can close it", lastAt: "" }], P, NOW)).toEqual([]);
+    expect(pickFinished([{ topicId: "x", sessionKey: "k", lastText: "Ok. You can close it", lastAt: "" }], new Map([["x", { archivable: true }]]), NOW)).toEqual([]);
   });
 });
 
 describe("resolveFinishedSessionPhrases", () => {
   const phrasesFor = (v: string | null) => resolveFinishedSessionPhrases({ finishedSessionPhrases: v } as never);
   test("unset = the built-in defaults, so the sweep runs on a fresh install", () => {
-    expect(phrasesFor(null)).toEqual([...DEFAULT_FINISHED_PHRASES]);
-    expect(saysFinished("All done. You can close this.", phrasesFor(null))).toBe(true);
+    expect(phrasesFor(null)).toEqual([...DEFAULT_CLOSE_PHRASES]);
+    expect(readClosePhrase("All done. You can close this.", phrasesFor(null)).verdict).toBe("closable");
   });
   test("`off` turns it off, a custom list replaces the defaults", () => {
     expect(phrasesFor("off")).toEqual([]);
     expect(phrasesFor("Ship it\nwrapped up")).toEqual(["ship it", "wrapped up"]);
+  });
+});
+
+describe("a finished chat with unsaved work in its own checkout", () => {
+  const git = (cwd: string, args: string[]) => runGit(cwd, args, { timeoutMs: 10_000 });
+
+  test("is not archived until the work is committed; tooling junk does not hold it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "finished-unsaved-"));
+    try {
+      await git(dir, ["init", "-q"]);
+      const db = new Database(":memory:");
+      db.exec("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER, worktree_id TEXT)");
+      db.exec("CREATE TABLE worktrees (id TEXT, abs_path TEXT)");
+      db.exec("CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, timestamp TEXT, sort_order INTEGER)");
+      db.run("INSERT INTO topics VALUES ('own', 'k-own', 0, 'w1'), ('shared', 'k-shared', 0, NULL), ('gone', 'k-gone', 0, 'w2')");
+      db.run("INSERT INTO worktrees VALUES ('w1', ?), ('w2', ?)", [dir, join(dir, "removed")]);
+      for (const id of ["own", "shared", "gone"]) db.run("INSERT INTO messages VALUES (?, 'assistant', 'all done here', '2026-12-06T10:00:00Z', 0)", [`k-${id}`]);
+      const sweep = async () => {
+        const unsaved = await sessionsWithUnsavedWork(db, verdictsOf(db), git);
+        return sweepFinishedSessions({ db, phrases: () => ["all done here"], verdicts: () => verdictsOf(db), archive: () => {}, isLive: (sk) => unsaved.has(sk), now: () => NOW }).sort();
+      };
+
+      writeFileSync(join(dir, "draft.txt"), "not committed");
+      expect(await sweep()).toEqual(["gone", "shared"]);
+
+      rmSync(join(dir, "draft.txt"));
+      writeFileSync(join(dir, ".claude-task-summary.md"), "tooling");
+      expect(await sweep()).toEqual(["gone", "own", "shared"]);
+
+      const silent = async () => ({ code: 124, stdout: "", stderr: "timeout" });
+      expect([...await sessionsWithUnsavedWork(db, verdictsOf(db), silent)]).toEqual(["k-own"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

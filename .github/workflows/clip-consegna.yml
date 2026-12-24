@@ -152,6 +152,7 @@ jobs:
           name: clip-webm
           path: |
             test-results/**/*.webm
+            test-results/**/*.png
           if-no-files-found: error
           retention-days: 7
 

@@ -634,6 +634,7 @@ export function bootReattach(scope: AfterGovernor) {
       route: topicsRouter,
       isBusy: (sk) => activeStreams.has(sk),
       sessionKeyOfTopic: (id) => ctx.getTopicById(id)?.sessionKey ?? null,
+      openerNow: (taskId) => (ctx.db.query("SELECT COALESCE(origin_topic_id, created_by_topic_id) AS id FROM tasks WHERE id = ?").get(taskId) as { id: string | null } | null)?.id ?? null,
       canWake: canWakeLaunchingChat,
       pausedProject: pausedProjectOf("card-outcome-wake"),
       told: createToldStore(ctx.db),
