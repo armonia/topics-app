@@ -1,12 +1,46 @@
 //! Cleanup: what may be removed, and in which order it is made safe first.
 
 mod decide;
+pub mod disk;
 pub mod driver;
+mod head_status;
+mod idle;
+mod idle_sweep;
 mod junk;
+mod ledger;
+mod notice;
+mod passes;
+mod processes;
 mod residue;
+mod root;
+mod root_check;
+mod root_gc;
+mod root_pass;
+mod runner;
+mod scratch;
+mod session_reap;
+mod slim;
+pub mod stand_in;
+mod summary;
 mod sweep;
 
 pub use decide::*;
+pub use head_status::{head_holds_commits_off_branch, head_status_of_checkout};
+pub use idle::*;
+pub use idle_sweep::*;
 pub use junk::{is_worktree_junk, real_dirt_paths};
+pub use ledger::*;
+pub use notice::*;
+pub use passes::*;
+pub use processes::*;
 pub use residue::{commit_residue_with, commit_worktree_residue, Residue, RESIDUE_BODY, RESIDUE_SUBJECT};
+pub use root::*;
+pub use root_check::*;
+pub use root_gc::*;
+pub use root_pass::*;
+pub use runner::{GcRunSummary, GcRunner, GC_BOOT_DELAY, GC_INTERVAL};
+pub use scratch::*;
+pub use session_reap::*;
+pub use slim::*;
+pub use summary::*;
 pub use sweep::{registered_lately, sweep_worktrees, SweepSummary};
