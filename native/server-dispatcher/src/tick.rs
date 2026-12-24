@@ -11,7 +11,8 @@ use crate::core::Delegation;
 use crate::engine::Engine;
 use crate::overflow::OverflowRound;
 use crate::ports::{PortResult, ResolvedProject};
-use crate::support::{describe_intruders, hold_key, is_mirror_card, CHIP_BLOCKED, CHIP_FAILED, CHIP_QUEUED, DEFAULT_RETRY_CAP, EXTERNAL_SESSION_NOTE_OPENINGS, HEAVY_HOLD_MAX_MS};
+use crate::ports_tick::ProjectHost;
+use crate::support::{describe_intruders, dispatcher_log_line, hold_key, is_mirror_card, utf16_prefix, CHIP_BLOCKED, CHIP_FAILED, CHIP_QUEUED, DEFAULT_RETRY_CAP, EXTERNAL_SESSION_NOTE_OPENINGS, HEAVY_HOLD_MAX_MS};
 use crate::types::{text, TaskExt};
 
 /// `UNASSIGNED_PROJECT_ID`, `MAX_FANOUT` and `UNRESOLVED_PROJECT_PARK_REASON`.
@@ -524,5 +525,96 @@ Il motivo di ogni tentativo è nel thread, in fondo.", // allow-italian: user-fa
             Delegation::Policy(policy) => Ok(Some(policy)),
             Delegation::Invalid => Err(()),
         }
+    }
+}
+
+fn base36(mut n: u64) -> String {
+    let mut digits = Vec::new();
+    loop {
+        digits.push(char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    digits.into_iter().rev().collect()
+}
+
+/// `resolveProject` of `server/boot/dispatcher.ts`: a worktree is never a
+/// project, and an unregistered git folder is registered so it can be isolated.
+pub fn resolve_board_project(host: &dyn ProjectHost, project_id: &str) -> Option<ResolvedProject> {
+    let found = host.resolve_path(project_id)?;
+    let owned = match host.owning_project(&found.path) {
+        Some((id, path)) if found.project_store_id.as_deref() != Some(id.as_str()) => ResolvedProject { path, project_store_id: Some(id) },
+        _ => found,
+    };
+    let mut store_id = owned.project_store_id.filter(|id| !id.is_empty());
+    if store_id.is_none() && host.has_git_dir(&owned.path) {
+        let registered = host.project_id_at(&owned.path).and_then(|existing| {
+            if let Some(id) = existing {
+                return Ok(id);
+            }
+            let name = owned.path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_string();
+            let mut slug = host.slugify(&name);
+            // The slug is unique: a same named project elsewhere gets a suffix.
+            if host.slug_taken(&slug)? {
+                slug = utf16_prefix(&format!("{slug}-{}", base36(host.now_ms().max(0) as u64)), 64);
+            }
+            let id = host.create_project(&name, &slug, &owned.path)?;
+            host.log(&dispatcher_log_line(&format!("auto-registered project \"{name}\" ({}) for worktree dispatch", owned.path)), None);
+            Ok(id)
+        });
+        match registered {
+            Ok(id) => store_id = Some(id),
+            Err(error) => host.log(&format!("[dispatcher] project auto-register failed for {}", owned.path), Some(&error)),
+        }
+    }
+    Some(ResolvedProject { path: owned.path, project_store_id: store_id })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Store(RefCell<Vec<(String, String)>>);
+
+    impl ProjectHost for Store {
+        fn resolve_path(&self, id: &str) -> Option<ResolvedProject> {
+            (id != "gone").then(|| ResolvedProject { path: "/code/app".into(), project_store_id: None })
+        }
+        fn owning_project(&self, _path: &str) -> Option<(String, String)> {
+            None
+        }
+        fn has_git_dir(&self, _path: &str) -> bool {
+            true
+        }
+        fn project_id_at(&self, _path: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn slugify(&self, name: &str) -> String {
+            name.to_string()
+        }
+        fn slug_taken(&self, _slug: &str) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn create_project(&self, name: &str, slug: &str, _path: &str) -> Result<String, String> {
+            self.0.borrow_mut().push((name.to_string(), slug.to_string()));
+            Ok("new".into())
+        }
+        fn now_ms(&self) -> i64 {
+            36
+        }
+        fn log(&self, _message: &str, _error: Option<&str>) {}
+    }
+
+    #[test]
+    fn an_unregistered_git_folder_is_registered_under_a_free_slug() {
+        let store = Store::default();
+        assert_eq!(resolve_board_project(&store, "gone"), None);
+        assert_eq!(resolve_board_project(&store, "p").and_then(|r| r.project_store_id).as_deref(), Some("new"));
+        assert_eq!(*store.0.borrow(), vec![("app".to_string(), "app-10".to_string())]);
     }
 }
