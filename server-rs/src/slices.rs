@@ -11,6 +11,8 @@
 //!
 //! The access gate (slice S2, `gate.rs`) is layered in front of all of it.
 
+pub mod browser;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Arc;
