@@ -20,6 +20,7 @@ import type {
   WSGoalUpdatedMessage,
 } from '../../../shared/types';
 import type { WSOpenQuestionsUpdatedMessage } from '../../../shared/open-questions';
+import type { WSCloseStateUpdatedMessage } from '../../../shared/close-state';
 import type { NotificationRow } from '../../../shared/notification-log';
 import type { NoticeSound } from '../../../shared/notice-routing';
 import type { AttentionAnnounce, AttentionSnapshot } from '../../../shared/attention';
@@ -324,6 +325,7 @@ export type { WSProvidersSnapshotMessage } from '../../../shared/types';
 // 3.4 — il goal della chat: forma unica in shared/, niente copia qui.
 export type { WSGoalUpdatedMessage, TopicGoal, GoalStepStatus } from '../../../shared/types';
 export type { WSOpenQuestionsUpdatedMessage, OpenQuestion } from '../../../shared/open-questions';
+export type { WSCloseStateUpdatedMessage } from '../../../shared/close-state';
 
 export interface WSGatewayStatusMessage {
   type: 'gateway:status';
@@ -1312,6 +1314,7 @@ export type WSMessage =
   | WSProvidersSnapshotMessage
   | WSGoalUpdatedMessage
   | WSOpenQuestionsUpdatedMessage
+  | WSCloseStateUpdatedMessage
   | WSGatewayStatusMessage
   | WSTopicUpdatedMessage
   | WSBackgroundChangedMessage

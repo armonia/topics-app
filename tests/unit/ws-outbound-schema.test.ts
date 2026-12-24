@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { HUB_LIVE_TOPICS } from '../../server/lib/hub-live';
+import { CLOSE_WAIT_KINDS, type ClosePhase } from '../../shared/close-state';
 import {
   validateOutbound,
   OUTBOUND_FRAME_CLASSES,
@@ -216,6 +217,7 @@ describe('outbound registry contract', () => {
       'browser:open-near-pane',
       'browser:open-task-tab',
       'clear',
+      'close-state:updated',
       'command-run:updated',
       'connected',
       'cron:updated',
@@ -477,6 +479,8 @@ describe('outbound registry contract', () => {
   // 117 -> 118: `open-tab`, a link the browser hands to the desktop app (OSLINK-02).
   // 118 -> 119: `notice:test`, a test notice a window draws and answers (NOTIF-ROUTE-03).
   // Sender `server/notices/test-notice.ts`, listener `useCompletionNotifier.tsx`.
+  // 119 -> 120: `close-state:updated`, can a chat be archived or what it waits for (CHAT-CLOSE-02).
+  // Sender `server/close-state/service.ts`, listener `client/src/state/closeStates.ts`.
   test('all 119 v3 outbound types are present', () => {
     expect(REGISTERED_OUTBOUND_TYPES.length).toBe(119);
   });
@@ -966,6 +970,17 @@ describe('validateOutbound — compattazione e bundle di dev', () => {
       type: 'stream:compaction', sessionKey: 'sk-1', markerId: 'mk-1', afterMessageId: null,
       trigger: 'watchdog', createdAt: '2026-07-28T10:00:00Z',
     }).ok).toBe(false);
+  });
+
+  // A phase the schema does not know is a dropped frame: the row stays on the old verdict until a reload.
+  test('close-state:updated carries every phase and every wait of the contract', () => {
+    const phases: Record<ClosePhase, true> = { closable: true, waiting: true, undeclared: true, working: true };
+    const frame = (state: unknown) => validateOutbound({ type: 'close-state:updated', topicId: 't1', state }).ok;
+    for (const phase of Object.keys(phases)) expect(frame({ phase, waits: [], handoff: null }), phase).toBe(true);
+    for (const kind of CLOSE_WAIT_KINDS) expect(frame({ phase: 'waiting', waits: [{ key: kind, kind, label: '' }], handoff: null }), kind).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'missing' })).toBe(true);
+    expect(frame({ phase: 'closable', waits: [], handoff: null, followUp: 'failed' })).toBe(false);
+    expect(frame(null)).toBe(true);
   });
 
   test('ui:bundle-updated e ui:bundle-rev', () => {
