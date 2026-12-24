@@ -294,6 +294,7 @@ test("an unsaved edit in the Files tab", async ({ page, request }) => {
       await expect(home).toBeVisible({ timeout: 20_000 });
       // With a draft the file is already back as a tab; without one it has to be opened again.
       if (await shown(editor, 5_000)) return;
+      await expect(home.getByTestId("editor-tabs").or(home.getByText("Select a file to view its content")).first()).toBeVisible();
       await home.getByTestId("file-tree").last().getByRole("treeitem", { name: /newfile\.txt/ }).click();
       await expect(editor).toBeVisible({ timeout: 10_000 });
     };
