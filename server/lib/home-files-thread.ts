@@ -6,7 +6,7 @@
  * left on the screen, held the whole server for four hours. Here it holds one
  * thread: the page is told that macOS is asking, and everything else goes on.
  *
- * Two lanes, so that copying a large folder does not stop the browsing.
+ * Three lanes: a large copy stops neither the browsing nor a new file, a rename or a save.
  */
 import { HomeFileError } from "./home-files-path";
 import type { HomeDiskAnswer, HomeDiskOp, HomeDiskOps } from "./home-files-disk";
@@ -86,10 +86,12 @@ export interface HomeDisk {
 export function createHomeDisk(spec: () => string = homeFilesWorkerSpec, readMs: number = READ_MS): HomeDisk {
   const reads = lane(spec);
   const writes = lane(spec);
+  const copies = lane(spec);
   /** The same read asked again while it waits joins the one in the thread, or the page's retries would pile up behind a request. */
   const inFlight = new Map<string, Promise<HomeDiskAnswer>>();
 
   function ask(op: HomeDiskOp, args: unknown[]): Promise<HomeDiskAnswer> {
+    if (op === "copy") return copies.ask(op, args);
     if (WRITES.has(op)) return writes.ask(op, args);
     const key = JSON.stringify([op, args]);
     const joined = inFlight.get(key);
@@ -109,6 +111,6 @@ export function createHomeDisk(spec: () => string = homeFilesWorkerSpec, readMs:
         return answer.value as never;
       } finally { clearTimeout(timer); }
     },
-    stop() { reads.stop(); writes.stop(); },
+    stop() { reads.stop(); writes.stop(); copies.stop(); },
   };
 }

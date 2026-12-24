@@ -57,10 +57,21 @@ refuse a taken name with 409 `exists`, with the disk itself refusing it, not a c
 made before. Saving SHALL refuse with `changed_on_disk` a file that changed since it
 was read, and the person SHALL choose which text to keep.
 
+A copy SHALL be made beside its place under a name of its own and SHALL take the asked
+name only when it is whole. When it fails, or the name was taken meanwhile, only that
+half copy SHALL go away: what somebody saved under the asked name SHALL stay, and the two
+SHALL NOT be mixed. A pipe, a socket or a device SHALL NOT be copied, and the answer SHALL
+say so (`special_file`). An item on another disk SHALL NOT be moved: it is copied by hand.
+
 #### Scenario: a file thrown away and called back
 - **GIVEN** a file moved to the Trash from the list
 - **WHEN** the person presses «Annulla»
 - **THEN** the file SHALL be back in its place, unless another took its name in the meantime
+
+#### Scenario: a document saved while a copy fails
+- **GIVEN** a folder with a pipe in it being copied to `album`
+- **WHEN** somebody saves a document in `album` before the copy fails
+- **THEN** the document SHALL still be there and nothing of the copy SHALL be left
 
 ### Requirement: HOME-FILE-05: Agents gain nothing
 
@@ -83,13 +94,27 @@ by the server.
 Files that may hold keys, passwords or sessions (`.ssh`, `.env`, keychains and the
 like) SHALL be listed and marked. Their content SHALL NOT be shown, drawn or
 attached on its own: the text SHALL open only when the person asks for that file.
-A link with an innocent name SHALL be judged by the file it leads to. Topics' own
-credentials SHALL NOT open at all.
+A link with an innocent name SHALL be judged by the file it leads to. The names SHALL
+come from the list the reviewer of the agents uses (`server/lib/read-paths.ts`).
+
+A name can lie: before a text is shown, drawn or attached unasked, its content SHALL be
+judged too, and a private key, a known token or a line that gives a value to a key, a
+token or a password SHALL count as one. A text that only talks about passwords, or holds
+an example in the place of the value, SHALL open as any other. The list of a folder SHALL
+NOT read the files in it.
+
+Topics' own credentials SHALL NOT open at all, and SHALL NOT be copied, moved, thrown
+away or written from here, alone or inside a folder.
 
 #### Scenario: a key is selected
 - **GIVEN** `.ssh/id_ed25519` selected in the list
 - **WHEN** the preview is drawn
 - **THEN** it SHALL say that the file may hold keys and offer «Mostra il contenuto», with none of its text on the page
+
+#### Scenario: a key under another name
+- **GIVEN** a private key saved as `shopping.txt`
+- **WHEN** it is selected
+- **THEN** the preview SHALL say that the file may hold keys, and «Chiedi di questo file» SHALL NOT be offered
 
 ### Requirement: HOME-FILE-07: The page of the files
 
@@ -128,7 +153,8 @@ only the rows on the screen in the page.
 ### Requirement: HOME-FILE-08: The permissions of macOS
 
 The disk SHALL be read in a thread of its own: a request of macOS left on the screen
-SHALL hold that page and nothing else of the server. While the folder does not answer, the
+SHALL hold that page and nothing else of the server. A long copy SHALL NOT keep a new
+file, a rename or a save waiting. While the folder does not answer, the
 page SHALL say that macOS may be asking and SHALL open it by itself once the answer is yes. When macOS refuses,
 the page SHALL name the permission and SHALL open its panel, one of two fixed addresses.
 

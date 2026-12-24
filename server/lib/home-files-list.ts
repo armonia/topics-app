@@ -7,7 +7,7 @@ import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "no
 import { dirname, join, resolve } from "node:path";
 import { isInsideDir } from "./path-containment";
 import type { HomeEntry } from "../../shared/home-files";
-import { isInSecretFolder, isSecretFile, isSecretName } from "./home-files-path";
+import { isInSecretFolder, isSecretFile } from "./home-files-path";
 
 export function describeEntry(root: string, folder: string, name: string): HomeEntry | null {
   const path = join(folder, name);
@@ -33,7 +33,8 @@ export function describeEntry(root: string, folder: string, name: string): HomeE
       }
     } catch { /* broken: it stays a link */ }
   }
-  if (isSecretFile(root, path)) entry.secret = true;
+  // A folder is a place of keys by itself; a word in its name says nothing of the files in it.
+  if (entry.kind === "folder" ? isInSecretFolder(root, path) : isSecretFile(root, path)) entry.secret = true;
   return entry;
 }
 
@@ -57,7 +58,7 @@ export function roughFolder(root: string, real: string): HomeEntry[] | null {
       continue;
     }
     const entry: HomeEntry = { name: item.name, kind: item.isDirectory() ? "folder" : item.isFile() ? "file" : "other", size: -1, mtime: 0 };
-    if (allSecret || isSecretName(item.name)) entry.secret = true;
+    if (allSecret || (entry.kind === "folder" ? isInSecretFolder(root, join(real, item.name)) : isSecretFile(root, join(real, item.name)))) entry.secret = true;
     entries.push(entry);
   }
   return entries;

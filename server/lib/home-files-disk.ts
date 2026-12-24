@@ -4,14 +4,15 @@
  * never on the server's loop. Each works out the boundary again from the path as
  * it was written.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isPlainFolder } from "./file-manager";
 import { HEAVY_DIRS } from "./file-tree";
 import {
-  asHomeFileError, asText, copyEntry, createEntry, entryInHome, HomeFileError, moveIfFree, readHomeBytes, realInHome,
-  requireNoSecret, writeHomeText, type HomeFileCode,
+  asHomeFileError, asText, copyWhole, createEntry, entryInHome, HomeFileError, moveIfFree, readHomeBytes, readHomeHead, realInHome,
+  requireNoSecret, requireNoSecretInside, requireNotTopics, writeHomeText, type HomeFileCode,
 } from "./home-files-path";
+import { SECRET_SCAN_MAX } from "./secret-content";
 import { describeEntry, FOUND_MAX, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
 import { isInsideDir } from "./path-containment";
 
@@ -47,26 +48,6 @@ function places(home: string, platform: NodeJS.Platform): { home: string; places
   return { home: root, places: [{ id: "home", path: root }, ...(own.length > 0 ? own : named).filter((p) => existsSync(p.path))] };
 }
 
-/** Copies a folder entry by entry. When one cannot be copied it is told, and the half copy goes away. */
-function copyTree(from: string, to: string): void {
-  if (!lstatSync(from).isDirectory()) return copyEntry(from, to);
-  if (isInsideDir(to, from)) throw new HomeFileError("into_itself");
-  mkdirSync(to);
-  const walk = (a: string, b: string): void => {
-    for (const name of readdirSync(a)) {
-      const source = join(a, name);
-      if (!lstatSync(source).isDirectory()) { copyEntry(source, join(b, name)); continue; }
-      mkdirSync(join(b, name));
-      walk(source, join(b, name));
-    }
-  };
-  try { walk(from, to); } catch (error) {
-    // `to` was made by this call a moment ago: nothing of the person's is in it.
-    rmSync(to, { recursive: true, force: true });
-    throw error;
-  }
-}
-
 const OPS = {
   places,
   /**
@@ -84,18 +65,21 @@ const OPS = {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, confirmed);
     const { bytes, version } = readHomeBytes(home, path, real, TEXT_MAX);
+    if (!confirmed) requireNoSecretInside(real, bytes);
     return { path: real, content: asText(bytes), version };
   },
   bytes: (home: string, path: string) => {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, false);
-    return readHomeBytes(home, path, real, RAW_MAX).bytes;
+    const { bytes } = readHomeBytes(home, path, real, RAW_MAX);
+    requireNoSecretInside(real, bytes);
+    return bytes;
   },
   /** The real file behind a name, when a picture of it may be made. */
   drawable: (home: string, path: string) => {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, false);
-    if (!statSync(real).isFile()) throw new HomeFileError("not_a_file");
+    requireNoSecretInside(real, readHomeHead(home, path, real, SECRET_SCAN_MAX));
     return real;
   },
   real: (home: string, path: string) => realInHome(home, path),
@@ -104,32 +88,39 @@ const OPS = {
     const real = realInHome(home, path);
     return { real, plain: isPlainFolder(real) };
   },
-  write: (home: string, path: string, content: string, version: string) =>
-    ({ version: writeHomeText(home, path, realInHome(home, path), content, version) }),
+  write: (home: string, path: string, content: string, version: string) => {
+    const real = realInHome(home, path);
+    requireNotTopics(home, path, real);
+    return { version: writeHomeText(home, path, real, content, version) };
+  },
   create: (home: string, path: string, kind: "file" | "folder") => {
     const entry = entryInHome(home, path);
+    requireNotTopics(home, entry);
     createEntry(entry, kind);
     return { path: entry };
   },
   move: (home: string, from: string, to: string) => {
     const [a, b] = [entryInHome(home, from), entryInHome(home, to)];
+    requireNotTopics(home, a, b);
     moveIfFree(a, b);
     return { path: b };
   },
   copy: (home: string, from: string, to: string) => {
     const [a, b] = [entryInHome(home, from), entryInHome(home, to)];
-    copyTree(a, b);
+    requireNotTopics(home, a, b);
+    copyWhole(a, b);
     return { path: b };
   },
   /** The entry the Trash will take: it must be there, and it is never the home folder. */
   entry: (home: string, path: string) => {
     const entry = entryInHome(home, path);
     lstatSync(entry);
+    requireNotTopics(home, entry);
     return entry;
   },
   restore: (home: string, trashed: string, original: string) => {
     moveIfFree(trashed, entryInHome(home, original));
-    // The desktops of Linux keep a card beside each item: left there, it names an item that is gone.
+    // The desktops of Linux keep a card beside each item, which the Trash wrote: left there, it names an item that is gone.
     if (basename(dirname(trashed)) === "files") rmSync(join(dirname(dirname(trashed)), "info", `${basename(trashed)}.trashinfo`), { force: true });
   },
   /** What the index answered, kept only where the boundary agrees and the entry is still there. */

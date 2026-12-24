@@ -9,17 +9,22 @@
  * nothing here is cached, because a folder can become a link between two calls.
  */
 import {
-  closeSync, constants, copyFileSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync,
-  readlinkSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
+  closeSync, constants, copyFileSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isInsideDir } from "./path-containment";
+import { resolveSecretsDir, stateDirTarget } from "./data-dir";
+import { HOME_STATE, namesSecret } from "./read-paths";
 import { realPathForNewEntry } from "./real-path";
+import { renameExclusive } from "./rename-exclusive";
+import { bytesHoldSecret } from "./secret-content";
 import { isTopicsSecretPath } from "./topics-secret-path";
 
 export type HomeFileCode =
-  | "outside_home" | "not_found" | "exists" | "macos_permission" | "no_access" | "secret_file" | "changed_on_disk"
-  | "too_large" | "not_text" | "not_a_file" | "not_a_folder" | "into_itself" | "other_disk" | "bad_name" | "trash_refused" | "failed";
+  | "outside_home" | "not_found" | "exists" | "macos_permission" | "no_access" | "secret_file" | "topics_secret" | "changed_on_disk"
+  | "too_large" | "not_text" | "not_a_file" | "not_a_folder" | "special_file" | "into_itself" | "other_disk" | "bad_name" | "trash_refused" | "failed";
 
 export class HomeFileError extends Error {
   constructor(readonly code: HomeFileCode, readonly detail?: string) { super(detail ? `${code}: ${detail}` : code); }
@@ -84,22 +89,27 @@ export function entryInHome(home: string, input: unknown): string {
 const SECRET_FOLDERS = new Set([
   ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".topics-secrets", ".1password", "keychains", "keyrings",
 ]);
+/** Names of this page's own list; the shapes shared with the reviewer of the agents are in `read-paths.ts`. */
 const SECRET_NAMES = new Set([
-  ".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials", ".credentials.json", "auth.json", "credentials",
-  "daemon-state.json", "hook-token", "logins.json", "key4.db", "cookies", "login data",
+  ".git-credentials", ".credentials.json", "_netrc", "daemon-state.json", "logins.json", "key4.db", "cookies", "login data",
 ]);
-const SECRET_SHAPE = /^\.env(\..+)?$|\.(pem|key|p8|p12|pfx|jks|keystore|kdbx|keychain|keychain-db|ovpn|mobileconfig|asc|gpg)$|^id_(rsa|dsa|ecdsa|ed25519)|(^|[._-])(secrets?|credentials?|tokens?|passwords?)([._-]|$)|_history$/i;
+const SECRET_SHAPE = /\.(kdbx|mobileconfig|gpg)$/i;
 const PUBLIC_SHAPE = /^\.env\.(example|sample|template)$|\.pub$/i;
-/** Names that only describe a secret: source files and notes about tokens are read all day. */
-const SOURCE_SHAPE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|swift|java|kt|c|h|cpp|css|scss|html|md|mdx|vue|svelte|sql|png|jpe?g|svg|pdf)$/i;
+/** Names that only describe a secret: source files and notes about tokens are read all day. What they say is judged when they open. */
+const SOURCE_SHAPE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|swift|java|kt|c|h|cpp|css|scss|html|md|mdx|vue|svelte|sql|png|jpe?g|svg)$/i;
+/** Words that hold «key» or «token» and are about something else. */
+const HARMLESS_WORD = /key(?:board|bind|map|note|word|frame|stroke)|(?:mon|tur|hoc|don|whis)key|tokeni[sz]|secretar/gi;
+/** Programs, for the reading of what a file says. */
+const CODE_SHAPE = /\.(ts|tsx|js|jsx|mjs|cjs|py|rb|go|rs|swift|java|kt|c|h|cpp|css|scss|html|vue|svelte|sql)$/i;
 
 /**
- * May this hold a key, a password or a session? Such a file is listed like any
- * other and its content waits for a gesture. It is a list of shapes, so it can
- * miss one: it protects from a preview on the screen, it is not the boundary.
+ * May this hold a key, a password or a session, by its name and its place? Such
+ * a file is listed like any other and its content waits for a gesture. A name
+ * can lie, so what the file says is judged too, when it is about to be shown
+ * (`holdsSecret`). Neither is the boundary: they protect from a preview.
  */
 export function isSecretFile(home: string, path: string): boolean {
-  return isInSecretFolder(home, path) || isSecretName(basename(path));
+  return isInSecretFolder(home, path) || isSecretName(basename(path)) || HOME_STATE.test(`/${relative(home, path).split(sep).join("/")}`);
 }
 
 /** `path` is one of the folders of keys, or is inside one. */
@@ -107,15 +117,36 @@ export function isInSecretFolder(home: string, path: string): boolean {
   return relative(home, path).split(sep).some((part) => SECRET_FOLDERS.has(part.toLowerCase()));
 }
 
-export function isSecretName(name: string): boolean {
+function isSecretName(name: string): boolean {
   if (PUBLIC_SHAPE.test(name)) return false;
   if (SECRET_NAMES.has(name.toLowerCase())) return true;
-  return SECRET_SHAPE.test(name) && !SOURCE_SHAPE.test(name);
+  return !SOURCE_SHAPE.test(name) && (SECRET_SHAPE.test(name) || namesSecret(name.replace(HARMLESS_WORD, "")));
+}
+
+/** What Topics itself signs in with, wherever a copy of its folder may be. */
+const isTopicsCredential = (path: string): boolean =>
+  isTopicsSecretPath(path) || basename(path).toLowerCase() === ".topics-server-env" || /[\\/]\.topics[\\/]daemon-state\.json$/i.test(path);
+
+/**
+ * Topics' credentials stay where they are: not copied, moved, thrown away or
+ * written from here. A folder that holds the server's own ones stays too.
+ */
+export function requireNotTopics(home: string, ...entries: string[]): void {
+  const root = realpathSync(home);
+  const own = [join(root, ".topics-server-env"), join(root, ".topics", "daemon-state.json"), join(root, ".topics", ".topics-secrets"), resolveSecretsDir(stateDirTarget(process.cwd()))];
+  for (const entry of entries) {
+    if (isTopicsCredential(entry) || own.some((path) => isInsideDir(path, entry) && lstatSync(path, { throwIfNoEntry: false }))) throw new HomeFileError("topics_secret");
+  }
+}
+
+/** What the bytes say, for a file about to be shown or attached unasked. */
+export function requireNoSecretInside(real: string, bytes: Uint8Array): void {
+  if (bytesHoldSecret(bytes, CODE_SHAPE.test(real))) throw new HomeFileError("secret_file");
 }
 
 /** Judged by the name asked for AND by the file it really is: a link with an innocent name is no way in. */
 export function requireNoSecret(home: string, input: string, real: string, confirmed: boolean): void {
-  if (isTopicsSecretPath(real) || isTopicsSecretPath(input)) throw new HomeFileError("secret_file");
+  if (isTopicsCredential(real) || isTopicsCredential(input)) throw new HomeFileError("secret_file");
   if (confirmed) return;
   if (isSecretFile(realpathSync(home), real) || isSecretFile(home, resolve(input))) throw new HomeFileError("secret_file");
 }
@@ -147,6 +178,17 @@ export function readHomeBytes(home: string, input: string, real: string, max: nu
   try {
     if (stat.size > max) throw new HomeFileError("too_large");
     return { bytes: readFileSync(fd), version: versionOf(stat) };
+  } finally { closeSync(fd); }
+}
+
+/** The first bytes of a file of any size. */
+export function readHomeHead(home: string, input: string, real: string, max: number): Uint8Array {
+  const { fd, stat } = openChecked(home, input, real, constants.O_RDONLY);
+  try {
+    const head = new Uint8Array(Math.min(max, stat.size));
+    let at = 0;
+    for (let got = -1; at < head.length && got !== 0; at += got) got = readSync(fd, head, at, head.length - at, at);
+    return head.subarray(0, at);
   } finally { closeSync(fd); }
 }
 
@@ -182,10 +224,13 @@ function isRespelling(from: string, to: string): boolean {
 }
 
 /**
- * Moves without ever covering what is there. `rename` replaces the destination in
- * silence, and a check before it leaves a gap, so the free name is TAKEN first
- * with an empty entry only we can have made (the disk refuses a taken name), and
- * the rename lands on that.
+ * Moves without ever covering what is there: the kernel refuses a taken name in
+ * the same step that renames.
+ *
+ * Where it cannot (Windows, a network disk) the free name is TAKEN first with an
+ * empty entry only this call can have made, and the rename lands on that. The
+ * empty entry is taken away again only while it is still ours and still empty: in
+ * between somebody may have saved under that name.
  */
 export function moveIfFree(from: string, to: string): void {
   try {
@@ -193,16 +238,19 @@ export function moveIfFree(from: string, to: string): void {
     if (from === to) throw new HomeFileError("exists");
     if (source.isDirectory() && isInsideDir(to, from)) throw new HomeFileError("into_itself");
     if (isRespelling(from, to)) return renameSync(from, to);
-    if (source.isDirectory() && process.platform === "win32") {
-      // Windows refuses by itself to rename a folder onto anything that exists.
-      if (present(to)) throw new HomeFileError("exists");
-      return renameSync(from, to);
-    }
+    if (renameExclusive(from, to)) return;
+    if (present(to)) throw new HomeFileError("exists");
+    // Windows refuses by itself to rename a folder onto anything that exists.
+    if (source.isDirectory() && process.platform === "win32") return renameSync(from, to);
     if (source.isDirectory()) mkdirSync(to); else closeSync(openSync(to, "wx"));
+    const ours = lstatSync(to).ino;
     try {
       renameSync(from, to);
     } catch (error) {
-      if (source.isDirectory()) rmdirSync(to); else unlinkSync(to);
+      const now = present(to);
+      // `rmdir` refuses a folder with something in it; a file is looked at first.
+      if (now?.isDirectory()) { try { rmdirSync(to); } catch { /* no longer empty: it stays */ } }
+      else if (now?.ino === ours && now.size === 0) unlinkSync(to);
       throw error;
     }
   } catch (error) { throw asHomeFileError(error); }
@@ -213,10 +261,34 @@ export function createEntry(path: string, kind: "file" | "folder"): void {
   if (kind === "folder") mkdirSync(path); else closeSync(openSync(path, "wx"));
 }
 
-/** Copies one entry that is not a folder. Links stay links. */
-export function copyEntry(from: string, to: string): void {
+/** Copies an entry, whole or not at all by its caller. Links stay links; a pipe, a socket or a device is not a file to copy. */
+function copyInto(from: string, to: string): void {
+  if (isTopicsCredential(from)) throw new HomeFileError("topics_secret");
   const source = lstatSync(from);
   if (source.isSymbolicLink()) return symlinkSync(readlinkSync(from), to);
-  if (!source.isFile()) throw new HomeFileError("not_a_file");
+  if (source.isDirectory()) {
+    mkdirSync(to);
+    for (const name of readdirSync(from)) copyInto(join(from, name), join(to, name));
+    return;
+  }
+  if (!source.isFile()) throw new HomeFileError("special_file", basename(from));
   copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+}
+
+/**
+ * Copies a file or a folder. The copy is made beside its place, in a folder with
+ * a name nobody else has, and gets its own name only once it is whole and only if
+ * that name is still free. So what is thrown away when it fails is never anything
+ * but the half copy: whoever saved under that name meanwhile finds their file.
+ */
+export function copyWhole(from: string, to: string): void {
+  if (lstatSync(from).isDirectory() && isInsideDir(to, from)) throw new HomeFileError("into_itself");
+  if (present(to)) throw new HomeFileError("exists");
+  const aside = join(dirname(to), `.topics-copy-${randomBytes(8).toString("hex")}`);
+  // Refused if it exists: from here on the folder is this call's own.
+  mkdirSync(aside, { mode: 0o700 });
+  try {
+    copyInto(from, join(aside, basename(to)));
+    moveIfFree(join(aside, basename(to)), to);
+  } finally { rmSync(aside, { recursive: true, force: true }); }
 }

@@ -30,8 +30,8 @@ interface HomeFilesDeps {
 const PREFIX = "/api/home-files/";
 
 const STATUS: Partial<Record<HomeFileCode, number>> = {
-  outside_home: 403, macos_permission: 403, no_access: 403, secret_file: 403,
-  not_found: 404, exists: 409, changed_on_disk: 409, into_itself: 409, other_disk: 409,
+  outside_home: 403, macos_permission: 403, no_access: 403, secret_file: 403, topics_secret: 403,
+  not_found: 404, exists: 409, changed_on_disk: 409, into_itself: 409, other_disk: 409, special_file: 409,
   too_large: 413, not_text: 415,
 };
 

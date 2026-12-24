@@ -13,7 +13,7 @@ import { getMediaType } from '../Editor/fileMedia';
 import type { HomeEntry } from '../../../../shared/home-files';
 import { homeFilesApi, codeOf, sizeLabel, whenLabel } from '../../lib/homeFiles';
 
-type Look = { kind: 'image'; url: string } | { kind: 'text'; text: string } | { kind: 'none' };
+type Look = { kind: 'image'; url: string } | { kind: 'text'; text: string } | { kind: 'secret' } | { kind: 'none' };
 
 /** Arrowing down a list asks for the file one stops on, not for each one passed. */
 const SETTLE_MS = 90;
@@ -53,7 +53,7 @@ function useLook(entry: HomeEntry | null, path: string): Look | null {
         if (look.kind === 'image') url = look.url;
         if (abort.signal.aborted) { if (url) URL.revokeObjectURL(url); return; }
         setFound({ of, look });
-      }, () => { if (!abort.signal.aborted) setFound({ of, look: { kind: 'none' } }); });
+      }, (error: unknown) => { if (!abort.signal.aborted) setFound({ of, look: { kind: codeOf(error) === 'secret_file' ? 'secret' : 'none' } }); });
     }, SETTLE_MS);
     return () => {
       clearTimeout(timer);
@@ -86,9 +86,11 @@ export function HomeFilePreview({ entries, path, locale, now, large, onOpen, onA
   // Inside a sentence, not at the head of a cell.
   const words = { today: tr('homeFiles.today').toLocaleLowerCase(locale), yesterday: tr('homeFiles.yesterday').toLocaleLowerCase(locale) };
   const total = entries.reduce((sum, e) => sum + (e.kind === 'file' ? e.size : 0), 0);
-  const askable = entries.every((e) => e.kind === 'file' && !e.secret);
+  // By its name, which the list knows, or by what it says, which only the server read.
+  const guarded = !!one?.secret || look?.kind === 'secret';
+  const askable = !guarded && entries.every((e) => e.kind === 'file' && !e.secret);
   const { icon: Icon, color } = one ? getFileIconDef(one.name, one.kind === 'folder', true) : { icon: FileText, color: undefined };
-  const secretText = one?.secret && revealed?.path === path ? revealed.text : null;
+  const secretText = guarded && revealed?.path === path ? revealed.text : null;
 
   const reveal = () => {
     void homeFilesApi.text(path, true).then((file) => setRevealed({ path, text: head(file.content) }), () => setRevealed({ path, text: tr('homeFiles.error.not_text') }));
@@ -101,7 +103,7 @@ export function HomeFilePreview({ entries, path, locale, now, large, onOpen, onA
       className={`hidden min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-l border-app-border-light p-4 @3xl/home:flex ${large ? 'w-3/5 max-w-225' : 'w-70 @[118.75rem]/home:w-120'}`}
     >
       <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-app-border-light bg-app-bg ${large ? 'min-h-80 flex-1' : 'h-52.5 @[118.75rem]/home:h-85'}`}>
-        {one?.secret && secretText === null ? (
+        {one && guarded && secretText === null ? (
           <div className="flex flex-col items-center gap-2 px-4 text-center">
             <LockKeyhole size={22} className="text-app-text-tertiary" aria-hidden="true" />
             <p className="text-compact text-app-text-secondary">{tr('homeFiles.secret.body')}</p>
