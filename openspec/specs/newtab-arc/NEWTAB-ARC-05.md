@@ -12,9 +12,13 @@ before it answers the request. A second Enter while the first is still
 leaving SHALL do nothing.
 
 What is written in the tab SHALL be readable by every window of the app, SHALL
-go when the tab is closed or becomes something else, and SHALL come back with a
-tab reopened. While the first message is on its way it SHALL NOT also be in the
-chat's field.
+go when the tab becomes something else, and SHALL come back with a tab reopened:
+the texts of the last ten closed tabs are kept for thirty days, then deleted.
+The text that Escape takes away is of that window alone and is not stored.
+
+While the first message is on its way it SHALL NOT also be in the chat's field,
+and what is written there meanwhile SHALL be kept: after the message when it
+comes back, alone when the chat is born.
 
 A pasted picture SHALL be shown attached to the field and SHALL go with the
 first message.
