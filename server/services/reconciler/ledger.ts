@@ -8,7 +8,7 @@
  * would have decided differently from today's code. None of them is a card table.
  */
 import type { Database } from "bun:sqlite";
-import type { ActionKey, Decision, ReconcilerMode, Step } from "./types";
+import type { ActionKey, Decision, ReadyPull, ReconcilerMode, Step } from "./types";
 
 /**
  * `intent` = key written, outcome of the call unknown (a restart can leave it);
@@ -21,6 +21,7 @@ export interface ActionRow extends ActionKey {
   state: ActionState;
   attempts: number;
   updatedAt: number;
+  note: string | null;
 }
 
 export interface CardRecord {
@@ -49,8 +50,8 @@ export interface Divergence {
 const OPEN: ReadonlyArray<ActionState> = ["intent", "sent", "failed"];
 
 export function createLedger(db: Database) {
-  type Raw = { card_id: string; step: Step; commit_sha: string; round: number; state: ActionState; attempts: number; updated_at: number };
-  const toRow = (r: Raw): ActionRow => ({ cardId: r.card_id, step: r.step, commit: r.commit_sha, round: r.round, state: r.state, attempts: r.attempts, updatedAt: r.updated_at });
+  type Raw = { card_id: string; step: Step; commit_sha: string; round: number; state: ActionState; attempts: number; updated_at: number; note: string | null };
+  const toRow = (r: Raw): ActionRow => ({ cardId: r.card_id, step: r.step, commit: r.commit_sha, round: r.round, state: r.state, attempts: r.attempts, updatedAt: r.updated_at, note: r.note });
   const keyArgs = (k: ActionKey) => [k.cardId, k.step, k.commit, k.round] as const;
   const WHERE_KEY = "card_id = ? AND step = ? AND commit_sha = ? AND round = ?";
 
@@ -65,7 +66,31 @@ export function createLedger(db: Database) {
         [projectId, mode, now],
       );
       // A board switched off forgets its snapshots: switching it on again must not compare with old ones.
-      if (mode === "off") db.run("DELETE FROM reconciler_cards WHERE project_id = ?", [projectId]);
+      if (mode === "off") {
+        db.run("DELETE FROM reconciler_cards WHERE project_id = ?", [projectId]);
+        db.run("DELETE FROM reconciler_pulls WHERE project_id = ?", [projectId]);
+      }
+    },
+
+    /** Replaces a board's list; a pull request already on it keeps the time it was first seen ready. */
+    savePulls(projectId: string, pulls: readonly ReadyPull[], now: number): void {
+      db.transaction(() => {
+        const seen = new Map<number, number>(this.pulls(projectId).map((p) => [p.number, p.since]));
+        db.run("DELETE FROM reconciler_pulls WHERE project_id = ?", [projectId]);
+        for (const p of pulls) {
+          db.run(
+            "INSERT OR REPLACE INTO reconciler_pulls (project_id, number, title, url, owner, next_step, since) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [projectId, p.number, p.title, p.url, p.owner, p.next, seen.get(p.number) ?? now],
+          );
+        }
+      })();
+    },
+    /** Oldest first; every board when none is named. */
+    pulls(projectId?: string): Array<ReadyPull & { projectId: string; since: number }> {
+      return db.query(
+        `SELECT project_id AS projectId, number, title, url, owner, next_step AS next, since
+           FROM reconciler_pulls ${projectId ? "WHERE project_id = ?" : ""} ORDER BY since, number`,
+      ).all(...(projectId ? [projectId] : [])) as Array<ReadyPull & { projectId: string; since: number }>;
     },
     activeBoards(): Array<{ projectId: string; mode: ReconcilerMode }> {
       return (db.query("SELECT project_id AS projectId, mode FROM reconciler_boards WHERE mode <> 'off'").all()) as Array<{ projectId: string; mode: ReconcilerMode }>;
@@ -92,6 +117,11 @@ export function createLedger(db: Database) {
     },
     settle(key: ActionKey, state: ActionState, now: number, note: string | null = null): void {
       db.run(`UPDATE reconciler_actions SET state = ?, note = ?, updated_at = ? WHERE ${WHERE_KEY}`, [state, note, now, ...keyArgs(key)]);
+    },
+
+    /** Forgets the attempts of one key: a new request starts the count again. */
+    reset(key: ActionKey): void {
+      db.run(`DELETE FROM reconciler_actions WHERE ${WHERE_KEY}`, [...keyArgs(key)]);
     },
 
     card(cardId: string): CardRecord | null {

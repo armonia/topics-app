@@ -440,7 +440,7 @@ export interface DispatcherDeps {
    * chiudere una card sul dubbio significa buttare via il lavoro che manca.
    * Assente (test/host degradato) ⇒ cancello spento, comportamento storico.
    */
-  deliveryLanded?: (repoPath: string, commit: string) => Promise<boolean | null>;
+  deliveryLanded?: (repoPath: string, commit: string, branch?: string | null) => Promise<boolean | null>;
   /**
    * `deliveryLanded` above needs THIS machine's own checkout for a card's project — never a remote
    * node's, which runs its own repository and can carry a stale `main` of its own. Absent = the
@@ -632,6 +632,7 @@ export interface TaskDispatcher {
   onEnterTodo(projectId: string, taskId: string): void;
   /** Human moved a task OUT of todo before it claimed → cancel the pending launch. */
   onLeaveTodo(taskId: string): void;
+  cancelRemoteRun?(taskId: string): Promise<boolean | null>; // the run on another machine; null = none
   /**
    * The dispatched agent DECLARED an external-condition wait (wait_for_condition):
    * park the task back in todo with a `waiting` chip + note + deferral window so

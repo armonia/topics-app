@@ -174,6 +174,8 @@ export interface TasksRouterOpts {
   integrationFilesBetween?: (taskId: string, from: string, to: string) => Promise<string[] | null>;
   /** Tests: replaces the git probe the approve asks whether a card's delivery exists (`approve-delivery-guard.ts`). */
   deliveryProbe?: import("../services/approve-delivery-guard").DeliveryProbe;
+  /** A commit of the delivered branch that is not on main (null = none, undefined = cannot tell): a proof on main does not close over it. */
+  branchOutsideMain?: (repoPath: string, branch: string, commit: string) => Promise<string | null | undefined>;
   /** Tests: replaces the `gh` calls the approval makes to read the merge queue (`approval-merge-group.ts`). */
   approvalCiPorts?: import("../services/approval-merge-group").ApprovalCiPorts;
   /** Tests: replaces the probe that looks for a card's earlier code not on main (earlier branch, `prior_commit`, PR). */
@@ -214,6 +216,10 @@ export interface TasksRouterOpts {
   /** `insideLand`: asked from within a land, which does not count itself. */
   liveTurnCount?: (opts?: { insideLand?: boolean }) => number | Promise<number>;
   autoLandPollMs?: number;
+  /** How often a CI still running on a node delivery's commit is read again before review. Absent = three minutes. */
+  nodeCiPollMs?: number;
+  /** The publish check of a node delivery's branch, run before its CI is read. Returns the refusal, or null. */
+  publishNodeBranch?: (taskId: string) => Promise<string | null>;
   /**
    * A delivery planted from another machine has a branch and no worktree: a
    * throwaway checkout of it, so the board's bar can be measured on the commit
@@ -237,6 +243,9 @@ export interface TasksRouterOpts {
     measureNodeDeliveryBeforeReview: (taskId: string, opts?: MeasureBeforeReviewOpts) => Promise<string | null | undefined>;
     /** Re-run the verdict over every review card: lost timers do not strand a card. */
     sweepAutoLand: () => Promise<number>;
+    /** Ask for a card's land again, through the door of whoever decided it (automatic land or CI phase). */
+    relaunchLand: (projectId: string, taskId: string) => Promise<void>;
+    autoLandIsWaiting: (taskId: string) => boolean;
     /** A bar that just turned green: start the scheduled review pass now instead of at the next sweep. */
     startScheduledPassOnGreen: (task: import("../services/task-shapes").Task) => void;
   }) => void;
