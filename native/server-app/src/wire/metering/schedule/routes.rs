@@ -1,0 +1,151 @@
+//! `routes/scheduled-jobs.ts` and `routes/cron.ts` on the wire.
+
+use std::sync::Arc;
+
+use axum::extract::Request;
+use axum::response::Response;
+use axum::routing::{any, MethodRouter};
+use axum::Router;
+use serde_json::{json, Value};
+use topics_server_core::{Ctx, Reply};
+use topics_server_metering::schedule::cron_cli::{sync_cron_runs, SpawnCronCli};
+use topics_server_metering::schedule::ports::{CronCli, CronCliError};
+use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
+
+use super::ports::RouteHost;
+use super::{lock, process_env, Schedule};
+
+const MAX_BODY: usize = 1024 * 1024;
+
+pub type SyncAnswer = (u16, Value);
+
+pub fn router(schedule: Arc<Schedule>) -> Router<Ctx> {
+    let jobs = || -> MethodRouter<Ctx> {
+        let schedule = schedule.clone();
+        any(move |req: Request| answer(schedule, req))
+    };
+    Router::new()
+        .route("/api/scheduled-jobs", jobs())
+        .route("/api/scheduled-jobs/", jobs())
+        .route("/api/scheduled-jobs/{*rest}", jobs())
+        .route("/api/cron/{*rest}", jobs())
+}
+
+/// `URLSearchParams`: `+` is a space and a broken escape stays as written.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let (mut out, mut at) = (Vec::with_capacity(bytes.len()), 0);
+    while at < bytes.len() {
+        let hex = |b: u8| char::from(b).to_digit(16);
+        match bytes[at] {
+            b'+' => out.push(b' '),
+            b'%' => match (bytes.get(at + 1).copied().and_then(hex), bytes.get(at + 2).copied().and_then(hex)) {
+                (Some(high), Some(low)) => {
+                    out.push((high * 16 + low) as u8);
+                    at += 2;
+                }
+                _ => out.push(b'%'),
+            },
+            other => out.push(other),
+        }
+        at += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query_pairs(query: &str) -> Vec<(String, String)> {
+    query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode(name), decode(value))
+        })
+        .collect()
+}
+
+/// `jarvis-channels`, looked up on the augmented PATH at every call.
+pub struct Cli {
+    home: std::path::PathBuf,
+}
+
+impl CronCli for Cli {
+    fn call(&self, args: &[&str]) -> Result<String, CronCliError> {
+        let mut env = process_env();
+        let pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let platform = if cfg!(target_os = "macos") { "darwin" } else { "linux" };
+        let path = topics_server_agents_around::terminals::pty_bridge_platform::augmented_path(&pairs, &self.home.to_string_lossy(), platform);
+        env.insert("PATH".into(), path.value.clone());
+        let bin = topics_server_agents_around::machine::cli_bin::which("jarvis-channels", &|name| (name == "PATH").then(|| path.value.clone()));
+        SpawnCronCli { bin, env }.call(args)
+    }
+}
+
+/// One sync at a time; whoever waited for one gets its answer.
+pub fn sync_once(schedule: &Schedule) -> SyncAnswer {
+    let seen = lock(&schedule.cron_sync).0;
+    static RUNNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _running = lock(&RUNNING);
+    if let (done, Some(answer)) = &*lock(&schedule.cron_sync) {
+        if *done != seen {
+            return answer.clone();
+        }
+    }
+    let cli = Cli { home: schedule.db.ctx.home.clone() };
+    // A connection of its own: the scheduler can take long to answer.
+    let synced = schedule.db.open().and_then(|db| sync_cron_runs(&db, &cli));
+    let answer = match synced {
+        Ok(Ok((inserted, fetched))) => (200, json!({ "ok": true, "inserted": inserted, "jobsFetched": fetched })),
+        Ok(Err(message)) => (502, json!({ "error": format!("Scheduler error: {message}") })),
+        Err(error) => (500, json!({ "error": error })),
+    };
+    let mut last = lock(&schedule.cron_sync);
+    *last = (last.0 + 1, Some(answer.clone()));
+    answer
+}
+
+async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
+    let method = req.method().as_str().to_owned();
+    let path = req.uri().path().to_owned();
+    let query = query_pairs(req.uri().query().unwrap_or_default());
+    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else { return Reply::error(413, "Payload Too Large") };
+    let me = schedule.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let request = RouteRequest { method: &method, path: &path, query: &query, body: &body };
+        if !path.starts_with("/api/cron/") {
+            let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &RouteHost, board: me.board.as_ref() };
+            return me.db.run(|db| router.handle(db, &request));
+        }
+        if method == "POST" && path == "/api/cron/runs/sync" {
+            return Ok(Some(sync_once(&me)));
+        }
+        // No shared lock: a slow `jarvis-channels` must not stop the engine.
+        let db = me.db.open()?;
+        let cli = Cli { home: me.db.ctx.home.clone() };
+        let events = me.db.ctx.events.clone();
+        let publish = move |frame: Value| events.publish(frame);
+        CronRouter { cli: &cli, publish: &publish }.handle(&db, &request)
+    })
+    .await;
+    // What a route started or closed is pumped and delivered as after a tick.
+    schedule.after_tick();
+    match done {
+        Ok(Ok(Some((status, body)))) => Reply::json_status(status, body),
+        Ok(Ok(None)) => Reply::error(404, "Not found"),
+        Ok(Err(error)) => Reply::error(500, &error),
+        Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_is_read_as_url_search_params_read_it() {
+        assert_eq!(
+            query_pairs("job=a%20b+c&limit=5&x&bad=%zz"),
+            [("job", "a b c"), ("limit", "5"), ("x", ""), ("bad", "%zz")].map(|(k, v)| (k.to_string(), v.to_string()))
+        );
+    }
+}
