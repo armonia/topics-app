@@ -108,13 +108,6 @@ export function firstOtherLiveSpace(
   return ordered.find((id) => id !== exclude && !taken(id)) ?? null;
 }
 
-/** Is this pane a tab of a live torn-off window? */
-export function isTornOff(paneId: string): boolean {
-  const s = usePaneStore.getState();
-  const space = s.panes[paneId]?.spaceId;
-  return isWindowSpace(space) && isLiveSpaceId(space!, s.spaces);
-}
-
 /** Mint a fresh space id (`space:` prefix per the coherence ruling). */
 export function createSpaceId(): string {
   return `space:${generateUUID()}`;

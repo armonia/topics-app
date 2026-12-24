@@ -9,7 +9,9 @@
 import type { Pane } from '../types';
 import { projectPanesLocalKey } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
+import { isLiveSpaceId } from '../state/pane/reducers/spaces';
 import { STRAY_KEY, isBranded } from './strayPanes';
+import { isWindowSpace } from './windowTabs';
 
 const mounted = new Map<string, () => readonly Pane[]>();
 
@@ -68,4 +70,11 @@ export function canLeaveStore(pane: { stableKey?: string; projectPath?: string; 
 export function releaseStray(paneId: string): void {
   const s = usePaneStore.getState();
   if (canLeaveStore(s.panes[paneId])) s.dispatch({ type: 'RECLAIM_PANE', payload: { id: paneId } });
+}
+
+/** Is this pane a tab of a live torn-off window? */
+export function isTornOff(paneId: string): boolean {
+  const s = usePaneStore.getState();
+  const space = s.panes[paneId]?.spaceId;
+  return isWindowSpace(space) && isLiveSpaceId(space!, s.spaces);
 }
