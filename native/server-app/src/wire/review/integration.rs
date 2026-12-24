@@ -180,7 +180,7 @@ mod tests {
             let path = std::env::temp_dir().join(format!("wire-integration-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
-            Self(std::fs::canonicalize(path).unwrap())
+            Self(topics_server_core::paths::real(&path).unwrap())
         }
     }
 

@@ -16,7 +16,7 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("wt-wire-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Self(std::fs::canonicalize(dir).unwrap())
+        Self(topics_server_core::paths::real(&dir).unwrap())
     }
 }
 
@@ -161,17 +161,19 @@ async fn unregister_forgets_only_a_gone_folder_of_another_tool() {
     add_row(&db, "t", "theirs", &folder, Some("codex")).await;
     add_row(&db, "o", "ours", &at.0.join("gone-ours"), None).await;
     let ask = json!({ "path": folder });
+    let store = store_at(&db, &root.to_string_lossy());
+    let manager = Arc::new(Manager::new(Box::new(store.clone())));
 
     let url = "/api/worktrees/unregister";
-    assert_eq!(call(&db, "POST", url, false, ask.clone()).await.0, 401);
-    assert_eq!(call(&db, "POST", url, true, ask.clone()).await.0, 409);
-    assert_eq!(call(&db, "POST", url, true, json!({ "path": at.0.join("gone-ours") })).await.0, 409);
+    assert_eq!(call_on(&manager, &store, "POST", url, false, ask.clone()).await.0, 401);
+    assert_eq!(call_on(&manager, &store, "POST", url, true, ask.clone()).await.0, 409);
+    assert_eq!(call_on(&manager, &store, "POST", url, true, json!({ "path": at.0.join("gone-ours") })).await.0, 409);
     std::fs::remove_dir(&folder).unwrap();
-    let (status, body, frames) = call(&db, "POST", url, true, ask.clone()).await;
+    let (status, body, frames) = call_on(&manager, &store, "POST", url, true, ask.clone()).await;
     assert_eq!((status, body), (200, json!({ "removed": true, "id": "t" })));
     assert_eq!(frames[0], json!({ "type": "worktree:deleted", "worktree": { "id": "t" }, "payload_version": 1 }));
     assert!(!marker.exists());
-    assert_eq!(call(&db, "POST", url, true, ask).await.1, json!({ "removed": false, "id": null }));
+    assert_eq!(call_on(&manager, &store, "POST", url, true, ask).await.1, json!({ "removed": false, "id": null }));
 }
 
 #[test]
@@ -310,14 +312,18 @@ async fn a_worktree_is_made_protected_and_removed_through_the_routes() {
     let tree = root.join("demo/held");
     assert!(tree.join(".git").is_file() && root.join(".topics-owned/demo/held").is_file());
 
+    let lock = repo.join(".git/worktrees/held/locked");
+    assert!(std::fs::read_to_string(&lock).unwrap().starts_with("topics:"));
+
     // Automatic: uncommitted work holds the folder, the branch and the row.
     std::fs::write(tree.join("unsaved.txt"), "work").unwrap();
     let kept = tokio::task::block_in_place(|| manager.delete(&id, DeleteOptions::default()));
     assert!(matches!(kept, Err(LifecycleError::Failed { ref message, .. }) if message.contains("uncommitted")), "{kept:?}");
     assert!(tree.join("unsaved.txt").exists() && has_branch(&repo, "topics/held"));
 
-    // A lock of somebody else holds it even against a person's delete.
-    git_in(&repo, &["worktree", "unlock", tree.to_str().unwrap()]);
+    // A lock of somebody else holds it even against a person's delete. As in Bun, the refused
+    // delete above has already lifted the one of Topics.
+    assert!(!lock.exists());
     git_in(&repo, &["worktree", "lock", "--reason", "someone", tree.to_str().unwrap()]);
     let url = format!("/api/worktrees/{id}");
     let (status, body, frames) = call_on(&manager, &store, "DELETE", &url, false, Value::Null).await;

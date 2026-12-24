@@ -16,7 +16,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("wire-review-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&path).unwrap();
-        Self(std::fs::canonicalize(path).unwrap())
+        Self(topics_server_core::paths::real(&path).unwrap())
     }
 }
 
@@ -346,8 +346,10 @@ async fn the_lights_the_questions_and_the_notes_of_a_card_are_written() {
     sql(&app, "UPDATE tasks SET status = 'in_progress' WHERE id = 't1';".into()).await;
     PreviewHost::set_output_url(h, "t1", Some("http://127.0.0.1:4000/")).await.unwrap();
     assert_eq!(column(&app, "SELECT output_url FROM tasks WHERE id = 't1'").as_deref(), Some("http://127.0.0.1:4000/"));
-    PreviewHost::set_preview_image(h, "t1", "/m/shot.png").await.unwrap();
-    assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't1'").as_deref(), Some("/m/shot.png"));
+    // Absolute on every system.
+    let shot = folder.0.join("shot.png").to_string_lossy().into_owned();
+    PreviewHost::set_preview_image(h, "t1", &shot).await.unwrap();
+    assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't1'"), Some(shot));
     PreviewHost::retire_preview(h, "t1", "blank").await.unwrap();
     assert_eq!(column(&app, "SELECT preview_image FROM tasks WHERE id = 't1'"), None);
     assert_eq!(column(&app, "SELECT preview_retired_reason FROM tasks WHERE id = 't1'").as_deref(), Some("blank"));
@@ -495,6 +497,8 @@ async fn listening_from(host: &ReviewHost, cwd: &Path) -> (Server, u16) {
     panic!("the listener never answered: {}", server.tail.text());
 }
 
+// The sweep finds the owner of a port with `lsof`.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_orphan_sweep_closes_nothing_that_somebody_claims() {
     let folder = Folder::new("sweep");

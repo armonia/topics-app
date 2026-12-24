@@ -20,7 +20,7 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, Ctx, Reply, Role};
-use topics_server_system_around::security::small;
+use topics_server_system_around::security::{connections, small};
 use topics_server_worktrees::api::{
     branch_inventory, check_relocation, forget_worktree, is_valid_worktree_name, placement_for, preview_plan, register_worktree, run_relocation,
     sweep_scratch, sweep_worktrees, CreateInput, DeleteOptions, LifecycleError, Manager, Worktree, SWEPT_KINDS,
@@ -564,7 +564,7 @@ fn hook_token(own: &Path, legacy: &[PathBuf]) -> Option<String> {
 }
 
 fn random_token() -> Option<String> {
-    let mut bytes = [0u8; 32];
-    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut bytes).ok()?;
-    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    // Two random UUIDs: 64 hex digits, on every system.
+    let half = || connections::random_uuid().ok().map(|id| id.replace('-', ""));
+    Some(half()? + &half()?)
 }

@@ -678,9 +678,11 @@ mod tests {
     impl Folder {
         fn new(name: &str) -> Self {
             static NEXT: AtomicU32 = AtomicU32::new(0);
-            let path = std::env::temp_dir().join(format!("wire-merge-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
+            // Not the temporary folder: a worktree root in there is refused, and the real one of the user would be used.
+            let base = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+            let path = base.join(format!("wire-merge-{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
             std::fs::create_dir_all(&path).unwrap();
-            Self(std::fs::canonicalize(path).unwrap())
+            Self(topics_server_core::paths::real(&path).unwrap())
         }
     }
 
@@ -732,6 +734,7 @@ mod tests {
         let repo = folder.0.join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["config", "core.autocrlf", "false"]);
         git(&repo, &["config", "user.name", "t"]);
         git(&repo, &["config", "user.email", "t@example.invalid"]);
         commit(&repo, "work.txt", "one\n");
@@ -753,6 +756,8 @@ mod tests {
                 root.display()
             ),
         );
+        let used = app.services.get::<LandingDesk>().host.worktree_root().unwrap();
+        assert!(used.starts_with(&root), "never the real root of the user: {}", used.display());
         (app, repo)
     }
 
