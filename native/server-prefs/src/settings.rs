@@ -1,5 +1,6 @@
-//! The reads of `server/routes/app-settings.ts`. Writing has live effects in Bun
-//! (providers, Discord presence, caches) and stays there.
+//! The `app_settings` row of `server/routes/app-settings.ts` and
+//! `server/services/app-settings.ts`. The live effects of a write (providers,
+//! Discord presence, caches) belong to whoever calls `update`.
 
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
@@ -103,6 +104,28 @@ pub fn read(db: &Connection) -> rusqlite::Result<Map<String, Value>> {
 /// `GET /api/app-settings`.
 pub fn app_settings(db: &Connection) -> rusqlite::Result<Value> {
     Ok(json!({ "settings": read(db)? }))
+}
+
+/// `updateAppSettings`: only the keys of `patch` change, `null` clears one.
+pub fn update(db: &Connection, patch: &Map<String, Value>, now_iso: &str) -> rusqlite::Result<()> {
+    let mut sets = Vec::new();
+    let mut values: Vec<rusqlite::types::Value> = Vec::new();
+    for (name, column, boolean) in FIELDS {
+        let Some(value) = patch.get(*name) else { continue };
+        sets.push(format!("{column} = ?"));
+        values.push(match value {
+            Value::Null => rusqlite::types::Value::Null,
+            v if *boolean => i64::from(v.as_bool().unwrap_or(false)).into(),
+            v => crate::db::bound(v)?,
+        });
+    }
+    if sets.is_empty() {
+        return Ok(());
+    }
+    sets.push("updated_at = ?".into());
+    values.push(now_iso.to_string().into());
+    db.execute(&format!("UPDATE app_settings SET {} WHERE id = 1", sets.join(", ")), rusqlite::params_from_iter(values))?;
+    Ok(())
 }
 
 /// `server/lib/subagent-launch.ts`.

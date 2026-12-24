@@ -3,6 +3,23 @@
 
 use serde_json::Value;
 
+/// `url.searchParams.get(name)`.
+pub fn query_param(query: Option<&str>, name: &str) -> Option<String> {
+    url::form_urlencoded::parse(query.unwrap_or("").as_bytes()).find(|(key, _)| key == name).map(|(_, value)| value.into_owned())
+}
+
+/// `new URL(text).origin + pathname`, without its last slash, for http and https only.
+pub fn http_base(text: &str) -> Option<String> {
+    let url = url::Url::parse(text.trim()).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| format!("{}{}", url.origin().ascii_serialization(), url.path().strip_suffix('/').unwrap_or(url.path())))
+}
+
+/// The origin of `scheme://host`, `None` when the host is not one.
+pub fn origin(tls: bool, host: &str) -> Option<String> {
+    let scheme = if tls { "https" } else { "http" };
+    url::Url::parse(&format!("{scheme}://{host}/")).ok().map(|u| u.origin().ascii_serialization())
+}
+
 /// `String(number)` of JavaScript.
 pub fn number(n: f64) -> String {
     if !n.is_finite() {
