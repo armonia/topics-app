@@ -45,6 +45,13 @@ export default defineConfig([
       // Empty catch blocks are an intentional, pervasive pattern here
       // (best-effort cleanup paths that deliberately swallow errors).
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // The Enter that confirms a composition (Japanese, Chinese, dead keys)
+      // reaches WebKit with `isComposing` already false: read alone, it sends
+      // or runs what was still being written.
+      'no-restricted-syntax': ['error', {
+        selector: "MemberExpression[property.name='isComposing']",
+        message: 'Use isComposingKey(e) from lib/isComposingKey: WebKit clears isComposing before the Enter that confirms it.',
+      }],
 
       // react-hooks v6 `recommended` enables the React Compiler readiness
       // rules. This project does NOT use the React Compiler (no
@@ -87,5 +94,10 @@ export default defineConfig([
       // down it throws in the temporal dead zone on the path that runs first.
       'prefer-const': ['error', { ignoreReadBeforeAssign: true }],
     },
+  },
+  {
+    // The one place that reads it.
+    files: ['src/lib/isComposingKey.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 ])
