@@ -38,6 +38,11 @@ pub struct FakeState {
     pub client_chat_reads: u32,
     pub clock_offset_ms: i64,
     pub held_resume_blocks: HashMap<String, Value>,
+    /// Parity: what the optional dependencies answer. A missing key is a dependency
+    /// that is not wired, so the plain fake behaves as before.
+    pub script: Value,
+    /// Parity: every write and side effect, in order, as `[name, args]`.
+    pub calls: Vec<Value>,
 }
 
 pub struct Fake {
@@ -62,6 +67,12 @@ fn set(card: &mut Value, key: &str, value: Value) {
     if let Some(object) = card.as_object_mut() {
         object.insert(key.to_string(), value);
     }
+}
+
+/// A scripted failure: `{ message, code, name }`.
+pub(crate) fn thrown(value: &Value) -> PortError {
+    let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    PortError { message: text("message").unwrap_or_default(), code: text("code"), name: text("name") }
 }
 
 fn not_found(id: &str) -> PortError {
@@ -131,6 +142,32 @@ impl Fake {
         let mut bag = lock(&self.bag);
         let slot = bag.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(T::default()));
         slot.clone().downcast::<T>().unwrap_or_default()
+    }
+
+    /// Records a write or a side effect.
+    pub fn note(&self, name: &str, args: Value) {
+        self.state().calls.push(json!([name, args]));
+    }
+
+    /// The scripted answer under `key`, `Null` when there is none.
+    pub fn script(&self, key: &str) -> Value {
+        self.state().script.get(key).cloned().unwrap_or(Value::Null)
+    }
+
+    fn scripted(&self, key: &str) -> bool {
+        !self.script(key).is_null()
+    }
+
+    /// Takes the next item of a scripted list.
+    pub fn take(&self, key: &str) -> Option<Value> {
+        let mut state = self.state();
+        let list = state.script.get_mut(key)?.as_array_mut()?;
+        (!list.is_empty()).then(|| list.remove(0))
+    }
+
+    /// `script[key][id]`.
+    fn answer(&self, key: &str, id: &str) -> Value {
+        self.script(key).get(id).cloned().unwrap_or(Value::Null)
     }
 
     /// A card in `todo`, ready to be claimed; `extra` overrides any field.
@@ -232,6 +269,7 @@ impl TaskStore for Fake {
             .map(Some)
     }
     fn release(&self, args: Value) -> PortResult<Value> {
+        self.note("release", args.clone());
         let mut state = self.state();
         let id = arg(&args, "taskId").to_string();
         let done = state.cards.get(&id).is_some_and(|c| arg(c, "status") == "done");
@@ -267,6 +305,7 @@ impl TaskStore for Fake {
         })
     }
     fn update(&self, args: Value) -> PortResult<Value> {
+        self.note("update", args.clone());
         let patch = args.get("patch").and_then(Value::as_object).cloned().unwrap_or_default();
         self.state().edit(arg(&args, "taskId"), |c| {
             for (key, value) in patch {
@@ -275,27 +314,33 @@ impl TaskStore for Fake {
         })
     }
     fn add_comment(&self, args: Value) -> PortResult<Value> {
+        self.note("addComment", args.clone());
         let id = arg(&args, "taskId").to_string();
         Ok(self.state().comment(&id, &args))
     }
     fn set_dispatch_state(&self, args: Value) -> PortResult<Value> {
+        self.note("setDispatchState", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| {
             set(c, "dispatchState", args.get("state").cloned().unwrap_or(Value::Null));
             set(c, "dispatchError", args.get("error").cloned().unwrap_or(Value::Null));
         })
     }
     fn set_dispatch_weight(&self, args: Value) -> PortResult<Value> {
+        self.note("setDispatchWeight", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| set(c, "dispatchWeight", args.get("weight").cloned().unwrap_or(Value::Null)))
     }
     fn set_model(&self, args: Value) -> PortResult<Value> {
+        self.note("setModel", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| set(c, "model", args.get("model").cloned().unwrap_or(Value::Null)))
     }
     fn bind_topic(&self, args: Value) -> PortResult<Value> {
+        self.note("bindTopic", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| {
             set(c, "assignedTopicId", args.get("topicId").cloned().unwrap_or(Value::Null));
         })
     }
     fn bump_dispatch_attempt(&self, args: Value) -> PortResult<Option<Value>> {
+        self.note("bumpDispatchAttempt", args.clone());
         let mut state = self.state();
         let id = arg(&args, "taskId").to_string();
         let max = args.get("maxAttempts").and_then(Value::as_f64).unwrap_or(0.0);
@@ -321,6 +366,7 @@ impl TaskStore for Fake {
         Ok(arg(&args, "text").to_string())
     }
     fn defer_for_wait(&self, args: Value) -> PortResult<Value> {
+        self.note("deferForWait", args.clone());
         let mut state = self.state();
         let minutes = args.get("minutes").and_then(Value::as_f64).unwrap_or(15.0);
         let until = js::iso_time(js::now_ms() + state.clock_offset_ms + (minutes * 60_000.0) as i64);
@@ -335,6 +381,7 @@ impl TaskStore for Fake {
         })
     }
     fn deliver_to_review_by_system(&self, args: Value) -> PortResult<Value> {
+        self.note("deliverToReviewBySystem", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| set(c, "status", "review".into()))
     }
     fn note_stranded(&self, args: Value) -> PortResult<Option<Value>> {
@@ -347,9 +394,11 @@ impl TaskStore for Fake {
         Ok(None)
     }
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {
+        self.note("raiseAgentUsage", args.clone());
         self.state().edit(arg(&args, "taskId"), |_| {})
     }
     fn record_agent_usage(&self, args: Value) -> PortResult<Value> {
+        self.note("recordAgentUsage", args.clone());
         self.state().edit(arg(&args, "taskId"), |c| {
             let ms = number(c, "agentMs") + number(&args, "addMs");
             set(c, "agentMs", ms.into());
@@ -358,6 +407,7 @@ impl TaskStore for Fake {
         })
     }
     fn review_decision(&self, args: Value) -> PortResult<Value> {
+        self.note("reviewDecision", args.clone());
         let status = if arg(&args, "decision") == "approve" { "done" } else { "in_progress" };
         self.state().edit(arg(&args, "taskId"), |c| set(c, "status", status.into()))
     }
@@ -365,6 +415,7 @@ impl TaskStore for Fake {
         self.state().edit(arg(&args, "taskId"), |c| set(c, "status", "done".into())).map(Some)
     }
     fn mark_interrupted(&self, args: Value) -> PortResult<u32> {
+        self.note("markInterrupted", args.clone());
         Ok(args.get("taskIds").and_then(Value::as_array).map_or(0, |ids| ids.len() as u32))
     }
     fn agent_spend(&self) -> PortResult<Value> {
@@ -467,13 +518,17 @@ impl HostPorts for Fake {
         self.state().logs.push(line);
     }
     fn broadcast(&self, frame: Value) {
+        self.note("broadcast", frame.clone());
         self.state().broadcasts.push(frame);
     }
     fn now_ms(&self) -> i64 {
         js::now_ms() + self.state().clock_offset_ms
     }
     fn grace_ms(&self) -> u64 {
-        10
+        self.script("graceMs").as_u64().unwrap_or(10)
+    }
+    fn retry_backoff_ms(&self) -> Option<u64> {
+        self.script("retryBackoffMs").as_u64()
     }
     fn resource_block(&self, _hold: Value) -> Option<Value> {
         self.machine().readings().floor.clone()
@@ -499,15 +554,39 @@ impl HostPorts for Fake {
         }
         Some(ResolvedProject { path: "/repo".into(), project_store_id: Some("store".into()) })
     }
-    fn create_topic(&self, _opts: Value) -> PortResult<CreatedTopic> {
+    fn create_topic(&self, opts: Value) -> PortResult<CreatedTopic> {
+        self.note("createTopic", opts);
+        if let Some(fail) = self.take("createTopic").filter(|f| !f.is_null()) {
+            return Err(thrown(&fail));
+        }
         let mut state = self.state();
         state.topics_created += 1;
         let topic_id = format!("{:08}-topic", state.topics_created);
         let session_key = format!("topic:{:08}", state.topics_created);
         Ok(CreatedTopic { topic_id, session_key })
     }
-    fn run_turn(&self, session_key: &str, content: &str, _opts: Value) -> PortFuture<PortResult<Option<Value>>> {
+    fn run_turn(&self, session_key: &str, content: &str, opts: Value) -> PortFuture<PortResult<Option<Value>>> {
+        self.note("runTurn", json!([session_key, content, opts]));
         self.state().turns.push((session_key.to_string(), content.to_string()));
+        if let Some(turn) = self.take("turns") {
+            // What the agent did during the turn is on the card when it ends.
+            let id = turn.get("taskId").and_then(Value::as_str).unwrap_or("").to_string();
+            if turn["card"].is_object() {
+                let _ = self.state().edit(&id, |c| {
+                    for (key, value) in turn["card"].as_object().into_iter().flatten() {
+                        set(c, key, value.clone());
+                    }
+                });
+            }
+            for comment in turn["comments"].as_array().into_iter().flatten() {
+                self.state().comment(&id, comment);
+            }
+            let outcome = match turn.get("throw") {
+                Some(fail) => Err(thrown(fail)),
+                None => Ok(turn.get("end").cloned()),
+            };
+            return Box::pin(async move { outcome });
+        }
         let mut open = self.turns_open.subscribe();
         Box::pin(async move {
             // Resolves at the next `finish_turns`.
@@ -516,7 +595,169 @@ impl HostPorts for Fake {
         })
     }
     fn has_worktrees(&self) -> bool {
-        true
+        !self.scripted("noWorktrees")
+    }
+    fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        self.scripted("deleteWorktree").then(|| {
+            self.note("deleteWorktree", json!(worktree_id));
+            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+        })
+    }
+    fn worktree_has_work(&self, worktree_id: &str) -> Option<PortFuture<PortResult<bool>>> {
+        if !self.scripted("worktreeHasWork") {
+            return None;
+        }
+        self.note("worktreeHasWork", json!(worktree_id));
+        let value = self.script("worktreeHasWork");
+        let outcome = value.as_bool().ok_or_else(|| thrown(&value));
+        Some(Box::pin(async move { outcome }))
+    }
+    fn worktree_branch(&self, worktree_id: &str) -> Option<String> {
+        self.scripted("worktreeBranch").then(|| format!("board/{worktree_id}"))
+    }
+    fn worktree_setup_result(&self, worktree_id: &str) -> Option<Value> {
+        Some(self.answer("setupResult", worktree_id)).filter(|v| !v.is_null())
+    }
+    fn attempt_stats(&self, worktree_id: &str) -> Option<PortFuture<PortResult<Option<Value>>>> {
+        if !self.scripted("attemptStats") {
+            return None;
+        }
+        self.note("attemptStats", json!(worktree_id));
+        let value = self.answer("attemptStats", worktree_id);
+        let outcome = match value.get("throw") {
+            Some(fail) => Err(thrown(fail)),
+            None => Ok(Some(value).filter(|v| !v.is_null())),
+        };
+        Some(Box::pin(async move { outcome }))
+    }
+    fn capture_delivery(&self, task_id: &str) -> Option<PortFuture<PortResult<bool>>> {
+        if !self.scripted("captureDelivery") {
+            return None;
+        }
+        self.note("captureDelivery", json!(task_id));
+        let patch = self.answer("captureDelivery", task_id);
+        if let Some(patch) = patch.as_object() {
+            let _ = self.state().edit(task_id, |c| {
+                for (key, value) in patch {
+                    set(c, key, value.clone());
+                }
+            });
+        }
+        Some(Box::pin(async { Ok(true) }))
+    }
+    fn uncommitted_in_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<Option<Vec<String>>>>> {
+        if !self.scripted("uncommitted") {
+            return None;
+        }
+        self.note("uncommittedInWorktree", json!(task_id));
+        let value = self.answer("uncommitted", task_id);
+        let files = value.as_array().map(|f| f.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        Some(Box::pin(async move { Ok(files) }))
+    }
+    fn prepare_preview(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        self.scripted("preview").then(|| {
+            self.note("preparePreview", json!(task_id));
+            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+        })
+    }
+    fn slim_worktree(&self, task_id: &str) -> Option<PortFuture<PortResult<()>>> {
+        self.scripted("preview").then(|| {
+            self.note("slimWorktree", json!(task_id));
+            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+        })
+    }
+    fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
+        let words = self.answer("lastAgentText", session_key);
+        Some((words.get("text")?.as_str()?.to_string(), words.get("id")?.as_str()?.to_string()))
+    }
+    fn get_session_usage(&self, session_key: &str) -> Option<PortResult<Value>> {
+        if !self.scripted("usage") {
+            return None;
+        }
+        // Each reading is taken once, the last one stays.
+        let mut state = self.state();
+        let list = state.script.get_mut("usage")?.get_mut(session_key)?.as_array_mut()?;
+        let next = if list.len() > 1 { list.remove(0) } else { list.first().cloned()? };
+        Some(if next.get("throw").is_some() { Err(thrown(&next["throw"])) } else { Ok(next) })
+    }
+    fn session_activity(&self, session_key: &str) -> Option<Value> {
+        Some(self.answer("activity", session_key)).filter(|v| !v.is_null())
+    }
+    fn agent_workspace(&self, agent_id: &str) -> Option<String> {
+        self.answer("agentWorkspace", agent_id).as_str().map(str::to_string)
+    }
+    fn catch_all_project_path(&self) -> Option<String> {
+        self.script("catchAllPath").as_str().map(str::to_string)
+    }
+    fn catch_all_task_dir(&self, task_id: &str) -> Option<PortResult<String>> {
+        self.scripted("catchAllPath").then(|| Ok(format!("/catch/{task_id}")))
+    }
+    fn pick_auto_model(&self, task: &Value, selection: Option<&str>, options: Value) -> Option<PortFuture<PortResult<Value>>> {
+        if !self.scripted("pick") {
+            return None;
+        }
+        self.note("pickAutoModel", json!([task.get("id"), selection, options]));
+        let value = self.script("pick");
+        let outcome = match value.get("throw") {
+            Some(fail) => Err(thrown(fail)),
+            None => Ok(value),
+        };
+        Some(Box::pin(async move { outcome }))
+    }
+    fn pinned_model_missing(&self, _provider: &str, model: &str) -> Option<bool> {
+        self.answer("pinnedMissing", model).as_bool()
+    }
+    fn topic_model_selection(&self, topic_id: &str) -> Option<Value> {
+        Some(self.answer("topicModels", topic_id)).filter(|v| !v.is_null())
+    }
+    fn set_topic_routing(&self, topic_id: &str, topics_routing: bool) {
+        self.note("setTopicRouting", json!([topic_id, topics_routing]));
+    }
+    fn resolve_task_provider(&self, model: Option<&str>, _topics_routing: Option<bool>) -> Option<PortResult<String>> {
+        if !self.scripted("providers") {
+            return None;
+        }
+        let value = self.answer("providers", model.unwrap_or(""));
+        Some(value.as_str().map(str::to_string).ok_or_else(|| thrown(&value)))
+    }
+    fn engine_model_is_free(&self, engine: &str) -> Option<bool> {
+        self.answer("engineFree", engine).as_bool()
+    }
+    fn is_client_card(&self, task: &Value) -> Option<bool> {
+        self.answer("clientCards", task.get("id").and_then(Value::as_str).unwrap_or("")).as_bool()
+    }
+    fn fallback_order(&self, _task: &Value) -> Option<Vec<String>> {
+        self.script("fallbackOrder").as_array().map(|o| o.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    }
+    fn archive_topic(&self, topic_id: &str) -> PortResult<()> {
+        self.note("archiveTopic", json!(topic_id));
+        Ok(())
+    }
+    fn is_session_busy(&self, session_key: &str) -> bool {
+        self.answer("busy", session_key).as_bool() == Some(true)
+    }
+    fn is_active(&self) -> bool {
+        !self.scripted("inactive")
+    }
+    fn delegated_policy_for_task(&self, task_id: &str) -> Option<Value> {
+        Some(self.answer("delegated", task_id)).filter(|v| !v.is_null())
+    }
+    fn record_delegated_phase(&self, input: Value) -> Option<PortResult<Value>> {
+        if !self.scripted("delegatedPhase") {
+            return None;
+        }
+        self.note("recordDelegatedPhase", input);
+        let value = self.script("delegatedPhase");
+        Some(match value.get("throw") {
+            Some(fail) => Err(thrown(fail)),
+            None => Ok(value),
+        })
+    }
+    fn abort_turn(&self, session_key: &str, cause: Value) -> Option<PortFuture<PortResult<()>>> {
+        self.scripted("abortTurn").then(|| {
+            self.note("abortTurn", json!([session_key, cause]));
+            Box::pin(async { Ok(()) }) as PortFuture<PortResult<()>>
+        })
     }
     fn is_turn_alive(&self, session_key: &str) -> Option<Option<bool>> {
         let data = self.other::<crate::ports_resume::FakeResume>();
@@ -537,7 +778,15 @@ impl HostPorts for Fake {
             Ok(Some(json!({ "end": "end_turn" })))
         }))
     }
-    fn create_worktree(&self, _project_store_id: &str, _opts: Value) -> Option<PortFuture<PortResult<String>>> {
+    fn create_worktree(&self, project_store_id: &str, opts: Value) -> Option<PortFuture<PortResult<String>>> {
+        if self.scripted("noWorktrees") {
+            return None;
+        }
+        self.note("createWorktree", json!([project_store_id, opts]));
+        if let Some(fail) = self.take("createWorktree").filter(|f| !f.is_null()) {
+            let fail = thrown(&fail);
+            return Some(Box::pin(async move { Err(fail) }));
+        }
         let mut state = self.state();
         state.worktrees_created += 1;
         let id = format!("wt-{}", state.worktrees_created);
@@ -563,6 +812,9 @@ impl CorePorts for Fake {
         number(hold, "untilMs") as i64 - now_ms > 86_400_000
     }
     fn hold_until_label(&self, until_ms: i64, _now_ms: i64) -> String {
+        if let Some(label) = self.answer("labels", &until_ms.to_string()).as_str() {
+            return label.to_string();
+        }
         js::iso_time(until_ms).get(11..16).unwrap_or("").to_string()
     }
     fn provider_hold_key(&self, provider: &str) -> Option<String> {
@@ -591,6 +843,9 @@ impl CorePorts for Fake {
         code == Some("model_unavailable")
     }
     fn decide_night(&self, input: Value) -> Value {
+        if self.scripted("night") {
+            return self.script("night");
+        }
         let action = if input.get("enabled").and_then(Value::as_bool) == Some(true) { "dispatch" } else { "off" };
         json!({ "action": action, "reason": null })
     }
@@ -643,13 +898,23 @@ impl FreeRules for Fake {
 }
 
 impl Pricing for Fake {
-    fn has_price(&self, _model: &str) -> bool {
-        false
+    fn has_price(&self, model: &str) -> bool {
+        !self.answer("rates", model).is_null()
     }
-    fn cost_with_cache(&self, _parts: &CostParts) -> f64 {
-        0.0
+    fn cost_with_cache(&self, parts: &CostParts) -> f64 {
+        // Linear rates per token, as the price list is.
+        let rates = self.answer("rates", &parts.model);
+        let rate = |key: &str| rates.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        parts.fresh_input_tokens * rate("input")
+            + parts.output_tokens * rate("output")
+            + parts.cache_creation_tokens * rate("write")
+            + parts.cache_creation_1h_tokens * rate("write1h")
+            + parts.cache_read_tokens * rate("read")
     }
     fn cost_tokens(&self, billable: f64, cache_read: f64) -> f64 {
+        if self.scripted("rates") {
+            return (billable + 0.1 * cache_read + 0.5).floor();
+        }
         billable + cache_read / 10.0
     }
 }
