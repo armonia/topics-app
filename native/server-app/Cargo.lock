@@ -4089,6 +4089,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-gate",
  "topics-server-core",
  "unicode-normalization",
  "uuid",
@@ -4432,10 +4433,14 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "libc",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "url",
+ "uuid",
 ]
 
 [[package]]
