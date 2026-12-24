@@ -140,6 +140,7 @@ fn no_route_touches_the_folder_of_a_project() {
     let gone = w.ask("DELETE", &one, Value::Null);
     assert_eq!(gone.reply.body, json!({ "ok": true }));
     assert_eq!(kinds(&gone), ["project:deleted"]);
+    assert_eq!(gone.unwatch.as_deref(), Some(repo.as_str()));
     assert_eq!(snapshot(Path::new(&repo)), before);
 }
 
@@ -194,10 +195,12 @@ fn a_paired_device_cannot_register_or_see_what_is_not_its_own() {
         let answer = w.ask_as(Some("phone"), method, &format!("/api/projects/{id}{tail}"), json!({ "name": "stolen" }));
         assert_eq!(answer.reply.status, 404, "{method} {tail}");
     }
-    // A device that may not see the project: its row does not travel to every socket.
+    // The row never travels in the frames for everyone: the host cuts it by window.
     let renamed = w.ask("PATCH", &format!("/api/projects/{id}"), json!({ "name": "Still mine" }));
     assert_eq!(renamed.reply.status, 200);
     assert!(renamed.frames.is_empty());
+    let (kind, row) = renamed.project.expect("a row to fan out");
+    assert_eq!((kind, row["name"].as_str()), ("project:updated", Some("Still mine")));
 }
 
 #[test]
@@ -230,7 +233,8 @@ fn archive_drops_the_pin_with_a_new_sequence() {
     let value = json!({ "pinnedItems": [format!("project:{path}"), "topic:1"] }).to_string();
     w.db.execute("INSERT INTO ui_state VALUES ('sidebar', ?, 2, 7, '')", [&value]).unwrap();
     let archived = w.ask("POST", &format!("/api/projects/{id}/archive"), Value::Null);
-    assert_eq!(kinds(&archived), ["ui-state:updated", "project:archived"]);
+    assert_eq!(kinds(&archived), ["ui-state:updated"]);
+    assert_eq!(archived.project.as_ref().map(|p| p.0), Some("project:archived"));
     assert_eq!(archived.frames[0]["server_seq"], 8);
     assert_eq!(archived.frames[0]["value"], json!({ "pinnedItems": ["topic:1"] }));
     assert_eq!(w.ask("POST", "/api/projects/nobody/restore", Value::Null).reply.status, 404);

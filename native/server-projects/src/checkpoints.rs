@@ -34,7 +34,7 @@ pub(crate) fn refused(db: &Connection, id: &str) -> Option<Reply> {
     })
 }
 
-/// The file of one topic. An id that is not a plain file name is left to Bun.
+/// The file of one topic; `None` for an id that is not a plain file name.
 pub(crate) fn file(env: &Env, id: &str) -> Option<PathBuf> {
     let plain = !id.is_empty() && !id.contains(['/', '\\', '\0', ':']);
     plain.then(|| env.state_dir.join("checkpoints").join(format!("{id}.json")))
@@ -101,10 +101,11 @@ pub fn create(env: &Env, db: &Connection, request: &Request, id: &str) -> Answer
     if let Some(reply) = refused(db, id) {
         return Ok(Some(reply));
     }
-    let Some(path) = file(env, id) else { return Ok(None) };
     let Some(topic) = topic(db, id)? else {
         return Ok(Some(Reply::json(404, json!({ "error": "Topic not found" }))));
     };
+    // SECURITY: the id names the file that is written.
+    let Some(path) = file(env, id) else { return Ok(Some(Reply::json(400, json!({ "error": "invalid topic id" })))) };
     // The description is optional; an invalid body keeps the default.
     let body: Value = serde_json::from_slice(request.body).unwrap_or_else(|_| json!({}));
     // `null.description` throws in Bun. A non-string description is stored as it is.
