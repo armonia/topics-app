@@ -85,3 +85,8 @@ pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
 pub fn touches_server(files: Option<&[String]>) -> bool {
     files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/")))
 }
+
+/// The request flows: the land of a card and the checks round of a delivery.
+/// `Flow::new` takes the ports of `ports::flow`; a land asked for answers with a
+/// [`LandingTicket`].
+pub use crate::flow::{checks_lanes, Flow, FlowOptions, FlowPorts, LandRunOpts, LegRequest};
