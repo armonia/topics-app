@@ -7,6 +7,9 @@ import type { Dict } from './i18n-types';
 const BOARD_TOOLS_IT: Dict = {
   'board.settings.oneCmdPerLine': '(un comando per riga)',
   'board.settings.saveOnBlur': 'Salva uscendo dal campo (o ⌘↵).',
+  'board.settings.kickoffRules': 'Regole per gli agenti',
+  'board.settings.kickoffRulesHint': '(una per riga)',
+  'board.settings.kickoffRulesTitle': 'Si aggiungono alle istruzioni di ogni agente avviato da questa board. Vuoto = solo quelle generiche.',
   'board.night.title': 'Modalità notturna',
   'board.night.blurb':
     "Mentre sei via, la coda parte solo a macchina libera. Si spegne da sola all'orario di fine, invece di restare armata addosso a chi lavora.",
