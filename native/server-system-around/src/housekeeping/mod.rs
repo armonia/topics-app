@@ -15,6 +15,7 @@ pub mod manifest_order;
 pub mod media_cleanup;
 pub mod own_ignored;
 pub mod ports;
+pub mod publish;
 pub mod replica;
 pub mod retention;
 pub mod saving;
