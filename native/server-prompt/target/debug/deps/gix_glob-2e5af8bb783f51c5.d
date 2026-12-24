@@ -1,0 +1,12 @@
+/home/user/topics-app/native/server-prompt/target/debug/deps/gix_glob-2e5af8bb783f51c5.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/wildmatch.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/parse.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_glob-2e5af8bb783f51c5.rlib: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/wildmatch.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/parse.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_glob-2e5af8bb783f51c5.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/pattern.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/wildmatch.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/parse.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/pattern.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/search/pattern.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/wildmatch.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-glob-0.29.1/src/parse.rs:

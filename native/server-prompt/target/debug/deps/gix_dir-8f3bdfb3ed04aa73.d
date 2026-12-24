@@ -1,0 +1,12 @@
+/home/user/topics-app/native/server-prompt/target/debug/deps/gix_dir-8f3bdfb3ed04aa73.d: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/entry.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/classify.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/function.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/readdir.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_dir-8f3bdfb3ed04aa73.rlib: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/entry.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/classify.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/function.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/readdir.rs
+
+/home/user/topics-app/native/server-prompt/target/debug/deps/libgix_dir-8f3bdfb3ed04aa73.rmeta: /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/lib.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/entry.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/mod.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/classify.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/function.rs /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/readdir.rs
+
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/lib.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/entry.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/mod.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/classify.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/function.rs:
+/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gix-dir-0.31.0/src/walk/readdir.rs:

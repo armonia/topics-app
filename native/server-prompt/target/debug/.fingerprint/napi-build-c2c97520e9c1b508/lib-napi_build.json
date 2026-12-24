@@ -1,0 +1,1 @@
+{"rustc":18169182855791486453,"features":"[]","declared_features":"[\"wasi-heap-sync\"]","target":9388202626367339685,"profile":2225463790103693989,"path":10483099158637541178,"deps":[],"local":[{"CheckDepInfo":{"dep_info":"debug/.fingerprint/napi-build-c2c97520e9c1b508/dep-lib-napi_build","checksum":false}}],"rustflags":[],"config":9396254390672932401,"compile_kind":0}
