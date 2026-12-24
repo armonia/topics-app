@@ -190,6 +190,7 @@ impl HubHost for Fake {
         opt(&call("base", json!([])))
     }
     async fn get(&self, url: &str, _timeout_ms: u64) -> Result<HubResponse, String> {
+        tokio::task::yield_now().await;
         let r = call("get", json!([url]));
         match r["throw"].as_str() {
             Some(e) => Err(e.to_string()),
@@ -457,6 +458,62 @@ async fn run(state: &mut State, op: &str, i: &Value) -> Value {
                 _ => return json!({ "out": hub.snapshot().await }),
             }
             Value::Null
+        }
+        "hubConcurrent" => {
+            let Some(hub) = &state.hub else { return fail("no hub".into()) };
+            let all = strings(&i["ops"]).into_iter().map(|one| async move {
+                match one.as_str() {
+                    "refresh" => hub.refresh().await,
+                    "snapshot" => drop(hub.snapshot().await),
+                    _ => hub.tick().await,
+                }
+            });
+            futures_util::future::join_all(all).await;
+            Value::Null
+        }
+        "renames" => {
+            let pairs: Vec<panes::ProjectPathPair> =
+                list(&i["pairs"]).iter().map(|p| panes::ProjectPathPair { raw: text_of(&p["raw"]), canon: text_of(&p["canon"]) }).collect();
+            json!(panes::project_panes_key_renames(&pairs, &Fake).iter().map(|(from, to)| json!({ "from": from, "to": to })).collect::<Vec<_>>())
+        }
+        "signals" => match i["task"].as_object() {
+            Some(task) => json!(card_signals(task, i["owner"].is_string(), now, i["grouping"] == true)),
+            None => return fail("no task".into()),
+        },
+        "activity" => activity_of(&list(&i["cards"]).iter().collect::<Vec<_>>(), &Fake),
+        "countCards" => count_cards(&list(&i["cards"]).iter().collect::<Vec<_>>()),
+        "registered" => match db() {
+            Ok(db) => json!(projects::load_registered_projects(&db)),
+            Err(e) => return fail(e.to_string()),
+        },
+        "inside" => {
+            let allowed: Vec<PathBuf> = strings(&i["allowed"]).into_iter().map(PathBuf::from).collect();
+            json!(projects::is_inside_known_project(&PathBuf::from(text_of(&i["probe"])), &allowed))
+        }
+        "loginReset" => {
+            state.logins = DetachedLogins::default();
+            Value::Null
+        }
+        "loginDoneDirect" => {
+            let target = LoginTarget { topic_id: opt(&i["topicId"]), session_key: opt(&i["sessionKey"]) };
+            match announce_login_done(&mut state.logins, &mut Fake, &text_of(&i["contextId"]), &text_of(&i["reason"]), &target, now) {
+                Ok(v) => json!(v),
+                Err(()) => return fail("URIError".into()),
+            }
+        }
+        "routeFaultHot" => {
+            let fault = i["fault"].as_object().map(|f| text::RouteFault {
+                delay_ms: f.get("delayMs").and_then(Value::as_f64).unwrap_or(0.0),
+                path_prefix: f.get("pathPrefix").map(text_of).unwrap_or_default(),
+            });
+            let before = text::current_route_fault().is_some();
+            text::set_route_fault(fault);
+            let armed = text::current_route_fault();
+            let started = std::time::Instant::now();
+            text::apply_route_fault(&text_of(&i["path"]), armed.as_ref()).await;
+            let waited = started.elapsed().as_millis();
+            let out = json!({ "before": before, "prefix": armed.as_ref().map(|f| f.path_prefix.clone()), "waited": waited as u64 });
+            out
         }
         _ => return fail(format!("unknown op {op}")),
     };

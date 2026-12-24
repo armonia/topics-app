@@ -63,6 +63,9 @@ impl Fake {
 
 impl Git for Fake {
     fn git(&self, _cwd: &str, args: &[&str], _env: &[(&str, &str)]) -> Result<GitOut, String> {
+        if self.input["realGit"] == true {
+            return Real.git(_cwd, args, _env);
+        }
         let line = args.join(" ");
         self.call(json!(format!("git {line}")));
         Ok(self.scripted(&line))
@@ -172,7 +175,7 @@ impl CheckRunner for Fake {
         }
     }
     fn aborted(&self) -> bool {
-        false
+        self.input["aborted"] == true
     }
     fn local_gate(&self, name: &str) -> Result<Box<dyn std::any::Any>, String> {
         self.call(json!(format!("gate {name}")));
@@ -191,6 +194,9 @@ impl PauseChannels for Fake {
         self.input["unit"].as_str().unwrap_or("points").into()
     }
     fn top_chats(&self, _: &str) -> Result<Vec<project_pause::TopChatEntry>, String> {
+        if self.input["top"] == "throw" {
+            return Err("no transcripts".into());
+        }
         serde_json::from_value(self.input["top"].clone()).map_err(|e| e.to_string())
     }
     fn now_ms(&self) -> i64 {
@@ -202,6 +208,9 @@ impl PauseChannels for Fake {
     }
     fn send_alert(&self, text: &str) -> Result<Option<bool>, String> {
         self.call(json!(["alert", text]));
+        if self.input["alert"] == "throw" {
+            return Err("spawn failed".into());
+        }
         Ok(self.input["alert"].as_bool())
     }
     fn action_bundle(&self, p: &str) -> (Value, Value) {
@@ -314,13 +323,19 @@ impl Triage for Fake {
     }
     fn ask(&self, prompt: &str, tier: &str) -> Result<String, String> {
         self.call(json!(["ask", tier, prompt]));
-        Ok(s(&self.next(tier)))
+        match self.next(tier) {
+            Value::String(answer) => Ok(answer),
+            _ => Err("no model connected".into()),
+        }
     }
     fn commit_on_main(&self, _: &str, sha: &str) -> Result<bool, String> {
-        Ok(sha == "abc1234")
+        match self.input["commits"].as_array() {
+            Some(list) => Ok(list.iter().any(|c| c == sha)),
+            None => Ok(sha == "abc1234"),
+        }
     }
     fn has_second_model(&self) -> bool {
-        true
+        self.input["second"] != false
     }
     fn update(&self, change: &Value) -> Result<(), String> {
         self.call(json!(["update", change]));
@@ -382,6 +397,9 @@ impl FollowModels for Fake {
     }
     fn probe(&self, model: &str) -> Result<i64, String> {
         self.call(json!(["probe", model]));
+        if let Some(sql) = self.input["probeSql"].as_str() {
+            open(&self.input)?.execute_batch(sql).map_err(|e| e.to_string())?;
+        }
         Ok(self.input["probe"][model].as_i64().unwrap_or(200))
     }
 }
@@ -415,17 +433,22 @@ impl FollowWindows for Fake {
 
 impl AnswerRows for Fake {
     fn owed_from_row(&self, call: &str, session: &str, row: &str, tool_calls: &Sql, _: &Sql) -> Result<Option<Value>, String> {
-        match tool_calls {
-            Sql::Text(t) if t == "queued" => Ok(Some(json!({ "toolCallId": call, "sessionKey": session, "rowId": row }))),
-            Sql::Text(t) if t == "broken" => Err("broken".into()),
-            _ => Ok(None),
-        }
+        // A blob stands for a corrupt compressed column; unparsable text owes nothing.
+        let text = match tool_calls {
+            Sql::Text(text) => text,
+            Sql::Blob(_) => return Err("unreadable".into()),
+            _ => return Ok(None),
+        };
+        let calls: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+        let queued = calls.as_array().is_some_and(|l| l.iter().any(|c| c["id"] == call && c["answerRelay"] == "queued"));
+        Ok(queued.then(|| json!({ "toolCallId": call, "sessionKey": session, "rowId": row })))
     }
 }
 
 /// The fake row decoder: the column is plain JSON `{"at": ms | null}` when it waits.
 impl AskDecoder for Fake {
     fn decode(&self, column: &Sql) -> Option<String> {
+        *self.counts.borrow_mut().entry("decodes".into()).or_insert(0) += 1;
         match column {
             Sql::Text(t) => Some(t.clone()),
             _ => None,
@@ -449,26 +472,33 @@ impl Sentences for Fake {
     }
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The fake of `services/mac-bridge`: a token is `card:expiry:first byte of the secret`.
 impl BridgeRules for Fake {
     fn now_ms(&self) -> i64 {
         *self.clock.borrow()
     }
     fn random_hex(&self, n: usize) -> Result<String, String> {
-        Ok("ab".repeat(n))
+        let mut counts = self.counts.borrow_mut();
+        let at = counts.entry("nonce".into()).or_insert(0);
+        *at += 1;
+        Ok(format!("{:02x}", *at % 256).repeat(n))
     }
     fn card_of_token(&self, token: &str) -> Option<String> {
         token.split_once(':').map(|(card, _)| card.to_string())
     }
     fn issue_card_token(&self, secret: &[u8], _ttl: i64, card: &str, _now: i64, expires: i64) -> String {
-        format!("{card}:{expires}:{}", secret.first().copied().unwrap_or(0))
+        format!("{card}:{expires}:{}", hex(secret))
     }
     fn verify_card_token(&self, secret: &[u8], _ttl: i64, token: &str, card: &str, now: i64) -> Result<(), (u16, String)> {
         let parts: Vec<&str> = token.split(':').collect();
         if parts.len() != 3 {
             return Err((401, "malformed token".into()));
         }
-        if parts[2] != secret.first().copied().unwrap_or(0).to_string() {
+        if parts[2] != hex(secret) {
             return Err((401, "bad signature".into()));
         }
         if parts[1].parse::<i64>().unwrap_or(0) < now {
@@ -496,6 +526,15 @@ impl BridgeRules for Fake {
             line["reason"] = json!(reason);
         }
         self.call(line);
+    }
+}
+
+struct Real;
+
+impl Git for Real {
+    fn git(&self, cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOut, String> {
+        let out = std::process::Command::new("git").args(args).current_dir(cwd).envs(env.iter().copied()).output().map_err(|e| e.to_string())?;
+        Ok(GitOut { code: out.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&out.stdout).into(), stderr: String::from_utf8_lossy(&out.stderr).into() })
     }
 }
 
@@ -603,13 +642,6 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             fake.done(json!({ "counts": counts, "applied": result.applied, "refused": result.refused }))
         }
         "changeUndone" => {
-            struct Real;
-            impl Git for Real {
-                fn git(&self, cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOut, String> {
-                    let out = std::process::Command::new("git").args(args).current_dir(cwd).envs(env.iter().copied()).output().map_err(|e| e.to_string())?;
-                    Ok(GitOut { code: out.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&out.stdout).into(), stderr: String::from_utf8_lossy(&out.stderr).into() })
-                }
-            }
             let (repo, base, tip, main) = (s(&i["repo"]), s(&i["base"]), s(&i["tip"]), s(&i["main"]));
             json!([
                 change_undone::change_undone_on(&Real, &repo, &base, &tip, &main),
@@ -652,6 +684,9 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
                 fake.call(json!(["deploy", rev]));
                 true
             };
+            if i["fresh"] == true {
+                kept.main_release = Default::default();
+            }
             let result = kept.main_release.request(&fake, &env, Path::new(&s(&i["home"])), &s(&i["repo"]), i["commit"].as_str(), &deploy);
             json!({ "result": result, "calls": *fake.calls.borrow(), "argv": release_deploy::release_deploy_argv(&s(&i["repo"]), &env, "main") })
         }
@@ -742,9 +777,15 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
         }
         "parked" => {
             let db = open(i)?;
+            if i["fresh"] == true {
+                kept.parked = Default::default();
+            }
             let mut parked = kept.parked.chats_parked_on_question(&db, &fake, num("now"), num("ttl"), &strings(&i["fast"]));
             parked.sort();
-            json!(parked)
+            match i["count"] == true {
+                true => json!([parked, fake.counts.borrow().get("decodes").copied().unwrap_or(0)]),
+                false => json!(parked),
+            }
         }
         "goals" => match goals_routes::handle(&fake, &s(&i["method"]), &s(&i["path"]), &i["body"]) {
             Ok(Some((status, body))) => json!({ "result": [status, body], "calls": *fake.calls.borrow() }),
@@ -777,13 +818,23 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             reader.max_requests = i["maxReqs"].as_u64().unwrap_or(reader.max_requests);
             let mut keys = serde_json::Map::new();
             for card in strings(&i["cards"]) {
-                keys.insert(card.clone(), json!(reader.issue_key(&fake, &card, i["endsAt"].as_i64())?));
+                let ends = i["ends"][&card].as_i64().or(i["endsAt"].as_i64());
+                keys.insert(card.clone(), json!(reader.issue_key(&fake, &card, ends)?));
             }
             let mut answers = Vec::new();
             for ask in i["asks"].as_array().into_iter().flatten() {
                 let mut ask = ask.clone();
                 if let Some(card) = ask["keyOf"].as_str() {
                     ask["key"] = keys.get(card).cloned().unwrap_or(json!(""));
+                }
+                if let Some(at) = ask["at"].as_i64() {
+                    *fake.clock.borrow_mut() = at;
+                }
+                if let Some(card) = ask["reissue"].as_str() {
+                    reader.issue_key(&fake, card, None)?;
+                }
+                if ask["kill"] == true {
+                    reader.kill();
                 }
                 if let Some(card) = ask["endRun"].as_str() {
                     reader.end_run(card);
@@ -811,6 +862,115 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             let after_stop = reader.answer(&fake, &mac_bridge_relay::RelayAsk { id: "z".into(), key: "a:1:1".into(), tool: "read_file".into(), args: Default::default() });
             fake.done(json!(after_stop))
         }
+        "handshake" => {
+            let paths: Vec<PathBuf> = strings(&i["candidates"]).into_iter().map(PathBuf::from).collect();
+            let connect: discord_ipc::Connector = if i["explode"] == true {
+                Box::new(|_| Err(std::io::Error::other("EACCES")))
+            } else {
+                discord_ipc::net_connector()
+            };
+            match discord_ipc::handshake(&s(&i["clientId"]), &paths, &connect, Duration::from_millis(num("timeoutMs") as u64)) {
+                Ok(c) => json!({ "user": c.user, "path": c.path }),
+                Err(e) => json!({ "code": e.code, "message": e.message }),
+            }
+        }
+        "presencePreview" => {
+            let (source, presence) = kept.presence.as_mut().ok_or("no presence")?;
+            *source.0.lock().unwrap() = (i["snapshot"].clone(), i["settings"].clone(), num("now"));
+            json!([presence.preview(i["level"].as_str()), presence.status()])
+        }
+        "findDir" => {
+            let remotes = i["remotes"].clone();
+            json!(revisione_pr::find_project_dir_for_repo(&s(&i["repo"]), &strings(&i["dirs"]), &|d| remotes[d].as_str().map(str::to_string)))
+        }
+        "triageBoard" => {
+            let db = open(i)?;
+            let result = backlog_triage::triage_board(&db, &fake, &s(&i["board"]))?;
+            fake.done(json!(result))
+        }
+        "triageOptions" => json!(backlog_triage::triage_options(&s(&i["provider"]), &s(&i["tier"]))),
+        "commitOnMain" => {
+            let db = open(i)?;
+            let base = s(&i["base"]);
+            json!(backlog_triage::commit_on_main(&db, &Real, &|_, _| Ok(base.clone()), &s(&i["board"]), &s(&i["sha"]))?)
+        }
+        "sessionsParked" => {
+            let rows: Vec<parked_asks::ParkedAskRow> = i["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| parked_asks::ParkedAskRow {
+                    session_key: r["sessionKey"].as_str().map(str::to_string),
+                    tool_calls: r["toolCalls"].as_str().map(str::to_string),
+                    blocks: r["blocks"].as_str().map(str::to_string),
+                    archived: r["archived"] == true,
+                })
+                .collect();
+            json!(parked_asks::sessions_parked_on_question(&fake, &rows, num("now"), num("ttl")))
+        }
+        "translateFake" => {
+            /// The scripted translator of the service's cases.
+            struct Scripted<'a>(&'a Value, Vec<Value>, i64);
+            impl Translator for Scripted<'_> {
+                fn available(&mut self) -> bool {
+                    self.0["available"] != false
+                }
+                fn detect(&mut self, text: &str) -> Result<Option<(String, f64)>, String> {
+                    self.2 += 1;
+                    let d = match self.0.get("detected") {
+                        Some(d) => d.clone(),
+                        None => json!({ "language": self.0["languages"][text], "confidence": 0.99 }),
+                    };
+                    Ok(d["language"].as_str().map(|l| (l.to_string(), d["confidence"].as_f64().unwrap_or(0.0))))
+                }
+                fn pair_ready(&mut self, _: &str, _: &str) -> Result<bool, String> {
+                    Ok(self.0["pairReady"] != false)
+                }
+                fn translate(&mut self, text: &str, _: &str, _: &str) -> Result<String, String> {
+                    self.1.push(json!(text));
+                    match self.0["failOn"].as_str() {
+                        Some(f) if text.contains(f) => Err("boom".into()),
+                        _ => Ok(format!("«{text}»")),
+                    }
+                }
+            }
+            /// The splitter's answers, computed by the test with the shared rules.
+            struct Split<'a>(&'a Value);
+            impl Sentences for Split<'_> {
+                fn split(&self, text: &str) -> Vec<String> {
+                    strings(&self.0["split"][text])
+                }
+                fn is_translatable(&self, sentence: &str) -> bool {
+                    self.0["translatable"].as_array().is_some_and(|l| l.iter().any(|v| v == sentence))
+                }
+            }
+            let db = open(i)?;
+            let store = reasoning_translation::SqliteStore { db: &db };
+            let mut translator = Scripted(&i["options"], Vec::new(), 0);
+            let mut service = reasoning_translation::TranslationService::default();
+            let mut out = Vec::new();
+            for text in strings(&i["texts"]) {
+                out.push(service.translate_text(&mut translator, &store, &Split(i), &text, &s(&i["target"]))?);
+            }
+            json!({ "results": out, "translated": translator.1, "detects": translator.2 })
+        }
+        "appleDirect" => {
+            let mut apple = reasoning_translation::AppleTranslator::new(Path::new("/nonexistent"), Some(PathBuf::from(s(&i["helper"]))));
+            let mut out = Vec::new();
+            for call in i["calls"].as_array().into_iter().flatten() {
+                out.push(match s(&call[0]).as_str() {
+                    "available" => json!(apple.available()),
+                    "detect" => json!(apple.detect(&s(&call[1]))?.map(|(l, c)| json!({ "language": l, "confidence": c }))),
+                    "pair" => json!(apple.pair_ready(&s(&call[1]), &s(&call[2]))?),
+                    _ => match apple.translate(&s(&call[1]), &s(&call[2]), &s(&call[3])) {
+                        Ok(text) => json!(text),
+                        Err(_) => json!({ "rejected": true }),
+                    },
+                });
+            }
+            json!(out)
+        }
+        "runsRemotely" => json!([remote_check::is_heavy_check(&s(&i["cmd"])), remote_check::runs_remotely(&s(&i["template"]), &s(&i["cmd"])), remote_check::remote_command(&s(&i["template"]), &s(&i["cwd"]), &s(&i["cmd"]))]),
         "socketPath" => json!(webrtc_bridge::socket_path(&env(&i["env"]), &s(&i["cwd"]), i["dataDir"].as_str())),
         #[cfg(unix)]
         "webrtcNew" => {

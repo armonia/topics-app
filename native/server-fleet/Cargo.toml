@@ -17,6 +17,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "client"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1"] }
+jiff = "0.2"
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
 # ECMAScript regular expressions: patterns written by people and agents are JavaScript ones.
 regress = "0.10"
