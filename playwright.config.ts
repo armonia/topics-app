@@ -962,6 +962,8 @@ export default defineConfig({
         // Several animations on one clock, a scroll indicator and a blur that comes and goes: each is drawn by
         // the engine, and the app's own is this one.
         "**/sidebar-one-motion.spec.ts",
+        // The caret, the focus and input methods of a new tab are WebKit's own.
+        "**/newtab-first-keys.spec.ts",
         // WebKit kept the time off its title line where Chromium did not.
         "**/sidebar-row-trail.spec.ts",
         "**/pane-unsaved-work.spec.ts",

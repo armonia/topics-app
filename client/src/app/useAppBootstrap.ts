@@ -16,7 +16,7 @@ import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { importCommandPalette } from './commandPaletteChunk';
-import { loadNewTabPage } from '../lib/newTabChunk';
+import { loadBlankPanel } from '../components/Browser/NewTabWaiting';
 import { prefetchLiveTerminals } from '../components/Shared/liveTerminalsLazy';
 
 /**
@@ -93,14 +93,21 @@ export function useAppBootstrap(): ComponentType | null {
   useEffect(() => {
     const warm = () => {
       void importCommandPalette().catch(reportLoadFailure);
-      // Its first letter must find the field already there (NEWTAB-ARC-01).
-      void loadNewTabPage().catch(reportLoadFailure);
       prefetchLiveTerminals();
     };
     const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (ric) { const id = ric(warm, { timeout: 3000 }); return () => (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id); }
     const t = window.setTimeout(warm, 1500);
     return () => window.clearTimeout(t);
+  }, []);
+
+  // The new tab is one click away from the first frame, and does not wait for
+  // idle: its code is asked for as soon as that frame is on screen. Until it
+  // lands the field works by itself (`Browser/NewTabWaiting`).
+  useEffect(() => {
+    let timer = 0;
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { loadBlankPanel().catch(reportLoadFailure); }); });
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, []);
 
   // Unload-time flush: commit the closes still counting down, THEN flush what

@@ -3,12 +3,13 @@
  * which files and scripts a text names, and where a chat is born.
  */
 import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Folder } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { ProjectPickerBody } from '../Board/ProjectPicker';
 import { Button } from '../../ui/primitives/Button';
 import type { NewTabProject as Project } from '../../lib/newtabClassify';
 import { useT } from '../../hooks/useT';
+import { NewTabProjectButton } from './NewTabFrame';
 
 export function NewTabProject({ projects, value, onChange, onClosed }: {
   projects: readonly Project[];
@@ -27,19 +28,7 @@ export function NewTabProject({ projects, value, onChange, onClosed }: {
   const pick = (path: string | undefined) => { onChange(path); close(); };
   return (
     <>
-      <Button
-        buttonRef={anchor}
-        icon={Folder}
-        trailing={<ChevronDown size={12} className="flex-shrink-0" aria-hidden="true" />}
-        onClick={() => setOpen((o) => !o)}
-        hasPopup="dialog"
-        expanded={open}
-        title={tr('newTab.project.pick', { name })}
-        testId="new-tab-project"
-        className="max-w-40 coarse:h-11"
-      >
-        <span className="min-w-0 truncate @max-xl/newtab:sr-only">{name}</span>
-      </Button>
+      <NewTabProjectButton buttonRef={anchor} name={name} expanded={open} onClick={() => setOpen((o) => !o)} />
       {open && <Menu open anchorRef={anchor} onClose={close} align="right" width="list" role="dialog" unmanagedFocus restoreFocus={false} ariaLabel={tr('newTab.project.list')} testId="new-tab-project-menu">
         <ProjectPickerBody
           projects={rows}

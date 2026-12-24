@@ -30,8 +30,11 @@ const IT: Dict = {
   ...CHAT_IT,
   ...CHAT_MOVE_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
-  // The rest of the new tab travels with its page (`components/Browser/NewTabPage`).
+  // The field that waits for the page; the rest travels with it (`components/Browser/NewTabPage`).
   'newTab.title': 'Nuova tab',
+  'newTab.placeholder': 'Scrivi, cerca, incolla',
+  'newTab.project.pick': 'Progetto: {name}. Cambia',
+  'newTab.project.none': 'Nessun progetto',
   ...ATTENTION_IT,
   ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,

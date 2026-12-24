@@ -71,3 +71,36 @@ export function takeCleared(): string | null {
   write(CLEARED_KEY, null);
   return text;
 }
+
+/** What was done in the field that waited for the page, for the page to go on. */
+export interface WaitedInput {
+  text: string;
+  start: number;
+  end: number;
+  direction: 'forward' | 'backward' | 'none';
+  scroll: number;
+  /** The caret was taken to another field meanwhile: it stays there. */
+  elsewhere: boolean;
+  /** Enter already pressed: on the first row, or straight to the chat. */
+  enter?: 'first' | 'chat';
+  /** Pasted and not read yet: the page reads them. */
+  pictures: readonly File[];
+}
+
+let left: { paneId: string | undefined; input: WaitedInput } | null = null;
+
+/** One at a time: the page that reads it is drawn in the same commit. */
+export function leaveForPage(paneId: string | undefined, input: WaitedInput): void {
+  left = { paneId, input };
+}
+export function leftForPage(paneId: string | undefined): WaitedInput | null {
+  return left && left.paneId === paneId ? left.input : null;
+}
+export function forgetLeft(): void {
+  left = null;
+}
+
+export const isEditable = (el: Element | null): boolean =>
+  !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable);
+
+export const picturesOf = (data: DataTransfer): File[] => [...data.files].filter((f) => f.type.startsWith('image/'));

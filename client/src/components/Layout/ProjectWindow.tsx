@@ -32,6 +32,7 @@ import { draftWithMission, missionPrompt, type Mission } from '../../lib/mission
 import { pickMissionSession } from '../../lib/missionTarget';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { blankPanelReady, loadBlankPanel, NewTabGate } from '../Browser/NewTabWaiting';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
@@ -566,6 +567,14 @@ export function ProjectWindowPane({
                 consumed. Gated on `isVisible` so an inactive browser pane
                 doesn't steal navigation from the focused one. */}
             <BrowserIsland on={browserIsland} besideColumn={!sidebarCollapsed}>
+            <NewTabGate
+              isReady={blankPanelReady}
+              load={loadBlankPanel}
+              blank={!isRealUrl(pane.url) && !(isVisible && browserNavigate && (!browserNavigate.paneId || browserNavigate.paneId === pane.id))}
+              seat={{ paneId: pane.id, projectPath }}
+              projectPath={projectPath}
+              active={onScreen}
+            >
             <RemoteBrowserPanel
               // The contextId MUST be the one encoded in the pane id (term-<id>
               // for a terminal-opened pane, topic.id for a chat-opened one) so the
@@ -606,6 +615,7 @@ export function ProjectWindowPane({
               projectPath={projectPath}
               newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
+            </NewTabGate>
             </BrowserIsland>
           </LazyPane>
         );
