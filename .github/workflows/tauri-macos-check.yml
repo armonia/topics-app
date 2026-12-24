@@ -8,14 +8,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [banner, here-1, here-2, main-1, main-2]
+        kind: [chromium, webkit, webkit-old, gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ startsWith(matrix.kind, 'main') && '2abade0d5197f1de70d8c94118a415f368e0c693' || github.sha }}
+          ref: ${{ matrix.kind == 'webkit-old' && 'efe5b7919ca676a0d86a7c8eee05b5bb2cb8d15d' || 'e2024872197e5cfc0314acee56138b866c7905c9' }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
@@ -28,52 +28,19 @@ jobs:
       - run: node_modules/.bin/vite build --outDir "$RUNNER_TEMP/bundle" --emptyOutDir > build.txt 2>&1 || { tail -30 build.txt; exit 1; }
         working-directory: client
       - uses: ./.github/actions/prepare-turn-host
-      - run: npx playwright install --with-deps ${{ matrix.kind == 'banner' && 'chromium' || 'webkit' }} > /dev/null
+      - run: npx playwright install --with-deps ${{ matrix.kind == 'chromium' && 'chromium' || 'webkit' }} > /dev/null
       - name: The cases
         env:
           TOPICS_E2E_BUNDLE_DIR: ${{ runner.temp }}/bundle
         run: |
           set +e
-          if [ "${{ matrix.kind }}" = banner ]; then
-            A="chat-finished-banner --project=chromium --repeat-each=3"
-          else
-            # The app opened, closed at once and opened again in the same browser:
-            # the same spec on both trees, and nothing of the windows.
-            cat > tests/e2e/chat-running-action-no-jump.spec.ts <<'S'
-          import { expect, test } from "@playwright/test";
-          import { goToApp } from "./helpers";
-          import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-          import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
-          import { hermetic } from "./fixtures/hermetic";
-          hermetic(test);
-          test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
-          test.describe.configure({ timeout: 90_000, retries: 0 });
-          test("second load", async ({ context, request }) => {
-            const chat = await createTopic(request, "Chat 1");
-            await resetPaneStore(request, [chat.id]);
-            const seen: string[] = [];
-            const open = async (n: number) => {
-              const page = await context.newPage();
-              const pending = new Set<string>();
-              page.on("console", (m) => { if (m.type() === "error") seen.push(`${n} console ${m.text()}`.slice(0, 200)); });
-              page.on("pageerror", (e) => seen.push(`${n} pageerror ${e.message}`.slice(0, 200)));
-              page.on("crash", () => seen.push(`${n} crash`));
-              page.on("request", (r) => pending.add(r.url())); page.on("requestfinished", (r) => pending.delete(r.url()));
-              page.on("requestfailed", (r) => { pending.delete(r.url()); seen.push(`${n} failed ${r.url()} ${r.failure()?.errorText}`); });
-              await fakeTauriShell(page, () => () => null);
-              await goToApp(page).catch(async (e) => {
-                const dom = await page.evaluate(() => `${document.readyState} root=${document.getElementById("root")?.childElementCount} scripts=${document.scripts.length}`).catch((x) => String(x).slice(0, 100));
-                console.log("PROBE", n, dom, "pending", [...pending].slice(0, 5).join(" "), "seen", seen.join(" | ").slice(0, 900));
-                throw e;
-              });
-              return page;
-            };
-            try { await (await open(1)).close(); await open(2); } finally { await deleteTopic(request, chat.id); }
-            expect(1).toBe(1);
-          });
-          S
-            A="chat-running-action-no-jump --project=webkit --repeat-each=200"
+          if [ "${{ matrix.kind }}" = gates ]; then
+            git switch -q -c topics/window-tear-off-panes; bun run gates:deliver > g.txt 2>&1; echo "TRIAL gates exit $? on $(git rev-parse HEAD)"; tail -4 g.txt | cut -c1-200 | sed 's/^/TRIAL /'; exit 0
           fi
+          case "${{ matrix.kind }}" in
+            chromium) A="window-restart window-tear-off unsaved-text chat-finished-banner --project=chromium --repeat-each=2";;
+            *) A="window-restart --project=webkit --repeat-each=25";;
+          esac
           npx playwright test $A --workers=1 --retries=0 --reporter=list > e2e.txt 2>&1; echo "TRIAL exit $?"
           grep -a "PROBE" e2e.txt | cut -c1-1300 | sed 's/^/TRIAL /' | head -12
-          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|navigating to" | cut -c1-230 | sed 's/^/TRIAL /' | head -40
+          grep -v "^\[test-server\]" e2e.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^ +(✘|-) |^  +[0-9]+ (passed|failed|skipped|did not run)|^    (Error|TimeoutError)|navigating to" | cut -c1-230 | sed 's/^/TRIAL /' | grep -v 'Error Context' | tail -30
