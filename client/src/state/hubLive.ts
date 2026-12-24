@@ -11,8 +11,8 @@
  * A topic carries either `data` or `error`, never both: when the hub stops
  * answering, the old numbers are dropped so nothing shows them as current.
  *
- * Reads of the hub's own routes, and of the usage it sums, go through
- * `hubFetch`: a hub known to be down is not asked (HUBBR-04).
+ * Reads of the hub's own routes go through `hubFetch`: a hub known to be down
+ * is not asked (HUBBR-04).
  */
 import { useSyncExternalStore } from 'react';
 import { subscribeFrames, subscribeReconnect } from '../lib/wsFrameBus';

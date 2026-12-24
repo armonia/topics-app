@@ -41,7 +41,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const tr = useT();
   const locale = useLocale();
   const usageText = useUsageText();
-  const metered = useContext(TurnHeaderContext)?.metered;
+  const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const settledMetricClass = useSettledMetricClass('toolgroup');
   const [open, setOpen] = useState(false);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
@@ -70,7 +70,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const whollyFailed = isWhollyFailed(summary);
   const settledCount = summary.total - summary.running - summary.queued;
   // What the group took, in the unit every surface uses.
-  const groupCost = usageText({ listCents: summary.costCents, costCents: summary.costCents, metered, tokens: summary.tokens });
+  const groupCost = usageText({ listCents: onPlan ? summary.costCents : null, costCents: summary.costCents, metered, tokens: summary.tokens });
 
   // Il corpo è aperto anche mentre la corsa è VIVA: lì mostra le azioni in
   // corso, ed è il pannello caldo che passa di tool in tool. Il chevron deve

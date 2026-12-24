@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { goToApp, openTopic } from "./helpers";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, patchTopic } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
 import { hermetic } from "./fixtures/hermetic";
 import { stubQuotaRate } from "./helpers/quota-rate";
@@ -31,6 +31,8 @@ test.describe.serial("Costo per-azione sulle righe di tool", () => {
     const t = await createTopic(request, topicName);
     topicId = t.id;
     sessionKey = `topic:${t.id.slice(0, 8)}`;
+    // A share of the week is said only for a chat on a Claude plan.
+    await patchTopic(request, topicId, { provider: "claude-code" });
 
     const base = Date.now() - 120_000;
     const u = await seedMessage(request, {

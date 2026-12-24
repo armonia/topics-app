@@ -21,9 +21,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { StoredMessage } from "../types";
-import { engineMaker, modelMaker } from "../../shared/modelMaker";
-import { isDirectProviderName } from "../../shared/direct-endpoints";
-import { isMeteredProvider } from "../../shared/provider-labels";
+import { onClaudePlan } from "../../shared/provider-labels";
 import { HOUR_MS, QUOTA_RESET_MIN_DROP, type QuotaHistorySample } from "./person-usage";
 import { callWeight } from "./project-calls";
 
@@ -78,10 +76,9 @@ type Figures = Pick<StoredMessage, "timestamp" | "model" | "usagePromptTokens" |
 
 /** The message as spend of a Claude plan, or `null`: a GPT turn, an API key or a direct endpoint took nothing from those accounts. */
 export function spendOf(m: Figures, provider: string | null | undefined): Spend | null {
-  if (!(m.usagePromptTokens || m.usageCompletionTokens) || isMeteredProvider(provider) || isDirectProviderName(provider ?? "")) return null;
-  const maker = m.model ? modelMaker(m.model, { name: provider ?? "" }).id : engineMaker(provider ?? "");
+  if (!(m.usagePromptTokens || m.usageCompletionTokens) || !onClaudePlan(provider, m.model)) return null;
   const ts = Date.parse(m.timestamp);
-  if (maker !== "anthropic" || !Number.isFinite(ts)) return null;
+  if (!Number.isFinite(ts)) return null;
   // The message's cache columns are disjoint shares of the prompt (migration 070); a call's `cacheWrite` contains the one-hour part.
   const cacheWrite1h = m.cacheCreation1hTokens ?? 0;
   const cacheWrite = (m.cacheCreationTokens ?? 0) + cacheWrite1h;

@@ -2,7 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { adoptQuotaRate } from '../../state/quotaRate';
+import { onClaudePlan } from '../../../../shared/provider-labels';
 import { MessageMetaFooter } from './MessageMetaFooter';
+import { ToolCallRow } from './ToolCallRow';
+import { TurnHeaderContext } from './turnHeaderContext';
 import { toolNameLabel, formatToolCounts } from './toolGrouping';
 
 describe('chat speaks one language', () => {
@@ -27,5 +31,21 @@ describe('chat speaks one language', () => {
     expect(draw({ provider: 'topics' })).toContain('51 k token');
     expect(draw({ provider: 'topics' })).not.toContain('$');
     expect(draw({ provider: 'claude', quotaPct: 0.31 })).toMatch(/0,41\s\$/);
+  });
+
+  test('an action is a share of a Claude week only where a Claude plan paid for it', () => {
+    adoptQuotaRate(0.05);
+    try {
+      const toolCall = { id: 't1', name: 'Bash', args: { command: 'ls' }, status: 'success' as const, result: 'ok', costCents: 400, tokens: 12_000 };
+      const draw = (provider: string, model: string, extra: object = {}) => renderToStaticMarkup(createElement(TurnHeaderContext.Provider,
+        { value: { onPlan: onClaudePlan(provider, model), ...extra }, children: createElement(ToolCallRow, { toolCall }) }));
+      expect(draw('topics', 'claude-opus-5-5')).toContain('≈0,20% sett.');
+      // Another maker, or a Claude model on somebody else's bill: the tokens, never a share nor dollars.
+      for (const html of [draw('codex', 'gpt-6.2-sol'), draw('direct-openrouter', 'claude-opus-5-5')]) {
+        expect(html).toContain('12 k token');
+        expect(html).not.toContain('sett.');
+        expect(html).not.toContain('$');
+      }
+    } finally { adoptQuotaRate(null); }
   });
 });

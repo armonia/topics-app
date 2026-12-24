@@ -196,7 +196,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
   const usageText = useUsageText();
-  const metered = useContext(TurnHeaderContext)?.metered;
+  const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const rowRef = useRef<HTMLDivElement>(null);
   const settledMetricClass = useSettledMetricClass('tool');
   // The row the failure badge opened the group on opens itself, so the error
@@ -465,7 +465,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       : 'Niente da mostrare: questa azione non ha né argomenti né risultato.';
 
   // What this action took, in the unit every surface uses; the title says it is the action's, not the turn's.
-  const costLabel = usageText({ listCents: toolCall.costCents, costCents: toolCall.costCents, metered, tokens: toolCall.tokens });
+  const costLabel = usageText({ listCents: onPlan ? toolCall.costCents : null, costCents: toolCall.costCents, metered, tokens: toolCall.tokens });
   const costTitle = costLabel
     ? tr('chat.tool.usageTitle', { tokens: toolCall.tokens ? tr('usage.tokens', { n: shortTokens(toolCall.tokens, locale) }) : '' }).trim()
     : undefined;

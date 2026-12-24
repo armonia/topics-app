@@ -15,7 +15,7 @@ import { runningToolLabel } from './runningToolLabel';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
 import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
-import { isMeteredProvider, providerLabel } from '../../../../shared/provider-labels';
+import { isMeteredProvider, onClaudePlan, providerLabel } from '../../../../shared/provider-labels';
 import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
@@ -190,8 +190,10 @@ export const MessageBubble = memo(function MessageBubble({
     model: msg.model ? friendlyModelLabel(msg.model) : undefined,
     durationMs: msg.latencyMs ?? undefined,
     metered: isMeteredProvider(topic.provider),
+    // A turn still streaming may not carry its model yet: the chat's own, or the share would flip in under the eyes.
+    onPlan: onClaudePlan(topic.provider, msg.model ?? topic.model),
     failed: !!turnErrorOf(msg),
-  }), [topic.provider, msg]);
+  }), [topic.provider, topic.model, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =

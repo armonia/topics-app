@@ -86,12 +86,11 @@ describe('HUBBR-04: the hub\'s icons come back with the hub', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('the usage reads go through the same door; the live snapshot does not', async () => {
+  it('the usage is answered by the proxy: read with the hub down, while the routes of the hub are not asked', async () => {
     answer = () => new Response('{}');
     down(1);
-    expect(await readJson('/api/hub-usage?days=1')).toBeNull();
-    expect(asked).toEqual([]);
-    await readJson('/api/hub-live');
-    expect(asked).toEqual(['/api/hub-live']);
+    expect(await readJson('/api/hub-usage?days=1')).toEqual({});
+    expect(await readJson('/api/hub/live')).toBeNull();
+    expect(asked).toEqual(['/api/hub-usage?days=1']);
   });
 });

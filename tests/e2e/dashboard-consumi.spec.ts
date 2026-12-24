@@ -309,6 +309,28 @@ test.describe("consumi in the dashboard", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-consumi-filtrato-scuro.png") });
   });
 
+  test("hub down, proxy alive: another window and its CSV are still read", async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goToApp(page);
+    await openDashboard(page);
+    const pane = page.getByTestId(PANE);
+    await expect(pane.getByTestId("hub-usage-split-requests")).toHaveText(/^Richieste\s*32$/, { timeout: 20_000 });
+    hub!.proxyOnly = true;
+    try {
+      await waitForHubDown(request);
+      await expect(pane.getByTestId("hub-usage-section")).toBeVisible();
+      await pane.getByTestId("hub-usage-range-1").click();
+      await expect(pane.getByTestId("hub-usage-split-requests")).not.toHaveText(/^Richieste\s*32$/, { timeout: 20_000 });
+      await expect(pane.getByTestId("hub-usage-split-requests")).toHaveText(/^Richieste\s*[1-9]\d*$/);
+      const [download] = await Promise.all([page.waitForEvent("download"), pane.getByTestId("hub-usage-csv").click()]);
+      expect(download.suggestedFilename()).toMatch(/^consumi-.*\.csv$/);
+      await page.screenshot({ path: test.info().outputPath("consumi-hub-fermo.png") });
+    } finally {
+      hub!.proxyOnly = false;
+      await waitForHub(request);
+    }
+  });
+
   test("hub gone, after a reload: the board's numbers and the usage per project, nothing of the hub", async ({ page, request }) => {
     const errors: string[] = [];
     // WebKit raises «ResizeObserver loop completed with undelivered notifications» as an

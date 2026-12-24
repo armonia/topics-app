@@ -1,3 +1,6 @@
+import { isDirectProviderName } from "./direct-endpoints";
+import { engineMaker, modelMaker } from "./modelMaker";
+
 /**
  * The name a provider is shown by. The server puts it in the providers
  * snapshot (`server/providers/snapshot-manager.ts`); the client needs it too
@@ -35,4 +38,11 @@ const METERED_PROVIDERS: ReadonlySet<string> = new Set(["claude", "openai"]);
 
 export function isMeteredProvider(name: string | null | undefined): boolean {
   return !!name && METERED_PROVIDERS.has(name);
+}
+
+/** The work took from a Claude account's week: a GPT turn, an API key or a direct endpoint did not, whatever its list price. */
+export function onClaudePlan(provider: string | null | undefined, model: string | null | undefined): boolean {
+  const name = provider ?? "";
+  if (isMeteredProvider(name) || isDirectProviderName(name)) return false;
+  return (model ? modelMaker(model, { name }).id : engineMaker(name)) === "anthropic";
 }
