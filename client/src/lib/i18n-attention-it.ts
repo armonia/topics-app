@@ -178,6 +178,10 @@ const ATTENTION_IT: Dict = {
   'inbox.day.today': 'Oggi',
   'inbox.day.yesterday': 'Ieri',
   'inbox.system': 'Sistema',
+  'questionsChip.one': '1 domanda',
+  'questionsChip.many': '{n} domande',
+  'questionsChip.blockingOne': "L'agente è fermo finché non rispondi",
+  'questionsChip.blockingMany': '{n} agenti sono fermi finché non rispondi',
 };
 
 export default ATTENTION_IT;

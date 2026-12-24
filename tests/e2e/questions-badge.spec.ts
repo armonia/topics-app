@@ -18,6 +18,7 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { attentionUpdated, markSeenNow, sessionKeyOf, stageAttention } from "./helpers/attention";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
+import { AA_GRAFICA, AA_TESTO, drawnContrast, paintedContrast } from "./helpers/contrast";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { seedMessage } from "./helpers/seed-messages";
@@ -422,6 +423,39 @@ test("the chips read on the dark theme", async ({ page, request }) => {
   await expect(count(row(page, STOPPED))).toHaveText("1");
   await shot(page, "riga-scura-1440");
 });
+
+for (const theme of ["light", "dark"] as const) for (const [width, height] of [[375, 812], [1440, 900]] as const) {
+  test(`every chip of a lit row reads on its fill, ${theme} at ${width}`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: theme });
+    await pin(request, PINNED, QUESTIONS[0]!);
+    // Another chat in front: the one on screen is marked seen, and its fill goes out.
+    const ws = await openSidebar(page, request, [QUIET, PINNED, STOPPED]);
+    const header = page.locator(".row-card", { has: page.getByTestId(`project-toggle-${PROJECT}`) });
+    const weak: string[] = [];
+    for (const [fill, state] of [["amber", { state: "needs-you", reason: "question", detail: BLOCKING }], ["blue", { state: "finished" }], ["red", { state: "finished", outcome: "error" }]] as const) {
+      const light = () => stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, state));
+      for (const scope of [row(page, PINNED), header]) {
+        await light();
+        await expect(scope).toHaveAttribute("data-attention-fill", fill === "amber" ? "needs-you" : fill === "blue" ? "done" : "error");
+        const figures = scope.locator("[data-count]").filter({ visible: true });
+        expect(await figures.count(), `${fill}: a chip to measure`).toBeGreaterThan(0);
+        for (const figure of await figures.all()) {
+          const box = figure.locator("xpath=..");
+          // The ink crosses over from the fill before: read it once it has landed.
+          await expect.poll(() => box.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition).length)).toBe(0);
+          const glyph = box.locator("svg").first();
+          const read = { number: await paintedContrast(figure), glyph: await paintedContrast(glyph), drawnNumber: await drawnContrast(figure), drawnGlyph: await drawnContrast(glyph) };
+          const line = `${fill} ${await box.getAttribute("data-testid")}: ${Object.entries(read).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ")}`;
+          if (read.number < AA_TESTO || read.glyph < AA_GRAFICA || read.drawnNumber < AA_TESTO || read.drawnGlyph < AA_GRAFICA) weak.push(line);
+        }
+      }
+      await light();
+      await shot(page, `tinta-${fill}-${theme}-${width}`);
+    }
+    expect(weak).toEqual([]);
+  });
+}
 
 for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440]] as const) {
   test(`twelve questions read whole at ${width}`, async ({ page, request }) => {
