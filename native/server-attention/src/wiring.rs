@@ -9,6 +9,7 @@ use topics_server_core::rusqlite::Connection;
 use crate::inbox::mailboxes::{is_readable, Mailbox};
 use crate::inbox::rules::store::owe_messages;
 use crate::inbox::store::StoredMessage;
+use crate::notices::types::NoticeType;
 use crate::notify::service::PushService;
 use crate::notify::triggers::{build_announcement, AnnounceFact};
 use crate::ports::inbox::{InboxHooks, SentMail, WaitWords};
@@ -29,10 +30,10 @@ pub fn announcement(words: &dyn TurnWords, fact: &Value) -> Option<Value> {
 }
 
 /// `AttentionPorts::send_push`: queued on the runtime, not waited for.
-pub fn send_push(push: Arc<PushService>, runtime: &tokio::runtime::Handle, payload: Value) -> Result<(), String> {
+pub fn send_push(push: Arc<PushService>, runtime: &tokio::runtime::Handle, payload: Value, notice: NoticeType) -> Result<(), String> {
     let payload = serde_json::from_value(payload).map_err(|e| e.to_string())?;
     runtime.spawn(async move {
-        if let Err(error) = push.send_to_all(payload).await {
+        if let Err(error) = push.send_notice(notice, payload, None).await {
             eprintln!("[attention] push failed: {error}");
         }
     });

@@ -87,6 +87,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("worktreeDiskFloorGb", Dial(|n| worktrees::clamp_into(Some(n), worktrees::DISK_FLOOR_GB))),
         ("cargoTargetMode", OneOf(&worktrees::CARGO_TARGET_MODES)),
         ("gcForeign", OneOf(&worktrees::GC_FOREIGN_MODES)),
+        ("worktreeGcMode", OneOf(&["list", "remove"])),
         ("worktreeAbandonDays", Dial(|n| worktrees::clamp_into(Some(n), worktrees::ABANDON_DAYS))),
         ("claudeWorktreeHooks", OneOf(&worktrees::CLAUDE_WORKTREE_HOOK_MODES)),
         ("commandMaxMinutes", Dial(|n| (n.floor() as i64).clamp(0, 24 * 60))),
@@ -115,6 +116,7 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("memGateFreeMb", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_FREE_MB, mem::MEM_GATE_FREE_MB_RANGE))),
         ("memGateSwapGrowthMb", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_SWAP_GROWTH_MB, mem::MEM_GATE_SWAP_GROWTH_MB_RANGE))),
         ("memGateSwapGrowthMin", Dial(|n| mem_dial(n, mem::DEFAULT_MEM_GATE_SWAP_GROWTH_MIN, mem::MEM_GATE_SWAP_GROWTH_MIN_RANGE))),
+        ("defaultPermissionPolicy", OneOf(&["review", "ask", "auto-apply", "yolo"])),
         ("agentDeletableFolders", Normalized(|raw, m| {
             let facts = ErasableFolderFacts { home: Some(m.home.to_string_lossy().into_owned()), worktree_root: Some(worktree_root_dir(&m.current)) };
             normalize_erasable_folders(raw, &facts)
@@ -285,6 +287,23 @@ pub fn loosens_guard(current: &Map<String, Value>, patch: &Map<String, Value>, _
             return true;
         }
     }
+    // A looser app-wide default (toward less control) is the person's.
+    if patch.contains_key("defaultPermissionPolicy") {
+        let looseness = |row: &Map<String, Value>| {
+            let policy = row.get("defaultPermissionPolicy").and_then(Value::as_str).unwrap_or("review");
+            ["ask", "review", "auto-apply", "yolo"].iter().position(|p| *p == policy)
+        };
+        if looseness(&after) > looseness(current) {
+            return true;
+        }
+    }
+    // From listing to removing folders: a removal cannot be undone.
+    if patch.contains_key("worktreeGcMode") {
+        let removes = |row| resolved(row, "worktreeGcMode", "TOPICS_WORKTREE_GC_MODE").is_some_and(|m| trim(&m).eq_ignore_ascii_case("remove"));
+        if !removes(current) && removes(&after) {
+            return true;
+        }
+    }
     patch.contains_key("agentDeletableFolders")
         && widens_erasable_folders(current.get("agentDeletableFolders").and_then(Value::as_str), patch.get("agentDeletableFolders").and_then(Value::as_str))
 }
@@ -313,6 +332,19 @@ mod tests {
     fn a_provider_cannot_be_judged_without_the_registry() {
         assert_eq!(run(json!({ "aiProvider": "x" })).unwrap_err(), "server-providers::registry::Registry");
         assert!(run(json!({ "aiProvider": null })).is_ok());
+    }
+
+    #[test]
+    fn a_looser_default_policy_and_removing_worktrees_are_the_persons() {
+        let loosens = |key: &str, from: Value, to: Value| {
+            let row = |v: Value| Map::from_iter([(key.to_string(), v)]);
+            loosens_guard(&row(from), &row(to), std::path::Path::new("/h"))
+        };
+        assert!(loosens("defaultPermissionPolicy", Value::Null, "yolo".into()));
+        assert!(loosens("defaultPermissionPolicy", "ask".into(), Value::Null));
+        assert!(!loosens("defaultPermissionPolicy", "yolo".into(), "ask".into()));
+        assert!(loosens("worktreeGcMode", Value::Null, "remove".into()));
+        assert!(!loosens("worktreeGcMode", "remove".into(), "list".into()));
     }
 
     #[test]

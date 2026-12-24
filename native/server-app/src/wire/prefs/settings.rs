@@ -116,7 +116,7 @@ async fn write(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) 
     }
     // A write that loosens a guard on the agents is the person's.
     if rules::loosens_guard(&current, &patch, &ctx.home) {
-        if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "loosening an agent permission, approval mode or deletable folders") {
+        if let Err(response) = http::require_person(&app, &ctx, &parts, &bytes, "loosening an agent permission, approval mode, deletable folders or the worktree cleanup") {
             return response;
         }
     }

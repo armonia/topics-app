@@ -11,10 +11,13 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::{parse_notification_input, HttpTransport, OutgoingPushPayload, PushService};
+use topics_server_attention::notices::preferences::notice_person_of;
+use topics_server_attention::notices::types::NoticeType;
 use topics_server_attention::notify::delivery::PushTransport;
 use topics_server_attention::notify::devices::{deliverable_subscriptions, DeliverableSubscription};
 use topics_server_attention::ports::PushPorts;
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::rusqlite::Connection;
+use topics_server_core::{dirs, js, Ctx, Role};
 use topics_server_prefs::js::{parse_int, query_param, trim};
 use topics_server_prefs::{db, ids, notifications, push};
 
@@ -56,6 +59,14 @@ impl PushPorts for Ports {
 
     fn deliverable_subscriptions(&self) -> Result<Vec<DeliverableSubscription>, String> {
         self.ctx.db.read_blocking(deliverable_subscriptions).map_err(|e| e.to_string())
+    }
+
+    fn with_db(&self, work: &mut dyn FnMut(&Connection)) -> bool {
+        self.ctx.db.read_blocking(|db| {
+            work(db);
+            Ok(())
+        })
+        .is_ok()
     }
 
     /// The push service says the subscription is gone.
@@ -100,6 +111,7 @@ pub fn router() -> Router<Ctx> {
         .route("/api/push/devices/prefs", post(prefs).fallback(http::unmatched))
         .route("/api/push/unsubscribe", post(unsubscribe).fallback(http::unmatched))
         .route("/api/notifications", get(list).post(record).fallback(http::unmatched))
+        .merge(super::notices::router())
 }
 
 async fn public_key(Extension(app): Extension<Arc<App>>) -> Response {
@@ -109,6 +121,15 @@ async fn public_key(Extension(app): Extension<Arc<App>>) -> Response {
     }
 }
 
+/// The person asking: their own devices and preferences, never another's.
+pub(super) fn person_of(db: &Connection, ctx_device: Option<&str>, guest: bool) -> String {
+    notice_person_of(db, ctx_device, guest)
+}
+
+fn guest(ctx: &Ctx) -> bool {
+    ctx.caller.role == Some(Role::Guest)
+}
+
 async fn devices(ctx: Ctx, request: Request) -> Response {
     let this = query_param(request.uri().query(), "deviceId");
     if let (Some(auth), Some(this)) = (ctx.caller.device.clone(), this.clone().filter(|t| !t.is_empty())) {
@@ -116,7 +137,12 @@ async fn devices(ctx: Ctx, request: Request) -> Response {
             return http::db_failed(why);
         }
     }
-    match ctx.db.read(move |db| push::devices(db, this.as_deref())).await {
+    let (asking, guest) = (ctx.caller.device.clone(), guest(&ctx));
+    let listed = ctx.db.read(move |db| {
+        let me = person_of(db, asking.as_deref(), guest);
+        push::devices(db, this.as_deref(), &|auth| person_of(db, auth, false) == me)
+    });
+    match listed.await {
         Ok(found) => http::ok(found),
         Err(why) => http::db_failed(why),
     }
@@ -184,7 +210,12 @@ async fn prefs(ctx: Ctx, request: Request) -> Response {
     if enabled.is_none() && when.is_none() {
         return http::error(400, "nothing to update");
     }
-    match ctx.db.write(move |db| push::set_prefs(db, device.as_deref(), endpoint.as_deref(), enabled, when.as_deref())).await {
+    let (asking, guest) = (ctx.caller.device.clone(), guest(&ctx));
+    let written = ctx.db.write(move |db| {
+        let me = person_of(db, asking.as_deref(), guest);
+        push::set_prefs(db, device.as_deref(), endpoint.as_deref(), enabled, when.as_deref(), &|auth| person_of(db, auth, false) == me)
+    });
+    match written.await {
         Ok(Some(device)) => http::ok(json!({ "ok": true, "device": device })),
         Ok(None) => http::error(404, "device not found"),
         Err(why) => http::db_failed(why),
@@ -273,7 +304,7 @@ async fn record(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request)
             let sender = app.services.get::<PushService>();
             let payload = OutgoingPushPayload { title: input.title, body: input.body.unwrap_or_default(), tag: Some(input.dedupe_key), url: Some("/".into()), ..Default::default() };
             tokio::spawn(async move {
-                if let Err(why) = sender.send_to_all(payload).await {
+                if let Err(why) = sender.send_notice(NoticeType::Broken, payload, None).await {
                     eprintln!("[notifications] push failed: {why}");
                 }
             });

@@ -34,6 +34,8 @@ struct State {
     /// See `router` in the parent: never the pool the host reads through.
     own: Db,
     port: u16,
+    /// The checkout or bundle the server runs from.
+    root: std::path::PathBuf,
 }
 
 fn failed(status: u16, message: impl std::fmt::Display) -> Response {
@@ -413,10 +415,16 @@ async fn run_command(state: State, session: String, bytes: Bytes) -> Response {
         }
         // A rewrite of the command is what runs.
         let rewritten = verdict.updated_input.as_ref().and_then(|i| i["command"].as_str()).filter(|c| !c.trim().is_empty()).map(str::to_string);
+        let command = rewritten.unwrap_or(command);
+        // The refusals `Bash` has, on what really starts and where.
+        let production = super::refusal::production_root(&state.root);
+        if let Some(reason) = state.read(|db| super::refusal::command_start_refusal(db, &session, &command, &cwd, production)).flatten() {
+            return failed(403, reason);
+        }
         let input = StartCommand {
             project_path: root,
             cwd,
-            command: rewritten.unwrap_or(command),
+            command,
             description: body["description"].as_str().map(str::to_string),
             topic_id: state.topic(&session).map(|t| t.id),
             session_key: session,
@@ -803,7 +811,7 @@ async fn topic_processes(state: State, query: Option<String>) -> Response {
 }
 
 pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> {
-    let state = State { fleet, own, port: app.port };
+    let state = State { fleet, own, port: app.port, root: app.root.clone() };
     macro_rules! route {
         (|$s:ident $(, $arg:ident : $kind:ty)*| $body:expr) => {{
             let s = state.clone();
