@@ -185,6 +185,8 @@ interface CloudRun extends PushWatch {
   resultId?: string;
   /** Closed actions the session asked the Mac bridge for, not yet run. */
   bridgeAsks?: BridgeRequest[];
+  /** True while a session taken up after a restart is read again from its first event. */
+  replaying?: boolean;
   /** Bridge lines for the thread (audit, results), written on the next report. */
   bridgeNotes?: NodeRunComment[];
   /** Branches the session itself says it pushed, in the order it pushed them. */
@@ -205,6 +207,8 @@ interface CloudRun extends PushWatch {
 interface PersistedRun { taskId: string; originUrl: string; branch: string; account?: string; startedAt?: number }
 
 const ORIGIN_RETRIES = 10;
+/** How every answer of the bridge to a session begins. */
+const BRIDGE_ANSWER = "Mac bridge:";
 const EMPTY: Omit<NodeRunReport, "status" | "dispatchState" | "dispatchError" | "comments"> = {
   deliveryBranch: null, deliveryCommit: null, baseSha: null, stat: null,
 };
@@ -237,6 +241,19 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
 
   function newRun(p: PersistedRun): CloudRun {
     return { ...p, reported: false, done: false, failed: false, resultText: "", pushCalls: new Set(), pushDenied: false, pushedBranches: [], asks: new Map(), lastEventAt: now(), originFails: 0 };
+  }
+
+  /**
+   * A session of a previous process: after a restart the lane goes back to READING the run its card
+   * names, and never asks to create it again. Without this the reader found nothing in memory and
+   * answered «working» for ever: 24/12, a restart at 00:46Z left 18 finished sessions uncollected.
+   */
+  function resume(sid: string): CloudRun | undefined {
+    const p = loadPersisted()[sid];
+    if (!p) return undefined;
+    const run: CloudRun = { ...newRun(p), replaying: true };
+    runs.set(sid, run);
+    return run;
   }
 
   /** `undefined` = origin did not answer (retry), `null` = the branch is not there. */
@@ -319,6 +336,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (b.type === "text" && typeof b.text === "string") (run.bridgeAsks ??= []).push(...parseBridgeRequests(b.text));
       }
     }
+    // Read again from the start: a request the previous process already answered is not run twice.
+    if (run.replaying && ev.type === "user" && JSON.stringify(ev.message ?? "").includes(BRIDGE_ANSWER)) run.bridgeAsks?.shift();
     if (ev.type === "result") {
       run.done = true;
       run.failed = ev.subtype !== "success";
@@ -474,8 +493,8 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
       if (res.status === 200) c.media = [res.media];
       (run.bridgeNotes ??= []).push(c);
       const answer = res.status === 200
-        ? `Mac bridge: the screenshot of ${req.url} is attached to the card's thread.`
-        : `Mac bridge: refused (${res.status}: ${res.note}).`;
+        ? `${BRIDGE_ANSWER} the screenshot of ${req.url} is attached to the card's thread.`
+        : `${BRIDGE_ANSWER} refused (${res.status}: ${res.note}).`;
       try { await deps.api.sendMessage(sid, answer, run.account); } catch { /* the thread already has the outcome */ }
     }
   }
@@ -657,7 +676,7 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
     },
 
     async readRunInner(input: { runId: string }): Promise<NodeRunReport> {
-      const run = runs.get(input.runId);
+      const run = runs.get(input.runId) ?? resume(input.runId);
       if (!run) return { status: "in_progress", dispatchState: "working", dispatchError: null, comments: [], ...EMPTY };
       const first = !run.reported;
       run.reported = true;
@@ -673,6 +692,9 @@ export function createCloudNodeClient(deps: CloudNodeDeps) {
         if (page.data.length) run.lastEventAt = now();
         if (!page.has_more) break;
       }
+      run.replaying = false;
+      // A finished session needs no answer, and a message would start it again.
+      if (run.done) run.bridgeAsks = [];
       const link = `https://claude.ai/code/${input.runId}`;
       const comments: NodeRunComment[] = [];
       await runBridgeAsks(input.runId, run);

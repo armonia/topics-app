@@ -386,6 +386,33 @@ describe("nodo cloud", () => {
     expect(cloud.creates).toEqual(["session_n", "session_n"]);
   });
 
+  // The lane that goes back to reading a run never calls `createRun`: 24/12, 18 sessions stayed «working» for ever.
+  test("dopo un riavvio chi legge soltanto raccoglie la consegna finita nel frattempo", async () => {
+    const statePath = join(root, "state-read", "runs.json");
+    const cloud = fakeCloud();
+    const a = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath });
+    const { runId } = await a.createRun({ body: { ...body, originUrl: origin } });
+    cloud.work();
+    cloud.events.push({ type: "result", subtype: "success", uuid: "r-restart", result: "fatto" });
+    const b = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath });
+    expect((await b.readRun({ runId })).status).toBe("in_progress");
+    const r = await b.readRun({ runId });
+    expect(r).toMatchObject({ status: "review", dispatchState: "delivered", deliveryBranch: cloud.branch() });
+    expect(r.comments.some((c) => c.content.includes("fatto"))).toBe(true);
+    expect(cloud.creates).toEqual(["session_n"]);
+  });
+
+  test("dopo un riavvio una sessione ancora viva conta fra quelle vive", async () => {
+    const statePath = join(root, "state-live", "runs.json");
+    const cloud = fakeCloud();
+    const a = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath });
+    const { runId } = await a.createRun({ body: { ...body, originUrl: origin } });
+    const b = createCloudNodeClient({ api: cloud.api, repoPathOfTask: () => checkout, statePath });
+    expect(b.liveCount()).toBe(0);
+    await b.readRun({ runId });
+    expect(b.liveCount()).toBe(1);
+  });
+
   // Bar mutation: the session stops sending events. The card is stalled, never delivered.
   test("sessione muta oltre la soglia: review come ferma, senza ramo", async () => {
     const cloud = fakeCloud();
