@@ -23,3 +23,6 @@ pub mod topics_check_perf;
 pub mod topics_hook_script;
 pub mod topics_hooks;
 pub mod topics_secret_path;
+pub mod util;
+#[cfg(test)]
+mod tests;
