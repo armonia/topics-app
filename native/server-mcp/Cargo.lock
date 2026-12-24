@@ -4007,6 +4007,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "topics-server-core",
  "url",
 ]
 

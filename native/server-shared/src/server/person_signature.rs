@@ -219,6 +219,19 @@ pub fn is_person_by_interface(headers: &Headers, db: Option<&Connection>, home: 
     resolve_request_signer(headers, db, home, port) == RequestSigner::Human
 }
 
+/// `isPersonForOwnSetting`: a setting of the person's own that gives the agents
+/// nothing (where the notices go). With a key registered it takes the signature;
+/// with none the interface is enough, unless the signature is required.
+pub async fn is_person_for_own_setting(req: &PersonRequest, ctx: &PersonContext<'_>, port: &impl PersonPort) -> bool {
+    if is_verified_person(req, ctx, port).await {
+        return true;
+    }
+    if ctx.require_signature == Some("1") || !is_person_by_interface(&req.headers, ctx.db, ctx.home, port) {
+        return false;
+    }
+    port.current_person_key(ctx.home).await.is_none()
+}
+
 /// `personOnlyBody`: `relay_url` is `leggiRelayUrl` of the relay configuration.
 pub fn person_only_body(what: &str, relay_url: Option<&str>) -> Value {
     let error = format!("{what} is a control on the agents: only the person can do it, from the Topics app. A request carrying an agent credential is refused");
@@ -327,4 +340,31 @@ pub async fn person_key_status(home: &str, port: &impl PersonPort) -> Value {
         "fingerprint": current.as_deref().map(key_fingerprint),
         "codeChannel": port.code_channel_configured(),
     })
+}
+
+#[cfg(test)]
+mod small_order_tests {
+    use base64::Engine;
+
+    /// The points of order 1, 2, 4 and 8 and their non-canonical spellings, as
+    /// `person-key-store.ts` lists them; the top bit is the sign of x.
+    #[test]
+    fn a_key_of_small_order_is_no_key() {
+        for hex in [
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+            "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+            "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+            "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+            "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        ] {
+            let mut raw: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+            for sign in [0u8, 0x80] {
+                raw[31] |= sign;
+                let key = super::public_key(&base64::engine::general_purpose::STANDARD.encode(&raw));
+                assert!(!matches!(key, Some(super::PublicKey::Ed25519(Some(_)))), "{hex} {sign}");
+            }
+        }
+    }
 }

@@ -46,11 +46,14 @@ struct Project {
     id: String,
     path: String,
     policy: Option<String>,
+    rules: Option<String>,
 }
 
 fn live_projects(db: &Connection) -> rusqlite::Result<Vec<Project>> {
-    let mut statement = db.prepare("SELECT id, path, permission_policy FROM projects WHERE archived = 0")?;
-    let rows = statement.query_map([], |r| Ok(Project { id: r.get(0)?, path: r.get(1)?, policy: r.get(2)? }))?;
+    // `permission_rules` came with the policy columns; a database without it has no rules.
+    let rules = if db.prepare("SELECT permission_rules FROM projects LIMIT 0").is_ok() { "permission_rules" } else { "NULL" };
+    let mut statement = db.prepare(&format!("SELECT id, path, permission_policy, {rules} FROM projects WHERE archived = 0"))?;
+    let rows = statement.query_map([], |r| Ok(Project { id: r.get(0)?, path: r.get(1)?, policy: r.get(2)?, rules: r.get(3)? }))?;
     rows.collect()
 }
 
@@ -72,6 +75,36 @@ fn best_project<'a>(projects: &'a [Project], here: Option<&str>) -> Option<&'a P
 pub fn project_id_for_path(db: &Connection, project_path: Option<&str>) -> Option<String> {
     let projects = live_projects(db).ok()?;
     best_project(&projects, project_path).map(|p| p.id.clone())
+}
+
+/// Longest project rules text the reviewer is given, in UTF-16 units.
+pub const MAX_PERMISSION_RULES_CHARS: usize = 2000;
+
+/// The plain-words rules of the project a path belongs to, trimmed and cut.
+pub fn rules_for_path(db: &Connection, project_path: Option<&str>) -> String {
+    let projects = live_projects(db).unwrap_or_default();
+    let rules = best_project(&projects, project_path).and_then(|p| p.rules.as_deref()).unwrap_or_default();
+    let mut units = 0;
+    rules
+        .trim()
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= MAX_PERMISSION_RULES_CHARS
+        })
+        .collect()
+}
+
+/// `readDispatchBinding(…).dispatched`: a board card's agent works in this session.
+pub fn is_card_session(db: &Connection, session_key: &str) -> bool {
+    let topic: Option<String> = db.query_row("SELECT id FROM topics WHERE session_key = ? LIMIT 1", [session_key], |r| r.get(0)).optional().unwrap_or_default();
+    let Some(topic) = topic else { return false };
+    [
+        "SELECT 1 FROM tasks WHERE assigned_topic_id = ? LIMIT 1",
+        "SELECT 1 FROM task_attempts a CROSS JOIN tasks k ON k.id = a.task_id WHERE a.topic_id = ? LIMIT 1",
+    ]
+    .iter()
+    .any(|sql| db.query_row(sql, [&topic], |_| Ok(())).is_ok())
 }
 
 /// The app-wide default, or `review`.

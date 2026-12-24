@@ -5,7 +5,7 @@
 mod host;
 mod loops;
 mod machine_readout;
-mod refusal;
+pub(crate) mod refusal;
 mod routes;
 mod wake;
 mod terminals;
