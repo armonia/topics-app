@@ -19,6 +19,8 @@ pub trait ParkableTracker {
 pub trait FreeModeHost {
     /// `permissionModeAsks(permissionModeForAutonomy(level))` (`lib/autonomy-mode.ts`).
     fn permission_mode_asks(&self, level: &str) -> bool;
+    /// `permission_policy::has_policy_columns` on the server's database.
+    fn has_permission_policies(&self) -> bool;
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value>;
     fn save_topic(&self, topic: &Value) -> Result<(), String>;
     fn broadcast(&self, frame: Value);
@@ -40,6 +42,8 @@ pub trait DefaultsHost {
 pub trait SessionControlHost {
     fn topic_by_id(&self, id: &str) -> Option<Value>;
     fn count_topics(&self) -> i64;
+    /// `permission_policy::child_policy_pin` on the server's database.
+    fn child_policy_pin(&self, parent_policy: Option<&str>, parent_project: Option<&str>, child_project: Option<&str>) -> Option<&'static str>;
     fn live_topics(&self) -> Vec<Value>;
     fn save_topic(&self, topic: &Value) -> Result<(), String>;
     fn slugify(&self, name: &str) -> String;

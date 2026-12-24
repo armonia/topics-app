@@ -109,12 +109,13 @@ fn finished_pass(app: &Arc<App>, handle: &Handle) -> Result<(), String> {
 
 struct Folders {
     scratch: PathBuf,
+    list_only: bool,
 }
 
 impl Checkouts for Folders {
     fn git(&self, cwd: &Path, args: &[&str]) -> GitOut {
-        // `worktree remove` writes: not the read-only door.
-        if args.first() == Some(&"worktree") {
+        // `worktree remove` and the salvage write: not the read-only door.
+        if args.iter().any(|a| matches!(*a, "worktree" | "commit-tree" | "update-ref")) {
             return match std::process::Command::new("git").arg("-C").arg(cwd).args(args).output() {
                 Ok(out) => GitOut { code: out.status.code().unwrap_or(-1), stdout: String::from_utf8_lossy(&out.stdout).into_owned() },
                 Err(error) => GitOut { code: -1, stdout: error.to_string() },
@@ -126,12 +127,23 @@ impl Checkouts for Folders {
     fn scratch_dir(&self) -> PathBuf {
         self.scratch.clone()
     }
+    fn list_only(&self) -> bool {
+        self.list_only
+    }
     fn scratch_id(&self, session_key: &str) -> String {
         sha1_hex(session_key.as_bytes())[..16].to_string()
     }
     fn worktree_repo_of(&self, path: &Path) -> Option<PathBuf> {
         topics_server_tasks::side::cards::worktree_discard::worktree_repo_of(path)
     }
+}
+
+/// `resolveWorktreeGcMode`: the setting, then `TOPICS_WORKTREE_GC_MODE`, then `list`.
+/// A value nobody knows never removes.
+fn list_only(db: &Connection) -> bool {
+    let stored: Option<String> = db.query_row("SELECT worktree_gc_mode FROM app_settings WHERE id = 1", [], |r| r.get(0)).ok().flatten();
+    let chosen = stored.or_else(|| std::env::var("TOPICS_WORKTREE_GC_MODE").ok());
+    !chosen.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("remove"))
 }
 
 /// `scratchDir("native-chat")` under the worktree root: the environment, then
@@ -200,7 +212,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             let locks = app.services.get::<NativeChatLocks>();
             match open_connection(&app) {
                 Ok(db) => {
-                    let folders = Folders { scratch: scratch_dir(&db) };
+                    let folders = Folders { scratch: scratch_dir(&db), list_only: list_only(&db) };
                     let live = || busy_sessions(&app);
                     if let Some(report) = sweeper.maybe_sweep(&folders, &locks, &live, SweepOptions::default()) {
                         eprintln!("[native-chat-sweep] {report:?}");

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use topics_server_attention::api::{classify_turn_end, plan_approval_opened, topic_subject, AttentionStore, TurnEnd, TurnEndFacts};
 use topics_server_attention::ports::{SessionSubjects, TurnWords};
 use topics_server_chat::api::{turn_gate, GateScope, HeldTurns, TurnOrigin};
+use topics_server_chat::checks::permission_policy;
 use topics_server_chat::checks::session_control_core::{self, SwitchTopicResult};
 use topics_server_chat::ports::{QuotaBrake, SessionControlHost, TurnMedia};
 use topics_server_chat_api::api::resend_held_chat;
@@ -171,7 +172,10 @@ pub(super) fn scaffold(ports: &Ports, name: &str, known: Option<&[String]>) -> R
     let home = ports.app.ctx.home.to_string_lossy().into_owned();
     ports
         .db("scaffold a project", |db| {
-            Ok(topics_server_shared::services::project_path_resolver::scaffold_new_project(&Ids, Some(db), name, &workspace.to_string_lossy(), &home, &known))
+            // A registration nobody signs: a chat it would loosen is pinned to the policy it had.
+            Ok(permission_policy::write_keeping_policies(db, || {
+                topics_server_shared::services::project_path_resolver::scaffold_new_project(&Ids, Some(db), name, &workspace.to_string_lossy(), &home, &known)
+            }))
         })
         .ok_or("the database cannot be written")?
         .map(|made| (made.dir, made.exists))
@@ -256,6 +260,10 @@ impl SessionControlHost for Control<'_> {
 
     fn count_topics(&self) -> i64 {
         self.0.db("count topics", topic_rows::count_topics).unwrap_or(0)
+    }
+
+    fn child_policy_pin(&self, parent_policy: Option<&str>, parent_project: Option<&str>, child_project: Option<&str>) -> Option<&'static str> {
+        self.0.db("child policy", |db| Ok::<_, topics_server_core::rusqlite::Error>(permission_policy::child_policy_pin(db, parent_policy, parent_project, child_project))).flatten()
     }
 
     fn live_topics(&self) -> Vec<Value> {

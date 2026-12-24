@@ -6,6 +6,7 @@
 //! `server-terminals`) and [`Server`] (the neighbours of the whole server).
 
 pub mod discovery;
+mod estimate;
 mod host;
 mod routes;
 mod seed;
