@@ -18,6 +18,7 @@ const MENU_TAG = /<(Menu|ContextMenuPortal|DropdownPortal|SubmenuItem|PresencePo
 
 /** Who may take a role that is not a menu's. */
 const EXCEPTIONS: Array<{ role: RegExp; owner: string }> = [
+  { role: /\bwidth=["{']+column\b/, owner: 'components/Sidebar/ProjectBoardChip.tsx' },
   { role: /\bwidth=["{']+table\b/, owner: 'components/Board/KanbanBoardPane.tsx' },
   { role: /\bwidth=["{']+sheet\b/, owner: 'components/Settings/HomePanel.tsx' },
   { role: /\bwidth=["{']+viewer\b/, owner: 'components/Board/TaskFiles.tsx' },

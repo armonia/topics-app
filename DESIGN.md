@@ -373,6 +373,8 @@ barra dei menu.
   e non cambia quando arrivano i dati; menu, popover e dialoghi vengono da una primitiva sola.
   Una voce che arriva dopo l'apertura si aggiunge solo in fondo: ciò che è già disegnato non si
   sposta. Una voce che non si può usare non c'è, oppure dice il perché.
+  Il fondo di un menu è pieno (`--popover-bg`), anche nell'app traslucida: si legge senza sfocatura.
+  Se continua sotto il bordo, le ultime righe sfumano finché non si arriva in fondo.
 - 23/12 «potrebbe far vedere man mano tutti i livelli e non soltanto al click. Manca anche la navigazione
   indietro» → i sottolivelli si aprono al passaggio, di fianco; dove non c'è posto si entra nel livello,
   con «indietro» sempre visibile, Esc e freccia sinistra.

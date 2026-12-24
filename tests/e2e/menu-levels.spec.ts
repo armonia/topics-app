@@ -5,7 +5,7 @@
  * @covers MENU-01 @covers MENU-02 @covers MENU-03
  */
 import { mkdirSync } from "node:fs";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { cleanupAll, createTopic, deleteTask, resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
@@ -318,6 +318,7 @@ const FAMILIES = {
   alone: { late: [/incognito/i, /^Accorpa/] },
   "nothing to merge into": { late: [/incognito/i] },
   "merged under a parent": { late: [/incognito/i, /^Separa da acme-suite/, /^Togli da acme-suite/] },
+  "one of forty": { late: [/incognito/i, /^Accorpa/] },
   "a parent of three": { late: [/incognito/i, /^Separa acme-uno/, /^Separa acme-due/, /^Separa acme-tre/] },
 } as const;
 type Family = keyof typeof FAMILIES;
@@ -327,6 +328,7 @@ function projectRows(path: string, family: Family) {
   const row = (id: string, parentId: string | null = null) => ({ id, name: id, path: `${root}/${id}`, archived: false, incognito: false, mergeMode: "accorpa", parentId });
   const own = (parentId: string | null = null) => ({ ...row("acme-own", parentId), name: "acme-web", path });
   if (family === "alone") return [own(), row("acme-altro")];
+  if (family === "one of forty") return [own(), ...Array.from({ length: 40 }, (_, i) => row(`acme-${i + 1}`))];
   if (family === "merged under a parent") return [own("acme-suite"), row("acme-suite")];
   if (family === "a parent of three") return [own(), ...["acme-uno", "acme-due", "acme-tre"].map((id) => row(id, "acme-own"))];
   return [own()];
@@ -410,6 +412,39 @@ for (const [height, finder, family] of LATE_CASES) {
   });
 }
 
+test("MENU-01g: the hub's section is in the project menu when the hub answers after the opening and before the project's data", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-01" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-hub-${Date.now().toString(36)}`);
+  try {
+    await openSceneInSidebar(request, scene);
+    let answer = () => {};
+    const hub = new Promise<void>((resolve) => { answer = resolve; });
+    await page.route("**/api/hub-live", async (route) => {
+      await hub;
+      // Dated ahead: the test server has no hub, and its own frames say so.
+      await route.fulfill({ json: { projects: { at: Date.now() + 3_600_000, data: { projects: [{ name: "acme-web", state: "frenato", total: 12, claude: 12 }] } } } }); // allow-italian: the hub's state value
+    });
+    const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { finder: false });
+    const section = panel.getByTestId("project-hub-menu");
+    await expect(section).toHaveCount(0);
+    const archive = panel.getByRole("button", { name: /^Archivia/ });
+    const before = await archive.boundingBox();
+    answer();
+    // The row's own mark says the hub has been heard; the project's data are still held.
+    await expect(page.getByTestId("project-hub-mark")).toBeVisible();
+    release();
+    await expect(panel.getByRole("button", { name: /^Accorpa/ })).toBeAttached();
+    await expect(section).toHaveCount(1);
+    expect(await archive.boundingBox(), "«Archive» is where it was").toEqual(before);
+    expect(await section.evaluate((el) => {
+      const quota = document.querySelector('[data-testid="project-quota-limit"]')!;
+      return !!(quota.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }), "and the section is below what was drawn").toBe(true);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
+
 test("MENU-01f: in «Sposta» the projects that arrive late are added after what is already listed", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "MENU-01" });
   const stamp = Date.now().toString(36);
@@ -444,6 +479,88 @@ test("MENU-01f: in «Sposta» the projects that arrive late are added after what
     const after = await rows();
     expect(after.slice(0, before.length), "no row already listed moves").toEqual(before);
     expect(after.at(-1)).toContain(`a-late-${stamp}`);
+  } finally {
+    await scene.cleanup(request);
+  }
+});
+
+// The lowest contrast among the texts of a menu, with the worst thing behind it.
+function weakestText(panel: Locator, behind: string) {
+  return panel.evaluate((el, ground) => {
+    const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    // Painted one over the other, as the page does: whatever the colour syntax.
+    const paint = (colors: string[]) => {
+      for (const c of [ground, ...colors]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+      return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let worst = { ratio: Infinity, text: "" };
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const node = walk.currentNode.parentElement!;
+      if (!walk.currentNode.textContent!.trim() || node.closest(":disabled, [aria-disabled=true]")) continue;
+      const grounds: string[] = [];
+      for (let up: Element | null = node; up; up = up === el ? null : up.parentElement) grounds.unshift(getComputedStyle(up).backgroundColor);
+      const [a, b] = [lum(paint(grounds)), lum(paint([...grounds, getComputedStyle(node).color]))].sort((x, y) => y - x);
+      const ratio = (a + 0.05) / (b + 0.05);
+      if (ratio < worst.ratio) worst = { ratio, text: walk.currentNode.textContent!.trim() };
+    }
+    return worst;
+  }, behind);
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`MENU-05: over the worst backdrop every text of the project menu reads, blur or not, ${scheme}`, async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-05" });
+    const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-ink-${Date.now().toString(36)}`);
+    try {
+      await openSceneInSidebar(request, scene);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { family: "a parent of three" });
+      release();
+      await expect(panel.getByRole("button", { name: /^Separa acme-tre/ })).toBeAttached();
+      // The translucent window, which the app turns on by the host's system: this runner may be neither a Mac nor Windows.
+      await page.evaluate(() => document.documentElement.classList.add("native-frost"));
+      expect(await page.evaluate(() => document.documentElement.classList.contains("dark")), "in this theme").toBe(scheme === "dark");
+      for (const behind of ["#000", "#fff"]) {
+        const worst = await weakestText(panel, behind);
+        expect(worst.ratio, `«${worst.text}» over ${behind}`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      await scene.cleanup(request);
+    }
+  });
+}
+
+test("MENU-05b: a menu that goes on below its edge fades there until its end, a list inside it too", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "MENU-05" });
+  const scene = await seedScene(request, `${canonicalTmpRoot()}/e2e-menu-more-${Date.now().toString(36)}`);
+  try {
+    await openSceneInSidebar(request, scene);
+    await page.setViewportSize({ width: 1440, height: 1400 });
+    const { panel, release } = await openProjectMenuWithLateRows(page, scene.dirOf("acme-web"), { family: "one of forty" });
+    release();
+    const cover = () => panel.evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
+    const toEnd = (list: Locator) => list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const merge = panel.getByTestId("project-family-merge");
+    await expect(merge).toBeVisible();
+    await expect.poll(cover, { message: "it is all in view" }).toBe(0);
+
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await expect.poll(cover, { message: "it goes on below" }).toBe(1);
+    await toEnd(panel);
+    await expect.poll(cover, { message: "its end is in view" }).toBe(0);
+
+    await merge.click();
+    const choices = panel.getByTestId("project-family-choices");
+    const masked = () => choices.evaluate((el) => getComputedStyle(el).maskImage !== "none");
+    await expect.poll(masked, { message: "the list goes on below" }).toBe(true);
+    await toEnd(choices);
+    await expect.poll(masked, { message: "the end of the list is in view" }).toBe(false);
   } finally {
     await scene.cleanup(request);
   }

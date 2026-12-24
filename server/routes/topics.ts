@@ -84,6 +84,7 @@ import { createToolResponseRoutes } from "./topics-tool-response";
 import { createCommandRoutes } from "./topics-commands";
 import { appSessionDefaults, applySessionDefaultsToNewTopic, projectSessionDefaultsForPath } from "../lib/session-defaults";
 import { resolveSessionDefaults } from "../../shared/session-defaults";
+import { UNNAMED_CHAT } from "../../shared/chat-name";
 
 
 export { purgeTopicFromUiState, reopenDepsFor } from "./topics-ui-state";
@@ -673,6 +674,7 @@ export function createTopicsRouter(
         sortOrder: topicCount,
         provider: body.provider || null,
       };
+      if (topic.name === UNNAMED_CHAT || body.nameSource === "auto") topic.nameSource = "auto";
       // One-call create: model and effort are accepted here with the same rules
       // as PATCH, so a chat with its model, effort and first prompt
       // (`initialMessage`) is a single POST instead of POST + PATCH + /api/chat.
