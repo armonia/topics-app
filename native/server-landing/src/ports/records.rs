@@ -37,7 +37,8 @@ pub enum BoardWrite<'a> {
     Note { task_id: &'a str, author: &'a str, content: &'a str, at: &'a str },
     /// A pending `review` approval asked by the dispatcher, towards `done`.
     OpenApproval { task_id: &'a str, from_status: &'a str, at: &'a str },
-    /// Settles the pending `review` approvals of a card.
+    /// Settles the pending `review` approvals of a card. Best effort, also inside
+    /// a batch: a statement that fails changes 0 rows and the batch goes on.
     SettleApprovals { task_id: &'a str, outcome: &'a str, by: &'a str, comment: Option<&'a str>, at: &'a str },
     /// A mark of the landing path in `activity_log`.
     PathMark { task_id: &'a str, event: &'a str, at: &'a str },
