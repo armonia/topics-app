@@ -16,7 +16,7 @@
  */
 import { toNavigableUrl } from './browserNavUrl';
 import { rankPaths } from './fuzzyScore';
-import type { HistoryRow } from './historyRows';
+import { findHistoryRows, type HistoryRow } from './historyRows';
 
 /** Past this many characters a text is being written, not looked up. */
 const LONG_TEXT = 500;
@@ -46,6 +46,8 @@ export interface NewTabSources {
   history: readonly HistoryRow[];
   historyWords: readonly string[];
   slashCommands: readonly string[];
+  /** What can be done by name: its label, then its explanation. */
+  actions: readonly { id: string; label: string; hint: string }[];
   /** The terminal agents installed here, with what a person may call them. */
   agents: readonly { id: string; words: readonly string[] }[];
   projectPath?: string;
@@ -63,11 +65,14 @@ export type NewTabCandidate = { key: string } & (
   | { kind: 'tab'; paneId: string; name: string; url: string }
   | { kind: 'url'; url: string; name: string; at?: number; favicon?: string }
   | { kind: 'web'; query: string }
-  | { kind: 'file'; path: string }
+  /** `root` when it is not in the project of the field. */
+  | { kind: 'file'; path: string; root?: string }
   | { kind: 'create-file'; path: string }
   | { kind: 'search-text'; query: string }
   | { kind: 'run'; command: string; script?: string }
   | { kind: 'agent'; agent: string }
+  /** Something done by name: the theme, the layout, a form, a place of the hub. */
+  | { kind: 'action'; id: string }
   | { kind: 'place'; id: string }
   | { kind: 'history'; row: HistoryRow }
   | { kind: 'note' }
@@ -91,6 +96,7 @@ export interface NewTabIndex {
   visits: Named<NewTabVisit>[];
   places: { id: string; words: string[] }[];
   historyWords: string[];
+  actions: { id: string; label: string; hay: string }[];
   files: FileIndex;
 }
 
@@ -136,6 +142,7 @@ export function indexNewTab(sources: NewTabSources): NewTabIndex {
     visits: sources.visits.map((value) => ({ hay: page(value.title, value.url), value, at: value.at })),
     places: sources.places.map((p) => ({ id: p.id, words: p.words.map(fold).filter(Boolean) })),
     historyWords: sources.historyWords.map(fold).filter(Boolean),
+    actions: sources.actions.map((a) => ({ id: a.id, label: ` ${fold(a.label)}`, hay: ` ${fold(`${a.label} ${a.hint}`)}` })),
     files: indexFiles(sources.files),
   };
 }
@@ -390,7 +397,55 @@ function objectsAndChat(text: string, index: NewTabIndex): NewTabCandidate[] {
   const project = objects.find((o) => o.row.kind === 'project');
   if (project && project !== first && !rest.includes(project.row)) rest.splice(OTHER_OBJECTS_MAX - 1, 1, project.row);
   const files = short ? filesContaining(text, index, OTHER_OBJECTS_MAX - rest.length) : [];
-  return [...(first ? [first.row] : []), ask, ...rest, ...files, ...(short ? [webRow(text)] : [])];
+  // Something done by name is named too: alone, it is what Enter does.
+  const actions = short ? actionsNamed(text, index, 'label').slice(0, 2) : [];
+  const lead = first?.row ?? (text.endsWith('?') ? undefined : actions.shift());
+  return [...(lead ? [lead] : []), ask, ...rest, ...actions, ...files, ...(short ? [webRow(text)] : [])];
+}
+
+function actionsNamed(text: string, index: NewTabIndex, where: 'label' | 'hay'): NewTabCandidate[] {
+  const terms = fold(text).split(' ').filter(Boolean).map((t) => ` ${t}`);
+  if (terms.length === 0 || terms.join('').length < 3) return [];
+  return index.actions.filter((a) => terms.every((t) => a[where].includes(t))).map((a) => ({ key: `action:${a.id}`, kind: 'action', id: a.id }));
+}
+
+// ── The wide list, over the page (⌘K) ───────────────────────────────────────
+
+export type WideGroupId = 'chats' | 'projects' | 'actions' | 'files' | 'history';
+const WIDE_MAX: Record<WideGroupId, number> = { chats: 50, projects: 20, actions: 20, files: 20, history: 40 };
+
+/** Everything else the text names, by kind, below the rows of `newTabCandidates`
+ *  (`shown`): the same rows, only more of them. */
+export function wideResults(rawText: string, index: NewTabIndex, shown: ReadonlySet<string>): { id: WideGroupId; rows: NewTabCandidate[] }[] {
+  const text = rawText.trim();
+  if (!text || isLongText(text)) return [];
+  const objects = objectsNamed(text, index).map((o) => o.row);
+  const groups: Record<WideGroupId, NewTabCandidate[]> = {
+    chats: objects.filter((r) => r.kind === 'chat'),
+    projects: objects.filter((r) => r.kind === 'project'),
+    actions: actionsNamed(text, index, 'hay'),
+    files: filesContaining(text, index, WIDE_MAX.files),
+    history: findHistoryRows(index.sources.history, { query: text }).map((row): NewTabCandidate => ({ key: `history:${row.id}`, kind: 'history', row })),
+  };
+  return (Object.keys(groups) as WideGroupId[])
+    .map((id) => ({ id, rows: groups[id].filter((r) => !shown.has(r.key)).slice(0, WIDE_MAX[id]) }))
+    .filter((g) => g.rows.length > 0);
+}
+
+/** ⌘P: the files of the projects at hand, by name. */
+export function openFileCandidates(rawText: string, roots: readonly { root: string; files: readonly string[] }[], own: string | undefined, limit = 40): NewTabCandidate[] {
+  const text = rawText.trim();
+  if (!text) return [];
+  return roots.flatMap(({ root, files }) => rankPaths(files, text, limit).map((path): NewTabCandidate => (
+    { key: `file:${root === own ? '' : root}:${path}`, kind: 'file', path, ...(root === own ? {} : { root }) })));
+}
+
+/** ⇧⌘P: the projects alone, all of them before a letter is typed. */
+export function projectCandidates(rawText: string, index: NewTabIndex): NewTabCandidate[] {
+  const terms = fold(rawText).split(' ').filter(Boolean);
+  return index.projects
+    .filter(({ hay, value }) => terms.every((t) => hay.includes(t) || fold(value.path).includes(t)))
+    .map(({ value: v }) => ({ key: `project:${v.path}`, kind: 'project', path: v.path, name: v.name }));
 }
 
 /** «Create a file»: the text is its name, whatever it looks like. */
@@ -416,11 +471,11 @@ export function webOnlyRows(rawText: string, index: NewTabIndex): NewTabCandidat
  * shown keep their place, so the highlighted one never changes under the
  * fingers; what arrived goes below.
  */
-export function mergeLateRows(shown: readonly NewTabCandidate[], next: readonly NewTabCandidate[]): NewTabCandidate[] {
+export function mergeLateRows(shown: readonly NewTabCandidate[], next: readonly NewTabCandidate[], max = ROWS_MAX): NewTabCandidate[] {
   const fresh = new Map(next.map((r) => [r.key, r]));
   const kept = shown.map((r) => fresh.get(r.key) ?? r);
   const have = new Set(kept.map((r) => r.key));
-  return [...kept, ...next.filter((r) => !have.has(r.key))].slice(0, Math.max(ROWS_MAX, kept.length));
+  return [...kept, ...next.filter((r) => !have.has(r.key))].slice(0, Math.max(max, kept.length));
 }
 
 /** The file name for a note, from its first line. */

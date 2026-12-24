@@ -162,8 +162,8 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
       // Il «+» della barra, che è la strada segnalata.
-      await page.getByTitle("Add pane").first().click();
-      await page.getByTestId("pane-add-menu-new-chat").first().click();
+      await page.locator('[role="main"] [data-testid="new-tab-button"]').first().click();
+      await page.getByTestId("new-tab-create-new-chat").first().click();
 
       await expect(draftTabs(page)).toHaveCount(1, { timeout: 5_000 });
       // Ben oltre la finestra della chiusura differita: se rimbalza, muore qui.

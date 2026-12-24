@@ -7,7 +7,7 @@ import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
-import { PaneAddMenu } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { openTabSheet } from '../../state/tabSheet';
 import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { ChatPanel } from './ChatPanel';
@@ -843,7 +843,6 @@ export function StandaloneChatGroup({
       onCloseImmediate={onClosePanelImmediate}
       onAddPane={handleAddPane}
       availableTypes={title ? NO_PANE_TYPES : availableTypes}
-      addMenuScope="standalone"
       groupId={gridItemKey}
       // Every top-level group (the main standalone group and any solo split
       // cells) shares the standalone scope, so tabs reorder/merge freely among
@@ -1006,6 +1005,7 @@ export function StandaloneChatGroup({
           pendingTerminalSessionId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalSessionId : undefined}
           pendingTerminalType={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalType : undefined}
           pendingNearPaneId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.nearPaneId : undefined}
+          pendingPaneRequest={pendingProjectPane}
           onPendingPaneConsumed={onPendingProjectPaneConsumed}
           onNewChat={onNewChatInProject ? (groupId?: string, opts?: { companion?: boolean }) => onNewChatInProject(projectPath, groupId, opts) : undefined}
           // Il pin della sidebar scende fin qui: dentro il progetto il menu
@@ -1215,14 +1215,7 @@ export function StandaloneChatGroup({
                     <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                   )}
                   {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <PaneAddMenu
-                    scope="standalone"
-                    onNewChat={newChatInCell}
-                    onAddPane={handleAddPane}
-                    availableTypes={availableTypes}
-                    noElectronDrag
-                    triggerVariant="tab"
-                  />}
+                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <NewTabButton onNewTab={() => { handleAddPane('browser'); }} noElectronDrag triggerVariant="tab" />}
                 </div>
               )}
             </div>

@@ -47,10 +47,10 @@ async function openProjectBoard(page: Page) {
     await row.click();
   }
   await expect(projectWindow).toBeVisible();
-  const trigger = projectWindow.locator('[data-testid="pane-add-menu-trigger"]:visible').last();
+  const trigger = projectWindow.locator('[data-testid="new-tab-button"]:visible').last();
   await trigger.scrollIntoViewIfNeeded();
   await trigger.click();
-  const item = page.getByTestId('pane-add-menu-kanban');
+  const item = page.getByTestId('new-tab-create-kanban');
   // The entry is MISSING, not slow, when the project already holds a kanban
   // pane: Board is a singleton and `availableTypesForGroup` drops the types
   // already open in the group. Waiting longer here never produced it, which is

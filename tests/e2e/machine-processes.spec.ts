@@ -264,9 +264,9 @@ test.describe("the machine's processes", () => {
       await page.keyboard.press("ControlOrMeta+k");
       await expect(search).toBeVisible({ timeout: 5_000 });
       await search.fill("Processi");
-      await expect(page.getByTestId("palette-processes")).toBeVisible({ timeout: 3_000 });
+      await expect(page.locator('[data-testid="new-tab-row"][data-value="processes"]')).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByTestId("palette-processes").click();
+    await page.locator('[data-testid="new-tab-row"][data-value="processes"]').click();
     await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
   });
 

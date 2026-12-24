@@ -10,8 +10,8 @@ import type { LatestFile } from '../../../shared/latest-file';
 import { filesApi } from '../lib/api';
 import { request } from '../lib/apiBase';
 import { familyLabelForPath } from '../lib/boardProjectsStore';
-import { buildHistoryRows } from '../lib/historyRows';
-import { indexNewTab, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
+import { buildHistoryRows, findHistoryRows, type HistoryRange, type HistoryRowKind } from '../lib/historyRows';
+import { indexNewTab, type NewTabCandidate, type NewTabIndex, type NewTabPlace, type NewTabProject } from '../lib/newtabClassify';
 import { isRealUrl } from '../state/pane/browserPaneUrl';
 import { isProjectPaneId, getProjectPathFromPaneId, isTaskWorkspacePath, useClosedTabs } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
@@ -19,6 +19,7 @@ import { pagesSnapshot, subscribeSites } from '../state/browserSiteHistory';
 import { SLASH_COMMANDS } from '../components/Chat/slashCommands';
 import { useTopics, useWorkspaceProjects } from '../contexts/TopicsContext';
 import { useDetectedScripts } from './useDetectedScripts';
+import { useFieldActions } from './useFieldActions';
 import { useInstalledAgents } from './useInstalledAgents';
 import { TERMINAL_AGENT_LABELS } from '../lib/terminalAgents';
 import { useT } from './useT';
@@ -33,18 +34,20 @@ const fileLists = new Map<string, readonly string[]>();
 const fileListeners = new Set<() => void>();
 const loading = new Set<string>();
 
-async function loadFiles(projectPath: string): Promise<void> {
-  if (loading.has(projectPath)) return;
+/** False when the server did not answer. */
+async function loadFiles(projectPath: string): Promise<boolean> {
+  if (loading.has(projectPath)) return true;
   loading.add(projectPath);
   try {
     const { files } = await filesApi.flatList(projectPath, FILES_MAX);
-    if (!Array.isArray(files)) return;
+    if (!Array.isArray(files)) return false;
     const before = fileLists.get(projectPath);
     // The same list keeps its identity, and with it the index built on it.
-    if (before && before.length === files.length && before.every((f, i) => f === files[i])) return;
+    if (before && before.length === files.length && before.every((f, i) => f === files[i])) return true;
     fileLists.set(projectPath, files);
     for (const l of fileListeners) l();
-  } catch { /* no list: the field works without the files */ } finally {
+    return true;
+  } catch { return false; /* no list: the field works without the files */ } finally {
     loading.delete(projectPath);
   }
 }
@@ -65,6 +68,27 @@ function useProjectFiles(projectPath: string | undefined): readonly string[] {
   const files = useSyncExternalStore(subscribeFiles, read, read);
   useEffect(() => { if (projectPath) void loadFiles(projectPath); }, [projectPath]);
   return files;
+}
+
+/** The files of several projects at once (⌘P). Each list is asked for when it
+ *  is first needed and joins when it lands. */
+export function useFileRoots(roots: readonly string[]): readonly { root: string; files: readonly string[]; known: boolean; failed: boolean }[] {
+  const key = roots.join('\n');
+  const [, redraw] = useState(0);
+  const [asked, setAsked] = useState<ReadonlyMap<string, boolean>>(new Map());
+  useEffect(() => subscribeFiles(() => redraw((n) => n + 1)), []);
+  useEffect(() => {
+    if (!key) return;
+    for (const root of key.split('\n')) void loadFiles(root).then((ok) => setAsked((prev) => new Map(prev).set(root, ok)));
+  }, [key]);
+  const lists = roots.map((root) => fileLists.get(root));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the lists themselves are the dependencies, and their number is that of the roots in `key`
+  return useMemo(() => (key ? key.split('\n').map((root, i) => ({ root, files: lists[i] ?? NO_FILES, known: asked.has(root) || !!lists[i], failed: asked.get(root) === false && !lists[i] })) : []), [key, asked, ...lists]);
+}
+
+/** The history alone, with its own search rule and filters (HISTORY-03, -04). */
+export function historyCandidates(index: NewTabIndex, query: string, by: { kind: HistoryRowKind | undefined; range: HistoryRange }): NewTabCandidate[] {
+  return findHistoryRows(index.sources.history, { query, kind: by.kind, range: by.range }).map((row) => ({ key: `history:${row.id}`, kind: 'history', row }));
 }
 
 // ── The file changed last ───────────────────────────────────────────────────
@@ -157,6 +181,7 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const { scripts, ready } = useDetectedScripts(projectPath ?? '');
   const projects = useNewTabProjects(projectPath);
   const agents = useInstalledAgents();
+  const actions = useFieldActions(seatPaneId);
   const latest = useLatestFile(projectPath);
 
   const chats = useMemo(() => Object.values(topics)
@@ -177,8 +202,9 @@ export function useNewTabIndex({ projectPath, seatPaneId, canConvert }: {
   const index = useMemo(() => indexNewTab({
     chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert,
     places: words.places, historyWords: words.history, slashCommands: COMMANDS,
+    actions,
     // «Claude» alone is what people call Claude Code, and «Kimi» Kimi Code.
     agents: (agents ?? []).map((id) => ({ id, words: [id, TERMINAL_AGENT_LABELS[id], id.replace(/-code$/, '')] })),
-  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents]);
+  }), [chats, projects, files, scripts, tabs, visits, history, projectPath, canConvert, words, agents, actions]);
   return { index, projects, agents, latest, scriptsKnown: ready || !projectPath };
 }

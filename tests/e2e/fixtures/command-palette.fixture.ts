@@ -8,8 +8,7 @@ export class CommandPalettePage {
   }
 
   get searchInput() {
-    // A text field on the desktop, a search field on a phone (MOBILE-CHROME-13).
-    return this.overlay.getByRole("textbox").or(this.overlay.getByRole("searchbox"));
+    return this.overlay.getByTestId("browser-new-tab-input");
   }
 
   async open() {

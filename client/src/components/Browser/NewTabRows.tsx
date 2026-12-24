@@ -4,6 +4,7 @@
  */
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { MarkWords } from '../Shared/MarkWords';
 import { Button } from '../../ui/primitives/Button';
 import { ACTIVE_TEXT } from '../../lib/popoverStyles';
 
@@ -21,6 +22,12 @@ export interface NewTabRow {
   kind: string;
   value: string;
   run: () => void;
+  /** The keys that do the same thing from anywhere. */
+  keys?: string;
+  /** The searched words to mark in the text. */
+  mark?: string;
+  /** Reads ahead what the choice will need, once it is the highlighted one. */
+  warm?: () => void;
   /** A page seen: takes its site out of the history. */
   forget?: () => void;
 }
@@ -97,10 +104,11 @@ export function NewTabOption({ row, id, active, enterLabel, modLabel, forgetLabe
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-prose text-app-text @max-xl/newtab:whitespace-normal @max-xl/newtab:break-words ${row.mono ? 'font-mono' : ''}`}>
           {row.verb && <span className="font-semibold">{row.verb} </span>}
-          {row.text}
+          {row.mark ? <MarkWords text={row.text} query={row.mark} /> : row.text}
         </span>
         {row.detail && <span className="block truncate text-mini text-app-text-muted">{row.detail}</span>}
       </span>
+      {row.keys && <span className="flex @max-xl/newtab:hidden"><KeyHint>{row.keys}</KeyHint></span>}
       {active
         ? <span className="flex @max-xl/newtab:hidden"><KeyHint on>{enterLabel}</KeyHint></span>
         : row.chat && <span className="flex gap-1 @max-xl/newtab:hidden"><KeyHint>{modLabel}</KeyHint><KeyHint>{enterLabel}</KeyHint></span>}

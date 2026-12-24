@@ -17,6 +17,7 @@
  * Also owns the `open-all-boards` custom event listener.
  */
 
+import { openNewTab } from '../lib/openNewTab';
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { isDesktop, isTauri } from '../lib/shell';
@@ -27,7 +28,6 @@ import type { Topic } from '../types';
 import { undo as undoUndo, redo as undoRedo, isTextInputFocused, isRawKeySurfaceFocused } from '../contexts/UndoContext';
 import { cancelLatestPendingClose } from '../contexts/PendingActionContext';
 import { isProjectPaneId, getProjectPathFromPaneId, sessionKeyForPaneId, type ClosedTabRecord } from '../state/pane/adapters';
-import { OPEN_ADD_PALETTE_EVENT } from '../components/Shared/PaneAddMenu';
 import { arrowDirection, cellBoxesOnScreen, neighborCell } from '../components/Layout/splitKeyboard';
 import type { ZoomScope } from '../components/Layout/zoomScope';
 import { paneZoomActions } from '../state/paneZoom';
@@ -80,9 +80,10 @@ export interface UseKeyboardShortcutsArgs {
   topics: Record<string, Topic>;
   focusedProjectPath: string | undefined;
   showSearch: boolean;
+  searchScope: 'all' | 'files' | 'projects' | 'history';
   showNewTopic: false | { projectPath?: string };
   showShortcuts: boolean;
-  showFileSearch: false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string };
+  showFileSearch: false | { projectPaths: string[]; query?: string };
   /** Paid New Chat gate — when false, ⌘⇧N (New Topic modal) is inert (mirrored into a ref). */
   // Stable callbacks (must not change identity each render).
   handleClosePanel: (topicId: string) => void;
@@ -102,10 +103,10 @@ export interface UseKeyboardShortcutsArgs {
   /** Palette scope — ⌘K apre 'all', ⌘⇧P apre 'projects' (salta a un progetto). */
   // 'history' is a scope the palette can be in but no shortcut opens directly:
   // the setter still has to admit it, or the two types stop matching.
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
+  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowNewTopic: Dispatch<SetStateAction<false | { projectPath?: string }>>;
   setShowShortcuts: Dispatch<SetStateAction<boolean>>;
-  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; mode: 'name' | 'content'; query?: string }>>;
+  setShowFileSearch: Dispatch<SetStateAction<false | { projectPaths: string[]; query?: string }>>;
 }
 
 /**
@@ -152,6 +153,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
   const closedTabsRef = useRef(args.closedTabs);
   const modalsRef = useRef({
     showSearch: args.showSearch,
+    searchScope: args.searchScope,
     showNewTopic: args.showNewTopic,
     showShortcuts: args.showShortcuts,
     showFileSearch: args.showFileSearch,
@@ -165,6 +167,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
   useEffect(() => {
     modalsRef.current = {
       showSearch: args.showSearch,
+      searchScope: args.searchScope,
       showNewTopic: args.showNewTopic,
       showShortcuts: args.showShortcuts,
       showFileSearch: args.showFileSearch,
@@ -200,18 +203,17 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       return [...new Set(Object.values(topicsRef.current).map(t => t.projectPath).filter(Boolean))] as string[];
     };
 
-    /** ⌘P = per nome, ⇧⌘F = nel contenuto. Stessa superficie, due modi. */
-    const toggleFileSearch = (mode: 'name' | 'content') => {
-      setShowFileSearch(prev => {
-        // Premere l'altro tasto mentre è già aperta CAMBIA modo invece di
-        // chiudere: chiudere e riaprire per passare da nome a contenuto è
-        // esattamente l'attrito che questa superficie unica toglie.
-        if (prev) return prev.mode === mode ? false : { ...prev, mode };
-        // With no project anywhere the surface still opens and SAYS so
-        // (`FileSearch`): returning false here made ⌘P and ⌘F do nothing and
-        // say nothing: looking broken, which the fallback above exists to avoid.
-        return { projectPaths: searchProjectPaths(), mode };
-      });
+    /** ⌘F's fallback and ⇧⌘F: the text of the files. With no project anywhere the
+     *  surface still opens and says so, instead of a key that does nothing. */
+    const toggleFileSearch = () => {
+      setShowSearch(false);
+      setShowFileSearch((prev) => (prev ? false : { projectPaths: searchProjectPaths() }));
+    };
+    /** The field over the page: the same key closes it, another key changes its list. */
+    const toggleField = (scope: 'all' | 'files' | 'projects') => {
+      setShowFileSearch(false);
+      setSearchScope(scope);
+      setShowSearch((prev) => !prev || modalsRef.current.searchScope !== scope);
     };
 
     // Right-⌘ TAP (press & release, alone) → focus the task composer. Armed by
@@ -278,47 +280,31 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         }
       }
 
-      // ⌘K — command palette (everything: topics, messages, files, actions).
-      // Deliberately NOT gated on text-input focus: the palette is reachable
-      // from anywhere, including a focused terminal (matches the old behavior).
+      // ⌘K: the field over the page. Not gated on a text field in focus: it is
+      // reachable from anywhere, a terminal included.
       if (isMod && e.key === 'k') {
         e.preventDefault();
-        setSearchScope('all');
-        setShowSearch(prev => !prev);
+        toggleField('all');
         return;
       }
 
-      // ⌘N — the centered "New…" add palette (the sidebar header's "+").
-      // Event-based so the palette state stays inside <PaneAddMenu> — same
-      // pattern as topics:open-project-picker. (Moved off ⌘J: ⌘N is the
-      // natural "new" key; the desktop shell (Tauri) has no ⌘N of its own, so
-      // the preventDefault leaves it to us. In a plain browser tab the browser
-      // owns ⌘N; the desktop app is the primary target.) ⌘⇧N keeps the New
-      // Topic modal.
+      // ⌘N is ⌘T by its other name: a new tab with the field (NEWTAB-ARC-06).
+      // ⌘⇧N keeps the New Topic form.
       if (isMod && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
         if (e.shiftKey) {
           setShowNewTopic({});
           return;
         }
-        window.dispatchEvent(new CustomEvent(OPEN_ADD_PALETTE_EVENT));
+        openNewTab();
         return;
       }
 
-      // ⌘T — UNA CHAT NUOVA, secca. La stessa convenzione di ogni browser (e di
-      // Dia, da cui arriva la richiesta): ⌘T apre la cosa che apri di più, senza
-      // chiedere quale. ⌘N resta la palette «New…», che serve quando la cosa da
-      // aprire NON è una chat — le due non si sostituiscono, si dividono il
-      // lavoro: la scorciatoia secca per il 90% dei casi, la lista per il resto.
-      //
-      // Passa dal bus `topics:new-chat` che App già ascolta (lo usa il rimando
-      // «nuova chat» del composer): nessuna callback nuova da tenere stabile, e
-      // un solo punto in cui «crea una chat» è definito.
-      //
-      // `!e.shiftKey`: ⌘⇧T è «riapri la tab chiusa», e sta più sotto.
+      // ⌘T: a new tab, as in every browser. A chat is the same keys as before: the
+      // field has the caret, so ⌘T, the words, Enter. ⌘⇧T, below, reopens a tab.
       if (isMod && !e.shiftKey && (e.key === 't' || e.key === 'T')) {
         e.preventDefault();
-        window.dispatchEvent(new CustomEvent('topics:new-chat'));
+        openNewTab();
         return;
       }
 
@@ -332,8 +318,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // il più specifico viene prima.
       if (isMod && e.shiftKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
-        setSearchScope('projects');
-        setShowSearch(prev => !prev);
+        toggleField('projects');
         return;
       }
 
@@ -345,7 +330,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // ciò che dichiara. `preventDefault` sempre, o si apre la stampa.
       if (isMod && !e.shiftKey && e.key === 'p') {
         e.preventDefault();
-        toggleFileSearch('name');
+        toggleField('files');
         return;
       }
 
@@ -357,7 +342,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // by-name search open it switches to contents without closing (SRC-02).
       if (isMod && e.shiftKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
-        toggleFileSearch('content');
+        toggleFileSearch();
         return;
       }
 
@@ -387,7 +372,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         // the cursor is in ITS field, and a bar opened behind it would be a
         // bar nobody sees.
         if (modalsRef.current.showFileSearch) {
-          toggleFileSearch('content');
+          toggleFileSearch();
           return;
         }
         // A modal open (settings, palette): no bar behind it, and (the
@@ -399,7 +384,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
         // (FIND-03).
         if (openFind(paneId, { fromPage: e.target === window })) return;
         if (runFindFallback(paneId)) return;
-        toggleFileSearch('content');
+        toggleFileSearch();
         return;
       }
 

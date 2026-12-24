@@ -118,7 +118,7 @@ async function openTestProject(page: Page) {
 /** Opens the project's board from a «+» menu (the hardened walk lives in `openAddMenuItem`). */
 async function openProjectBoard(page: Page) {
   await openTestProject(page);
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

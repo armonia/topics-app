@@ -439,7 +439,7 @@ test.describe("split, from zero", () => {
       await page.screenshot({ path: test.info().outputPath("project-title-hover-1440.png") });
 
       // No "+" on the title: the project's row in the column has it.
-      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("pane-add-menu-trigger")).toHaveCount(0);
+      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("new-tab-button")).toHaveCount(0);
 
       // The title drags into a split: from the left of a chat to its right.
       await openBeside(page, a.name, /^(Apri a destra|Open on the right)$/);
@@ -758,7 +758,7 @@ test.describe("split, from zero", () => {
         toggle: `${HEAD} [data-testid="sidebar-collapse"]`,
         bell: `${HEAD} [data-testid="inbox-button"]`,
         search: `${HEAD} [aria-label="Search, open the command palette"]`,
-        add: `${HEAD} [data-testid="pane-add-menu-trigger"]`,
+        add: `${HEAD} [data-testid="new-tab-button"]`,
       };
       const look = () => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([k, sel]) => {
         const el = document.querySelector(sel)!;

@@ -30,10 +30,10 @@ hermetic(test);
  */
 test.describe.serial("Composer — memoria del modello sulle chat nuove", () => {
   async function openNewChat(page: import("@playwright/test").Page) {
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    const menu = page.getByTestId("pane-add-menu");
+    await page.getByTestId("new-tab-button").first().click();
+    const menu = page.getByTestId("new-tab-create");
     await expect(menu).toBeVisible({ timeout: 5000 });
-    await menu.getByTestId("pane-add-menu-new-chat").click();
+    await menu.getByTestId("new-tab-create-new-chat").click();
   }
 
   test("la scelta resta sulla bozza e la eredita la chat nuova dopo", async ({ page, request }) => {

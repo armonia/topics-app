@@ -72,8 +72,8 @@ test.describe("floating browser window over a browser pane", () => {
     // A browser pane first (a browser opened inside a chat goes to the chat's
     // window, so the pane is made before the chat), then the chat beside it on
     // the LEFT: the window floats at the bottom right, over the pane.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-browser").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-browser").click();
     // The stubbed context already reports its page, so no address is typed:
     // the pane loads it by itself.
     await expect(page.locator(`[data-browser-frame-for]:not([data-browser-frame-for="${ctx}"]) iframe`)).toBeAttached({ timeout: 15_000 });

@@ -295,7 +295,7 @@ test.describe("agents' context and feature map", () => {
     await page.keyboard.press("ControlOrMeta+k");
     await expect(search).toBeVisible({ timeout: 5_000 });
     await search.fill("Funzionalità");
-    await page.getByTestId("palette-features").click();
+    await page.locator('[data-testid="new-tab-row"][data-value="features"]').click();
     await expect(page.getByTestId("features-pane")).toHaveCount(1);
     await expect(page.getByTestId("pane-tab-__features__")).toHaveCount(1);
   });
@@ -467,7 +467,7 @@ test.describe("agents' context and feature map", () => {
     const search = page.getByPlaceholder(/Cerca topic/);
     await expect(search).toBeVisible({ timeout: 5_000 });
     await search.fill("Funzionalità");
-    await expect(page.getByTestId("palette-features")).toHaveCount(0);
+    await expect(page.locator('[data-testid="new-tab-row"][data-value="features"]')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { Search } from 'lucide-react';
 import {
   TITLE_INSET_WITH_CONTROLS_MAC,
@@ -10,7 +10,8 @@ import {
 import { windowChrome } from '../lib/shell/windowChrome';
 import { DRAG_REGION, NO_DRAG_REGION } from '../lib/shell/dragRegion';
 import { WindowControls } from '../components/Shared/WindowControls';
-import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
+import { NewTabButton } from '../components/Shared/NewTabButton';
+import { openNewTab } from '../lib/openNewTab';
 import { SidebarToggleButton } from '../components/Shared/SidebarToggleButton';
 import { shortcut, usesCtrl } from '../lib/shortcutLabel';
 import { GLYPH_KBD_PADDING, ROW_INSET, ROW_PX, TAB_BUTTON, TAB_BUTTON_SQUARE, chromeRowPx, tabButton } from '../lib/selectionStyles';
@@ -35,10 +36,8 @@ interface SidebarHeaderProps {
   tabStrip: boolean;
   topicsMenu: TopicsMenuState;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
+  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
-  handleQuickCreateTopic: () => unknown;
-  handleStandaloneAddPane: ComponentProps<typeof PaneAddMenu>['onAddPane'];
   /** Collapses the column: the toggle before the bell, with the mouse. */
   onToggleSidebar: () => void;
 }
@@ -47,7 +46,7 @@ interface SidebarHeaderProps {
  *  search and the add menu. */
 export function SidebarHeader({
   isMobile, tabStrip, topicsMenu, onWSMessage,
-  setSearchScope, setShowSearch, handleQuickCreateTopic, handleStandaloneAddPane,
+  setSearchScope, setShowSearch,
   onToggleSidebar,
 }: SidebarHeaderProps) {
   const tr = useT();
@@ -90,16 +89,12 @@ export function SidebarHeader({
     </button>
   );
   const sidebarAddMenu = (
-    <PaneAddMenu
-      scope="standalone"
-      presentation="palette"
-      onNewChat={() => handleQuickCreateTopic()}
-      onAddPane={handleStandaloneAddPane}
-      triggerTitle={`New (${shortcut('N')})`}
+    <NewTabButton
+      onNewTab={openNewTab}
+      triggerTitle={`${tr('newTab.title')} (${shortcut('T')})`}
       triggerVariant="header"
-      // Same reason as the `<kbd>` of Search just above: where the modifier is
-      // Ctrl the hint does not fit in the row, and the `title` already says it.
-      triggerKbd={usesCtrl ? undefined : shortcut('N')}
+      // Where the modifier is Ctrl the hint does not fit in the row; the title says it.
+      triggerKbd={usesCtrl ? undefined : shortcut('T')}
     />
   );
 

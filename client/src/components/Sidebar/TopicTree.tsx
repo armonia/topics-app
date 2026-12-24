@@ -18,7 +18,7 @@ import {
 } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
 import { PendingActionProgressOverlay } from '../Shared/PendingActionProgressOverlay';
-import { PaneAddMenu, PaneAddMenuItems } from '../Shared/PaneAddMenu';
+import { NewTabButton } from '../Shared/NewTabButton';
 import { TopicItem } from './TopicItem';
 import { createPaneId, getProjectPathFromPaneId, getTerminalSessionFromPaneId, pinKeyFromPaneId, resolvePinnedBrowserOrigin, useClosedTabs, type BrowserOrigin } from '@/state/pane/adapters';
 import { PinnedTiles, type PinnedExternalTouch, type PinnedTileMeta } from './PinnedTiles';
@@ -569,11 +569,6 @@ export function TopicTree({
   const tr = useT();
   const toast = useToast();
   const hubPresent = useHubEverRead();
-  // Claude "yolo" toggle state lives inside <PaneAddMenu> now (via
-  // useClaudeSkipPermissions in PaneAddMenuItems). No longer threaded
-  // through here. The legacy `projectAddMenu` / `addBtnRef` state is
-  // also gone — the canonical <PaneAddMenu> component owns its own
-  // button ref and open/close state.
   const [projectContextMenu, setProjectContextMenu] = useState<{ x: number; y: number; projectPath: string; projectName: string; allArchived: boolean; unseenSubjects: string[]; pinned: boolean; muted: boolean; closeTab?: () => void; forgetClosed?: () => void } | null>(null);
   // IL PROGETTO CHE SI STA CONDIVIDENDO. Da 20260816230500 un progetto e' una
   // risorsa condivisibile: condividerlo apre i suoi task senza scrivere una
@@ -2019,7 +2014,7 @@ export function TopicTree({
         if (!sfissa || !sfissaDalDito(x, y) || !pinnedIds.has(key)) return;
         sfissaConRete(key, sfissa);
       }}
-      // Il «+» della tessera: la STESSA `PaneAddMenu` della riga del progetto,
+      // Il «+» della tessera: lo STESSO tasto della riga del progetto,
       // con gli stessi callback. Solo per i progetti — sono l'unica cosa
       // fissabile che contiene tab: un «+» su una chat fissata non avrebbe
       // niente da creare dentro. Su touch niente, come per la riga: lì il menu
@@ -2045,12 +2040,7 @@ export function TopicTree({
          */
         const pp = item.projectPath;
         return (
-          <PaneAddMenu
-            scope="project"
-            onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-            onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-            triggerTitle="Aggiungi al progetto"
-          />
+          <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
         );
       }}
       // Serve a disegnare l'anteprima con la cosa VERA, e quindi deve cercare
@@ -2937,8 +2927,6 @@ function TerminalSidebarItem({ session: s, isFocused, isOpen, notificationCount 
 interface TouchProjectAddMenuProps {
   pp: string;
   allArchived: boolean;
-  // Note: claudeSkipPermissions state is owned inside PaneAddMenuItems via
-  // useClaudeSkipPermissions(); we don't thread it through here anymore.
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
   onArchiveProject?: (projectPath: string, archive: boolean) => Promise<boolean>;
@@ -2977,14 +2965,12 @@ function TouchProjectAddMenu({ pp, allArchived, onNewTopicInProject, onAddProjec
         <Plus size={14} />
       </button>
       <DropdownPortal open={open} anchorRef={overflowBtnRef} onClose={close}>
-        {/* Add-pane rows: same shared component as the desktop "+" menu so a
-            new pane type added to PANE_CONFIG appears here automatically. */}
-        <PaneAddMenuItems
-          scope="project"
-          onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-          onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-          onClose={close}
-        />
+        {onAddProjectPane && (
+          <button onClick={(e) => { e.stopPropagation(); onAddProjectPane(pp, 'browser'); close(); }} className={POPOVER_ITEM} data-testid="project-new-tab">
+            <Plus size={14} className="flex-shrink-0" />
+            <span className="flex-1 text-left">{tr('newTab.title')}</span>
+          </button>
+        )}
         {/* Divider before project-level actions — only when both halves render. */}
         {hasAddItems && hasProjectActions && <div className="h-px bg-app-border mx-2 my-1" />}
         {/* `POPOVER_ITEM`, non le sue classi ricopiate: erano la stessa stringa
@@ -3093,6 +3079,7 @@ function ProjectRowActions({
   onNewTopicInProject?: (projectPath: string) => void;
   onAddProjectPane?: (projectPath: string, type: PaneType, subType?: string) => void;
 }) {
+  const tr = useT();
   const archiveStatus = usePendingActionStatus(allArchived ? null : `archive-project:${pp}`);
   const forgetStatus = usePendingActionStatus(onForgetClosed ? `forget-closed:${paneId}` : null);
   const status = archiveStatus ?? forgetStatus;
@@ -3115,12 +3102,7 @@ function ProjectRowActions({
           isExpanded && (
             /* Same canonical add-pane affordance as the top tab bar's "+" —
                single component, single rendering contract. */
-            <PaneAddMenu
-              scope="project"
-              onNewChat={onNewTopicInProject ? () => onNewTopicInProject(pp) : undefined}
-              onAddPane={onAddProjectPane ? (type, subType) => onAddProjectPane(pp, type, subType) : undefined}
-              triggerTitle="Add to project"
-            />
+            <NewTabButton onNewTab={() => { onAddProjectPane?.(pp, 'browser'); }} triggerTitle={tr('sidebar.newInProject')} />
           )
         )
       )}
