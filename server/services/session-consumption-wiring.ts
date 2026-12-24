@@ -8,7 +8,7 @@ import type { AppContext } from "../types";
 import { listSessionCliPids } from "../providers/session-pids";
 import { readNativeUsage } from "../providers/native-usage-registry";
 import { listNativeCommands } from "../lib/native-command-registry";
-import { fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
+import { detachedSessionPids, fleetCpuCores, getFleetUsage, lastFleetTable, resolveFleetRoots, responsiblePid } from "../lib/fleet-usage";
 import { listTerminalOwners } from "../routes/terminal";
 import { listSessionOwnedProcesses, listUnownedScriptPids } from "../routes/processes";
 import { createTaskService } from "./tasks";
@@ -62,7 +62,8 @@ export function liveConsumptionDeps(ctx: AppContext): ConsumptionDeps {
       }));
     },
     terminals: () => listTerminalOwners(),
-    cliPids: () => listSessionCliPids(),
+    // The CLI of each chat, plus what a chat left detached: both are heads of trees billed to it.
+    cliPids: () => [...listSessionCliPids(), ...[...detachedSessionPids()].flatMap(([sessionKey, pids]) => pids.map((pid) => ({ sessionKey, pid })))],
     nativeCommands: () => listNativeCommands().map((c) => ({ sessionKey: c.sessionKey, pid: c.pid })),
     scriptOwners: () => listSessionOwnedProcesses(),
     unownedScripts: () => listUnownedScriptPids(),

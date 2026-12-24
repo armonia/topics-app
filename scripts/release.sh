@@ -113,8 +113,11 @@ cmd_build() {
   if [ -f "$BUNDLE_CACHE/$key/index.html" ]; then
     out="$BUNDLE_CACHE/$key"; say "bundle di ${sha:0:10} dalla cache ($key)"
   else
+    # The build of Topics itself waits its turn like any heavy command of the machine (fails open).
+    local lease; lease=$(TOPICS_HEAVY_MAX_WAIT_MS=1800000 "$bun" "$d/scripts/heavy-slot.ts" acquire "release build" --pid $$ 2>>"$LOG") || lease=""
     ( cd "$d/client" && "$bun" x tsc -b && "$bun" x vite build --outDir ../.bundle --emptyOutDir ) >>"$LOG" 2>&1 \
       || fail "build del client"
+    [ -z "$lease" ] || "$bun" "$d/scripts/heavy-slot.ts" release "$lease" >>"$LOG" 2>&1 || true
     out="$d/.bundle"
   fi
   # The previous release's public/ goes first, so the chunks the open windows still load

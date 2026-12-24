@@ -1419,6 +1419,7 @@ const EN = {
   'chat.taskWork.failed': '{n} failed',
   'chat.taskWork.files': '{n} files',
   'chat.taskWork.summaryTitle': 'The agent work of this turn. Click to open it.',
+  'chat.turnQueued': 'This Mac is full: this chat is in line and starts by itself. A message you write goes out at once.',
   'chat.queue.waiting': 'to send',
   'chat.queue.waitingTitle': 'Not sent yet. It goes out when the current turn ends.',
   'chat.queue.sendNow': 'Send now',

@@ -1,6 +1,7 @@
 /**
  * task-dispatcher-tick.ts: the dispatch pass over one board.
  */
+import { MACHINE_TURNS_FULL } from "./task-dispatcher-resume";
 import { UNASSIGNED_PROJECT_ID, type Task } from "./tasks";
 import { MAX_FANOUT, UNRESOLVED_PROJECT_PARK_REASON } from "../../shared/board";
 import { publishDispatchBlock } from "./dispatch-block-signal";
@@ -448,7 +449,8 @@ export function createTick(ctx: DispatcherCtx) {
     // Read once because the question is about the machine, not the card, and
     // because one reading per tick is what makes "nothing starts this round"
     // a single verdict instead of N cards racing the same load average.
-    const pressure = resourceFloor || daySpendBlock ? null : ctx.admission.pressureBlock();
+    // The turn ceiling counts chats too, so a new card waits for them as well.
+    const pressure = resourceFloor || daySpendBlock ? null : ctx.admission.pressureBlock() ?? (deps.machineTurns?.full() ? MACHINE_TURNS_FULL : null);
     const floorBlock = resourceFloor ?? daySpendBlock ?? pressure;
     // WHAT HOLDS THE WHOLE QUEUE, published where the card mapper can read it
     // (no row records these three: they are about the machine) and turned into

@@ -1,0 +1,187 @@
+/**
+ * THE MACHINE-WIDE CEILING ON TURNS WORKING TOGETHER.
+ *
+ * On 24/12 53 chats and cards worked at once on a 12-core Mac, load 90: new
+ * cards had a brake, while a chat resumed after a restart or woken by a
+ * sub-agent, a mail or a cron always started. This is the one count of the
+ * turns open on this machine, chats included.
+ *
+ * - A person's message never asks: it always starts.
+ * - A turn that starts BY ITSELF asks `admit` and waits in line (FIFO) while
+ *   the machine is over the ceiling: too many turns open, or too much load per
+ *   core. The chat says so (`onQueued`).
+ * - Admissions go out in GROUPS (`waveSize` every `waveMs`): after a restart
+ *   the chats come back a few at a time, not all in the same second.
+ *
+ * PROGRESS IS GUARANTEED: with nothing open the head of the line starts whatever
+ * the load says (an outside load must not stall everything), and a waiter older
+ * than `maxWaitMs` starts with the next group (a parent blocked on its own
+ * child must not deadlock the line).
+ *
+ * A turn the CLI opens by itself (its own cron, a Monitor) cannot be held: it
+ * has already started. It is counted, so the others wait for it.
+ */
+
+export interface TurnCeilingConfig {
+  /** Turns open together above which self-started ones wait. */
+  maxActive: number;
+  /** 1-minute load per core, as a percentage, above which self-started ones wait. */
+  loadCeilingPct: number;
+  /** Self-started turns admitted per group. */
+  waveSize: number;
+  /** Length of a group's window. */
+  waveMs: number;
+  /** A waiter older than this starts with the next group, over the ceiling or not. */
+  maxWaitMs: number;
+  /** An admission not yet visible among the open turns holds its place this long. */
+  reservationMs: number;
+  /** How often the line is looked at again while somebody waits. */
+  pollMs: number;
+}
+
+/** The knobs from the core count. `TOPICS_MAX_ACTIVE_TURNS` overrides the ceiling (0 = off, decided at boot). */
+export function turnCeilingDefaults(cores: number, env: Record<string, string | undefined> = process.env): TurnCeilingConfig {
+  const c = Math.max(1, Math.floor(cores) || 1);
+  const raw = env.TOPICS_MAX_ACTIVE_TURNS;
+  const asked = raw == null || raw.trim() === "" ? NaN : Number(raw);
+  const maxActive = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : Math.max(2, c);
+  return {
+    maxActive,
+    loadCeilingPct: 150,
+    waveSize: Math.max(2, Math.round(c / 3)),
+    waveMs: 30_000,
+    maxWaitMs: 20 * 60_000,
+    reservationMs: 60_000,
+    pollMs: 2_000,
+  };
+}
+
+export interface TurnCeilingDeps {
+  now?: () => number;
+  /** Sessions with a turn open right now, a person's and a machine's alike. */
+  activeSessions: () => Iterable<string>;
+  /** 1-minute load divided by the cores, or null when not measured (never blocks). */
+  loadPerCore: () => number | null;
+  /** A session entered or left the line. */
+  onQueued?: (sessionKey: string, queued: boolean) => void;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+}
+
+export interface TurnCeiling {
+  /** Resolves when the session's self-started turn may start. */
+  admit(sessionKey: string): Promise<void>;
+  /** Admits at once if it may, without ever queueing. */
+  tryAdmit(sessionKey: string): boolean;
+  /** Why a new self-started turn would wait now, or null. */
+  full(): string | null;
+  /** The sessions in line, first one first. */
+  queued(): string[];
+  /** Looks at the line again (a turn closed, the load moved). */
+  pump(): void;
+  stop(): void;
+}
+
+interface Waiter { sessionKey: string; since: number; resolve: () => void; promise: Promise<void> }
+
+export function createTurnCeiling(deps: TurnCeilingDeps, config: TurnCeilingConfig): TurnCeiling {
+  const now = deps.now ?? (() => Date.now());
+  const setTimer = deps.setTimer ?? ((fn, ms) => { const t = setTimeout(fn, ms); (t as { unref?: () => void }).unref?.(); return t; });
+  const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  const line: Waiter[] = [];
+  const reserved = new Map<string, number>();
+  let wave: number[] = [];
+  let timer: unknown = null;
+
+  /** Open turns plus admissions not open yet. */
+  function occupied(): Set<string> {
+    const open = new Set(deps.activeSessions());
+    const t = now();
+    for (const [sk, at] of reserved) {
+      // Seen open (counted by the ledger from now on) or never born: the place is given back.
+      if (open.has(sk) || t - at > config.reservationMs) reserved.delete(sk);
+    }
+    for (const sk of reserved.keys()) open.add(sk);
+    return open;
+  }
+
+  function full(): string | null {
+    const n = occupied().size;
+    if (n === 0) return null;
+    if (n >= config.maxActive) return `${n} turns already working (ceiling ${config.maxActive})`;
+    const load = deps.loadPerCore();
+    if (load != null && load * 100 > config.loadCeilingPct) return `load ${load.toFixed(1)} per core`;
+    return null;
+  }
+
+  function waveRoom(): boolean {
+    const t = now();
+    wave = wave.filter((at) => t - at < config.waveMs);
+    return wave.length < config.waveSize;
+  }
+
+  function grant(sessionKey: string): void {
+    reserved.set(sessionKey, now());
+    wave.push(now());
+  }
+
+  /** A session already open or already admitted takes no new place. */
+  const holdsPlace = (sessionKey: string): boolean => occupied().has(sessionKey);
+
+  function pump(): void {
+    while (line.length > 0) {
+      const head = line[0]!;
+      const already = holdsPlace(head.sessionKey);
+      if (!already && (!waveRoom() || (full() != null && now() - head.since < config.maxWaitMs))) break;
+      line.shift();
+      if (!already) grant(head.sessionKey);
+      deps.onQueued?.(head.sessionKey, false);
+      head.resolve();
+    }
+    arm();
+  }
+
+  function arm(): void {
+    if (line.length === 0) {
+      if (timer != null) { clearTimer(timer); timer = null; }
+      return;
+    }
+    if (timer != null) return;
+    timer = setTimer(() => { timer = null; pump(); }, config.pollMs);
+  }
+
+  function tryAdmit(sessionKey: string): boolean {
+    if (holdsPlace(sessionKey)) return true;
+    if (line.length > 0 || !waveRoom() || full() != null) return false;
+    grant(sessionKey);
+    return true;
+  }
+
+  return {
+    tryAdmit,
+    admit(sessionKey) {
+      const waiting = line.find((w) => w.sessionKey === sessionKey);
+      if (waiting) return waiting.promise;
+      if (tryAdmit(sessionKey)) return Promise.resolve();
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => { resolve = r; });
+      line.push({ sessionKey, since: now(), resolve, promise });
+      deps.onQueued?.(sessionKey, true);
+      arm();
+      return promise;
+    },
+    full,
+    queued: () => line.map((w) => w.sessionKey),
+    pump,
+    stop() {
+      if (timer != null) { clearTimer(timer); timer = null; }
+      line.length = 0;
+      reserved.clear();
+    },
+  };
+}
+
+let shared: TurnCeiling | null = null;
+/** The server's ceiling, set once at boot. Null (tests, tools): nothing waits. */
+export function sharedTurnCeiling(): TurnCeiling | null { return shared; }
+export function setSharedTurnCeiling(ceiling: TurnCeiling | null): void { shared = ceiling; }

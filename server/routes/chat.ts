@@ -47,6 +47,8 @@ import { isInternalRequest } from "../lib/abort-cause";
 import { chatTurnOrigin, isMachineBody, isPersonSender } from "../lib/chat-turn-origin";
 import { quietSkip } from "../lib/quiet-mode";
 import { holdUntilResumed, projectIdOfTopic, turnGate } from "../services/turn-gate";
+import { sharedTurnCeiling } from "../services/turn-ceiling";
+import { holdAtCeiling } from "../lib/turn-ceiling-door";
 import { agentAuthOk } from "../lib/agent-auth";
 import { getSubagentBySessionKey, isAdoptedSubagent } from "../lib/subagent-store";
 import { stopTurnBodyOf } from "../lib/turn-body-flush";
@@ -755,6 +757,23 @@ export function createChatRouter(ctx: AppContext, deps: ChatDeps, browserService
       if (!adottaTurnoVivo && quietSkip("chat turns")) {
         console.log(`[HTTP] POST /api/chat 202 — turn not started on ${sessionKey}: quiet mode`);
         return json({ held: true, code: "quiet" }, 202);
+      }
+
+      // MACHINE CEILING: a turn that starts by itself waits for room on the Mac; a person's message never does.
+      // A card's turn (`dispatched`) is gated by the dispatcher, which knows who asked for it.
+      if (!adottaTurnoVivo && !dispatched
+          && (!sentByPerson || chatTurnOrigin({ internal: isInternalRequest(req), sentByAgent, channelSender: senderTrusted && sender?.owner !== true, body }).kind === "automation")) {
+        const last = messages[messages.length - 1];
+        const replayBody = JSON.stringify({ ...body, ...(sentByAgent ? { fromAgent: true } : {}), ...(sentByPerson ? {} : { origin: "automation" }) });
+        const parked = await holdAtCeiling({
+          ceiling: sharedTurnCeiling(), sessionKey, internal: isInternalRequest(req),
+          key: idempotencyKey ?? (typeof last?.content === "string" ? last.content : ""),
+          resend: () => resendHeldChat(sessionKey, replayBody),
+        });
+        if (parked) {
+          console.log(`[HTTP] POST /api/chat 202 — turn waits its place on ${sessionKey}: the machine is full`);
+          return json({ held: true, code: "machine_busy" }, 202);
+        }
       }
 
       // SAVING PHASE: a message the app's composer sent from a chat of a non-work project asks first.
