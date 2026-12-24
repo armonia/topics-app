@@ -42,7 +42,6 @@ pub struct BrainPort(pub Arc<dyn Brain>);
 /// What Bun kept in the memory of this area.
 pub struct VoiceCalls {
     http: Arc<dyn http::Http>,
-    #[cfg_attr(not(test), allow(dead_code))]
     dialer: Arc<dyn bridge::LineDialer>,
     env: Env,
     keys: stt::KeyVerdicts,
@@ -108,7 +107,7 @@ pub fn install(app: &Arc<App>) {
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    routes::router(app.services.get::<VoiceCalls>())
+    routes::router(app.clone())
 }
 
 pub fn start(_app: &Arc<App>) {}

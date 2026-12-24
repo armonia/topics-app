@@ -5,17 +5,19 @@ use std::sync::Arc;
 use axum::body::{to_bytes, Body};
 use axum::extract::Request;
 use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::Response;
-use axum::routing::{any, get, post};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::{Ctx, Reply};
 use topics_server_voice_call::config::VOICE_BRIDGE_PATH;
 use topics_server_voice_call::js::{slice_units, trim};
+use topics_server_voice_call::socket::{self, WebSocketUpgrade, WebSocketUpgradeRejection};
 
 use super::http::HttpRequest;
 use super::stt::{self, Audio, MAX_STT_BYTES};
-use super::VoiceCalls;
+use super::{bridge, BrainPort, VoiceCalls};
+use crate::App;
 
 /// `maxRequestBodySize` of Bun's front door.
 const MAX_BODY: usize = 256 * 1024 * 1024;
@@ -23,7 +25,8 @@ const MAX_TTS_UNITS: usize = 5000;
 const MAX_INTENT_UNITS: usize = 2000;
 const DEFAULT_TTS_VOICE: &str = "iP95p4xoKVk53GoZ742B";
 
-pub(super) fn router(state: Arc<VoiceCalls>) -> Router<Ctx> {
+pub(super) fn router(app: Arc<App>) -> Router<Ctx> {
+    let state = app.services.get::<VoiceCalls>();
     let with = |state: &Arc<VoiceCalls>| state.clone();
     let (a, b, c, d, e) = (with(&state), with(&state), with(&state), with(&state), with(&state));
     Router::new()
@@ -32,18 +35,23 @@ pub(super) fn router(state: Arc<VoiceCalls>) -> Router<Ctx> {
         .route("/api/stt", post(move |request: Request| transcribe(c.clone(), request)))
         .route("/api/tts", post(move |request: Request| speak(d.clone(), request)))
         .route("/api/voice/intent", post(move |request: Request| intent(e.clone(), request)))
-        .route(VOICE_BRIDGE_PATH, any(bridge))
+        .route(VOICE_BRIDGE_PATH, get(move |ctx: Ctx, ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>| call(app.clone(), ctx, ws)))
 }
 
-/// `WS /ws/voice/bridge`. A phone call is the owner's. The call itself is in
-/// `bridge.rs`; the upgrade needs axum's `ws` feature, which this crate does not
-/// have yet, so it is refused out loud.
-async fn bridge(ctx: Ctx) -> Response {
+/// `WS /ws/voice/bridge`. A phone call is the owner's: a guest or a delegated
+/// node never opens one. The call itself is in `bridge.rs`.
+async fn call(app: Arc<App>, ctx: Ctx, ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>) -> Response {
     if !ctx.caller.is_owner() {
         return Reply::json_status(403, json!({ "error": "voice bridge: owner only", "code": "forbidden" }));
     }
-    eprintln!("[solo] not ported: GET {VOICE_BRIDGE_PATH} (axum feature \"ws\" missing in server-app/Cargo.toml)");
-    refuse(501, "not wired: axum::extract::ws (feature \"ws\" missing in server-app/Cargo.toml)")
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(refused) => return refused.into_response(),
+    };
+    let state = app.services.get::<VoiceCalls>();
+    let brain = app.services.find::<BrainPort>();
+    let (db, device) = (ctx.db, ctx.caller.device);
+    socket::upgrade(ws, move |inbound, out| bridge::serve(state, db, brain, device, inbound, out))
 }
 
 /// Bun's `json({ error }, status)`: never stored, like every answer of the API.

@@ -11,8 +11,9 @@ use tokio::sync::mpsc;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::Db;
 use topics_server_relay::client::{Incoming, Outgoing, Thread};
+use topics_server_voice_call::socket::{Frame, Out, Socket};
 
-use super::bridge::{serve, Frame, LineDialer, Out, Socket};
+use super::bridge::{serve, LineDialer};
 use super::http::{Boxed, Http, HttpAnswer, HttpRequest};
 use super::stt::{self, Audio};
 use super::{lock, VoiceCalls};

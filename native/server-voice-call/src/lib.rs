@@ -2,6 +2,7 @@
 //! audio both ways, the interruption of whoever is talking. A port of
 //! `server/services/voice-call`, with no transport, no runtime and no global
 //! state: what the Bun modules import from outside is a parameter or a trait.
+//! The one exception is `socket`, the axum end of the channel's WebSocket.
 //!
 //! Log events, prompts and messages stay as the Bun server writes them: they are
 //! the product's Italian, and the channel and the bench read them.
@@ -24,6 +25,7 @@ pub mod prompts;
 pub mod record;
 pub mod rules;
 pub mod session;
+pub mod socket;
 pub mod whisper;
 
 pub use call::{Call, CallConfig, CallOutcome, CallPort, CallSpec, Line};
