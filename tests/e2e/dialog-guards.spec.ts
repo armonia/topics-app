@@ -8,6 +8,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { cleanupAll, createTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { goToApp } from "./helpers";
+import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 
 hermetic(test);
 
@@ -69,23 +70,32 @@ async function flick(sheet: Locator) {
   });
 }
 
+/** From here the server refuses every change to the topic. */
+const refuseChanges = (page: Page) => page.route(`**/api/topics/${topics[0]}`, (r) =>
+  r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 500, json: { error: "no" } }));
+
+/** Read, not just present: over the dialog, and its own button takes the press. */
+async function readAndClose(notice: Locator) {
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveCSS("opacity", "1");
+  expect(await onTop(notice), "the notice is drawn over the dialog").toBe(true);
+  const close = notice.getByRole("button");
+  expect(await onTop(close)).toBe(true);
+  await close.click({ timeout: 2000 });
+  await expect(notice).toHaveCount(0);
+}
+
 for (const width of [1440, 375]) {
   test(`DIALOG-01g: a save that fails says so over the settings, at ${width}`, async ({ page }) => {
     await openSettings(page, width);
-    await page.route(`**/api/topics/${topics[0]}`, (r) =>
-      r.request().method() === "GET" ? r.fallback() : r.fulfill({ status: 500, json: { error: "no" } }));
+    await refuseChanges(page);
     const dialog = settingsDialog(page);
     await dialog.getByRole("textbox").first().fill("Contratto rivisto");
     await dialog.getByRole("button", { name: "Salva", exact: true }).click();
     const notice = page.getByTestId("toast").filter({ hasText: "Non riesco a salvare" });
-    await expect(notice).toBeVisible();
     await expect(notice).toHaveCSS("opacity", "1");
     await shot(page, `errore-${width}`);
-    expect(await onTop(notice), "the notice is drawn over the dialog").toBe(true);
-    const close = notice.getByRole("button");
-    expect(await onTop(close)).toBe(true);
-    await close.click({ timeout: 2000 });
-    await expect(notice).toHaveCount(0);
+    await readAndClose(notice);
     await expect(dialog, "closing the notice leaves the dialog where it is").toBeVisible();
     await expect(dialog.getByRole("textbox").first()).toHaveValue("Contratto rivisto");
   });
@@ -182,4 +192,56 @@ test("DIALOG-01k: the close button says its name, over the dialog", async ({ pag
     const r = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   })).toBe(true);
+});
+
+test("DIALOG-01l: an unlink that fails says so over the settings, and the project comes back", async ({ page }) => {
+  await openSettings(page, 1440);
+  await refuseChanges(page);
+  const dialog = settingsDialog(page);
+  const path = dialog.getByPlaceholder("/Users/you/projects/my-project");
+  await path.fill("/tmp/contratti");
+  await dialog.getByRole("button", { name: "Scollega" }).click();
+  await readAndClose(page.getByTestId("toast").filter({ hasText: "Non riesco a scollegare il progetto" }));
+  await expect(path).toHaveValue("/tmp/contratti");
+  await expect(dialog).toBeVisible();
+});
+
+test("DIALOG-01m: the signing key starts off the close button, and a code being typed is not thrown away", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // 91 bytes: not a Secure Enclave key, so it is the code that registers it and not the phone.
+  await fakeTauriShell(page, (key: string) => (cmd: string) => {
+    if (cmd === "person_key_status") return { state: "ok", remedy: null, managed: false };
+    if (cmd === "person_public_key") return key;
+    return null;
+  }, Buffer.alloc(91, 7).toString("base64"));
+  await page.route("**/api/person-key", (r) => r.request().method() === "GET"
+    ? r.fulfill({ json: { enrolled: false, fingerprint: null, codeChannel: true } })
+    : r.fulfill({ status: 403, json: { error: "it wants the code" } }));
+  await page.route("**/api/person-key/code", (r) => r.fulfill({ json: { sent: true } }));
+  await page.route("**/api/app-settings", (r) => r.request().method() === "PUT"
+    ? r.fulfill({ status: 403, json: { error: "only the person", code: "person_only" } }) : r.fallback());
+  await goToApp(page);
+  // Offered after a refused gesture of the person.
+  await expect(async () => {
+    await page.evaluate(() => fetch("/api/app-settings", { method: "PUT", body: "{}", personGesture: true } as RequestInit).then((r) => r.status));
+    await expect(page.getByTestId("person-key-action")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByTestId("person-key-action").click();
+
+  const dialog = page.getByRole("dialog", { name: "Serve un codice" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("person-key-close"), "the focus is on an answer").toBeFocused();
+  await page.getByTestId("person-key-send-code").click();
+  const code = dialog.getByLabel("Codice a 6 cifre");
+  await code.fill("4821");
+  await page.keyboard.press("Escape");
+  await expect(question(page)).toBeVisible();
+  await question(page).getByRole("button", { name: "Annulla" }).click();
+  await expect(code, "the digits are still there").toHaveValue("4821");
+
+  // Emptied, there is nothing to ask.
+  await code.fill("");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
 });
