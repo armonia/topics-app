@@ -1,0 +1,181 @@
+//! The preview of a pass (`worktree-gc-dryrun.ts`, `worktree-gc-passes.ts`): the
+//! real decisions, with every act replaced by a "yes" that does nothing.
+
+use serde::{Deserialize, Serialize};
+
+use super::decide::BranchState;
+use super::root_gc::RootPlanEntry;
+use super::sweep::{sweep_worktrees, SweepSummary};
+use crate::ports::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GcForeign {
+    Off,
+    Merged,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GcSettings {
+    pub abandon_days: f64,
+    pub gc_foreign: GcForeign,
+    pub max_per_project: usize,
+    pub quarantine_days: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlannedAction {
+    Reap,
+    ArchiveThenFree,
+    FreeCheckout,
+    CommitResidueThenFree,
+    Abandon,
+    Unbind,
+    Keep,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlannedOutcome {
+    pub action: PlannedAction,
+    /// Why it is kept, when it is.
+    pub reason: String,
+    pub slim: bool,
+}
+
+/// What the pass over one worktree did, read off its summary.
+pub fn describe_sweep_outcome(s: &SweepSummary) -> PlannedOutcome {
+    use PlannedAction::*;
+    let (action, reason) = if s.errors > 0 {
+        (Error, "the decision could not be taken")
+    } else if s.abandoned > 0 {
+        (Abandon, "")
+    } else if s.unbound > 0 {
+        (Unbind, "")
+    } else if s.archived > 0 {
+        (ArchiveThenFree, "")
+    } else if s.freed > 0 {
+        (if s.residue_committed > 0 { CommitResidueThenFree } else { FreeCheckout }, "")
+    } else if s.reaped > 0 {
+        (Reap, "")
+    } else {
+        (Keep, s.kept_reasons.first().map_or("", |(reason, _)| reason))
+    };
+    PlannedOutcome { action, reason: reason.to_owned(), slim: s.slimmed > 0 }
+}
+
+/// The same facts, with every act answering yes and doing nothing.
+struct DryRun<'a>(&'a dyn CleanupPorts);
+
+impl CleanupPorts for DryRun<'_> {
+    fn resolve_task(&self, worktree_id: &str) -> Result<Option<TaskRef>, String> {
+        self.0.resolve_task(worktree_id)
+    }
+    fn is_busy(&self, task_id: &str) -> bool {
+        self.0.is_busy(task_id)
+    }
+    fn live_inside(&self, wt: &GcWorktree) -> bool {
+        self.0.live_inside(wt)
+    }
+    fn foreign(&self, wt: &GcWorktree) -> bool {
+        self.0.foreign(wt)
+    }
+    fn locked_by_others(&self, wt: &GcWorktree) -> bool {
+        self.0.locked_by_others(wt)
+    }
+    fn disk_present(&self, abs_path: &str) -> bool {
+        self.0.disk_present(abs_path)
+    }
+    fn real_dirt(&self, abs_path: &str) -> Result<Dirt, String> {
+        self.0.real_dirt(abs_path)
+    }
+    fn branch_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
+        self.0.branch_status(wt)
+    }
+    fn head_status(&self, wt: &GcWorktree) -> Result<BranchState, String> {
+        self.0.head_status(wt)
+    }
+    fn idle_days(&self, task_id: &str) -> Option<f64> {
+        self.0.idle_days(task_id)
+    }
+    fn abandon_after_days(&self) -> f64 {
+        self.0.abandon_after_days()
+    }
+    fn can_abandon(&self) -> bool {
+        self.0.can_abandon()
+    }
+    fn abandon(&self, _: &str, _: &GcWorktree, _: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn can_unbind(&self) -> bool {
+        self.0.can_unbind()
+    }
+    fn unbind(&self, _: &str, _: &GcWorktree, _: &str, _: bool) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn delivery_landed(&self, task_id: &str, wt: &GcWorktree) -> Result<Option<bool>, String> {
+        self.0.delivery_landed(task_id, wt)
+    }
+    fn archive_branch(&self, _: &str, _: &GcWorktree) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn reap(&self, _: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn can_free_checkout(&self) -> bool {
+        self.0.can_free_checkout()
+    }
+    fn free_checkout(&self, _: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn own_ignored(&self, wt: &GcWorktree) -> Result<Option<String>, String> {
+        self.0.own_ignored(wt)
+    }
+    fn note_on_task(&self, _: &str, _: &str, _: NoteKind) {}
+    fn stamp_delivery_branch(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn slim(&self, _: &GcWorktree) -> Result<u64, String> {
+        Ok(1)
+    }
+    fn can_commit_residue(&self) -> bool {
+        self.0.can_commit_residue()
+    }
+    fn commit_residue(&self, _: &GcWorktree) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn log(&self, _: &str) {}
+}
+
+/// Each worktree on its own, in order.
+pub fn plan_sweep(real: &dyn CleanupPorts, population: &[GcWorktree], now_ms: i64) -> Vec<(String, PlannedOutcome)> {
+    let dry = DryRun(real);
+    let plan = |wt: &GcWorktree| (wt.id.clone(), describe_sweep_outcome(&sweep_worktrees(&dry, std::slice::from_ref(wt), now_ms)));
+    population.iter().map(plan).collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GcPlanEntry {
+    #[serde(flatten)]
+    pub entry: RootPlanEntry,
+    pub planned: Option<PlannedOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverCap {
+    pub project_id: String,
+    pub count: usize,
+    pub max: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GcPlan {
+    pub entries: Vec<GcPlanEntry>,
+    pub scan_ms: f64,
+    pub over_cap: Vec<OverCap>,
+    pub settings: GcSettings,
+}

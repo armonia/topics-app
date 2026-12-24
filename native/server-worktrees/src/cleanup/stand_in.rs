@@ -1,0 +1,222 @@
+//! Stand-ins for the neighbours of the cleanup, for the tests and the parity
+//! driver only: git and files are real, the rest is what the caller scripts.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::Deserialize;
+
+use super::decide::TaskStatus;
+use super::junk::real_dirt_paths;
+use super::passes::GcSettings;
+use super::root::OwnedRoots;
+use super::root_gc::NewRow;
+use crate::api::git;
+use crate::git::{worktree_has_no_git, worktree_registration_lost};
+use crate::lifecycle::worktree_admin_dir;
+use crate::ports::*;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptedTask {
+    pub task_id: String,
+    pub status: TaskStatus,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StandIn {
+    /// The answer about ignored files; nothing precious when absent.
+    pub own_ignored: Option<OwnIgnored>,
+    pub archive_fails: bool,
+    /// By worktree id.
+    pub tasks: HashMap<String, ScriptedTask>,
+    /// The task lookup fails with this.
+    pub task_error: Option<String>,
+}
+
+impl WorktreePorts for StandIn {
+    fn is_precious(&self, name: &str) -> bool {
+        name.starts_with(".env") || [".local.json", ".db", ".pem", ".key"].iter().any(|end| name.ends_with(end)) || name.contains(".sqlite")
+    }
+    fn own_ignored(&self, _: &Path, _: Option<&Path>) -> OwnIgnored {
+        self.own_ignored.clone().unwrap_or(OwnIgnored::None)
+    }
+    fn already_archived(&self, repo: &Path, sha: &str) -> bool {
+        let out = git(repo, &["for-each-ref", "--contains", sha, "--format=%(refname)", "refs/topics/archive"]);
+        out.ok() && !out.stdout.trim().is_empty()
+    }
+    fn archive_branch(&self, repo: &Path, branch: &str, id: &str) -> bool {
+        !self.archive_fails && git(repo, &["update-ref", &format!("refs/topics/archive/{id}"), &format!("refs/heads/{branch}")]).ok()
+    }
+    fn discard(&self, _: Option<&Path>, path: &Path) -> Result<(), String> {
+        std::fs::remove_dir_all(path).map_err(|error| error.to_string())
+    }
+    fn repo_of(&self, path: &Path) -> Option<PathBuf> {
+        worktree_admin_dir(path)?.ancestors().nth(3).map(Path::to_path_buf)
+    }
+    fn task_of(&self, worktree_id: &str) -> Result<Option<TaskRef>, String> {
+        if let Some(error) = &self.task_error {
+            return Err(error.clone());
+        }
+        let found = self.tasks.get(worktree_id);
+        Ok(found.map(|t| TaskRef { task_id: t.task_id.clone(), status: t.status, archived: t.archived }))
+    }
+}
+
+/// The rest of the server, scripted. What it is asked to do is written in `acts`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptedHost {
+    pub settings: GcSettings,
+    #[serde(default)]
+    pub rows: Vec<StoredRow>,
+    #[serde(default)]
+    pub roots: Option<OwnedRoots>,
+    #[serde(default)]
+    pub projects: Vec<KnownProject>,
+    #[serde(default)]
+    pub live_cwds: Vec<String>,
+    #[serde(default)]
+    pub active_chats: Vec<String>,
+    #[serde(default)]
+    pub external_active: Vec<String>,
+    #[serde(default)]
+    pub in_flight: Vec<String>,
+    #[serde(default)]
+    pub materialising: Vec<String>,
+    #[serde(default)]
+    pub previews: Vec<String>,
+    /// By task.
+    #[serde(default)]
+    pub checkouts: HashMap<String, TaskCheckout>,
+    #[serde(default)]
+    pub delivery_commits: HashMap<String, String>,
+    #[serde(default)]
+    pub delivery_on_main: Option<bool>,
+    #[serde(default)]
+    pub idle_days: HashMap<String, f64>,
+    /// The folders the scripts of Topics run in.
+    #[serde(default)]
+    pub scripts: Vec<String>,
+    #[serde(default)]
+    pub delete_error: Option<String>,
+    #[serde(default)]
+    pub delete_refused: bool,
+    #[serde(default)]
+    pub release_error: Option<String>,
+    #[serde(skip)]
+    pub acts: Mutex<Vec<String>>,
+}
+
+impl ScriptedHost {
+    fn act(&self, what: String) {
+        self.acts.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(what);
+    }
+    pub fn taken(&self) -> Vec<String> {
+        std::mem::take(&mut *self.acts.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+}
+
+impl RunnerPorts for ScriptedHost {
+    fn settings(&self) -> GcSettings {
+        self.settings.clone()
+    }
+    fn rows(&self) -> Result<Vec<StoredRow>, String> {
+        Ok(self.rows.clone())
+    }
+    fn repair_row(&self, id: &str) -> Result<(), String> {
+        self.act(format!("repair {id}"));
+        Ok(())
+    }
+    fn register_row(&self, row: &NewRow) -> Result<String, String> {
+        self.act(format!("register {}", serde_json::to_string(row).map_err(|e| e.to_string())?));
+        Ok("new".into())
+    }
+    fn names_of_project(&self, _: &str) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn delete_worktree(&self, id: &str, delete_branch: bool, include_foreign: bool) -> Result<bool, String> {
+        self.act(format!("delete {id} branch={delete_branch} foreign={include_foreign}"));
+        self.delete_error.clone().map_or(Ok(!self.delete_refused), Err)
+    }
+    fn is_materialising(&self, id: &str) -> bool {
+        self.materialising.iter().any(|m| m == id)
+    }
+    fn roots(&self) -> Option<OwnedRoots> {
+        self.roots.clone()
+    }
+    fn external_active(&self, path: &str) -> bool {
+        self.external_active.iter().any(|p| p == path)
+    }
+    fn projects(&self) -> Vec<KnownProject> {
+        self.projects.clone()
+    }
+    fn live_cwds(&self) -> Vec<String> {
+        self.live_cwds.clone()
+    }
+    fn chat_active(&self, session_key: &str) -> bool {
+        self.active_chats.iter().any(|k| k == session_key)
+    }
+    fn is_in_flight(&self, task_id: &str) -> bool {
+        self.in_flight.iter().any(|t| t == task_id)
+    }
+    fn checkout_of_task(&self, task_id: &str) -> Option<TaskCheckout> {
+        self.checkouts.get(task_id).cloned()
+    }
+    fn delivery_commit(&self, task_id: &str) -> Option<String> {
+        self.delivery_commits.get(task_id).cloned()
+    }
+    fn delivery_is_on_main(&self, _: &Path, _: &str) -> Result<Option<bool>, String> {
+        Ok(self.delivery_on_main)
+    }
+    fn idle_days(&self, task_id: &str) -> Option<f64> {
+        self.idle_days.get(task_id).copied()
+    }
+    fn release_task(&self, task_id: &str, how: Release, reason: &str) -> Result<(), String> {
+        let how = if how == Release::Park { "park" } else { "keep" };
+        self.act(format!("release {task_id} {how}: {reason}"));
+        self.release_error.clone().map_or(Ok(()), Err)
+    }
+    fn comment(&self, task_id: &str, message: &str, kind: NoteKind) -> Result<(), String> {
+        self.act(format!("comment {task_id} once={}: {message}", kind == NoteKind::ServiceOnce));
+        Ok(())
+    }
+    fn set_delivery_branch(&self, task_id: &str, branch: &str) -> Result<(), String> {
+        self.act(format!("stamp {task_id} {branch}"));
+        Ok(())
+    }
+    fn announce_task(&self, task_id: &str) {
+        self.act(format!("announce {task_id}"));
+    }
+    fn previews(&self) -> Vec<String> {
+        self.previews.clone()
+    }
+    fn teardown_preview(&self, task_id: &str) -> Result<(), String> {
+        self.act(format!("teardown {task_id}"));
+        Ok(())
+    }
+    fn owned_scripts(&self) -> Vec<OwnedScript> {
+        self.scripts.iter().map(|path| OwnedScript { pid: 1, project_path: path.clone() }).collect()
+    }
+    fn real_dirt(&self, path: &str) -> Result<Dirt, String> {
+        let path = Path::new(path);
+        if worktree_registration_lost(path) {
+            return Ok(Dirt { unregistered: true, ..Dirt::default() });
+        }
+        if worktree_has_no_git(path) {
+            return Ok(Dirt { no_git: true, ..Dirt::default() });
+        }
+        let status = git(path, &["status", "--porcelain"]);
+        Ok(Dirt { ok: status.ok(), paths: real_dirt_paths(&status.stdout), ..Dirt::default() })
+    }
+    fn log(&self, message: &str) {
+        self.act(format!("log {message}"));
+    }
+    fn warn(&self, message: &str) {
+        self.act(format!("warn {message}"));
+    }
+}
