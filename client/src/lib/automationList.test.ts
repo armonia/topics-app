@@ -1,13 +1,13 @@
-/** @covers AGENTS-ONE-DOOR-02 */
+/** @covers AGENTS-ONE-DOOR-02, PERSON-SIG-16 */
 import { describe, expect, test } from 'bun:test';
 import { automationList, groupItems, matchesItem, needsLook, saysJobError, upNext, type ListSources } from './automationList';
 import { blankRow } from './automations';
-import type { ScheduledJob } from './scheduledJobs';
+import { jobAuthor, scheduledJobsApi, shownVersion, type ScheduledJob } from './scheduledJobs';
 
 const NOW = Date.parse('2026-12-23T12:00:00.000Z');
 const job = (id: string, over: Partial<ScheduledJob> = {}): ScheduledJob => ({
   id, name: id, projectId: null, schedule: { kind: 'cron', expr: '0 9 * * *', tz: 'UTC' }, action: { kind: 'command', argv: ['true'] }, deliver: null,
-  enabled: true, nextRunAt: '2026-12-24T09:00:00.000Z', createdBy: 'user', lastRun: null, waitsForSwitchOn: false, ...over,
+  enabled: true, nextRunAt: '2026-12-24T09:00:00.000Z', createdBy: 'user', lastRun: null, waitsForSwitchOn: false, contentDigest: 'v', ...over,
 });
 const run = (status: string) => ({ id: 'r', scheduledFor: '', status, cause: null, reason: null, missedCount: 0, startedAt: '2026-12-23T09:00:00.000Z', finishedAt: null, exitCode: 1, stdout: null, stderr: null, delivery: null });
 const sources = (over: Partial<ListSources> = {}): ListSources => ({ rows: [], own: [], jobs: [], projects: new Map([['p1', 'Harbor']]), agents: new Map([['ada', 'Ada']]), jobAgents: new Map([['cron-1', 'Ada']]), ...over });
@@ -81,5 +81,34 @@ describe('one list of automations', () => {
       job('off', { enabled: false, nextRunAt: '2026-12-23T13:00:00.000Z' }), job('tomorrow'),
     ] }));
     expect(upNext(list, NOW, Date.parse('2026-12-24T00:00:00.000Z')).map((i) => i.title)).toEqual(['soon', 'late']);
+  });
+});
+
+describe('what the person starts names the version on screen', () => {
+  test('switching on, running and converting send the digest the list holds', async () => {
+    const list = [{ id: 'j1', contentDigest: 'v1' }, { id: 'j2', contentDigest: 'v2' }];
+    const seen = shownVersion(list, 'j2');
+    const sent: Array<[string, unknown]> = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push([String(url).split('/').pop()!, JSON.parse(String(init.body))]);
+      return Response.json({});
+    }) as unknown as typeof fetch;
+    try {
+      await scheduledJobsApi.update('j2', { enabled: true }, seen);
+      await scheduledJobsApi.runNow('j2', seen);
+      await scheduledJobsApi.convertToCard('j2', 'board', seen);
+    } finally { globalThis.fetch = original; }
+    expect(sent).toEqual([['j2', { enabled: true, seen: 'v2' }], ['run', { seen: 'v2' }], ['convert-to-card', { projectId: 'board', seen: 'v2' }]]);
+    expect(shownVersion(null, 'j2')).toBeUndefined();
+  });
+});
+
+describe('jobAuthor', () => {
+  test('words the person, an agent with its short chat id when known, and any stored name', () => {
+    expect(['user', 'agent:0123456789ab', 'agent:unidentified', 'importer', 'jarvis-channels'].map(jobAuthor)).toEqual([
+      { kind: 'you', name: '' }, { kind: 'agent', name: '01234567' }, { kind: 'agent', name: '' },
+      { kind: 'importer', name: '' }, { kind: 'named', name: 'jarvis-channels' },
+    ]);
   });
 });

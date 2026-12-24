@@ -43,7 +43,7 @@ const channelsOf = async (page: Page, name: string) =>
     .projects.find((project) => project.id === projectIds.get(name))!.channelChats;
 
 async function cleanJobs(page: Page) {
-  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`);
+  for (const job of await jobsOf(page)) await page.request.delete(`${E2E_BASE}/api/scheduled-jobs/${job.id}`, { headers: { "X-Topics-Action-Origin": "interface" } });
 }
 
 async function openPanel(page: Page) {
@@ -86,6 +86,7 @@ test.beforeEach(async ({ page }) => {
   }
   for (const name of JOBS) {
     const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers: { "X-Topics-Action-Origin": "interface" },
       data: { name, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
     });
     expect(response.ok(), await response.text()).toBe(true);
@@ -167,6 +168,7 @@ test("48 proposals: the confirm button stays in sight, and a phone reads every n
   await cleanJobs(page);
   await Promise.all(Array.from({ length: 48 }, async (_, i) => {
     const response = await page.request.post(`${E2E_BASE}/api/scheduled-jobs`, {
+      headers: { "X-Topics-Action-Origin": "interface" },
       data: { name: `Atlante: controllo settimanale delle pagine pubblicate numero ${i + 1}`, enabled: false, schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["true"], cwd: "/" } },
     });
     expect(response.ok(), await response.text()).toBe(true);
