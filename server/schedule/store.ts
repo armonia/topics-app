@@ -70,6 +70,12 @@ export interface ScheduledJobRow {
   shadow: number;
 }
 
+// The WHERE of the partial index `scheduled_job_runs_open`, written again next
+// to a narrower `status` term: SQLite uses the index only on a term written like
+// that, and without it the statement reads the whole run history (DBSLOW-07,
+// DBSLOW-09). After an alias it reads `r.status IN (...)`.
+export const OPEN_RUNS = "status IN ('pending', 'starting', 'running')";
+
 export interface RunRow {
   id: string; job_id: string; occurrence_key: string; scheduled_for: string; status: RunStatus;
   cause: string | null; reason: string | null; missed_count: number; task_id: string | null;
