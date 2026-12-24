@@ -13,7 +13,7 @@ use topics_server_core::js;
 use super::client::{connect_mcp_server, McpAuthProvider, McpConnection, McpError, McpToolDescriptor};
 use super::oauth::McpOAuth;
 use crate::access::Env;
-use crate::api::{ToolResult, ToolSpec};
+use crate::api::{ToolImage, ToolResult, ToolSpec};
 use crate::ports::{McpChildEnv, McpInheritance};
 
 pub const MCP_TOOL_PREFIX: &str = "mcp__";
@@ -340,8 +340,8 @@ impl McpFleet {
         })
     }
 
-    /// Never fails: the reason is the tool's result. The images carry no label;
-    /// the caller labels them with `name`.
+    /// Never fails: the reason is the tool's result. An MCP answer has no path,
+    /// so the mounted tool's name labels its images.
     pub async fn execute(&self, name: &str, input: &Map<String, Value>) -> ToolResult {
         let (server, tool, conn) = {
             let state = self.state();
@@ -359,7 +359,8 @@ impl McpFleet {
                 if !out.is_error && conn.list_changed() {
                     self.relist(&server).await;
                 }
-                ToolResult { content: out.content, images: out.images, is_error: Some(out.is_error), references: None }
+                let images = out.images.map(|list| list.into_iter().map(|image| ToolImage { label: name.to_string(), ..image }).collect());
+                ToolResult { content: out.content, images, is_error: Some(out.is_error), references: None }
             }
             Err(error) => ToolResult::error(error.to_string()),
         }
