@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, ChevronRight, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
-import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL } from '../../lib/selectionStyles';
+import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
+import { FoldChevron } from './FoldChevron';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
@@ -58,12 +59,7 @@ const UTILITY_ICONS: Record<string, LucideIcon> = {
  *  form, not of the glyph. */
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   return (
-    <ChevronRight
-      size={ROW_CHEVRON}
-      aria-hidden="true"
-      data-testid="pinned-expand-hint"
-      className={`flex-shrink-0 text-app-text-tertiary transition-transform duration-fast ${expanded ? 'rotate-90' : ''}`}
-    />
+    <FoldChevron open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
   );
 }
 
