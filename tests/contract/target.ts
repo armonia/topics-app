@@ -164,10 +164,10 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
 
   const deadline = Date.now() + 90_000;
   for (;;) {
-    // Up is up: a server still being ported answers 501 by name, and its cases must be counted.
     try {
-      const up = await fetch(`${base}/api/topics`, anyCertificate);
-      if (up.ok || up.status === 501) break;
+      const answer = await fetch(`${base}/api/topics`, anyCertificate);
+      // 501: the Rust server without Bun is up, and this route is not wired yet. Its cases must run all the same.
+      if (answer.ok || answer.status === 501) break;
     } catch { /* not listening yet */ }
     if (child.exitCode !== null || Date.now() > deadline) {
       await stop();
