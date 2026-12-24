@@ -7,14 +7,6 @@ export function fmtMem(mb: number): string {
   return mb < MB_PER_GB ? `${Math.round(mb)} MB` : `${(mb / MB_PER_GB).toFixed(1)} GB`;
 }
 
-/** 0 B/s, 340 KB/s, 12 MB/s. */
-export function fmtRate(bytesPerSec: number | null): string | null {
-  if (bytesPerSec == null || !Number.isFinite(bytesPerSec) || bytesPerSec < 0) return null;
-  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
-  if (bytesPerSec < 1024 * 1024) return `${Math.round(bytesPerSec / 1024)} KB/s`;
-  return `${(bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`;
-}
-
 /** The card's memory on this machine: its session plus the check tree while pre-review gates run. */
 export function liveWeightMemMB(w: CardLiveWeight): number {
   return w.memMB + (w.checkMB ?? 0);
