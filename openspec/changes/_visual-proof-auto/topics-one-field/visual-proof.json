@@ -180,6 +180,16 @@
     "reference": "review-1440.jpg"
   },
   {
+    "component": "client/src/components/Shared/Toast.tsx",
+    "widths": {
+      "375": "notice-375.jpg",
+      "768": "notice-768.jpg",
+      "1440": "notice-1440.jpg",
+      "3440": "notice-3440.jpg"
+    },
+    "reference": "notice-1440.jpg"
+  },
+  {
     "component": "client/src/components/Sidebar/RowMenuItem.tsx",
     "widths": {
       "375": "review-375.jpg",
