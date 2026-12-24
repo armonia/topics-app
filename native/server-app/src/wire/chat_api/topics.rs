@@ -2,6 +2,7 @@
 //! answered by `topics_server_chat_api::topics`.
 
 pub(in crate::wire::chat_api) mod host;
+mod extra;
 mod ports;
 mod seed;
 
@@ -19,6 +20,8 @@ use topics_server_core::{Ctx, Reply};
 use host::Host;
 
 use crate::App;
+
+pub(in crate::wire::chat_api) use ports::stored_terminal;
 
 /// The topic ports, for the routes of the sessions.
 pub(in crate::wire::chat_api) fn ports(host: &Host) -> ports::Ports<'_> {
@@ -58,6 +61,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         "/api/topics/{id}/preview",
         "/api/sessions/{sessionKey}/move-to-project",
         "/api/search",
+        "/api/topics/{id}/auto-name",
+        "/api/transcripts/import",
     ] {
         router = router.route(path, post(serve.clone()));
     }
@@ -79,6 +84,16 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
     let request = read(&head, &body);
     let done = tokio::task::spawn_blocking(move || {
         let host = Host::new(&app, ctx);
+        let path = request.path.as_str();
+        let extra = if path == "/api/transcripts/import" {
+            Some(extra::import_transcript(&host, &body))
+        } else {
+            path.ends_with("/auto-name").then(|| extra::auto_name(&host, path))
+        };
+        if let Some((status, body)) = extra {
+            let answer = Answer { status, body: Body::Json(body) };
+            return (Some(answer), host.failure());
+        }
         let Some(db) = host.open_reader() else { return (None, host.failure()) };
         let answer = dispatch(&ports::Ports(&host), &db, &request).map_err(|e| e.to_string());
         let answer = match answer {
@@ -91,8 +106,10 @@ async fn answer(app: Arc<App>, ctx: Ctx, req: AxumRequest) -> Response {
         (answer, host.failure())
     })
     .await;
+    let slash = head.uri.path().starts_with("/api/slash-commands/");
     match done {
         Ok((_, Some((status, why)))) => Reply::error(status, &why),
+        Ok((Some(Answer { status, body: Body::Json(body) }), None)) if slash && status >= 400 => Reply::error(status, body["error"].as_str().unwrap_or_default()),
         Ok((Some(answer), None)) => respond(answer),
         Ok((None, None)) => Reply::error(404, "Not found"),
         Err(error) => Reply::error(500, &error.to_string()),
