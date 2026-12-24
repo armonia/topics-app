@@ -1,0 +1,217 @@
+/**
+ * A project's chat channels as rows of the column: none, one and twelve; a
+ * message arriving with the page open; the reading, with the agent's answers;
+ * the service gone; the first frame of a reload. The channel service is a
+ * made-up file in the isolated home, the projects are real.
+ *
+ * Video on: the recording is the proof.
+ *
+ * @covers CHANNEL-ROW-01
+ * @covers CHANNEL-ROW-02
+ * @covers CHANNEL-ROW-03
+ */
+import { expect, type Locator, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { test } from "./fixtures/layout.fixture";
+import { hermetic } from "./fixtures/hermetic";
+import { goToApp } from "./helpers";
+import { createTopic, deleteTopic, resetPaneStore, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { navigateToSidebar } from "./helpers/pinned-calendar-tile";
+import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
+import { VIDEO_ON } from "./video-evidence";
+
+hermetic(test);
+test.use({ video: VIDEO_ON });
+test.describe.configure({ mode: "serial", timeout: 150_000 });
+
+const SHOTS = "test-results/visual-proof";
+const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
+const DB = join(E2E_HOME, "Library", "Application Support", "jarvis-channels", "channels.sqlite");
+const ROOT = `${canonicalTmpRoot()}/e2e-channel-rows-${Date.now()}`;
+const PROJECTS = { Acquario: ["800"], Bosco: Array.from({ length: 12 }, (_, i) => String(810 + i)), Cometa: [] as string[] };
+const ids = new Map<string, string>();
+const topics: string[] = [];
+const MIN = 60_000;
+const start = Date.now();
+
+const sql = (...statements: string[]) => { execFileSync("sqlite3", [DB, statements.join("\n")]); };
+let turnId = 100;
+const received = (chat: string, title: string, who: string, text: string, ago: number, status = "done", service = "discord") =>
+  `INSERT INTO turns VALUES (${turnId++}, '${service}', '${chat}', '', 'group', '${text}', '${status}', ${start - ago}, '${JSON.stringify({ chat_title: title, sender_name: who, agent: "ada", owner: false })}');`;
+const logged = (chat: string, who: string, text: string, ago: number, service = "discord") => `INSERT INTO chat_log VALUES ('${service}', '${chat}', '', ${start - ago}, '${who}', '${text}');`;
+
+const row = (page: Page, chat: string) => page.locator(`[data-testid="channel-side-row"][data-chat="${chat}"]`);
+const rows = (page: Page) => page.getByTestId("channel-side-row");
+const shell = (page: Page, name: string): Locator => page.locator("[data-project-shell]").filter({ has: page.getByTestId(`project-toggle-${name}`) });
+
+async function expand(page: Page, name: string, open = true) {
+  const chevron = page.getByTestId(`project-chevron-${name}`);
+  await expect(chevron).toBeVisible({ timeout: 20_000 });
+  if ((await chevron.getAttribute("aria-expanded")) !== String(open)) await chevron.click();
+  await expect(chevron).toHaveAttribute("aria-expanded", String(open));
+}
+
+test.beforeAll(async ({ request }) => {
+  mkdirSync(dirname(DB), { recursive: true });
+  sql(
+    "DROP TABLE IF EXISTS turns; DROP TABLE IF EXISTS chat_log; DROP TABLE IF EXISTS threads;",
+    "CREATE TABLE turns (id INTEGER PRIMARY KEY, channel TEXT, chat TEXT, thread TEXT, chat_type TEXT, text TEXT, status TEXT, created INTEGER, meta TEXT);",
+    "CREATE TABLE chat_log (channel TEXT, chat TEXT, thread TEXT, t INTEGER, who TEXT, text TEXT);",
+    "CREATE TABLE threads (chat TEXT, thread TEXT, title TEXT, link TEXT, card TEXT);",
+    received("800", "#lancio", "Marta", "Ho rivisto la pagina prezzi con Leo.", 3000 * MIN),
+    received("800", "#lancio", "Marta", "Il piano di mezzo si legge bene, il terzo no.", 90 * MIN),
+    logged("800", "Marta (123456)", "Il piano di mezzo si legge bene, il terzo no.", 90 * MIN),
+    logged("800", "Ada", "Il terzo piano ha una riga in più degli altri. La accorcio.", 88 * MIN),
+    "INSERT INTO threads VALUES ('800', '9', 'Prezzi nuovi', 'https://chat.example/studio/9', NULL);",
+    ...PROJECTS.Bosco.map((chat, i) => received(chat, `#canale-${String(i + 1).padStart(2, "0")}${i === 0 ? "-con-un-nome-molto-lungo-da-accorciare" : ""}`, "Leo", "Buongiorno", (i + 2) * 60 * MIN, "done", i % 3 === 1 ? "whatsapp" : "discord")),
+  );
+  for (const [name, channelChats] of Object.entries(PROJECTS)) {
+    const path = `${ROOT}/${name.toLowerCase()}`;
+    mkdirSync(path, { recursive: true });
+    const made = await request.post(`${E2E_BASE}/api/projects`, { data: { name, slug: `${name.toLowerCase()}-${Date.now()}`, path } });
+    expect(made.ok(), await made.text()).toBe(true);
+    ids.set(name, (await made.json() as { id: string }).id);
+    const linked = await request.patch(`${E2E_BASE}/api/projects/${ids.get(name)}`, { data: { channelChats }, headers: { "X-Topics-Action-Origin": "interface" } });
+    expect(linked.ok(), await linked.text()).toBe(true);
+    const topic = await createTopic(request, `Chat di ${name}`, { projectPath: path });
+    topics.push(topic.id);
+  }
+});
+
+test.afterAll(async ({ request }) => {
+  for (const id of topics) await deleteTopic(request, id).catch(() => {});
+  for (const id of ids.values()) await request.delete(`${E2E_BASE}/api/projects/${id}`).catch(() => {});
+  if (existsSync(`${DB}.away`)) renameSync(`${DB}.away`, DB);
+  sql("DELETE FROM turns; DELETE FROM chat_log; DELETE FROM threads;");
+  removeTmpDir(ROOT);
+});
+
+test.beforeEach(async ({ page }) => {
+  await resetPaneStore(page.request, []);
+  for (const id of topics) await seedTopicIntoSidebar(page.request, id);
+});
+
+test("a channel is a row like a chat's; one click reads it, with the agent's answers", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "Acquario");
+  const channel = row(page, "800");
+  await expect(channel).toHaveText(/#lancio/, { timeout: 20_000 });
+  // The row's own past is not news.
+  await expect(channel.getByTestId("channel-side-unread")).toHaveCount(0);
+
+  // The same box as the chat beside it.
+  const chat = shell(page, "Acquario").locator('.row-card:has([data-row-name="chat"])').first();
+  await expect(chat).toBeVisible();
+  const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height), radius: s.borderRadius }; });
+  expect(await box(channel)).toEqual(await box(chat));
+
+  await channel.click();
+  const pane = page.getByTestId("channel-pane");
+  await expect(pane.getByRole("heading")).toHaveText(/› #lancio/);
+  await expect(pane.getByTestId("channel-line")).toHaveCount(3);
+  await expect(pane.locator('[data-testid="channel-line"][data-by="agent"]')).toContainText("Ada");
+  await expect(pane.getByTestId("channel-answers-from")).toHaveCount(1);
+  await expect(pane).not.toContainText("123456");
+  await expect(pane.getByTestId("channel-open-link")).toHaveText("Apri in Discord");
+  await expect(pane.locator("textarea, input, [contenteditable=true]")).toHaveCount(0);
+  await expect(channel).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "#lancio" })).toBeVisible();
+
+  // The right click: reading and copying, nothing that writes to the channel.
+  await channel.click({ button: "right" });
+  await expect(page.getByTestId("channel-row-menu").getByRole("menuitem")).toHaveText(["Leggi", "Copia nome", "Regole del canale"]);
+  await page.keyboard.press("Escape");
+
+  await page.addScriptTag({ path: AXE_PATH });
+  const violations = await page.evaluate(async () => {
+    const axe = (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: Array<{ id: string; help: string }> }> } }).axe;
+    return (await axe.run({ include: [['[data-testid="channel-pane"]']] }, { resultTypes: ["violations"] })).violations.map((v) => `${v.id}: ${v.help}`);
+  });
+  expect(violations).toEqual([]);
+});
+
+test("a message arrives with the page open: the row counts it, the folded project counts the channel, reading clears it", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "Acquario");
+  await expect(row(page, "800")).toBeVisible({ timeout: 20_000 });
+  // The baseline is written before anything new comes.
+  await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value?: Record<string, number> }).value?.["800"] ?? 0).toBeGreaterThan(0);
+  sql(received("800", "#lancio", "Leo", "Sul telefono il pulsante va a capo.", -MIN), received("800", "#lancio", "Marta", "Va bene così?", -2 * MIN, "pending"));
+  await expect(row(page, "800").getByTestId("channel-side-unread")).toHaveText("2", { timeout: 20_000 });
+  await expect(row(page, "800").getByRole("img", { name: "Sta rispondendo" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/channel-rows-news-1440.png` });
+  await expand(page, "Acquario", false);
+  await expect(row(page, "800")).toHaveCount(0);
+  // One channel with news counts one, like a chat.
+  await expect(shell(page, "Acquario").locator('[title*="#lancio"]')).toHaveText("1");
+  await expand(page, "Acquario");
+
+  await row(page, "800").click();
+  const pane = page.getByTestId("channel-pane");
+  await expect(pane.getByTestId("channel-news")).toHaveText("2 nuovi");
+  await expect(pane.getByTestId("channel-answering")).toContainText("sta rispondendo");
+  await page.screenshot({ path: `${SHOTS}/channel-reading-1440.png` });
+  await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/ui-state/channel-reads`)).json() as { value: Record<string, number> }).value["800"]).toBeGreaterThan(start);
+
+  // The answer comes in while it is being read.
+  sql(`UPDATE turns SET status = 'done';`, logged("800", "Ada", "Fatto: il pulsante resta su una riga.", -3 * MIN));
+  await expect(pane.getByTestId("channel-line").last()).toContainText("Fatto: il pulsante resta su una riga.", { timeout: 20_000 });
+  await expect(pane.getByTestId("channel-answering")).toHaveCount(0);
+});
+
+test("none, one and twelve, at the four widths in both themes", async ({ page }) => {
+  for (const width of [1440, 768, 3440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await goToApp(page);
+    if (width === 375) await navigateToSidebar(page);
+    for (const name of Object.keys(PROJECTS)) await expand(page, name);
+    await expect(shell(page, "Cometa").getByTestId("channel-side-row")).toHaveCount(0);
+    await expect(shell(page, "Acquario").getByTestId("channel-side-row")).toHaveCount(1);
+    await expect(shell(page, "Bosco").getByTestId("channel-side-row")).toHaveCount(12);
+    const spill = await rows(page).evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).length);
+    expect(spill, `rows wider than the column at ${width}`).toBe(0);
+    if (width === 375) expect((await rows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (width !== 375) await row(page, "800").click();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: `${SHOTS}/channel-rows-${width}${colorScheme === "dark" ? "-dark" : ""}.png` });
+    }
+    if (width === 375) {
+      await row(page, "800").click();
+      await expect(page.getByTestId("channel-pane")).toBeVisible();
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `${SHOTS}/channel-reading-375${colorScheme === "dark" ? "-dark" : ""}.png` });
+      }
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  }
+});
+
+test("the service gone: the rows stay and say so; a reload draws them from the device, before any answer", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "Acquario");
+  await expect(row(page, "800")).toHaveText(/#lancio/, { timeout: 20_000 });
+  sql("PRAGMA wal_checkpoint(TRUNCATE);");
+  renameSync(DB, `${DB}.away`);
+  await expect(row(page, "800").getByTestId("channel-side-down")).toHaveText("Non collegato", { timeout: 20_000 });
+  await expect(row(page, "800")).toHaveText(/#lancio/);
+  await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
+
+  // The server never answers this time: what is on screen comes from the device.
+  await page.route((url) => url.pathname === "/api/agent-channels/column", () => {});
+  await page.reload();
+  await expect(row(page, "800")).toHaveText(/#lancio.*Non collegato/, { timeout: 20_000 });
+
+  await page.unroute((url) => url.pathname === "/api/agent-channels/column").catch(() => {});
+  renameSync(`${DB}.away`, DB);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload();
+  await expect(row(page, "800").getByTestId("channel-side-down")).toHaveCount(0, { timeout: 20_000 });
+});
