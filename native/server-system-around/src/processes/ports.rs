@@ -135,9 +135,9 @@ pub struct MessageRow {
     pub blocks: Option<Vec<u8>>,
 }
 
-/// Sizes and estimates of sub-agents: `providers/native-usage-registry.ts`,
+/// Sizes of sub-agents: `providers/native-usage-registry.ts`,
 /// `db/session-context.ts`, `usage/context-window.ts`, `services/transcript-usage.ts`,
-/// `lib/claude-transcript-path.ts`, `shared/task-countdown.ts`.
+/// `lib/claude-transcript-path.ts`.
 pub trait UsagePort {
     fn read_native_usage(&self, session_key: &str) -> Option<SessionUsage>;
     /// `classifyContext(measured.usedTokens, windowForMeasure(measured, model))`.
@@ -145,8 +145,6 @@ pub trait UsagePort {
     fn find_claude_transcript(&self, cwd: &str, claude_session_id: &str) -> Option<String>;
     /// The totals of a transcript and the context of its last call.
     fn read_transcript(&self, path: &str) -> (SessionUsage, Option<ContextSize>);
-    /// `estimateBasis`, passed on as it comes.
-    fn estimate_basis(&self, agent_ms: &[f64]) -> Option<serde_json::Value>;
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -216,7 +216,6 @@ impl Engine {
         // A fan-out costs the sum of its attempts: the ledger keeps one row per session.
         if !session_key.is_empty() {
             self.book_usage_floor(task_id, &session_key, opts.model.as_deref());
-            self.record_turn_ms(task_id, t0);
         }
         Ok(None)
     }
@@ -395,11 +394,15 @@ impl Engine {
         let attempts = (1..=n)
             .map(|i| Box::pin(self.run_attempt(&task, i, n, opts.clone(), resolved)) as Pin<Box<dyn Future<Output = Attempted> + '_>>)
             .collect();
+        // One clock for the card, not one per attempt: they run at the same time, and
+        // the estimate is how long the card takes.
+        self.start_work(task_id);
         let results = all_settled(attempts).await;
         // Buried or replaced while running: not ours any more.
         if !self.owns_run(task_id, run_id) {
             return Ok(());
         }
+        self.stop_work(task_id);
         let blocked = results.iter().find_map(|r| r.as_ref().err().and_then(|e| self.permanent_setup_block(e)).filter(|b| !b.is_empty()));
         let started = results.iter().any(|r| matches!(r, Ok(None)));
         if let Some(reason) = blocked.filter(|_| !started) {

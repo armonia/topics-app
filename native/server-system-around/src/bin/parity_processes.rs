@@ -97,9 +97,6 @@ impl UsagePort for Usage {
     fn read_transcript(&self, _: &str) -> (SessionUsage, Option<ContextSize>) {
         (SessionUsage::default(), None)
     }
-    fn estimate_basis(&self, agent_ms: &[f64]) -> Option<Value> {
-        Some(json!(agent_ms))
-    }
 }
 
 struct Nodes(Value);
@@ -630,7 +627,6 @@ async fn answer(op: &str, a: &Value) -> Value {
             live_work::native_child_weight(&Usage, opt(&a["key"]), opt(&a["model"])),
             live_work::cli_child_weight(&Usage, "/w", opt(&a["key"])),
         ]),
-        "childEstimate" => json!(live_work::child_estimate(&database(a), &Usage, s(&a["runtime"])).ok().flatten()),
         "parsePs" => json!(system_load::parse_ps(s(a))),
         "loadTop" => {
             let rows = system_load::parse_ps(s(&a["ps"]));

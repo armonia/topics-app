@@ -209,24 +209,3 @@ pub fn cli_child_weight(port: &dyn UsagePort, cwd: &str, claude_session_id: Opti
     let (usage, context) = port.read_transcript(&path);
     weight_of(&usage, context)
 }
-
-/// `HISTORY_CAP` of `shared/task-countdown.ts`.
-const HISTORY_CAP: i64 = 50;
-
-/// The estimate of a child of a runtime, from those of that runtime that finished.
-pub fn child_estimate(db: &Connection, port: &dyn UsagePort, runtime: &str) -> Result<Option<Value>> {
-    let mut statement = db.prepare(
-        "SELECT created_at AS c, ended_at AS e FROM subagents
-        WHERE COALESCE(runtime, 'claude-code') = ? AND ended_at IS NOT NULL AND state IN ('retired', 'stopped')
-        ORDER BY ended_at DESC LIMIT ?",
-    )?;
-    let durations = statement
-        .query_map(params![runtime, HISTORY_CAP], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))?
-        .map(|row| {
-            let (created, ended) = row?;
-            let at = |v: Option<String>| v.as_deref().and_then(jsish::parse_date).map_or(f64::NAN, |ms| ms as f64);
-            Ok(at(ended) - at(created))
-        })
-        .collect::<Result<Vec<f64>>>()?;
-    Ok(port.estimate_basis(&durations))
-}

@@ -440,14 +440,27 @@ impl TaskStore for Fake {
         self.note("raiseAgentUsage", args.clone());
         self.state().edit(arg(&args, "taskId"), |_| {})
     }
-    fn record_agent_usage(&self, args: Value) -> PortResult<Value> {
-        self.note("recordAgentUsage", args.clone());
-        self.state().edit(arg(&args, "taskId"), |c| {
-            let ms = number(c, "agentMs") + number(&args, "addMs");
-            set(c, "agentMs", ms.into());
-            let tokens = number(c, "agentTokens") + number(&args, "addTokens");
-            set(c, "agentTokens", tokens.into());
-        })
+    fn start_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>> {
+        self.note("startWork", json!({ "taskId": task_id, "reason": reason }));
+        Ok(None)
+    }
+    fn book_work(&self, task_id: &str, went_on: bool) -> PortResult<Option<Value>> {
+        self.note("bookWork", json!({ "taskId": task_id, "wentOn": went_on }));
+        Ok(None)
+    }
+    fn hold_work(&self, task_id: &str, reason: &str) -> PortResult<Option<Value>> {
+        self.note("holdWork", json!({ "taskId": task_id, "reason": reason }));
+        Ok(None)
+    }
+    fn stop_work(&self, task_id: &str, last_alive_at: Option<i64>) -> PortResult<Option<Value>> {
+        self.note("stopWork", json!({ "taskId": task_id, "lastAliveAt": last_alive_at }));
+        Ok(None)
+    }
+    fn stop_forgotten_work(&self, _running: &[String]) -> PortResult<Vec<Value>> {
+        Ok(Vec::new())
+    }
+    fn work_clock_of(&self, _task_id: &str) -> PortResult<Option<Value>> {
+        Ok(None)
     }
     fn review_decision(&self, args: Value) -> PortResult<Value> {
         self.note("reviewDecision", args.clone());

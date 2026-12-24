@@ -1292,8 +1292,8 @@ impl LiveWorkHost for Strip<'_> {
             }
         }
     }
-    // Weight and estimate need a `UsagePort` over the transcripts, which no
-    // wiring implements: a row with nothing measured carries neither field.
+    // Weight needs a `UsagePort` over the transcripts, which no wiring
+    // implements: a row with nothing measured carries no field.
     fn native_child_weight(&self, _child: &Value) -> Option<Value> {
         self.0.host.skipped("server-system-around::UsagePort (child weight)");
         None
@@ -1302,9 +1302,8 @@ impl LiveWorkHost for Strip<'_> {
         self.0.host.skipped("server-system-around::UsagePort (child weight)");
         None
     }
-    fn child_estimate(&self, _runtime: &str) -> Option<Value> {
-        self.0.host.skipped("server-system-around::UsagePort (child estimate)");
-        None
+    fn subagent_plan(&self, id: &str) -> Option<Value> {
+        self.0.host.read(|db| Ok(subagent_store::subagent_plan(db, id))).flatten().and_then(|p| serde_json::to_value(p).ok())
     }
     fn topic_by_session_key(&self, session_key: &str) -> Option<Value> {
         self.0.host.topic_by_session_key(session_key)

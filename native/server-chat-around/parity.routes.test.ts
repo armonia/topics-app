@@ -82,7 +82,7 @@ mod("lib/subagent-store", {
 mod("lib/subagent-runtime", { childPhase: (id: string) => call("phase", id) });
 mod("lib/live-work", { liveWorkRows: (input: Json) => { log.push(["liveWorkRows", plain(input)]); return structuredClone(world.rows ?? []); }, endedTtlMs: () => 1000 });
 mod("lib/child-weight", {
-  childEstimate: (_db: Json, r: string) => call("estimate", r) ?? undefined,
+  subagentPlan: (_db: Json, id: string) => call("plan", id) ?? null,
   nativeChildWeight: (_db: Json, c: Json) => call("nativeWeight", c.id),
   cliChildWeight: (c: Json) => call("cliWeight", c.id),
 });
