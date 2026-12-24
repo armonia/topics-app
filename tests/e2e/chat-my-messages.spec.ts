@@ -78,6 +78,12 @@ async function wheel(page: Page, dy: number): Promise<void> {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))));
 }
 
+/** Up in small steps until the line shows, or does not: where that happens depends on the font's width. */
+async function wheelUntil(page: Page, shown: boolean): Promise<void> {
+  for (let i = 0; i < 60 && (await shownLine(page).count() === 1) !== shown; i++) await wheel(page, -40);
+  await expect(shownLine(page)).toHaveCount(shown ? 1 : 0);
+}
+
 test("the message being answered stays on one line at the top, and changes with what is read", async ({ page, request }) => {
   const chat = await longChat(request, "Listino e preventivi", 60);
   await page.addInitScript(() => {
@@ -96,7 +102,7 @@ test("the message being answered stays on one line at the top, and changes with 
   const seen = new Set<string>();
   for (let i = 0; i < 40; i++) {
     await wheel(page, -300);
-    const state = await page.evaluate(({ line, sel }) => {
+    const read = () => page.evaluate(({ line, sel }) => {
       const bar = document.querySelector(line);
       if (!bar) return null;
       const box = bar.getBoundingClientRect();
@@ -109,6 +115,9 @@ test("the message being answered stays on one line at the top, and changes with 
         covered: rows.some((r) => r.top < box.bottom - 1 && r.bottom > box.bottom + 8),
       };
     }, { line: LINE, sel: '[data-testid="chat-message-list"]' });
+    let state = await read();
+    // WebKit may deliver the wheel after the call has returned: judged once the frame it moves is drawn.
+    if (state?.covered) { await wheel(page, 0); state = await read(); }
     if (state) {
       seen.add(state.n!);
       expect(state.covered, `the line covers the message it should stand for (#${state.n})`).toBe(false);
@@ -123,9 +132,9 @@ test("the message being answered stays on one line at the top, and changes with 
 test("nothing is readable above the line, and a wheel over it moves the chat once", async ({ page, request }) => {
   const chat = await longChat(request, "Fatture di dicembre", 30);
   await openChat(page, chat.name);
+  await wheelUntil(page, false);
   await expect(page.getByTestId("my-prompt-ground")).toHaveCount(0);
-  await wheel(page, -400);
-  await expect(shownLine(page)).toHaveCount(1);
+  await wheelUntil(page, true);
   const list = (await page.locator(SCROLLER).boundingBox())!;
   const line = (await page.locator(LINE).boundingBox())!;
   const ground = page.getByTestId("my-prompt-ground");
@@ -160,7 +169,7 @@ test("the arrows and the list reach a message that is not loaded, and it lands c
   const chat = await longChat(request, "Ordini e magazzino", 90);
   await openChat(page, chat.name);
   await wheel(page, -400);
-  await expect(shownLine(page)).toHaveCount(1);
+  await wheelUntil(page, true);
   const from = Number(await page.locator(LINE).getAttribute("data-prompt-number"));
   await page.getByTestId("my-prompt-prev").click();
   await expectLanded(page, from - 1);

@@ -30,6 +30,7 @@ export { adaptEnvelope, composeSystemMessages } from "./adapt";
 
 export {
   getInlineSentState,
+  getPinnedContext,
   inlineScope,
   markInlineSent,
   rekeyInlineSent,

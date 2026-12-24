@@ -688,7 +688,7 @@ pub(crate) fn bundled_webrtc_bridge_bin() -> Option<std::path::PathBuf> {
     Some(bin)
 }
 
-/// The Rust turn host, bundled beside the app binary on macOS (`tauri.macos.conf.json`).
+/// The Rust turn host, bundled beside the app binary (`externalBin` in `tauri.conf.json`).
 pub(crate) fn bundled_turn_host_bin() -> Option<std::path::PathBuf> {
     if cfg!(windows) {
         return None;
@@ -914,13 +914,9 @@ pub(crate) async fn decide_upstream_and_spawn(app: tauri::AppHandle) {
                     c = c.env("TOPICS_DISABLE_WEBRTC_BRIDGE", "1");
                 }
             }
-            // The turn host travels in the bundle but is not the engine yet: turns stay on
-            // Bun unless TOPICS_NATIVE_HOST is already set in the app's environment.
+            // Every native turn runs in the bundled turn host: the server gets its path.
             if let Some(bin) = bundled_turn_host_bin() {
-                c = c.env("TOPICS_NATIVE_HOST_BIN", bin.to_string_lossy().to_string());
-            }
-            if std::env::var_os("TOPICS_NATIVE_HOST").is_none() {
-                c = c.env("TOPICS_NATIVE_HOST", "bun");
+                c = c.env("TOPICS_TURN_HOST_BIN", bin.to_string_lossy().to_string());
             }
             c
         }

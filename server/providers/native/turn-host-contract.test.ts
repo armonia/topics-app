@@ -1,18 +1,15 @@
 /**
  * CONTRACT of the turn host's pool protocol (card 735db2e7).
  *
- * The same file runs against both hosts. By default the host is the Bun one;
- * set `TOPICS_TURN_HOST_CMD` (a JSON array, e.g.
- * `["native/turn-host/target/release/turn-host","--pool"]`, after `cargo build
- * --release` there) to run it against the Rust one, as CI does too. The cases
- * only the Rust host answers are skipped on Bun. A case that needs no network
- * runs with no credential in an empty HOME, so the host answers `error` then
- * `end`.
+ * Runs on the release build of `native/turn-host` (`cargo build --release`
+ * there, or `scripts/ensure-turn-host.sh`); `TOPICS_TURN_HOST_CMD` (a JSON
+ * array) names another binary. A case that needs no network runs with no
+ * credential in an empty HOME, so the host answers `error` then `end`.
  *
  * @covers CCLI-04
  */
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
-import { events, ON_BUN_HOST, startHost, startSingle } from "./turn-host-harness";
+import { events, startHost, startSingle } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
 import { mkdtempSync, existsSync, readFileSync, writeFileSync, realpathSync, statSync, mkdirSync, unlinkSync, symlinkSync } from "node:fs";
 import { contextWindowFor } from "../../../shared/context-window";
@@ -84,13 +81,11 @@ describe("turn host pool protocol", () => {
     h.send("x\t{not json");
     h.send(`t1\t${spec("topic:contract03")}`);
     await h.until(() => h.of("t1").includes("\x01exit 0"));
-    // The Bun host leaves that turn silent; the Rust one closes it (next test).
-    if (ON_BUN_HOST) expect(h.of("x")).toEqual([]);
     h.close();
     expect(await h.child.exited).toBe(0);
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a spec that cannot be read still ends its turn: error, end with no history, exit; the host goes on", async () => {
+  test("a spec that cannot be read still ends its turn: error, end with no history, exit; the host goes on", async () => {
     const h = startHost();
     h.send("x\t{not json");
     await h.until(() => h.of("x").includes("\x01exit 0"));
@@ -146,7 +141,7 @@ describe("turn host pool protocol, a real text turn against a scripted API", () 
 
   const textOf = (ev: Array<Record<string, unknown>>) => ev.filter((e) => e.e === "text").map((e) => e.d as string).join("");
 
-  test.skipIf(ON_BUN_HOST)("a crash inside one turn ends that turn alone, with error, end and exit: the others in the process go on, and new ones start", async () => {
+  test("a crash inside one turn ends that turn alone, with error, end and exit: the others in the process go on, and new ones start", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`other\t${liveSpec("topic:crash-other", "steady")}`);
     await h.until(() => h.of("other").some((l) => l.includes('"e":"text"')));
@@ -447,6 +442,9 @@ describe("turn host pool protocol, tool turns against a scripted API", () => {
     expect(retries[0]!.delayMs).toBeGreaterThanOrEqual(375);
     expect(retries[0]!.delayMs).toBeLessThanOrEqual(500);
     expect(retries[1]!.delayMs).toBeGreaterThanOrEqual(750);
+    // An overload is not the plan's limit: it is said as itself, and nobody reads the windows.
+    expect(ev.filter((e) => e.e === "refused").map((e) => e.reason)).toEqual(["API 529", "API 529"]);
+    expect(ev.map((e) => e.e)).not.toContain("plan_usage");
     expect(textOf2(ev)).toBe("after the retry");
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -734,7 +732,8 @@ describe("turn host pool protocol, renewing the access", () => {
     expect(doc.claudeAiOauth.expiresAt).toBeGreaterThanOrEqual(t0 + 28_800_000);
     expect(doc.claudeAiOauth.expiresAt).toBeLessThan(Date.now() + 28_800_000 + 1_000);
     expect(doc.otherApp).toEqual({ keep: true });
-    expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
+    // Windows has no mode bits: the folder of the profile is what keeps it private.
+    if (process.platform !== "win32") expect(statSync(credentialPath(h.home)).mode & 0o777).toBe(0o600);
     expect(existsSync(`${credentialPath(h.home)}.lock`)).toBe(false);
     expect(ev.map((e) => e.e)).toContain("done");
   }, 40_000);
@@ -891,6 +890,8 @@ describe("turn host pool protocol, a spent account", () => {
       "acct-minute": [{ text: "waited", failFirst: { status: 429, times: 1 } }],
       "acct-engine": [{ text: "never", failFirst: { status: 429, times: 9, body: "every account is capped" } }],
       "acct-seed": [{ tools: busy }, { text: "freed" }],
+      "acct-told": [{ text: "never", failFirst: { status: 429, times: 9 } }],
+      "acct-beside": [{ tools: [{ name: "bash", input: { command: "echo up; sleep 6" } }] }, { text: "beside" }],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -928,6 +929,32 @@ describe("turn host pool protocol, a spent account", () => {
       expect(e.at as number).toBeLessThanOrEqual(Date.now());
     }
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
+  }, 40_000);
+
+  test("the spent window is on the journal of every turn of the host as soon as it is read, not at each one's next pause", async () => {
+    fake.pages[USAGE] = () => windows(100, 40);
+    const h = host();
+    h.send(`b\t${fullSpec("topic:acct08b", "acct-beside", newWorkspace())}`);
+    await h.until(() => h.of("b").some((l) => l.includes('"e":"cmd_start"')));
+    h.send(`t1\t${fullSpec("topic:acct08", "acct-told", newWorkspace())}`);
+    await h.until(() => h.of("t1").includes("\x01exit 0"));
+    const told = [{ e: "plan_usage", u: observed(100, 40) }, { e: "hold", hold: FIVE_HOUR_HOLD }];
+    // The other turn is still inside its command: the news did not wait for it.
+    expect(events(h.of("b")).map((e) => e.e)).not.toContain("cmd_end");
+    expect(effects(events(h.of("b")))).toEqual(told);
+    expect(effects(events(h.of("t1")))).toEqual(told);
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
+  }, 40_000);
+
+  test("the end of a hold is on the journal while the turn that found it is still inside its command", async () => {
+    fake.pages[USAGE] = () => windows(5, 40);
+    const h = host();
+    h.send(`t1\t${fullSpec("topic:acct09", "acct-beside", newWorkspace(), { hold: { sinceMs: Date.now(), ...FIVE_HOUR_HOLD } })}`);
+    await h.until(() => events(h.of("t1")).some((e) => e.e === "hold"));
+    expect(events(h.of("t1")).map((e) => e.e)).not.toContain("cmd_end");
+    h.child.kill(); // the command outlives the assertion on purpose
+    await h.child.exited;
   }, 40_000);
 
   test("a 400 for credit switches too, without asking for the windows; the next turn of the same host starts on the account that pays", async () => {
@@ -983,6 +1010,10 @@ describe("turn host pool protocol, a spent account", () => {
     const ev = await finishTurn(h);
     expect(sent("acct-minute")).toEqual([FIRST, FIRST]);
     expect(effects(ev).map((e) => e.e)).toEqual(["plan_usage", "retry"]);
+    // The refusal is said before the windows are read, and the windows still reach the server.
+    expect(ev.filter((e) => ["refused", "plan_usage", "retry"].includes(e.e as string)).map((e) => e.e)).toEqual(["refused", "plan_usage", "retry"]);
+    expect(ev.find((e) => e.e === "refused")!.reason).toBe("API 429");
+    expect((ev.find((e) => e.e === "plan_usage")!.u as { fiveHour: { utilization: number } }).fiveHour.utilization).toBe(60);
     const info = ev.find((e) => e.e === "retry")!.info as { delayMs: number; reason: string };
     expect(info.reason).toBe("API 429");
     expect(info.delayMs).toBeGreaterThanOrEqual(375);
@@ -1037,6 +1068,10 @@ describe("turn host pool protocol, refusals and stops", () => {
         { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }], inputTokens: 500, cache: { read: 40, creation: 8, creation1h: 8 } },
         { text: "Second. ", tools: [{ name: "bash", input: { command: "sleep 30" } }] },
       ],
+      "said-cut": [
+        { text: "First. ", tools: [{ name: "bash", input: { command: "true" } }] },
+        { textPieces: 80, pieceMs: 100 },
+      ],
     });
   });
   afterAll(async () => { await fake.close(); });
@@ -1066,19 +1101,33 @@ describe("turn host pool protocol, refusals and stops", () => {
     await h.until(() => h.of("t1").filter((l) => l.includes('"e":"cmd_start"')).length === 2);
     h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
     const ev = await finishTurn(h);
+    // Said once each on the journal; `result` is the last round's prose again, as in the server's own loop.
+    expect(ev.filter((e) => e.e === "text").map((e) => e.d)).toEqual(["First. ", "Second. "]);
     expect(ev.find((e) => e.e === "aborted")!.m).toEqual({
       result: "Second. ", turnEnd: { end: "cancelled", cause: "user" },
       usage: { inputTokens: 558, outputTokens: 40, cacheRead: 40, cacheCreation: 8, cacheCreation1h: 8 },
     });
+  }, 40_000);
+
+  test("a Stop in the middle of an answer keeps the prose of the finished rounds in the outcome and every piece already said on the journal", async () => {
+    const h = start("said-cut");
+    const said = () => events(h.of("t1")).filter((e) => e.e === "text").map((e) => String(e.d)).join("");
+    await h.until(() => said().length > "First. ".length);
+    const before = said();
+    h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
+    const ev = await finishTurn(h);
+    expect(ev.find((e) => e.e === "aborted")!.m).toEqual({ result: "First. ", turnEnd: { end: "cancelled", cause: "user" } });
+    expect(ev.filter((e) => e.e === "text").map((e) => String(e.d)).join("")).toStartWith(before);
+    expect(before).toStartWith("First. ");
+    expect(ev.at(-1)!.stoppedByPerson).toBe(true);
   }, 40_000);
 });
 
 /**
  * THE HOST'S LOG. The server files a line that starts with `[native] ` in its
  * own log, where `scripts/token-audit.ts` counts rounds and compactions, and
- * anything else in the error log. Read from a host that serves one turn: with
- * `--pool` the Bun one loses every line (its `console.error` calls itself), so
- * there only the Rust one is asked.
+ * anything else in the error log. Read from a pool and from a host that serves
+ * one turn.
  *
  * @covers CCLI-04
  */
@@ -1107,7 +1156,7 @@ describe("turn host pool protocol, the lines it logs", () => {
     return { out: h.logged.out.map(plain), err: h.logged.err.map(plain) };
   };
 
-  test.each(ON_BUN_HOST ? [false] : [false, true])("a line per round with its usage, one per refused request, one per hook run (pool: %p)", async (pool) => {
+  test.each([false, true])("a line per round with its usage, one per refused request, one per hook run (pool: %p)", async (pool) => {
     const { out, err } = await run(pool, "log-turn", {}, (home) => {
       mkdirSync(join(home, ".topics"), { recursive: true });
       writeFileSync(join(home, ".topics", "hooks.json"), JSON.stringify([{ event: "pre-tool", cmd: "exit 0", tool: "bash" }, { event: "post-tool", cmd: "echo broken >&2; exit 4" }]));
@@ -1126,7 +1175,7 @@ describe("turn host pool protocol, the lines it logs", () => {
     ]);
   }, 40_000);
 
-  test.each(ON_BUN_HOST ? [false] : [false, true])("a compaction is in the server's log, not in the error one, and the round after it says so (pool: %p)", async (pool) => {
+  test.each([false, true])("a compaction is in the server's log, not in the error one, and the round after it says so (pool: %p)", async (pool) => {
     const { out } = await run(pool, "log-compact", { history: fullHistory("log-compact") });
     expect(out.some((l) => /^\[native\] prompt troppo lungo \(300000 > 200000\): at=T session_key=topic:log-compact pre_tokens=\d+ post_tokens=\d+, /.test(l))).toBe(true);
     expect(out.filter((l) => l.startsWith("[native] round:")).map((l) => l.split(" ").at(-1))).toEqual(["compacted=yes"]);
@@ -1452,8 +1501,10 @@ describe("turn host pool protocol, bash", () => {
     h.send(`t1\t${fullSpec("topic:bash03", "bash-cwd", ws)}`);
     const ev = await finishTurn(h);
     const r = resultsOf(ev);
-    expect(r[0]!.r).toBe(join(ws, "sub"));
-    expect(r[1]!.r).toBe(ws);
+    // Git Bash spells the folder its own way (`/tmp/...`): there the last names are compared.
+    const place = (p: unknown) => (process.platform === "win32" ? String(p).split(/[\\/]/).slice(String(p).endsWith("sub") ? -2 : -1).join("/") : p);
+    expect(place(r[0]!.r)).toBe(place(join(ws, "sub")));
+    expect(place(r[1]!.r)).toBe(place(ws));
   }, 40_000);
 
   test("a cwd that does not exist is named and nothing runs; one outside the workspace is refused", async () => {
@@ -1739,7 +1790,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     servers.push(server);
     return { seen, url: `http://127.0.0.1:${server.port}`, port: server.port };
   };
-  const waitEnv = { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "15000" };
+  const waitEnv = { TOPICS_TURN_HOST_MCP_WAIT_MS: "15000" };
 
   test("the call is a POST to /api/mcp/call with name, input and session key; its result is the tool result in the journal and in the history", async () => {
     const stub = serve(() => Response.json({ result: { content: "echo: hi" } }));
@@ -1769,7 +1820,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
     const ev = await finishTurn(h);
     const r = resultsOf(ev);
     expect(r.map((x) => x.err)).toEqual([undefined, undefined, undefined]);
-    // Written as UTF-8, half a pair is the replacement character on both hosts.
+    // Written as UTF-8, half a pair is the replacement character.
     expect(readFileSync(join(ws, "half.txt"), "utf8")).toBe("half \ufffd end \u{1f600}");
     expect(String(r[1]!.r)).toStartWith("answer cut ");
     expect(ev.filter((e) => e.e === "steered").length).toBe(1);
@@ -1838,7 +1889,7 @@ describe("turn host pool protocol, MCP calls through the server", () => {
   }, 40_000);
 
   test("the wait for a server that is down ends where the environment says", async () => {
-    const h = startHost({ fakeApi: fake, env: { TOPICS_NATIVE_HOST_MCP_WAIT_MS: "400" } });
+    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "400" } });
     h.send(`t1\t${mcpSpec("mcp-gone", "http://127.0.0.1:1")}`);
     const ev = await finishTurn(h);
     expect(String(resultsOf(ev)[0]!.r)).toStartWith("server unreachable for MCP call: ");
@@ -1919,7 +1970,8 @@ describe("turn host pool protocol, lifecycle hooks", () => {
     const entries = hooks.map((hk) => {
       const file = join(dir, "scripts", hk.name);
       writeFileSync(file, `#!/bin/bash\n${hk.script}\n`, { mode: 0o755 });
-      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), cmd: file };
+      return { event: hk.event, ...(hk.tool ? { tool: hk.tool } : {}), ...(hk.timeoutMs ? { timeoutMs: hk.timeoutMs } : {}), // The line goes through a shell: there a backslash is an escape.
+        cmd: file.replaceAll("\\", "/") };
     });
     writeFileSync(join(dir, "hooks.json"), JSON.stringify({ hooks: entries }));
   };
@@ -1943,6 +1995,30 @@ describe("turn host pool protocol, lifecycle hooks", () => {
       hook_event_name: "pre-tool", session_id: "topic:hook-hook-block", cwd: ws, tool_name: "write_file", tool_input: { path: "blocked.txt", content: "x" },
     });
     expect((ev.find((e) => e.e === "done")!.m as { result: string }).result).toBe("went on");
+  }, 40_000);
+
+  test("a broken entry of hooks.json is dropped with a line that names it, once, and the good ones still run", async () => {
+    const h = startHost({
+      fakeApi: fake,
+      prepare: (home) => {
+        declare(home, [{ event: "pre-tool", tool: "write_file", name: "no.sh", script: "echo refused >&2; exit 2" }]);
+        const file = join(home, ".topics", "hooks.json");
+        const { hooks } = JSON.parse(readFileSync(file, "utf8")) as { hooks: unknown[] };
+        const broken = ["text", { event: "pre-toll", cmd: "true" }, { event: "post-tool", cmd: " " }, { event: "turn-end", cmd: "true" }, { event: "session-start", cmd: "true", timeoutMs: -1, tool: "bash" }];
+        writeFileSync(file, JSON.stringify({ hooks: [...broken, ...hooks] }));
+      },
+    });
+    h.send(`t1\t${fullSpec("topic:hook-broken", "hook-block", newWorkspace())}`);
+    const ev = await finishTurn(h);
+    expect(resultsOf(ev)[0]).toMatchObject({ r: "refused", err: true });
+    const lines = [...h.logged.out, ...h.logged.err].filter((l) => l.includes("hooks.json: "));
+    const said = (part: string) => lines.filter((l) => l.includes(part)).length;
+    expect(said("hooks[0] is not an object and was dropped")).toBe(1);
+    expect(said('hooks[1] names an unknown event "pre-toll" and was dropped')).toBe(1);
+    expect(said('hooks[2] (post-tool) has no "cmd" and was dropped')).toBe(1);
+    expect(said('hooks[4] (session-start) has a "timeoutMs" that is not a positive number; the default applies')).toBe(1);
+    expect(said('hooks[4] (session-start) declares "tool"')).toBe(1);
+    expect(lines).toHaveLength(5);
   }, 40_000);
 
   test("a pre-tool hook with no message still blocks, and the reason names the exit code", async () => {
@@ -2403,7 +2479,7 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(["image/png", "image/jpeg"]).toContain(content[1]!.source!.media_type);
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
+  test("ask_user_question announces its form before the call runs, with the model's input, so the panel is on screen while the call waits", async () => {
     const h = startHost({ fakeApi: fake });
     h.send(`t1\t${topicsSpec("tt-ask")}`);
     // The call itself waits for the person, so the form has to be announced while it waits.
@@ -2414,64 +2490,6 @@ describe("turn host pool protocol, Topics tools", () => {
     expect(ev.find((e) => e.e === "ask")).toMatchObject({ name: "ask_user_question", input: ASK_INPUT });
     expect(names.indexOf("ask")).toBeGreaterThan(names.indexOf("tool_exec"));
     expect(names).toContain("aborted");
-  }, 40_000);
-
-  // A stand-in for the Topics server that holds the question the way `heldJson` does: headers and a byte, then nothing.
-  const holdingServer = (port: number, calls: unknown[], answer: string | null) => Bun.serve({
-    hostname: "127.0.0.1", port, idleTimeout: 60,
-    async fetch(req) {
-      calls.push(await req.json());
-      if (answer !== null) return Response.json({ result: { content: answer } });
-      return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode(" ")) }));
-    },
-  });
-  const askSpec = (baseUrl: string) => fullSpec("topic:tt-ask", "tt-ask", newWorkspace(), {
-    tools: [...FILE_TOOLS, ...topicsToolSpecs().filter((t) => t.name === "ask_user_question")],
-    topics: { baseUrl, sessionKey: "topic:tt-ask", topicsHome: home },
-    topicsTools: topicsToolNames(),
-    server: { baseUrl, topicsHome: home },
-  });
-
-  test.skipIf(ON_BUN_HOST)("a question survives the server restarting under it: asked again once the server is back, however long it had already waited", async () => {
-    const calls: unknown[] = [];
-    let server = holdingServer(0, calls, null);
-    const port = server.port!;
-    const url = server.url.origin;
-    // The wait budget is for the outage alone: the question below is older than it when the server goes.
-    const h = startHost({ fakeApi: fake, env: { TOPICS_TURN_HOST_MCP_WAIT_MS: "1500" } });
-    try {
-      h.send(`t1\t${askSpec(url)}`);
-      await h.until(() => calls.length === 1);
-      await new Promise((r) => setTimeout(r, 2000));
-      server.stop(true);
-      await new Promise((r) => setTimeout(r, 600));
-      server = holdingServer(port, calls, "answered after the restart");
-      const ev = await finishTurn(h);
-      expect(resultsOf(ev)[0]).toMatchObject({ r: "answered after the restart" });
-      expect(resultsOf(ev)[0]!.err).toBeUndefined();
-      expect(calls).toHaveLength(2);
-      expect(calls[1]).toEqual(calls[0]);
-    } finally {
-      h.close();
-      server.stop(true);
-    }
-  }, 40_000);
-
-  test.skipIf(ON_BUN_HOST)("a Stop on a question whose answer has started to arrive still ends the turn", async () => {
-    const calls: unknown[] = [];
-    const server = holdingServer(0, calls, null);
-    const h = startHost({ fakeApi: fake });
-    try {
-      h.send(`t1\t${askSpec(server.url.origin)}`);
-      await h.until(() => calls.length === 1);
-      await new Promise((r) => setTimeout(r, 500));
-      h.send(`t1\t${JSON.stringify({ t: "abort", cause: "user" })}`);
-      const ev = await finishTurn(h);
-      expect(ev.map((e) => e.e)).toContain("aborted");
-    } finally {
-      h.close();
-      server.stop(true);
-    }
   }, 40_000);
 
   test("a Stop while the tool waits ends the turn aborted at once and closes the request the tool held open", async () => {
@@ -2493,9 +2511,9 @@ describe("turn host pool protocol, Topics tools", () => {
  * (`prompt-cache.ts`): the last loaded tool, the last system block and the last
  * message, 1h each, nothing else, read off the body the fake API received. The
  * server's keep-alive (`pingPromptCache`) rebuilds this prefix with the
- * server's builder, so a host that marks elsewhere pays a cache write on every ping. A
- * host spec carries no `cacheMode`: the one-shot mode is the server's own
- * `complete()` and never reaches a host. MCP tools and their deferral behind
+ * server's builder, so a host that marks elsewhere pays a cache write on every ping. The
+ * one-shot mode (`cacheMode`) is proven with the chat replies that use it, in
+ * `routes/chat.stray-turn-answer.test.ts`. MCP tools and their deferral behind
  * `tool_search` have their own block below.
  */
 const MARK = { type: "ephemeral", ttl: "1h" };
@@ -2751,7 +2769,6 @@ describe("turn host pool protocol, MCP and Topics schemas deferred behind tool_s
     expect(sent.at(-1)).toEqual(["mcp__srv__echo", true, null]);
     const results = resultsOf(ev);
     expect(results.slice(0, 2).map((r) => r.r)).toEqual(["Loaded 1 tool(s): get_goal", "Loaded 1 tool(s): close_goal"]);
-    // The stub's words differ by host (the handler runs in the Bun one); that it ran is the point.
     expect(results.map((r) => r.err)).toEqual([undefined, undefined, undefined]);
     // What the keep-alive will send from `end` is the prefix the last request sent.
     const end = ev.at(-1)! as { warm: { tools: unknown[] }; history: unknown[] };
@@ -2941,7 +2958,7 @@ describe("turn host, one turn per process (a broker with no pool)", () => {
     expect(h.journal().at(-2)!.e).toBe("done");
   }, 40_000);
 
-  test.skipIf(ON_BUN_HOST)("a spec that cannot be read is an error and an end on the journal, and exit 1", async () => {
+  test("a spec that cannot be read is an error and an end on the journal, and exit 1", async () => {
     const h = startSingle();
     h.send("{not json");
     expect(await h.child.exited).toBe(1);

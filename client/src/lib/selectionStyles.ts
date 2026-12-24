@@ -12,6 +12,7 @@
  */
 import type { CSSProperties } from 'react';
 import type { AttentionTier } from '../types';
+import { attentionSurface } from './attentionSurfaces';
 // A clean FILL only — no ring/shadow. On full-width sidebar rows a ring+shadow
 // bled onto neighbours (focused folder + its active child read as "overlapping"
 // rows), and made merely-open rows look selected. A single solid fill is
@@ -237,73 +238,8 @@ export const SIDEBAR_HOVER =
  */
 export const SIDEBAR_ACTIVE = 'bg-black/[0.05] dark:bg-white/[0.08]';
 
-/**
- * Two "needs you" surfaces, split by TIER so a permission gate never looks the
- * same as a finished turn (the fix for "one blue does two jobs, everything reads
- * equally urgent"). Both are the ACTUAL background of the tab/row (a solid fill
- * with white text), not a translucent overlay, and both breathe on the
- * compositor thread (an `::after` opacity pulse — see index.css).
- *
- *  - AWAITING_INPUT_SURFACE (LOUD amber): the session is blocked on a permission
- *    and needs an answer NOW → an assertive, faster/brighter pulse.
- *  - DONE_UNSEEN_SURFACE (calm blue): the turn finished / timed out → a gentle
- *    breathe that says "alive, look when you're ready".
- *
- * Pick by tier via {@link attentionSurface}. Shared by the tab bar AND the
- * sidebar so the two surfaces can't drift; change a hex here and every surface
- * of that tier moves together.
- *
- * NB: loading (running/tool-running) and awaiting are mutually exclusive in
- * time, so neither ever shows at the same instant as the loading spinner.
- */
-// Each surface sets its OWN base text colour — dark on amber, white on blue —
-// because white-on-amber is illegible (~2:1 contrast, the very grey-on-fill bug
-// we're fixing) while black-on-amber is ~10:1, and blue wants white. Labels on a
-// fill then just INHERIT this base (ON_FILL_TEXT = text-inherit), so the tier
-// automatically gets the right text colour with no per-call-site branching.
-/**
- * Le DUE tinte dei tier, in un posto solo.
- *
- * Erano scritte a mano in quattro punti — questo file, il pallino di
- * `SpaceSwitcher`, il chip della status bar, il pallino di `SessionActivityBar` —
- * e il quarto era GIÀ fuori sincrono: usava `bg-sky-500`, che è un blu diverso da
- * `#0a84ff`. Nessuno se ne accorge guardando un pixel per volta; si vede solo
- * mettendo due superfici accanto. Cambiare tinta richiedeva di trovarli tutti, e
- * uno era già perso.
- *
- * `#0a84ff` non è un blu qualsiasi: è il systemBlue di macOS, la stessa tinta con
- * cui il sistema segna "questo ti aspetta".
- */
-export const TIER_DONE_BG = 'bg-[#0a84ff]';
-export const TIER_INPUT_BG = 'bg-amber-500';
-/** The turn ended badly and nobody has looked (`finished(error)`): systemRed, the
- *  red macOS uses for the same news, at the same weight as the blue. */
-export const TIER_ERROR_BG = 'bg-[#ff3b30]';
-
-export const AWAITING_INPUT_SURFACE =
-  `${TIER_INPUT_BG} text-black animate-awaiting-attention`;
-export const DONE_UNSEEN_SURFACE =
-  `${TIER_DONE_BG} text-white animate-awaiting-pulse`;
-export const ERROR_UNSEEN_SURFACE =
-  `${TIER_ERROR_BG} text-white animate-awaiting-pulse`;
-
-/** The fill class for an attention tier: 'needs-you' → loud amber, 'error' → red, 'done' → calm blue. */
-export function attentionSurface(tier: AttentionTier): string {
-  if (tier === 'needs-you') return AWAITING_INPUT_SURFACE;
-  return tier === 'error' ? ERROR_UNSEEN_SURFACE : DONE_UNSEEN_SURFACE;
-}
-
-/**
- * Text classes for a label sitting ON an attention fill. They INHERIT the
- * surface's base colour (black on amber, white on blue — see above), which is
- * the fix for the "grey text on the fill" illegibility: a muted
- * `text-app-text-tertiary` timestamp / dark `text-app-text` name is swapped for
- * the surface's own high-contrast colour instead of a fixed tone that only
- * suited one tier. ON_FILL_TEXT for the primary label, ON_FILL_TEXT_SOFT
- * (dimmed) for secondary glyphs (timestamp, cloud, activity subline).
- */
-export const ON_FILL_TEXT = 'text-inherit';
-export const ON_FILL_TEXT_SOFT = 'text-inherit opacity-70';
+// The "needs you" fills and the text that sits on them live in `attentionSurfaces.ts`.
+export * from './attentionSurfaces';
 
 /**
  * Canonical horizontal padding for a "row of content" — a tab-bar tab AND a
@@ -508,6 +444,28 @@ export const SIDEBAR_SCROLL_BOTTOM_PROPERTY = '--sidebar-scroll-bottom';
  * screens that still let the root reserve the band.
  */
 export const BAND_OWN_PROPERTY = '--mobile-band-own-h';
+
+/**
+ * The phone's notices («Reconnecting…», unsent messages) float above the
+ * composer of the chat in front instead of taking room under it: reserved
+ * there, a notice that came and went pushed the field up by 69 px and put it
+ * back, on every reload over a slow link (23/12). The chat publishes both on
+ * the document (`useNoticeOverComposer`): the room the notices reserve at the
+ * foot of the screen, and how high its composer block reaches.
+ */
+export const NOTICE_RESERVE_PROPERTY = '--mobile-notice-reserve';
+export const NOTICE_LIFT_PROPERTY = '--mobile-notice-lift';
+/** What the notices cover of the transcript, on the chat's own root. */
+export const CHAT_NOTICE_PROPERTY = '--chat-notice-h';
+/** The same height past the end of the transcript, from the reader's first scroll on. */
+export const CHAT_NOTICE_ROOM_PROPERTY = '--chat-notice-room';
+/** What the notices cover, for that property: their height, or nothing when they stand elsewhere. */
+export const chatNoticeHeight = (above: boolean): string => above ? 'var(--mobile-transport-h, 0px)' : '0px';
+export const CHAT_NOTICE_ROOM_HEIGHT = `var(${CHAT_NOTICE_ROOM_PROPERTY}, 0px)`;
+/** So far from the pane's foot, and above a notice when there is one. */
+export const aboveChatNotice = (px: number): string => `calc(${px}px + var(${CHAT_NOTICE_PROPERTY}, 0px))`;
+/** The buttons' row plus the notices, for every screen but a chat. */
+export const MOBILE_FOOT_HEIGHT = `calc(var(--mobile-chrome-h, 0px) + var(${NOTICE_RESERVE_PROPERTY}, var(--mobile-transport-h, 0px)))`;
 /**
  * Where the word of a bottom-row button starts: under the glyph, which is CENTRED
  * in the button. Half a 22px glyph (11) plus 2 of air. The word is out of flow so
@@ -739,6 +697,13 @@ export const SECTION_ISLAND = 'rounded-xl overflow-hidden mx-1.5 my-[3px]';
 export function sectionIsland(open: boolean): string {
   return open ? `${SECTION_ISLAND} edge-lit ${RESTING_FILL}` : SECTION_ISLAND;
 }
+
+/**
+ * The card of an OPEN project in the Topics sidebar. Same ground and inset as
+ * {@link sectionIsland}, but a ROW's corner (`rounded-lg`, 8px): the project is
+ * a row when closed, and opening it must not change its radius (card 61f9d054).
+ */
+export const PROJECT_ISLAND = `rounded-lg overflow-hidden mx-1.5 my-[3px] edge-lit ${RESTING_FILL}`;
 /** Indent added per nesting level for sidebar child rows (px). */
 export const SIDEBAR_INDENT_STEP = 16;
 
