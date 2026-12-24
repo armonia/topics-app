@@ -300,7 +300,7 @@ function QuestionsForm({
     const inputType = q.multiSelect ? 'checkbox' : 'radio';
     return (
       <div data-testid="ask-other" key={`${toolCallId}-q-${qIdx}-other`} className="shrink-0">
-      <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+      <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-center gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
         <input
           type={inputType}
           name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -308,18 +308,17 @@ function QuestionsForm({
           checked={picked(q.question, OTHER)}
           onChange={() => toggle(q, OTHER)}
           disabled={submitting}
-          className="mt-0.75"
         />
-        <div className="flex-1 min-w-0">
+        <div className="flex flex-1 min-w-0 items-center gap-2">
           <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
           <textarea
             value={otherText[q.question] || ''}
             onChange={(e) => writeOther(q, e.target.value)}
             disabled={submitting}
-            rows={2}
+            rows={1}
             placeholder={tr('ask.answerPlaceholder')}
             data-testid={`ask-other-input-${qIdx}`}
-            className="mt-1 w-full text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
+            className="min-w-0 flex-1 [field-sizing:content] max-h-[6lh] text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
           />
         </div>
       </label>
@@ -416,7 +415,7 @@ function QuestionsForm({
               scale (question `title`, options `body-lg`, descriptions `prose`),
               not at the 10-11px log chrome the surrounding tool row uses. Only the eyebrow/header/hint stay
               small, because those are labels about the content, not content. */}
-          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-title leading-snug font-medium text-app-text">
+          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-title leading-snug font-semibold text-app-text">
             {/* Una domanda su più righe è una domanda più il suo CONTESTO: il
                 permesso mette sotto al nome dello strumento gli argomenti con
                 cui verrebbe eseguito. Renderizzate di fila collasserebbero in

@@ -393,4 +393,5 @@ barra dei menu.
   meglio e anche farmi capire meglio le cose» (f1f1a0ce) → il ragionamento è testo grigio senza
   contenitore: niente testata, icona, filetto o altezza massima; a turno finito si piegano solo i comandi.
   Una domanda si capisce da sola, senza rimandi a testo che in chat non c'è; la domanda usa il ruolo
-  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile.
+  `title`, le opzioni `body-lg`, le descrizioni `prose` attenuato, e «Altro» è sempre raggiungibile. Sulla
+  proposta v2 ha detto «Certo»: «Altro» sta su una riga, nome e casella accanto.

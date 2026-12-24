@@ -128,7 +128,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null }: Props) {
           <ToolInputForm inDeck schema={blocking.ask.schema} toolCallId={blocking.ask.toolCallId} sessionKey={blocking.sessionKey} onSubmit={blocking.onSubmit} />
         ) : q ? (
           <>
-            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-medium leading-snug text-app-text">{q.question}</span>
+            <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>
             <OpenQuestionAnswer question={q} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}
