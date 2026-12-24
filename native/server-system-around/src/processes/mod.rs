@@ -4,6 +4,7 @@
 pub mod ports;
 
 pub mod agent_tool_children;
+pub mod census;
 pub mod bridge;
 pub mod command_runs;
 pub mod command_services;
