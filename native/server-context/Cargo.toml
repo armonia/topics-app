@@ -1,0 +1,28 @@
+[package]
+name = "topics-server-context"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+# Context and memory of the agents (part of slice S8 of the Rust port). The logic
+# has no transport: whoever listens hands over a `Request` and writes back the
+# `Reply`, or lets Bun answer on `None`.
+
+[dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+url = "2"
+# The gateway of `tool-sources/park`: the same bundled root certificates Bun carries.
+ureq = "3"
+# Message columns written compressed by Bun (`shared/message-blob.ts`).
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
