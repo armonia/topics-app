@@ -24,32 +24,33 @@ pub fn uuid() -> String {
 }
 
 /// `getTopicWorkspaceForSession`: a ready worktree, else the project checkout.
-pub async fn topic_workspace(db: &Db, home: Option<String>, session_key: &str) -> Option<String> {
-    let key = session_key.to_string();
-    db.read(move |c| {
-        let row = c
-            .query_row(
+/// Blocking: for code already off the async threads.
+pub fn topic_workspace_blocking(db: &Db, home: Option<&str>, session_key: &str) -> Option<String> {
+    let (project, tree, status) = db
+        .read_blocking(|c| {
+            c.query_row(
                 "SELECT t.project_path, w.abs_path, w.status FROM topics t \
                  LEFT JOIN worktrees w ON w.id = t.worktree_id WHERE t.session_key = ?1 LIMIT 1",
-                [&key],
+                [session_key],
                 |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?)),
             )
-            .optional()?;
-        let Some((project, tree, status)) = row else { return Ok(None) };
-        if let Some(tree) = tree.filter(|t| status.as_deref() == Some("ready") && Path::new(t).exists()) {
-            return Ok(Some(tree));
-        }
-        let mut path = project.unwrap_or_default();
-        if path.is_empty() {
-            return Ok(None);
-        }
-        if path.starts_with('~') {
-            let Some(home) = home.filter(|h| !h.is_empty()) else { return Ok(None) };
-            path.replace_range(..1, &home);
-        }
-        Ok(Path::new(&path).exists().then_some(path))
-    })
-    .await
-    .ok()
-    .flatten()
+            .optional()
+        })
+        .ok()
+        .flatten()?;
+    if let Some(tree) = tree.filter(|t| status.as_deref() == Some("ready") && Path::new(t).exists()) {
+        return Some(tree);
+    }
+    let mut path = project.unwrap_or_default();
+    if path.is_empty() {
+        return None;
+    }
+    if path.starts_with('~') {
+        path.replace_range(..1, home.filter(|h| !h.is_empty())?);
+    }
+    Path::new(&path).exists().then_some(path)
+}
+
+pub async fn topic_workspace(db: Db, home: Option<String>, session_key: String) -> Option<String> {
+    tokio::task::spawn_blocking(move || topic_workspace_blocking(&db, home.as_deref(), &session_key)).await.ok().flatten()
 }
