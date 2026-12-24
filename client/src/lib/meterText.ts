@@ -30,7 +30,7 @@ export function meterText(tr: Translate, r: MeterReading, heldMin: number | null
     : state === 'still' ? (heldMin === null ? tr('meter.still') : tr('meter.heldFor', { time: minutesText(tr, heldMin) }))
       : !line ? tr(state === 'done' ? 'meter.done' : 'meter.noEstimate')
         : state === 'done' ? (line.pastMin === 0 ? tr('meter.onTime') : tr(line.pastMin < 0 ? 'meter.less' : 'meter.more', { time: time(Math.abs(line.pastMin)) }))
-          : line.pastMin > 0 ? tr('meter.past', { time: time(line.pastMin) }) : tr('meter.left', { time: time(-line.pastMin) });
+          : line.pastMin > 0 ? tr('meter.past', { time: time(line.pastMin) }) : tr(line.pastMin === 0 ? 'meter.leftUnder' : 'meter.left', { time: time(-line.pastMin) });
   if (!line) return { spent, total: '', first: '', bare, note, say: tr('meter.sayTime', { spent, note }) };
   const total = time(line.againstMin);
   const first = time(line.firstMin);

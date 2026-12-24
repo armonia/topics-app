@@ -55,8 +55,8 @@ test.describe("Board: countdown and weight of work in progress", () => {
   let sessionKey = "";
   /** Agent time of the running card, ms: grows between feed reads. */
   let runningMs = 5 * MIN;
-  /** Where the feed says the card is: a failed one is back in Todo, with no agent on it. */
-  let failed = false;
+  /** Where the feed says the card is. */
+  let stage: "working" | "failed" | "delivered" | "closed" = "working";
 
   async function seed(request: APIRequestContext, text: string, status: string): Promise<string> {
     const res = await request.post(`${E2E_BASE}/api/boards/${BOARD_ID}/tasks`, { data: { text, status } });
@@ -81,9 +81,16 @@ test.describe("Board: countdown and weight of work in progress", () => {
     if (topicId) await deleteTopic(request, topicId).catch(() => {});
   });
 
-  const clock = () => failed
-    ? { status: "todo", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId }
-    : { status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString() };
+  const stages = {
+    working: () => ({ status: "in_progress", assignedTopicId: topicId, workSince: new Date().toISOString(), estimate: ESTIMATE }),
+    // A failed card is back in Todo, with no agent on it.
+    failed: () => ({ status: "todo", dispatchState: "failed", dispatchError: "The provider answered with an error twice", assignedTopicId: null, topicId, estimate: ESTIMATE }),
+    // Handed over, its column not moved yet.
+    delivered: () => ({ status: "in_progress", dispatchState: "delivered", assignedTopicId: topicId, estimate: ESTIMATE }),
+    // Closed, from before anybody wrote estimates.
+    closed: () => ({ status: "done", assignedTopicId: null, topicId, estimate: undefined }),
+  };
+  const clock = () => stages[stage]();
 
   /** The feed as the server sends it, with the closed cards' times, and the running card on its topic and clock. */
   async function answerFeed(page: Page): Promise<void> {
@@ -92,7 +99,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
       let closed = 0;
       const tasks = body.tasks.map((t) => {
         if (t.id === runningId) {
-          return { ...t, agentMs: runningMs, ...clock(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
+          return { ...t, agentMs: runningMs, ...clock(), agentTokens: 180_000, agentCostCents: 240, subtaskCount: 0, subtaskDoneCount: 0 };
         }
         if (created.includes(t.id) && t.id !== runningId) return { ...t, status: "done", agentMs: (10 + 5 * closed++) * MIN };
         return t;
@@ -103,7 +110,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
     await page.route(new RegExp(`/api/(all-boards|boards/[^/]+)/tasks/${runningId}(\\?.*)?$`), async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const body = (await (await route.fetch()).json()) as Record<string, unknown>;
-      const own = { agentMs: runningMs, ...clock(), estimate: ESTIMATE, agentTokens: 180_000, agentCostCents: 240 };
+      const own = { agentMs: runningMs, ...clock(), agentTokens: 180_000, agentCostCents: 240 };
       const inner = body.task as Record<string, unknown> | null | undefined;
       await route.fulfill({ json: inner ? { ...body, task: { ...inner, ...own } } : { ...body, ...own } });
     });
@@ -190,7 +197,7 @@ test.describe("Board: countdown and weight of work in progress", () => {
   });
 
   test("a card that failed is back in Todo with a red dot where it stopped", async ({ page }) => {
-    failed = true;
+    stage = "failed";
     runningMs = 14 * MIN;
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -208,7 +215,35 @@ test.describe("Board: countdown and weight of work in progress", () => {
       await card.scrollIntoViewIfNeeded();
       await card.screenshot({ path: `${SHOTS}/card-failed-1440.png` });
     } finally {
-      failed = false;
+      stage = "working";
+      runningMs = 30 * MIN;
+    }
+  });
+
+  test("a delivered card is finished, not stopped; a closed one with no estimate says so in its panel", async ({ page }) => {
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      stage = "delivered";
+      runningMs = 14 * MIN;
+      await openBoard(page);
+      const card = page.locator(`[data-task-card="${runningId}"]`);
+      await expect(card.getByTestId("work-line")).toHaveAttribute("data-state", "done");
+      await expect(card.getByTestId("work-line-note")).toHaveText("10 min in meno");
+      await expect(card.getByText(/fermo/)).toHaveCount(0);
+
+      stage = "closed";
+      await openBoard(page);
+      await expect(card.getByTestId("work-line")).toHaveCount(0);
+      await card.dispatchEvent("click");
+      const drawer = page.getByTestId("task-detail-drawer");
+      await drawer.getByTestId("task-details-toggle").click();
+      const time = drawer.getByTestId("task-time");
+      await expect(time).toContainText("Questo lavoro è partito senza una stima.");
+      await expect(time.getByTestId("work-line-spent")).toHaveText("14 min");
+      await expect(time.locator("[data-part]")).toHaveCount(0);
+      await page.screenshot({ path: `${SHOTS}/drawer-closed-no-estimate.png` });
+    } finally {
+      stage = "working";
       runningMs = 30 * MIN;
     }
   });
@@ -260,6 +295,13 @@ test.describe("Board: countdown and weight of work in progress", () => {
       const measure = await card.getByTestId("card-measure").locator("> span").first().boundingBox();
       expect(measure, "the description block of the card is not drawn").not.toBeNull();
       expect((measure as { width: number }).width, "the description block is squeezed to a column of letters").toBeGreaterThan(120);
+      // Under 14rem of meter the first figure leaves the words, never the line.
+      const line = card.getByTestId("work-line");
+      const lineWidth = (await line.boundingBox())!.width;
+      await expect(line.locator(".meter-first-figure")).toBeVisible({ visible: lineWidth > 224 });
+      await expect(line.locator('[data-part="first"]')).toBeVisible();
+      expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth), "the figures run out of the card").toBe(true);
+      await card.screenshot({ path: `${SHOTS}/card-width-${cardWidth}.png` });
       const fits = await card.getByTestId("card-work-row").evaluate((el) => el.scrollWidth <= el.clientWidth);
       expect(fits, "the countdown and weight row runs past the card's edge").toBe(true);
     });
