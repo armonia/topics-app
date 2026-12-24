@@ -33,8 +33,8 @@ import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 const SIDE_TABS = { cookies: [], origins: [{ origin: E2E_BASE, localStorage: [{ name: "app-settings", value: JSON.stringify({ tabsPosition: "side" }) }] }] };
@@ -142,18 +142,20 @@ test.describe("sidebar: an open project is one card", () => {
     const agentDir = join(root, ".topics", "agents", "jarvis");
     mkdirSync(agentDir, { recursive: true });
     made.push((await createTopic(request, "Punto del mattino", { projectPath: agentDir, provider: "claude-code" })).id);
-    const board = boardIdForPath(paths[OPEN]!);
+    const board = boardIdFor(paths[OPEN]!);
     // STATUSLINE-02: one card in progress, two queued and one closed. Only the
     // open work is counted on the Board tile: one in-progress count, nothing else.
     // The first chat opened the in-progress card, a queued one and the closed one.
     const opener = ids[OPEN]![0]!;
     for (const [text, status, originTopicId] of [["Sistemare il footer", "in_progress", opener], ["Testi della home", "todo", opener], ["SEO delle pagine", "todo", undefined], ["Logo nuovo", "done", opener]] as const) {
+      await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(originTopicId ? { originTopicId } : {}) } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
     // Twelve cards awaiting you, opened by no chat: the Board tile's badge has two
     // figures, as in the owner's shot of 18/12 («26» over the glyph).
     for (let i = 1; i <= REVIEW_CARDS; i++) {
+      await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `Rivedere la pagina ${i}`, status: "review" } });
       if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
     }
@@ -698,9 +700,10 @@ test.describe("sidebar: an open project is one card", () => {
   // Last on purpose: it adds cards to the board the tests above count.
   test("three two-digit counts: the most urgent beside the name, the rest in a dropdown", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
-    const board = boardIdForPath(paths[OPEN]!);
+    const board = boardIdFor(paths[OPEN]!);
     for (const status of ["review", "in_progress", "todo"]) {
       for (let i = 1; i <= 12; i++) {
+        await ensureBoardProject(request, board);
         const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `${status} ${i}`, status } });
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
         const id = ((await res.json()) as { id: string }).id;

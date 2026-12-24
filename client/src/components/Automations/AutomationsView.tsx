@@ -9,7 +9,7 @@
  * the search, Esc closes the open row and gives the focus back to it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, CloudOff, Folder, Monitor, Plus, Search, X } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronUp, CloudOff, Folder, Monitor, Plus, Search, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { groupItems, matchesItem, needsLook, type AutomationItem, type ItemFilter, type ItemGrouping } from '../../lib/automationList';
 import { AUTOMATION_TARGET_EVENT, peekAutomationTarget, settleAutomationTarget } from '../../state/automationTarget';
@@ -23,7 +23,7 @@ import { AutomationDetail } from './AutomationDetail';
 import { AutomationItemRow } from './AutomationItemRow';
 import { HubState, SourcesFooter } from './AutomationsHead';
 import { JobForm, JobPanel } from './JobPanel';
-import { ProjectLinksPanel } from './ProjectLinksPanel';
+import { ProjectLinksPanel, useProjectLinks } from './ProjectLinksPanel';
 import { TopicsCheckRow } from './TopicsCheckRow';
 import { emptyDraft } from './scheduledJobForm';
 import { useItemActions } from './useItemActions';
@@ -74,6 +74,8 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   const [grouping, setGrouping] = useState<ItemGrouping>('project');
   const [query, setQuery] = useState('');
   const [making, setMaking] = useState(false);
+  const links = useProjectLinks();
+  const [picking, setPicking] = useState(false);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   // A link of the hub (`#automations/<key>`) opens the list on that automation.
   const [openId, setOpenId] = useState<string | null>(() => peekAutomationTarget());
@@ -102,6 +104,9 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
   const groups = useMemo(() => groupItems(items.filter((item) => matchesItem(item, filter, query, tr(`auto.system.${item.system}`))), grouping), [items, filter, query, grouping, tr]);
   const reading = (hubPresent && hub.model === null && !hub.hubDown) || (jobs.jobs === null && !jobs.failing);
   const groupName = (id: string, name: string | null) => name ?? (id.startsWith('area:') ? tr(`auto.area.${id.slice(5)}`) : id.startsWith('system:') ? tr(`auto.system.${id.slice(7)}`) : tr(`ag.group.${id}`));
+  // The «No project» heading carries the choice when it is on screen: a bar above it would say the same number twice.
+  const pickInGroup = links.byHand && grouping === 'project' && groups.some((group) => group.id === 'none');
+  const linked = () => { void jobs.reload(); };
   const newButton = <Button icon={Plus} variant="primary" testId="sj-new" className="coarse:min-h-11" onClick={making ? false : () => setMaking(true)}>{tr('ag.newAutomation')}</Button>;
 
   return (
@@ -136,7 +141,7 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
           </span>
         </div>
       )}
-      <div className="mt-3"><ProjectLinksPanel query={query} onLinked={() => { void jobs.reload(); }} /></div>
+      {!pickInGroup && <div className="mt-3"><ProjectLinksPanel links={links} query={query} onLinked={linked} /></div>}
       {reading && <p className="mt-4 text-compact text-app-text-secondary">{tr('auto.reading')}</p>}
       {!reading && items.length === 0 && !making && <p className="mt-4 text-compact text-app-text-secondary" data-testid="automations-none">{tr('ag.noAutomations')}</p>}
       {items.length > 0 && groups.length === 0 && (
@@ -154,10 +159,12 @@ export function AutomationsView({ page }: { page: AgentsPageData }) {
               {Icon && <Icon size={15} className="text-app-text-secondary" aria-hidden="true" />}
               {groupName(group.id, group.name)}<span className="font-normal tabular-nums text-app-text-muted">{group.items.length}</span>
               {group.id.startsWith('system:') && group.id !== 'system:topics' && <span className="ml-auto truncate text-mini font-normal text-app-text-muted @max-3xl:hidden">{tr(`auto.systemNote.${group.id.slice(7)}`)}</span>}
+              {pickInGroup && group.id === 'none' && <Button size="compact" className="ml-auto coarse:min-h-11" expanded={picking} testId="pl-open" onClick={() => setPicking((v) => !v)}>{tr(picking ? 'pl.close' : 'pl.choose')}</Button>}
             </h2>
+            {pickInGroup && picking && group.id === 'none' && <ProjectLinksPanel inGroup links={links} query={query} onLinked={linked} />}
             <AutomationRows items={out} page={page} openId={openId} onOpen={setOpenId} />
             {(rest > 0 || unfolded.has(group.id)) && (
-              <Button variant="ghost" size="compact" testId="automations-more" className="mt-1 coarse:min-h-11" expanded={rest === 0} onClick={() => setUnfolded((prev) => { const next = new Set(prev); if (!next.delete(group.id)) next.add(group.id); return next; })}>
+              <Button variant="outline" icon={rest > 0 ? ChevronDown : ChevronUp} testId="automations-more" className="mt-2 coarse:min-h-11" expanded={rest === 0} onClick={() => setUnfolded((prev) => { const next = new Set(prev); if (!next.delete(group.id)) next.add(group.id); return next; })}>
                 {rest > 0 ? tr('ag.more', { n: rest }) : tr('auto.less')}
               </Button>
             )}

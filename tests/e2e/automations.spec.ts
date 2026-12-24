@@ -181,7 +181,7 @@ test.describe("automations", () => {
     // The hub says nothing of a switched-off job: its schedule comes from jarvis-channels' list.
     await automationHead(row(page, "cron:job-old")).click();
     await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
-    await expect(page.getByTestId("automation-detail-remove")).toBeVisible();
+    await expect(page.getByTestId("automation-detail-more")).toBeVisible();
     await pane.getByTestId("automations-search").fill("");
     await expect(row(page, "launchd:com.example.darkroom")).toHaveCount(1);
     await expect(row(page, "cron:task-quote")).toHaveCount(0);
@@ -220,7 +220,8 @@ test.describe("automations", () => {
     await row(page, "cron:job-mail").getByTestId("automation-toggle").click();
     await expect(row(page, "cron:job-mail").getByTestId("automation-toggle")).toHaveAttribute("aria-checked", "false");
     await automationHead(row(page, "cron:job-costs")).click();
-    await row(page, "cron:job-costs").getByTestId("automation-detail-remove").click();
+    await row(page, "cron:job-costs").getByTestId("automation-detail-more").click();
+    await page.getByTestId("automation-detail-remove").click();
     await page.getByRole("dialog").getByRole("button", { name: "Elimina" }).click();
     await expect(row(page, "cron:job-costs")).toHaveCount(0);
     expect(cron.calls).toEqual([

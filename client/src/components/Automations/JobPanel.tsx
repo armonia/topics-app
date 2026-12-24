@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Repeat, Trash2, Zap } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { MoreActions } from './MoreActions';
 import { useConfirm } from '../../hooks/useConfirm';
 import { previewOccurrences, type JobRun, type ScheduledJob } from '../../lib/scheduledJobs';
 import { Segmented } from '../Shared/Segmented';
@@ -51,7 +52,7 @@ export function JobPanel({ job, data, onRemoved }: { job: ScheduledJob; data: Sc
           <Button icon={Zap} variant="outline" className="coarse:min-h-11" testId="sj-run" onClick={() => { void data.runNow(job.id); }}>{tr('sj.runNow')}</Button>
           {isEditable(job) && <Button icon={Pencil} variant="outline" className="coarse:min-h-11" testId="sj-edit" onClick={() => { data.clearError(); setPart('edit'); }}>{tr('sj.editShort')}</Button>}
           {canConvert && <Button icon={Repeat} variant="ghost" className="coarse:min-h-11" testId="sj-convert" expanded={part === 'convert'} onClick={() => setPart((p) => (p ? null : 'convert'))}>{tr('sj.convertShort')}</Button>}
-          <Button icon={Trash2} variant="danger" className="coarse:min-h-11" testId="sj-delete" onClick={() => { void remove(); }}>{tr('sj.delete')}</Button>
+          <MoreActions testId="sj" items={[{ id: 'delete', label: tr('sj.delete'), icon: Trash2, danger: true, run: remove }]} />
         </div>
       )}
       {part === 'convert' && canConvert && <ConvertToCard job={job} data={data} onDone={() => setPart(null)} />}

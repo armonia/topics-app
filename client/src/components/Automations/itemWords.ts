@@ -5,6 +5,9 @@ import type { AutomationItem } from '../../lib/automationList';
 import type { ScheduledJob } from '../../lib/scheduledJobs';
 import { scheduleWords as dailyWords } from '../Agents/scheduleWords';
 
+/** The first letter of words that start a line. */
+export const sentence = (words: string) => words.charAt(0).toLocaleUpperCase() + words.slice(1);
+
 export function useDateWords() {
   const locale = useLocale();
   return useMemo(() => {

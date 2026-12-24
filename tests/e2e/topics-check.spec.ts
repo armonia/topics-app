@@ -110,7 +110,7 @@ test.describe("topics check row", () => {
     await openMainChat(page, scene!);
     await openAutomations(page);
     await expect(check).toHaveAttribute("data-state", "stale", { timeout: 20_000 });
-    await expect(check.getByTestId("topics-check-state")).toHaveText("verifica ferma da 17 min");
+    await expect(check.getByTestId("topics-check-state")).toHaveText("Verifica ferma da 17 min");
     await page.screenshot({ path: testInfo.outputPath("topics-check-ferma-1440.png") });
   });
   test("the daily reading: red and green read differently, and an older one says it is not today's", async ({ page }, testInfo) => {

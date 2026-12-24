@@ -45,7 +45,7 @@ beforeEach(() => {
   db.run(`CREATE TABLE projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL,
     color TEXT, icon TEXT, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT NOT NULL DEFAULT 'accorpa', publish_mode TEXT NOT NULL DEFAULT 'github'
+    org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT, merge_mode TEXT NOT NULL DEFAULT 'accorpa', publish_mode TEXT NOT NULL DEFAULT 'github', channel_chat TEXT, permission_policy TEXT, permission_rules TEXT
   )`);
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, project_id TEXT)");
   db.exec(PROJECT_LINKS_DDL);
@@ -120,5 +120,16 @@ describe("project channel binding", () => {
     for (const bad of [["a b/../c"], "900", null]) expect((await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: bad }))!.status).toBe(400);
     expect(await chatsOf(await call("GET", `/api/projects/${ids.kept}`))).toEqual(["901"]);
     expect(await chatsOf(await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: [] }))).toEqual([]);
+  });
+
+  /** @covers PROJECT-CHANNEL-01 */
+  test("a window from before the list is told so, never answered with a silent yes", async () => {
+    await call("PATCH", `/api/projects/${ids.kept}`, { channelChats: ["900"] });
+    for (const channelChat of ["901", null]) {
+      const old = await call("PATCH", `/api/projects/${ids.kept}`, { channelChat });
+      expect(old!.status).toBe(409);
+      expect(((await old!.json()) as { error: string }).error).toContain("Reload");
+    }
+    expect(((await (await call("GET", `/api/projects/${ids.kept}`))!.json()) as { channelChats: string[] }).channelChats).toEqual(["900"]);
   });
 });

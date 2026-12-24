@@ -70,22 +70,22 @@ export function AutomationItemRow({ item, open, now, clock, ran, brake, actions,
       data-testid="automation-row" data-key={item.id} data-kind={item.kind} data-enabled={item.enabled} data-level={item.level} data-waits={item.job?.waitsForSwitchOn || undefined} data-open={open}
       className="border-b border-app-border-subtle last:border-b-0"
     >
-      <div className="flex items-center gap-2 pr-3">
+      <div className={`flex items-center gap-2 pr-3 transition-colors ${open ? 'bg-app-hover' : 'hover:bg-app-hover'}`}>
         <RowButton
           data-automation-head aria-expanded={open} aria-keyshortcuts="p" onClick={onToggle}
           onKeyDown={(e) => { if (e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); onToggle(); } }}
-          className="grid min-h-13 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto]"
+          className="grid min-h-13 min-w-0 flex-1 hover:bg-transparent! grid-cols-[auto_minmax(0,1fr)_150px_140px_88px] items-center gap-x-3 py-2 pl-3 text-compact focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60 @max-3xl:grid-cols-[auto_minmax(0,1fr)_auto]"
         >
           <Lead size={16} className={tone} aria-hidden="true" />
           <span className="min-w-0">
             <span className="flex min-w-0 items-center gap-1.5 font-medium text-app-text" data-testid="automation-name"><ProjectMark project={item.hub?.project ?? null} /><span className="truncate">{item.title}</span></span>
-            <span className="block truncate text-mini text-app-text-secondary" data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
+            <span className="block truncate text-mini text-app-text-secondary first-letter:uppercase" data-testid="automation-when">{[when(item), who].filter(Boolean).join(' · ')}</span>
             {note && <span className={`block truncate text-mini ${brake ? 'text-primary' : WARNING_TEXT}`} data-testid={brake ? 'automation-brake' : 'automation-warn'}>{note}</span>}
-            <span className="hidden text-mini text-app-text-secondary @max-3xl:block" aria-hidden="true"><Outcome item={item} clock={clock} ran={ran} /></span>
+            <span className="hidden text-mini text-app-text-secondary first-letter:uppercase @max-3xl:block" aria-hidden="true"><Outcome item={item} clock={clock} ran={ran} /></span>
           </span>
-          <span className="truncate text-mini text-app-text-secondary @max-3xl:sr-only" data-testid="automation-last" data-status={item.job?.lastRun?.status ?? item.hub?.last.outcome ?? 'none'}><Outcome item={item} clock={clock} ran={ran} /></span>
+          <span className="truncate text-mini text-app-text-secondary first-letter:uppercase @max-3xl:sr-only" data-testid="automation-last" data-status={item.job?.lastRun?.status ?? item.hub?.last.outcome ?? 'none'}><Outcome item={item} clock={clock} ran={ran} /></span>
           <span className="@max-3xl:hidden">{item.day.length > 0 && <DayStrip item={item} now={now} />}</span>
-          <span className="truncate text-right text-mini tabular-nums text-app-text-secondary" data-testid="automation-next">{next}</span>
+          <span className="truncate text-right text-mini tabular-nums text-app-text-secondary first-letter:uppercase" data-testid="automation-next">{next}</span>
         </RowButton>
         {blocked === 'readOnly'
           ? <span className="w-8 flex-none text-center text-app-text-muted" data-testid="automation-readonly" title={tr('auto.readOnly')}>·<span className="sr-only">{tr('auto.readOnly')}</span></span>

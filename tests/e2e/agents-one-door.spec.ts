@@ -121,6 +121,8 @@ test("nothing at all: every place says so and says what it is for", async ({ pag
   const pane = await openAgentsPlace(page, "now");
   await expect(pane.getByTestId("now-waits")).toContainText("Niente aspetta te.");
   await expect(pane.getByTestId("now-work")).toHaveAttribute("data-count", "0");
+  // An empty box is its sentence, with no zero beside the title.
+  await expect(pane.getByTestId("now-work").getByText("0", { exact: true })).toHaveCount(0);
   await shoot(page, "agents-empty", "agents-now");
   await pane.getByTestId("agents-place-automations").click();
   await expect(pane.getByTestId("automations-none")).toBeVisible();
@@ -156,6 +158,12 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   await expect(docs.getByTestId("automation-when")).toHaveText("ogni giorno alle 9 · Comando");
   const unfold = async () => { if ((await docs.getAttribute("data-open")) !== "true") await automationHead(docs).click(); await expect(docs.getByTestId("sj-run")).toBeVisible(); };
   await unfold();
+  // Deleting is one step further than the everyday commands.
+  await expect(docs.getByTestId("sj-run")).toBeVisible();
+  await expect(page.getByTestId("sj-delete")).toHaveCount(0);
+  await docs.getByTestId("sj-more").click();
+  await expect(page.getByTestId("sj-delete")).toBeVisible();
+  await page.keyboard.press("Escape");
   await axe(page, "automations-pane");
   await shoot(page, "agents-automations", "automations-pane", unfold);
 
@@ -164,16 +172,21 @@ test("now, the list, the channels and an agent, with work in each", async ({ pag
   await expect(launch).toContainText("Marta: La pagina prezzi va bene così?");
   const look = async () => { if ((await launch.getAttribute("data-open")) !== "true") await launch.getByRole("button").first().click(); await expect(launch.getByTestId("channel-open")).toBeVisible(); };
   await look();
-  await expect(launch.getByTestId("channel-tree-thread")).toContainText("Prezzi nuovi");
+  await expect(launch.getByTestId("channel-threads")).toHaveText("Prezzi nuovi");
+  // One line per setting: its name on the left, its control on the right.
+  const settings = launch.getByTestId("channel-settings");
+  for (const name of ["Risponde", "Solo se citato", "Chi segue", "Progetto", "Persone", "Istruzioni", "Discussioni"]) await expect(settings.getByText(name, { exact: true })).toBeVisible();
+  await expect(launch.getByTestId("channel-agent")).toContainText("Ada");
   // The project chosen here is written on the project, and the row moves under it.
   await launch.getByTestId("channel-project").click();
   await page.getByRole("option", { name: "Acquario", exact: true }).click();
   await expect(pane.getByTestId("channels-group").first()).toContainText("Acquario");
   await expect.poll(async () => (await (await page.request.get(`${E2E_BASE}/api/projects`)).json() as { projects: Array<{ id: string; channelChats: string[] }> }).projects.find((p) => p.id === ids.get("Acquario"))!.channelChats).toEqual(["700"]);
-  await launch.getByTestId("channel-read").click();
-  await expect(launch.getByTestId("project-channel-messages")).toContainText("La pagina prezzi va bene così?");
   await axe(page, "channels-view");
   await shoot(page, "agents-channels", "channels-view", look);
+  await look();
+  await launch.getByTestId("channel-read").click();
+  await expect(launch.getByTestId("project-channel-messages")).toContainText("La pagina prezzi va bene così?");
 
   await openAgentPage(page, "Ada");
   await expect(page.getByTestId("agent-activity-channels").getByTestId("channel-row")).toHaveCount(3);
@@ -191,7 +204,14 @@ test("117 automations: what needs a look stays out, the rest folds, the search f
   await expect(list.getByTestId("automation-row").first()).toContainText("Zeta da accendere");
   await expect(list.getByTestId("automation-row")).toHaveCount(5);
   await expect(list.getByTestId("automations-more")).toContainText("112");
+  // The group's own heading carries the choice: no bar repeats its number.
+  await expect(list.getByTestId("project-links")).toHaveCount(0);
+  await expect(list.locator('[data-testid="automations-group"][data-group="none"]').getByTestId("pl-open")).toHaveText("Scegli");
   await page.screenshot({ path: `${SHOTS}/agents-117-1440.png` });
+  await list.getByTestId("pl-open").click();
+  await expect(list.getByTestId("project-links").getByTestId("pl-row")).toHaveCount(117);
+  await expect(list.getByTestId("pl-confirm")).toBeInViewport({ ratio: 1 });
+  await list.getByTestId("pl-open").click();
   await list.getByTestId("automations-search").fill("controllo 099");
   await expect(list.getByTestId("automation-row")).toHaveCount(1);
   await list.getByTestId("automations-search").fill("");

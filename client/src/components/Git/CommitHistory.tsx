@@ -1,3 +1,4 @@
+import '../../lib/i18n-code-words';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { ChevronDown, ChevronRight, History, GitCommit } from 'lucide-react';
 import { gitApi } from '../../lib/api';

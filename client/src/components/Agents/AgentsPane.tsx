@@ -17,6 +17,7 @@ import { apiFetch } from '../../lib/shell/net';
 import type { AgentSessionState } from '../../lib/agentSessions';
 import { STATUS_INK } from '../../lib/statusVisual';
 import { RowButton } from '../../ui/primitives/Button';
+import { useScrollFade } from '../../ui/primitives/scrollEdges';
 import { AutomationsView } from '../Automations/AutomationsView';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
 import { useCopyWithToast } from '../Shared/ObjectMenu';
@@ -93,6 +94,7 @@ export function AgentsPane({ start }: { start?: AgentsRoute }) {
 function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: { id: string; name: string }[]; route: AgentsRoute; go(route: AgentsRoute): void }) {
   const tr = useT();
   const [making, setMaking] = useState(false);
+  const fade = useScrollFade<HTMLElement>();
   const copy = useCopyWithToast();
   const { items, toLook, channels, groups } = page;
   const current = agentsRouteToHash(route.view === 'agent' ? { view: 'agent', agentId: route.agentId, tab: 'activity' } : route);
@@ -112,7 +114,7 @@ function PlacesNav({ page, agents, route, go }: { page: AgentsPageData; agents: 
   };
   const count = (n: number) => (n > 0 ? <span className="text-mini font-normal tabular-nums text-app-text-muted">{n}</span> : null);
   return (
-    <nav aria-label={tr('agents.open')} data-testid="agents-places" className="w-56 flex-none overflow-y-auto border-r border-app-border-subtle p-2 @max-3xl:flex @max-3xl:w-full @max-3xl:gap-1 @max-3xl:overflow-x-auto @max-3xl:border-b @max-3xl:border-r-0">
+    <nav ref={fade.attach} style={fade.style} onScroll={fade.onScroll} aria-label={tr('agents.open')} data-testid="agents-places" className="w-56 flex-none scroll-px-8 overflow-y-auto border-r border-app-border-subtle p-2 @max-3xl:flex @max-3xl:w-full @max-3xl:gap-1 @max-3xl:overflow-x-auto @max-3xl:border-b @max-3xl:border-r-0">
       {place({ view: 'now' }, 'agents-place-now', Activity, tr('agents.now'), waiting > 0 && <span className={`text-mini font-semibold tabular-nums ${STATUS_INK.wait}`} title={tr('ag.toLook', { n: waiting })}>{waiting}</span>)}
       {place({ view: 'automations' }, 'agents-place-automations', Repeat, tr('automations.open'), count(items.length))}
       {place({ view: 'channels' }, 'agents-place-channels', Hash, tr('ag.channels'), count(channels.length))}

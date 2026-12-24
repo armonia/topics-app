@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { Check, Circle, Copy, Folder, FolderOpen, Hash } from 'lucide-react';
 import { useT } from '../../hooks/useT';

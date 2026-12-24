@@ -9,6 +9,7 @@
  * row. A row opens into its fields where it stands («Row editor»): a chat's
  * own instructions and who may write, a job's schedule.
  */
+import '../../lib/i18n-board-words';
 import { Fragment, useState } from 'react';
 import { Bot, CalendarClock, Pencil, Sparkles } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -27,7 +28,10 @@ export const FIELD = 'w-full rounded border border-app-border-light bg-surface p
 export const BTN = 'rounded px-2 py-1 text-mini text-app-text-secondary hover:bg-app-hover';
 export const SAVE = 'rounded bg-primary px-2 py-1 text-mini text-white disabled:opacity-40';
 
-export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () => void }) {
+export type ChatPart = 'system' | 'people';
+
+/** `part`: only what the line it opens from is about; left out, both. */
+export function ChatEditor({ c, part, post, close }: { c: Chat; part?: ChatPart; post: Post; close: () => void }) {
   const tr = useT();
   const [system, setSystem] = useState(c.system);
   const [senders, setSenders] = useState(c.senders.join(', '));
@@ -37,12 +41,12 @@ export function ChatEditor({ c, post, close }: { c: Chat; post: Post; close: () 
   };
   return (
     <div data-testid="agent-chat-editor" className="space-y-2 rounded border border-app-border-light p-2">
-      <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSystem')}
+      {part !== 'people' && <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSystem')}
         <textarea data-testid="agent-chat-system" value={system} onChange={(e) => setSystem(e.target.value)} rows={5} className={`mt-1 font-mono ${FIELD}`} />
-      </label>
-      <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSenders')}
+      </label>}
+      {part !== 'system' && <label className="block text-mini text-app-text-secondary">{tr('agentConfig.chatSenders')}
         <input data-testid="agent-chat-senders" value={senders} onChange={(e) => setSenders(e.target.value)} placeholder={tr('agentConfig.chatSendersHint')} className={`mt-1 ${FIELD}`} />
-      </label>
+      </label>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={close} className={BTN}>{tr('agentConfig.undo')}</button>
         <button type="button" data-testid="agent-chat-save" onClick={() => void save()} className={SAVE}>{tr('agentConfig.save')}</button>

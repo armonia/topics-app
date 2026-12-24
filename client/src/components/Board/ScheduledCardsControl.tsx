@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarClock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';

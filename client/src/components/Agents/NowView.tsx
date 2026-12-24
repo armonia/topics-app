@@ -16,7 +16,7 @@ import { openAutomation, takeCalendarTarget, AUTOMATION_TARGET_EVENT } from '../
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { AutomationsCalendar } from '../Automations/AutomationsCalendar';
 import { useItemActions } from '../Automations/useItemActions';
-import { useItemWhen } from '../Automations/itemWords';
+import { sentence, useItemWhen } from '../Automations/itemWords';
 import { lastRunWords } from '../Automations/automationsUi';
 import { ChildWorkMeter } from '../Board/ChildWorkMeter';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -38,7 +38,7 @@ function Box({ title, count, testId, action, empty, children }: { title: string;
     <section data-testid={testId} data-count={count} className="min-w-0">
       <div className="mb-2 flex min-h-7 items-center gap-2">
         <h2 className="m-0 text-body font-semibold text-app-text">{title}</h2>
-        <span className="tabular-nums text-app-text-muted">{count}</span>
+        {count > 0 && <span className="tabular-nums text-app-text-muted">{count}</span>}
         <span className="ml-auto">{action}</span>
       </div>
       <div className="overflow-hidden rounded border border-app-border bg-surface">
@@ -69,7 +69,8 @@ function Line({ icon, title, detail, onOpen, children }: { icon: ReactNode; titl
 export function NowView({ page }: { page: AgentsPageData }) {
   const tr = useT();
   const ago = useAgo();
-  const when = useItemWhen();
+  const words = useItemWhen();
+  const when = (item: AutomationItem) => sentence(words(item));
   const actions = useItemActions(page);
   const { now, clock, hub, hubPresent, items, check, reg, activity, channels, channelsDown } = page;
   const { view } = useAgentsJobsView();

@@ -133,7 +133,8 @@ test.describe("scheduled jobs in the Automations view, no hub", () => {
     expect(violations).toEqual([]);
 
     // Delete asks first, then the job and its history are gone.
-    await row.getByTestId("sj-delete").click();
+    await row.getByTestId("sj-more").click();
+    await page.getByTestId("sj-delete").click();
     await page.getByRole("button", { name: "Cancella", exact: true }).click();
     await expect(section.getByTestId("automations-none")).toBeVisible();
   });
