@@ -1,0 +1,212 @@
+//! `server/db/migration-steps.ts`: code that runs inside the transaction of a
+//! SQL migration, right after its SQL, and the pieces of `shared/` and
+//! `server/lib/` it calls.
+
+use rusqlite::types::Value;
+use rusqlite::{params, Connection};
+
+use crate::js::{self, Json};
+use crate::{Env, Error, Result};
+
+/// `TOPICS_APP_KICKOFF_RULES` of `shared/board-base.ts`; the parity test holds
+/// the two equal.
+const KICKOFF_RULES: &str = include_str!("kickoff_rules.txt");
+
+pub(crate) fn run(file: &str, db: &Connection, env: &dyn Env) -> Result<()> {
+    match file {
+        "20261026220625-reprice-tool-costs-truncate.sql" => {
+            let changed = truncate_tool_costs_to_total(db)?;
+            if changed > 0 {
+                env.log(&format!(
+                    "[DB] tool costs brought back under the message total on {changed} message(s)"
+                ));
+            }
+        }
+        "20261119214119-node-devices-by-traces.sql" => {
+            for (id, name) in restrict_machine_like_devices(db, env.now_ms())? {
+                env.log(&format!(
+                    "[DB] device {id} (\"{name}\") narrowed to a node credential"
+                ));
+            }
+        }
+        "20261221180945-board-kickoff-rules.sql" => seed_topics_app_kickoff_rules(db)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A column of `messages` that may be stored as zstd: `None` for NULL, an error
+/// for a blob that does not decompress.
+pub fn decode_col(v: &Value) -> Result<Option<String>> {
+    Ok(match v {
+        Value::Null => None,
+        Value::Text(s) => Some(s.clone()),
+        Value::Blob(b) => Some(String::from_utf8_lossy(&zstd::stream::decode_all(&b[..])?).into()),
+        other => Some(js::to_string(other)),
+    })
+}
+
+/// `projectIdForPath` of `shared/board-base.ts`: the folder name and a djb2 hash
+/// over UTF-16 code units, six base-36 digits.
+pub(crate) fn project_id_for_path(path: &str) -> String {
+    let dir = path
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("project");
+    let hash = path.encode_utf16().fold(0i32, |h, c| {
+        h.wrapping_shl(5).wrapping_sub(h).wrapping_add(i32::from(c))
+    });
+    let mut n = hash.unsigned_abs();
+    let mut digits = Vec::new();
+    loop {
+        digits.push(char::from_digit(n % 36, 36).unwrap_or('0'));
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    let digits: String = digits.into_iter().rev().take(6).collect();
+    format!("{dir}-{digits}")
+}
+
+fn values(db: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Value>> {
+    let mut statement = db.prepare(sql)?;
+    let rows = statement.query_map(args, |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Gives the Topics repository's own board its kickoff rules. Only a board whose
+/// rules are still NULL is written.
+fn seed_topics_app_kickoff_rules(db: &Connection) -> Result<()> {
+    for path in values(
+        db,
+        "SELECT path FROM projects WHERE slug = 'topics-app'",
+        [],
+    )? {
+        let Value::Text(path) = path else {
+            return Err(Error::Other("a project path is not text".into()));
+        };
+        let board = project_id_for_path(&path);
+        let aliases = values(
+            db,
+            "SELECT old_id FROM board_aliases WHERE new_id = ?",
+            [&board],
+        )?;
+        for id in std::iter::once(Value::Text(board)).chain(aliases) {
+            db.execute(
+                "INSERT OR IGNORE INTO board_settings (project_id) VALUES (?)",
+                [&id],
+            )?;
+            db.execute(
+                "UPDATE board_settings SET kickoff_rules = ? WHERE project_id = ? AND kickoff_rules IS NULL",
+                params![KICKOFF_RULES, id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// `restrictMachineLikeDevices` of `server/lib/node-scope.ts`: every credential
+/// that never showed a person's hand becomes a node credential.
+fn restrict_machine_like_devices(db: &Connection, now: i64) -> Result<Vec<(String, String)>> {
+    let mut statement = db.prepare(
+        "SELECT d.id, d.name FROM devices d
+      WHERE d.revoked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM node_devices n WHERE n.device_id = d.id)
+        AND NOT EXISTS (SELECT 1 FROM screen_devices s WHERE s.device_id = d.id)
+        AND NOT EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.auth_device_id = d.id)
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.author_device_id = d.id)",
+    )?;
+    let rows: Vec<(Value, Value)> = statement
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, _) in &rows {
+        db.execute(
+            "INSERT OR IGNORE INTO node_devices (device_id, machine_id, created_at, origin) VALUES (?, ?, ?, ?)",
+            params![id, Value::Null, now, "migrated"],
+        )?;
+    }
+    Ok(rows
+        .iter()
+        .map(|(id, name)| (js::to_string(id), js::to_string(name)))
+        .collect())
+}
+
+/// One column with every tool cost scaled so that the tools add up to at most
+/// `total`, or `None` when it needs no change. Text stays text, a blob stays a
+/// blob (zstd level 3).
+fn scaled_column(raw: &Value, total: f64, in_block: bool) -> Result<Option<Value>> {
+    // Unreadable (corrupt blob, invalid JSON): the row stays as it is.
+    let Ok(Some(text)) = decode_col(raw) else {
+        return Ok(None);
+    };
+    if !text.contains("\"costCents\"") {
+        return Ok(None);
+    }
+    let Some(Json::Array(mut entries)) = js::parse(&text) else {
+        return Ok(None);
+    };
+    // Where an entry keeps its cost: on itself, or on the `toolCall` of a block.
+    fn cost(entry: &mut Json, in_block: bool) -> Option<&mut f64> {
+        let holder = if in_block {
+            entry.get_mut("toolCall")?
+        } else {
+            entry
+        };
+        match holder.get_mut("costCents")? {
+            Json::Number(n) => Some(n),
+            _ => None,
+        }
+    }
+    let sum: f64 = entries
+        .iter_mut()
+        .filter_map(|e| cost(e, in_block).map(|c| *c))
+        .fold(0.0, |a, b| a + b);
+    if sum <= total {
+        return Ok(None);
+    }
+    for entry in &mut entries {
+        if let Some(c) = cost(entry, in_block) {
+            *c = (*c * total / sum).trunc();
+        }
+    }
+    let json = Json::Array(entries).stringify();
+    Ok(Some(match raw {
+        Value::Text(_) => Value::Text(json),
+        _ => Value::Blob(zstd::bulk::compress(json.as_bytes(), 3)?),
+    }))
+}
+
+/// The per-tool costs of the 5.5 reprice, back under the message total. Returns
+/// the number of messages written.
+fn truncate_tool_costs_to_total(db: &Connection) -> Result<usize> {
+    let ids = values(
+        db,
+        "SELECT id FROM messages
+      WHERE cost_cents_before_reprice IS NOT NULL AND cost_cents > 0
+        AND (tool_calls IS NOT NULL OR blocks IS NOT NULL)",
+        [],
+    )?;
+    let mut read =
+        db.prepare("SELECT cost_cents, tool_calls, blocks FROM messages WHERE id = ?")?;
+    let mut write_tool_calls = db.prepare("UPDATE messages SET tool_calls = ? WHERE id = ?")?;
+    let mut write_blocks = db.prepare("UPDATE messages SET blocks = ? WHERE id = ?")?;
+    let mut changed = 0;
+    for id in ids {
+        let (total, tool_calls, blocks): (Value, Value, Value) =
+            read.query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let total = js::to_number(&total);
+        let tool_calls = scaled_column(&tool_calls, total, false)?;
+        let blocks = scaled_column(&blocks, total, true)?;
+        if let Some(v) = &tool_calls {
+            write_tool_calls.execute(params![v, id])?;
+        }
+        if let Some(v) = &blocks {
+            write_blocks.execute(params![v, id])?;
+        }
+        changed += usize::from(tool_calls.is_some() || blocks.is_some());
+    }
+    Ok(changed)
+}
