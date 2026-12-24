@@ -3176,16 +3176,21 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * commands that is a blank between them and the column's toggle (31px at the
  * default 256 on a Mac). Below the width the word needs, the box goes too and
  * the toggle follows the commands at one step. The same sweep as the hints:
- * beside the lights the word fits from a 289px row; 298 is the Linux CI font's
- * margin, and Windows' controls are 10px wider than the lights. With no window
- * commands the word fits across the column's whole drag travel. A font wider
- * still falls back on the wrap: a blank can show, a cut word never. */
-@container sidebar-header (width < 298px) {
+ * beside the lights the word fits from a 311px row, back and forward included;
+ * 320 is the Linux CI font's margin, and Windows' controls are 10px wider than
+ * the lights. With no window commands it needs the 70 less that they take. A
+ * font wider still falls back on the wrap: a blank can show, a cut word never. */
+@container sidebar-header (width < 250px) {
+  .sidebar-wordmark {
+    display: none;
+  }
+}
+@container sidebar-header (width < 320px) {
   .sidebar-header[data-window-chrome='mac'] .sidebar-wordmark {
     display: none;
   }
 }
-@container sidebar-header (width < 308px) {
+@container sidebar-header (width < 330px) {
   .sidebar-header[data-window-chrome='windows'] .sidebar-wordmark {
     display: none;
   }

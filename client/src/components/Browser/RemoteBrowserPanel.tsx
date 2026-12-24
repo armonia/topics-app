@@ -402,6 +402,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     loading: browser.loading,
     canGoBack: browser.canGoBack ?? true,
     canGoForward: browser.canGoForward ?? true,
+    historyKnown: browser.canGoBack !== undefined,
     consoleSummary: browser.consoleSummary,
     downloads: downloads.items.length,
     downloadsStarted: downloads.startedCount,
@@ -513,9 +514,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   }, [isVisible, browser.url, knownPaneUrl, browser.ready]);
 
   // Keyboard shortcuts (Chrome parity), mirroring the Electron native panel:
-  // Cmd+L focus url · Cmd+R reload · Cmd+[ back · Cmd+] forward ·
+  // Cmd+L focus url · Cmd+R reload ·
   // Cmd+(+/-/0) zoom. Cmd+F is not here: it opens the find bar of the FOCUSED
-  // pane from the global handler (BROWSER-FIND-02). Skip when typing in a
+  // pane from the global handler (BROWSER-FIND-02). Nor are Cmd+[ and Cmd+]:
+  // they go on to the previous tab when the page is out (`state/navTrail`). Skip when typing in a
   // text field: the sheet's own address field stops its keys before they get
   // here.
   useEffect(() => {
@@ -530,8 +532,6 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       if (e.altKey && k === 'i') { e.preventDefault(); void browser.toggleDevTools(); }
       else if (!e.altKey && !e.shiftKey && k === 'l') { e.preventDefault(); focusUrlBar(); }
       else if (!e.altKey && !e.shiftKey && k === 'r') { e.preventDefault(); void browser.reload(); }
-      else if (!e.altKey && !e.shiftKey && e.key === '[') { e.preventDefault(); void browser.goBack(); }
-      else if (!e.altKey && !e.shiftKey && e.key === ']') { e.preventDefault(); void browser.goForward(); }
       else if (!e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); void browser.setZoom(0.5); }
       else if (!e.shiftKey && e.key === '-') { e.preventDefault(); void browser.setZoom(-0.5); }
       else if (!e.shiftKey && e.key === '0') { e.preventDefault(); void browser.setZoom('reset'); }
@@ -808,6 +808,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // session history); enabled while it has not said, as before.
     canGoBack: arrowEnabled(browser.canGoBack),
     canGoForward: arrowEnabled(browser.canGoForward),
+    historyKnown: !useIframe && browser.canGoBack !== undefined,
     // The server page's console: the tallies for the tab, the rows for the
     // sheet. The iframe branch shows this device's own page, whose console the
     // server does not see.

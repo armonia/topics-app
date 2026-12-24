@@ -134,6 +134,12 @@ function onFrameLoad(entry: Hosted): void {
   }
 }
 
+/** Does the frame have a step of its own that way? */
+export function hostedFrameHas(contextId: string, direction: 'back' | 'forward'): boolean {
+  const s = hosted.get(contextId)?.steps;
+  return !!s && s.appHref === window.location.href && s[direction] > 0;
+}
+
 /**
  * Takes one of the frame's own steps, if it has one: `true` when ‹/› was
  * handled here, `false` when the server's history is the one to move.

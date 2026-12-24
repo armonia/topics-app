@@ -192,8 +192,6 @@ export function AppSidebar({
           tabStrip={tabStrip}
           topicsMenu={topicsMenu}
           onWSMessage={onWSMessage}
-          setSearchScope={setSearchScope}
-          setShowSearch={setShowSearch}
           onToggleSidebar={onToggleSidebar}
         />
 

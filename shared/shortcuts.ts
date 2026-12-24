@@ -155,6 +155,10 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       // page the chord stays the page's, like the arrows themselves.
       { keys: [ALT, MOD, '←→↑↓'], description: 'Focus the cell beside' },
       { keys: [MOD, SHIFT, 'T'], alias: [MOD, SHIFT, 'U'], description: 'Reopen closed tab', native: { chars: ['t', 'u'], requireShift: true } },
+      // The page of a browser pane first, then the tabs: the app decides, so a
+      // focused native page hands them over.
+      { keys: [MOD, '['], description: 'Back', native: { chars: ['['] } },
+      { keys: [MOD, ']'], description: 'Forward', native: { chars: [']'] } },
       // ⌃Tab / ⌃⇧Tab / ⌘⇧Tab key off keyCode 48 — forwarded by the hand-written
       // branch in lib.rs, not by the generated char table.
       { keys: [CTRL, 'Tab'], description: 'Next panel' },

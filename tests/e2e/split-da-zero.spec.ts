@@ -757,7 +757,6 @@ test.describe("split, from zero", () => {
       const buttons = {
         toggle: `${HEAD} [data-testid="sidebar-collapse"]`,
         bell: `${HEAD} [data-testid="inbox-button"]`,
-        search: `${HEAD} [aria-label="Search, open the command palette"]`,
         add: `${HEAD} [data-testid="new-tab-button"]`,
       };
       const look = () => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([k, sel]) => {
@@ -767,7 +766,7 @@ test.describe("split, from zero", () => {
       })), buttons) as Promise<Record<keyof typeof buttons, { h: number; left: number; right: number; ground: string }>>;
       await page.mouse.move(900, 500);
       const atRest = await expect.poll(look, { timeout: 5_000 }).toMatchObject({
-        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, search: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
+        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
       }).then(look);
       expect(atRest.toggle.right, "the column's toggle comes before the bell").toBeLessThanOrEqual(atRest.bell.left);
       await expect(page.getByTestId("sidebar-reopen")).toBeHidden();

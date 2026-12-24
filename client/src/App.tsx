@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { useNavTrail } from './hooks/useNavTrail';
 import { NEW_TAB_EVENT } from './lib/openNewTab';
 import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
@@ -490,6 +491,8 @@ function App() {
     pinsOpenedRef.current = true;
     openPinsInBackground(sidebar.pinnedItems);
   }, [appSettings.pinnedClosable, paneStateHydrated, topicsLoading, isDetached, openPinsInBackground, sidebar.pinnedItems]);
+
+  useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topics, terminalSessions, focusPanel: handleFocusPanel });
 
   const placement = tabsPlacement(appSettings.tabsPosition, { phone: isMobile });
   // The native lights centre on the row under them. Only the main window
