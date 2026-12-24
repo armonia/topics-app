@@ -1,6 +1,7 @@
 //! `server/lib/wake-adoption.ts`: who takes a turn the CLI opened by itself.
 //! Writes one table: `system_chats`.
 
+use crate::server::provider_hold::ProviderHolds;
 use topics_server_core::rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 /// "adopt", "no-topic", "archived" or "stopped".
@@ -128,12 +129,17 @@ pub fn launched_since_retired(db: &Connection, topic_id: &str, session_key: &str
 /// What [`launching_chat_can_wake`] asks its caller.
 pub trait CanWakeDeps {
     fn topic_by_session_key(&self, session_key: &str) -> Option<WakeTopic>;
-    fn is_provider_held(&self, provider: &str) -> bool;
     fn default_provider(&self) -> Option<String>;
 }
 
 /// The `canWake` of the launch-answering wakes: "wake", "wait" or "row".
-pub fn launching_chat_can_wake(db: &Connection, deps: &dyn CanWakeDeps, session_key: &str, launch: Option<&WakeLaunch>) -> &'static str {
+pub fn launching_chat_can_wake(
+    db: &Connection,
+    deps: &dyn CanWakeDeps,
+    holds: &ProviderHolds,
+    session_key: &str,
+    launch: Option<&WakeLaunch>,
+) -> &'static str {
     let Some(topic) = deps.topic_by_session_key(session_key) else { return "row" };
     let verdict = wake_verdict(
         Some(&topic),
@@ -149,7 +155,7 @@ pub fn launching_chat_can_wake(db: &Connection, deps: &dyn CanWakeDeps, session_
         .filter(|p| !p.is_empty())
         .or_else(|| deps.default_provider().filter(|p| !p.is_empty()))
         .unwrap_or_else(|| "claude-code".to_string());
-    if deps.is_provider_held(&provider) {
+    if holds.is_provider_held(&provider, holds.now()) {
         "wait"
     } else {
         "wake"

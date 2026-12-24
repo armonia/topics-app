@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -202,12 +202,6 @@ impl SettingsRules for Rules {
             _ => 0.0,
         }
     }
-    fn parse_owner_names(&self, raw: Option<&str>) -> Vec<String> {
-        vec![format!("owners:{}", raw.unwrap_or("null"))]
-    }
-    fn parse_reserved_ask_classes(&self, raw: Option<&str>) -> Vec<String> {
-        vec![format!("classes:{}", raw.unwrap_or("null"))]
-    }
     fn warn_deprecated_env(&self, old: &str, new: &str) {
         self.warned.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{old}>{new}"));
     }
@@ -222,8 +216,8 @@ fn app(function: &str, a: &Args) -> Answer {
             let s: settings::AppSettings = a.get(0)?;
             let env = a.env(1)?;
             let r = Rules { said: a.value(2).clone(), warned: Mutex::default() };
-            let owners = settings::resolve_owner_names(&s, &r);
-            let classes = settings::resolve_reserved_ask_classes(&s, &r);
+            let owners = settings::resolve_owner_names(&s);
+            let classes = settings::resolve_reserved_ask_classes(&s);
             Ok(json!({
                 "aiProvider": settings::resolve_ai_provider(&s, &env),
                 "claudeModel": settings::resolve_claude_model(&s, &env),
@@ -239,15 +233,15 @@ fn app(function: &str, a: &Args) -> Answer {
                 "claudeCodeEnabled": settings::resolve_claude_code_enabled(&s, &env),
                 "claudeEffort": settings::setting_claude_effort(&s),
                 "codexEffort": settings::setting_codex_reasoning_effort(&s),
-                "outputLanguage": settings::resolve_output_language(&s, &r),
+                "outputLanguage": settings::resolve_output_language(&s),
                 "discordEnabled": settings::resolve_discord_presence_enabled(&s),
-                "discordDetail": settings::resolve_discord_detail_level(&s, &r),
-                "agentRuntime": settings::resolve_agent_runtime(&s, &env, &r),
+                "discordDetail": settings::resolve_discord_detail_level(&s),
+                "agentRuntime": settings::resolve_agent_runtime(&s, &env),
                 "checkpoints": settings::resolve_turn_checkpoints_enabled(&s),
                 "keepAwake": settings::resolve_keep_awake_enabled(&s),
                 "preJob": settings::resolve_pre_job_awake_minutes(&s, &r),
                 "scheduleWake": settings::resolve_schedule_wake_enabled(&s),
-                "taskSubagentModel": settings::resolve_task_subagent_model(&s, &r),
+                "taskSubagentModel": settings::resolve_task_subagent_model(&s),
                 "worktreeRoot": settings::resolve_worktree_root_setting(&s, &r),
                 "maxPerProject": settings::resolve_worktree_max_per_project(&s, &r),
                 "diskFloor": settings::resolve_worktree_disk_floor_gb(&s, &r),
@@ -283,16 +277,12 @@ impl CliBin for Bins {
 
 struct Gate {
     device: bool,
-    agent: bool,
     accepted: String,
 }
 
 impl ClientPathGate for Gate {
-    fn from_device(&self) -> bool {
+    fn is_from_device(&self) -> bool {
         self.device
-    }
-    fn agent_auth_ok(&self) -> bool {
-        self.agent
     }
     fn is_client_project_path_accepted(&self, path: &str) -> bool {
         path == self.accepted
@@ -305,9 +295,14 @@ fn small(function: &str, a: &Args) -> Answer {
         "without_gateway_token" => to(child_env::without_gateway_token(&a.env(0)?)),
         "claude_bin_spec" => to(claude_bin::claude_bin_spec(a.text(0), a.text(1))),
         "resolve_claude_bin" => to(claude_bin::resolve_claude_bin(&Bins)),
+        // (device, headers, home, accepted, path)
         "client_path_refused" => {
-            let gate = Gate { device: a.flag(0), agent: a.flag(1), accepted: a.text(2).into() };
-            Ok(client_path::client_project_path_refused(&gate, a.text(3)).into())
+            let gate = Gate { device: a.flag(0), accepted: a.text(3).into() };
+            let mut headers = topics_gate::Headers::default();
+            for (name, value) in a.value(1).as_object().into_iter().flatten() {
+                headers.add(name, value.as_str().unwrap_or_default());
+            }
+            Ok(client_path::client_project_path_refused(&gate, &headers, a.text(2), a.text(4)).into())
         }
         "client_path_error" => Ok(client_path::CLIENT_PROJECT_PATH_ERROR.into()),
         "is_quiet" => Ok(quiet_mode::is_quiet_mode(&a.env(0)?).into()),
@@ -528,21 +523,6 @@ fn shell_paths(function: &str, a: &Args) -> Answer {
     }
 }
 
-/// `skill_dirs` and `disabled_skill_names` as Bun answered them.
-struct Skills {
-    dirs: Vec<String>,
-    off: Vec<String>,
-}
-
-impl SkillSources for Skills {
-    fn skill_dirs(&self, _home: &str) -> Vec<String> {
-        self.dirs.clone()
-    }
-    fn disabled_skill_names(&self, _home: &str, _cwd: &str) -> HashSet<String> {
-        self.off.iter().cloned().collect()
-    }
-}
-
 struct Generation(String);
 
 impl ThinkingGenerations for Generation {
@@ -571,8 +551,8 @@ fn parity(function: &str, a: &Args) -> Answer {
             to(native::recall_memory_context(&run, a.text(0), a.text(1), a.text(2), &a.env(3)?))
         }
         "description" => Ok(native::description_from_front_matter(a.text(0)).into()),
-        "skills" => to(native::list_skills(&Skills { dirs: a.strings(2), off: a.strings(3) }, a.text(0), a.text(1))),
-        "skills_block" => Ok(native::skills_block(&Skills { dirs: a.strings(1), off: a.strings(2) }, a.text(0)).into()),
+        "skills" => to(native::list_skills(a.text(0), a.text(1))),
+        "skills_block" => Ok(native::skills_block(a.text(0)).into()),
         "budget" => Ok(native::thinking_budget_for(a.maybe(0)).into()),
         "thinking" => to(native::thinking_config_for(&Generation(a.text(2).into()), a.text(0), a.maybe(1))),
         "max_output" => to(a.strings(0).iter().map(|m| native::model_max_output_tokens(m)).collect::<Vec<_>>()),

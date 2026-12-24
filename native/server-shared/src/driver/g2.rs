@@ -10,13 +10,10 @@ use crate::ports::{CliCommandReader, TaskSlug, ToolDetailDeps};
 use crate::server::{escape_html, secret_redaction, slash_command_source as slash};
 use crate::shared::*;
 
-/// Fake of the three dependencies of `derive_tool_detail`.
+/// Fake of the two outside dependencies of `derive_tool_detail`.
 struct Given<'a>(&'a Value);
 
 impl ToolDetailDeps for Given<'_> {
-    fn is_plan_file(&self, _: &str) -> bool {
-        self.0["plan"].as_bool().unwrap_or(false)
-    }
     fn batch_edit_unified_diff(&self, _: &[Value]) -> Result<String, String> {
         match self.0["diffError"].as_str() {
             Some(error) => Err(error.into()),

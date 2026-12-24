@@ -12,7 +12,8 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::api::{env_value, Env};
-use crate::ports::{BoundedRun, SkillSources, ThinkingGenerations};
+use crate::ports::{BoundedRun, ThinkingGenerations};
+use crate::server::slash_command_source::{disabled_skill_names, skill_dirs};
 use crate::server::agent_profiles::{locale_key, utf16_order};
 use crate::server::data_dir::node_join;
 use crate::services::app_settings::{js_space, js_trim};
@@ -279,11 +280,11 @@ pub fn description_from_front_matter(head: &str) -> String {
 }
 
 /// Name and description of every installed skill that is not switched off.
-pub fn list_skills(sources: &dyn SkillSources, home: &str, cwd: &str) -> Vec<SkillEntry> {
-    let off = sources.disabled_skill_names(home, cwd);
+pub fn list_skills(home: &str, cwd: &str) -> Vec<SkillEntry> {
+    let off = disabled_skill_names(home, cwd);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for dir in sources.skill_dirs(home) {
+    for dir in skill_dirs(home) {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let mut names: Vec<String> = entries.filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned())).collect();
         names.sort_by(|a, b| utf16_order(a, b));
@@ -308,8 +309,8 @@ pub fn list_skills(sources: &dyn SkillSources, home: &str, cwd: &str) -> Vec<Ski
 }
 
 /// The system block that presents the listing; empty without skills.
-pub fn skills_block(sources: &dyn SkillSources, home: &str) -> String {
-    let skills = list_skills(sources, home, home);
+pub fn skills_block(home: &str) -> String {
+    let skills = list_skills(home, home);
     if skills.is_empty() {
         return String::new();
     }

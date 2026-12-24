@@ -32,6 +32,13 @@ impl BoardIds for Ids {
 /// The answers of other cards' functions, as the test recorded them.
 struct Fake(Value);
 
+impl QuestionBlocks for Fake {
+    fn parse_question_block(&self, text: &str) -> Option<(String, Vec<String>)> {
+        let block = &self.0["blocks"][text];
+        Some((block["question"].as_str()?.into(), get(&block["options"]).ok()?))
+    }
+}
+
 impl BoardText for Fake {
     fn human_author(&self) -> &str {
         self.0["humanAuthor"].as_str().unwrap_or("")
@@ -45,10 +52,6 @@ impl BoardText for Fake {
     }
     fn is_thread_speech(&self, kind: Option<&str>) -> bool {
         !matches!(kind, Some("status" | "service"))
-    }
-    fn parse_question_block(&self, text: &str) -> Option<(String, Vec<String>)> {
-        let block = &self.0["blocks"][text];
-        Some((block["question"].as_str()?.into(), get(&block["options"]).ok()?))
     }
     fn question_asks_human(&self, options: &[String]) -> bool {
         self.0["asksHuman"][json!(options).to_string()].as_bool().unwrap_or(false)
@@ -65,24 +68,10 @@ impl BoardText for Fake {
     }
 }
 
-impl CommentAuthors for Fake {
-    fn comment_author_kind(&self, author: Option<&str>) -> String {
-        self.0["authorKinds"][author.unwrap_or("")].as_str().unwrap_or("").into()
-    }
-}
-
-impl AskClasses for Fake {
-    fn ask_class_needs_person(&self, raw: Option<&str>) -> Option<bool> {
-        self.0["classes"][raw.unwrap_or("")].as_bool()
-    }
-}
-
-impl TabLinks for Fake {
-    fn parse_tab_ref(&self, reference: &str) -> Option<TabTargetRef> {
-        get(&self.0["targets"][reference]).ok()
-    }
-    fn describe_tab_target(&self, _target: &TabTargetRef) -> String {
-        self.0["describe"].as_str().unwrap_or("").into()
+/// `taskIdFromSegment` as Bun answered it; a segment not listed is its own id.
+impl TaskSlug for Fake {
+    fn task_id_from_segment(&self, segment: &str) -> String {
+        self.0["slugs"][segment].as_str().unwrap_or(segment).into()
     }
 }
 
@@ -303,9 +292,9 @@ fn workflow_call<'a>(function: &str, a: &Args<'a>) -> Result<Value, String> {
         "person_paths" => out(workflow::parse_person_paths(a(0))),
         "awaits_human" => out(workflow::awaits_human(s(0), a(1).as_str())),
         "awaits_human_sql" => out(workflow::awaits_human_sql(a(0) == &Value::Bool(true), s(1))),
-        "agent_ask" => out(workflow::agent_ask_in_thread(&fake(1), &fake(1), &get::<Vec<_>>(a(0))?)),
+        "agent_ask" => out(workflow::agent_ask_in_thread(&fake(1), &get::<Vec<_>>(a(0))?)),
         "asks_only_approval" => out(workflow::asks_only_approval(&fake(1), s(0))),
-        "ask_needs_person" => out(workflow::ask_needs_person(&fake(2), &fake(2), s(0), a(1).as_str())),
+        "ask_needs_person" => out(workflow::ask_needs_person(&fake(2), s(0), a(1).as_str())),
         "is_approval_only" => {
             let question = a(0)["question"].as_str();
             out(workflow::is_approval_only(&fake(1), question, &get::<Vec<_>>(&a(0)["options"])?))
@@ -535,7 +524,7 @@ fn tabs_call<'a>(function: &str, a: &Args<'a>) -> Result<Value, String> {
             let deps = tabs::TabResolverDeps {
                 db: &db,
                 board_ids: &Ids,
-                links: &fake,
+                slugs: &fake,
                 task_ids: &fake,
                 list_browser_contexts: Some(&list_contexts),
                 list_delegated_context_ids: Some(&list_delegated),

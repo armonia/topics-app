@@ -3,8 +3,8 @@
 
 use topics_gate::Headers;
 
-use crate::ports::DaemonTokenPort;
 use crate::server::outbound_gate::constant_time_eq;
+use crate::services::daemon_state::read_state;
 use crate::shared::relay_http::is_js_space;
 
 /// The capture of `^Bearer\s+([0-9a-f]{64})$` with the `i` flag.
@@ -18,9 +18,9 @@ fn bearer(value: &str) -> Option<&str> {
     ok.then_some(token)
 }
 
-/// `agentAuthOk`.
-pub fn agent_auth_ok(headers: &Headers, daemon: &impl DaemonTokenPort) -> bool {
-    let Some(token) = daemon.daemon_token().filter(|t| !t.is_empty()) else { return false };
+/// `agentAuthOk`. `home` is the Topics home; the state is read on every call.
+pub fn agent_auth_ok(headers: &Headers, home: &str) -> bool {
+    let Some(token) = read_state(home).map(|s| s.token) else { return false };
     let bearer = headers.get("authorization").and_then(bearer).unwrap_or("");
     let header = headers.get("x-daemon-token").unwrap_or("");
     constant_time_eq(bearer.as_bytes(), token.as_bytes()) || constant_time_eq(header.as_bytes(), token.as_bytes())

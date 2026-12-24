@@ -29,7 +29,7 @@ url = "2"
 regex = "1"
 # Lookarounds of the JavaScript patterns.
 fancy-regex = "0.14"
-tokio = { version = "1", features = ["rt", "process", "io-util", "time", "macros"] }
+tokio = { version = "1", features = ["rt", "process", "io-util", "time", "macros", "sync"] }
 unicode-segmentation = "1"
 indexmap = { version = "2", features = ["serde"] }
 unicode-normalization = "0.1"
