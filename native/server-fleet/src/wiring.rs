@@ -68,6 +68,7 @@ pub fn capabilities_from_wire(raw: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::ports::machine::BoundedRunner as _;
 
     #[cfg(unix)]
