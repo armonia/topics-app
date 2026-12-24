@@ -5,13 +5,17 @@
 //! guard, and a command it refuses passes only when `rm_proof.rs` proves it safe.
 
 use crate::guards::Scope;
-use crate::js_path::{basename, exists, from_bash, in_windows_temp, inside, join, realpath, resolve, resolve_abs};
-use crate::rm_floor::{build_output_in_worktree, legacy_refusal, under_erasable_folder, REASON_FORCED, REASON_ROOT};
+use crate::moved_paths::{moves_of, Move};
+use crate::js_path::{basename, from_bash, resolve, resolve_abs};
+use crate::rm_floor::{legacy_refusal, REASON_FORCED, REASON_ROOT};
+use crate::rm_target::{absolute_target, follows_last, glob_allowed, glob_target, is_root_or_home, target_allowed, target_followed, Glob};
 use crate::rm_opaque::{evaluated_argument_code, evaluates_arguments, hidden_code, literal_code, looks_destructive, opaque_command_index, opaque_parts, skeleton, ssh_remote_words};
 use crate::shell_lexer::{Part, Word};
 use crate::shell_parser::{nested_scripts, parse, Command, Node, Script};
 use regex::Regex;
 use std::borrow::Cow;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 pub const REASON_UNRESOLVED: &str = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
@@ -26,6 +30,8 @@ const SOURCE_COMMANDS: &[&str] = &["source", "."];
 const TARGET_FEEDERS: &[&str] = &["xargs", "find", "parallel"];
 const HARMLESS_LONG: &[&str] = &["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const PID_PLACEHOLDER: &str = "1";
+/// Commands behind a launcher that matter for what they move, make or lose.
+const EFFECT_COMMANDS: &[&str] = &["git", "mv", "ln", "mkdir"];
 
 pub type Reason = Option<&'static str>;
 
@@ -41,6 +47,10 @@ pub struct St<'a> {
     pub scope: Option<&'a Scope<'a>>,
     /// Array assignments handed to a command (`declare x=(...)`) read again around this point.
     pub arrays: usize,
+    /// `ln -s` and `mv` seen so far in this command: shared by every copy of the state.
+    pub moves: Rc<RefCell<Vec<Move>>>,
+    /// Set to read what the command creates (`mkdir`, `git worktree add`) instead of judging it.
+    pub made: Option<Rc<RefCell<Vec<String>>>>,
 }
 
 fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
@@ -128,7 +138,7 @@ pub fn word_values(w: &Word, st: &St, braces: bool) -> Option<Vec<String>> {
     Some(outs)
 }
 
-fn has_glob(s: &str) -> bool {
+pub fn has_glob(s: &str) -> bool {
     s.contains(['*', '?', '['])
 }
 
@@ -170,137 +180,6 @@ fn parameter_value(part: &Part, leading: bool, st: &St) -> Option<String> {
     } else {
         None
     }
-}
-
-/// `realTarget`: the path rm acts on, symlinks of the parents followed (and the last one after a trailing `/`).
-pub fn real_target(abs: &str, follow_last: bool) -> Option<String> {
-    let mut head = abs.to_string();
-    let mut tail: Vec<String> = Vec::new();
-    if !follow_last && abs != "/" {
-        tail.push(basename(abs).to_string());
-        head = crate::js_path::dirname(abs);
-    }
-    while head != "/" && !exists(&head) {
-        tail.insert(0, basename(&head).to_string());
-        head = crate::js_path::dirname(&head);
-    }
-    let real = realpath(&head)?;
-    let refs: Vec<&str> = tail.iter().map(String::as_str).collect();
-    Some(join(&real, &refs))
-}
-
-fn follows_last(t: &str) -> bool {
-    t.ends_with('/') || t.ends_with("/.")
-}
-
-fn absolute_target(t: &str, cwd: Option<&str>) -> Option<String> {
-    if t.starts_with('/') {
-        Some(resolve_abs(&from_bash(t)))
-    } else {
-        cwd.map(|c| resolve(c, t))
-    }
-}
-
-/// `TEMP_ROOT`: its `.+$` takes no line terminator, so `/tmp/x\r` is not a temp path there.
-pub fn temp_root(p: &str) -> bool {
-    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
-        .iter()
-        .any(|r| p.strip_prefix(r).is_some_and(|rest| !rest.is_empty() && !rest.contains(crate::js_text::is_js_line_terminator)))
-        || (in_windows_temp(p) && !p.contains(crate::js_text::is_js_line_terminator))
-}
-
-fn owned(path: &str, scope: Option<&Scope>, include_created: bool) -> bool {
-    if temp_root(path) {
-        return true;
-    }
-    if include_created {
-        if let Some(s) = scope {
-            if build_output_in_worktree(path, s.worktree_root) || under_erasable_folder(path, s.deletable) {
-                return true;
-            }
-        }
-    }
-    let Some(s) = scope else { return false };
-    let temp = s.temp_dir.to_string_lossy();
-    if !temp.is_empty() {
-        if inside(path, &temp) {
-            return true;
-        }
-        // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
-        if let Some(real_temp) = real_target(&resolve_abs(&temp), true) {
-            if temp_root(&real_temp) && inside(path, &real_temp) {
-                return true;
-            }
-        }
-    }
-    if !include_created {
-        return false;
-    }
-    s.created.iter().any(|c| {
-        let c = c.to_string_lossy();
-        c == path || real_target(&c, false).as_deref() == Some(path)
-    })
-}
-
-/// `targetAllowed`: both the written path and the real one belong to the turn.
-pub fn target_allowed(t: &str, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if t.split('/').any(|s| s == "..") {
-        return false;
-    }
-    let Some(abs) = absolute_target(t, cwd) else { return false };
-    match real_target(&abs, follows_last(t)) {
-        Some(real) => owned(&abs, scope, true) && owned(&real, scope, true),
-        None => false,
-    }
-}
-
-pub struct Glob {
-    dir: String,
-    prefix: String,
-}
-
-/// `globTarget`: an unquoted glob that only widens the last component past a literal prefix.
-pub fn glob_target(w: &Word) -> Option<Glob> {
-    let parts = parts_of(w);
-    let mut value = String::new();
-    for p in parts.iter() {
-        match p {
-            Part::Literal { value: v, .. } => value.push_str(v),
-            _ => return None,
-        }
-    }
-    if value.contains('~') || value.ends_with('/') {
-        return None;
-    }
-    let slash = value.rfind('/');
-    let dir = match slash {
-        None => ".".to_string(),
-        Some(0) => "/".to_string(),
-        Some(i) => value[..i].to_string(),
-    };
-    let last = &value[slash.map_or(0, |i| i + 1)..];
-    let glob = last.find(['*', '?', '['])?;
-    if has_glob(&dir) {
-        return None;
-    }
-    let prefix = &last[..glob];
-    (!prefix.starts_with('.')).then(|| Glob { dir, prefix: prefix.to_string() })
-}
-
-pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>) -> bool {
-    if g.dir.split('/').any(|s| s == "..") {
-        return false;
-    }
-    let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
-    let Some(real_dir) = real_target(&dir, true) else { return false };
-    owned(&join(&dir, &[&g.prefix]), scope, false) && owned(&join(&real_dir, &[&g.prefix]), scope, false)
-}
-
-fn is_root_or_home(t: &str, cwd: Option<&str>) -> bool {
-    let Some(abs) = absolute_target(t, cwd) else { return false };
-    let home = resolve_abs(&home());
-    let real = real_target(&abs, follows_last(t));
-    [Some(abs), real].into_iter().flatten().any(|p| p == "/" || p == home)
 }
 
 fn harmful_option(option: &str) -> bool {
@@ -346,6 +225,9 @@ fn rm_verdict(args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason
         }
         targets.extend(values.into_iter().filter(|v| !v.is_empty()));
     }
+    if st.made.is_some() {
+        return None;
+    }
     if targets.iter().any(|t| is_root_or_home(t, cwd)) {
         return Some(REASON_ROOT);
     }
@@ -355,7 +237,8 @@ fn rm_verdict(args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason
     if unresolved {
         return Some(REASON_UNRESOLVED);
     }
-    let allowed = targets.iter().all(|t| target_allowed(t, cwd, st.scope)) && globs.iter().all(|g| glob_allowed(g, cwd, st.scope));
+    let moves = st.moves.borrow();
+    let allowed = targets.iter().all(|t| target_allowed(t, cwd, st.scope, &moves)) && globs.iter().all(|g| glob_allowed(g, cwd, st.scope, &moves));
     (!allowed).then_some(REASON_FORCED)
 }
 
@@ -418,7 +301,7 @@ fn judge_array_arguments(args: &[Word], st: &St) -> Reason {
 }
 
 fn judge_opaque_run(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
-    looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope), cwd).then_some(REASON_OPAQUE)
+    looks_destructive(args, |w| literal_word(w, st), |t| target_allowed(t, cwd, st.scope, &st.moves.borrow()), cwd).then_some(REASON_OPAQUE)
 }
 
 fn judge_opaque_source(words: &[&Word], st: &St) -> Reason {
@@ -512,6 +395,96 @@ fn judge_env_split(args: &[Word], st: &St) -> Option<Reason> {
     Some(judge_source(&joined.join(" "), st))
 }
 
+/// `find … -delete` and `find … -exec rm`: an rm of everything under the starting folders.
+fn judge_find(args: &[Word], st: &St, cwd: Option<&str>) -> Reason {
+    let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
+    let texts: Vec<&str> = args.iter().map(|w| w.text.as_str()).collect();
+    let plan = crate::find_guard::read(&values, &texts);
+    if !plan.deletes || st.made.is_some() {
+        return None;
+    }
+    if plan.embedded || (plan.follow_all && !plan.only_empty) {
+        return Some(REASON_UNRESOLVED);
+    }
+    let moves = st.moves.borrow();
+    for &at in &plan.extras {
+        let Some(value) = values[at].as_deref() else { return Some(REASON_UNRESOLVED) };
+        if is_root_or_home(value, cwd) {
+            return Some(REASON_ROOT);
+        }
+        // `-execdir` runs in each folder found: a relative operand lands somewhere nobody wrote.
+        if (plan.execdir && !value.starts_with('/')) || !target_allowed(value, cwd, st.scope, &moves) {
+            return Some(REASON_FORCED);
+        }
+    }
+    if plan.only_empty {
+        return None;
+    }
+    let roots: Vec<Option<&Word>> = if plan.roots.is_empty() { vec![None] } else { plan.roots.iter().map(|&i| Some(&args[i])).collect() };
+    for word in roots {
+        let value = match word {
+            Some(w) => match literal_word(w, st) {
+                Some(v) => v,
+                None => {
+                    let Some(glob) = glob_target(w) else { return Some(REASON_UNRESOLVED) };
+                    if !glob_allowed(&glob, cwd, st.scope, &moves) {
+                        return Some(REASON_FORCED);
+                    }
+                    continue;
+                }
+            },
+            None => ".".to_string(),
+        };
+        if is_root_or_home(&value, cwd) {
+            return Some(REASON_ROOT);
+        }
+        // `.` is where the shell is, through a link if it went in by one.
+        let follow = plan.follow || value == "." || follows_last(&value);
+        if !target_followed(&value, cwd, st.scope, &moves, follow) {
+            return Some(REASON_FORCED);
+        }
+    }
+    None
+}
+
+/// What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders.
+fn judge_effects(name: &str, args: &[Word], st: &St, cwd: Option<&str>, fed: bool) -> Reason {
+    let values: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
+    let make = |path: &str| {
+        if let (Some(made), Some(abs)) = (&st.made, absolute_target(path, cwd)) {
+            made.borrow_mut().push(abs);
+        }
+    };
+    if name == "git" {
+        if st.made.is_some() {
+            if let Some(p) = crate::git_guard::worktree_path(&values) {
+                make(&p);
+            }
+            return None;
+        }
+        return crate::git_guard::refusal(&values);
+    }
+    if name == "mv" || name == "ln" {
+        // A source glob (`mv src/* x`) moves what is in its folder, written `src/.`.
+        let sources: Vec<Option<String>> = args.iter().zip(values).map(|(w, v)| v.or_else(|| glob_target(w).map(|g| format!("{}/.", g.dir)))).collect();
+        let found = moves_of(name, &sources, cwd, fed);
+        st.moves.borrow_mut().extend(found);
+        return None;
+    }
+    if name == "mkdir" && st.made.is_some() {
+        let mut i = 0;
+        while i < values.len() {
+            match values[i].as_deref() {
+                Some("-m" | "--mode") => i += 1,
+                Some(v) if !v.is_empty() && !v.starts_with('-') => make(v),
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
 fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feeder: bool) -> Reason {
     if name == "rm" {
         return rm_verdict(args, st, cwd, feeder);
@@ -537,6 +510,14 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
     if evaluated_argument_code(name, args, array_assignment) {
         return Some(REASON_UNPARSED);
     }
+    if EFFECT_COMMANDS.contains(&name) {
+        return judge_effects(name, args, st, cwd, feeder);
+    }
+    if name == "find" {
+        if let Some(v) = judge_find(args, st, cwd) {
+            return Some(v);
+        }
+    }
     if !LAUNCHERS.contains(&name) {
         return None;
     }
@@ -552,8 +533,15 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
         })
     });
     let Some(at) = at else {
-        let opaque = opaque_command_index(name, args, |w| literal_word(w, st))?;
-        return judge_opaque_run(&args[opaque + 1..], st, cwd);
+        if let Some(opaque) = opaque_command_index(name, args, |w| literal_word(w, st)) {
+            return judge_opaque_run(&args[opaque + 1..], st, cwd);
+        }
+        if name == "find" {
+            return None;
+        }
+        let effect = args.iter().position(|w| literal_word(w, st).is_some_and(|v| EFFECT_COMMANDS.contains(&basename(&v))))?;
+        let inner = literal_word(&args[effect], st).unwrap();
+        return judge_effects(basename(&inner), &args[effect + 1..], st, cwd, feeder || TARGET_FEEDERS.contains(&name));
     };
     let moved = args[..at].iter().any(|w| w.value.starts_with("-C") || w.value.starts_with("-D") || w.value.starts_with("--chdir"));
     let inner = literal_word(&args[at], st).unwrap();
@@ -569,7 +557,7 @@ fn judge_ssh(args: &[Word], st: &St, may_prove: bool) -> Reason {
         }
     }
     let words: Vec<Option<String>> = args.iter().map(|w| literal_word(w, st)).collect();
-    let remote = St { cwd: None, scope: None, ..st.clone() };
+    let remote = St { cwd: None, scope: None, moves: Rc::default(), made: None, ..st.clone() };
     if words.iter().any(Option::is_none) {
         if mentions_rm(st.root) {
             return Some(REASON_UNRESOLVED);
@@ -718,7 +706,15 @@ pub fn assigns_guard_variable(command: &str) -> bool {
 }
 
 pub fn initial_state<'a>(command: &'a str, scope: Option<&'a Scope<'a>>) -> St<'a> {
-    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0 }
+    St { cwd: scope.map(|s| resolve_abs(&s.cwd.to_string_lossy())), tainted: assigns_guard_variable(command), source: command, root: command, scope, arrays: 0, moves: Rc::default(), made: None }
+}
+
+/// `createdByCommand`: the absolute paths `command` sets out to create, wherever its `cd`s take it.
+pub fn created_by_command(command: &str, cwd: &str) -> Vec<String> {
+    let made: Rc<RefCell<Vec<String>>> = Rc::default();
+    let mut st = St { cwd: Some(resolve_abs(cwd)), made: Some(made.clone()), ..initial_state(command, None) };
+    judge_script(&parse(command), &mut st);
+    made.take()
 }
 
 /// `rmGuardRefusal`: refused when the parser finds a danger, or when the floor refuses and the proof fails.

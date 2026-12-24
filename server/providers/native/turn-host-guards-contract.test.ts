@@ -3,7 +3,7 @@
  * live checkout guard and the extra write roots of `native-write-roots.json`.
  *
  * No expected verdict is written here by hand: each one comes from the
- * server's own functions (`decide`, `recordTurnCreatedPaths`, `executeTool`),
+ * server's own functions (`decide`, `watchTurnCreations`, `executeTool`),
  * called on the same inputs and environment the host saw, and the host's
  * `tool_result` must match it to the byte. Every home, workspace, checkout and
  * config is a temporary folder. Runs on the release build unless
@@ -14,12 +14,12 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { events, startHost } from "./turn-host-harness";
 import { startFakeAnthropic, type FakeAnthropic } from "../../../tests/e2e/helpers/fake-anthropic-api";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CODING_TOOLS, executeTool } from "./tools";
-import { decide, recordTurnCreatedPaths } from "./permissions";
+import { decide, watchTurnCreations } from "./permissions";
 import type { AutonomyLevel } from "../../../shared/types";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
 import { bracketForms } from "../../../tests/helpers/bracket-forms";
@@ -79,14 +79,21 @@ function withEnv<T>(vars: Record<string, string>, fn: () => T): T {
   }
 }
 
-/** The server's verdict on each `bash` call of a turn, the turn's own creations counted as it goes. */
-function serverVerdicts(calls: Call[], level: AutonomyLevel, workspace: string, guards: Record<string, unknown>, home: string) {
+/**
+ * The server's verdict on each `bash` call of a turn, the turn's own creations counted as it goes.
+ * `run` does on disk what an allowed call did in the host: only what appears there is the turn's.
+ */
+function serverVerdicts(calls: Call[], level: AutonomyLevel, workspace: string, guards: Record<string, unknown>, home: string, run: (call: Call) => void = () => {}) {
   const created = new Set<string>();
   return withEnv({ HOME: home }, () => calls.map((c) => {
     const cwd = c.input.cwd ? resolve(workspace, String(c.input.cwd)) : workspace;
     const verdict = decide(c.name, c.input, level, { createdPaths: created, cwd, ...guards });
     const refused = verdict.allow ? null : verdict.reason;
-    if (!refused) recordTurnCreatedPaths(created, c.name, c.input, workspace);
+    if (!refused) {
+      const settle = watchTurnCreations(c.name, c.input, workspace);
+      run(c);
+      settle(created);
+    }
     return refused;
   }));
 }
@@ -184,11 +191,17 @@ describe("turn host gate, rm guard", () => {
   test("what the turn wrote or made with mkdir may be removed; the folder around a written file may not", async () => {
     const ws = outsideTemp("ws-");
     const { results, home } = await runTurn(fake, "rm-owned", ws, { autonomy: "auto-apply" });
-    const expected = serverVerdicts(owned, "auto-apply", ws, {}, home);
-    expect(expected.slice(2)).toEqual([null, expect.stringContaining("rm ricorsivo o forzato"), null]);
-    expectSameVerdicts(results, expected);
     expect(existsSync(join(ws, "built"))).toBe(false);
     expect(existsSync(join(ws, "own"))).toBe(true);
+    // The host's run is over: put the folder back as each call found it.
+    rmSync(join(ws, "own"), { recursive: true });
+    const effects: Record<string, () => void> = {
+      "own/a.txt": () => { mkdirSync(join(ws, "own")); writeFileSync(join(ws, "own/a.txt"), "a"); },
+      "mkdir -p built": () => mkdirSync(join(ws, "built")),
+    };
+    const expected = serverVerdicts(owned, "auto-apply", ws, {}, home, (c) => effects[String(c.input.path ?? c.input.command)]?.());
+    expect(expected.slice(2)).toEqual([null, expect.stringContaining("rm ricorsivo o forzato"), null]);
+    expectSameVerdicts(results, expected);
   }, 90_000);
 
   test("yolo keeps only the kill guard; ask refuses before any guard", async () => {
@@ -197,6 +210,54 @@ describe("turn host gate, rm guard", () => {
     expectSameVerdicts(unguarded.results, serverVerdicts([bash("pkill -f x -P 1"), bash(`rm -rf /tmp/${tag}-yolo`)], "yolo", ws, {}, unguarded.home));
     const ask = await runTurn(fake, "rm-ask", ws, { autonomy: "ask" });
     expectSameVerdicts(ask.results, serverVerdicts([bash(`rm -rf /tmp/${tag}-ask`)], "ask", ws, {}, ask.home));
+  }, 90_000);
+});
+
+/**
+ * The four ways a command got past the guard (`permissions-holes.test.ts`): the host judges each
+ * form as the server does. `ghost` calls run nothing.
+ */
+const HOLE_FORMS = [
+  `ln -s ${nowhere} /tmp/${tag}-l && rm -rf /tmp/${tag}-l/src`, `ln -sfn ${nowhere} /tmp/${tag}-l; rm -rf /tmp/${tag}-l/*`, `ln -s ${nowhere} /tmp/${tag}-l && rm -rf /tmp/${tag}-l`,
+  `mv ${nowhere}/src /tmp/${tag}-x && rm -rf /tmp/${tag}-x`, `mv src /tmp/${tag}-x && mv /tmp/${tag}-x /tmp/${tag}-y && rm -rf /tmp/${tag}-y`, `mv -t /tmp src && rm -rf /tmp/src`, `mv src/* /tmp/${tag}-x/ && rm -rf /tmp/${tag}-x`, `mv src/* /tmp/ && rm -f /tmp/${tag}.ts`,
+  `rm -rf /tmp/${tag}-x && mv src /tmp/${tag}-x`, `sudo mv src /tmp/${tag}-x && rm -rf /tmp/${tag}-x*`,
+  "find . -delete", "find -delete", "find . -type f -exec rm {} +", "find . -type f -execdir rm {} \\;", "find . -delete -empty", "find . -type d -empty -delete", "find . -name '*.ts'", `find /tmp/${tag} -delete`, `find /tmp/${tag} -exec rm ${nowhere} \\;`, "find ~ -delete", "find . -type f -exec grep -l rm {} +",
+  "git clean -d -f", "git clean --force -d", "git -C . clean -fd", "git clean -n", "git reset -q --hard", "git -C . reset --hard", "git reset HEAD~1", "git checkout -- .", "git checkout -q -f HEAD", "git checkout -- src/a.ts", "git switch --force main",
+  "git restore .", "git restore --staged .", "git -C . restore -- .", "git stash drop", "git stash && git stash clear", "git stash pop", "sudo git -C . clean -fd",
+];
+
+/**
+ * @covers CCLI-04
+ */
+describe("turn host gate, links, moves, find and git", () => {
+  let fake: FakeAnthropic;
+  let ownWs: string;
+  const own: Call[] = [bash("mkdir -p src"), ghost("rm -rf __WS__/src"), bash("grep -rn mkdir kept || true"), ghost("rm -rf __WS__/kept")];
+  const inWs = (ws: string) => own.map((c) => ({ ...c, input: { ...c.input, command: String(c.input.command).replace("__WS__", ws) } }));
+  beforeAll(async () => {
+    ownWs = outsideTemp("ws-");
+    for (const d of ["src", "kept"]) mkdirSync(join(ownWs, d));
+    fake = await startFakeAnthropic({
+      "holes": [{ tools: HOLE_FORMS.map(ghost) }, { text: "ran" }],
+      "holes-own": [...inWs(ownWs).map((c) => ({ tools: [c] })), { text: "ran" }],
+    });
+  });
+  afterAll(async () => { await fake.close(); });
+
+  test("each form gets the server's verdict and message", async () => {
+    const ws = outsideTemp("ws-");
+    const { results, home } = await runTurn(fake, "holes", ws, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(HOLE_FORMS.map(ghost), "auto-apply", ws, {}, home);
+    expect(expected.filter(Boolean).length).toBeGreaterThanOrEqual(25);
+    expect(expected.filter((v) => !v).length).toBeGreaterThanOrEqual(9);
+    expectSameVerdicts(results, expected);
+  }, 90_000);
+
+  test("a folder that was already there never becomes the turn's own", async () => {
+    const { results, home } = await runTurn(fake, "holes-own", ownWs, { autonomy: "auto-apply" });
+    const expected = serverVerdicts(inWs(ownWs), "auto-apply", ownWs, {}, home);
+    expect(expected.map((v) => !!v)).toEqual([false, true, false, true]);
+    expectSameVerdicts(results, expected);
   }, 90_000);
 });
 
@@ -455,11 +516,15 @@ describe("turn host gate, forms the port once read unlike the server", () => {
     expectSameVerdicts(results, expected);
   }, 90_000);
 
-  test("U+0085 does not split a created path, U+FEFF does", async () => {
+  test("a created path is the word bash reads: U+0085 and U+FEFF split nothing", async () => {
     const calls = created(createdWs);
     const { results, home } = await runTurn(fake, "parity-created", createdWs, { autonomy: "auto-apply" });
-    const expected = serverVerdicts(calls, "auto-apply", createdWs, {}, home);
-    expect(expected.map((v) => !!v)).toEqual([false, true, false, false]);
+    const made = [...readdirSync(createdWs)];
+    for (const name of made) rmSync(join(createdWs, name), { recursive: true });
+    const expected = serverVerdicts(calls, "auto-apply", createdWs, {}, home, (c) => {
+      for (const name of made) if (String(c.input.command).endsWith(name)) mkdirSync(join(createdWs, name), { recursive: true });
+    });
+    expect(expected.map((v) => !!v)).toEqual([false, true, false, true]);
     expectSameVerdicts(results, expected);
     expect(existsSync(precious)).toBe(true);
   }, 90_000);

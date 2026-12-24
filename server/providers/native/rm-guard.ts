@@ -9,16 +9,18 @@
  * floor stopped it (card 41206288).
  */
 
-import { basename, dirname, isAbsolute, join, resolve } from "path";
-import { existsSync, realpathSync, statSync } from "fs";
+import { basename, isAbsolute, resolve } from "path";
+import { realpathSync, statSync } from "fs";
 import { parse, type Command, type Node, type Script, type Word, type WordPart } from "unbash";
 import { homedir } from "os";
 import type { TurnScope } from "./permissions";
+import { readFind } from "./find-guard";
+import { gitRefusal, gitWorktreePath } from "./git-guard";
+import { movesOf, type Move } from "./moved-paths";
+import { absoluteTarget, followsLast, globAllowed, globTarget, isRootOrHome, targetAllowed, type GlobTarget } from "./rm-target";
 import { REASON_PUSH, rewritesRemote } from "./push-guard";
-import { REASON_FORCED, REASON_ROOT, buildOutputInWorktree, insideDir, legacyRmRefusal, proveSshRm, underErasableFolder } from "./rm-guard-allow";
+import { REASON_FORCED, REASON_ROOT, legacyRmRefusal, proveSshRm } from "./rm-guard-allow";
 import { arithmeticWord, assignsArray, evaluatedArgumentCode, evaluatesArguments, hiddenCode, literalCode, looksDestructive, nestedScripts, opaqueCommandIndex, opaqueParts, plainEscapes, sshRemoteWords, strandedSubstitution, testArithmeticWords, testWords, wordSkeleton } from "./rm-guard-opaque";
-
-const TEMP_ROOT = /^(\/tmp|\/private\/tmp|\/var\/folders|\/private\/var\/folders)\/.+$/;
 
 const REASON_UNRESOLVED = "rm con un bersaglio o un'opzione che non si risolve in un percorso letterale";
 const REASON_OPAQUE = "comando dal nome non letterale con opzioni -r/-f o bersagli fuori dal progetto: non si sa cosa esegue";
@@ -42,6 +44,8 @@ const LAUNCHERS = new Set([
 const SOURCE_COMMANDS = new Set(["source", "."]);
 /** Commands that feed rm targets nobody wrote in the command line. */
 const TARGET_FEEDERS = new Set(["xargs", "find", "parallel"]);
+/** Commands behind a launcher that matter for what they move, make or lose, looked for after the ones above. */
+const EFFECT_COMMANDS = new Set(["git", "mv", "ln", "mkdir"]);
 /** rm options that remove nothing more than plain `rm` does. */
 const HARMLESS_LONG = ["interactive", "verbose", "dir", "one-file-system", "preserve-root", "help", "version"];
 const HARMLESS_SHORT = /^-[idvI]+$/;
@@ -57,6 +61,10 @@ type ShellState = {
   /** Array assignments handed to a command (`declare x=(…)`) read again around this point. */
   arrays: number;
   scope?: TurnScope;
+  /** `ln -s` and `mv` seen so far in this command: shared by every copy of the state. */
+  moves: Move[];
+  /** Set to read what the command creates (`mkdir`, `git worktree add`) instead of judging it. */
+  made?: string[];
 };
 
 function envValue(name: string, state: ShellState): string | null {
@@ -150,108 +158,6 @@ function parameterValue(part: WordPart, leading: boolean, state: ShellState): st
   return name !== null && leading ? envValue(name, state) : null;
 }
 
-/**
- * The real path `rm` acts on: symlinks in the parent folders followed, and the
- * last component followed too when the target ends in `/` or `/.` (that is how
- * `rm -r link/` empties the folder the link points to). The part that does not
- * exist yet is appended as written. Null when the filesystem refuses to answer.
- */
-function realTarget(abs: string, followLast: boolean): string | null {
-  let head = abs;
-  const tail: string[] = [];
-  if (!followLast && abs !== "/") { tail.push(basename(abs)); head = dirname(abs); }
-  while (head !== "/" && !existsSync(head)) { tail.unshift(basename(head)); head = dirname(head); }
-  try {
-    return join(realpathSync(head), ...tail);
-  } catch {
-    return null;
-  }
-}
-
-/** A trailing `/` or `/.` makes rm act on what the last component points to. */
-function followsLast(target: string): boolean {
-  return /\/\.?$/.test(target);
-}
-
-function absoluteTarget(target: string, cwd: string | null): string | null {
-  if (isAbsolute(target)) return resolve(target);
-  return cwd ? resolve(cwd, target) : null;
-}
-
-function owned(path: string, scope?: TurnScope, includeCreated = true): boolean {
-  if (TEMP_ROOT.test(path)) return true;
-  if (includeCreated && (buildOutputInWorktree(path, scope?.worktreeRoot) || underErasableFolder(path, scope?.deletableFolders))) return true;
-  if (scope?.tempDir) {
-    if (insideDir(path, scope.tempDir)) return true;
-    // The real folder counts only while it is still a temp folder (macOS: /var -> /private/var).
-    const realTemp = realTarget(resolve(scope.tempDir), true);
-    if (realTemp && TEMP_ROOT.test(realTemp) && insideDir(path, realTemp)) return true;
-  }
-  if (!includeCreated) return false;
-  for (const created of scope?.createdPaths ?? []) {
-    if (created === path || realTarget(created, false) === path) return true;
-  }
-  return false;
-}
-
-/**
- * True when `target` is something this turn is allowed to remove: a path
- * under the generic `/tmp`-style roots, under THIS turn's own temp folder, or
- * a path this turn itself created (tracked in `scope.createdPaths`).
- *
- * A relative target is resolved against the shell's cwd at that point of the
- * command (the bash call's own cwd, moved by any `cd` before it). Both the
- * written path and the real one (symlinks followed) must qualify: a link in
- * /tmp that points at a project does not make the project a temp folder.
- */
-function targetAllowed(target: string, cwd: string | null, scope?: TurnScope): boolean {
-  if (target.split("/").includes("..")) return false;
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const real = realTarget(abs, followsLast(target));
-  return real !== null && owned(abs, scope) && owned(real, scope);
-}
-
-type GlobTarget = { dir: string; prefix: string };
-
-/**
- * An unquoted glob that only widens the LAST component past a literal prefix
- * (`/tmp/build-*`, `/tmp/mywork/*`): every match is `<dir>/<prefix>…`, so the
- * prefix is what is judged. Anything else (a glob in a folder, a bare `*`, a dot prefix that can
- * match `..`, braces, extglobs, `~`) is not one.
- */
-function globTarget(word: Word): GlobTarget | null {
-  const parts: WordPart[] = word.parts ?? [{ type: "Literal", value: word.value, text: word.text }];
-  if (!parts.every((p) => p.type === "Literal")) return null;
-  const value = parts.map((p) => (p as { value: string }).value).join("");
-  if (value.includes("~") || value.endsWith("/")) return null;
-  const slash = value.lastIndexOf("/");
-  const dir = slash < 0 ? "." : value.slice(0, slash) || "/";
-  const last = value.slice(slash + 1);
-  const glob = last.search(/[*?[]/);
-  // An empty prefix (`/tmp/mywork/*`) leaves the folder itself to be judged: `/tmp/*` is not a temp folder.
-  if (/[*?[]/.test(dir) || glob < 0) return null;
-  const prefix = last.slice(0, glob);
-  return prefix.startsWith(".") ? null : { dir, prefix };
-}
-
-/** A glob target passes when its literal prefix sits under a temp root or the turn folder, symlinks followed. */
-function globAllowed(glob: GlobTarget, cwd: string | null, scope?: TurnScope): boolean {
-  if (glob.dir.split("/").includes("..")) return false;
-  const dir = absoluteTarget(glob.dir, cwd);
-  if (dir === null) return false;
-  const realDir = realTarget(dir, true);
-  if (realDir === null) return false;
-  return owned(join(dir, glob.prefix), scope, false) && owned(join(realDir, glob.prefix), scope, false);
-}
-
-function isRootOrHome(target: string, cwd: string | null): boolean {
-  const abs = absoluteTarget(target, cwd);
-  if (abs === null) return false;
-  const home = resolve(process.env.HOME ?? homedir());
-  return [abs, realTarget(abs, followsLast(target))].some((p) => p === "/" || p === home);
-}
-
 /** Whether an rm option removes more than plain `rm` would: recursive, forced, or unknown. */
 function harmfulOption(option: string): boolean {
   if (!option.startsWith("--")) return !HARMLESS_SHORT.test(option);
@@ -284,10 +190,11 @@ function rmVerdict(args: Word[], state: ShellState, cwd: string | null, feeder: 
     if (values.length === 1 && !optionsOver && value.length > 1 && value.startsWith("-")) { harmful ||= harmfulOption(value); continue; }
     targets.push(...values.filter(Boolean));
   }
+  if (state.made) return null;
   if (targets.some((t) => isRootOrHome(t, cwd))) return REASON_ROOT;
   if (!harmful) return null;
   if (unresolved) return REASON_UNRESOLVED;
-  const allowed = targets.every((t) => targetAllowed(t, cwd, state.scope)) && globs.every((g) => globAllowed(g, cwd, state.scope));
+  const allowed = targets.every((t) => targetAllowed(t, cwd, state.scope, state.moves)) && globs.every((g) => globAllowed(g, cwd, state.scope, state.moves));
   return allowed ? null : REASON_FORCED;
 }
 
@@ -327,7 +234,7 @@ function judgeArrayArguments(args: Word[], state: ShellState): string | null {
 
 /** A command nobody can name, run with arguments that look destructive. */
 function judgeOpaqueRun(args: Word[], state: ShellState, cwd: string | null): string | null {
-  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope), cwd) ? REASON_OPAQUE : null;
+  return looksDestructive(args, (w) => literalWord(w, state), (t) => targetAllowed(t, cwd, state.scope, state.moves), cwd) ? REASON_OPAQUE : null;
 }
 
 /** Code given as words that are not all literal: each unknown piece is read as an opaque variable, so a command word made of one is judged too. */
@@ -397,6 +304,64 @@ function judgeEnvSplit(args: Word[], state: ShellState): string | null | undefin
   return judgeSource([attached, ...words].filter(Boolean).join(" "), state);
 }
 
+/** `find … -delete` and `find … -exec rm`: an rm of everything under the starting folders. */
+function judgeFind(args: Word[], state: ShellState, cwd: string | null): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const plan = readFind(values, args.map((w) => w.text));
+  if (!plan.deletes || state.made) return null;
+  if (plan.embedded || (plan.followAll && !plan.onlyEmpty)) return REASON_UNRESOLVED;
+  for (const at of plan.extras) {
+    const value = values[at];
+    if (value === null || value === undefined) return REASON_UNRESOLVED;
+    if (isRootOrHome(value, cwd)) return REASON_ROOT;
+    // `-execdir` runs in each folder found: a relative operand lands somewhere nobody wrote.
+    if ((plan.execdir && !isAbsolute(value)) || !targetAllowed(value, cwd, state.scope, state.moves)) return REASON_FORCED;
+  }
+  if (plan.onlyEmpty) return null;
+  for (const word of plan.roots.length ? plan.roots.map((i) => args[i]!) : [null]) {
+    const value = word ? literalWord(word, state) : ".";
+    if (value === null) {
+      const glob = globTarget(word!);
+      if (!glob) return REASON_UNRESOLVED;
+      if (!globAllowed(glob, cwd, state.scope, state.moves)) return REASON_FORCED;
+      continue;
+    }
+    if (isRootOrHome(value, cwd)) return REASON_ROOT;
+    // `.` is where the shell is, through a link if it went in by one.
+    const follow = plan.follow || value === "." || followsLast(value);
+    if (!targetAllowed(value, cwd, state.scope, state.moves, follow)) return REASON_FORCED;
+  }
+  return null;
+}
+
+/** What a command leaves behind or loses without rm: git's work, moved and linked paths, new folders. */
+function judgeEffects(name: string, args: Word[], state: ShellState, cwd: string | null, fed: boolean): string | null {
+  const values = args.map((w) => literalWord(w, state));
+  const made = (path: string) => {
+    const abs = absoluteTarget(path, cwd);
+    if (abs !== null) state.made!.push(abs);
+  };
+  if (name === "git") {
+    const worktree = gitWorktreePath(values);
+    if (state.made) { if (worktree) made(worktree); return null; }
+    return gitRefusal(values);
+  }
+  if (name === "mv" || name === "ln") {
+    // A source glob (`mv src/* x`) moves what is in its folder, written `src/.`.
+    const sources = args.map((w, i) => values[i] ?? (globTarget(w) ? `${globTarget(w)!.dir}/.` : null));
+    state.moves.push(...movesOf(name, sources, cwd, fed));
+    return null;
+  }
+  if (name === "mkdir" && state.made) {
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      if (value === "-m" || value === "--mode") i++;
+      else if (value && !value.startsWith("-")) made(value);
+    }
+  }
+  return null;
+}
+
 /**
  * The verdict on `name args…` run by the shell or by a launcher in front of it.
  * Behind a launcher the command is the first word that is rm, a shell, eval
@@ -416,6 +381,11 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
     return file === null && mentionsRm(state) ? REASON_UNRESOLVED : null;
   }
   if (evaluatedArgumentCode(name, args)) return REASON_UNPARSED;
+  if (EFFECT_COMMANDS.has(name)) return judgeEffects(name, args, state, cwd, feeder);
+  if (name === "find") {
+    const found = judgeFind(args, state, cwd);
+    if (found) return found;
+  }
   if (!LAUNCHERS.has(name)) return null;
   if (name === "env") {
     const split = judgeEnvSplit(args, state);
@@ -429,7 +399,11 @@ function judgeInvocation(name: string, args: Word[], state: ShellState, cwd: str
   });
   if (at < 0) { // `env $X -rf /etc`: an opaque word where the command goes
     const opaque = opaqueCommandIndex(name, args, (w) => literalWord(w, state));
-    return opaque < 0 ? null : judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+    if (opaque >= 0) return judgeOpaqueRun(args.slice(opaque + 1), state, cwd);
+    if (name === "find") return null;
+    const effect = args.findIndex((w) => EFFECT_COMMANDS.has(basename(literalWord(w, state) ?? "")));
+    if (effect < 0) return null;
+    return judgeEffects(basename(literalWord(args[effect]!, state)!), args.slice(effect + 1), state, cwd, feeder || TARGET_FEEDERS.has(name));
   }
   // `env -C dir`, `sudo -D dir`: the command does not run where the shell is.
   const movedCwd = args.slice(0, at).some((w) => /^(-C|-D|--chdir)/.test(w.value));
@@ -448,7 +422,7 @@ function judgeSsh(args: Word[], state: ShellState, mayProve: boolean): string | 
   const values = args.map((w) => plainWord(w, state));
   if (mayProve && values.every((v): v is string => v !== null) && proveSshRm(values, state.scope)) return null;
   const words = args.map((w) => literalWord(w, state));
-  const remote: ShellState = { ...state, cwd: null, scope: undefined };
+  const remote: ShellState = { ...state, cwd: null, scope: undefined, moves: [], made: undefined };
   if (words.some((w) => w === null)) {
     if (mentionsRm(state)) return REASON_UNRESOLVED;
     // `ssh host '$X -rf /etc'`, `ssh host $X -rf /etc`: only an opaque command word on the remote side is judged here.
@@ -605,8 +579,21 @@ function rmRefusal(command: string, scope?: TurnScope): string | null {
     root: command,
     arrays: 0,
     scope,
+    moves: [],
   };
   return judgeScript(script, state);
+}
+
+/** The absolute paths `command` sets out to create with `mkdir` or `git worktree add`, wherever its `cd`s take it. */
+export function createdByCommand(command: string, cwd: string): string[] {
+  const made: string[] = [];
+  // A command nobody can walk creates nothing the turn may own; it never fails the turn.
+  try {
+    judgeScript(parse(command), { cwd: resolve(cwd), envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, moves: [], made });
+  } catch {
+    return [];
+  }
+  return made;
 }
 
 /** Words that carry no code: literals, quotes, plain `$x`, plain braces. */
@@ -780,7 +767,7 @@ function provenSafe(command: string, scope?: TurnScope): boolean {
   const script = parse(command);
   if (script.errors?.length) return false;
   const proof: Proof = {
-    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, scope },
+    shell: { cwd: scope?.cwd ? resolve(scope.cwd) : null, envTainted: assignsGuardVariable(command), source: command, root: command, arrays: 0, scope, moves: [] },
     spans: [],
   };
   if (!script.commands.every((statement) => proveNode(statement, proof, false))) return false;

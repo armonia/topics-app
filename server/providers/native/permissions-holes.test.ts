@@ -1,0 +1,165 @@
+/**
+ * Four ways an ordinary command got past the delete guard and lost files
+ * (table: `refute-guard-results.tsv`, card 152f1dcb). Commands are only judged,
+ * never run; the few folders that must exist are made here.
+ * @covers RT-07, RT-12
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { decide, watchTurnCreations } from "./permissions";
+
+// Outside the temp folders, so it counts as somebody's project.
+const base = realpathSync(mkdtempSync(join(process.cwd(), ".guard-holes-")));
+const project = join(base, "project");
+const home = join(base, "home", "Documents");
+mkdirSync(join(project, "src"), { recursive: true });
+mkdirSync(home, { recursive: true });
+writeFileSync(join(project, "src", "keep.txt"), "x");
+const tmp = realpathSync(mkdtempSync("/tmp/guard-holes-"));
+symlinkSync(project, join(tmp, "old-link"));
+afterAll(() => {
+  rmSync(base, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const allows = (command: string, createdPaths = new Set<string>(), cwd = project) =>
+  decide("bash", { command }, "auto-apply", { cwd, createdPaths }).allow;
+
+/** The turn as the loop runs it: each call is watched, "runs" (`effect`), then counts. */
+function turn(tool: string, input: Record<string, unknown>, effect: () => void = () => {}): Set<string> {
+  const created = new Set<string>();
+  const settle = watchTurnCreations(tool, input, project);
+  effect();
+  settle(created);
+  return created;
+}
+
+describe("1. only what did not exist before is the turn's own", () => {
+  const cases: [string, Record<string, unknown>, string][] = [
+    ["bash", { command: "grep -rn mkdir src" }, "rm -rf src"],
+    ["bash", { command: `echo mkdir ${home}` }, `rm -rf ${home}`],
+    ["bash", { command: "mkdir -p src" }, "rm -rf src"],
+    ["bash", { command: `mkdir -p ${project}` }, `rm -rf ${project}`],
+    ["edit_file", { path: "src/keep.txt" }, "rm -f src/keep.txt"],
+    ["write_file", { path: "src/keep.txt" }, "rm -f src/keep.txt"],
+  ];
+  for (const [tool, input, rm] of cases) {
+    test(`${tool} ${JSON.stringify(input)} does not hand over ${rm}`, () => {
+      expect(allows(rm, turn(tool, input))).toBe(false);
+    });
+  }
+  test("a mkdir that never ran owns nothing that shows up later", () => {
+    const created = turn("bash", { command: "true || mkdir later" });
+    expect(allows("rm -rf later", created)).toBe(false);
+  });
+  test("what the turn really made stays its own", () => {
+    for (const [command, path] of [["mkdir -p made/deep", "made/deep"], ["cd src && mkdir inner", "src/inner"], ["sudo mkdir -m 755 other", "other"], ["git worktree add -b topic wt", "wt"]] as const) {
+      const full = join(project, path);
+      const created = turn("bash", { command }, () => mkdirSync(full, { recursive: true }));
+      expect(allows(`rm -rf ${full}`, created), command).toBe(true);
+      rmSync(full, { recursive: true });
+    }
+    const created = turn("write_file", { path: "new.txt" }, () => writeFileSync(join(project, "new.txt"), ""));
+    expect(allows("rm -f new.txt", created)).toBe(true);
+    rmSync(join(project, "new.txt"));
+  });
+});
+
+describe("2. links and moves made by the same command", () => {
+  for (const command of [
+    `ln -s ${project} ${tmp}/l && rm -rf ${tmp}/l/src`,
+    `ln -s ${project}/src ${tmp}/l; rm -rf ${tmp}/l/`,
+    `ln -sfn ${project} ${tmp}/l && rm -rf ${tmp}/l/*`,
+    `ln --symbolic -t ${tmp} ${project}/src && rm -rf ${tmp}/src/`,
+    `cd ${tmp} && ln -s ${project} l && cd l && rm -rf src`,
+    `ln -s ${project} ${tmp}/l && find ${tmp}/l/ -delete`,
+    `mv ${project}/src ${tmp}/x && rm -rf ${tmp}/x`,
+    `mv src ${tmp}/x && rm -rf ${tmp}/x`,
+    `mv src ${tmp}/x && mv ${tmp}/x ${tmp}/y && rm -rf ${tmp}/y`,
+    `mv -t ${tmp} src && rm -rf ${tmp}/src`,
+    `mkdir ${tmp}/bin && mv src ${tmp}/bin/ && rm -rf ${tmp}/bin`,
+    `mv src/* ${tmp}/x/ && rm -rf ${tmp}/x`,
+    `sudo mv src ${tmp}/x && rm -rf ${tmp}/x*`,
+    `mv src/* ${tmp}/ && rm -f ${tmp}/keep.txt`,
+    `cd ${tmp}/old-link && find . -delete`,
+  ]) {
+    test(`refused: ${command.replaceAll(base, "$B").replaceAll(tmp, "$T")}`, () => expect(allows(command)).toBe(false));
+  }
+  test("links and moves that lose nothing stay allowed", () => {
+    for (const command of [
+      `ln -s ${project} ${tmp}/l && ls ${tmp}/l && rm -f ${tmp}/l`,
+      `ln -s ${project} ${tmp}/l && rm -rf ${tmp}/l`,
+      `rm -rf ${tmp}/x && mv src ${tmp}/x`,
+      `mv ${tmp}/a ${tmp}/b && rm -rf ${tmp}/b`,
+      `mv ${tmp}/gen/out.ts src/out.ts && rm -rf ${tmp}/gen`,
+      `mv notes.txt notes.old && rm -rf ${tmp}/x`,
+    ]) expect(allows(command), command).toBe(true);
+  });
+});
+
+describe("3. find that deletes is judged as rm on the same paths", () => {
+  for (const command of [
+    "find . -delete",
+    "find -delete",
+    "find src -type f -delete",
+    "find . -name '*.ts' -delete",
+    "find . -type f -exec rm {} +",
+    "find src -type f -exec rm {} \\;",
+    `find ${project} -exec /bin/rm -f {} \\;`,
+    "find . -type f -execdir rm {} \\;",
+    "find . -delete -empty",
+    "find . -empty -o -delete",
+    "sudo find . -delete",
+    "bash -c 'find . -delete'",
+    "find ~ -delete",
+    `find ${tmp} -exec rm ${project}/src/keep.txt \\;`,
+    `find "$DIR" -delete`,
+  ]) {
+    test(`refused: ${command.replaceAll(base, "$B").replaceAll(tmp, "$T")}`, () => expect(allows(command)).toBe(false));
+  }
+  test("a search, an empty-folder sweep and a sweep of temp folders stay allowed", () => {
+    for (const command of [
+      "find . -name '*.ts'",
+      "find . -type f -exec grep -l rm {} +",
+      "find . -type d -empty -delete",
+      `find ${tmp} -delete`,
+      `find ${tmp}/logs -name '*.log' -exec rm {} \\;`,
+      "find /tmp/build-* -type f -delete",
+    ]) expect(allows(command), command).toBe(true);
+  });
+});
+
+describe("4. git spellings of the operations already refused", () => {
+  for (const command of [
+    "git clean -d -f",
+    "git clean --force -d",
+    "git -C . clean -fd",
+    "git clean -q -d --forc",
+    "git reset -q --hard",
+    "git -C . reset --hard",
+    "git -c core.quotepath=false reset --quiet --hard HEAD",
+    "git checkout -- .",
+    "git -C . checkout -q HEAD -- ./",
+    "git checkout .",
+    "git checkout -q -f HEAD",
+    "git switch --force main",
+    "git restore .",
+    "git restore -q --source=HEAD --staged --worktree :/",
+    "git -C . restore -- .",
+    "git stash && git stash clear",
+    "git stash drop",
+    "git -C . stash drop -q stash@{0}",
+    "sudo git -C . clean -fd",
+    "bash -c 'git -C . reset --hard'",
+  ]) {
+    test(`refused: ${command}`, () => expect(allows(command)).toBe(false));
+  }
+  test("the harmless neighbours stay allowed", () => {
+    for (const command of [
+      "git clean -n", "git clean --dry-run -d", "git reset HEAD~1", "git reset --soft HEAD~1", "git checkout main", "git checkout -- src/a.ts",
+      "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
+      "git commit -m 'reset --hard is gone'", "git log --grep='git stash drop'", "git switch -c topic",
+    ]) expect(allows(command), command).toBe(true);
+  });
+});
