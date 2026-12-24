@@ -2358,6 +2358,7 @@ dependencies = [
  "serde",
  "serde_json",
  "topics-server-core",
+ "unicode-normalization",
 ]
 
 [[package]]
