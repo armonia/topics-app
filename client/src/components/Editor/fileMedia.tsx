@@ -30,10 +30,10 @@ export function isHtmlFile(filename: string): boolean {
   return /\.(html?|htm)$/i.test(filename);
 }
 
-export function MediaViewer({ filePath, mediaType, filename }: { filePath: string; mediaType: MediaType; filename: string }) {
+export function MediaViewer({ filePath, mediaType, filename, url }: { filePath: string; mediaType: MediaType; filename: string; /** The bytes already in hand, for a file no address serves (the home folder's). */ url?: string }) {
   const tr = useT();
   // Use /preview/ endpoint which serves any absolute path with correct MIME type
-  const mediaUrl = getPreviewUrl(filePath);
+  const mediaUrl = url ?? getPreviewUrl(filePath);
   const [zoom, setZoom] = useState(1);
   const [imageError, setImageError] = useState(false);
 

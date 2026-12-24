@@ -775,6 +775,12 @@ jobs:
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           bun test server/services/disk-space-rust.test.ts --timeout 500000
+      # A save on macOS goes by a clone and an exchange of names that no other system has, and
+      # the unit shards run on Linux: without this leg nothing ever runs it.
+      - name: Saves and copies of the home files on macOS
+        if: ${{ matrix.os == 'macos-latest' }}
+        timeout-minutes: 5
+        run: bun test server/lib/home-files-save.test.ts server/lib/home-files-copies.test.ts server/routes/home-files.loss-and-secrets.test.ts --timeout 60000
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #

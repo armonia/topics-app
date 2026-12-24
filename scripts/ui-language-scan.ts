@@ -94,6 +94,8 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-proxy-events-it.ts",
   "client/src/lib/i18n-proxy-events-en.ts",
   "client/src/lib/i18n-accounts-it.ts",
+  "client/src/lib/i18n-home-files-it.ts",
+  "client/src/lib/i18n-home-files-en.ts",
   "client/src/lib/i18n-accounts-en.ts",
   "client/src/lib/i18n-brakes-it.ts",
   "client/src/lib/i18n-brakes-en.ts",

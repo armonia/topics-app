@@ -216,10 +216,17 @@ function ChatPaneComponent({
   // by its `sessionKey`, the one id a message knows. Nothing is sent.
   useEffect(() => {
     const onSeed = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { topicId?: string; sessionKey?: string; text?: string; mode?: 'replace' | 'append' } | undefined;
-      if (!detail?.text || (detail.topicId !== topic.id && detail.sessionKey !== topic.sessionKey)) return;
-      const text = detail.text;
-      if (detail.mode === 'append') setMessage((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${text}` : text));
+      const detail = (e as CustomEvent).detail as { topicId?: string; sessionKey?: string; text?: string; mode?: 'replace' | 'append'; files?: File[] } | undefined;
+      if (!detail || (!detail.text && !detail.files?.length) || (detail.topicId !== topic.id && detail.sessionKey !== topic.sessionKey)) return;
+      const text = detail.text ?? '';
+      if (detail.files) {
+        // The draft's own copy may have been read a moment before: the same file goes in once.
+        const files = detail.files;
+        const same = (a: File, b: File) => a.name === b.name && a.size === b.size;
+        setPendingFiles((prev) => [...prev, ...files.filter((f) => !prev.some((p) => same(p, f)))]);
+      }
+      if (!text) { /* files alone leave the words as they are */ }
+      else if (detail.mode === 'append') setMessage((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n\n${text}` : text));
       else setMessage(text);
       requestAnimationFrame(() => textareaRef.current?.focus());
     };

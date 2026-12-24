@@ -120,6 +120,14 @@ export const loadSystem = retryingChunk('SystemPane', async () => {
   const { SystemPane } = await import('../../components/System/SystemPane');
   return { SystemPane };
 });
+export const loadHomeFiles = retryingChunk('HomeFilesPane', async () => {
+  const { HomeFilesPane } = await import('../../components/HomeFiles/HomeFilesPane');
+  return { HomeFilesPane };
+});
+export const loadHomeFile = retryingChunk('HomeFilePane', async () => {
+  const { HomeFilePane } = await import('../../components/HomeFiles/HomeFilePane');
+  return { HomeFilePane };
+});
 export const loadFeatures = retryingChunk('FeaturesPane', async () => {
   const { FeaturesPane } = await import('../../components/Features/FeaturesPane');
   return { FeaturesPane };
@@ -189,6 +197,8 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   agents: [loadAgents],
   'system-page': [loadSystem],
   features: [loadFeatures],
+  'home-files': [loadHomeFiles],
+  'home-file': [loadHomeFile, loadCodeEditor],
   // A project window is a host: what it tiles inside is a file tree and the
   // editor next to it, so its chunk is theirs. The tiles it persisted are
   // added by `paneTypesToWarm`. `GitChanges` is NOT here on purpose: since the

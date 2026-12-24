@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDeferredValue } from 'react';
 import {
-  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText} from 'lucide-react';
+  Search, Moon, Sun, Monitor, File, TerminalSquare, RotateCcw, Grid2x2, Link2, MonitorCog, Gauge, Workflow, BarChart3, Blocks, Bot, Layers, ScrollText, HardDrive}  from 'lucide-react';
 import { useHubEverRead } from '../../state/hubLive';
 import { openUserMenu } from '../../lib/openUserMenu';
 import { openSystemPlace } from '../System/systemNav';
@@ -31,7 +31,7 @@ import { useMobile } from '../../hooks/useMobile';
 import { useModalDialog } from '../../hooks/useModalDialog';
 import { useExitGhost } from '../../lib/exitGhost';
 import { useT } from '../../hooks/useT';
-import { isDesktop } from '../../lib/shell';
+import { isDesktop, shellKind } from '../../lib/shell';
 import { rankPaths } from '../../lib/fuzzyScore';
 import { buildAddMenuItems } from './addMenuItems';
 import { buildHistoryRows, type HistoryRange, type HistoryRowKind } from '../../lib/historyRows';
@@ -42,6 +42,8 @@ import { AddMenuIcon } from './AddMenuIcon';
 import type { PaneType } from '../../types';
 import { shortcut } from '../../lib/shortcutLabel';
 import { homeCommands } from './paletteHomeCommands';
+import { revealOffered } from '../../lib/revealInFinder';
+import { serverHttpBase } from '../../lib/shell/net';
 import { Spinner } from './Spinner';
 import { readableAnswers } from '../../../../shared/open-questions';
 
@@ -515,6 +517,18 @@ export function CommandPalette({
           action: () => { onClose(); open(); },
         });
       }
+    }
+    // Only in the app on the computer that holds them: elsewhere the server refuses (HOME-FILE-02).
+    if (revealOffered(shellKind, serverHttpBase())) {
+      items.push({
+        id: 'home-files',
+        label: t(/mac/i.test(navigator.platform) ? 'homeFiles.open.mac' : 'homeFiles.open.other'),
+        description: t('homeFiles.openHint'),
+        icon: <HardDrive size={14} />,
+        category: 'action' as const,
+        testId: 'palette-home-files',
+        action: () => { onClose(); window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'home-files' } })); },
+      });
     }
     // EVERY FORM BY ITS NAME (SETHOME-01): no «Settings» to open.
     items.push(...homeCommands(t, onClose));

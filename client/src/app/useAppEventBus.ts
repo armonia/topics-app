@@ -92,7 +92,10 @@ export function useAppEventBus({
   // alternative would have been threading onNewChat through ChatPane →
   // ChatInput just for a button that shows above 90% of the context.
   useEffect(() => {
-    const handler = () => { handleQuickCreateTopic(); };
+    const handler = (e: Event) => {
+      const opened = (e as CustomEvent<{ opened?: (topicId?: string) => void } | null>).detail?.opened;
+      void Promise.resolve(handleQuickCreateTopic()).then((chat) => opened?.(typeof chat === 'string' ? chat : chat?.id));
+    };
     window.addEventListener('topics:new-chat', handler);
     return () => window.removeEventListener('topics:new-chat', handler);
   }, [handleQuickCreateTopic]);

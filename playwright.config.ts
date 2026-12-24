@@ -734,6 +734,8 @@ export default defineConfig({
         "**/bell-activity.spec.ts",
         // The machine's Processes, with the proxy's log live: same reason as the bell.
         "**/machine-processes.spec.ts",
+        // The files of this computer open only in the desktop app, so this is the engine they are read on.
+        "**/home-files.spec.ts",
         // Accounts and quotas: the proxy's commands and the hub's brake, same reason as the bell.
         "**/account-quotas.spec.ts",
         // Agents and jobs: the hub's queue and workflows beside the sessions of Topics, same reason as the bell.

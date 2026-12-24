@@ -164,6 +164,12 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
   ...WALKED_TREE_CONFIG,
 ];
 
+/**
+ * The saves and copies of the home files, which take another way on macOS: the
+ * macOS leg of `process-groups` runs their tests, no leg of `tauri` does.
+ */
+export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [/^server\/(lib|routes)\/home-files[\w.-]*\.ts$/, /^server\/lib\/(rename-exclusive|secret-content)\.ts$/];
+
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [
   "native/parity.test.ts",
@@ -246,7 +252,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   return {
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
-    macos: everySystem,
+    macos: everySystem || files.some((f) => matchesAny(MACOS_ONLY_TRIGGERS, f)),
     screens,
     e2eFull: false,
     why: {
@@ -391,7 +397,7 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
       if (!files) return runEverything("the file list of the merge group is unreadable, too long or not a straight line: everything runs");
       // The queue still runs every surface whatever the diff; only the macOS legs follow the files.
       const narrowed = classify(files, osSensitive);
-      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.macos ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
+      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.tauriSystems.length > 1 ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
     }
     return runEverything(`the ${event ?? "unknown"} event is judged in full: everything runs`);
   } catch (error) {
