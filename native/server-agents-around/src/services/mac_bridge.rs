@@ -451,15 +451,15 @@ pub fn is_private_host(host: &str) -> bool {
             let [.., a, b, c, d] = v6.octets();
             return is_private_host(&std::net::Ipv4Addr::new(a, b, c, d).to_string());
         }
-        // fe80::/10, not only the addresses spelled `fe80:`.
-        if s[0] & 0xffc0 == 0xfe80 {
-            return true;
-        }
+        // fc00::/7 unique-local and fe80::/10 link-local, judged on the value.
+        return v6.is_unspecified() || v6.is_loopback() || s[0] & 0xfe00 == 0xfc00 || s[0] & 0xffc0 == 0xfe80;
     }
     if h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local") || h.ends_with(".internal") {
         return true;
     }
-    if h == "::1" || h == "::" || h.starts_with("fe80:") || h.starts_with("fc") || h.starts_with("fd") {
+    // An IPv6 nobody can read is unsafe. Only a literal is judged by range: a
+    // name that starts with "fd" or "fc" is not a unique-local address.
+    if h.contains(':') {
         return true;
     }
     let parts: Vec<&str> = h.split('.').collect();
@@ -475,6 +475,10 @@ pub fn is_private_host(host: &str) -> bool {
         || (a == 172.0 && (16.0..=31.0).contains(&b))
         || (a == 192.0 && b == 168.0)
         || (a == 100.0 && (64.0..=127.0).contains(&b))
+        // Protocol assignments, benchmarking, multicast and reserved.
+        || (a == 192.0 && b == 0.0 && parts[2].parse() == Ok(0.0_f64))
+        || (a == 198.0 && (18.0..=19.0).contains(&b))
+        || a >= 224.0
 }
 
 #[derive(Debug, Clone, PartialEq)]

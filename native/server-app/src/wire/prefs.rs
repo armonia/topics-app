@@ -15,6 +15,7 @@ mod branches;
 mod connections;
 mod http;
 mod misc;
+mod notices;
 mod open;
 mod push;
 mod readable_view;

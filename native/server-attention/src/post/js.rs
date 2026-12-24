@@ -68,8 +68,13 @@ fn digits(s: &str, n: usize) -> Option<(i64, &str)> {
 
 /// `Date.parse` for the ISO 8601 forms. A date and time with no offset is read
 /// as UTC: `local_offset_min` shifts it when the server is not on UTC. `None`
-/// is `NaN`.
+/// is `NaN`. A form that is not ISO (a mail header, what a person typed) is read
+/// as the inbox reads it.
 pub fn date_parse(text: &str, local_offset_min: i64) -> Option<i64> {
+    iso_parse(text, local_offset_min).or_else(|| crate::inbox::js::date_parse(text))
+}
+
+fn iso_parse(text: &str, local_offset_min: i64) -> Option<i64> {
     let (year, mut rest) = digits(text, 4)?;
     let (mut month, mut day) = (1, 1);
     if let Some(r) = rest.strip_prefix('-') {
