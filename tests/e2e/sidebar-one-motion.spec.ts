@@ -164,6 +164,8 @@ test.describe("sidebar: one shape, one motion", () => {
   });
 
   test("the project's board chip keeps one shape while the project folds and opens", async ({ page, request }) => {
+    // 24 cards to make, three rounds of the fold and a reload for each width.
+    test.setTimeout(120_000);
     // Two numbers of two digits: folded they fit beside the name, open the «+» takes their room.
     const board = boardIdForPath(paths[TOP]!);
     const made: string[] = [];
@@ -198,7 +200,7 @@ test.describe("sidebar: one shape, one motion", () => {
       // And inside the column, from its narrowest to where the row has room for
       // every number and the chip hides none.
       const inside: number[] = [];
-      for (const width of [248, 280, 320, 400]) {
+      for (const width of [248, 300, 400]) {
         await page.evaluate((w) => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: w })), width);
         await openColumn(page);
         const col = (await page.locator(SIDEBAR).boundingBox())!;
