@@ -224,7 +224,7 @@ impl GhEjection<'_> {
     pub fn evidence(&self, ejected_at: Option<&str>) -> Got<EjectionEvidence> {
         let ejected_at = ejected_at.filter(|at| !at.is_empty());
         let before = ejected_at.map_or(Some(i64::MAX), millis);
-        let mut mine = None;
+        let mut mine: Option<(i64, Run)> = None;
         // A busy queue pushes the group out of the newest 100 runs: page until it shows up.
         for page in 1..=RUN_PAGES {
             let runs: Runs = self.json(&format!("repos/{}/actions/runs?event=merge_group&per_page=100&page={page}", self.repo))?;
