@@ -820,8 +820,6 @@ function App() {
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
         handleQuickCreateTopic={handleQuickCreateTopic}
         boardInFront={boardInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
@@ -1123,11 +1121,7 @@ function App() {
         sidebar={sidebar}
         menuPreferences={menuPreferences}
         splitLayoutAvailable={splitLayoutAvailable}
-        setSearchScope={setSearchScope}
-        setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
       />
 
       <AppDialogs

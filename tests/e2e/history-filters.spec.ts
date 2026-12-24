@@ -15,7 +15,6 @@
  */
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { closeAllBrowserContexts, seedPaneStore } from "./helpers/api-fixtures";
-import { openProfileMenu } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -77,16 +76,17 @@ async function seedPages(page: Page, visits: Visit[]): Promise<void> {
 }
 
 async function openFullHistory(page: Page): Promise<Locator> {
-  await openProfileMenu(page);
-  // On the phone the Topics rows live on the second floor (A1): when the
-  // entry down is there (sheet at the root), take it. On the desktop there
-  // is none and nothing happens — presence, not viewport, decides.
-  const entry = page.getByTestId("user-menu-topics-entry");
-  if ((await entry.count()) > 0) await entry.click();
-  await page.getByTestId("topics-menu-history").click();
-  await page.getByTestId("topics-menu-history-all").click();
+  // The user menu has no history any more: the word for it, in the field, opens all of it.
   const palette = page.getByTestId("command-palette");
-  await expect(palette).toHaveAttribute("data-scope", "history");
+  await expect(async () => {
+    await page.keyboard.press("Meta+k");
+    await expect(palette).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  const field = palette.getByTestId("browser-new-tab-input");
+  await field.fill("cronologia");
+  await palette.locator('[data-testid="new-tab-row"][data-kind="history-all"]').click();
+  await expect(palette.getByTestId("palette-history-count")).toBeVisible();
+  await expect(field).toHaveValue("");
   return palette;
 }
 

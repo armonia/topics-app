@@ -1,4 +1,4 @@
-import { Suspense, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { Suspense, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
@@ -16,17 +16,13 @@ interface TopicsMenuPortalProps {
   sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
   splitLayoutAvailable: boolean;
-  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
-  setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
-  handleReopenClosedTab: ComponentProps<typeof TopicsMenuItems>['onReopenClosedTab'];
-  openHistoryUrl: (url: string) => void;
 }
 
 /** The «Topics» title menu, portaled to the body to escape the sidebar's overflow. */
 export function TopicsMenuPortal({
   isMobile, topicsMenu, sidebar, menuPreferences, splitLayoutAvailable,
-  setSearchScope, setShowSearch, setShowChangelogFromMenu, handleReopenClosedTab, openHistoryUrl,
+  setShowChangelogFromMenu,
 }: TopicsMenuPortalProps) {
   const {
     showTopicsMenu, setShowTopicsMenu, mobileSheetTopics, setMobileSheetTopics,
@@ -129,9 +125,6 @@ export function TopicsMenuPortal({
                 onViewModeChange={sidebar.setViewMode}
                 preferences={menuPreferences}
                 splitLayoutAvailable={splitLayoutAvailable}
-                onOpenHistory={() => { setSearchScope('history'); setShowSearch(true); setShowTopicsMenu(false); }}
-                onReopenClosedTab={handleReopenClosedTab}
-                onOpenHistoryUrl={openHistoryUrl}
                 onClose={() => setShowTopicsMenu(false)}
                 openLevel={topicsMenuRequest.level}
               />
