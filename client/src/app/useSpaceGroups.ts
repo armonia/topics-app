@@ -64,7 +64,9 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   const goToSpace = useGoToSpace();
   // Does the active group live in ANOTHER window? Then it is not drawn here: two
   // windows on the same grid are two copies of the same live terminals.
-  const activeSpaceWindow = spaceWindows.get(activeSpaceId);
+  // Only where that window can be: the web and a phone have none to leave the group
+  // to, and a group taken here stays here.
+  const activeSpaceWindow = isTauri && !isSpaceClaimedLocally(activeSpaceId) ? spaceWindows.get(activeSpaceId) : undefined;
   // ── The group lives over there: we do NOT show a sign, we move ────────────
   // The right thing to do when this window finds itself on a group that already
   // has a home is to put this one on another group (a FREE one, sending itself to another
@@ -75,8 +77,7 @@ export function useSpaceGroups(openPanels: string[], activeSpaceId: string) {
   // itself, if it fired, the window would run away from its own home.
   const pinnedSpaceForHandoff = spaceWindowId();
   useEffect(() => {
-    // Off the app there is no window to leave the group to.
-    if (!isTauri || !activeSpaceWindow || pinnedSpaceForHandoff) return;
+    if (!activeSpaceWindow || pinnedSpaceForHandoff) return;
     // If the user said "I want it here" (the fallback of a click on the card,
     // when that window was not responding), the old presence does not send it
     // back.

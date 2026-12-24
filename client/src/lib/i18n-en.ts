@@ -2919,8 +2919,6 @@ const EN = {
   'topic.serverOn': 'Server running: {where}. It stays up by itself, the chat is free',
   'topic.serverOnLan': 'Server running and visible on the LAN: {where}. Anyone on the same network can open it',
   'topic.openElsewhere': 'Open in another window',
-  'topic.elsewhereUnreachable': 'The window holding this chat cannot be reached from here',
-  'topic.openHere': 'Open here',
   'window.drag.releaseNew': 'Release to open a window here',
   'window.drag.releaseThere': 'Release to move it to this window',
   'window.drag.escHint': 'the tab goes back to its place',
