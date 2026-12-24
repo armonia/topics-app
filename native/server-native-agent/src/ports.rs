@@ -71,8 +71,9 @@ pub trait SubagentStore: Send + Sync {
     fn last_unreported_turn(&self, id: &str) -> Option<String>;
     fn turn_was_reported(&self, id: &str, turn_id: &str) -> bool;
     fn last_reported_status(&self, id: &str) -> Option<String>;
-    /// `subagent_started_turns.started_at`; `Err` when it cannot be read.
-    fn turn_started_at(&self, id: &str, turn_id: &str) -> Result<Option<String>, ()>;
+    /// `subagent_started_turns.started_at`: `None` when it cannot be read,
+    /// `Some(None)` when there is no row.
+    fn turn_started_at(&self, id: &str, turn_id: &str) -> Option<Option<String>>;
     fn add_pending_result(&self, id: &str, result: &SubAgentResult);
     fn mark_pending_row_written(&self, id: &str, turn: i64, status: &str);
     fn clear_pending_result(&self, id: &str, turn: i64, status: &str);
