@@ -12,7 +12,7 @@ import type { WSData } from "../types";
 import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
-import { adoptFrontCaller, answerFrontGate, answerFrontPing, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, answerFrontPublish, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
 import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
@@ -144,7 +144,8 @@ export async function bootListen(scope: AfterFront) {
    * nothing, and only a primary sends that header.
    */
   const fetchMain = async function (this: unknown, req: Request, srv: Server<WSData>) {
-    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo);
+    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo)
+      ?? answerFrontPublish(req, (frame) => ctx.broadcastToAll(frame as Parameters<typeof ctx.broadcastToAll>[0]));
     if (ping) return ping;
     adoptFrontCaller(req);
     const stale = getPrimaryRole()?.rejectStale(req);

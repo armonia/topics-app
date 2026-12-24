@@ -5,10 +5,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
-use topics_gate::rusqlite::{Connection, Result};
+use topics_server_core::rusqlite::{Connection, Result};
+
+use topics_server_core::js::iso_time;
 
 use crate::db;
-use crate::{js, Body, Env, Reply, Request};
+use crate::{js, Body, Env, Outcome, Reply, Request};
 
 const DAY_MS: i64 = 86_400_000;
 const STATS_TTL_MS: i64 = 15_000;
@@ -69,15 +71,9 @@ impl Stats {
 
 /// `new Date(ms).toISOString().slice(0, 10)`.
 fn day(ms: i64) -> String {
-    let days = ms.div_euclid(DAY_MS) + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
+    let mut iso = iso_time(ms);
+    iso.truncate(10);
+    iso
 }
 
 /// `typeof v === "number"`: a text is nothing.
@@ -306,11 +302,11 @@ fn banner(stats: &Stats, name: Option<String>, light: bool, subtitle: Option<Str
     )
 }
 
-pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>> {
+pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Outcome> {
     if req.method != "GET" {
-        return Ok(None);
+        return Ok(Outcome::Delegate);
     }
-    Ok(match req.path {
+    let reply = match req.path {
         "/api/profile/owner" => Some(Reply::json(200, json!({ "name": owner_name(db) }))),
         "/api/profile/stats" => Some(Reply::json(200, json!({ "stats": cached(db, env.now_ms).to_json(), "name": owner_name(db) }))),
         "/api/profile/banner.svg" => {
@@ -321,7 +317,8 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
         }
         // `/api/profile/discord` reads the live presence service.
         _ => None,
-    })
+    };
+    Ok(reply.map_or(Outcome::Delegate, Outcome::Answer))
 }
 
 #[cfg(test)]

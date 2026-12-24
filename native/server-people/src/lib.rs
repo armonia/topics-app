@@ -14,7 +14,7 @@ mod people;
 mod profile;
 
 use serde_json::Value;
-use topics_gate::rusqlite::Connection;
+use topics_server_core::rusqlite::Connection;
 
 /// What a route needs of a request. No route ported here reads a body.
 pub struct Request<'a> {
@@ -34,6 +34,8 @@ pub struct Env {
     /// `TOPICS_ACCOUNT_URL`, unparsed.
     pub account_url: Option<String>,
     pub now_ms: i64,
+    /// What Bun said a stale GitHub copy is now, after [`Outcome::RefreshGitHub`].
+    pub github: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +72,7 @@ impl Reply {
 
     pub fn bytes(&self) -> Vec<u8> {
         match &self.body {
-            Body::Json(value) => value.to_string().into_bytes(),
+            Body::Json(value) => topics_server_core::js::stringify(value).into_bytes(),
             Body::Svg(svg) => svg.clone().into_bytes(),
         }
     }
@@ -79,18 +81,24 @@ impl Reply {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     Answer(Reply),
-    /// Bun answers this one.
+    /// This method of this path is Bun's: the registry never sends it here.
     Delegate,
+    /// The profile's GitHub copy is stale and only Bun may fetch it: ask Bun for
+    /// the person, then call [`handle`] again with [`Env::github`].
+    RefreshGitHub,
+    /// Bun would have thrown here (an escape it cannot decode, a database error).
+    Failed,
 }
 
-/// Does this request write? `follows` and `friendships` are the only tables it may
-/// write: nothing else in Bun writes them.
+/// The tables this crate writes: nothing else in Bun writes them.
+pub const OWNED_TABLES: &[&str] = &["follows", "friendships"];
+
+/// Does this request write? The caller hands [`handle`] a writable connection then.
 pub fn writes(method: &str, path: &str) -> bool {
     matches!(method, "POST" | "DELETE") && path.starts_with("/api/people/")
 }
 
 /// The answer to a request. `db` must be writable when [`writes`] says so.
-/// A database error that Bun would not catch is delegated: Bun answers it as it does.
 pub fn handle(db: &Connection, env: &Env, req: &Request) -> Outcome {
     let answered = if req.path.starts_with("/api/auth/") {
         access::route(db, env, req)
@@ -99,10 +107,7 @@ pub fn handle(db: &Connection, env: &Env, req: &Request) -> Outcome {
     } else if req.path.starts_with("/api/profile") {
         profile::route(db, env, req)
     } else {
-        Ok(None)
+        Ok(Outcome::Delegate)
     };
-    match answered {
-        Ok(Some(reply)) => Outcome::Answer(reply),
-        Ok(None) | Err(_) => Outcome::Delegate,
-    }
+    answered.unwrap_or(Outcome::Failed)
 }

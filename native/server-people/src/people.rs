@@ -3,10 +3,10 @@
 //! does a profile whose GitHub copy has to be fetched again.
 
 use serde_json::{json, Map, Value};
-use topics_gate::rusqlite::{params, params_from_iter, Connection, Result};
+use topics_server_core::rusqlite::{params, params_from_iter, Connection, Result};
 
 use crate::db::{self, number, text, Privacy};
-use crate::{js, Env, Reply, Request};
+use crate::{js, Env, Outcome, Reply, Request};
 
 const GITHUB_TTL_MS: i64 = 6 * 60 * 60 * 1000;
 const GITHUB_FAILURE_TTL_MS: i64 = 30 * 60 * 1000;
@@ -429,29 +429,28 @@ fn friendship(db: &Connection, gesture: Gesture, me: &str, other: &str, now: i64
     act().unwrap_or_else(|_| said("none"))
 }
 
-pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>> {
+fn answer(reply: Reply) -> Result<Outcome> {
+    Ok(Outcome::Answer(reply))
+}
+
+pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Outcome> {
     let viewer = Viewer { db, io: db::acting_person_id(db, req.device_id), device_id: req.device_id };
     let (method, path) = (req.method, req.path);
-    // HEAD and the rest answer in Bun, which knows what to do with them.
-    if !matches!(method, "GET" | "POST" | "DELETE" | "PATCH") {
-        return Ok(None);
-    }
     let io = viewer.io.as_deref();
-    let not_allowed = || Reply::error(405, "method not allowed");
     let unknown_caller = || Reply::error(401, "unknown caller");
     let not_found = || Reply::error(404, "Person not found");
 
     if method == "GET" && path == "/api/people" {
         let with_stats = js::param(req.query, "stats").as_deref() != Some("0");
         let people: Vec<Value> = viewer.visible_cards(&viewer.reachable(), with_stats).into_iter().map(Value::Object).collect();
-        return Ok(Some(Reply::json(200, json!({ "people": people }))));
+        return answer(Reply::json(200, json!({ "people": people })));
     }
 
     if path == "/api/friendships" {
         if method != "GET" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
-        let Some(io) = io else { return Ok(Some(unknown_caller())) };
+        let Some(io) = io else { return answer(unknown_caller()) };
         let every = relations(db, io);
         let bucket = |wanted: &str| -> Vec<Value> {
             let edges: Vec<&Edge> = every.iter().filter(|e| e.state == wanted).collect();
@@ -466,11 +465,11 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
                 })
                 .collect()
         };
-        return Ok(Some(Reply::json(200, json!({
+        return answer(Reply::json(200, json!({
             "friends": bucket("friends"),
             "incoming": bucket("pending_in"),
             "outgoing": bucket("pending_out"),
-        }))));
+        })));
     }
 
     let id = |pattern: &str| js::match_id(path, pattern);
@@ -479,7 +478,7 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
         ($pattern:expr) => {
             match id($pattern) {
                 Ok(found) => found,
-                Err(()) => return Ok(None),
+                Err(()) => return Ok(Outcome::Failed),
             }
         };
     }
@@ -488,31 +487,31 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
     let decline = matched!("/api/people/:id/friend/decline");
     if let Some((gesture, other)) = accept.map(|id| (Gesture::Accept, id)).or(decline.map(|id| (Gesture::Decline, id))) {
         if method != "POST" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
-        let Some(io) = io else { return Ok(Some(unknown_caller())) };
-        return Ok(Some(friendship(db, gesture, io, &other, env.now_ms)));
+        let Some(io) = io else { return answer(unknown_caller()) };
+        return answer(friendship(db, gesture, io, &other, env.now_ms));
     }
 
     if let Some(other) = matched!("/api/people/:id/friend") {
         if method != "POST" && method != "DELETE" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
-        let Some(io) = io else { return Ok(Some(unknown_caller())) };
+        let Some(io) = io else { return answer(unknown_caller()) };
         if method == "DELETE" {
-            return Ok(Some(friendship(db, Gesture::Cancel, io, &other, env.now_ms)));
+            return answer(friendship(db, Gesture::Cancel, io, &other, env.now_ms));
         }
-        let Some((person, _)) = viewer.target(&other) else { return Ok(Some(not_found())) };
-        return Ok(Some(friendship(db, Gesture::Request, io, &person.id, env.now_ms)));
+        let Some((person, _)) = viewer.target(&other) else { return answer(not_found()) };
+        return answer(friendship(db, Gesture::Request, io, &person.id, env.now_ms));
     }
 
     if let Some(other) = matched!("/api/people/:id/follow") {
         if method != "POST" && method != "DELETE" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
-        let Some(io) = io else { return Ok(Some(unknown_caller())) };
+        let Some(io) = io else { return answer(unknown_caller()) };
         if other == io {
-            return Ok(Some(Reply::error(400, "cannot follow yourself")));
+            return answer(Reply::error(400, "cannot follow yourself"));
         }
         // What the caller learns about the target once the write is done.
         let outcome = || {
@@ -525,16 +524,16 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
         // Cutting an edge you made is not gated on seeing the other end.
         if method == "DELETE" {
             let _ = db.execute("DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", [io, other.as_str()]);
-            return Ok(Some(outcome()));
+            return answer(outcome());
         }
-        let Some((person, _)) = viewer.target(&other) else { return Ok(Some(not_found())) };
+        let Some((person, _)) = viewer.target(&other) else { return answer(not_found()) };
         if !io.is_empty() && !person.id.is_empty() && io != person.id {
             let _ = db.execute(
                 "INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)",
                 params![io, person.id, env.now_ms],
             );
         }
-        return Ok(Some(outcome()));
+        return answer(outcome());
     }
 
     let list_followers = matched!("/api/people/:id/followers");
@@ -542,12 +541,12 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
     let are_followers = list_followers.is_some();
     if let Some(other) = list_followers.or(list_following) {
         if method != "GET" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
         let target = viewer.target(&other).filter(|_| viewer.reachable().contains(&other));
-        let Some((person, privacy)) = target else { return Ok(Some(not_found())) };
+        let Some((person, privacy)) = target else { return answer(not_found()) };
         if !viewer.is_me(&person.id) && !privacy.show_followers {
-            return Ok(Some(Reply::error(403, "followers are private")));
+            return answer(Reply::error(403, "followers are private"));
         }
         let ids = if are_followers { followers(db, &other) } else { following(db, &other) };
         let people: Vec<Value> = viewer
@@ -556,27 +555,27 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
             .filter(|r| viewer.is_me(&r.id) || db::privacy(db, &r.id).show_profile)
             .map(|r| viewer.entry(r))
             .collect();
-        return Ok(Some(Reply::json(200, json!({ "people": people }))));
+        return answer(Reply::json(200, json!({ "people": people })));
     }
 
     if let Some(other) = matched!("/api/people/:id/privacy") {
         if method != "GET" && method != "PATCH" {
-            return Ok(Some(not_allowed()));
+            return Ok(Outcome::Delegate);
         }
-        let Some(io) = io else { return Ok(Some(unknown_caller())) };
+        let Some(io) = io else { return answer(unknown_caller()) };
         if other != io {
-            return Ok(Some(Reply::error(403, "privacy is only visible to its owner")));
+            return answer(Reply::error(403, "privacy is only visible to its owner"));
         }
         // The change writes `people`, which has other writers in Bun.
         if method == "PATCH" {
-            return Ok(None);
+            return Ok(Outcome::Delegate);
         }
-        return Ok(Some(Reply::json(200, json!({ "privacy": db::privacy(db, io).to_json() }))));
+        return answer(Reply::json(200, json!({ "privacy": db::privacy(db, io).to_json() })));
     }
 
-    let Some(other) = matched!("/api/people/:id") else { return Ok(None) };
+    let Some(other) = matched!("/api/people/:id") else { return Ok(Outcome::Delegate) };
     let target = viewer.target(&other).filter(|_| viewer.reachable().contains(&other));
-    let Some((person, privacy)) = target else { return Ok(Some(not_found())) };
+    let Some((person, privacy)) = target else { return answer(not_found()) };
     match method {
         "GET" => {
             let github = if text(&person.github_login).is_empty() {
@@ -584,7 +583,10 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
             } else {
                 match github_without_network(db, &person.github_login, env.now_ms) {
                     Some(github) => github,
-                    None => return Ok(None),
+                    None => match &env.github {
+                        Some(github) => github.clone(),
+                        None => return Ok(Outcome::RefreshGitHub),
+                    },
                 }
             };
             let me = viewer.is_me(&person.id);
@@ -593,9 +595,8 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Option<Reply>>
             if me {
                 card.insert("privacy".into(), privacy.to_json());
             }
-            Ok(Some(Reply::json(200, Value::Object(card))))
+            answer(Reply::json(200, Value::Object(card)))
         }
-        "PATCH" => Ok(None),
-        _ => Ok(Some(not_allowed())),
+        _ => Ok(Outcome::Delegate),
     }
 }

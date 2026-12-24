@@ -13,8 +13,10 @@ form_urlencoded = "1"
 gethostname = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
-# For the bundled `rusqlite` it re-exports and for the session cookie, as the gate reads it.
+# The session cookie, as the gate reads it.
 topics-gate = { path = "../gate" }
+# The base of the port: `rusqlite` and the JavaScript formats.
+topics-server-core = { path = "../server-core" }
 # The WHATWG parser, as `new URL()` reads an address.
 url = "2"
 
