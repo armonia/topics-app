@@ -28,6 +28,7 @@ import { classifyTurnError, consumesAttempt, describeTurnEnd, needsHuman, should
 import { isDeliverySheetPath } from "../../../shared/media-kind";
 import { commentAsksHuman } from "../../../server/services/tasks";
 import { daySpendSentence } from "../../../server/services/dispatch-block-signal";
+import { taskModelSelection } from "../../../shared/task-coding-models";
 import { formatFanoutComment } from "../../../shared/task-attempt";
 import type { Driver } from "../driver";
 
@@ -72,7 +73,7 @@ export const labels = (...instants: number[]): Row =>
 const BASE_SETTINGS = {
   autoDispatch: true, useWorktree: true, dispatchRetryCap: 2, dispatchRetryBackoffS: 60,
   dispatchTimeoutMin: 20, dispatchIdleMin: 10, dispatchEffort: "medium", dispatchMcp: "full",
-  dispatchModel: null, dispatchFanOut: 1, nightMode: false,
+  dispatchModel: null, dispatchFanOut: 1, nightMode: false, reviewChecks: [] as unknown[], kickoffRules: "",
 };
 
 export const LAUNCH_SETTINGS = { useWorktree: true, timeoutMin: 20, idleMin: 10, effort: "medium", mcp: "full" };
@@ -83,6 +84,15 @@ const asked = (s: Scenario): Row =>
 
 const sheets = (s: Scenario): Row =>
   Object.fromEntries(s.cards.flatMap((c) => (c.extra?.previewImage ? [[String(c.extra.previewImage).trim(), isDeliverySheetPath(c.extra.previewImage)]] : [])));
+
+/** `taskModelSelection` of every model string the scenario can hand the engine. */
+function selections(s: Scenario): Row {
+  const models = [
+    "", ...s.cards.map((c) => c.extra?.model), s.settings?.dispatchModel, s.script?.pick?.model,
+    ...s.steps.map((p) => p.settings?.model), ...Object.values((s.script?.topicModels ?? {}) as Record<string, Row>).map((m) => m.model),
+  ].filter((m): m is string => typeof m === "string");
+  return Object.fromEntries(models.map((m) => [m, taskModelSelection(m || undefined)]));
+}
 
 const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -502,8 +512,9 @@ export async function compare(driver: Driver, s: Scenario): Promise<{ bun: Row; 
   const rustStarted = Date.now();
   const rust = settleTexts(normalize(await driver.call("flow.run", {
     ...s,
+    settings: { reviewChecks: [], kickoffRules: "", ...s.settings },
     holds: Object.fromEntries(Object.entries(s.holds ?? {}).map(([k, h]) => [k, { sinceMs: started, ...h }])),
-    script: { sentinel: true, asks: asked(s), sheets: sheets(s), ...s.script, ...(planUsage ? { planUsage } : {}) },
+    script: { sentinel: true, asks: asked(s), sheets: sheets(s), selections: selections(s), ...s.script, ...(planUsage ? { planUsage } : {}) },
   }), "", rustStarted), s);
   return { bun, rust };
 }
