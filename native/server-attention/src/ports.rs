@@ -2,6 +2,96 @@
 //! need, with only the functions used; the director wires them.
 
 // ---- attention ----
+/// `readMonitorEnd` of the claude provider (`providers/claude/wake-source.ts`).
+pub trait MonitorEnds {
+    /// Is `summary` a Monitor's end as the CLI words it?
+    fn is_monitor_end(&self, summary: &str) -> bool;
+}
+
+/// What the attention store is given from outside (`AttentionStoreDeps`).
+pub trait AttentionPorts: Send {
+    /// Runs `work` on the database, on a connection that may write
+    /// `subject_attention`. `false` (and no run): the store lives in memory.
+    fn with_db(&self, work: &mut dyn FnMut(&topics_server_core::rusqlite::Connection)) -> bool;
+    /// Changes when the database is another one.
+    fn db_generation(&self) -> u64 {
+        0
+    }
+    /// To every socket of the person.
+    fn broadcast(&self, frame: serde_json::Value);
+    fn now_ms(&self) -> i64;
+    /// The chat's unread counter (`topics`, another slice).
+    fn unread_of(&self, topic_id: &str) -> i64;
+    /// The chats with unread messages in one read; `None`: asked one by one.
+    fn unread_topics(&self) -> Option<std::collections::HashSet<String>>;
+    fn reset_unread(&self, topic_id: &str);
+    /// `recordNotificationRow`: the stored row, `None` when not written.
+    fn record_row(&self, input: &serde_json::Value) -> Result<Option<serde_json::Value>, String>;
+    /// `markGroupNotificationsSeen`.
+    fn mark_rows_seen(&self, subject: &str, before: Option<&str>);
+    /// `sendPushToAll`, without waiting for it.
+    fn send_push(&self, payload: serde_json::Value) -> Result<(), String>;
+    /// `SubjectDescription`: `{name, silenced, projectId, question, isAsk, parkState}`.
+    fn describe(&self, subject: &str) -> Option<serde_json::Value>;
+    /// `buildAnnouncement` of `push-triggers`: `{push: {title, body, url?, …}, record}`.
+    fn build_announcement(&self, fact: &serde_json::Value) -> Option<serde_json::Value>;
+    /// `isChatServerTask`: a chat's server is never in its task map.
+    fn is_server_task(&self, _subject: &str, _task_id: &str) -> bool {
+        false
+    }
+    fn is_subagent(&self, _subject: &str) -> bool {
+        false
+    }
+    /// Writes down that a person engaged with this sub-agent (`subagents`).
+    fn engage_subagent(&self, _subject: &str) {}
+    fn subagent_engaged(&self, _subject: &str) -> bool {
+        false
+    }
+}
+
+/// What the boot and the card sync ask the task service.
+pub trait CardTasks {
+    /// `service.get(id).task.waitOnPerson.reason`.
+    fn wait_on_person(&self, task_id: &str) -> Result<Option<String>, String>;
+    /// `pendingQuestion(comments)` and whether the agent's last word asks
+    /// (`commentAsksHuman` on the last `isThreadSpeech` comment).
+    fn review_words(&self, task_id: &str) -> Result<(serde_json::Value, bool), String>;
+}
+
+/// What the boot reader reads from topics, chats and the live registries
+/// (`AttentionBootSources`).
+pub trait BootSources: CardTasks {
+    /// `None`: no such topic. Otherwise `(sessionKey, archived)`.
+    fn topic(&self, topic_id: &str) -> Option<(Option<String>, bool)>;
+    fn cli_has_work(&self, session_key: &str) -> bool;
+    fn command_owes_wake(&self, session_key: &str) -> bool;
+    fn subagent_owes_wake(&self, session_key: &str) -> bool;
+    /// `toolCallWaitingOnRows(recentActiveRows(…))`.
+    fn plan_waiting(&self, session_key: &str, tool_call_id: &str) -> bool;
+    fn dispatched_subjects(&self) -> Vec<String>;
+}
+
+/// The lookups of the event wiring (`AttentionWireDeps`).
+pub trait SessionSubjects {
+    fn subject_for_session_key(&self, session_key: &str) -> Option<String>;
+    /// The card a board agent's session works for, while its turn runs.
+    fn card_for_session(&self, session_key: &str) -> Option<String>;
+}
+
+/// What the external wait registry calls back (`ExternalWaitsConfig`).
+pub trait ExternalWaitsHost {
+    /// `checksGate.isRunning`; `None` while the route is not built.
+    fn checks_running(&self, task_id: &str) -> Option<bool>;
+    /// A session whose external waits changed.
+    fn changed(&mut self, session_key: &str);
+    /// Sessions whose saved task map still holds external waits.
+    fn persisted(&self) -> Vec<String>;
+}
+
+/// `updateNotificationByDedupeKey` (`server/db/notification-log.ts`).
+pub trait NoticeLog {
+    fn update_by_dedupe_key(&self, dedupe_key: &str, title: &str, body: Option<&str>) -> bool;
+}
 
 // ---- attention end ----
 
