@@ -962,9 +962,9 @@ impl NativeSubagents {
     fn unreported_turn_within(&self, id: &str, now: i64) -> bool {
         let Some(turn) = self.store().last_unreported_turn(id) else { return false };
         match self.store().turn_started_at(id, &turn) {
-            Ok(at) => at.as_deref().and_then(parse_iso).is_none_or(|at| now - at <= RESUME_WINDOW_MS),
+            Some(at) => at.as_deref().and_then(parse_iso).is_none_or(|at| now - at <= RESUME_WINDOW_MS),
             // Unknown is not a reason to archive.
-            Err(()) => true,
+            None => true,
         }
     }
 
