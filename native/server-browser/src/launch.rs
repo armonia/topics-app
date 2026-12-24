@@ -96,7 +96,7 @@ fn cached_chromium() -> Option<PathBuf> {
             Some((rev, e.path()))
         })
         .collect();
-    builds.sort_by(|a, b| b.0.cmp(&a.0));
+    builds.sort_by_key(|b| std::cmp::Reverse(b.0));
     builds.iter().find_map(|(_, dir)| TAILS.iter().map(|t| dir.join(t)).find(|p| p.exists()))
 }
 
