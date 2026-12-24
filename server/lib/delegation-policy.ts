@@ -45,8 +45,8 @@ export const DELEGATION_TOOL = /^((mcp__topics__)?spawn_agent|Agent|Task)$/;
 /** The system prompt paragraph. */
 export function delegationPolicy(): string {
   return [
-    'DELEGATE THE WORK, KEEP THE DECISIONS. Your whole context is re-read on every tool call, so a command that prints a lot costs far more here than in a fresh session.',
-    'Hand to a sub-agent with `mcp__topics__spawn_agent`: exploring or mapping code (more than ~5 reads or searches), reading logs, CI output or test failures, running and triaging a suite, waiting on and steering CI, driving and checking the browser, trying a route, any research.',
+    'Delegate when it pays, and keep the decisions. Your whole context is re-read on every tool call, so a command that prints a lot costs far more here than in a fresh session.',
+    'A sub-agent (`mcp__topics__spawn_agent`) usually pays off for exploring or mapping code, reading long logs, CI output or test failures, running and triaging a suite, waiting on CI, driving the browser or research; a few reads, a short command or a small edit are cheaper done here.',
     'Independent pieces go out together, 2-4 at once, with isolation:"worktree" when two could write the same files.',
     'Keep here: the decision, edits that need the whole picture, one-off commands.',
     'Mechanical work (find, list, extract) goes to a cheaper profile when agent_type lists one (scout, delegate).',
@@ -57,10 +57,10 @@ export function delegationPolicy(): string {
 }
 
 /** The mid-turn nudge, with this session's numbers. */
-export function delegationNudgeText(inlineCalls: number, contextK: number): string {
-  return `Topics: ${inlineCalls} tool calls in a row in this context (now ~${contextK}k tokens) without a sub-agent. `
-    + 'If what follows is more exploring, reading or running, hand it to `mcp__topics__spawn_agent` with a self-contained mandate and ask for paths, line ranges and exit codes back. '
-    + 'Waiting on CI and driving the browser are work too, not a last step: hand them over as well. Carry on here only for the one edit that needs the whole picture.';
+export function delegationNudgeText(inlineCalls: number): string {
+  return `Topics: ${inlineCalls} tool calls in a row in this context without a sub-agent. `
+    + 'If what follows is a long stretch of exploring, reading, running, waiting on CI or driving the browser, consider handing it to `mcp__topics__spawn_agent` with a self-contained mandate, asking for paths, line ranges and exit codes back. '
+    + 'If it is nearly done, or needs the whole picture, carry on here.';
 }
 
 /**
@@ -90,7 +90,7 @@ export function createDelegationTracker(nudge = DELEGATION_NUDGE, from?: Delegat
         return null;
       }
       next = inline + nudge.everyInlineCalls;
-      return delegationNudgeText(inline, Math.round(contextTokens / 1000));
+      return delegationNudgeText(inline);
     },
   };
 }
@@ -107,7 +107,7 @@ const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  * tail of the transcript. State: one file per session under `$TMPDIR`, two numbers.
  */
 export function delegationHookScript(nudge = DELEGATION_NUDGE): string {
-  const template = JSON.stringify(delegationNudgeText(-1, -2)).replace('-1', '%d').replace('-2', '%d');
+  const template = JSON.stringify(delegationNudgeText(-1)).replace('-1', '%d');
   const delegation = DELEGATION_TOOL.source.replace(/^\^|\$$/g, '');
   const inline = INLINE_WORK_TOOL.source.replace(/^\^|\$$/g, '');
   return `#!/bin/sh
@@ -132,7 +132,7 @@ if [ "$n" -ge "$next" ]; then
   fi
   if [ "$ctx" -ge ${nudge.minContextTokens} ]; then
     next=$((n + ${nudge.everyInlineCalls}))
-    msg=$(printf ${shQuote(template)} "$n" "$((ctx / 1000))")
+    msg=$(printf ${shQuote(template)} "$n")
     printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":%s}}\\n' "$msg"
   else
     next=$((n + 5))

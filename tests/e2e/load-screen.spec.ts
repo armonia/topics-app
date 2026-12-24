@@ -48,9 +48,10 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { parseScreenFile } from "../../server/lib/machine-readout";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ viewport: { width: 1920, height: 1080 }, colorScheme: "dark", locale: "it-IT", video: { mode: "on", size: { width: 1920, height: 1080 } } });
+test.use({ viewport: { width: 1920, height: 1080 }, colorScheme: "dark", locale: "it-IT", video: videoIfAllowed({ mode: "on", size: { width: 1920, height: 1080 } }) });
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 
 const MIN = 60_000;
