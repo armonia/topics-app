@@ -303,7 +303,7 @@ pub fn read_job_evidence(job_name: &str, sha: &str, runs: &[GithubRun], jobs: &[
         Ok(run) => run,
         Err(answer) => return answer,
     };
-    let jobs = if workflow.is_some() { jobs_of_run.get(&run.id).map(Vec::as_slice).unwrap_or_default() } else { jobs };
+    let jobs = if workflow.is_some_and(|w| !w.is_empty()) { jobs_of_run.get(&run.id).map(Vec::as_slice).unwrap_or_default() } else { jobs };
     let Some(job) = named(jobs, job_name) else { return absent(run, format!("the CI run finished without the job \"{job_name}\"")) };
     if !over(&job.status) {
         return CiEvidence::pending(run);
