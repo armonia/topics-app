@@ -1,0 +1,1 @@
+//! `shared/voice-intent.ts`.

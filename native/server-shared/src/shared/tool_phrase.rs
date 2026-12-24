@@ -1,0 +1,1 @@
+//! `shared/tool-phrase.ts`.

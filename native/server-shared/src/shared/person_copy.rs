@@ -1,0 +1,1 @@
+//! `shared/person-copy.ts`.
