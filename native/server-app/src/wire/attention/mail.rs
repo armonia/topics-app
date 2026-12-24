@@ -316,7 +316,6 @@ pub fn install(app: &Arc<App>) {
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
-    // The GETs of `/api/mail-rules` are `server-machine`'s.
     rules_api::router(app)
 }
 
