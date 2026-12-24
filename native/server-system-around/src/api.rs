@@ -49,9 +49,13 @@ pub fn discord_activity(input: &Value) -> Value {
 
 // ---- processes and terminals ----
 
-pub fn live_work_rows(_input: &Value, _now_ms: i64, _ttl_ms: i64) -> Vec<Value> {
-    todo!()
-}
+pub use crate::processes::live_work::{live_work_rows, LiveWorkInput, LIVE_WORK_ENDED_TTL_MS};
+pub use crate::processes::agent_tool_children::{guard_set, tool_roots, AgentSessionRef, NativeCommandRef, PsRow, ToolRoot};
+pub use crate::processes::command_redirect::{stdout_target_of, StdoutTarget};
+pub use crate::processes::command_runs::{latest_runs, CommandRun, CommandRuns};
+pub use crate::processes::command_services::{ListenAddress, ServiceWatch};
+pub use crate::processes::live_terminals::{LiveTerminal, LiveTerminals};
+pub use crate::processes::swap_freeze::{SwapFreezeView, SwapFreezer};
 
 // ---- housekeeping ----
 
