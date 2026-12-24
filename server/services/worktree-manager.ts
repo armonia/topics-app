@@ -108,8 +108,8 @@ export interface DeleteWorktreeOptions {
   /** Why somebody still holds the folder, or null: asked in the queue, before anything is touched and right before the folder goes. */
   heldNow?: () => Promise<string | null>;
   /**
-   * The normal end of a card: the folder goes whole to the system's Trash instead of being deleted, so what git
-   * ignores in it can be taken back. Null = this system has none. None, or one that refuses: the removal throws
+   * The normal end of a card: the folder goes to the Trash (`folderTrash`) instead of being deleted, so what git
+   * ignores in it can be taken back. Null = none was given. None, or one that refuses: the removal throws
    * with the reason, and folder, row, branch and lock stay.
    */
   toTrash?: MoveToTrash | null;
@@ -606,8 +606,9 @@ export function createWorktreeManager(
     return why !== null;
   }
 
-  async function trashFolder(repoPath: string, absPath: string, trash: MoveToTrash): Promise<void> {
-    const r = await trash(absPath).catch((err: Error): TrashResult => ({ ok: false, error: err.message }));
+  async function trashFolder(repoPath: string, wt: Worktree, trash: MoveToTrash): Promise<void> {
+    const { absPath } = wt;
+    const r = await trash(absPath, { repo: repoPath, branch: wt.branchName, worktreeId: wt.id }).catch((err: Error): TrashResult => ({ ok: false, error: err.message }));
     // Never a deletion instead: a folder the Trash refuses stays where it is.
     if (!r.ok || existsSync(absPath)) throw new WorktreeOperationError(`Cestino: ${r.error ?? "la cartella è ancora lì"}`, absPath, null);
     // The registration of this folder only; git deletes nothing, there is nothing left there.
@@ -631,7 +632,7 @@ export function createWorktreeManager(
       const ownRoot = ownedRootsOfStores(deps).find((root) => isInsideDir(wt.absPath, root));
       // Before anything is written or stopped for a folder that cannot go.
       if (opts.toTrash === null && ownRoot && existsSync(wt.absPath)) {
-        throw new WorktreeOperationError("nessun Cestino su questo sistema", wt.absPath, null);
+        throw new WorktreeOperationError("nessun Cestino per questa cartella", wt.absPath, null);
       }
       if (await stillHeld(wt, ownRoot || opts.includeForeign ? project?.path : undefined, opts)) return false;
       // NOT OURS TO REMOVE: a folder outside the worktree root came in by
@@ -672,7 +673,7 @@ export function createWorktreeManager(
         if (opts.takeFolder) {
           if (!(await takenByCleanup(wt, opts.takeFolder))) return false;
         } else if (opts.toTrash) {
-          await trashFolder(project.path, wt.absPath, opts.toTrash);
+          await trashFolder(project.path, wt, opts.toTrash);
         } else try {
           // Forced only for a person's discard: without `--force` git looks at the files once more, right before it deletes.
           if (!opts.discard) await dropWorktreeJunk(wt.absPath);
