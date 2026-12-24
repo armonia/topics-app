@@ -18,7 +18,7 @@ use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_chat_around::waiting_ask::waiting_ask_started_at;
 use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, Connection};
-use topics_server_prompt::api::StreamRegistry;
+use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::background_notice::{is_background_notice_row, rows_back};
 use topics_server_shared::server::provider_hold::ProviderHolds;
@@ -169,7 +169,7 @@ impl ResumeHost for Host {
     }
 
     fn is_streaming(&self, session_key: &str) -> bool {
-        self.app().services.find::<Mutex<StreamRegistry>>().is_some_and(|s| lock(&s).is_streaming(session_key).is_some())
+        self.app().services.find::<PromptService>().is_some_and(|p| p.streams().is_streaming(session_key).is_some())
     }
 
     fn turn_open(&self, session_key: &str) -> bool {
