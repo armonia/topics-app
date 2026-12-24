@@ -28,6 +28,7 @@ import { startFakeHub } from "./helpers/fake-hub";
 import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
 import { openMainChat, seedScene, type Scene } from "./helpers/shot-scene";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -217,7 +218,7 @@ test.describe("Without the hub, no trace", () => {
     const hub = await startFakeHub();
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
@@ -238,7 +239,7 @@ test.describe("Without the hub, no trace", () => {
   test("phone, 390 px, no hub: nothing above the bottom row", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {

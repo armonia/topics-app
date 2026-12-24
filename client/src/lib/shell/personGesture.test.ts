@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { topicsApi, chatApi } from '../apiChat';
 import { connectionsApi } from '../apiConnections';
-import { appSettingsApi } from '../apiSystem';
+import { appSettingsApi, projectsApi } from '../apiSystem';
 import { boardApi } from '../board';
 import { moveChatRequest, setMoveGrant } from '../chatMove';
 import { pushOutputLanguage } from '../i18n';
@@ -30,6 +30,8 @@ const GESTURE = { personGesture: true } as const;
 /** The client's side of every route the server reserves to the person (PERSON-SIG-01). */
 const GESTURES: Record<string, () => Promise<unknown>> = {
   'autonomy of a chat': () => topicsApi.update('t', { autonomyLevel: 'yolo' }, GESTURE),
+  'policy of a chat': () => topicsApi.update('t', { permissionPolicy: null }, GESTURE),
+  'policy of a project': () => projectsApi.update('p', { permissionPolicy: 'yolo' }),
   'permission answer': () => chatApi.permissionResponse('s', 'c', 'allow_always'),
   'answer to a question': () => chatApi.toolResponse('s', 'c', { kind: 'questions', answers: {} } as never),
   'agent guard in the settings': () => appSettingsApi.update({ codexApprovalMode: 'full-access' } as never),

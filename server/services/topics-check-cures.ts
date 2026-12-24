@@ -417,7 +417,9 @@ export function createCures(deps: CureDeps) {
         const state = raw.cause === "bounce" && read0.personPin && systemPlaced(read0.task) ? { ...read0, personPin: false } : read0;
         // A hung node is one problem for the node, however many cards sit on it.
         // The memory and the disk/RAM floors are the machine's, not the card's: one problem per machine (queued cards carry no pin, so they share "local").
-        const key = raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
+        // The green cards nobody lands are one problem: whoever takes the card goes through the whole review column.
+        const key = raw.cause === "green-unqueued" ? raw.cause
+          : raw.cause === "hung-node" && state.task.machineId ? `hung-node:${state.task.machineId}`
           : raw.cause === "memory" || raw.cause === "resources" ? `${raw.cause}:${state.task.machineId ?? "local"}`
           : raw.key;
         if (seen.has(key)) continue;
