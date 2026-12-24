@@ -5,7 +5,7 @@
  *
  * Runs only with `TOPICS_RUST_FRONT_BIN` pointing at a built `server-rs`.
  *
- * @covers RUSTSRV-02
+ * @covers RUSTSRV-03
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
