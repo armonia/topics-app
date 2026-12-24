@@ -1,4 +1,4 @@
-//! `native/server-metering` in the server without Bun. Not wired yet.
+//! `native/server-metering` in the server without Bun: one module per group.
 
 use std::sync::Arc;
 
@@ -7,10 +7,19 @@ use topics_server_core::Ctx;
 
 use crate::App;
 
-pub fn install(_app: &Arc<App>) {}
+mod money;
+mod schedule;
 
-pub fn router(_app: &Arc<App>) -> Router<Ctx> {
-    Router::new()
+pub fn install(app: &Arc<App>) {
+    money::install(app);
+    schedule::install(app);
 }
 
-pub fn start(_app: &Arc<App>) {}
+pub fn router(app: &Arc<App>) -> Router<Ctx> {
+    Router::new().merge(money::router(app)).merge(schedule::router(app))
+}
+
+pub fn start(app: &Arc<App>) {
+    money::start(app);
+    schedule::start(app);
+}
