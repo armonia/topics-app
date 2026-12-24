@@ -227,6 +227,10 @@ async fn open_project_route(ctx: Ctx, body: Bytes) -> axum::http::Response<Body>
     if let Some(frame) = frame {
         ctx.events.publish(frame);
     }
+    // Bun answers this 500 with `errorResponse`, which sets no `Cache-Control`.
+    if answer.status == 500 {
+        return Reply::error(500, answer.body["error"].as_str().unwrap_or_default());
+    }
     answer.into_response()
 }
 
