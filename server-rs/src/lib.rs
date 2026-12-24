@@ -8,6 +8,7 @@ pub mod assets;
 pub mod channel;
 pub mod config;
 mod files_slice;
+mod tasks_api_slice;
 pub mod gate;
 pub mod listen;
 pub mod proxy;
