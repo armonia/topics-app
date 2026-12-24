@@ -5,7 +5,7 @@
 //! inside `Db::read` and `Db::write`. Time is always a parameter or a port.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
 // ---- attention ----
@@ -36,6 +36,24 @@ pub enum AttentionOutcome {
     Done,
     Error,
 }
+
+pub use crate::attention::background::{
+    finished_tasks_of_transcript_line, queued_tasks_of_transcript_line, task_changes_of_hook, with_command_task, with_subagent_task, FinishedTask,
+    Folded, TaskChange,
+};
+pub use crate::attention::boot::DbBootReader;
+pub use crate::attention::card_sync::{after_card_method, sync_card, CARD_MOVING_METHODS};
+pub use crate::attention::compose::{badge_count, ProcessEnd, TaskMap, EXTERNAL_WAIT_KINDS, SEEN_DWELL_MS};
+pub use crate::attention::external::{read_external_waits, with_external_waits, ExternalWaits, Waits};
+pub use crate::attention::needs_you::{collect_needs_you, merge_needs_you, NEEDS_YOU_REASONS};
+/// The one writer of `subject_attention`; snapshots and frames are JSON values.
+pub use crate::attention::store::{AttentionStore, BootReader, Focus, TurnEnd};
+pub use crate::attention::tracker::{hook_tasks, sync_attention, transcript_turn_started, TranscriptEnds};
+pub use crate::attention::waiting::{validate_waiting_open, CardLookup, WaitingStore};
+pub use crate::attention::wire::{
+    chat_background_changed, pane_tombstoned, plan_approval_opened, record_subject_notice, terminal_activity, terminal_closed, terminal_exited,
+    wait_subject_of_session, HumanHolds, SystemNotices,
+};
 
 pub fn topic_subject(id: &str) -> String {
     format!("topic:{id}")
@@ -70,64 +88,6 @@ pub fn is_attention_subject(subject: &str) -> bool {
     ["topic:", "terminal:", "task:", "job:"].iter().any(|p| id_after(subject, p).is_some())
 }
 
-/// What a subject looks like on the wire (`attention:init`, `attention:updated`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AttentionSnapshot {
-    pub subject: String,
-    pub state: AttentionState,
-    pub reason: Option<AttentionReason>,
-    pub outcome: Option<AttentionOutcome>,
-    pub detail: Option<String>,
-    pub since: String,
-    pub epoch: i64,
-    pub seen_epoch: i64,
-    pub lit: bool,
-    pub unread: i64,
-    pub turn_unseen: bool,
-    pub last_turn_at: Option<String>,
-    pub background: Vec<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub permission_call: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub card_title: Option<String>,
-}
-
-/// `TurnEnd` of the store: how a turn closed.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct TurnEnd {
-    pub turn_id: Option<String>,
-    pub outcome: Option<AttentionOutcome>,
-    pub detail: Option<String>,
-    pub background: Option<Map<String, Value>>,
-    pub resumes: bool,
-    pub at: Option<String>,
-}
-
-/// The one writer of `subject_attention`: what `server/attention/store.ts` exports.
-pub trait Attention {
-    fn get_attention(&mut self, subject: &str) -> AttentionSnapshot;
-    fn init_frame(&mut self) -> Value;
-    fn lit_subject_count(&mut self) -> usize;
-    fn list_snapshots(&mut self) -> Vec<AttentionSnapshot>;
-    fn turn_started(&mut self, subject: &str, dispatched: Option<bool>, archived: Option<bool>) -> AttentionSnapshot;
-    fn turn_ended(&mut self, subject: &str, end: TurnEnd) -> AttentionSnapshot;
-    fn set_background_tasks(&mut self, subject: &str, tasks: Map<String, Value>) -> AttentionSnapshot;
-    fn open_hold(&mut self, subject: &str, source: &str, hold: Value) -> AttentionSnapshot;
-    fn close_hold(&mut self, subject: &str, source: &str) -> Option<AttentionSnapshot>;
-    fn set_card(&mut self, subject: &str, card: Option<Value>) -> AttentionSnapshot;
-    fn set_closed(&mut self, subject: &str, archived: Option<bool>, deleted: Option<bool>, closed: Option<bool>) -> AttentionSnapshot;
-    fn process_ended(&mut self, subject: &str, end: Value);
-    fn mark_seen(&mut self, items: &[Value]) -> Value;
-    fn note_unread_changed(&mut self, subject: &str);
-    fn set_socket_focus(&mut self, socket: &str, subject: Option<&str>);
-    fn forget_socket(&mut self, socket: &str);
-    fn age_finished_subjects(&mut self, after_hours: f64, now_ms: i64) -> usize;
-    fn recompose_on_boot(&mut self);
-}
 // ---- attention end ----
 
 
