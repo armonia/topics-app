@@ -213,6 +213,41 @@ test("a message far up a long chat is reached, in both directions", async ({ pag
   await deleteTopic(request, chat.id).catch(() => {});
 });
 
+/**
+ * The list follows its own bottom for 100 ms after a render, through the
+ * scroller's `scrollTo`. Landing in a jump still settling, that took the view
+ * back to the bottom of an answer being written, 1 run in 25. Here it comes at
+ * every frame of the jump.
+ */
+test("the list's own follow of its bottom does not undo a jump that is settling", async ({ page, request }) => {
+  const chat = await longChat(request, "Turni di gennaio", 60);
+  await openChat(page, chat.name);
+  await wheelUntil(page, true);
+  await page.getByTestId("my-prompt-list-open").click();
+  await page.getByTestId("my-prompt-filter").fill("(12)");
+  await expect(page.getByTestId("my-prompt-entry")).toHaveCount(1);
+  await page.locator(SCROLLER).evaluate((el) => {
+    const w = window as unknown as { __pull: { asked: number; taken: number } };
+    w.__pull = { asked: 0, taken: 0 };
+    const frame = () => {
+      const from = el.scrollTop;
+      // Only once the jump has left the bottom.
+      if (el.scrollHeight - from - el.clientHeight > 1500) {
+        el.scrollTo({ top: el.scrollHeight });
+        w.__pull.asked++;
+        if (el.scrollTop > from + 1) w.__pull.taken++;
+      }
+      if (w.__pull.asked < 60) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await page.getByTestId("my-prompt-filter").press("Enter");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __pull: { asked: number } }).__pull.asked), { timeout: 20_000 }).toBe(60);
+  expect(await page.evaluate(() => (window as unknown as { __pull: { taken: number } }).__pull.taken), "frames in which the view was taken down").toBe(0);
+  await expectLanded(page, 12);
+  await deleteTopic(request, chat.id).catch(() => {});
+});
+
 test("Alt+arrows walk through them from an empty field, and leave a field with text alone", async ({ page, request }) => {
   const chat = await longChat(request, "Turni di gennaio", 35);
   await openChat(page, chat.name);
