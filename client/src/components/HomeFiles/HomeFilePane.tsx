@@ -105,6 +105,11 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     } catch (error) { show({ kind: 'refused', code: codeOf(error) }); }
   };
 
+  const explain = useCallback((code: string) => {
+    const key = `homeFiles.error.${code}`;
+    return tr(key) === key ? tr('homeFiles.error.failed') : tr(key);
+  }, [tr]);
+
   const save = useCallback(async (content: string, from: string = version.current) => {
     try {
       version.current = (await homeFilesApi.save(path, content, from)).version;
@@ -116,18 +121,17 @@ function HomeFile({ path, home }: { path: string; home: string }) {
     } catch (error) {
       const code = codeOf(error);
       if (code === 'changed_on_disk') setConflict(content);
-      else toast.error(tr('homeFiles.notSaved', { name }), 6_000);
+      else toast.error(tr('homeFiles.notSaved', { name, reason: explain(code) }), 6_000);
     }
-  }, [name, path, toast, tr]);
+  }, [explain, name, path, toast, tr]);
 
   /** The person chose their own text: it starts from what is on the disk now. */
   const saveOver = async (content: string) => {
-    try { await save(content, (await homeFilesApi.text(path, true)).version); } catch { toast.error(tr('homeFiles.notSaved', { name }), 6_000); }
+    try { await save(content, (await homeFilesApi.text(path, true)).version); } catch (error) { toast.error(tr('homeFiles.notSaved', { name, reason: explain(codeOf(error)) }), 6_000); }
   };
 
   const failed = (error: unknown) => {
-    const key = `homeFiles.error.${codeOf(error)}`;
-    toast.error(tr(key) === key ? tr('homeFiles.error.failed') : tr(key));
+    toast.error(explain(codeOf(error)));
   };
   const { icon: Icon, color } = getFileIconDef(name);
   const secret = shown?.kind === 'refused' && shown.code === 'secret_file';

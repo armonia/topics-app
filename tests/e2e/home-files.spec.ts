@@ -148,6 +148,26 @@ test.describe("in the app on this computer", () => {
     expect(readFileSync(path, "utf8")).toBe("written by another program\n");
   });
 
+  test("the disk is full: it is said, and what was typed is still in the editor to save again", async ({ page, request }) => {
+    const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, join(path, ".."));
+    await row(page, "Letter to the gallery.txt").dblclick();
+    const editor = page.locator(".cm-content:visible").first();
+    await editor.click();
+    await page.keyboard.type("Typed before the disk was full. ");
+    await page.route("**/api/home-files/content", (route) => (route.request().method() === "PUT"
+      ? route.fulfill({ status: 507, json: { error: "no_space", code: "no_space" } }) : route.continue()));
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.getByText(/disk is full|disco è pieno/i).first()).toBeVisible();
+    await expect(page.getByTestId("home-file-unsaved")).toBeVisible();
+    await expect(editor).toContainText("Typed before the disk was full.");
+    await page.unroute("**/api/home-files/content");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.getByTestId("home-file-unsaved")).toHaveCount(0);
+    expect(readFileSync(path, "utf8")).toContain("Typed before the disk was full.");
+  });
+
   test("«ask about this file» opens a new chat with the file attached, and sends nothing", async ({ page, request }) => {
     await appOnThisComputer(page, request, E2E_BASE);
     await openOn(page, join(seedHome(), "Projects", "atelier"));

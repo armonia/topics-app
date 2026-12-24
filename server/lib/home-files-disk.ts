@@ -10,8 +10,9 @@ import { isPlainFolder } from "./file-manager";
 import { HEAVY_DIRS } from "./file-tree";
 import {
   asHomeFileError, asText, copyWhole, createEntry, entryInHome, HomeFileError, moveIfFree, readHomeBytes, readHomeHead, realInHome,
-  requireNoSecret, requireNoSecretInside, requireNotTopics, writeHomeText, type HomeFileCode,
+  requireNoSecret, requireNoSecretInside, requireNotTopics, type HomeFileCode,
 } from "./home-files-path";
+import { finishSave, refuseUnfinished, writeHomeText } from "./home-files-save";
 import { SECRET_SCAN_MAX } from "./secret-content";
 import { describeEntry, FOUND_MAX, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
 import { isInsideDir } from "./path-containment";
@@ -64,6 +65,7 @@ const OPS = {
   text: (home: string, path: string, confirmed: boolean) => {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, confirmed);
+    refuseUnfinished(home, real);
     const { bytes, version } = readHomeBytes(home, path, real, TEXT_MAX);
     if (!confirmed) requireNoSecretInside(real, bytes);
     return { path: real, content: asText(bytes), version };
@@ -71,6 +73,7 @@ const OPS = {
   bytes: (home: string, path: string) => {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, false);
+    refuseUnfinished(home, real);
     const { bytes } = readHomeBytes(home, path, real, RAW_MAX);
     requireNoSecretInside(real, bytes);
     return bytes;
@@ -79,6 +82,7 @@ const OPS = {
   drawable: (home: string, path: string) => {
     const real = realInHome(home, path);
     requireNoSecret(home, path, real, false);
+    refuseUnfinished(home, real);
     requireNoSecretInside(real, readHomeHead(home, path, real, SECRET_SCAN_MAX));
     return real;
   },
@@ -92,6 +96,12 @@ const OPS = {
     const real = realInHome(home, path);
     requireNotTopics(home, path, real);
     return { version: writeHomeText(home, path, real, content, version) };
+  },
+  /** Finishes a save of this file that was cut in half. */
+  finish: (home: string, path: string) => {
+    const real = realInHome(home, path);
+    requireNotTopics(home, path, real);
+    finishSave(home, real);
   },
   create: (home: string, path: string, kind: "file" | "folder") => {
     const entry = entryInHome(home, path);

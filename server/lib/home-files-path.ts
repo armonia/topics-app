@@ -9,8 +9,8 @@
  * nothing here is cached, because a folder can become a link between two calls.
  */
 import {
-  closeSync, constants, copyFileSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
-  readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
+  closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync,
+  readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, type Stats,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -24,7 +24,7 @@ import { isTopicsSecretPath } from "./topics-secret-path";
 
 export type HomeFileCode =
   | "outside_home" | "not_found" | "exists" | "macos_permission" | "no_access" | "secret_file" | "topics_secret" | "changed_on_disk"
-  | "too_large" | "not_text" | "not_a_file" | "not_a_folder" | "special_file" | "into_itself" | "other_disk" | "bad_name" | "trash_refused" | "failed";
+  | "too_large" | "not_text" | "not_a_file" | "not_a_folder" | "special_file" | "into_itself" | "other_disk" | "bad_name" | "trash_refused" | "no_space" | "unfinished_save" | "failed";
 
 export class HomeFileError extends Error {
   constructor(readonly code: HomeFileCode, readonly detail?: string) { super(detail ? `${code}: ${detail}` : code); }
@@ -40,6 +40,8 @@ export function asHomeFileError(error: unknown, platform: NodeJS.Platform = proc
     // macOS answers EPERM when its privacy settings refuse, EACCES when the file's own mode does.
     case "EPERM": return new HomeFileError(platform === "darwin" ? "macos_permission" : "no_access");
     case "EACCES": return new HomeFileError("no_access");
+    // Full, over the person's share of it, or past the largest file the system allows.
+    case "ENOSPC": case "EDQUOT": case "EFBIG": return new HomeFileError("no_space");
     case "EXDEV": return new HomeFileError("other_disk");
     case "ENOTDIR": return new HomeFileError("not_a_folder");
     case "EISDIR": return new HomeFileError("not_a_file");
@@ -156,7 +158,7 @@ const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 const NO_WAIT = constants.O_NONBLOCK ?? 0;
 
 /** Opens the real file and checks, with it open, that the name asked for still leads to it. */
-function openChecked(home: string, input: string, real: string, flags: number): { fd: number; stat: Stats } {
+export function openChecked(home: string, input: string, real: string, flags: number): { fd: number; stat: Stats } {
   const fd = openSync(real, flags | NO_FOLLOW | NO_WAIT);
   try {
     const stat = fstatSync(fd);
@@ -170,7 +172,7 @@ function openChecked(home: string, input: string, real: string, flags: number): 
   }
 }
 
-const versionOf = (stat: Stats): string => `${stat.ino}-${stat.mtimeMs}-${stat.size}`;
+export const versionOf = (stat: Stats): string => `${stat.ino}-${stat.mtimeMs}-${stat.size}`;
 
 /** The bytes of a file, whole, up to `max`. */
 export function readHomeBytes(home: string, input: string, real: string, max: number): { bytes: Uint8Array; version: string } {
@@ -198,19 +200,6 @@ export function asText(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch { throw new HomeFileError("not_text"); }
-}
-
-/** Saves over the version that was read, in place: tags, permissions and links of the file stay. */
-export function writeHomeText(home: string, input: string, real: string, text: string, version: string): string {
-  const { fd, stat } = openChecked(home, input, real, constants.O_RDWR);
-  try {
-    if (versionOf(stat) !== version) throw new HomeFileError("changed_on_disk");
-    const bytes = Buffer.from(text, "utf8");
-    let at = 0;
-    while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at, at);
-    ftruncateSync(fd, bytes.length);
-    return versionOf(fstatSync(fd));
-  } finally { closeSync(fd); }
 }
 
 const present = (path: string): Stats | null => lstatSync(path, { throwIfNoEntry: false }) ?? null;

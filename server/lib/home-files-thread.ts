@@ -76,7 +76,7 @@ function lane(spec: () => string) {
   };
 }
 
-const WRITES: ReadonlySet<HomeDiskOp> = new Set(["write", "create", "move", "copy", "restore"]);
+const WRITES: ReadonlySet<HomeDiskOp> = new Set(["write", "finish", "create", "move", "copy", "restore"]);
 
 export interface HomeDisk {
   run<K extends HomeDiskOp>(op: K, ...args: Parameters<HomeDiskOps[K]>): Promise<ReturnType<HomeDiskOps[K]>>;

@@ -57,6 +57,12 @@ refuse a taken name with 409 `exists`, with the disk itself refusing it, not a c
 made before. Saving SHALL refuse with `changed_on_disk` a file that changed since it
 was read, and the person SHALL choose which text to keep.
 
+After any failure of a save (no room, a process that dies) the person SHALL have the old
+text whole or the new one whole. When the texts cannot be made safe first, nothing SHALL be
+written, the answer SHALL say why, and what was typed SHALL stay in the editor. A save cut
+in half SHALL be finished before the file is opened again. Tags, permissions, dates and the
+other names of the file SHALL stay.
+
 A copy SHALL be made beside its place under a name of its own and SHALL take the asked
 name only when it is whole. When it fails, or the name was taken meanwhile, only that
 half copy SHALL go away: what somebody saved under the asked name SHALL stay, and the two
@@ -67,6 +73,11 @@ say so (`special_file`). An item on another disk SHALL NOT be moved: it is copie
 - **GIVEN** a file moved to the Trash from the list
 - **WHEN** the person presses «Annulla»
 - **THEN** the file SHALL be back in its place, unless another took its name in the meantime
+
+#### Scenario: the server dies in the middle of a save
+- **GIVEN** a document being saved
+- **WHEN** the process is killed before the write ends
+- **THEN** the document SHALL open with the old text or the new one, never with pieces of both
 
 #### Scenario: a document saved while a copy fails
 - **GIVEN** a folder with a pipe in it being copied to `album`
