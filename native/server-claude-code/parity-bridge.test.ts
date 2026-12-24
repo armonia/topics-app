@@ -695,8 +695,12 @@ describe("Bun's broker tests against the Rust daemon", () => {
     "server/providers/claude-code-broker-resilience.test.ts", "server/providers/claude-code-reattach.test.ts",
     "server/providers/claude-code-boot-replay.test.ts", "server/providers/claude-code-stream-lag.test.ts",
     "server/providers/claude-code-late-scan.test.ts", "server/providers/claude-code-turn-tail.test.ts",
-    "server/providers/claude-code-live-mark.test.ts", "server/providers/native/detached-turn.test.ts",
+    "server/providers/claude-code-live-mark.test.ts",
   ];
+  // Pooled hosts through the daemon: needs the turn host binary (`bash scripts/ensure-turn-host.sh`).
+  const TURN_HOST = process.env.TOPICS_TURN_HOST_BIN ?? join(REPO, "native/turn-host/target/release/turn-host");
+  if (existsSync(TURN_HOST)) TESTS.push("server/providers/native/detached-turn.test.ts");
+  else console.warn(`no turn host at ${TURN_HOST}: detached-turn.test.ts is not run`);
 
   test("they pass", async () => {
     const copy = join(root, "repo");
@@ -717,7 +721,10 @@ describe("Bun's broker tests against the Rust daemon", () => {
     patch("server/ai-bridge-singleton.test.ts", "[process.execPath, BRIDGE,", `[${rust},`);
     patch("server/lib/ai-bridge-loop-freeze.test.ts", '[process.execPath, join(import.meta.dir, "..", "ai-bridge.mjs"),', `[${rust},`);
 
-    const run = Bun.spawn([process.execPath, "test", "--timeout", "60000", ...TESTS.map((t) => `./${t}`)], { cwd: copy, stdout: "pipe", stderr: "pipe" });
+    // The outer run already holds the machine-wide test slot: waiting for it would never end.
+    const run = Bun.spawn([process.execPath, "test", "--timeout", "60000", ...TESTS.map((t) => `./${t}`)], {
+      cwd: copy, stdout: "pipe", stderr: "pipe", env: { ...process.env, TOPICS_GATE_HELD: "parity", TOPICS_TURN_HOST_BIN: TURN_HOST },
+    });
     const [out, err, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
     const all = out + err;
     const summary = all.split("\n").filter((l) => /^\s*\d+ (pass|fail|skip)|^Ran |^\(fail\)|^error:/.test(l)).join("\n");

@@ -5,6 +5,8 @@
 mod broker;
 mod config;
 mod connection;
+#[cfg(all(test, unix))]
+mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -138,6 +140,9 @@ impl Drop for SpawnMark {
     }
 }
 
+/// Told the rid each attempt goes out with, under the lock that sends it.
+type OnAttempt<'a> = dyn Fn(&mut State, u64) + Sync + 'a;
+
 struct Request<'a> {
     frame: Value,
     expect: Expect,
@@ -145,7 +150,7 @@ struct Request<'a> {
     what: String,
     attempts: u32,
     keep_on_silence: bool,
-    on_attempt: Option<&'a (dyn Fn(&mut State, u64) + Sync)>,
+    on_attempt: Option<&'a OnAttempt<'a>>,
 }
 
 fn attach_result(m: &Value) -> AttachResult {
