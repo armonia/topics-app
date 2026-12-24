@@ -10,12 +10,12 @@ import { isPlainFolder } from "./file-manager";
 import { HEAVY_DIRS } from "./file-tree";
 import {
   asHomeFileError, asText, copyWhole, createEntry, entryInHome, HomeFileError, moveIfFree, readHomeBytes, readHomeHead, realInHome,
-  requireNoSecret, requireNoSecretInside, requireNotTopics, type HomeFileCode,
+  requireNoSecret, requireNoSecretInside, requireNotTopics, requireNotTopicsPlace, type HomeFileCode,
 } from "./home-files-path";
 import { asideOf, dropAside, finishSave, readAside, refuseUnfinished, writeHomeText } from "./home-files-save";
 import { sweepCopies } from "./home-files-copies";
 import { SECRET_SCAN_MAX } from "./secret-content";
-import { describeEntry, FOUND_MAX, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
+import { describeEntry, FOUND_MAX, leadsToTopics, listFolder, roughFolder, walkForName, type FoundEntry } from "./home-files-list";
 import { isInsideDir } from "./path-containment";
 
 const TEXT_MAX = 2 * 1024 * 1024;
@@ -58,6 +58,7 @@ const OPS = {
    */
   list: (home: string, path: string, quick = false) => {
     const real = realInHome(home, path);
+    requireNotTopicsPlace(path, real);
     if (!statSync(real).isDirectory()) throw new HomeFileError("not_a_folder");
     const root = realpathSync(home);
     const rough = quick ? roughFolder(root, real) : null;
@@ -87,10 +88,16 @@ const OPS = {
     requireNoSecretInside(real, readHomeHead(home, path, real, SECRET_SCAN_MAX));
     return real;
   },
-  real: (home: string, path: string) => realInHome(home, path),
+  /** The folder a search starts from. */
+  searchable: (home: string, path: string) => {
+    const real = realInHome(home, path);
+    requireNotTopicsPlace(path, real);
+    return real;
+  },
   /** What the file manager is asked to show. Whether a folder is only a folder takes a look inside it, so it is asked here. */
   showable: (home: string, path: string) => {
     const real = realInHome(home, path);
+    requireNotTopicsPlace(path, real);
     return { real, plain: isPlainFolder(real) };
   },
   write: (home: string, path: string, content: string, version: string) => {
@@ -159,7 +166,7 @@ const OPS = {
       try {
         const entry = entryInHome(home, path);
         const seen = describeEntry(root, dirname(entry), basename(entry));
-        if (seen) out.push({ ...seen, folder: dirname(entry) });
+        if (seen && !leadsToTopics(entry, seen)) out.push({ ...seen, folder: dirname(entry) });
       } catch { /* out of bounds or gone since it was indexed */ }
     }
     return out;

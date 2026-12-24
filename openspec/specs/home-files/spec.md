@@ -135,7 +135,10 @@ text of an `.env`: it SHALL lie in the kind of folder Topics keeps for itself (R
 PERMPOL-03), open to this account alone (0700, files 0600).
 
 Topics' own credentials SHALL NOT open at all, and SHALL NOT be copied, moved, thrown
-away or written from here, alone or inside a folder.
+away or written from here, alone or inside a folder. The folders Topics keeps for itself
+SHALL be listed by name and SHALL NOT open: not in the list, not in the file manager, not
+through a link or another spelling. A search SHALL NOT start in one, and SHALL leave them,
+what is in them and the links into them out of its results.
 
 #### Scenario: a key is selected
 - **GIVEN** `.ssh/id_ed25519` selected in the list

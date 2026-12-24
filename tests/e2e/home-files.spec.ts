@@ -9,7 +9,7 @@
  * @covers HOME-FILE-07
  */
 import { expect, test, type Page } from "@playwright/test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { appOnThisComputer, clearHome, forgetKey, openPage, seedHome, seedInterruptedSave } from "./helpers/home-files";
@@ -126,6 +126,36 @@ test.describe("in the app on this computer", () => {
     expect(await page.content()).not.toContain("not-in-sight-9");
     await page.getByTestId("home-file-show-secret").click();
     await expect(page.locator(".cm-content:visible").first()).toContainText("not-in-sight-9");
+  });
+
+  test("a folder Topics keeps for itself does not open, by its name or through a link, and its file is not shown", async ({ page, request }) => {
+    const projects = join(seedHome(), "Projects");
+    const kept = join(projects, ".topics-secrets");
+    mkdirSync(kept);
+    writeFileSync(join(kept, "kept-inside.txt"), "not-in-sight-7\n");
+    symlinkSync(kept, join(projects, "holidays"), "dir");
+    symlinkSync(join(kept, "kept-inside.txt"), join(projects, "letter.txt"));
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, projects);
+    for (const name of [".topics-secrets", "holidays"]) {
+      const answer = page.waitForResponse((res) => res.url().includes("/api/home-files/list") && res.status() === 403);
+      await row(page, name).dblclick();
+      expect(await (await answer).text()).toContain("topics_secret");
+      await expect(page.getByTestId("home-files").getByText(/credenziali di Topics|Topics' own credentials/).first()).toBeVisible();
+      await expect(row(page, "kept-inside.txt")).toHaveCount(0);
+      expect(await page.content()).not.toContain("kept-inside");
+      await page.reload();
+      await openPage(page);
+      const agree = page.getByTestId("home-files-agree");
+      await expect(agree.or(list(page)).first()).toBeVisible({ timeout: 15_000 });
+      if (await agree.isVisible()) await agree.click();
+      await expect(row(page, "letter.txt")).toBeVisible({ timeout: 15_000 });
+    }
+    await row(page, "letter.txt").click();
+    await page.getByTestId("home-files-show-secret").click();
+    await row(page, "letter.txt").dblclick();
+    await expect(page.getByTestId("home-file")).toBeVisible();
+    expect(await page.content()).not.toContain("not-in-sight-7");
   });
 
   test("a file opens in its own tab and saves; one that changed on the disk is not covered", async ({ page, request }) => {

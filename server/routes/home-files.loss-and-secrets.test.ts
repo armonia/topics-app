@@ -7,7 +7,7 @@
  * @covers HOME-FILE-08
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { performHomeOp } from "../lib/home-files-disk";
 import { writeHomeText } from "../lib/home-files-save";
@@ -174,5 +174,68 @@ describe("HOME-FILE-06: what holds a key waits for a gesture, whatever its name"
     expect(await code(await bench.app("PUT", "/api/home-files/content", { path: vault, content: "x", version: "1-1-1" }))).toBe("topics_secret");
     expect(readFileSync(vault, "utf8")).toBe("fixture-private-marker");
     expect(await ask("content", env, "&confirmed=1")).toBe(403);
+  });
+});
+
+describe("HOME-FILE-06: the folders Topics keeps for itself stay closed in the page", () => {
+  const MARK = "fixture-private-marker";
+  /** One folder in Topics' own, one in a project, and two links with an innocent name: to the folder and to a file of it. */
+  function plant(): { folders: string[]; files: string[] } {
+    const kept = put(at(".topics", ".topics-secrets", "marker-one.txt"), MARK);
+    const inProject = put(at("Projects", "app", ".topics-secrets", "marker-two.txt"), MARK);
+    const [doorway, letter] = [at("Documents", "holidays"), at("Documents", "marker-letter.txt")];
+    symlinkSync(dirname(kept), doorway, "dir");
+    symlinkSync(kept, letter);
+    // Another spelling is the same folder only on a disk that ignores case; elsewhere it is not there at all.
+    const respelled = [at(".topics", ".TOPICS-Secrets"), at(".TOPICS", ".topics-SECRETS")].filter((path) => existsSync(path));
+    if (process.platform === "darwin") expect(respelled.length).toBe(2);
+    const folders = [dirname(kept), dirname(inProject), doorway, join(at("Documents"), "..", ".topics", ".topics-secrets"), ...respelled];
+    return { folders, files: [letter, ...folders.map((folder) => join(folder, folder === dirname(inProject) ? "marker-two.txt" : "marker-one.txt"))] };
+  }
+
+  test("a folder of theirs does not open: list, quick list, search inside it, file manager", async () => {
+    for (const folder of plant().folders) {
+      const calls = [
+        await bench.app("GET", `/api/home-files/list?path=${q(folder)}`), await bench.app("GET", `/api/home-files/list?path=${q(folder)}&quick=1`),
+        await bench.app("GET", `/api/home-files/search?path=${q(folder)}&q=marker`),
+        await post("reveal", { path: folder, open: true }), await post("reveal", { path: folder }),
+      ];
+      for (const res of calls) {
+        const text = await res.text();
+        expect([folder, res.status, text.includes("topics_secret"), text.includes("marker-")]).toEqual([folder, 403, true, false]);
+      }
+    }
+    expect(bench.asked).toEqual([]);
+  });
+
+  test("a file of theirs is neither read nor drawn, not even on request", async () => {
+    for (const path of plant().files) {
+      for (const route of ["content", "raw", "thumbnail"] as const) {
+        for (const extra of ["", "&confirmed=1"]) {
+          const res = await bench.app("GET", `/api/home-files/${route}?path=${q(path)}${extra}`);
+          expect([path, route, extra, res.status, (await res.text()).includes(MARK)]).toEqual([path, route, extra, 403, false]);
+        }
+      }
+      expect([path, (await post("reveal", { path })).status]).toEqual([path, 403]);
+    }
+  });
+
+  test("the search never names them, with the index of macOS and with the walk of the other systems", async () => {
+    const names = async (within: HomeBench): Promise<string[]> => {
+      const res = await within.app("GET", `/api/home-files/search?path=${q(within.home)}&q=marker`);
+      return ((await res.json()) as { entries: { name: string }[] }).entries.map((entry) => entry.name).sort();
+    };
+    const { files, folders } = plant();
+    put(at("Documents", "marker-mine.txt"), "mine\n");
+    const everything = [...files, ...folders, at("Documents", "marker-mine.txt")];
+    bench.close();
+    for (const platform of ["darwin", "linux"] as const) {
+      bench = await homeBench({ platform, run: async () => ({ code: 0, stdout: indexed.join("\0") }) });
+      const indexed = everything.map((path) => path.replace(/^.*?[\\/]home(?=[\\/])/, bench.home));
+      plant();
+      put(at("Documents", "marker-mine.txt"), "mine\n");
+      expect([platform, await names(bench)]).toEqual([platform, ["marker-mine.txt"]]);
+      if (platform === "darwin") bench.close();
+    }
   });
 });

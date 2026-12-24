@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { isInsideDir } from "./path-containment";
 import type { HomeEntry } from "../../shared/home-files";
 import { isInSecretFolder, isSecretFile } from "./home-files-path";
+import { isTopicsSecretPath } from "./topics-secret-path";
 
 export function describeEntry(root: string, folder: string, name: string): HomeEntry | null {
   const path = join(folder, name);
@@ -76,6 +77,13 @@ export function listFolder(root: string, real: string): HomeEntry[] {
 
 export interface FoundEntry extends HomeEntry { folder: string }
 
+/** A result of a search that is in a folder Topics keeps for itself, or a link into one: it is left out. */
+export function leadsToTopics(path: string, entry: HomeEntry): boolean {
+  if (isTopicsSecretPath(path)) return true;
+  if (!entry.linked) return false;
+  try { return isTopicsSecretPath(realpathSync(path)); } catch { return true; }
+}
+
 const WALK_MS = 1_500;
 export const FOUND_MAX = 200;
 
@@ -95,9 +103,9 @@ export function walkForName(root: string, folder: string, q: string, skip: Reado
     for (const item of items) {
       if (item.name.toLowerCase().includes(wanted) && found.length < FOUND_MAX) {
         const entry = describeEntry(root, next, item.name);
-        if (entry) found.push({ ...entry, folder: next });
+        if (entry && !leadsToTopics(join(next, item.name), entry)) found.push({ ...entry, folder: next });
       }
-      if (item.isDirectory() && !skip.has(item.name)) queue.push(join(next, item.name));
+      if (item.isDirectory() && !skip.has(item.name) && !isTopicsSecretPath(item.name)) queue.push(join(next, item.name));
     }
   }
   return found;

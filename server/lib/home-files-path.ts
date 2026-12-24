@@ -141,6 +141,15 @@ export function requireNotTopics(home: string, ...entries: string[]): void {
   }
 }
 
+/**
+ * What Topics keeps for itself is not opened, listed inside, searched or handed to
+ * the file manager. Judged by the path asked for AND by the real one, like a
+ * credential: a link or another spelling is no way in.
+ */
+export function requireNotTopicsPlace(input: string, real: string): void {
+  if (isTopicsCredential(resolve(input)) || isTopicsCredential(real)) throw new HomeFileError("topics_secret");
+}
+
 /** What the bytes say, for a file about to be shown or attached unasked. */
 export function requireNoSecretInside(real: string, bytes: Uint8Array): void {
   if (bytesHoldSecret(bytes, CODE_SHAPE.test(real))) throw new HomeFileError("secret_file");

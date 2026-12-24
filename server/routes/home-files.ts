@@ -115,7 +115,7 @@ export function createHomeFilesRouter(ctx: Pick<AppContext, "db" | "json">, give
   }
 
   async function search(folder: string, q: string): Promise<unknown> {
-    const within = await disk.run("real", root(), folder);
+    const within = await disk.run("searchable", root(), folder);
     if (q.length < 2) return [];
     if (system.platform !== "darwin") return disk.run("walk", root(), within, q);
     const { stdout } = await system.run(["/usr/bin/mdfind", "-0", "-onlyin", within, spotlightQuery(q)]);
