@@ -312,7 +312,7 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
   }
 
   /** While the card queues: resolves once GitHub has something to say about its commit. */
-  function ciAnswers(taskId: string): { answered: Promise<void>; stop: () => void } {
+  function ciAnswers(taskId: string, unpublished: boolean): { answered: Promise<void>; stop: () => void } {
     const gate = deps.beforeSlot!;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
@@ -321,7 +321,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       const ask = async () => {
         const state = await gate.ci(taskId).then((ci) => ci.state, () => "absent" as const);
         if (stopped) return;
-        if (state === "green" || state === "red" || state === "running") resolve();
+        // Unlisted and never pushed (the first read failed): leave the queue to push it.
+        if (state === "green" || state === "red" || state === "running" || (unpublished && state === "unlisted")) resolve();
         else again();
       };
       again();
@@ -343,11 +344,10 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
    * GitHub first, a slot only when it has nothing to say. `done` = the answer of the measure before review, with no
    * slot taken; `queue` = measure here, giving up on the queue at `until`.
    */
-  async function askCiFirst(taskId: string, ceilingMs: number | undefined): Promise<{ done: string | null | undefined } | { queue: number | undefined }> {
+  async function askCiFirst(taskId: string, ceilingMs: number | undefined, pushed: { done: boolean }): Promise<{ done: string | null | undefined } | { queue: number | undefined }> {
     const gate = deps.beforeSlot!;
     let waitSaid = false;
     let unlistedSince: number | undefined;
-    let published = !gate.publish;
     const poll = gate.pollMs ?? CI_WAIT_POLL_MS;
     for (;;) {
       const task = deps.readTask(taskId);
@@ -359,8 +359,8 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
       });
       // The delivery moved while GitHub answered: the answer is about another commit.
       if (deps.readTask(taskId)?.deliveryCommit !== commit) continue;
-      if (ci.state === "unlisted" && !published) {
-        published = true;
+      if (ci.state === "unlisted" && !pushed.done) {
+        pushed.done = true;
         await publishForCi(taskId);
         continue;
       }
@@ -446,11 +446,13 @@ export function createNodeDeliveryMeter(deps: NodeDeliveryMeterDeps) {
         return null;
       }
     };
+    // One push per delivery, however many times the card leaves the queue.
+    const pushed = { done: !deps.beforeSlot?.publish };
     for (;;) {
       // No await without the gate: the slot is asked for in the caller's own tick.
-      const gate = deps.beforeSlot ? await askCiFirst(taskId, opts?.waitCeilingMs) : { queue: undefined };
+      const gate = deps.beforeSlot ? await askCiFirst(taskId, opts?.waitCeilingMs, pushed) : { queue: undefined };
       if ("done" in gate) return gate.done;
-      const watch = deps.beforeSlot ? ciAnswers(taskId) : undefined;
+      const watch = deps.beforeSlot ? ciAnswers(taskId, !pushed.done) : undefined;
       const onSlot = watch ? () => { watch.stop(); extendForMeasure(taskId, opts?.waitCeilingMs); opts?.onSlot?.(); } : opts?.onSlot;
       const out = await inSlot(taskId, "beforeReview", onSlot, body, gate.queue, watch?.answered);
       watch?.stop();

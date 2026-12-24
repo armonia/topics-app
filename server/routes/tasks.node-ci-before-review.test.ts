@@ -31,6 +31,8 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   let load = 5;
   /** One checkout is opened per measuring slot taken. */
   let checkouts = 0;
+  /** Cards whose checkout never comes back: their measure holds its slot until the restart. */
+  const stuck = new Set<string>();
   /** What GitHub learns about a card only once its branch is pushed. */
   const onPush = new Map<string, () => void>();
   const alive: Array<{ dead: boolean; dispatcher: TaskDispatcher }> = [];
@@ -52,6 +54,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     load = 5;
     checkouts = 0;
     onPush.clear();
+    stuck.clear();
     _resetReleaseSpacing();
     // Each case starts with a GitHub that knows no run.
     for (const file of readdirSync(dir)) if (file.endsWith(".json")) rmSync(join(dir, file));
@@ -115,6 +118,7 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
       }),
       nodeDeliveryCheckout: async (taskId: string) => {
         checkouts += 1;
+        if (stuck.has(taskId)) return new Promise<never>(() => {});
         return { cwd: dir, head: async () => svc.get(taskId)!.task.deliveryCommit, release: async () => {} };
       },
       checksMemoryFloor: {
@@ -244,6 +248,20 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
     });
     await until(() => card(server, id).status === "review");
     expect(said(server, id)).toContain("**unit**");
+    expect(said(server, id)).toContain("entra in review con il controllo ancora rosso");
+  });
+
+  test("a first read of GitHub that fails does not leave the branch unpushed in the queue", async () => {
+    const server = await board();
+    await fillSlots(server);
+    // Not JSON: what a rate limit or a broken `gh` looks like to the reader.
+    writeFileSync(join(dir, `list-${sha(4)}.json`), "API rate limit exceeded");
+    onPush.set("card-4", () => github(sha(4), { status: "completed", conclusion: "success" }));
+    const fourth = await deliver(server, 4);
+    await Bun.sleep(200);
+    rmSync(join(dir, `list-${sha(4)}.json`));
+    await until(() => card(server, fourth).status === "review");
+    expect(checkouts).toBe(3);
   });
 
   test("only the aggregating jobs red is no verdict: the card is not sent back", async () => {
@@ -256,17 +274,27 @@ describe.skipIf(process.platform === "win32")("a node delivery and GitHub's CI, 
   });
 
   test("a restart in the middle of the measure, after the queue wait ran out, still measures", async () => {
-    const first = await board();
-    const id = await deliver(first, 1);
-    await until(() => checkouts === 1);
-    first.server.dead = true;
-    first.dispatcher.shutdown();
+    const server = await board({ ceilingMs: 3000 });
+    await fillSlots(server);
+    stuck.add("card-4");
+    const fourth = await deliver(server, 4);
+    await until(() => row(fourth).until !== null);
+    const queueCeiling = Date.parse(row(fourth).until!);
+    // Half of the ceiling in the queue, then a slot: the measure gets a ceiling of its own.
+    await Bun.sleep(1500);
     load = 0;
+    await until(() => checkouts === 4);
+    expect(Date.parse(row(fourth).until!)).toBeGreaterThan(queueCeiling);
+    server.server.dead = true;
+    server.dispatcher.shutdown();
+    await until(() => Date.now() > queueCeiling);
+    stuck.clear();
 
-    const second = boot();
+    const second = boot({ ceilingMs: 3000 });
     await second.dispatcher.reconcile({ reason: "boot" });
-    await until(() => card(second, id).status === "review");
-    expect(card(second, id).checksState).toBe("pass");
+    await until(() => card(second, fourth).status === "review");
+    expect(card(second, fourth).checksState).toBe("pass");
+    expect(said(second, fourth)).not.toContain("oltre il tetto");
   });
 
   for (const outcome of ["green", "red"] as const) {

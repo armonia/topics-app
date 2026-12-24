@@ -241,12 +241,12 @@ export function bootTasksRouter(scope: AfterPreviewDelivery) {
       const repo = deliveryBranchDeps().boardRepoPath(projectId);
       return repo ? realMainCiPort(repo) : null;
     },
+    publishNodeBranch: publishCardBranch,
     // A throwaway checkout of a branch planted from another machine, so its bar
     // can be measured on the commit that will land (`services/node-delivery-meter.ts`).
     // Detached on the DELIVERED COMMIT, not on the branch tip: the branch can
     // move (a land, a new delivery) while the measure is running, and a
     // checkout attached to it would follow HEAD without updating its files.
-    publishNodeBranch: publishCardBranch,
     nodeDeliveryCheckout: nodeDeliveryCheckoutFor({
       resolveRef: (taskId) => resolveDeliveryBranch(deliveryBranchDeps(), taskId),
       deliveryCommitOf: (taskId) => dispatcherSvc.get(taskId)?.task.deliveryCommit,

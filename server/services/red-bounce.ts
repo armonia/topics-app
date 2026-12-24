@@ -50,6 +50,11 @@ export function nodePreReviewRedMessage(round: number, red: string): string {
   return `${NODE_PRE_REVIEW_RED_NOTE} (${round} di ${MAX_AUTO_BOUNCES}).\n\n${red.trim()}\n\nSistema il rosso nel tuo ramo e riconsegna.`;
 }
 
+/** The note on a node delivery that enters review although still red: the refusals ran out. */
+export function nodeRedIntoReviewMessage(red: string): string {
+  return `La consegna del nodo entra in review con il controllo ancora rosso: rimandata già ${MAX_AUTO_BOUNCES} volte.\n\n${red.trim()}`;
+}
+
 /** The one-line reason a node card is parked with when the refusals ran out and the check is still red. */
 export function nodePreReviewExhaustedReason(name: string, red: string): string {
   const first = red.trim().split("\n")[0]!.trim().slice(0, 200);

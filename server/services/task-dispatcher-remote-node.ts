@@ -26,7 +26,7 @@ import { wakeBreaker, hangBreaker } from "./wake-breaker";
 import { awaitsHuman } from "../../shared/workflow";
 import { NODE_UNREACHABLE_ERROR, isPersonSpeech, isThreadSpeech } from "../../shared/board";
 import type { Task, TaskService } from "./tasks";
-import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage } from "./red-bounce";
+import { MAX_AUTO_BOUNCES, nodePreReviewBounces, nodePreReviewExhaustedReason, nodePreReviewRedMessage, nodeRedIntoReviewMessage } from "./red-bounce";
 import type { MachineCapabilities } from "./machine-capabilities";
 import { emptyRunBlocks, leaveUnfitNode, mergeRequires, returnEmptyNodeRunToTodo, type NodeNeeds } from "./task-dispatcher-remote-node-empty";
 import { assertRunBodyFits, isNodeError, type BundleResult, type CreateRunBody, type NodeRunBinding, type NodeRunComment, type NodeRunReport } from "./node-client";
@@ -1722,7 +1722,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
           catch { /* audit never blocks delivery */ }
         }
         // The refusals ran out: the card goes on, and still says what is red.
-        if (red) svc.addComment({ taskId, author: "system", content: nodePreReviewRedMessage(MAX_AUTO_BOUNCES, red) });
+        if (red) svc.addComment({ taskId, author: "system", content: nodeRedIntoReviewMessage(red) });
         emit(delivered);
         l.fireHook(delivered);
         // The review rewrites the chip and clears dispatch_error: a node that closed on an error
