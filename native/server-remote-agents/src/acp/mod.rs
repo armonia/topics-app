@@ -886,8 +886,8 @@ async fn each_line(source: impl tokio::io::AsyncRead + Unpin, mut line: impl FnM
     }
 }
 
-/// Waits for the exit, or ends the child when asked (or when the provider is
-/// dropped): SIGTERM, then SIGKILL after the grace. Returns `PROCESS_DIED_<code or signal>`.
+/// Waits for the exit, or ends the child when asked: SIGTERM, then SIGKILL after
+/// the grace. Returns `PROCESS_DIED_<code or signal>`.
 async fn wait_child(mut child: Child, mut kill: mpsc::UnboundedReceiver<()>, grace: Duration) -> String {
     let status = tokio::select! {
         status = child.wait() => status,
