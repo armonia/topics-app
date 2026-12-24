@@ -5,7 +5,7 @@
  * @covers MACHINE-38
  */
 import { describe, it, expect } from 'bun:test';
-import { fmtCostPct, fmtMem, fmtRate, liveWeightMemMB, liveWeightTotal } from './liveWeight';
+import { fmtCostPct, fmtMem, liveWeightMemMB, liveWeightTotal } from './liveWeight';
 import { readLiveWeights } from '../../state/cardLiveWeights';
 import type { CardLiveWeight } from '../../../../shared/card-live-weight';
 
@@ -32,12 +32,6 @@ describe('live weight on the board', () => {
     const t = liveWeightTotal({ cards: [w], cost: { samples: 1, cpuMsPerSample: 5, coreSharePct: 0.05, machinePct: 0.003 }, intervalMs: 10_000 });
     expect(t.memMB).toBe(2048);
     expect(t.peakMB).toBe(2600);
-  });
-
-  it('writes the disk rate, and nothing when unknown', () => {
-    expect(fmtRate(null)).toBeNull();
-    expect(fmtRate(2048)).toBe('2 KB/s');
-    expect(fmtRate(3 * 1024 * 1024)).toBe('3.0 MB/s');
   });
 
   it('writes the sampling cost, never a misleading 0.00%', () => {

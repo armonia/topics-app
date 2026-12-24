@@ -8,6 +8,7 @@ import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
 import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
 import { childLoaderState, useAgentsAtWork } from '../../state/childWork';
 import { dismissSubAgent } from '../../state/endedSubAgents';
+import { RowButton } from '../../ui/primitives/Button';
 import { WorkMeter } from '../Board/WorkMeter';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { SparkLoader } from '../Layout/StreamingIndicator';
@@ -48,7 +49,7 @@ export function SubAgentRow({ row }: { row: LiveAgentRow }) {
     : row.preview;
   return (
     <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-loader-state={glyph === 'ended' ? undefined : glyph} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
-      <button type="button" onClick={open} title={title} aria-label={title} className={LIVE_ROW}>
+      <RowButton onClick={open} title={title} aria-label={title} className={LIVE_ROW}>
         {glyph === 'working'
           ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
           : glyph === 'waiting'
@@ -60,18 +61,17 @@ export function SubAgentRow({ row }: { row: LiveAgentRow }) {
         <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
         {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
         {state !== 'ended' && <WorkMeter size="row" work={childWork(row)} context={weightContext(row.weight)} className="ml-auto" />}
-      </button>
+      </RowButton>
       {state === 'ended' && (
-        <button
-          type="button"
+        <RowButton
           data-testid="subagent-dismiss"
           onClick={(e) => { e.stopPropagation(); dismissSubAgent(id); }}
           title={tr('subagent.dismiss', { name })}
           aria-label={tr('subagent.dismiss', { name })}
-          className="flex-shrink-0 rounded-full p-1 mr-1 text-app-text-muted hover:bg-app-hover hover:text-app-text transition-colors"
+          className="w-auto flex-shrink-0 rounded-full p-1 mr-1 text-app-text-muted hover:text-app-text"
         >
           <X size={11} aria-hidden="true" />
-        </button>
+        </RowButton>
       )}
     </div>
   );

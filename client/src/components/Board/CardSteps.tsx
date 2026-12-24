@@ -13,7 +13,7 @@ function StepPips({ done, total }: { done: number; total: number }) {
   if (total > MOST_PIPS) return null;
   return (
     <span aria-hidden="true" className="inline-flex gap-0.5">
-      {Array.from({ length: total }, (_, i) => <span key={i} data-pip={i < done ? 'done' : 'open'} className={`size-1.5 rounded-[1px] border border-current ${i < done ? 'bg-current' : 'opacity-60'}`} />)}
+      {Array.from({ length: total }, (_, i) => <span key={i} data-pip={i < done ? 'done' : 'open'} className={`size-1.5 rounded-xs border border-current ${i < done ? 'bg-current' : 'opacity-60'}`} />)}
     </span>
   );
 }
