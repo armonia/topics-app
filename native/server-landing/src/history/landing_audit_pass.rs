@@ -265,12 +265,17 @@ mod tests {
 
     /// The board after one pass over a card delivered on `topics/x`.
     fn pass(repo: &Repo, status: &str, before: Option<LandingState>) -> Board {
+        pass_of(repo, status, before, repo.git(&["rev-parse", "topics/x"]))
+    }
+
+    /// The same, for a delivery commit whose branch may be gone.
+    fn pass_of(repo: &Repo, status: &str, before: Option<LandingState>, commit: String) -> Board {
         let card = AuditCard {
             project_id: "p".into(),
             status: status.into(),
             landing_state: before,
             delivery_branch: Some("topics/x".into()),
-            delivery_commit: Some(repo.git(&["rev-parse", "topics/x"])),
+            delivery_commit: Some(commit),
             frame: json!({ "id": "abcdef12-3" }),
         };
         let board = Board { card: RefCell::new(card.clone()), comments: RefCell::default(), frames: RefCell::default() };
@@ -316,9 +321,16 @@ mod tests {
         let repo = delivered("pass-unpushed");
         repo.git(&["update-ref", "refs/remotes/origin/main", "main"]);
         repo.git(&["merge", "-q", "--no-ff", "-m", "merge task abcdef12-3: x", "topics/x"]);
-        assert_eq!(state(&pass(&repo, "done", None)), Some(LandingState::Unpushed));
+        // Defect of Bun, reproduced: while the branch lives, local `main` is one of
+        // the "other branches" subtracted from its own commits (`listOwnCommits` with
+        // `mainRef` = origin/main), so nothing is left and the card reads as landed.
+        assert_eq!(state(&pass(&repo, "done", None)), Some(LandingState::Landed));
+        // Once the branch is pruned the delivery commit speaks: it is not pushed.
+        let delivery = repo.git(&["rev-parse", "topics/x"]);
+        repo.git(&["branch", "-q", "-D", "topics/x"]);
+        assert_eq!(state(&pass_of(&repo, "done", None, delivery.clone())), Some(LandingState::Unpushed));
         repo.git(&["update-ref", "refs/remotes/origin/main", "main"]);
-        assert_eq!(state(&pass(&repo, "review", None)), Some(LandingState::Landed));
+        assert_eq!(state(&pass_of(&repo, "review", None, delivery)), Some(LandingState::Landed));
     }
 
     #[test]
