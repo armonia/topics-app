@@ -22,6 +22,11 @@ const REAL_MONEY: Record<string, string> = {
   "client/src/lib/accountInsights.ts": "prepaid API credits left on an account",
 };
 
+/** Icons that draw money: lucide's receipt carries a dollar. The quota's is `Gauge`. */
+const MONEY_ICONS = /\b(\w*DollarSign|Receipt(Cent|Euro|Text)?|Banknote\w*|Coins|HandCoins|PiggyBank|Wallet\w*|\w*Euro|\w*Cent)\b/;
+const moneyIcons = (source: string) =>
+  [...source.matchAll(/import \{([^}]*)\} from ['"]lucide-react['"]/g)].flatMap((m) => m[1].split(",").map((n) => n.trim()).filter((n) => MONEY_ICONS.test(n)));
+
 /** On the server and in `shared/` the exception is the LINE: these files also write sentences. */
 const REAL_MONEY_LINES: Record<string, { line: RegExp; why: string }> = {
   "server/services/machine-providers.ts": { line: /currency: "EUR"/, why: "servers rented by the hour" },
@@ -102,6 +107,10 @@ describe("currency in the sentences the server writes", () => {
 describe("currency in the client", () => {
   test("no surface formats money outside the declared places", () => {
     expect([...found].filter(([f]) => !(f in REAL_MONEY)).flatMap(([, lines]) => lines)).toEqual([]);
+  });
+  test("no surface draws money", () => {
+    expect(files.flatMap((f) => moneyIcons(readFileSync(join(ROOT, f), "utf8")).map((n) => `${f} ${n}`))).toEqual([]);
+    expect(moneyIcons("import {\n  Clock, Coins, Receipt,\n  DollarSign as Price, CreditCard, Gauge,\n} from 'lucide-react';")).toEqual(["Coins", "Receipt", "DollarSign as Price"]);
   });
   test("every declared place still writes money", () => {
     const writes = (f: string) => MONEY.some((re) => re.test(readFileSync(join(ROOT, f), "utf8")));

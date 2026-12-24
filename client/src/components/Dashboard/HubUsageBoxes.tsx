@@ -5,7 +5,7 @@
  * the curve of the plans paying for themselves.
  */
 import { useState, type ReactNode } from 'react';
-import { Cpu, FolderOpen, PauseCircle, PiggyBank, UserRound } from 'lucide-react';
+import { Cpu, FolderOpen, PauseCircle, TrendingUp, UserRound } from 'lucide-react';
 import { useLocale } from '../../hooks/useT';
 import { meteredProviders, type QuotaWindow } from '../../lib/accountQuotas';
 import {
@@ -200,7 +200,7 @@ export function Saving({ usage, planCost, ratio, museTokens, quotaOf, tr }: {
   let curve: ReactNode = null;
   if (usage && planCost) curve = <SavingCurve usage={usage} planUsd={planCost.usd} tr={tr} />;
   return (
-    <Box testId="hub-usage-saving" icon={<PiggyBank size={13} />} title={tr('hubUsage.saving')} meta={tr('hubUsage.savingMeta')}>
+    <Box testId="hub-usage-saving" icon={<TrendingUp size={13} />} title={tr('hubUsage.saving')} meta={tr('hubUsage.savingMeta')}>
       <div className="grid grid-cols-2 gap-4 px-3 py-2.5 tabular-nums @max-2xl:grid-cols-1">
         <div>
           <div className="text-mini text-app-text-muted">{tr('hubUsage.savingClaude')}</div>

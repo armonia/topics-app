@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuotaShare } from '../../state/quotaRate';
 import {
-  AlertTriangle, BarChart3, Bot, CheckCircle, Clock, Coins, KeyRound, Loader, PiggyBank, Receipt, RefreshCw,
+  AlertTriangle, ArrowUpDown, BarChart3, Bot, CheckCircle, Clock, Gauge, KeyRound, Loader, RefreshCw, TrendingUp,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -180,13 +180,13 @@ export function HubUsageSection({ kpis, children }: { kpis: DashboardKPIs | null
         <UsageFilters usage={usage} filter={filter} days={days} onChange={setFilter} tr={tr} />
 
         <div data-testid="hub-usage-kpis" className="grid grid-cols-5 gap-2 @max-2xl:grid-cols-2">
-          <Kpi testId="hub-usage-kpi-tokens" icon={<Coins size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
+          <Kpi testId="hub-usage-kpi-tokens" icon={<ArrowUpDown size={14} />} top={tr('hubUsage.kpi.tokensTop')} label={tr(`hubUsage.kpi.tokens.${days}`)}
             value={usage ? <Tokens n={usage.totals.tokens} locale={locale} unit={tr('hubUsage.kpi.tokensUnit')} /> : null} />
-          <Kpi testId="hub-usage-kpi-list" icon={<Receipt size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
+          <Kpi testId="hub-usage-kpi-list" icon={<Gauge size={14} />} top={tr('hubUsage.kpi.listTop')} label={tr('hubUsage.kpi.list')}
             value={usage ? quotaOf(usage.totals.listUsd) : null} />
           <Kpi testId="hub-usage-kpi-paid" icon={<KeyRound size={14} />} label={tr('hubUsage.kpi.paid')}
             top={tr('hubUsage.kpi.paidTop')} value={planCost ? planCost.plans : null} />
-          <Kpi testId="hub-usage-kpi-saved" icon={<PiggyBank size={14} />} label={tr('hubUsage.kpi.saved')} good
+          <Kpi testId="hub-usage-kpi-saved" icon={<TrendingUp size={14} />} label={tr('hubUsage.kpi.saved')} good
             top={tr('hubUsage.kpi.savedTop')} value={ratioText} />
           <Kpi testId="hub-usage-kpi-muse" icon={<Bot size={14} />} top={tr('hubUsage.kpi.museTop')} label={tr('hubUsage.kpi.muse')} wide
             value={jobs === null ? null : <>{jobs}<small className="ml-0.75 text-mini font-normal text-app-text-muted">{tr('hubUsage.kpi.museUnit')}</small></>} />

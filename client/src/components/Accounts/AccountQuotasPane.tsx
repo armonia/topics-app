@@ -20,7 +20,7 @@ import { Button } from '../../ui/primitives/Button';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ArrowLeftRight, CloudOff, CreditCard, Image as ImageIcon, Info, KeyRound, Lock,
-  Pause, Play, Timer, Unlock, Wallet,
+  Pause, Play, Timer, Unlock,
 } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
@@ -474,7 +474,7 @@ function ApiKeys({ keys, run }: { keys: ApiKey[]; run: Run }) {
   return (
     <>
       <h2 className={SECTION_TITLE}>
-        <Wallet size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
+        <KeyRound size={13} aria-hidden="true" />{tr('accounts.keys')}<span className="font-normal tabular-nums">{keys.length}</span>
         <span className="ml-auto font-normal @max-2xl:ml-0 @max-2xl:w-full">{tr('accounts.keysOrder')}</span>
       </h2>
       <div className={LIST} data-testid="api-keys">
