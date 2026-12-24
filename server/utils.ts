@@ -28,6 +28,7 @@ import { migrateRootStateFiles } from "./lib/runtime-state";
 import { CONTEXT_FILES, instanceEntryPath } from "./lib/instance-files";
 import { observeCardFrame, type CardFrame } from "./services/card-outcome-wake";
 import { noteExternalWaitFrame } from "./attention/external-waits";
+import { noteCloseStateFrame } from "./close-state/service";
 import { knownProjectDirs, isInsideKnownProject, topicProjectPathsOf } from "./services/known-project-dirs";
 import { isInsideDir } from "./lib/path-containment";
 import { realPathForNewEntry } from "./lib/real-path";
@@ -560,6 +561,8 @@ export function createAppContext(baseDir: string): AppContext {
   function broadcast(message: OutboundMessage, exclude?: ServerWebSocket<WSData>) {
     const presentedMessage = presentTopicInOutboundMessage(message);
     devValidateOutbound(presentedMessage);
+    // Goals and pinned questions are announced through this door, not `broadcastToAll`.
+    try { noteCloseStateFrame(message as { type?: unknown }); } catch { /* a verdict must never break a broadcast */ }
     const payload = JSON.stringify(presentedMessage);
     // Era l'UNICA fan-out senza filtro degli ospiti, e portava roba d'oro:
     // `auth:pair-requested` con il `requestId` e il codice di chi sta entrando,
@@ -625,6 +628,7 @@ export function createAppContext(baseDir: string): AppContext {
     // A card or a mail wait changed: the chats that wait on them read their external waits again (BGVIS-11).
     // Every card transition (a park, a resume, its checks, a queued land) is announced with a `task:` frame.
     try { noteExternalWaitFrame(message as { type?: unknown; task?: unknown }); } catch { /* a wait's reading must never break a broadcast */ }
+    try { noteCloseStateFrame(message as { type?: unknown }); } catch { /* a verdict must never break a broadcast */ }
     const frame = presentedMessage as OutboundMessage & { topicId?: unknown; sessionKey?: unknown };
     // A topic frame reaches only the windows holding that topic. It goes through the same loop as
     // every other frame, so the guest rules below still decide what a guest receives.

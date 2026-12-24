@@ -13,6 +13,7 @@
  *  - `taskDispatcher` and `resumeCtx`, built in their own stage and assigned right after.
  */
 import type { PrWaits } from "../pr-waits/service";
+import type { CloseStates } from "../close-state/service";
 import type { ChatGoalLoop } from "../services/goal-continuation";
 import type { AnswerRelay } from "../lib/answer-relay";
 import type { PreviewManager } from "../services/preview-manager";
@@ -113,5 +114,7 @@ export const late = {
   mailRules: null as MailRules | null,
   /** The waits for a pull request event (card 162b9a37). */
   prWaits: null as PrWaits | null,
+  /** The close verdict of every open chat (`close-state/service.ts`). */
+  closeStates: null as CloseStates | null,
   resumeCtx: undefined as unknown as CtxRipresa,
 };
