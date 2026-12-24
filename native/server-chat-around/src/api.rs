@@ -1,73 +1,70 @@
-//! The public surface of the crate, one line of intent per entry. The wiring
-//! reads this file; the bodies live in the modules it re-exports.
+//! The public surface of the crate. The wiring reads this file and `ports`; the
+//! bodies live in the modules it re-exports.
 //!
 //! Rows and wire objects that Bun passes around as JSON stay `serde_json::Value`
-//! so that key order and unknown keys survive. Time is a parameter (`now_ms`),
-//! and everything owned by another part of the server is a trait of `ports`.
-//!
-//! First publication: signatures only. The bodies land module by module and
-//! this file turns into re-exports of them.
-
-use std::collections::HashMap;
-
-use serde_json::Value;
-use topics_server_core::rusqlite::Connection;
+//! so that key order and unknown keys survive. Time is a parameter, and
+//! everything owned by another part of the server is a trait of `ports`.
 
 // --- Questions to the person -------------------------------------------------
 
-/// An answer the model has not received yet (`answer-relay.ts`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct OwedAnswer {
-    pub session_key: String,
-    pub tool_call_id: String,
-    pub row_id: Option<String>,
-    pub content: String,
-}
+pub use crate::answer_relay::{owed_answer_of, AnswerRelay, Carry, FirstModelEvent, OwedAnswer};
+pub use crate::ask_answer_routing::{recent_active_rows, row_carrying_ask, row_carrying_tool, rows_carry_ask, AskRow};
+pub use crate::waiting_ask::waiting_ask_started_at;
 
-/// The owed answer of a stored question call, if it carries one.
-pub fn owed_answer_of(_call: &Value, _session_key: Option<&str>, _row_id: &str) -> Option<OwedAnswer> { todo!() }
-/// The id of the row that carries the open ask `tool_call_id`.
-pub fn row_carrying_ask(_rows: &[Value], _tool_call_id: &str) -> Option<String> { todo!() }
-/// When the question a row still waits on was asked (`waiting-ask.ts`).
-pub fn waiting_ask_started_at(_tool_calls_json: Option<&str>, _blocks_json: Option<&str>, _fallback_now_ms: i64, _live_only: bool) -> Option<i64> { todo!() }
+// --- Goals, plans and wakes --------------------------------------------------
 
-// --- Goals and plans ---------------------------------------------------------
-
-pub fn get_active_goal(_db: &Connection, _topic_id: &str) -> Result<Option<Value>, ApiError> { todo!() }
-pub fn list_goals(_db: &Connection, _topic_id: &str) -> Result<Vec<Value>, ApiError> { todo!() }
-pub fn set_goal(_db: &Connection, _topic_id: &str, _content: &str, _created_by: &str, _now_ms: i64) -> Result<Value, ApiError> { todo!() }
-pub fn close_goal(_db: &Connection, _goal_id: &str, _status: &str, _now_ms: i64) -> Result<Option<Value>, ApiError> { todo!() }
-pub fn promote_goal(_db: &Connection, _goal_id: &str, _now_ms: i64) -> Result<Option<Value>, ApiError> { todo!() }
-pub fn reopen_goal(_db: &Connection, _goal_id: &str, _now_ms: i64) -> Result<Option<Value>, ApiError> { todo!() }
-pub fn replace_steps(_db: &Connection, _goal_id: &str, _steps: &[Value], _now_ms: i64) -> Result<Vec<Value>, ApiError> { todo!() }
-pub fn goal_context_content(_goal: Option<&Value>) -> Option<String> { todo!() }
+pub use crate::goal_continuation::{background_of_turn, continuation_body, continuation_outcome, GoalContinuation};
+pub use crate::goals::{
+    close_goal, get_active_goal, get_goal, goal_context_content, goal_tools_hint_content, list_goals, promote_goal,
+    reopen_goal, replace_steps, set_goal, set_goal_loop, GoalError, LoopUpdate,
+};
+pub use crate::hook_continuation::{continue_after_turn_end_hook, goal_bought_turn, hook_chain_length, last_row_id_of};
+pub use crate::saving_hold::{format_until, panel_question, Intercept, SavingHold};
+pub use crate::subagent_wake::{
+    is_no_news_reply, is_urgent_result, result_wakes_parent, subagent_result_card, subagent_wake_text, SubagentWake,
+    SubagentWakeHub, WakeRequest,
+};
+pub use crate::user_row_marks::{answers_wake_row, repeated_row_marks, user_row_marks};
 
 // --- Tool results ------------------------------------------------------------
 
-/// Text of a failed tool call (`tool-finalize-status.ts`).
-pub fn failed_tool_text(_result: &str, _tool_name: Option<&str>) -> String { todo!() }
-/// Blocks without the outputs that move to `message_tool_outputs`, and those outputs by call id.
-pub fn split_tool_outputs(_blocks: &[Value]) -> Option<(Vec<Value>, HashMap<String, Value>)> { todo!() }
-/// Puts stored outputs back into blocks; the ids that were restored.
-pub fn restore_tool_outputs(_blocks: &mut [Value], _stored: &HashMap<String, Value>) -> Vec<String> { todo!() }
-/// Does a remembered grant answer this tool call without asking?
-pub fn decide_grant(_tool_name: &str, _patterns: &[String]) -> &'static str { todo!() }
+pub use crate::media_ownership::attribute_media;
+pub use crate::media_size::MediaSizer;
+pub use crate::reattach_merge::{merge_reattached_row, replayed_view};
+pub use crate::tool_finalize_status::{failed_tool_text, tool_outcome_at_turn_end};
+pub use crate::tool_grants::{add_tool_grant, decide_grant, decide_grant_for_tool, list_tool_grants, remove_tool_grant};
+pub use crate::tool_output_store::{
+    backfill_tool_outputs_tick, blocks_column, restore_blocks_json, restore_tool_outputs, split_tool_outputs,
+    write_split_row, Backfill,
+};
 
-// --- Commands ----------------------------------------------------------------
+// --- Commands and routes -----------------------------------------------------
 
-/// The entries of the slash command menu.
-pub fn slash_menu_entries(_provider: Option<&str>, _session_key: Option<&str>, _project_path: Option<&str>, _cwd: &str, _home: &str) -> Vec<Value> { todo!() }
-/// What `/clear` does on this provider: `reset`, `in-band` or `none`.
-pub fn clear_action_for(_can_reset: bool, _can_send: bool) -> &'static str { todo!() }
+pub use crate::autoname::{handle_auto_name, run_naming};
+pub use crate::browser_bridge::BrowserBridge;
+pub use crate::claude_pane_args::claude_pane_args;
+pub use crate::clear_policy::{clear_action_for, ClearAction};
+pub use crate::command_routing::{declared_provider_name, fallback_model_for, reasoning_elsewhere_message};
+pub use crate::control_tools::{control_tools, dispatch_control_tool_call, is_control_tool, ControlToolError};
+pub use crate::live_work::{live_children_of, live_work_of};
+pub use crate::outbound::{google_call_writes, handle_outbound, payload_digest};
+pub use crate::person_key::{handle_person_key, person_key_changed, person_key_enroll_requested};
+pub use crate::slash_command_menu::{describe_slash_file, slash_menu_entries};
+pub use crate::subagent_processes::subagent_processes;
 
-// --- Closing notices ---------------------------------------------------------
+// --- Closing notices and the life of a turn ----------------------------------
 
-pub fn crashed_turn_notice(_row: Option<&Value>, _error: &str) -> Option<String> { todo!() }
-pub fn send_failure_notice(_row: Option<&Value>, _error: &str) -> Option<String> { todo!() }
+pub use crate::channel_recall::ChannelRecall;
+pub use crate::closed_outside::{end_reattach_leg, finalize_stale_row, relight_reattached_row};
+pub use crate::crashed_turn_notice::{crashed_turn_notice, send_failure_notice};
+pub use crate::gateway_sse_consumer::GatewaySseProcessor;
+pub use crate::quiescence::{describe_in_flight, quiescence_verdict, unrecoverable_holders, SharedWait};
+pub use crate::stall_detector::{arm_stall_detector, StallDetector};
+pub use crate::subagent_watch::SubagentWatcher;
 
 // --- Errors ------------------------------------------------------------------
 
-/// What a function of this crate refuses, with the message Bun throws.
+/// What `utils::match_route` refuses, with the message Bun throws.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApiError(pub String);
 
