@@ -41,6 +41,12 @@ mod machine;
 
     vec![Box::new(files_slice::Files::default()), Box::new(machine::Machine::default())]
     vec![Box::new(files_slice::Files::default()), Box::new(topics_server_agents::slice::Agents)]
+#[path = "mcp_slice.rs"]
+mod mcp_slice;
+
+    let mut slices: Vec<Box<dyn Slice>> = vec![Box::new(files_slice::Files::default())];
+    slices.extend(mcp_slice::wired());
+    slices
 }
 
 pub struct Enabled {
