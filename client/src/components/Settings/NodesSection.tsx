@@ -8,6 +8,7 @@
  * (MACHINE-02); a request from another computer asks for a folder and an
  * identity (`RemoteNodeRequests`).
  */
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { Server } from 'lucide-react';
 import { useT } from '../../hooks/useT';

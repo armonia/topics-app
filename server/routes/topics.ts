@@ -303,7 +303,7 @@ export function createTopicsRouter(
 
   // Auto-naming endpoint extracted to its own router  // Auto-naming endpoint extracted to its own router; it needs two closure
   // helpers injected (they close over this scope), so it's instantiated here.
-  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages });
+  const autoNameRouter = createAutoNameRouter(ctx, { resolveProvider, detectProjectPathFromMessages, bindTopicToProject });
   const transcriptImportRouter = createTranscriptImportRouter(ctx);
   const historyRouter = createHistoryRouter(ctx, { matchHistoryRoute, providerForSessionKey });
   // Il rovescio dello sfoltimento di `/api/history`: la riga di tool arriva col

@@ -42,7 +42,7 @@
 
 ## 4. Sidebar (sottocard «sidebar»)
 - [ ] 4.1 LAYOUT-USAB-05 tre tile uguali
-- [ ] 4.2 LAYOUT-USAB-08 ora sulla riga del titolo
+- [x] 4.2 LAYOUT-USAB-08 ora sulla riga del titolo
 - [ ] 4.3 LAYOUT-USAB-09 figlio sotto il genitore
 
 ## 5. File (sottocard «file»)

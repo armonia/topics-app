@@ -16,9 +16,8 @@ import { getDatabase } from "../db";
 import { endedSubagents, lastUnreportedTurn, runningSubagents } from "../lib/subagent-store";
 import { childPhase } from "../lib/subagent-runtime";
 import { liveWorkRows, endedTtlMs } from "../lib/live-work";
-import type { EstimateBasis } from "../../shared/task-countdown";
-import { childEstimate, cliChildWeight, nativeChildWeight } from "../lib/child-weight";
-import { getSubagent } from "../lib/subagent-store";
+import { cliChildWeight, nativeChildWeight } from "../lib/child-weight";
+import { getSubagent, subagentPlan } from "../lib/subagent-store";
 import { summarizeToolInput } from "../services/task-dispatcher";
 import { liveCommandsOf } from "./processes";
 import { liveCliChildren } from "./terminal";
@@ -77,23 +76,18 @@ export function liveWorkOf(ctx: AppContext, topic: Pick<Topic, "id" | "sessionKe
 }
 
 /**
- * Each agent row with what it weighs and how long a child of its kind takes,
- * both from what the server already measured (see `lib/child-weight.ts`). A
+ * Each agent row with what it weighs (`lib/child-weight.ts`) and the estimate
+ * it left with. A
  * row with nothing measured keeps no field: the strip then draws neither.
  */
 function withWeight(db: ReturnType<typeof getDatabase>, rows: LiveWorkRow[]): LiveWorkRow[] {
-  const estimate = new Map<string, EstimateBasis | undefined>();
-  const estimateOf = (runtime: "topics" | "claude-code") => {
-    if (!estimate.has(runtime)) estimate.set(runtime, childEstimate(db, runtime));
-    return estimate.get(runtime);
-  };
   return rows.map((r) => {
     if (r.kind !== "agent") return r;
     const child = getSubagent(db, r.id);
     if (!child) return r;
     const weight = (child.runtime === "topics" ? nativeChildWeight(db, child) : cliChildWeight(child)) ?? undefined;
-    const estimate = r.state === "ended" ? undefined : estimateOf(child.runtime);
-    return { ...r, ...(weight ? { weight } : {}), ...(estimate ? { estimateMs: estimate.departureMs, estimateHistoryMs: [...estimate.historyMs] } : {}) };
+    const estimate = r.state === "ended" ? null : subagentPlan(db, r.id);
+    return { ...r, ...(weight ? { weight } : {}), ...(estimate ? { estimate } : {}) };
   });
 }
 
