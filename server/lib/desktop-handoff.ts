@@ -22,11 +22,16 @@ const FRAME_ANCESTORS = "frame-ancestors 'self' tauri://localhost http://tauri.l
 /**
  * The app shell as sent to one navigation: no foreign page may frame it, and a
  * navigation that started on a Topics page is stamped so it stays in the browser.
+ * `rev` is the bundle the page is made of: by it the service worker knows, without
+ * reading the page, whether its offline copy is still the current one (SWCACHE-01).
  */
-export function appShellResponse(req: Request, html: string): Response {
+export function appShellResponse(req: Request, html: string, rev: string): Response {
   const inside = req.headers.get("sec-fetch-site") === "same-origin";
   return new Response(inside ? html.replace("<head>", `<head><meta name="${FROM_TOPICS_META}">`) : html, {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": FRAME_ANCESTORS },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": FRAME_ANCESTORS,
+      ...(rev && { "X-Bundle-Rev": rev }),
+    },
   });
 }
 

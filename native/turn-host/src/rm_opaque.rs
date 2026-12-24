@@ -6,7 +6,7 @@ use crate::js_path::{from_bash, relative, resolve, resolve_abs};
 use crate::rm_guard::parts_of;
 use crate::shell_lexer::{Part, Word};
 
-const OPAQUE_VARIABLE: &str = "$__opaque__";
+pub const OPAQUE_VARIABLE: &str = "$__opaque__";
 
 /// `opaqueParts`: text bash reads again as arithmetic or as a pattern (arithmetic,
 /// indexes, slices, replacements). The code in it is judged; with rm in the word it is refused all the same.
