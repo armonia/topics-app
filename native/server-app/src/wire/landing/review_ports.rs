@@ -1008,8 +1008,9 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn without_the_ci_phase_the_land_is_named_and_held() {
         let (app, folder) = app("no-phase");
-        assert!(app.services.find::<CiPhase>().is_none(), "the review wiring registers it now: this test needs an app without it");
-        let host = host(&app);
+        // The review wiring registers a phase: this app has none.
+        let bare = Arc::new(App { ctx: app.ctx.clone(), root: folder.clone(), port: 1, services: crate::Registry::default() });
+        let host = LandingHost { app: Arc::downgrade(&bare), ..host(&app) };
         assert_eq!(missing(&host).as_deref(), Some(PHASE));
         let held = tokio::task::spawn_blocking(move || {
             let ports = ReviewPorts::new(host);
@@ -1037,45 +1038,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
-    /// `#[async_trait]` by hand: this crate does not depend on `async-trait`.
-    macro_rules! asynk {
-        (fn $name:ident<$($lt:lifetime),*>(&$s:lifetime $me:ident $(, $arg:ident: $ty:ty)*) -> $out:ty $body:block) => {
-            fn $name<$s, $($lt,)* 'future>(&$s $me $(, $arg: $ty)*) -> Pin<Box<dyn Future<Output = $out> + Send + 'future>>
-            where
-                $s: 'future,
-                $($lt: 'future,)*
-                Self: 'future,
-            {
-                Box::pin(async move $body)
-            }
-        };
-    }
-
-    /// The doors of a board whose CI phase can run; nothing here lands.
-    struct OpenDoors;
-
-    impl ci::Lands for OpenDoors {
-        fn offers(&self) -> ci::Offers {
-            ci::Offers { integration_repo: true, ..ci::Offers::default() }
-        }
-        asynk!(fn turn_is_live<'a>(&'z self, _task: &'a ci::Task) -> bool { true });
-        asynk!(fn land_direct<'a, 'b, 'c>(&'z self, _p: &'a str, _t: &'b str, _o: &'c ci::LandOptions) -> Value { json!({ "error": "no" }) });
-        asynk!(fn mark_land_pending<'a>(&'z self, _t: &'a str) -> () {});
-        asynk!(fn when_landed<'a>(&'z self, _t: &'a str) -> Option<ci::Got<Value>> { None });
-        asynk!(fn land_status<'a>(&'z self, _t: &'a str) -> Option<ci::LandStatus> { None });
-        asynk!(fn try_auto_land<'a, 'b>(&'z self, _p: &'a str, _t: &'b str) -> ci::Got<()> { Err("no".into()) });
-        asynk!(fn integration_repo<'a>(&'z self, _t: &'a str) -> Option<String> { None });
-        asynk!(fn merge_queue_mode<'a>(&'z self, _t: &'a str) -> ci::Got<String> { Ok("unknown".into()) });
-        asynk!(fn landed_by_pull_request<'a, 'b>(&'z self, _t: &'a str, _c: &'b str) -> ci::Got<bool> { Ok(false) });
-        asynk!(fn files_between<'a, 'b, 'c>(&'z self, _t: &'a str, _f: &'b str, _to: &'c str) -> Option<Vec<String>> { None });
-        asynk!(fn resume<'a, 'b>(&'z self, _t: &'a str, _m: &'b str) -> ci::Got<()> { Err("no".into()) });
-        asynk!(fn enter_todo<'a, 'b>(&'z self, _p: &'a str, _t: &'b str) -> () {});
-    }
-
-    impl ci_api::MainCi for OpenDoors {
-        asynk!(fn port<'a>(&'z self, _p: &'a str) -> Option<Arc<dyn ci_api::MainCiPort>> { None });
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn a_board_with_a_ci_phase_takes_the_land_in() {
         let (app, folder) = app("phase");
@@ -1087,24 +1049,6 @@ mod tests {
                  VALUES ('t1', 'p', 'x', 'x', 'x', 'topics/card', 'abcdef1234567', 'review');"#,
         )
         .unwrap();
-        let review = app.services.get::<ReviewHost>();
-        let queue = review.clone();
-        app.services.put(Arc::new(CiPhase::new(ci_api::CiPhaseDeps {
-            db: app.ctx.db.clone(),
-            board: review.clone(),
-            rounds: review.clone(),
-            claims: review.clone(),
-            path: review.clone(),
-            lands: Arc::new(OpenDoors),
-            integration: review.clone(),
-            contract: review.clone(),
-            models: review,
-            main_ci: Arc::new(OpenDoors),
-            pictures: None,
-            publish: Arc::new(|_| {}),
-            queue: Arc::new(move |_| queue.clone() as Arc<dyn ci::IntegrationQueue>),
-            collect_ms: None,
-        })));
         let host = host(&app);
         let taken = tokio::task::spawn_blocking(move || {
             let ports = ReviewPorts::new(host);
