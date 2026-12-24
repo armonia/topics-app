@@ -6,11 +6,11 @@ import { seedTranscript } from "./helpers/seed-transcript";
 import { wheelUpUntilVisible } from "./helpers/wheel-scroll";
 import { splitViaContextMenu } from "./helpers/layout";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { projectIdForPath } from "../../shared/board";
 import { COLUMN_PAGE } from "../../client/src/lib/boardOrder";
 import { hermetic } from "./fixtures/hermetic";
 import { closeProfileMenu, openColumnViewMenu } from "./helpers/open-perf-panel";
 import { mkdirSync } from "fs";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -19,13 +19,14 @@ hermetic(test);
 const MESSAGE_COUNT = 2_000;
 const DOM_BUDGET = 5_000;
 const PROJECT_PATH = canonicalTmpDir("e2e-dom-node-budget");
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const topicIds: string[] = [];
 const archiveProjectPaths: string[] = [];
 const taskIds: string[] = [];
 let topic = { id: "", name: "", sessionKey: "" };
 
 async function createTask(request: Parameters<typeof createTopic>[0], status: "backlog" | "todo" | "review" | "done", index: number) {
+  await ensureBoardProject(request, PROJECT_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
     data: { text: `DOM budget ${status} ${index}`, status: "backlog" },
   });

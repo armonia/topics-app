@@ -438,7 +438,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       if (policy) {
         const after = deps.svc.get(taskId)?.task;
@@ -502,7 +501,7 @@ export function createResume(ctx: DispatcherCtx) {
       try { idleMin = deps.svc.getBoardSettings(t.projectId).dispatchIdleMin; } catch { /* default */ }
       const t0 = Date.now();
       const usage0 = ctx.usage.anchorUsage(taskId, sessionKey, t.model ?? null);
-      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null);
+      ctx.usage.startLiveTurn(t, sessionKey, t0, usage0, t.model ?? null, true);
       let turnEnd: TurnEndInfo | undefined;
       try {
         turnEnd = (await runWithDelegatedDeadline({
@@ -521,7 +520,6 @@ export function createResume(ctx: DispatcherCtx) {
       ctx.usage.bookUsageFloor(taskId, sessionKey, t.model ?? null);   // prima della guardia: vedi launch
       if (!ctx.runs.ownsRun(taskId, runId)) return; // buried mid-turn (see launch)
       ctx.usage.endLiveTurn(taskId);
-      ctx.usage.recordTurnMs(taskId, t0);
       ctx.turnEnd.onTurnEnd(taskId, Date.now() - t0, turnEnd);
       // The adopted turn was opened by a launch that died with the old server,
       // so nobody else closes its attempt. Left `running`, it reads as a live
