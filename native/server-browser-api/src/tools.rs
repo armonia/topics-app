@@ -325,3 +325,38 @@ pub async fn screenshot<'a>(deps: &'a Deps<'a>, id: &'a str, full_page: bool) ->
     let path = write_agent_screenshot(deps, &bytes, id, "jpg").map_err(|e| e.to_string())?;
     Ok(json!({ "format": "jpeg", "path": path, "bytes": bytes.len(), "viewport": viewport }))
 }
+
+/// `browser_point`: ask the vision model where it is, click the first answer.
+pub async fn point<'a>(deps: &'a Deps<'a>, id: &'a str, description: &str) -> Answer {
+    let _lock = Lock::take(deps, id);
+    let options = ShotOptions { format: Some("jpeg".into()), quality: Some(70.0), full_page: None };
+    let bytes = deps.engine.screenshot(id, options).await?;
+    let viewport = deps.engine.viewport(id).await?;
+    let image = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let found = deps.vision.point_object(id, &image, description, &viewport).await?;
+    if found.get("error").is_some() {
+        return Ok(found);
+    }
+    let Some(target) = found["points"].get(0) else {
+        return Ok(json!({ "error": format!("browser_point: Moondream returned no candidates for \"{description}\". Try a more specific description, or use browser_observe.") }));
+    };
+    deps.engine.dispatch_input(id, "click", json!({ "x": target["x"], "y": target["y"] })).await?;
+    Ok(json!({ "clicked": true, "point": target }))
+}
+
+/// `browser_read_screen`: the screenshot as words, never as pixels.
+pub async fn read_screen<'a>(deps: &'a Deps<'a>, id: &'a str, question: Option<&str>, full_page: bool) -> Answer {
+    let _lock = Lock::take(deps, id);
+    let options = ShotOptions { format: Some("jpeg".into()), quality: Some(70.0), full_page: Some(full_page) };
+    let bytes = deps.engine.screenshot(id, options).await?;
+    let image = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let seen = deps.vision.describe_image(id, &image, question).await?;
+    if seen.get("error").is_some() {
+        return Ok(seen);
+    }
+    let mut out = json!({ "vision": seen["text"] });
+    if let Some(question) = question {
+        out["question"] = question.into();
+    }
+    Ok(out)
+}
