@@ -572,6 +572,7 @@ pub(crate) fn follow_status(call: &Call, project_id: &str, task_id: &str, prev: 
 }
 
 /// The coordinator's PATCH: the agent transition path, board and actor resolved server side.
+#[allow(clippy::too_many_arguments)] // the arguments of `patchGlobalOrchestratorTask`
 pub(crate) fn patch_global_orchestrator_task(
     call: &mut Call,
     task_id: &str,
