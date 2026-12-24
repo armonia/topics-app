@@ -546,6 +546,7 @@ impl Subagents {
                 fn note_subagent_wait_changed(&self, _: Option<&str>) {}
             }
             rows::insert_subagent(c, &Quiet, &row, &at);
+            crate::estimate::write_estimate(c, &row.id, row.runtime.as_deref());
             Ok(())
         });
         server.wait_changed(key);

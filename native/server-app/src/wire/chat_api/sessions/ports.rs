@@ -41,6 +41,7 @@ use topics_server_chat::external::shared_chat_find::{self, ChatFindHit, ChatFind
 use topics_server_chat::external::shared_chat_move::ChatDestination;
 use topics_server_chat::external::{chat_fork, chat_fork_store, chat_move, chat_tools, shared_chat_fork};
 use topics_server_chat::resume::side_question;
+use topics_server_chat::checks::permission_policy;
 use topics_server_chat::ports::{SideHost, SideTopic, AdoptedChat, ChatMoveHost, DirectProviders, MachineMarks, OrchestratorHost, SessionControlHost, SubagentRow};
 use topics_server_chat::turn::turn_body_flush::TurnBodyFlushers;
 use topics_server_chat::turn::turn_ledger::TurnLedger;
@@ -327,14 +328,14 @@ impl MovePorts for Ports<'_> {
     fn canonical_project_path(&self, path: &str) -> String {
         topics_server_shared::server::canonical_project_path::canonical_project_path(path, &self.host.ctx.home.to_string_lossy())
     }
-    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value) -> Value {
+    fn move_chat(&self, actor: &Value, topic_id: &str, to: &Value, may_widen: bool) -> Value {
         let text = |k: &str| actor[k].as_str().unwrap_or_default().to_string();
         let actor = match actor["kind"].as_str() {
             Some("agent") => chat_move::MoveActor::Agent { session_key: text("sessionKey") },
             _ => chat_move::MoveActor::Person { label: text("label") },
         };
         let Some(db) = self.host.open_reader() else { return Value::Null };
-        match chat_move::move_chat(&db, self, &actor, topic_id, &ChatDestination::from_json(to), &now_iso()) {
+        match chat_move::move_chat(&db, self, &actor, topic_id, &ChatDestination::from_json(to), may_widen, &now_iso()) {
             Ok(m) => json!({ "ok": true, "topic": m.topic, "undo": m.undo.to_json(), "changed": m.changed }),
             Err(e) => json!({ "ok": false, "status": e.status, "error": e.error, "code": e.code }),
         }
@@ -565,6 +566,9 @@ impl SessionControlHost for Ports<'_> {
     fn count_topics(&self) -> i64 {
         self.host.read(topic_rows::count_topics).unwrap_or(0)
     }
+    fn child_policy_pin(&self, parent_policy: Option<&str>, parent_project: Option<&str>, child_project: Option<&str>) -> Option<&'static str> {
+        self.host.read(|db| Ok(permission_policy::child_policy_pin(db, parent_policy, parent_project, child_project))).flatten()
+    }
     fn live_topics(&self) -> Vec<Value> {
         let filter = topic_rows::Filter { archived: Some(false), list_shape: false };
         let data = self.host.read(|db| topic_rows::load_topics(db, &Codec, filter)).unwrap_or(Value::Null);
@@ -615,7 +619,10 @@ impl SessionControlPorts for Ports<'_> {
         let known = projects::known_project_paths(&ports, &db).map_err(|e| e.to_string())?;
         drop(db);
         let (name, home) = (name.to_string(), self.host.ctx.home.to_string_lossy().into_owned());
-        let done = self.host.write(move |db| Ok(project_path_resolver::scaffold_new_project(&ProjectIds, Some(db), &name, &workspace, &home, &known)));
+        // A registration nobody signs: a chat it would loosen is pinned to the policy it had.
+        let done = self.host.write(move |db| {
+            Ok(permission_policy::write_keeping_policies(db, || project_path_resolver::scaffold_new_project(&ProjectIds, Some(db), &name, &workspace, &home, &known)))
+        });
         done.ok_or("the database refused the write")?.map(|made| (made.dir, made.exists))
     }
     fn bind_topic_to_project(&self, topic_id: &str, dir: &str, focus: bool, gesture: bool) -> bool {

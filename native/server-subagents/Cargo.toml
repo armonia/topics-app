@@ -17,6 +17,7 @@ topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 topics-server-native-agent = { path = "../server-native-agent" }
 topics-server-shared = { path = "../server-shared" }
+topics-server-tasks = { path = "../server-tasks" }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

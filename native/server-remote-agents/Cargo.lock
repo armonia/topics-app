@@ -3825,6 +3825,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "topics-server-agents"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "libc",
+ "regex",
+ "reqwest",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+ "topics-server-core",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "topics-server-agents-around"
 version = "0.1.0"
 dependencies = [
@@ -3865,6 +3881,7 @@ name = "topics-server-chat"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "getrandom 0.3.4",
  "indexmap",
  "regex",
@@ -3907,6 +3924,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "topics-server-chat",
  "topics-server-core",
  "uuid",
 ]
@@ -3984,6 +4002,9 @@ dependencies = [
  "regex",
  "rusqlite",
  "serde_json",
+ "topics-server-agents",
+ "topics-server-prompt",
+ "topics-server-shared",
  "ureq",
  "windows-sys 0.61.2",
 ]
@@ -4042,6 +4063,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "futures-util",
  "getrandom 0.3.4",
  "iana-time-zone",
  "icu_collator",
@@ -4051,6 +4073,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+ "topics-server-shared",
  "url",
 ]
 

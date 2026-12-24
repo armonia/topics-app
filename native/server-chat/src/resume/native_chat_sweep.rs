@@ -1,6 +1,7 @@
 //! `server/services/native-chat-sweep.ts`: removes the checkouts of native
 //! chats that are idle, clean and pushed.
 
+use super::worktree_salvage::salvage_checkout;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -114,6 +115,12 @@ pub fn sweep_native_chat_checkouts(git: &dyn Checkouts, locks: &NativeChatLocks,
         }
         // The judgement took a while: a turn may have started. Decide again under the lock.
         let outcome = locks.with_lock(&name, || {
+            if git.list_only() {
+                return Some("list-only");
+            }
+            if let Some(why) = salvage_checkout(git, &path, &repo) {
+                return Some(why);
+            }
             if locks.last_claim(&name) >= run_start {
                 return Some("claimed");
             }
@@ -145,6 +152,10 @@ impl NativeChatSweeper {
 
     /// `None` when it is not yet time, or a run is going.
     pub fn maybe_sweep(&self, git: &dyn Checkouts, locks: &NativeChatLocks, live: &dyn Fn() -> Vec<String>, options: SweepOptions) -> Option<SweepReport> {
+        // Before the clock: the first round after the switch goes to `remove` does not wait an hour.
+        if git.list_only() {
+            return None;
+        }
         let now = options.now_ms.unwrap_or_else(|| now_ms() as f64);
         // Held for the whole run: a second caller finds it taken.
         let mut last = self.last.try_lock().ok()?;

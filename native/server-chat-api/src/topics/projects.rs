@@ -1,5 +1,6 @@
 //! `server/routes/topics-projects.ts`: binding a chat to a project folder.
 
+use topics_server_chat::checks::permission_policy::{legacy_autonomy_for_policy, policy_looseness};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -218,7 +219,16 @@ pub fn bind_topic_to_project(
         return false;
     }
     let moved = topic["projectPath"].as_str() != Some(target_dir);
+    // Nobody signed this bind (an agent or a heuristic asks for it): the chat keeps the
+    // policy it had when the new project would hand it a looser one.
+    let before = moved.then(|| ports.effective_policy(&topic)).flatten();
     js::set(&mut topic, "projectPath", Some(json!(target_dir)));
+    if let Some(kept) = before {
+        if ports.effective_policy(&topic).is_some_and(|after| policy_looseness(after) > policy_looseness(kept)) {
+            js::set(&mut topic, "permissionPolicy", Some(json!(kept)));
+            js::set(&mut topic, "autonomyLevel", Some(json!(legacy_autonomy_for_policy(kept))));
+        }
+    }
     if ports.list_topic_in_project(&mut topic, gesture) || moved {
         js::set(&mut topic, "updatedAt", Some(json!(iso_time(ports.now_ms()))));
         ports.save_topic(&topic);
