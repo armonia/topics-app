@@ -1,0 +1,32 @@
+[package]
+name = "topics-server-machine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Machine, usage and dashboards of the Topics server (slice S7 of the Rust port), without a transport."
+
+[dependencies]
+form_urlencoded = "1"
+# The order of `localeCompare`, which is how Bun sorts model, account and folder names.
+icu_collator = "2"
+# Time zones by name, on the three systems (the zone database is bundled where the system has none).
+jiff = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# Same version and build as the other server crates: one SQLite in the binary.
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true
