@@ -303,6 +303,12 @@ fn blockers_refuse_the_whole_restore() {
     assert_eq!((status, &body["blockedBy"]), (409, &json!("turn-in-progress")), "{body}");
     assert_eq!(chat.repo.read("a").unwrap(), "turn");
     chat.db.execute("DELETE FROM messages", []).unwrap();
+    // The same before a row of it exists: the host has the stream open.
+    let body = json!({ "commit": before }).to_string();
+    let request = Request { method: "POST", path: "/api/topics/t/turn-checkpoints/restore", query: "", body: body.as_bytes(), device_id: None };
+    let reply = crate::write_while(&chat.env, &chat.db, &request, &|session| session == "s").unwrap().reply;
+    assert_eq!((reply.status, &reply.body["blockedBy"]), (409, &json!("turn-in-progress")));
+    assert_eq!(chat.repo.read("a").unwrap(), "turn");
 
     // A turn whose end was never recorded.
     let lost = chat.snap("before");
@@ -327,6 +333,8 @@ fn a_bad_body_or_chat_changes_nothing() {
         assert_eq!(chat.post("turn-checkpoints/restore", body).0, 400, "{body}");
     }
     assert_eq!(chat.call("POST", "/api/topics/none/turn-checkpoints/plan", "{}").0, 404);
+    assert_eq!(chat.call("POST", "/api/topics/..%2Fnone/checkpoints", "{}").0, 404);
+    assert_eq!(chat.call("GET", "/api/topics/..%2Fnone/checkpoints", "").0, 400, "an id is never a path");
     assert_eq!(chat.post("checkpoints/9/rollback", "").0, 404);
     assert_eq!(chat.post("checkpoints/-1/rollback", "").0, 404);
     chat.db.execute("UPDATE topics SET project_path = NULL", []).unwrap();
