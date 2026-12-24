@@ -29,7 +29,7 @@ use topics_server_chat_api::api::{
 };
 use topics_server_chat_api::intake::finish_scope;
 use topics_server_chat_api::ports::StreamPorts;
-use topics_server_core::{Caller, Ctx, Reply};
+use topics_server_core::{Caller, Ctx, Reply, Role};
 use topics_server_prompt::{assemble_turn_context, ProviderChatMessage, TurnInput as ContextInput};
 use topics_server_providers::{Handler, Provider, SendOptions, StreamEvent};
 
@@ -107,6 +107,7 @@ struct Asked {
     headers: HeaderMap,
     loopback: bool,
     device: Option<String>,
+    guest: bool,
 }
 
 async fn chat_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
@@ -115,9 +116,10 @@ async fn chat_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
     let caller: Option<&Caller> = head.extensions.get::<Caller>();
     let loopback = caller.unwrap_or(&ctx.caller).is_loopback();
     let device = caller.unwrap_or(&ctx.caller).device.clone();
+    let guest = caller.unwrap_or(&ctx.caller).role == Some(Role::Guest);
     let idempotency_header = head.headers.get("x-idempotency-key").and_then(|v| v.to_str().ok()).map(str::to_string);
     let request = ChatRequest { body: serde_json::from_slice(&bytes).ok(), idempotency_header, ..ChatRequest::default() };
-    run_chat(app, request, Asked { headers: head.headers, loopback, device }).await
+    run_chat(app, request, Asked { headers: head.headers, loopback, device, guest }).await
 }
 
 /// Starts the turn on its own thread and returns as soon as there is an answer.
@@ -133,7 +135,7 @@ struct Again(Arc<App>);
 
 impl Route for Again {
     async fn post(&self, request: ChatRequest) -> Result<api::Answer, String> {
-        let asked = Asked { headers: HeaderMap::new(), loopback: true, device: None };
+        let asked = Asked { headers: HeaderMap::new(), loopback: true, device: None, guest: false };
         let response = run_chat(self.0.clone(), request, asked).await;
         let status = response.status().as_u16();
         let sse = response.headers().get(header::CONTENT_TYPE).is_some_and(|v| v == "text/event-stream");
@@ -194,7 +196,7 @@ async fn send(provider: Arc<dyn Provider>, handler: Option<Handler>, plan: SendP
 }
 
 async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot::Sender<Response>) {
-    let ports = match Ports::new(app.clone(), asked.headers, asked.loopback, asked.device) {
+    let ports = match Ports::new(app.clone(), asked.headers, asked.loopback, asked.device, asked.guest) {
         Ok(ports) => ports,
         Err(error) => return drop(answer.send(respond(api::Answer::Thrown(error)))),
     };
@@ -314,7 +316,7 @@ async fn abort_route(app: Arc<App>, ctx: Ctx, req: Request) -> Response {
 
 async fn abort(app: Arc<App>, headers: HeaderMap, loopback: bool, device: Option<String>, bytes: Bytes) -> Response {
     let done = tokio::task::spawn_blocking(move || {
-        let ports = Ports::new(app, headers.clone(), loopback, device)?;
+        let ports = Ports::new(app, headers.clone(), loopback, device, false)?;
         topics_server_chat_api::sessions::abort::abort(&ports, "POST", "/api/chat/abort", &headers, &bytes)
             .map(|answer| answer.into_response())
             .ok_or_else(|| "the abort route did not answer".to_string())
