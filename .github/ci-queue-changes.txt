@@ -201,6 +201,6 @@ push: ink-budget step Frame and idle budgets (limited resources, 1 CPU and 2 GB)
 merge_group: gates step Server contract (HTTP, WebSocket, SSE) runs differently
 push: gates step Server contract (HTTP, WebSocket, SSE) runs differently
 
-# RUSTSRV-03: the access gate crate is tested on the queue and on push too (one added check, nothing removed).
+# RUSTSRV-04: the access gate crate is tested on the queue and on push too (one added check, nothing removed).
 merge_group: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
 push: gates step Access gate in Rust, on the truth table of the Bun gate runs differently
