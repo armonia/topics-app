@@ -266,8 +266,7 @@ pub fn handle<H: Host>(state: &State, host: &H, req: &Request) -> Option<Reply> 
             }
             match req.param("harness").as_deref().unwrap_or("claude-code") {
                 "claude-code" => Some(startup_response(&state.startups, home, session.as_deref()).unwrap_or_else(broken)),
-                // Measured from state Bun holds.
-                "topics" | "codex" | "jcode" => None,
+                other @ ("topics" | "codex" | "jcode") => Some(crate::harnesses::response(host, other, session.as_deref())),
                 _ => Some(fail(400, "unknown harness")),
             }
         }
