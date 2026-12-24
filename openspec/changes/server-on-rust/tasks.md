@@ -40,7 +40,7 @@ e le stime successive si correggono. Le righe di `core` sono stimate a parte.
 | S3 | File e git | 3.414 | 56 (20) | 2 |
 | S4 | Hub WebSocket dell'app | 3.442 | 0 (0) | 2 |
 | S5 | Terminali | 4.278 | 34 (4) | 2 |
-| S6 | Persona e impostazioni | 10.380 | 121 (35) | 4 |
+| S6 | Persona e impostazioni | 10.380 | 121 (37) | 4 |
 | S7 | Macchina, consumi, cruscotti | 5.991 | 50 (23) | 3 |
 | S8 | Agenti, contesto, memoria, MCP, voce | 6.892 | 76 (32) | 3 |
 | S9 | Progetti, worktree, nodi | 6.266 | 69 (13) | 3 |
@@ -61,9 +61,12 @@ Il port di S1 aspetta l'unione della PR #5282.
 - [ ] Bun riceve l'indirizzo vero del chiamante solo dal front (canale privato o
       segreto per avvio); da chiunque altro lo ignora. I casi LAN di
       `boundary.test.ts` sono verdi.
-- [ ] Nuovi casi: SSE di `/api/chat` consegnato pezzo per pezzo, frame binari
-      del terminale, compressione verso un dispositivo appaiato, TLS, listener
-      del tunnel.
+- [x] Casi su Bun: SSE di `/api/chat` consegnato pezzo per pezzo, frame binari
+      del terminale, compressione verso un dispositivo appaiato, indirizzo vero
+      del chiamante.
+- [ ] Nuovi casi: TLS, listener del tunnel.
+- [ ] Nuovi casi: richieste `Range` sui media (risposta 206 con le stesse
+      protezioni della 200).
 - [ ] Se il front muore, il riavvio riporta il servizio senza perdere turni.
 - [ ] Sovraccosto misurato: PSS del front e ms aggiunti per richiesta.
 
