@@ -5,7 +5,7 @@
  * @covers RT-07, RT-12
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decide, watchTurnCreations } from "./permissions";
 
@@ -161,5 +161,21 @@ describe("4. git spellings of the operations already refused", () => {
       "git checkout -b topic", "git restore --staged .", "git restore -S .", "git restore src/a.ts", "git stash", "git stash pop", "git stash list",
       "git commit -m 'reset --hard is gone'", "git log --grep='git stash drop'", "git switch -c topic",
     ]) expect(allows(command), command).toBe(true);
+  });
+});
+
+describe("ordinary commands", () => {
+  // Refused before these rules too: text that only names a refused command, and two cleanups the guard cannot prove.
+  const refusedBefore = [
+    'git commit -m "docs: why git reset --hard is refused"', 'git commit -m "chore: git clean -fd note"', 'git grep -n "rm -rf" -- server',
+    'find . -type f -exec grep -l "rm -rf" {} +', "cd /tmp/work && rm -rf out && mkdir out", 'echo "git reset --hard is not allowed" ',
+  ];
+  test("none of the sample is refused that was allowed before", () => {
+    const sample = readFileSync(join(import.meta.dir, "../../../tests/fixtures/guard-normal-commands.txt"), "utf8")
+      .split("\n").filter((line) => line && !line.startsWith("#"));
+    expect(sample.length).toBeGreaterThanOrEqual(200);
+    const scope = { cwd: "/home/x/project", tempDir: "/tmp/topics-turn-x" }; // allow-shared-tmp: judged as text, never created
+    const refused = sample.filter((command) => !decide("bash", { command }, "auto-apply", scope).allow);
+    expect(refused.map((c) => c.trim())).toEqual(refusedBefore.map((c) => c.trim()));
   });
 });
