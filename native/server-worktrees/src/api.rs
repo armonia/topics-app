@@ -30,7 +30,8 @@ pub struct Worktree {
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    /// Always written, `null` included, as the Bun store does.
+    #[serde(default)]
     pub session_ref: Option<String>,
 }
 

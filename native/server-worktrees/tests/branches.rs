@@ -1,0 +1,422 @@
+//! What keeps work from being lost on a branch, on repositories the test creates,
+//! and the same answers as Bun.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use tempfile::TempDir;
+use topics_server_worktrees::api::*;
+use topics_server_worktrees::ports::*;
+
+fn try_sh(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("git runs");
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+fn sh(dir: &Path, args: &[&str]) -> String {
+    try_sh(dir, args).unwrap_or_else(|| panic!("git {args:?} in {}", dir.display()))
+}
+
+fn commit(dir: &Path, file: &str) -> String {
+    fs::write(dir.join(file), file).expect("write");
+    sh(dir, &["add", "-A"]);
+    sh(dir, &["commit", "-qm", file]);
+    sh(dir, &["rev-parse", "HEAD"])
+}
+
+/// A bare origin, the checkout of the board and the one of a node.
+struct World {
+    root: TempDir,
+    origin: PathBuf,
+    work: PathBuf,
+    node: PathBuf,
+}
+
+fn world() -> World {
+    let root = TempDir::new().expect("temp dir");
+    let (origin, work, node) = (root.path().join("origin.git"), root.path().join("work"), root.path().join("node"));
+    sh(root.path(), &["init", "-q", "--template=", "--bare", "-b", "main", "origin.git"]);
+    sh(root.path(), &["clone", "-q", "--template=", "origin.git", "work"]);
+    sh(&work, &["checkout", "-q", "-B", "main"]);
+    commit(&work, "a.txt");
+    sh(&work, &["push", "-q", "origin", "main"]);
+    sh(&work, &["remote", "set-head", "origin", "main"]);
+    sh(root.path(), &["clone", "-q", "--template=", "origin.git", "node"]);
+    World { root, origin, work, node }
+}
+
+impl World {
+    /// A branch with one commit of its own, on origin, with main checked out again.
+    fn branch(&self, name: &str) -> String {
+        sh(&self.work, &["checkout", "-q", "-b", name, "main"]);
+        let tip = commit(&self.work, &name.replace('/', "_"));
+        sh(&self.work, &["push", "-q", "origin", name]);
+        sh(&self.work, &["checkout", "-q", "main"]);
+        tip
+    }
+
+    fn on_origin(&self, branch: &str) -> Option<String> {
+        try_sh(&self.origin, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")])
+    }
+}
+
+/// The other slices, as little as these tests need.
+#[derive(Default)]
+struct Fake {
+    queue_full: bool,
+    installs: AtomicUsize,
+}
+
+impl BranchPorts for Fake {
+    fn github_turn(&self) -> Result<(), String> {
+        if self.queue_full { Err("queue full".into()) } else { Ok(()) }
+    }
+    fn change_undone_on(&self, _: &Path, _: &str, _: &str, _: &str) -> Option<bool> {
+        None
+    }
+    fn some_hunk_undone_on(&self, _: &Path, _: &str, _: &str, _: &str, _: &[String]) -> Option<bool> {
+        None
+    }
+    fn install_deps(&self, _: &Path) -> Result<(), String> {
+        self.installs.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+    fn discard_worktree(&self, repo: Option<&Path>, path: &Path) {
+        let _ = fs::remove_dir_all(path);
+        if let Some(repo) = repo {
+            sh(repo, &["worktree", "prune"]);
+        }
+    }
+    fn drop_registrations_of(&self, _: &Path, _: &Path) {}
+    fn worktree_repo_of(&self, path: &Path) -> Option<PathBuf> {
+        let common = path.join(".git").is_file().then(|| try_sh(path, &["rev-parse", "--path-format=absolute", "--git-common-dir"]))??;
+        Path::new(&common).parent().map(Path::to_path_buf)
+    }
+    fn scratch_dir(&self, kind: &str) -> PathBuf {
+        PathBuf::from(kind)
+    }
+    fn projects_inside_worktrees(&self, _: &[ProjectRow], _: Option<&Path>) -> Vec<String> {
+        Vec::new()
+    }
+    fn log(&self, _: &str) {}
+}
+
+/// Far after every commit of the tests.
+const LATER: i64 = 4_000_000_000_000;
+
+fn card(branch: &str, finished: bool, closed_at_ms: i64) -> CardBranches {
+    CardBranches { finished, branches: vec![branch.into()], commits: Vec::new(), closed_at_ms: Some(closed_at_ms) }
+}
+
+fn finished(branch: &str) -> CardBranches {
+    card(branch, true, LATER)
+}
+
+fn sweep(w: &World, cards: &[CardBranches]) -> FinishedBranchSweep {
+    let read = || Ok(BranchLives::new(cards.to_vec()));
+    sweep_finished_branches_on_origin(&Fake::default(), &w.work, &read).expect("board").expect("origin")
+}
+
+#[test]
+fn a_finished_branch_leaves_origin_only_with_its_tip_under_a_tag() {
+    let w = world();
+    let tip = w.branch("topics/done");
+    let done = sweep(&w, &[finished("topics/done")]);
+    assert_eq!(done.deleted, ["topics/done"]);
+    assert_eq!(w.on_origin("topics/done"), None);
+    assert_eq!(sh(&w.work, &["rev-parse", "refs/tags/archive/topics-done"]), tip);
+}
+
+#[test]
+fn open_unknown_and_reused_branches_stay_on_origin() {
+    let w = world();
+    for name in ["topics/open", "topics/shared", "topics/unknown", "topics/reused"] {
+        w.branch(name);
+    }
+    let cards = [
+        card("topics/open", false, LATER),
+        finished("topics/shared"),
+        card("topics/shared", false, LATER),
+        finished("topics/shared"),
+        // Closed long before the commit was made: somebody else has the name now.
+        card("topics/reused", true, 1_000),
+    ];
+    let done = sweep(&w, &cards);
+    assert!(done.deleted.is_empty() && done.archived.is_empty(), "{done:?}");
+    for name in ["topics/open", "topics/shared", "topics/unknown", "topics/reused"] {
+        assert!(w.on_origin(name).is_some(), "{name}");
+    }
+}
+
+#[test]
+fn a_tag_that_holds_another_commit_is_never_moved() {
+    let w = world();
+    let old = sh(&w.work, &["rev-parse", "main"]);
+    sh(&w.work, &["update-ref", "refs/tags/archive/topics-done", &old]);
+    let tip = w.branch("topics/done");
+    let done = sweep(&w, &[finished("topics/done")]);
+    let second = format!("archive/topics-done-{}", &tip[..8]);
+    assert_eq!(done.archived.get("topics/done"), Some(&second));
+    assert_eq!(sh(&w.work, &["rev-parse", "refs/tags/archive/topics-done"]), old);
+    // Both names taken: the branch stays.
+    let tip = w.branch("topics/again");
+    for tag in ["archive/topics-again".to_owned(), format!("archive/topics-again-{}", &tip[..8])] {
+        sh(&w.work, &["update-ref", &format!("refs/tags/{tag}"), &old]);
+    }
+    let done = sweep(&w, &[finished("topics/again")]);
+    assert_eq!((done.deleted.len(), done.problems.len()), (0, 1));
+    assert_eq!(w.on_origin("topics/again"), Some(tip));
+}
+
+#[test]
+fn a_card_reopened_or_unreadable_during_the_pass_keeps_its_branch() {
+    let w = world();
+    w.branch("topics/done");
+    let reads = AtomicUsize::new(0);
+    let reopened = || {
+        let first = reads.fetch_add(1, Ordering::Relaxed) == 0;
+        Ok(BranchLives::new([card("topics/done", first, LATER)]))
+    };
+    let done = sweep_finished_branches_on_origin(&Fake::default(), &w.work, &reopened).expect("board").expect("origin");
+    assert_eq!((done.deleted.len(), done.problems.len()), (0, 1));
+    let reads = AtomicUsize::new(0);
+    let broken = || match reads.fetch_add(1, Ordering::Relaxed) {
+        0 => Ok(BranchLives::new([finished("topics/done")])),
+        _ => Err("database is locked".to_owned()),
+    };
+    assert!(sweep_finished_branches_on_origin(&Fake::default(), &w.work, &broken).is_err());
+    assert!(w.on_origin("topics/done").is_some());
+}
+
+#[test]
+fn a_branch_that_moved_after_the_look_is_not_deleted() {
+    let w = world();
+    w.branch("topics/done");
+    let reads = AtomicUsize::new(0);
+    // The second read comes right before the delete: somebody pushes in between.
+    let read = || {
+        if reads.fetch_add(1, Ordering::Relaxed) == 1 {
+            sh(&w.node, &["fetch", "-q"]);
+            sh(&w.node, &["checkout", "-q", "topics/done"]);
+            commit(&w.node, "live.txt");
+            sh(&w.node, &["push", "-q", "origin", "topics/done"]);
+        }
+        Ok(BranchLives::new([finished("topics/done")]))
+    };
+    let done = sweep_finished_branches_on_origin(&Fake::default(), &w.work, &read).expect("board").expect("origin");
+    assert_eq!((done.deleted.len(), done.problems.len()), (0, 1), "{done:?}");
+    assert_eq!(w.on_origin("topics/done"), Some(sh(&w.node, &["rev-parse", "HEAD"])));
+}
+
+#[test]
+fn a_full_github_queue_means_no_answer_and_no_act() {
+    let w = world();
+    w.branch("topics/done");
+    let full = Fake { queue_full: true, ..Fake::default() };
+    let read = || Ok(BranchLives::new([finished("topics/done")]));
+    assert_eq!(sweep_finished_branches_on_origin(&full, &w.work, &read), Ok(None));
+    commit(&w.work, "b.txt");
+    let refused = ensure_branch_on_origin(&full, Some(&w.work), "main").expect_err("not pushed");
+    assert_eq!(refused.reason, "push rifiutato: queue full");
+    let base = fetch_remote_base(&full, &w.work, "main");
+    assert_eq!((base.reference.as_deref(), base.fetch_error.as_str()), (Some("origin/main"), "queue full"));
+}
+
+#[test]
+fn a_push_never_drops_a_commit_only_origin_has() {
+    let w = world();
+    w.branch("topics/card");
+    sh(&w.node, &["fetch", "-q"]);
+    sh(&w.node, &["checkout", "-q", "topics/card"]);
+    let theirs = commit(&w.node, "theirs.txt");
+    sh(&w.node, &["push", "-q", "origin", "topics/card"]);
+    sh(&w.work, &["checkout", "-q", "topics/card"]);
+    commit(&w.work, "mine.txt");
+    assert!(ensure_branch_on_origin(&Fake::default(), Some(&w.work), "topics/card").is_err());
+    assert_eq!(w.on_origin("topics/card"), Some(theirs));
+}
+
+#[test]
+fn a_rebased_branch_replaces_its_old_self_on_origin() {
+    let w = world();
+    w.branch("topics/card");
+    commit(&w.work, "main-moved.txt");
+    sh(&w.work, &["checkout", "-q", "topics/card"]);
+    sh(&w.work, &["rebase", "-q", "main"]);
+    assert_eq!(ensure_branch_on_origin(&Fake::default(), Some(&w.work), "topics/card"), Ok(()));
+    assert_eq!(w.on_origin("topics/card"), Some(sh(&w.work, &["rev-parse", "topics/card"])));
+}
+
+/// What the node sends for `branch`, forked from main.
+fn delivery(w: &World, branch: &str) -> (String, String, Vec<u8>) {
+    let base = sh(&w.node, &["rev-parse", "origin/main"]);
+    sh(&w.node, &["checkout", "-q", "-B", branch, "origin/main"]);
+    let tip = commit(&w.node, "delivered.txt");
+    let bundle = bundle_branch(&Fake::default(), Some(&w.node), branch, BundleReach::Margin(0)).expect("a bundle");
+    (base, tip, bundle)
+}
+
+#[test]
+fn a_local_branch_with_work_of_its_own_is_not_overwritten_by_a_node() {
+    let w = world();
+    let (base, _, bundle) = delivery(&w, "topics/card");
+    sh(&w.work, &["checkout", "-q", "-b", "topics/card"]);
+    let mine = commit(&w.work, "mine.txt");
+    sh(&w.work, &["checkout", "-q", "main"]);
+    let done = plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &bundle);
+    assert!(!done.planted && done.reason.as_deref().unwrap_or_default().contains("mine.txt"), "{done:?}");
+    assert_eq!(sh(&w.work, &["rev-parse", "topics/card"]), mine);
+    assert_eq!(sh(&w.work, &["for-each-ref", "refs/topics"]), "");
+}
+
+#[test]
+fn a_checkout_with_unsaved_files_keeps_its_branch() {
+    let w = world();
+    let (base, tip, bundle) = delivery(&w, "topics/card");
+    sh(&w.work, &["checkout", "-q", "-b", "topics/card"]);
+    fs::write(w.work.join("unsaved.txt"), "x").expect("write");
+    let plant = || plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &bundle);
+    assert!(!plant().planted);
+    assert_eq!(sh(&w.work, &["rev-parse", "topics/card"]), base);
+    fs::remove_file(w.work.join("unsaved.txt")).expect("remove");
+    let done = plant();
+    assert_eq!((done.planted, done.commit, done.commit_count), (true, Some(tip), 1));
+}
+
+#[test]
+fn what_cannot_be_read_is_never_clean_merged_or_empty() {
+    let w = world();
+    let missing = w.root.path().join("missing");
+    let tip = w.branch("topics/card");
+    let own = OwnCommitsOptions::default();
+    assert_eq!(list_own_commits(&missing, "topics/card", &own), None);
+    assert_eq!(count_own_commits(&w.work, "nothing", &own), None);
+    assert_eq!(delivery_pointer(&missing, "topics/card", &own), None);
+    assert_eq!(worktree_diff_stat(&w.work, Some("nothing"), "main"), None);
+    assert_eq!(branch_status_from_repo(&w.work, Some("topics/card"), "nowhere"), BranchStatus::Unmerged);
+    assert_eq!(commit_status_from_repo(&Fake::default(), &w.work, Some(&tip), "nowhere"), CommitStatus::Unmerged);
+    assert_eq!(commit_is_ancestor(&w.work, "nothing", "main"), None);
+    assert!(!branch_content_is_on_main(&w.work, "topics/card", "nowhere"));
+    assert!(!branch_content_was_on_main(&Fake::default(), &w.work, "topics/card", "nowhere"));
+    assert_eq!(stray_branches(&missing, "topics/card"), None);
+    assert_eq!(scan_branches_outside_base(&missing), BranchScan::NoPath);
+}
+
+#[test]
+fn a_content_whose_fate_cannot_be_told_is_not_on_main() {
+    let w = world();
+    w.branch("topics/card");
+    sh(&w.work, &["merge", "-q", "--squash", "topics/card"]);
+    sh(&w.work, &["commit", "-qm", "squashed"]);
+    // The port answers "cannot tell" about the hunks.
+    assert!(!branch_content_was_on_main(&Fake::default(), &w.work, "topics/card", "main"));
+    assert!(branch_content_is_on_main(&w.work, "topics/card", "main"));
+}
+
+#[test]
+fn a_live_checkout_that_cannot_be_asked_is_not_clean() {
+    let w = world();
+    let unknown = LiveWorktreeReading { dirty: None, branch: None };
+    // A folder without `.git` inside a clean repository: git would answer for that one.
+    let inside = w.work.join("inside");
+    fs::create_dir(&inside).expect("mkdir");
+    assert_eq!(probe_live_worktree(&inside), unknown);
+    assert_eq!(probe_live_worktree(&w.root.path().join("missing")), unknown);
+    sh(&w.work, &["checkout", "-q", "-b", "topics/card"]);
+    commit(&w.work, "b.txt");
+    fs::write(w.work.join("unsaved.txt"), "x").expect("write");
+    assert_eq!(probe_live_worktree(&w.work), LiveWorktreeReading { dirty: Some(true), branch: Some("topics/card".into()) });
+}
+
+#[test]
+fn the_sweep_of_checkouts_leaves_the_ones_in_use() {
+    let w = world();
+    let tip = w.branch("topics/card");
+    let ports = Arc::new(Fake::default());
+    let pool = NodeCheckouts::new(ports.clone(), w.root.path().join("checks"), 1, Duration::from_secs(600));
+    let lease = pool.open_delivery(&w.work, "topics/card", &tip, "0123456789").expect("a checkout");
+    assert_eq!(lease.head(), Some(tip.clone()));
+    assert!(pool.sweep().is_empty());
+    let path = lease.cwd().to_path_buf();
+    lease.release();
+    assert!(pool.sweep().is_empty() && path.exists(), "a warm checkout is in use too");
+    // Warm but without its `.git`: git must not reach the repository above.
+    fs::remove_file(path.join(".git")).expect("remove");
+    let again = pool.open(&w.work, "main", None, "0123456789").expect("a new checkout");
+    assert_ne!(again.cwd(), path);
+    assert!(!path.exists());
+    assert_eq!(ports.installs.load(Ordering::Relaxed), 2);
+    assert!(pool.open(&w.work, "nothing", None, "x").is_none());
+}
+
+#[test]
+fn a_warm_checkout_goes_when_its_time_is_over() {
+    let w = world();
+    let pool = NodeCheckouts::new(Arc::new(Fake::default()), w.root.path().join("checks"), 1, Duration::from_millis(50));
+    let lease = pool.open(&w.work, "main", None, "card").expect("a checkout");
+    let path = lease.cwd().to_path_buf();
+    lease.release();
+    let started = Instant::now();
+    while path.exists() && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!path.exists());
+}
+
+/// The part of `parity.branches.test.ts` whose names match, with the driver of this
+/// very build. Skipped without Bun.
+fn parity(names: &str) {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Hundreds of repositories: on the disk of the build, and with git told not to
+    // climb from there into this very checkout.
+    let temp = env!("CARGO_TARGET_TMPDIR");
+    let run = Command::new("bun")
+        .args(["test", "./native/server-worktrees/parity.branches.test.ts", "-t", names])
+        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver"))
+        .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
+        .current_dir(repo)
+        .status();
+    match run {
+        Ok(status) => assert!(status.success(), "parity of «{names}»"),
+        Err(error) => eprintln!("parity skipped, no bun: {error}"),
+    }
+}
+
+#[test]
+fn parity_of_what_is_on_main() {
+    parity("what is on main");
+}
+
+#[test]
+fn parity_of_pushes() {
+    parity("origin: pushes");
+}
+
+#[test]
+fn parity_of_bundles() {
+    parity("origin: bundles");
+}
+
+#[test]
+fn parity_of_bases() {
+    parity("origin: bases");
+}
+
+#[test]
+fn parity_of_node_deliveries() {
+    parity("the delivery of a node");
+}
+
+#[test]
+fn parity_of_checkouts_text_and_database() {
+    parity("throwaway checkouts|a checkout and the branches|text rules|the board's database");
+}

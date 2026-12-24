@@ -9,8 +9,14 @@ license = "MIT"
 
 [dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode", "perf"] }
+# The same SQLite as server-core.
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.10"
+sha2 = "0.10"
+# Only the handle: `Db::write` is async, this crate is not.
+tokio = { version = "1", features = ["rt"] }
 topics-server-core = { path = "../server-core" }
 topics-server-files = { path = "../server-files" }
 
