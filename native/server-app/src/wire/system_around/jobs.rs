@@ -7,12 +7,22 @@
 
 use std::sync::Arc;
 
+use axum::response::Response;
 use axum::Router;
 use topics_server_core::Ctx;
 
 use crate::App;
 
+/// A method these routes do not answer: Bun's 404, not the server's 501.
+async fn unmatched() -> Response {
+    super::not_found()
+}
+
 mod boot;
+mod cards;
+mod census;
+mod discord;
+mod follow;
 mod terminals;
 mod timers;
 mod translation;
