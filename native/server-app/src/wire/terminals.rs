@@ -15,27 +15,39 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Value};
+use topics_server_attention::api::AttentionStore;
 use topics_server_browser::BrowserEngine;
 use topics_server_browser::ChromiumEngine;
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
 use topics_server_core::{dirs, Ctx};
+use topics_server_fleet::nodes::mem_signal::MemSignal;
 use topics_server_subagents::{Subagents, Term};
 use topics_server_shared::server::swap_freeze_hold::SwapFreezeHold;
 use topics_server_shared::services::daemon_state;
 use topics_server_terminals::api::{TerminalPort, TerminalsHandle};
 use topics_server_terminals::live::{EndedTerminal, Neighbours, Terminals, TrackedState};
 
+use super::browser_api::ProjectDirs;
 use crate::App;
+
+mod attention;
 
 /// Weak: the registry holds the roster, which holds this.
 struct Registry {
     app: Weak<App>,
     said: Mutex<HashSet<&'static str>>,
     runtime: tokio::runtime::Handle,
+    attention: attention::Queue,
 }
 
 impl Registry {
+    fn tell_attention(&self, fact: attention::Fact) {
+        if let Some(store) = self.find::<Mutex<AttentionStore>>("server-attention::api::AttentionStore") {
+            self.attention.tell(store, fact);
+        }
+    }
+
     fn missing(&self, what: &'static str) {
         if self.said.lock().unwrap_or_else(|p| p.into_inner()).insert(what) {
             eprintln!("[terminals] not wired: {what}");
@@ -104,19 +116,24 @@ impl Neighbours for Registry {
         })
     }
 
-    fn attention_activity(&self, _: &str, kind: &str, _: Option<&str>, _: bool) {
+    fn attention_activity(&self, id: &str, kind: &str, claude_session_id: Option<&str>, busy: bool) {
         // Only claude panes move the attention state.
-        if kind == "claude-code" || kind == "claude-code-team" {
-            self.missing("server-attention::attention::wire::terminal_activity");
+        if kind != "claude-code" && kind != "claude-code-team" {
+            return;
         }
+        // A terminal whose hooks already spoke is driven by them: read now, not when applied.
+        let tracked = claude_session_id.filter(|c| !c.is_empty()).and_then(|c| self.tracker()?.get_session(c));
+        let last_hook_at = tracked.and_then(|state| state.last_hook_at);
+        let claude_session_id = claude_session_id.map(str::to_string);
+        self.tell_attention(attention::Fact::Activity { id: id.into(), kind: kind.into(), claude_session_id, busy, last_hook_at });
     }
 
-    fn attention_exited(&self, _: &str, _: bool) {
-        self.missing("server-attention::attention::wire::terminal_exited");
+    fn attention_exited(&self, id: &str, by_person: bool) {
+        self.tell_attention(attention::Fact::Exited { id: id.into(), by_person });
     }
 
-    fn attention_closed(&self, _: &str) {
-        self.missing("server-attention::attention::wire::terminal_closed");
+    fn attention_closed(&self, id: &str) {
+        self.tell_attention(attention::Fact::Closed { id: id.into() });
     }
 
     fn child_phase(&self, id: &str) -> Option<Value> {
@@ -170,19 +187,20 @@ impl Neighbours for Registry {
         self.find::<SwapFreezeHold>("server-shared::server::swap_freeze_hold::SwapFreezeHold").is_some_and(|hold| hold.is_swap_freeze_hold(id))
     }
 
-    fn resolve_project_path(&self, _: &str) -> Option<String> {
-        self.missing("server::utils::resolveProjectPath (a paired device may only open a terminal in a broad folder)");
-        None
+    fn resolve_project_path(&self, path: &str) -> Option<String> {
+        let folders = self.find::<ProjectDirs>("server-app::wire::browser_api::ProjectDirs")?;
+        // Database and disk, asked from a request: off the threads that move bytes.
+        tokio::task::block_in_place(|| folders.resolve(path))
     }
 
+    /// `memSignal.swap().sustained`: the swap that really bites.
     fn memory_at_ceiling(&self) -> Option<bool> {
-        self.missing("server-capacity::memory pressure (setTerminalMemPressure)");
-        None
+        Some(self.find::<MemSignal>("server-fleet::nodes::mem_signal::MemSignal")?.swap().sustained)
     }
 }
 
 pub fn install(app: &Arc<App>) {
-    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default(), runtime: tokio::runtime::Handle::current() });
+    let neighbours = Arc::new(Registry { app: Arc::downgrade(app), said: Mutex::default(), runtime: tokio::runtime::Handle::current(), attention: attention::Queue::start() });
     let terminals = Terminals::new(app.ctx.clone(), app.root.clone(), neighbours);
     app.services.put(Arc::new(TerminalsHandle(terminals.clone())));
     app.services.put(terminals);

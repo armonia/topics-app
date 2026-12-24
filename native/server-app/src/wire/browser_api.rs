@@ -4,6 +4,8 @@
 //!
 //! The engine and the panes are asked to the registry when a request arrives:
 //! `wire/browser.rs` owns them.
+//!
+//! Put in the registry: [`EngineSupport`], the tool caches and [`ProjectDirs`].
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -22,13 +24,17 @@ use topics_server_browser::{ActPayload, BrowserEngine as _, ChromiumEngine, Engi
 use topics_server_browser_api::engine::{Ariasnapshot, ForgetResult, Result, ShotOptions};
 use topics_server_browser_api::snapshot::Snapshot;
 use topics_server_browser_api::{
-    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, NativePanes, PanesHandle, Reply, Resource,
+    async_trait, handle_stateful, servable_url, stateless, BrowserEngine, Deps, DomResources, EngineSupport, FramingProbe, LocalFiles, PanesHandle, Reply, Resource,
     ToolCaches, Vision,
 };
 use topics_server_chat_around::utils::{paths, Roots};
 use topics_server_core::{dirs, rusqlite, Ctx};
 
 use crate::App;
+
+mod projects;
+
+pub(crate) use projects::ProjectDirs;
 
 /// A macro: this crate names no `serde` to bound a function with.
 macro_rules! as_json {
@@ -65,6 +71,7 @@ pub fn install(app: &Arc<App>) {
     }));
     app.services.put(state.caches.clone());
     app.services.put(state);
+    app.services.put(Arc::new(ProjectDirs::new(app.ctx.db.clone(), app.ctx.home.clone())));
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -108,15 +115,9 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
     if let Some(reply) = stateless(&request, &state.probe, &db).await {
         return respond(reply);
     }
-    let Some(chromium) = app.services.find::<ChromiumEngine>() else {
-        return not_ported(&request, "not wired: server-browser::ChromiumEngine");
-    };
-    let engine = Engine(chromium);
-    let panes = app.services.find::<PanesHandle>();
-    let panes: &dyn NativePanes = match &panes {
-        Some(handle) => &*handle.0,
-        None => &NoPanes,
-    };
+    // The browser wiring installs both, whatever the order of the two.
+    let engine = Engine(app.services.get::<ChromiumEngine>());
+    let panes = app.services.get::<PanesHandle>();
     let files = Files::new(&app);
     let vision = SharedVision(state.vision.clone());
     let deps = Deps {
@@ -124,7 +125,7 @@ async fn answer(app: Arc<App>, req: Request<Body>) -> Response {
         topics_home: dirs::topics_home(),
         external_states_dir: external_states_dir(),
         engine: &engine,
-        panes,
+        panes: &*panes.0,
         local_files: Some(&files),
         caches: &state.caches,
         vision: &vision,
@@ -166,6 +167,7 @@ fn external_states_dir() -> Option<PathBuf> {
 struct Files {
     roots: Roots,
     origin: String,
+    projects: Arc<ProjectDirs>,
 }
 
 impl Files {
@@ -175,7 +177,8 @@ impl Files {
         // The scheme follows the listener, as `server-rs` decides it.
         let certs = std::env::var_os("TOPICS_TLS_DIR").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| app.root.join("certs"));
         let tls = std::env::var_os("NO_TLS").is_none_or(|v| v.is_empty()) && certs.join("fullchain.pem").is_file() && certs.join("key.pem").is_file();
-        Self { roots, origin: format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port) }
+        let origin = format!("{}://127.0.0.1:{}", if tls { "https" } else { "http" }, app.port);
+        Self { roots, origin, projects: app.services.get::<ProjectDirs>() }
     }
 }
 
@@ -185,37 +188,14 @@ impl LocalFiles for Files {
     fn is_path_allowed(&self, path: &str) -> bool {
         paths::is_path_allowed(path, &self.roots)
     }
-    fn resolve_project_path(&self, _: &str) -> Result<Option<String>> {
-        Err("not wired: server-chat-around::KnownDirs::resolve_project_path (the project folders)".into())
+    fn resolve_project_path(&self, path: &str) -> Result<Option<String>> {
+        Ok(self.projects.resolve(path))
     }
     fn exists(&self, path: &str) -> bool {
         Path::new(path).exists()
     }
     fn origin(&self) -> String {
         self.origin.clone()
-    }
-}
-
-/// No `/ws/browser`: there is no viewer, no host and no delegate to speak of.
-struct NoPanes;
-
-#[async_trait]
-impl NativePanes for NoPanes {
-    fn viewer_count(&self, _: &str) -> u64 {
-        0
-    }
-    fn is_hosting(&self, _: &str) -> bool {
-        false
-    }
-    fn hosted_page(&self, _: &str) -> Option<Value> {
-        None
-    }
-    fn host_command(&self, _: &str, _: Value) {}
-    fn is_delegated(&self, _: &str) -> bool {
-        false
-    }
-    async fn delegate_op(&self, _: &str, _: &str, _: Value) -> Result<Value> {
-        Err("not wired: server-browser::NativePanes::delegate_op".into())
     }
 }
 
@@ -433,7 +413,8 @@ impl BrowserEngine for Engine {
         serde_json::from_value(raw).map_err(|e| format!("snapshot: {e}"))
     }
     async fn act_by_ref(&self, id: &str, reference: f64, action: &str, text: Option<&str>, value: Option<&str>, key: Option<&str>) -> Result<()> {
-        let Some(action) = RefAction::parse(action) else { return Err(format!("not wired: server-browser::RefAction has no \"{action}\"")) };
+        // The routes validate the name first: this is the exhaustive arm of `actByRefOnPage`.
+        let Some(action) = RefAction::parse(action) else { return Err(format!("actByRef: unsupported action {action}")) };
         let Some(target) = element(reference) else { return Err(format!("ref {reference} not found on the page (stale snapshot? call browser_observe again, then act)")) };
         let payload = ActPayload { text: text.map(str::to_owned), value: value.map(str::to_owned), key: key.map(str::to_owned) };
         self.0.act_by_ref(id, target, action, payload).await.map_err(message)
