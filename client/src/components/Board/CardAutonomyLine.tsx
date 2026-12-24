@@ -15,7 +15,7 @@ export function CardAutonomyText({ totals }: { totals: CardAutonomyTotals | null
   const text = totals === null ? tr('board.settings.autonomy.loading')
     : totals === 'failed' ? tr('board.settings.autonomy.failed')
     : totals.total === 0 ? tr('board.settings.autonomy.empty')
-    : tr('board.settings.autonomy.line', { total: totals.total, noPerson: totals.noPerson, unattributed: totals.unattributed, person: totals.person });
+    : tr(totals.total === 1 ? 'board.settings.autonomy.lineOne' : 'board.settings.autonomy.line', { total: totals.total, noPerson: totals.noPerson, unattributed: totals.unattributed, person: totals.person });
   return <p className="text-mini text-app-text-secondary" data-testid="card-autonomy" title={tr('board.settings.autonomy.title')}>{text}</p>;
 }
 

@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { parseReservedAskClasses } from "../../shared/ask-class";
+import { parseRelayedTurnOpenings } from "../services/card-autonomy";
 import { parseOwnerNames } from "../../shared/waits-on-person";
 import type { AppContext, RouteHandler } from "../types";
 import { getAppSettings, readAppSettings, updateAppSettings, resolveClaudeCodePermissionMode, resolveCodexApprovalMode, type AppSettings } from "../services/app-settings";
@@ -299,6 +300,7 @@ const FIELD_RULES: Record<keyof AppSettings, FieldRule> = {
   defaultPermissionPolicy: { kind: "string", allow: new Set<string>(["review", "ask", "auto-apply", "yolo"]) },
   agentDeletableFolders: { kind: "string", normalize: (raw) => normalizeErasableFolders(raw, { worktreeRoot: worktreeRootDir() }) },
   finishedSessionPhrases: { kind: "string", normalize: (raw) => { const l = raw.split(/[\n,]/).map((p) => p.trim()).filter(Boolean); return l.length ? l.join("\n") : null; } },
+  relayedTurnOpenings: { kind: "string", normalize: (raw) => parseRelayedTurnOpenings(raw).join("\n") || null },
   // Opt-in machine health (memory history, backup check): cleaned before it is written, all off = null.
   machineHealth: { kind: "string", normalize: normalizeMachineHealthSetting },
   // The opt-in process reaper: a JSON object stored in its cleaned form, so a
