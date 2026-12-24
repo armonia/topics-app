@@ -28,7 +28,7 @@ mod git;
 /// them yet. The two kinds of waits are open once their area has built them.
 fn host_has(env: &Env, door: &str) -> bool {
     match door {
-        "workspaceDir" | "scheduledCards" | "hooks" | "taskPublishBranch" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" => true,
+        "workspaceDir" | "scheduledCards" | "hooks" | "taskPublishBranch" | "namingProvider" | "taskCheckoutRef" | "taskStrayBranches" | "taskWorkRef" | "taskWorktreeDirtProbe" | "integrationRepo" => true,
         "mailWaits" => env.app.services.find::<topics_server_attention::api::MailWaits>().is_some(),
         "prWaits" => env.app.services.find::<topics_server_review::api::ci::PrWaits>().is_some(),
         _ => false,
