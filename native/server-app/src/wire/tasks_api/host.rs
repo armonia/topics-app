@@ -27,6 +27,7 @@ use super::{arg, not_wired, Env};
 mod card;
 mod git;
 mod pr_waits;
+pub(super) use pr_waits::arm as arm_pr_waits;
 
 /// Is this optional door really open? `taskPublishBranch` only refuses (nothing
 /// here can push). The doors that need a neighbour are open once it is built.
