@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use topics_server_core::dirs;
+
 #[derive(Clone, Debug)]
 pub struct Env {
     /// The checkout Bun runs from: its working directory.
@@ -22,26 +24,20 @@ pub struct Env {
 }
 
 impl Env {
+    /// `root` is the checkout Bun runs from.
     pub fn from_process(root: PathBuf) -> Self {
-        Self::from(root, |name| std::env::var(name).ok().filter(|v| !v.is_empty()))
-    }
-
-    pub fn from(root: PathBuf, var: impl Fn(&str) -> Option<String>) -> Self {
-        let home = PathBuf::from(var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default());
-        let topics_home = var("TOPICS_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".topics"));
-        let app_data = var("APP_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| topics_home.clone());
-        let wanted = var("TOPICS_DATA_DIR").or_else(|| var("DATA_DIR")).or_else(|| var("TOPICS_STATE_ROOT")).map(PathBuf::from).unwrap_or_else(|| root.clone());
-        let state_dir = if std::fs::create_dir_all(&wanted).is_ok() { wanted } else { home.join(".topics").join("app-data") };
+        let home = dirs::home();
+        let app_data = dirs::app_data_dir();
         // The folder name is the channel engine's own, the same default Bun has.
         let engine = home.join("Library").join("Application Support").join("jarvis-channels");
-        let trimmed = |name: &str| var(name).map(|v| crate::js::trim(&v).to_string()).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let trimmed = |name: &str| std::env::var(name).ok().map(|v| crate::js::trim(&v).to_string()).filter(|v| !v.is_empty()).map(PathBuf::from);
         Self {
             channels_home: trimmed("JARVIS_CHANNELS_HOME").unwrap_or_else(|| engine.clone()),
             channels_db: trimmed("JARVIS_CHANNELS_DB").unwrap_or_else(|| engine.join("channels.sqlite")),
             agents_root: app_data.join("agents"),
             app_data,
-            topics_home,
-            state_dir,
+            topics_home: dirs::topics_home(),
+            state_dir: dirs::state_dir(&root),
             home,
             root,
         }
