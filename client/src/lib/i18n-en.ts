@@ -974,6 +974,8 @@ const EN = {
   'tab.restartSessionUnreachable': 'Restart failed: the server did not answer',
   'tab.rename': 'Rename this tab',
   'tab.newName': 'New name',
+  'breadcrumb.empty': 'Empty',
+  'breadcrumb.beside': 'What stands beside {name}',
   'common.save': 'Save',
   'common.settings': 'Settings',
   'tab.copyLink': 'Copy this tab’s link (it reopens in here)',

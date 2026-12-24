@@ -711,6 +711,9 @@ export default defineConfig({
         "**/unsaved-text.spec.ts",
         "**/window-restart.spec.ts",
         "**/window-elsewhere.spec.ts",
+        // The request leaves at the end of a turn, read from a stream: the desktop
+        // shell reads it with this engine.
+        "**/chat-names.spec.ts",
         // A project a sub-agent made stays in the column: the desktop shell is WebKit.
         "**/sidebar-subagent-project.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
@@ -825,6 +828,9 @@ export default defineConfig({
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The title sizes itself to its content inside nested flex boxes and a
+        // container query: the engine of the desktop shell has the last word.
+        "**/window-title.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",

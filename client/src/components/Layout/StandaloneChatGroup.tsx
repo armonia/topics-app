@@ -6,12 +6,9 @@ import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType,
 import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
-import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
+import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
 import { PaneAddMenu } from '../Shared/PaneAddMenu';
-import { openTabSheet } from '../../state/tabSheet';
-import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
 import { ChatPanel } from './ChatPanel';
-import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
 import { useShallow } from 'zustand/react/shallow';
 import { usePaneStore } from '../../state/pane/store';
@@ -23,7 +20,7 @@ import { loadBoard, loadBrowser, loadAgents, loadSystem, loadAccountQuotas, load
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
-import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
+import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
 import {
@@ -39,7 +36,6 @@ import {
   pinKeyFromPaneId,
 } from '../../state/pane/adapters';
 import { persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
-import { browserTabLabel } from '../../lib/browserTabLabel';
 import { TERMINAL_AGENT_LABELS, normalizeTerminalAgent } from '../../lib/terminalAgents';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
@@ -484,20 +480,9 @@ export function StandaloneChatGroup({
       };
     }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes]);
 
-  // Il nome della superficie davanti — lo legge la riga del telefono (vedi la
-  // prop `mobile`). Viene dalla STESSA lista da cui nascono le tab, così il
-  // nome in cima e quello nella colonna non possono divergere: sono la stessa
-  // stringa passata per due strade.
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
   // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).
   const agentsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && ['agents', 'automations'].includes(parseUtilityPanelType(activePaneId) ?? '');
-  // A browser pane's `title` is now the RAW page title, so the same rule the
-  // tab applies has to be applied here too, or the phone's header would go
-  // blank on a page that declares no title.
-  const titleSurface = (surfaceInFront?.type === 'browser'
-    ? browserTabLabel({ title: surfaceInFront.title, titleSource: surfaceInFront.titleSource, url: surfaceInFront.url })
-    : surfaceInFront?.title) ?? '';
-
   // Build tab notification badge map from context. Project tabs inherit their
   // children's badges via the central rollup (getProjectBadgeCount); other
   // panes use their own badge.
@@ -595,13 +580,6 @@ export function StandaloneChatGroup({
     return () => window.removeEventListener('close-focused-pane', handler);
   }, []);
 
-  // THE PHONE'S DOOR TO THE TAB'S COMMANDS (TABSHEET-04, model-selector
-  // AC-39). Under 768px the name of the surface replaces the tab strip, and
-  // the strip's sheet went with it. Holding the name (or a right click on it)
-  // opens the sheet of the surface in front, as a sheet from the bottom: the
-  // same commands as its tab, the chat settings included, minus the layout.
-  const titleLongPress = useLongPress(openContextMenuAt, { enabled: mobile });
-  const titleSheetKey = surfaceInFront ? `title:${surfaceInFront.id}` : null;
   // Inside a split the title of a cell with the tabs at the side says which
   // cell has the focus and drags like the tab in front (SPLIT-03): the grid
   // hands `onResetLayout` only while it is split.
@@ -617,11 +595,13 @@ export function StandaloneChatGroup({
   // commands sit on the title row.
   const projectInTitle = (mobile || !tabStrip) && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
-  // Inside the project, a browser in front puts ITS tab on this row in place of
-  // the project's (25/11: the browser's tab was nowhere): the window draws it
-  // into `titleTabSlot` and says so through `setProjectTitleTaken`.
+  // Inside the project the pane in front puts ITS tab on this row, and the
+  // project's becomes the level before it (LAYOUT-TITLE-02): the window draws
+  // it into `titleTabSlot` and says so through `setProjectTitleTaken`.
   const [titleTabSlot, setTitleTabSlot] = useState<HTMLDivElement | null>(null);
   const [projectTitleTaken, setProjectTitleTaken] = useState(false);
+  // No focused panel still means this one: it is what the person has in front.
+  const groupFocused = !focusedPanelId || validatedOrderedIds.includes(focusedPanelId);
   const cellLit = inSplit && !!focusedPanelId && validatedOrderedIds.includes(focusedPanelId);
   // The room under the traffic lights, on the toggle cell only (the header below says why).
   const lightsInset = onToggleSidebar ? { paddingLeft: `var(${CONTENT_CHROME_INSET_PROPERTY}, 0px)` } : undefined;
@@ -840,6 +820,8 @@ export function StandaloneChatGroup({
   const renderTabBar = (title: boolean) => (
     <PaneTabBar
       asTitle={title}
+      crumb={title && projectInTitle && projectTitleTaken}
+      peers={panes}
       className={title ? 'flex-initial min-w-0 app-drag-region' : 'flex-1 py-1 pr-0 min-w-0 app-drag-region'}
       panes={title && surfaceInFront ? [surfaceInFront] : panes}
       activePaneId={activePaneId}
@@ -848,7 +830,7 @@ export function StandaloneChatGroup({
       // clicchi. Trattarlo come «non a fuoco» diceva che non stai guardando
       // niente — e da quel giudizio dipende sia il rilievo della tab attiva sia
       // la soppressione del suo badge.
-      groupIsFocused={!focusedPanelId || validatedOrderedIds.includes(focusedPanelId)}
+      groupIsFocused={groupFocused}
       onActivate={(paneId) => {
         onFocusPanel(paneId);
       }}
@@ -1156,60 +1138,33 @@ export function StandaloneChatGroup({
           {...DRAG_REGION}
         >
           {mobile ? (
-            // The surface's name instead of the strip. Same type as the tab
-            // that was here (`TAB_LABEL`) and the same reserve on the left the
-            // strip kept clear of the command: the row empties, it does not
-            // move. It does not activate, close or drag (the list switches
-            // surfaces); held on a chat it opens the menu with the chat settings.
-            <div
-              data-testid="mobile-pane-title"
-              {...titleLongPress.handlers}
-              {...{ [TAB_SHEET_ANCHOR_ATTR]: '' }}
-              tabIndex={-1}
-              onContextMenu={(event) => {
-                if (!titleSheetKey || !(event.currentTarget as Node).contains(event.target as Node)) return;
-                event.preventDefault();
-                openTabSheet(titleSheetKey, 'commands');
-              }}
-              className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
-            >
-              {/* The open chat's chosen colour, before its name: the phone
-                  has no tab strip and its list is a drawer, so without this
-                  the colour the person picked shows nowhere on the screen
-                  they read the chat on (TOPIC-02). A default draws nothing. */}
-              {surfaceInFront?.type === 'chat' && surfaceInFront.topicId && (
-                <TopicColorDot color={topics[surfaceInFront.topicId]?.color} className="mr-2" />
+            // The surface's name instead of the strip, with the same reserve on
+            // the left the strip kept clear of the command: the row empties, it
+            // does not move. Inside a project the name is the pane's, and the
+            // project stands before it (LAYOUT-TITLE-02).
+            <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}>
+              {projectInTitle && projectTitleTaken && <PhoneProjectCrumb projectPath={getProjectPathFromPaneId(surfaceInFront.id) ?? ''} />}
+              {projectInTitle && <div ref={setTitleTabSlot} className="flex flex-1 items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
+              {surfaceInFront && !(projectInTitle && projectTitleTaken) && (
+                <PhoneTitle
+                  pane={surfaceInFront}
+                  leading={agentsInFront && <AgentsPhoneGlyph />}
+                  actions={{
+                    panes, activePaneId, onActivate: onFocusPanel,
+                    onClose: handleClosePane, onCloseImmediate: onClosePanelImmediate,
+                    onCloseOthers: handleCloseOthers,
+                    onSettings: handleSettings, onStopStreaming: handleStopStreaming,
+                    onRenameChat: renameChat, onRenameBrowser: renameBrowser,
+                    onToggleFissato, isFissato,
+                    nonClosablePaneIds: pinnedTabIds,
+                  }}
+                />
               )}
-              {agentsInFront && <AgentsPhoneGlyph />}
-              <span data-testid="mobile-pane-title-text" className={`min-w-0 ${TITLE_LABEL}`}>{titleSurface}</span>
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
               {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
               {agentsInFront && <AgentsPhoneBell />}
-              {surfaceInFront && titleSheetKey && (
-                <TabSheet
-                  sheetKey={titleSheetKey}
-                  // The browser's own requests (⌘L, the dots) are answered by
-                  // another surface on the phone.
-                  listenToPane={false}
-                  target={{
-                    pane: surfaceInFront,
-                    label: titleSurface,
-                    surface: 'title',
-                    focused: true,
-                    actions: {
-                      panes, activePaneId, onActivate: onFocusPanel,
-                      onClose: handleClosePane, onCloseImmediate: onClosePanelImmediate,
-                      onCloseOthers: handleCloseOthers,
-                      onSettings: handleSettings, onStopStreaming: handleStopStreaming,
-                      onRenameChat: renameChat, onRenameBrowser: renameBrowser,
-                      onToggleFissato, isFissato,
-                      nonClosablePaneIds: pinnedTabIds,
-                    },
-                  }}
-                />
-              )}
             </div>
           ) : !tabStrip ? (
             // Tabs at the side: the real tab of the surface in front, alone, is
@@ -1218,10 +1173,10 @@ export function StandaloneChatGroup({
             // badges hang inside it and are not cut (25/11).
             <div
               data-testid="cell-title-row"
-              className={`flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
+              className={`@container/title flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
             >
-              {surfaceInFront && !(projectInTitle && projectTitleTaken) && renderTabBar(true)}
-              {projectInTitle && <div ref={setTitleTabSlot} className="flex items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
+              {surfaceInFront && renderTabBar(true)}
+              {projectInTitle && <div ref={setTitleTabSlot} className={`flex items-center min-w-0 empty:hidden ${groupFocused ? 'text-app-text' : 'text-app-text-secondary'}`} data-testid="title-inner-tab" />}
               {/* The strip's "+", kept where the strip went: it adds INTO this
                   cell, which the header's "+" cannot. */}
               {(inSplit || projectInTitle || newChatInCell || availableTypes.length > 0) && (

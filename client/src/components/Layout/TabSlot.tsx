@@ -35,12 +35,15 @@ import { WorkCountChips } from '../Sidebar/BoardTileCounts';
 import { runningLine, workLine } from '../../lib/workLine';
 import { usePanePendingStatus } from '../../contexts/PendingActionContext';
 import { PendingActionRing } from '../Shared/PendingActionRing';
+import { RenameField } from '../Shared/RenameField';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
 import { useSharedOrg } from '../../lib/projectSharingStore';
 import { SharedOrgBadge } from '../Shared/SharedOrgBadge';
+import { endInlineRename, useInlineRename } from '../../state/inlineRename';
+import { tabRenameKey } from '../../lib/renamePane';
 import type { SwapFreezeView } from '../../state/swapFreeze';
 import {
   useTopicLoading, useProjectLoading,
@@ -418,6 +421,28 @@ export function TabLabel({
       title={elapsed ? `${title}\n${elapsed}` : title}
     >
       {children}
+    </span>
+  );
+}
+
+/** The label, or its field while the tab is being renamed. The text keeps its
+ *  place, unseen, under the field: it gives the box its width, so nothing jumps
+ *  as the field opens and a title's grows with what is typed. */
+export function TabRename({ paneId, name, children }: { paneId: string; name: string; children: ReactNode }) {
+  const save = useInlineRename(tabRenameKey(paneId));
+  return save ? <TabNameField paneId={paneId} name={name} onSave={save} /> : children;
+}
+
+function TabNameField({ paneId, name, onSave }: { paneId: string; name: string; onSave: (name: string) => unknown }) {
+  const tr = useT();
+  const [draft, setDraft] = useState(name);
+  return (
+    <span className="relative flex min-w-32 flex-1 items-center">
+      <span className="invisible overflow-hidden whitespace-pre" aria-hidden="true">{draft}</span>
+      {/* The field's own padding falls outside the text's box, on both sides. */}
+      <span className="absolute -inset-x-1 flex">
+        <RenameField value={name} onSave={onSave} onDraft={setDraft} onDone={() => endInlineRename(tabRenameKey(paneId))} ariaLabel={tr('tab.newName')} className="h-6 w-full" />
+      </span>
     </span>
   );
 }

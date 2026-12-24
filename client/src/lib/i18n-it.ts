@@ -809,6 +809,8 @@ const IT: Dict = {
   'tab.restartSessionUnreachable': 'Riavvio non riuscito: il server non risponde',
   'tab.rename': 'Rinomina questa scheda',
   'tab.newName': 'Nuovo nome',
+  'breadcrumb.empty': 'Vuoto',
+  'breadcrumb.beside': 'Cosa sta accanto a {name}',
   'common.save': 'Salva',
   'common.settings': 'Impostazioni',
   'tab.copyLink': "Copia l'indirizzo di questa scheda (si riapre qui dentro)",

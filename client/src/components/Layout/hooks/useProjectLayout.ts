@@ -111,7 +111,6 @@ import { apiFetch } from '../../../lib/shell/net';
 import { createProjectSingletonPaneId, isProjectSingletonPaneType } from '../../../state/pane/adapters/paneConfig';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
-import { takesTheTitle } from '../titleTab';
 
 // --- Module-local helpers (mirrors of ProjectWindow.tsx helpers) ---
 
@@ -177,7 +176,7 @@ export interface UseProjectLayoutArgs {
   onBrowserNavigateUrl?: (url: string, paneId?: string) => void;
   /**
    * The window draws no bar of its own (tabs at the side): with one group the
-   * surface in front may BE the window's title (`takesTheTitle`), and its close
+   * surface in front IS the window's title, and its close
    * keeps it in front while the countdown runs, or the countdown would leave
    * the screen with it. Same rule as the standalone cells' `frontOnlyOnTop`.
    */
@@ -951,7 +950,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       // tab must not steal focus), and when the pane is the window's title:
       // moving the front would take the countdown off screen with it.
       const targetGroup = groups.find(g => g.id === groupId);
-      const isTitle = frontOnlyOnTop && groups.length === 1 && takesTheTitle(pane);
+      const isTitle = frontOnlyOnTop && groups.length === 1;
       let activeBeforeClose: string | null = null;
       if (targetGroup && targetGroup.activePaneId === paneId && !isTitle) {
         const remaining = targetGroup.paneIds.filter(id => id !== paneId);
