@@ -8,8 +8,8 @@
  * - `GET /api/hub-usage` and `.csv` with data: they read switchboard over HTTP.
  *   Under `TOPICS_E2E` it has no address and `target.ts` lets no other one in,
  *   so only the 503 is recorded. The filters and the CSV body are not covered.
- * - `POST /api/hub/attesa` forwarded to the hub (a close of an id the inbox does
- *   not know, or of a bridged item): same reason, only the 503.
+ * - `POST /api/hub/attesa` (allow-italian: route name) forwarded to the hub: an id the inbox does
+ *   not know, or a bridged item, when closed: same reason, only the 503.
  * - `POST /api/digest/send` through a real channel: the delivery adapter here is
  *   a script that exits 0.
  * - `POST /api/usage/top-sessions/send` to a real CLI: `claude` is the stub.
