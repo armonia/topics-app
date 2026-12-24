@@ -153,7 +153,7 @@ impl BridgeHost for BridgeSide {
         let chosen = terminals.ctx.db.read_blocking(move |c| Ok(system::resolve_pty_bridge_command(&root, c, None)));
         match chosen {
             Ok(chosen) => {
-                let reason = serde_json::to_value(&chosen.reason).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                let reason = serde_json::to_value(chosen.reason).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
                 BridgeCommand { cmd: chosen.cmd, args: chosen.args, reason, path: chosen.path }
             }
             Err(error) => {
@@ -400,16 +400,18 @@ impl BridgeMessagePorts for Terminals {
         let snippet = lock(&self.inner).departed.remove(&session.id);
         self.neighbours.report_child_end(ended(session, snippet), code, how);
         if how != "reloaded" {
-            let mut gone = TerminalSession::default();
-            gone.id = session.id.clone();
-            gone.name = session.name.clone();
-            gone.cwd = session.cwd.clone();
-            gone.kind = session.kind.clone();
-            gone.created_at = session.created_at.clone();
-            gone.topic_id = session.topic_id.clone();
-            gone.parent_session_key = session.parent_session_key.clone();
-            gone.claude_session_id = session.claude_session_id.clone();
-            gone.pty_pid = session.pty_pid.map(i64::from);
+            let gone = TerminalSession {
+                id: session.id.clone(),
+                name: session.name.clone(),
+                cwd: session.cwd.clone(),
+                kind: session.kind.clone(),
+                created_at: session.created_at.clone(),
+                topic_id: session.topic_id.clone(),
+                parent_session_key: session.parent_session_key.clone(),
+                claude_session_id: session.claude_session_id.clone(),
+                pty_pid: session.pty_pid.map(i64::from),
+                ..Default::default()
+            };
             self.exited(&gone, code);
         }
     }
