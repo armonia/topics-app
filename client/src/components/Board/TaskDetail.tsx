@@ -28,6 +28,7 @@ import { nodesOf, useMachines } from '../../state/machinesStore';
 import { writeCursor, restoreCursor } from '../../lib/composerCursor';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
+import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
@@ -170,6 +171,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     if (taskDraftLoaded.current) boardDrafts.putTaskDraft(taskId, draft);
   }, [draft, taskId]);
   const [subDraft, setSubDraft] = useState('');
+  const keptSub = useUnsavedField(`task:${taskId}:subtask`, (text) => { setSubDraft(text); setSubtasksOpen(true); setSubtaskComposerOpen(true); setDetailsOpen(true); });
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [addingSub, setAddingSub] = useState(false);
@@ -178,6 +180,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // that follows becomes a no-op.
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const keptTitle = useUnsavedField(`task:${taskId}:title`, (text) => { setTitleDraft(text); setEditingTitle(true); });
   const editCancelled = useRef(false);
   // Action errors surfaced HERE, in the detail — the board's error bar sits
   // behind the drawer. The 409 open_subtasks on Approva is the load-bearing
@@ -679,22 +682,26 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     try {
       await boardApi.create(projectId, { text: v, status: 'backlog', parentTaskId: taskId });
       setSubDraft('');
+      keptSub.settle();
       setError(null);
       await load(); onChanged();
     } catch (e) { showError(e); }
     finally { setAddingSub(false); }
   };
 
-  const saveField = async (patch: UpdateTaskBody) => {
-    try { await boardApi.update(projectId, taskId, patch); setError(null); await load(); onChanged(); }
+  const saveField = async (patch: UpdateTaskBody, written?: () => void) => {
+    try { await boardApi.update(projectId, taskId, patch); written?.(); setError(null); await load(); onChanged(); }
     catch (e) { showError(e); }
   };
+  const editTitle = (v: string) => { setTitleDraft(v); keptTitle.typed(task?.text ?? '', v); };
+  const editSub = (v: string) => { setSubDraft(v); keptSub.typed('', v); };
   const saveTitle = async () => {
     setEditingTitle(false);
-    if (editCancelled.current) { editCancelled.current = false; return; }
+    if (editCancelled.current) { editCancelled.current = false; keptTitle.settle(); return; }
     const v = titleDraft.trim();
-    if (!task || !v || v === task.text) return;
-    await saveField({ text: v });
+    if (!task) return;
+    if (!v || v === task.text) { keptTitle.settle(); return; }
+    await saveField({ text: v }, keptTitle.settle);
   };
   const cancelKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); editCancelled.current = true; (e.target as HTMLElement).blur(); }
@@ -1377,7 +1384,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu} pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef}
               projMenuOpen={projMenuOpen} projectLabel={projectLabel} projects={moveTargets} reopened={reopened} saveTitle={saveTitle}
               setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle} setProjMenuOpen={setProjMenuOpen}
-              setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr} />
+              setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr} />
           </div>}
           <div className="flex flex-1 items-center justify-center">
             <Spinner size="md" tone="current" className="text-app-text-muted" />
@@ -1392,7 +1399,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
           initialTitle={initialTitle} moveBlocked={moveBlocked} onOpenTask={onOpenTask} openBlockerMenu={openBlockerMenu} openProjMenu={openProjMenu}
           pickBlocker={pickBlocker} projBusy={projBusy} projChipRef={projChipRef} projMenuOpen={projMenuOpen} projectLabel={projectLabel}
           projects={moveTargets} reopened={reopened} saveTitle={saveTitle} setBlockerMenuOpen={setBlockerMenuOpen} setEditingTitle={setEditingTitle}
-          setProjMenuOpen={setProjMenuOpen} setTitleDraft={setTitleDraft} task={task} titleDraft={titleDraft} tr={tr}
+          setProjMenuOpen={setProjMenuOpen} setTitleDraft={editTitle} task={task} titleDraft={titleDraft} tr={tr}
           turnChip={<StepOwnersChip key={task.id} task={task} projectId={projectId} locale={locale} onChanged={() => { setError(null); void load(); onChanged(); }} onError={showError} />} />
       </div>
       {!phoneLead && tabsBar()}
@@ -1416,7 +1423,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                     modelTrigger={modelTrigger} nodeBtnRef={nodeBtnRef} nodeMenuOpen={nodeMenuOpen} nodePickerLocked={nodePickerLocked} nodes={nodes}
                     onOpenTask={onOpenTask} prioBtnRef={prioBtnRef} prioMenuOpen={prioMenuOpen} projectId={projectId} saveField={saveField}
                     setLabelMenuOpen={setLabelMenuOpen} setModelMenuOpen={setModelMenuOpen}
-                    setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={setSubDraft} shownEffort={shownEffort}
+                    setNodeMenuOpen={setNodeMenuOpen} setPrioMenuOpen={setPrioMenuOpen} setSubDraft={editSub} shownEffort={shownEffort}
                     subDraft={subDraft} subtaskComposerOpen={subtaskComposerOpen} subtasksOpen={subtasksOpen} task={task}
                     toggleDescOpen={toggleDescOpen} toggleLabel={toggleLabel} toggleStayLocal={toggleStayLocal} toggleSubtasksOpen={toggleSubtasksOpen}
                     tr={tr} workAncestorId={workAncestorId} workChip={workChip} />

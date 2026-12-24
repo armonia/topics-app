@@ -2487,6 +2487,7 @@ pub(crate) fn on_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent
     if let tauri::RunEvent::ExitRequested { .. } = event {
         let _ = no_abort("exit-save-geometry", || {
             save_main_window_geometry(app_handle);
+            window_spaces::write(app_handle);
             Ok(())
         });
     }

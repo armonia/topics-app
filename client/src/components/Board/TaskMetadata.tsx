@@ -504,7 +504,7 @@ export function SubtasksCard({ addSubtask, addingSub, children, doneCount, onOpe
   doneCount: number;
   onOpenTask: ((taskId: string) => void) | undefined;
   projectId: string;
-  setSubDraft: Dispatch<SetStateAction<string>>;
+  setSubDraft: (text: string) => void;
   subDraft: string;
   subtaskComposerOpen: boolean;
   subtasksOpen: boolean;
@@ -589,7 +589,7 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   setModelMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNodeMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPrioMenuOpen: Dispatch<SetStateAction<boolean>>;
-  setSubDraft: Dispatch<SetStateAction<string>>;
+  setSubDraft: (text: string) => void;
   shownEffort: string | null;
   subDraft: string;
   subtaskComposerOpen: boolean;
