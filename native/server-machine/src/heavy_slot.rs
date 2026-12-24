@@ -195,11 +195,6 @@ impl<M: Machine> Broker<M> {
         Answer::Waiting { id, position, reason }
     }
 
-    /// Reads the machine and throws the figure away: the CPU share is measured between two readings.
-    pub fn sample(&mut self) {
-        let _ = self.machine.pressure();
-    }
-
     pub fn renew(&mut self, id: &str) -> bool {
         let t = self.machine.now();
         match self.held.iter_mut().find(|l| l.id == id) {
