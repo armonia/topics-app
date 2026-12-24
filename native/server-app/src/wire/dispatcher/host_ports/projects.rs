@@ -79,7 +79,7 @@ fn register(host: &DispatcherHost, path: &str) -> Option<String> {
             slug = format!("{slug}-{suffix}").chars().take(64).collect();
         }
         let input = project_store::NewProject { name: Some(name), slug, path: Some(folder), ..Default::default() };
-        Ok(project_store::create(c, &input).map(|p| p.id).map_err(|e| e.to_string()))
+        Ok(project_store::create_keeping_policies(c, &input).map(|p| p.id).map_err(|e| e.to_string()))
     }));
     match created {
         Ok(Ok(Ok(id))) => {

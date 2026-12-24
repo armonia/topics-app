@@ -724,6 +724,10 @@ impl TopicsPorts for Ports<'_> {
         topic["listed"] = Value::Bool(true);
         true
     }
+    fn keep_policy_on_move(&self, topic_id: &str, dir: &str) -> Option<String> {
+        let (topic, dir) = (topic_id.to_string(), dir.to_string());
+        self.0.write(move |db| topics_server_shared::services::permission_policy::keep_policy_on_move(db, &topic, &dir)).flatten()
+    }
     fn move_topic_pane_to_project(&self, topic_id: &str, browser_context: &str, project: &str) {
         let (topic, context, project) = (topic_id.to_string(), browser_context.to_string(), project.to_string());
         let now = self.now_ms();

@@ -218,6 +218,13 @@ pub fn bind_topic_to_project(
         return false;
     }
     let moved = topic["projectPath"].as_str() != Some(target_dir);
+    // Nobody signed this bind (an agent or a heuristic asks for it): the chat keeps the
+    // policy it had when the new project would hand it a looser one.
+    if moved {
+        if let Some(level) = ports.keep_policy_on_move(&id, target_dir) {
+            js::set(&mut topic, "autonomyLevel", Some(json!(level)));
+        }
+    }
     js::set(&mut topic, "projectPath", Some(json!(target_dir)));
     if ports.list_topic_in_project(&mut topic, gesture) || moved {
         js::set(&mut topic, "updatedAt", Some(json!(iso_time(ports.now_ms()))));
