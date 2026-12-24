@@ -262,7 +262,7 @@ test.describe.serial("a question survives a reload", () => {
     await seedMessage(request, {
       sessionKey, role: "assistant", content: answer,
       toolCalls: [read, grep, ask, bash],
-      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: grep }, { kind: "tool", toolCall: ask },{ kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+      blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: grep }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
     });
 
     await openChat(page, chatPage);
