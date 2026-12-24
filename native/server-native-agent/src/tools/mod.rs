@@ -29,7 +29,7 @@ pub use bash::{missing_cwd, HeadTail, COMMAND_HEAD_CHARS, COMMAND_TAIL_CHARS};
 pub use blank::is_blank_for_api;
 
 use crate::api::{AbortSignal, StreamHandler, ToolContext, ToolResult, ToolSpec};
-use crate::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand, ProviderHold, ProviderMemo, ServerAddress, TopicsHandlers};
+use crate::ports::{CommandRegistry, HeavyLease, HeavySlots, NativeCommand, ProviderHold, ProviderMemo, ServerAddress, TopicsHandlers, ProcessTree};
 
 /// `CODING_TOOLS`, written from the TypeScript table and compared with it by the parity test.
 const CODING_TOOLS: &str = include_str!("coding_tools.json");
@@ -55,6 +55,7 @@ pub struct ToolDeps {
     pub commands: Arc<dyn CommandRegistry>,
     pub memo: Arc<dyn ProviderMemo>,
     pub server: Arc<dyn ServerAddress>,
+    pub processes: Arc<dyn ProcessTree>,
 }
 
 /// Nothing wired: every guard refuses, the reports go nowhere.
@@ -113,6 +114,13 @@ impl ProviderMemo for Unwired {
     fn lift_api_down_hold(&self, _: i64) {}
 }
 
+impl ProcessTree for Unwired {
+    // Never leave a command running for want of the host: its group goes.
+    fn kill_tree(&self, pid: u32) {
+        proc::kill_group(pid);
+    }
+}
+
 impl ServerAddress for Unwired {
     fn base_url(&self) -> String {
         String::new()
@@ -132,7 +140,8 @@ impl Default for ToolDeps {
             heavy: none.clone(),
             commands: none.clone(),
             memo: none.clone(),
-            server: none,
+            server: none.clone(),
+            processes: none,
         }
     }
 }
