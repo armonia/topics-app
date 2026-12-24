@@ -21,11 +21,15 @@ const TTL_MS = 30_000;
  *  post-reload pass re-jump. */
 const FIRED_GRACE_MS = 2_000;
 
-const targets = new Map<string, { messageId: string; at: number; firedAt?: number }>();
+/** Where the row lands: `center` for a hit whose context matters on both sides,
+ *  `top` for one of the reader's own prompts, whose answer is what comes below. */
+export type JumpAlign = 'center' | 'top';
+
+const targets = new Map<string, { messageId: string; at: number; align: JumpAlign; firedAt?: number }>();
 
 /** Register a target and nudge any already-mounted list for this topic. */
-export function requestScrollToMessage(topicId: string, messageId: string): void {
-  targets.set(topicId, { messageId, at: Date.now() });
+export function requestScrollToMessage(topicId: string, messageId: string, align: JumpAlign = 'center'): void {
+  targets.set(topicId, { messageId, at: Date.now(), align });
   // Guarded so the pure register/peek/consume core stays testable under
   // bun:test (no DOM there). The guard asks for the CAPABILITY, not for the
   // mere existence of `window`: unit-test files install partial `window`
@@ -49,6 +53,11 @@ export function peekScrollToMessage(topicId: string): string | null {
     return null;
   }
   return entry.messageId;
+}
+
+/** Where the pending target wants its row (`center` when there is none). */
+export function scrollToMessageAlign(topicId: string): JumpAlign {
+  return targets.get(topicId)?.align ?? 'center';
 }
 
 /** Record that the jump ran (starts the post-fire grace; first call wins). */
