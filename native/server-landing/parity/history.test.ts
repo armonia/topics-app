@@ -467,6 +467,11 @@ describe("the landing audit", () => {
     const { repo, sha } = delivered();
     git(repo, "update-ref", "refs/remotes/origin/main", "main");
     landing(repo);
+    // Defect of Bun, reproduced: while the branch lives, the local main counts as "another branch", so
+    // the branch has no commit of its own beyond origin/main and a done card reads landed, unpublished.
+    expect(await same(repo, { deliveryCommit: sha })).toBe("landed");
+    expect(await same(repo, { deliveryCommit: sha, status: "review" })).toBe("unpushed");
+    git(repo, "branch", "-qD", "topics/x");
     expect(await same(repo, { deliveryCommit: sha })).toBe("unpushed");
     git(repo, "update-ref", "refs/remotes/origin/main", "main");
     expect(await same(repo, { deliveryCommit: sha })).toBe("landed");
@@ -620,6 +625,7 @@ describe("publishing the card's branch", () => {
       closeOtherRounds: async (input) => (await closeOtherRounds(rust.port, input)).problems,
     };
     resetPublishCachesForTests();
+    await driver.ask("forgetPublished", {});
     let last: { refusal: string | null } | null = null;
     for (let i = 0; i < times; i++) {
       const expected = await publishDeliveryBranch(sides[0]!.repo, branch, mode, undefined, undefined, (r, b, t) => openDraftPullRequest(r, b, t, bun.port), sha, task);
