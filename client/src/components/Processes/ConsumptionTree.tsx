@@ -147,7 +147,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
           {status && <span className={`hidden truncate text-mini @max-md/consumption:block ${look!.ink}`}>{word}</span>}
         </span>
       </span>
-      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''} ${show || stop ? 'group-focus-within/row:opacity-0 group-hover/row:opacity-0' : ''}`}>
+      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''} ${show || stop ? 'group-hover/row:opacity-0 group-focus-visible/row:opacity-0 group-has-[:focus-visible]/row:opacity-0 pointer-coarse:group-focus-within/row:opacity-0' : ''}`}>
         {look?.icon && <look.icon size={13} aria-hidden="true" className="flex-none @max-xl/consumption:hidden" />}
         {status && <span className="truncate" data-cut-hint>{word}</span>}
       </span>
@@ -159,7 +159,7 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
       <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{n.memMB === null ? '' : formatMem(n.memMB)}</span>
       <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
       {(show || stop) && (
-        <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-focus-within/row:visible group-hover/row:visible">
+        <span role="gridcell" className="consumption-actions @max-md/consumption:bg-surface invisible flex items-center gap-1 group-hover/row:visible group-focus-visible/row:visible group-has-[:focus-visible]/row:visible pointer-coarse:group-focus-within/row:visible">
           {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} title={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
           {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" />{tr('consumption.stop')}</button>}
         </span>
@@ -217,6 +217,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
     const { pointer, keys, touch } = reading.current;
     dispatch({ type: 'hold', held: pointer || keys || touch !== undefined });
   };
+  const focusRow = (id: string) => [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((el) => el.dataset.row === id)?.focus();
   const onTouch = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') return;
     clearTimeout(reading.current.touch);
@@ -238,7 +239,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
     if (!move) return;
     e.preventDefault();
     if ('toggle' in move) dispatch({ type: 'toggle', id: move.toggle });
-    else [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((el) => el.dataset.row === move.to)?.focus();
+    else focusRow(move.to);
   };
 
   if (session !== null && !state.root) return null;
@@ -273,7 +274,7 @@ export function ConsumptionTree({ session = null, className = '' }: { session?: 
             const target = asking === id ? stopTarget(row.node) : null;
             return [
               <Row key={id} row={row} active={id === active} branch={session !== null} subject={subjectOf(row.node)} onToggle={(x) => dispatch({ type: 'toggle', id: x })} onFocus={setChosen} onAsk={setAsking} />,
-              target && <StopConfirm key={`${id}:stop`} target={target} title={treeTitle(tr, row)} onClose={() => setAsking(null)} />,
+              target && <StopConfirm key={`${id}:stop`} target={target} title={treeTitle(tr, row)} onClose={() => { setAsking(null); focusRow(id); }} />,
             ];
           })}
         </div>

@@ -62,7 +62,8 @@ const MEMORY_SLACK = 0.01;
  */
 export function memoryPastTotal(root: Pick<TreeNode, 'kind' | 'memMB' | 'children'> | null): number | null {
   if (root?.kind !== 'machine' || root.memMB === null) return null;
-  const past = (add(root.children.map((c) => c.memMB)) ?? 0) - root.memMB;
+  // What nobody claims is the total less the others: it is not one of the rows that make it.
+  const past = (add(root.children.map((c) => (c.kind === 'unattributed' ? null : c.memMB))) ?? 0) - root.memMB;
   return past > root.memMB * MEMORY_SLACK ? past : null;
 }
 
