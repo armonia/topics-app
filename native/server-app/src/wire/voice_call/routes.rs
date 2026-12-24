@@ -16,7 +16,7 @@ use topics_server_voice_call::socket::{self, WebSocketUpgrade, WebSocketUpgradeR
 
 use super::http::HttpRequest;
 use super::stt::{self, Audio, MAX_STT_BYTES};
-use super::{bridge, BrainPort, VoiceCalls};
+use super::{bridge, VoiceCalls};
 use crate::App;
 
 /// `maxRequestBodySize` of Bun's front door.
@@ -49,7 +49,7 @@ async fn call(app: Arc<App>, ctx: Ctx, ws: Result<WebSocketUpgrade, WebSocketUpg
         Err(refused) => return refused.into_response(),
     };
     let state = app.services.get::<VoiceCalls>();
-    let brain = app.services.find::<BrainPort>();
+    let brain = super::brain_of(&app);
     let (db, device) = (ctx.db, ctx.caller.device);
     socket::upgrade(ws, move |inbound, out| bridge::serve(state, db, brain, device, inbound, out))
 }
