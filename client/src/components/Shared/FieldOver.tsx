@@ -16,9 +16,6 @@ import { DoorSheet, DoorSheetHeader } from './DoorSheet';
 
 const SEAT = 'field-over';
 
-/** Fixed, whatever it lists: sized by its rows the card would jump at every key. */
-const HEIGHT = 'min(76vh, 600px)';
-
 export function FieldOver({ scope, projectPath, roots, onClose }: {
   scope: FieldScope | null;
   /** The project in front: a chat is born there, its files and scripts are named. */
@@ -57,7 +54,8 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
           {field}
         </DoorSheet>
       ) : (
-        <div ref={panelRef} className={`relative mx-4 flex w-full max-w-178 flex-col ${MODAL_PANEL}`} style={{ height: HEIGHT }} onClick={(e) => e.stopPropagation()}>
+        // One height whatever it lists: sized by its rows the card would jump at every key.
+        <div ref={panelRef} className={`relative mx-4 flex h-5/6 max-h-150 w-full max-w-178 flex-col ${MODAL_PANEL}`} onClick={(e) => e.stopPropagation()}>
           {field}
         </div>
       )}

@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { Check } from 'lucide-react';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { Menu } from '../Shared/Menu';
 import { AddMenuIcon } from '../Shared/AddMenuIcon';
 import type { AddMenuItem } from '../Shared/addMenuItems';
@@ -23,19 +24,7 @@ export function NewTabAgentMenu({ anchorRef, items, label, onClose }: {
           <RowMenuItem glyph={<AddMenuIcon item={item} size={14} />} label={item.label} onClick={() => { onClose(); item.run(); }} testId={`new-tab-agent-${item.id}`} />
           {/* How it starts, on its own row: with or without asking for permissions. */}
           {item.id === 'claude-code' && (
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={skip}
-              aria-label={tr('paneMenu.yolo')}
-              title={tr('paneMenu.yolo')}
-              onClick={() => setSkip(!skip)}
-              className="tap-expand-y mr-2 flex flex-shrink-0 items-center gap-1 text-mini text-app-text-muted coarse:px-1.5"
-              data-testid="new-tab-agent-yolo"
-            >
-              <span aria-hidden="true" className={`flex h-3 w-3 items-center justify-center rounded border ${skip ? 'border-brand-claude bg-brand-claude text-on-primary' : 'border-app-border'}`}>{skip && <Check size={10} />}</span>
-              yolo
-            </button>
+            <Button variant="ghost" size="sm" pressed={skip} icon={skip ? Check : undefined} title={tr('paneMenu.yolo')} onClick={() => setSkip(!skip)} className="mr-1 flex-shrink-0" testId="new-tab-agent-yolo">yolo</Button>
           )}
         </div>
       ))}
