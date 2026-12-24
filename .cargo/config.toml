@@ -1,0 +1,5 @@
+# The SQLite that `rusqlite` bundles into the Rust server, built with what Bun's has and a
+# migration may use: the math functions and `percentile`. Cargo reads this from the folder it
+# runs in and its parents, so a build of any crate under here gets the same library.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_MATH_FUNCTIONS -DSQLITE_ENABLE_PERCENTILE"

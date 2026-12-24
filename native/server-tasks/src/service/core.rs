@@ -50,7 +50,7 @@ pub(crate) type Row = Map<String, Value>;
 
 pub(crate) fn rows(db: &Connection, sql: &str, params: &[&dyn ToSql]) -> topics_server_core::rusqlite::Result<Vec<Row>> {
     let mut statement = db.prepare(sql)?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut answered = statement.query(params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     while let Some(row) = answered.next()? {
@@ -134,7 +134,7 @@ pub(crate) fn has_column(db: &Connection, table: &str, column: &str) -> bool {
 /// Empty when there is no such table.
 pub(crate) fn columns(db: &Connection, table: &str) -> Vec<String> {
     // Not `PRAGMA table_info`: the authorizer of `Db::write` refuses a pragma that takes an argument.
-    db.prepare(&format!("SELECT * FROM {table} LIMIT 0")).map(|s| s.column_names().iter().map(|n| n.to_string()).collect()).unwrap_or_default()
+    db.prepare(&format!("SELECT * FROM {table} LIMIT 0")).map(|s| s.column_names().map(str::to_string).collect()).unwrap_or_default()
 }
 
 /// `new Date(at).getTime()` of an ISO instant.

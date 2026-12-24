@@ -11,7 +11,7 @@ license = "MIT"
 [dependencies]
 axum = { version = "0.8", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 topics-server-core = { path = "../server-core" }
 tokio = { version = "1", features = ["rt"] }

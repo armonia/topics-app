@@ -64,15 +64,27 @@ pub fn before_the_bundle(_app: &App, req: &Request) -> Option<Response> {
     Some(res)
 }
 
+/// Paths whose only method in Bun is ported: any other one is its 404, not a
+/// route still to port (`routes/heavy-slot.ts`).
+const POST_ONLY: [&str; 3] = ["/api/heavy-slot/acquire", "/api/heavy-slot/renew", "/api/heavy-slot/release"];
+
 /// A bundle file that is not there is not an unported route: Bun says 404.
 pub fn after_the_bundle(app: &App, req: &Request) -> Option<Response> {
     let path = req.uri().path();
+    if POST_ONLY.contains(&path) && req.method() != Method::POST {
+        return Some(bun_not_found());
+    }
     let bundled = path.starts_with("/assets/") || path.starts_with("/icons/");
     let reading = req.method() == Method::GET || req.method() == Method::HEAD;
     // Only plain names are looked up: anything else keeps its 501.
     let plain = !path.contains(['%', '\\', '\0']) && path.split('/').all(|s| s != "..");
     (bundled && reading && plain && !app.config.public_dir.join(path.trim_start_matches('/')).is_file())
-        .then(|| (StatusCode::NOT_FOUND, "Not Found").into_response())
+        .then(bun_not_found)
+}
+
+/// The 404 of Bun's last handler, header for header.
+fn bun_not_found() -> Response {
+    (StatusCode::NOT_FOUND, [(header::CONTENT_TYPE, "text/plain;charset=utf-8")], "Not Found").into_response()
 }
 
 /// Creates or migrates the database, before anything opens it.

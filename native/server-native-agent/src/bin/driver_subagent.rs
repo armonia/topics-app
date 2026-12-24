@@ -44,7 +44,7 @@ fn parse<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
 fn query(rig: &Rig, sql: &str) -> Value {
     let db = lock(&rig.fake.store.db);
     let Ok(mut statement) = db.prepare(sql) else { return Value::Null };
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let rows = statement.query_map([], |row| {
         let mut out = serde_json::Map::new();
         for (i, name) in names.iter().enumerate() {

@@ -138,7 +138,10 @@ pub(crate) fn run_statement(db: &Connection, sql: &str) -> Result<()> {
 pub(crate) fn cell(row: &Row, index: usize) -> rusqlite::Result<Value> {
     Ok(match row.get_ref(index)? {
         ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
-        other => other.into(),
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) => Value::Integer(i),
+        ValueRef::Real(f) => Value::Real(f),
+        ValueRef::Blob(b) => Value::Blob(b.to_vec()),
     })
 }
 

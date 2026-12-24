@@ -23,7 +23,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 topics-native = { path = "..", default-features = false }
 topics-server-core = { path = "../server-core" }
 sha1 = "0.10"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # The host of the agent (`src/host/`): the real services of the other crates.
 topics-server-files = { path = "../server-files" }
 topics-server-agents-around = { path = "../server-agents-around" }

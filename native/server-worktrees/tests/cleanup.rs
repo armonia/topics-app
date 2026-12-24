@@ -1082,7 +1082,7 @@ fn parity(names: &str) {
     let temp = env!("CARGO_TARGET_TMPDIR");
     let run = Command::new("bun")
         .args(["test", "./native/server-worktrees/parity.cleanup.test.ts", "-t", names])
-        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver"))
+        .env("TOPICS_WORKTREES_DRIVER", env!("CARGO_BIN_EXE_driver_worktrees"))
         .envs(["TMPDIR", "TEMP", "TMP", "GIT_CEILING_DIRECTORIES"].map(|name| (name, temp)))
         .current_dir(repo)
         .status();

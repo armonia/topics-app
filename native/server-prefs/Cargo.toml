@@ -18,7 +18,7 @@ regex = { version = "1", default-features = false, features = ["std", "unicode",
 # The calendar feed, the one request of these routes that leaves the machine.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate", "http2", "charset", "system-proxy"] }
 # The same SQLite as the gate: two bundled copies cannot be linked together.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # The check and renew commands of the connections; `rt` for the flush of a streamed line.
 tokio = { version = "1", features = ["process", "time", "io-util", "rt"] }

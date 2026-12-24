@@ -118,7 +118,7 @@ pub fn js_head(s: &str, n: usize) -> &str {
 /// The rows of a query as objects, columns in order, like `db.query(sql).all()`.
 pub fn rows(db: &Connection, sql: &str, params: impl Params) -> Result<Vec<Value>, String> {
     let mut statement = db.prepare(sql).map_err(|e| e.to_string())?;
-    let names: Vec<String> = statement.column_names().iter().map(|n| n.to_string()).collect();
+    let names: Vec<String> = statement.column_names().map(str::to_string).collect();
     let mut found = statement.query(params).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     while let Some(row) = found.next().map_err(|e| e.to_string())? {
