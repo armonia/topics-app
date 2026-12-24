@@ -1,0 +1,144 @@
+/**
+ * USAGE-38: the consumption tree in the Processes view, over readings that change.
+ *
+ * The answer of the server is scripted here, because what is proved is what the
+ * page does BETWEEN two readings: under the pointer the figures move and the
+ * rows do not, then the heaviest goes to the top. The real answer, from real
+ * processes, is in `session-consumption.spec.ts` and `hub-processi.spec.ts`.
+ *
+ * Mutation: with `keepSlot` (lib/consumptionTree.ts) sorting as `sortSlot` does,
+ * «the rows stand still» is red.
+ *
+ * @covers USAGE-38
+ */
+import { resolve } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import type { ConsumptionNode, ConsumptionNodeKind } from "../../shared/consumption-tree";
+import { hermetic } from "./fixtures/hermetic";
+import { resetPaneStore } from "./helpers/api-fixtures";
+import { openPerfPanel } from "./helpers/open-perf-panel";
+import { videoAt } from "./video-evidence";
+
+hermetic(test);
+test.use({ viewport: { width: 1440, height: 900 }, locale: "it-IT", video: videoAt("on", { width: 1440, height: 900 }) });
+
+const AXE_PATH = resolve(__dirname, "../../node_modules/axe-core/axe.min.js");
+
+type Extra = Partial<Omit<ConsumptionNode, "id" | "kind" | "title" | "cpuPct">>;
+const node = (id: string, kind: ConsumptionNodeKind, title: string | null, cpuPct: number | null, extra: Extra = {}): ConsumptionNode => ({
+  id, kind, title, cpuPct, memMB: cpuPct === null ? null : 120, startedAt: null, state: null, reason: null, quotaPct: null, elsewhere: null, count: null, open: null, children: [], ...extra,
+});
+const total = (nodes: ConsumptionNode[]) => nodes.reduce((sum, n) => sum + (n.elsewhere ? 0 : n.cpuPct ?? 0), 0);
+
+/** The machine with the given CPU for its three chats; everything above them is their sum. */
+function machine(calendar: number, notices: number, search: number): ConsumptionNode {
+  const minutesAgo = (n: number) => Date.now() - n * 60_000;
+  const working = (id: string, title: string, cpu: number, extra: Extra = {}) =>
+    node(id, "chat", title, cpu, { state: "working", startedAt: minutesAgo(12), open: { topicId: `t-${id}`, sessionKey: `topic:${id}` }, children: [node(`cmd:${id}`, "command", "bun test", cpu, { startedAt: minutesAgo(3) })], ...extra });
+  const web = [
+    working("calendar", "Sincronizzare il calendario", calendar, { quotaPct: 2.4 }), working("notices", "Migrare le notifiche", notices), working("search", "Indice di ricerca", search),
+    node("asks", "card", "Scegliere il fornitore delle mappe", 0, { state: "waiting", open: { cardId: "k1", boardId: "b1" } }),
+    node("line", "chat", "Prove della fatturazione", 0, { state: "queued", reason: { code: "check-slot", position: 2 } }),
+    node("i1", "chat", "Note di rilascio", 0.1, { state: "idle" }), node("i2", "chat", "Domande aperte", 0, { state: "idle" }),
+    node("far", "card", "Suite sul nodo", null, { state: "working", elsewhere: "cloud" }),
+  ];
+  const service = [node("server", "process", "bun", 3), node("service:ended", "ended", null, 9)];
+  const topics = [node("project:web", "project", "acme-web", total(web), { children: web }), node("service", "service", null, total(service), { children: service })];
+  const parts = [node("topics", "topics", null, total(topics), { children: topics }), node("other", "other", null, 14, { children: [node("program:b", "program", "Browser", 14)] }), node("unattributed", "unattributed", null, 11)];
+  return node("machine", "machine", null, total(parts), { memMB: 24_000, children: parts });
+}
+
+interface Feed { root: ConsumptionNode; reads: number }
+async function open(page: Page, feed: Feed): Promise<void> {
+  await page.route("**/api/usage/consumption/tree*", (route) => {
+    feed.reads += 1;
+    return route.fulfill({ json: { at: Date.now(), windowS: 4, root: feed.root, overPct: 0 } });
+  });
+  await page.goto("/");
+  await openPerfPanel(page);
+  await page.getByTestId("menu-system-processes").click();
+  await expect(page.getByTestId("consumption-row").first()).toBeVisible({ timeout: 20_000 });
+}
+const titles = (page: Page) => page.getByTestId("consumption-title").allTextContents();
+const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
+async function nextReading(feed: Feed, root: ConsumptionNode): Promise<void> {
+  feed.root = root;
+  const from = feed.reads;
+  await expect.poll(() => feed.reads, { timeout: 15_000 }).toBeGreaterThan(from);
+}
+
+test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
+
+test("the rows stand still under the pointer while their figures move, then the heaviest goes up", async ({ page }) => {
+  const feed: Feed = { root: machine(12, 6, 3), reads: 0 };
+  await open(page, feed);
+  const before = await titles(page);
+  expect(before.indexOf("Sincronizzare il calendario")).toBeLessThan(before.indexOf("Indice di ricerca"));
+  await row(page, "notices").hover();
+  await expect(page.getByTestId("consumption-held")).toHaveText("Ordine fermo mentre leggi");
+  const at = (await row(page, "search").boundingBox())!.y;
+  await nextReading(feed, machine(1, 6, 30));
+  await expect(row(page, "search").getByTestId("consumption-cpu")).toHaveText("30,0%");
+  expect(await titles(page)).toEqual(before);
+  expect((await row(page, "search").boundingBox())!.y).toBe(at);
+  await page.mouse.move(5, 5);
+  await expect(page.getByTestId("consumption-held")).toHaveCount(0);
+  const after = await titles(page);
+  expect(after.indexOf("Indice di ricerca")).toBeLessThan(after.indexOf("Migrare le notifiche"));
+  expect(after.indexOf("Migrare le notifiche")).toBeLessThan(after.indexOf("Sincronizzare il calendario"));
+});
+
+test("every row says what it is, and what nobody can claim is written", async ({ page }) => {
+  await open(page, { root: machine(12, 6, 3), reads: 0 });
+  await expect(row(page, "asks").getByTestId("consumption-state")).toHaveText("Aspetta te");
+  await expect(row(page, "line").getByTestId("consumption-state")).toHaveText("In fila, posto 2");
+  await expect(row(page, "project:web:light").getByTestId("consumption-title")).toHaveText("Altre chat e card: 2");
+  await expect(row(page, "service:ended").getByTestId("consumption-title")).toHaveText("Comandi già finiti, chat non nota");
+  await expect(row(page, "unattributed").getByTestId("consumption-title")).toHaveText("Non attribuito");
+  await expect(row(page, "far").getByTestId("consumption-title")).toHaveText("Lavoro altrove: 1");
+  await expect(row(page, "far").getByTestId("consumption-cpu")).toHaveText("");
+  await expect(row(page, "calendar").getByTestId("consumption-quota")).toHaveText("2,4%");
+  await expect(page.getByTestId("consumption-tree")).not.toContainText("$");
+});
+
+test("the keys walk the tree, open and close it; no axe violation, light and dark", async ({ page }) => {
+  await open(page, { root: machine(12, 6, 3), reads: 0 });
+  await row(page, "machine").focus();
+  await page.keyboard.press("End");
+  await expect(row(page, "unattributed")).toBeFocused();
+  await row(page, "calendar").focus();
+  await expect(row(page, "cmd:calendar")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(row(page, "calendar")).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(row(page, "cmd:calendar")).toBeFocused();
+  await expect(page.getByTestId("consumption-held")).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await expect(row(page, "cmd:calendar")).toHaveCount(0);
+  await page.addScriptTag({ path: AXE_PATH });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const violations = await page.evaluate(async () => {
+      const run = (window as unknown as { axe: { run: (scope: unknown) => Promise<{ violations: Array<{ id: string; nodes: Array<{ html: string }> }> }> } }).axe.run;
+      return (await run({ include: ['[data-testid="consumption-tree"]'] })).violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 160)}`);
+    });
+    expect(violations, colorScheme).toEqual([]);
+  }
+});
+
+for (const width of [375, 768, 1440, 3440]) {
+  test(`${width}: nothing is cut out of the list, and on a phone the state is under the name`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, { root: machine(12, 6, 3), reads: 0 });
+    await page.setViewportSize({ width, height: width < 700 ? 812 : 900 });
+    const tree = page.getByTestId("consumption-tree");
+    await expect(tree).toBeVisible();
+    await expect.poll(() => tree.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const asks = row(page, "asks");
+    await expect(asks.getByTestId("consumption-state")).toBeVisible({ visible: width >= 700 });
+    await expect(asks.getByText("Aspetta te").filter({ visible: true })).toHaveCount(1);
+    await expect(row(page, "calendar").getByTestId("consumption-cpu")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`tree-${width}.png`) });
+  });
+}

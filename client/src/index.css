@@ -185,6 +185,22 @@
   margin-block: -0.15em;
 }
 
+/* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
+ * the bars first, then time and quota, and on a phone the state goes under the name and the memory leaves too. */
+@utility consumption-grid {
+  display: grid;
+  align-items: center;
+  column-gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) 8.25rem 6.25rem 6.25rem 3.75rem 2.875rem;
+  @container consumption (width < 48rem) { grid-template-columns: minmax(0, 1fr) 7.625rem 5.75rem 3rem 3.5rem 2.5rem; }
+  @container consumption (width < 36rem) { grid-template-columns: minmax(0, 1fr) 6.75rem 3.5rem 3.75rem; }
+  @container consumption (width < 28rem) { grid-template-columns: minmax(0, 1fr) 3.375rem; }
+}
+/* Measured, and nobody to give it to: hatched, never a plain bar. */
+@utility consumption-unknown {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
+}
+
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
 @utility meter-road {
   background-image: repeating-linear-gradient(90deg, transparent 0 3px, currentColor 3px 5px);

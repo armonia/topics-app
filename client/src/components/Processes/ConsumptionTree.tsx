@@ -1,0 +1,272 @@
+/**
+ * WHAT WEIGHS, AS A TREE: one component for the three places that show it. The
+ * Processes view hands it no session and gets the whole machine; a card's panel
+ * and a chat hand it theirs and get that branch. Same row, same numbers.
+ *
+ * Every row is the sum of what it contains, and what nobody can claim is
+ * written as such. The rules of the order are in `lib/consumptionTree.ts`.
+ *
+ * The one command is on a SESSION, never on a process: Stop, after an inline
+ * confirmation that names it (a card is parked through its board, a turn is
+ * aborted as its own Stop does).
+ */
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  AppWindow, ArrowUpRight, Bot, Box, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, Hourglass, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  SquareTerminal, Zap, type LucideIcon,
+} from 'lucide-react';
+import { useConsumptionTree } from '../../hooks/useConsumptionTree';
+import { useT } from '../../hooks/useT';
+import { chatApi } from '../../lib/api';
+import { boardApi } from '../../lib/board';
+import { isSession, moveInTree, stopTarget, treePct, treeRows, treeStatus, treeTitle, type StopTarget, type TreeKind, type TreeNode, type TreeRow, type TreeStatus } from '../../lib/consumptionTree';
+import { minutesText } from '../../lib/etaText';
+import { addCatalogue } from '../../lib/i18n';
+import CONSUMPTION_EN from '../../lib/i18n-consumption-en';
+import CONSUMPTION_IT from '../../lib/i18n-consumption-it';
+import { formatMem } from '../../lib/machineProcesses';
+import { openTaskInApp } from '../../lib/openTaskLink';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { useChildren } from '../../state/childWork';
+import { useSubjectWork } from '../../state/subjectWork';
+import { useSharedNowSelect } from '../../state/useSharedNow';
+import { WorkCell } from '../Board/WorkMeter';
+import { SECTION, SECTION_HEAD } from './processesStyles';
+
+addCatalogue('it', CONSUMPTION_IT);
+addCatalogue('en', CONSUMPTION_EN);
+
+const QUIET = 'text-app-text-secondary';
+/** A finger has no «leaves»: the list stays still this long after the last touch. */
+const TOUCH_HOLD_MS = 10_000;
+
+const ICONS: Partial<Record<TreeKind, LucideIcon>> = {
+  machine: Monitor, topics: Zap, project: Folder, chat: MessageSquare, card: SquareKanban, channel: Hash, terminal: SquareTerminal,
+  subagent: Bot, command: SquareTerminal, ended: Clock, collected: Clock, service: Server, share: Server, app: AppWindow, other: AppWindow, unattributed: CircleHelp, far: Cloud,
+};
+
+const LOOKS: Record<TreeStatus['look'], { icon: LucideIcon | null; ink: string }> = {
+  working: { icon: Zap, ink: STATUS_INK.working },
+  agents: { icon: Bot, ink: STATUS_INK.working },
+  wait: { icon: STATUS_ICON.wait, ink: `${STATUS_INK.wait} font-medium` },
+  queue: { icon: Hourglass, ink: QUIET },
+  far: { icon: Cloud, ink: QUIET },
+  quiet: { icon: null, ink: QUIET },
+};
+
+/** Who opens a row, resolved: a sub-agent is known to the server by its session key, to the app by its chat or terminal. */
+interface Subject { topicId?: string; terminalId?: string }
+
+function useSubjects(): (n: TreeNode) => Subject {
+  const children = useChildren();
+  return useMemo(() => {
+    const byKey = new Map<string, Subject>();
+    for (const c of children.values()) {
+      if (c.runtime === 'topics') byKey.set(`topic:${c.id.slice(0, 8)}`, { topicId: c.id });
+      else byKey.set(c.id, { terminalId: c.id });
+    }
+    return (n) => (n.kind === 'subagent' ? byKey.get(n.open?.sessionKey ?? '') ?? {} : { topicId: n.open?.topicId, terminalId: n.open?.terminalId });
+  }, [children]);
+}
+
+function opener(n: TreeNode, subject: Subject): (() => void) | null {
+  const { cardId } = n.open ?? {};
+  if (cardId) return () => openTaskInApp({ taskId: cardId });
+  if (subject.topicId) return () => window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: subject.topicId, mode: 'permanent', reveal: true } }));
+  if (subject.terminalId) return () => window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: subject.terminalId, name: n.title } }));
+  return null;
+}
+
+/** How long, and against what: the card's own work where there is one, else the time since it started. */
+function TimeCell({ node: n, subject }: { node: TreeNode; subject: Subject }) {
+  const work = useSubjectWork(subject.topicId ?? subject.terminalId);
+  if (work) return <WorkCell work={work} />;
+  const timed = n.kind === 'subagent' || n.kind === 'command' || n.kind === 'process' || (isSession(n.kind) && n.kind !== 'card' && n.state !== 'idle');
+  return timed && n.startedAt !== null ? <Since at={n.startedAt} /> : null;
+}
+
+function Since({ at }: { at: number }) {
+  const tr = useT();
+  const minutes = useSharedNowSelect((now) => Math.max(0, Math.floor((now - at) / 60_000)), true);
+  return <span className={`text-mini ${QUIET}`}>{minutesText(tr, minutes)}</span>;
+}
+
+const BAR_INK: Partial<Record<TreeKind, string>> = { topics: 'text-primary', unattributed: WARNING_TEXT };
+
+function Bar({ row }: { row: TreeRow }) {
+  const { node: n, side } = row;
+  const unknown = n.kind === 'unattributed' || n.kind === 'collected' || (n.kind === 'ended' && row.parent?.kind === 'service');
+  return (
+    <span aria-hidden="true" className="h-1.5 w-11 flex-none overflow-hidden rounded-full bg-black/10 dark:bg-white/15 @max-3xl/consumption:hidden">
+      <span className={`block h-full rounded-full ${BAR_INK[side] ?? QUIET} ${unknown ? 'consumption-unknown' : 'bg-current'}`} style={{ width: `${Math.min(100, n.cpuPct ?? 0)}%` }} />
+    </span>
+  );
+}
+
+const ACTION = 'inline-flex h-6 items-center gap-1 rounded-sm bg-black/[0.05] px-2 text-compact text-app-text hover:bg-black/[0.1] disabled:opacity-60 dark:bg-white/[0.1] dark:hover:bg-white/[0.2] @max-md/consumption:h-9 @max-md/consumption:px-3';
+
+function Row({ row, active, subject, isRoot, onToggle, onFocus, onAsk }: {
+  row: TreeRow; active: boolean; subject: Subject; isRoot: boolean; onToggle: (id: string) => void; onFocus: (id: string) => void; onAsk: (id: string) => void;
+}) {
+  const tr = useT();
+  const { node: n, level, open, gone } = row;
+  const Icon = ICONS[n.kind] ?? Box;
+  const title = treeTitle(tr, row);
+  const status = treeStatus(row);
+  const look = status && LOOKS[status.look];
+  const word = status && tr(status.key, status.vars);
+  const show = isRoot ? null : opener(n, subject);
+  const stop = gone ? null : stopTarget(n);
+  const strong = level <= 1 && !row.gone;
+  const unknown = n.kind === 'unattributed';
+  return (
+    <div
+      role="row" aria-level={level + 1} aria-posinset={row.position} aria-setsize={row.siblings} aria-expanded={open ?? undefined} tabIndex={active ? 0 : -1}
+      data-row={n.id} data-kind={n.kind} data-state={n.state ?? undefined} data-gone={gone || undefined} data-testid="consumption-row"
+      onFocus={(e) => { if (e.target === e.currentTarget) onFocus(n.id); }}
+      onClick={() => { if (open !== null) onToggle(n.id); }}
+      className={`consumption-grid group/row relative min-h-7.5 border-b border-app-border-subtle pl-2 pr-3 text-compact tabular-nums text-app-text outline-none last:border-b-0 hover:bg-app-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary @max-md/consumption:min-h-11.5 ${open === null ? '' : 'cursor-pointer'} ${gone ? 'opacity-60' : ''}`}
+    >
+      <span role="gridcell" className="flex min-w-0 items-center self-stretch">
+        {Array.from({ length: level }, (_, i) => <span key={i} aria-hidden="true" className="ml-2.25 w-1.75 flex-none self-stretch border-l border-app-border @max-md/consumption:ml-1 @max-md/consumption:w-1.25" />)}
+        <ChevronRight size={14} aria-hidden="true" className={`mx-0.75 flex-none ${QUIET} ${open === null ? 'invisible' : open ? 'rotate-90' : ''}`} />
+        <Icon size={15} aria-hidden="true" className={`mr-1.75 flex-none ${unknown ? WARNING_TEXT : QUIET}`} />
+        <span className="min-w-0">
+          <span className={`block truncate ${level === 0 ? 'text-body' : ''} ${strong ? 'font-semibold' : ''} ${unknown ? WARNING_TEXT : n.kind === 'light' || n.state === 'idle' ? QUIET : ''}`} title={title} data-testid="consumption-title">{title}</span>
+          {status && <span className={`hidden truncate text-mini @max-md/consumption:block ${look!.ink}`}>{word}</span>}
+        </span>
+      </span>
+      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''}`}>
+        {look?.icon && <look.icon size={13} aria-hidden="true" className="flex-none @max-xl/consumption:hidden" />}
+        {status && <span className="truncate" title={word ?? undefined}>{word}</span>}
+      </span>
+      <span role="gridcell" data-testid="consumption-time" className="min-w-0 @max-xl/consumption:hidden">{!gone && <TimeCell node={n} subject={subject} />}</span>
+      <span role="gridcell" className="flex items-center justify-end gap-1.75">
+        {n.cpuPct !== null && <Bar row={row} />}
+        <span data-testid="consumption-cpu" className={`min-w-10.5 text-right ${strong ? 'font-semibold' : ''}`}>{treePct(n.cpuPct)}</span>
+      </span>
+      <span role="gridcell" data-testid="consumption-memory" className={`truncate text-right ${QUIET} @max-md/consumption:hidden`}>{n.memMB === null ? '' : formatMem(n.memMB)}</span>
+      <span role="gridcell" data-testid="consumption-quota" className={`truncate text-right ${QUIET} @max-xl/consumption:hidden`}>{treePct(n.quotaPct)}</span>
+      {(show || stop) && (
+        <span role="gridcell" className="invisible absolute inset-y-0 right-1 flex items-center gap-1 bg-surface pl-1 group-focus-within/row:visible group-hover/row:visible">
+          {show && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.openTitle', { title })} onClick={(e) => { e.stopPropagation(); show(); }} data-testid="consumption-open"><ArrowUpRight size={13} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.open')}</span></button>}
+          {stop && <button type="button" tabIndex={active ? 0 : -1} className={ACTION} aria-label={tr('consumption.stopTitle', { title })} onClick={(e) => { e.stopPropagation(); onAsk(n.id); }} data-testid="session-stop"><Square size={12} aria-hidden="true" /><span className="@max-3xl/consumption:hidden">{tr('consumption.stop')}</span></button>}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Stop asks first, on a line of its own under the row it is about. */
+function StopConfirm({ target, title, onClose }: { target: StopTarget; title: string; onClose: () => void }) {
+  const tr = useT();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const ask = tr(target.kind === 'card' ? 'consumption.stopAskCard' : 'consumption.stopAskChat', { title });
+  const stop = async () => {
+    setBusy(true);
+    try {
+      if (target.kind === 'card') await boardApi.stop(target.boardId, target.cardId);
+      else await chatApi.abort(target.sessionKey);
+      onClose();
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="row" data-testid="session-stop-confirm" className="border-b border-app-border-subtle px-3 py-1.5 text-compact">
+      <div role="gridcell" className="flex flex-wrap items-center justify-end gap-2">
+        <span className="min-w-0 flex-1 text-app-text">
+          {ask}
+          {failure && <span role="alert" className={`block text-mini ${DANGER_TEXT}`} data-testid="session-stop-failed">{tr('consumption.stopFailed', { why: failure })}</span>}
+        </span>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => void stop()} data-testid="session-stop-confirm-yes">{tr('consumption.stop')}</button>
+        {/* The question is what one came for: the focus goes to the answer that changes nothing. */}
+        <button type="button" autoFocus className={ACTION} disabled={busy} onClick={onClose} data-testid="session-stop-confirm-cancel">{tr('consumption.stopCancel')}</button>
+      </div>
+    </div>
+  );
+}
+
+export function ConsumptionTree({ session = null, className = '' }: { session?: string | null; className?: string }) {
+  const tr = useT();
+  const { state, dispatch, failing, read } = useConsumptionTree(session);
+  const rows = useMemo(() => treeRows(state), [state]);
+  const subjectOf = useSubjects();
+  const list = useRef<HTMLDivElement>(null);
+  const reading = useRef({ pointer: false, keys: false, touch: undefined as ReturnType<typeof setTimeout> | undefined });
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const active = rows.some((r) => r.node.id === chosen) ? chosen : rows[0]?.node.id;
+
+  const hold = (change: Partial<typeof reading.current>) => {
+    Object.assign(reading.current, change);
+    const { pointer, keys, touch } = reading.current;
+    dispatch({ type: 'hold', held: pointer || keys || touch !== undefined });
+  };
+  const onTouch = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    clearTimeout(reading.current.touch);
+    hold({ touch: setTimeout(() => hold({ touch: undefined }), TOUCH_HOLD_MS) });
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const id = (e.target as HTMLElement).dataset.row;
+    if (!id) return;
+    if (!reading.current.keys) hold({ keys: true });
+    const row = rows.find((r) => r.node.id === id);
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const show = row && e.key === 'Enter' ? opener(row.node, subjectOf(row.node)) : null;
+      if (show) show();
+      else if (row && row.open !== null) dispatch({ type: 'toggle', id });
+      return;
+    }
+    const move = moveInTree(rows, id, e.key);
+    if (!move) return;
+    e.preventDefault();
+    if ('toggle' in move) dispatch({ type: 'toggle', id: move.toggle });
+    else [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((el) => el.dataset.row === move.to)?.focus();
+  };
+
+  if (session !== null && !state.root) return null;
+  const title = tr(session === null ? 'consumption.tree' : 'consumption.branch');
+  const HeadIcon = session === null ? Monitor : Zap;
+  return (
+    <section aria-label={title} className={`${SECTION} @container/consumption ${className}`} data-testid="consumption-tree">
+      <div className={SECTION_HEAD}>
+        <HeadIcon size={15} className={`flex-none ${QUIET}`} aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-compact font-semibold text-app-text-heading">{title}</span>
+        {state.held && <span className={`flex flex-none items-center gap-1.5 text-mini ${QUIET}`} data-testid="consumption-held"><Pause size={12} aria-hidden="true" />{tr('consumption.held')}</span>}
+      </div>
+      {failing && <div role="status" className={`flex items-center gap-2 border-b border-app-border-subtle px-2.5 py-1.5 text-compact ${WARNING_TEXT}`} data-testid="consumption-unread"><CloudOff size={14} className="flex-none" aria-hidden="true" />{tr('consumption.unread')}</div>}
+      {!state.root && !failing && <div className={`px-3 py-3 text-compact ${QUIET}`}>{tr(read ? 'consumption.unreadable' : 'consumption.reading')}</div>}
+      {state.root && (
+        <div
+          ref={list} role="treegrid" aria-label={title} onKeyDown={onKeyDown} onPointerDown={onTouch}
+          onPointerEnter={(e) => { if (e.pointerType === 'mouse') hold({ pointer: true }); }}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') hold({ pointer: false, keys: false }); }}
+          onBlur={(e) => { if (reading.current.keys && !e.currentTarget.contains(e.relatedTarget)) hold({ keys: false }); }}
+        >
+          <div role="row" className={`consumption-grid h-7.5 border-b border-app-border pl-3.5 pr-3 text-mini ${QUIET}`}>
+            <span role="columnheader">{tr('consumption.col.name')}</span>
+            <span role="columnheader" className="@max-md/consumption:hidden">{tr('consumption.col.state')}</span>
+            <span role="columnheader" className="@max-xl/consumption:hidden">{tr('consumption.col.time')}</span>
+            <span role="columnheader" className="text-right" title={tr('consumption.cpuTitle')}>{tr('consumption.cpu')}</span>
+            <span role="columnheader" className="text-right @max-md/consumption:hidden">{tr('consumption.memory')}</span>
+            <span role="columnheader" className="text-right @max-xl/consumption:hidden" title={tr('consumption.quotaTitle')}>{tr('consumption.col.quota')}</span>
+          </div>
+          {rows.map((row) => {
+            const id = row.node.id;
+            const target = asking === id ? stopTarget(row.node) : null;
+            return [
+              <Row key={id} row={row} active={id === active} isRoot={session !== null && row.level === 0} subject={subjectOf(row.node)} onToggle={(x) => dispatch({ type: 'toggle', id: x })} onFocus={setChosen} onAsk={setAsking} />,
+              target && <StopConfirm key={`${id}:stop`} target={target} title={treeTitle(tr, row)} onClose={() => setAsking(null)} />,
+            ];
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

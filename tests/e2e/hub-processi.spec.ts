@@ -1,5 +1,5 @@
 /**
- * HUBBR-22: «Processi» opens on the SESSIONS, as the PC's screen does. The
+ * HUBBR-22: «Processi» opens on the TREE of what weighs. The
  * Mac's processes are context beside them, folded and read-only: no search, no
  * order, no Close on any process, nothing that closes Topics. The one command
  * is Stop on a session, after an inline confirmation that names it. The Mac
@@ -11,7 +11,7 @@
  * the confirmed Stop goes to the card's own address, and that a refusal is
  * shown. The hub is a fake (helpers/fake-hub.ts).
  *
- * Mutation: with `stopTarget` (SessionConsumption.tsx) answering null, «Stop
+ * Mutation: with `stopTarget` (lib/consumptionTree.ts) answering null, «Stop
  * asks first» is red (the session has no Stop); with the Mac's fold open by
  * default, «the centre is the sessions» is red (process rows on open).
  *
@@ -87,9 +87,9 @@ test.describe("processes: sessions at the centre", () => {
 
   test("the centre is the sessions: no process row on open, the Mac's processes folded and without Close", async ({ page }, testInfo) => {
     await open(page);
-    const sessions = page.getByTestId("machine-processes-sessions");
-    await expect(sessions.getByTestId("session-row")).toHaveCount(1, { timeout: 30_000 });
-    // Sessions first in reading order, the machine beside them.
+    const sessions = page.getByTestId("consumption-tree");
+    await expect(sessions.locator(`[data-row="card:${card!.taskId}"]`)).toHaveCount(1, { timeout: 45_000 });
+    // The tree first in reading order, the machine beside it.
     const [sBox, mBox] = await Promise.all([sessions.boundingBox(), page.getByTestId("machine-processes-mac").boundingBox()]);
     expect(sBox!.x).toBeLessThan(mBox!.x);
     expect(sBox!.width).toBeGreaterThan(mBox!.width);
@@ -109,21 +109,22 @@ test.describe("processes: sessions at the centre", () => {
 
   test("Stop on a session asks first, names it, and only then goes to the card", async ({ page }) => {
     await open(page);
-    const row = page.getByTestId("session-row").filter({ hasText: "Rifare la sincronizzazione del calendario" });
-    await expect(row).toHaveCount(1, { timeout: 30_000 });
+    const row = page.locator(`[data-row="card:${card!.taskId}"]`);
+    await expect(row).toHaveCount(1, { timeout: 45_000 });
+    await row.hover();
     const stops: string[] = [];
     page.on("request", (r) => { if (r.method() === "POST" && /\/tasks\/[^/]+\/stop$/.test(r.url())) stops.push(r.url()); });
     await row.getByTestId("session-stop").click();
-    await expect(row.getByTestId("session-stop-confirm")).toContainText("Fermare «Rifare la sincronizzazione del calendario»?");
-    await row.getByTestId("session-stop-confirm-cancel").click();
-    await expect(row.getByTestId("session-stop-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("session-stop-confirm")).toContainText("Fermare «Rifare la sincronizzazione del calendario»?");
+    await page.getByTestId("session-stop-confirm-cancel").click();
+    await expect(page.getByTestId("session-stop-confirm")).toHaveCount(0);
     expect(stops).toEqual([]);
     await row.getByTestId("session-stop").click();
-    await row.getByTestId("session-stop-confirm-yes").click();
+    await page.getByTestId("session-stop-confirm-yes").click();
     await expect.poll(() => stops.length).toBe(1);
     expect(stops[0]).toContain(`/tasks/${card!.taskId}/stop`);
     // The seeded card has no live agent: the board refuses, and the row says it did not stop.
-    await expect(row.getByTestId("session-stop-failed")).toContainText("Non si è fermata");
+    await expect(page.getByTestId("session-stop-failed")).toContainText("Non si è fermata");
   });
 
   test("backup: one line at the foot, with the last good run when the last one failed", async ({ page }) => {

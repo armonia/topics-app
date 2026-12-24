@@ -235,6 +235,8 @@ export function ContextInspector({ topic, isOpen, onClose, onUpdateTopic, onMess
 
       {/* Sources list */}
       <div className="flex-1 overflow-y-auto">
+        {/* What this chat weighs on the machine now: its branch of the Processes view's tree. */}
+        {topic.sessionKey && <div className="p-3 empty:hidden"><ConsumptionTree key={topic.sessionKey} session={topic.sessionKey} /></div>}
         {loading && sources.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <Spinner size="md" />
