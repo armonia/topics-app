@@ -3,10 +3,12 @@
 
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
+use topics_server_shared::server::provider_hold::{HoldRequest, ProviderHolds as SharedHolds};
+use topics_server_shared::shared::provider_hold::PlanUsageWindow;
 
 use super::facts;
 use crate::ports::{
@@ -14,10 +16,17 @@ use crate::ports::{
     SecurityOutput,
 };
 
-/// The hold and usage memo of `lib/provider-hold.ts`, for the `claude` key:
-/// the part the native agent sets and reads. In memory only.
+/// The server's memo of `lib/provider-hold.ts`, looked up at each call.
+pub type SharedMemo = Box<dyn Fn() -> Option<Arc<SharedHolds>> + Send + Sync>;
+
+/// The `claude` key of the provider hold and plan usage, as the native agent
+/// sets and reads it. With the server's memo there is one wall for every clock
+/// of the server; without it (tests, drivers) a memo of its own, in memory.
 #[derive(Default)]
-pub struct Holds(Mutex<Memo>);
+pub struct Holds {
+    own: Mutex<Memo>,
+    shared: Option<SharedMemo>,
+}
 
 #[derive(Default)]
 struct Memo {
@@ -27,11 +36,28 @@ struct Memo {
 }
 
 impl Holds {
+    pub fn over(shared: SharedMemo) -> Self {
+        Self { own: Mutex::default(), shared: Some(shared) }
+    }
+
     fn memo(&self) -> std::sync::MutexGuard<'_, Memo> {
-        crate::lock(&self.0)
+        crate::lock(&self.own)
+    }
+
+    fn shared(&self) -> Option<Arc<SharedHolds>> {
+        self.shared.as_ref().and_then(|find| find())
     }
 
     pub fn current(&self, now_ms: i64) -> Option<ProviderHold> {
+        if let Some(shared) = self.shared() {
+            return shared.provider_hold(now_ms as f64, None).map(|h| ProviderHold {
+                until_ms: h.until_ms as i64,
+                window: h.window,
+                reason: h.reason,
+                since_ms: h.since_ms as i64,
+                provider: None,
+            });
+        }
         let mut memo = self.memo();
         if memo.hold.as_ref().is_some_and(|h| h.until_ms <= now_ms) {
             memo.hold = None;
@@ -41,6 +67,10 @@ impl Holds {
 
     /// `setProviderHold`: a hold already longer stays.
     pub fn set(&self, until_ms: i64, window: &str, reason: &str, now_ms: i64) {
+        if let Some(shared) = self.shared() {
+            shared.set_provider_hold(HoldRequest { until_ms: until_ms as f64, window, reason, provider: None }, now_ms as f64);
+            return;
+        }
         if self.current(now_ms).is_some_and(|h| h.until_ms >= until_ms) {
             return;
         }
@@ -48,10 +78,16 @@ impl Holds {
     }
 
     pub fn clear(&self) {
-        self.memo().hold = None;
+        match self.shared() {
+            Some(shared) => shared.clear_provider_hold(None),
+            None => self.memo().hold = None,
+        }
     }
 
     pub fn lift_api_down(&self, at_ms: i64) {
+        if let Some(shared) = self.shared() {
+            return shared.lift_api_down_hold(at_ms as f64);
+        }
         let mut memo = self.memo();
         memo.last_answer_ms = at_ms;
         if memo.hold.as_ref().is_some_and(|h| h.window == "api-down") {
@@ -59,12 +95,30 @@ impl Holds {
         }
     }
 
+    pub fn last_api_answer(&self) -> i64 {
+        match self.shared() {
+            Some(shared) => shared.last_api_answer_ms() as i64,
+            None => self.memo().last_answer_ms,
+        }
+    }
+
+    /// `usage` is `{fiveHour, sevenDay}`; a window that cannot be read is none.
     pub fn record_usage(&self, usage: Value, at_ms: i64) {
+        if let Some(shared) = self.shared() {
+            let window = |key: &str| serde_json::from_value::<PlanUsageWindow>(usage[key].clone()).ok();
+            shared.record_plan_usage(window("fiveHour"), window("sevenDay"), at_ms as f64);
+            return;
+        }
         self.memo().usage = Some((usage, at_ms));
     }
 
     /// The last plan reading and when it was taken.
     pub fn usage(&self) -> Option<(Value, i64)> {
+        if let Some(shared) = self.shared() {
+            let read = shared.plan_usage(shared.now())?;
+            let at = read.observed_at_ms as i64;
+            return Some((json!({ "fiveHour": read.five_hour, "sevenDay": read.seven_day }), at));
+        }
         self.memo().usage.clone()
     }
 }
@@ -101,7 +155,7 @@ impl ProviderMemo for Holds {
         self.record_usage(usage, at_ms);
     }
     fn last_api_answer_ms(&self) -> i64 {
-        self.memo().last_answer_ms
+        self.last_api_answer()
     }
     fn lift_api_down_hold(&self, at_ms: i64) {
         self.lift_api_down(at_ms);
