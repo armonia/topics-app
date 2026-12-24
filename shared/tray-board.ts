@@ -1,18 +1,15 @@
+import type { CardWorkFields } from "./work-measure";
 import { awaitsHuman } from "./workflow";
 
-/** Il minimo che serve alla tray: il contratto della card sta in `board.ts`,
- *  ma il guscio non ha bisogno di conoscerlo tutto per disegnare una riga. */
-export interface TrayTaskInput {
+/** The least the tray needs of a card, whose contract is in `board.ts`. Its
+ *  work clock rides along: the countdown of a running card comes from it. */
+export interface TrayTaskInput extends CardWorkFields {
   id: string;
   text: string;
   status: string;
   projectId: string;
   /** The workflow column (`shared/workflow.ts`): the CI column is not a person's. */
   stage?: string | null;
-  /** Agent time so far, subtask progress: what a card in progress says about its countdown. */
-  agentMs?: number;
-  subtaskCount?: number;
-  subtaskDoneCount?: number;
 }
 
 /**
