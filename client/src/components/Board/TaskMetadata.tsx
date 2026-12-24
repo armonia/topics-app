@@ -1,7 +1,8 @@
-import { WorkedTime } from './WorkedTime';
+import { WorkMeter } from './WorkMeter';
+import { cardWork } from '../../lib/meterReading';
 import { useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, Timer, UserRound } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Check, ChevronDown, Clock, ListTree, Server, Sparkles, Tag, UserRound } from 'lucide-react';
 import { Spinner } from '../Shared/Spinner';
 import { boardApi, subtaskWorkChip, type TaskLabel, type BoardTask, STATUS_GLYPH_PX, STATUS_LABEL, subtaskQueueChip, subtaskOpenable, priorityAwaitingAgent, CLOSER_LABELS, KIND_LABELS } from '../../lib/board';
 import { fmtMs, fmtTok, fmtUpdatedAt, descSummary, fmtCount } from './format';
@@ -246,7 +247,7 @@ export function MetadataCard({ boardDispatchModel, busy, changeAutoMergeIntent, 
               className="flex min-w-0 items-center gap-1.5 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-mini text-app-text-secondary hover:bg-black/10 dark:hover:bg-white/20"
             >
               <Sparkles className="h-3 w-3 shrink-0 text-app-text-muted" />
-              <span className="truncate">{modelTrigger.line}</span>{(task.agentMs > 0 || !!task.workSince || task.agentTokens > 0) && <span className="inline-flex shrink-0 items-center gap-1"><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{task.agentTokens > 0 && ` · ${fmtTok(task.agentTokens)} tok`}</span>}
+              <span className="truncate">{modelTrigger.line}</span>{task.agentTokens > 0 && <span className="shrink-0">{`${fmtTok(task.agentTokens)} tok`}</span>}
               {/* Unknown tier shows nothing here: "auto" lives only next to the input fields (card 067a1f5b). */}
               {shownEffort && <span data-testid="task-effort-badge" className="shrink-0 rounded bg-app-hover/60 px-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted">{shownEffort}</span>}
               {!task.assignedTopicId && <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" />}
@@ -605,6 +606,12 @@ export function TaskDetailsPanel({ addSubtask, addingSub, boardDispatchModel, bu
   return (
 detailsOpen && task ? (
     <div data-testid="task-brief-scroll" className="border-b border-app-border">
+      {(task.agentMs > 0 || !!task.workSince || !!task.workHeld) && (
+        <section data-testid="task-time" className="px-3 pt-3">
+          <h4 className="mb-1.5 text-compact font-semibold text-app-text-heading">{tr('meter.title')}</h4>
+          <WorkMeter size="detail" work={cardWork(task)} />
+        </section>
+      )}
       <BarCard saveField={saveField} task={task} tr={tr} />
       {/* What the running session costs (tokens, tokens per second, CPU, memory), read from the
           same answer as the load screen and the Processes view. Nothing while it is not running. */}

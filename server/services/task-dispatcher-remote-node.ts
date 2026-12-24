@@ -18,6 +18,7 @@
  * with a fake node, a fake clock and no repository at all
  * (`task-dispatcher-remote-node.test.ts`).
  */
+import { WORK_BOOK_EVERY_MS } from "./tasks/work-clock";
 import { runsOnNodeNote, nodeKeepsOldCopyNote, branchFromNodeNote, noBranchRequeueNote, NO_BRANCH_REQUEUE_NOTE } from "../../shared/person-copy";
 import { basename } from "node:path";
 import { isModelUnavailable, MODEL_SKIP_MS } from "./dispatch-overflow";
@@ -1901,8 +1902,15 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     try {
       if (report.status === "in_progress" && report.dispatchState === CHIP_WORKING && !report.archived) {
         // `wentOn`: this server may have been away, the run was not.
-        if (svc.get(taskId)?.task.workSince) svc.bookWork({ taskId, wentOn: true });
-        else { const started = svc.startWork({ taskId }); if (started) emit(started); }
+        const known = svc.get(taskId)?.task;
+        if (known?.workSince) svc.bookWork({ taskId, wentOn: true });
+        else {
+          // First seen at work well after it left, and not from that machine's queue: this server was away while it began.
+          const left = known?.inProgressAt ? Date.parse(known.inProgressAt) : NaN;
+          const underWay = known?.dispatchState !== "queued" && Date.now() - left > WORK_BOOK_EVERY_MS;
+          const started = svc.startWork({ taskId, underWay });
+          if (started) emit(started);
+        }
         return;
       }
       const stopped = svc.stopWork({ taskId, lastAliveAt: report.aliveAt ?? undefined });
