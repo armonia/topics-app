@@ -271,7 +271,22 @@ export function cases(target: Target, repo: string): Case[] {
     later({ name: "an agent cannot switch a recurring card on", method: "PATCH", path: () => `/api/boards/contract/scheduled-cards/${kept.recurring}`, body: () => ({ enabled: true }), match: "value" }),
     later({ name: "delete the recurring card", method: "DELETE", path: () => `/api/boards/contract/scheduled-cards/${kept.recurring}`, match: "value" }),
     later({ name: "delete the recurring card again answers ok", method: "DELETE", path: () => `/api/boards/contract/scheduled-cards/${kept.recurring}`, match: "value" }),
+    { name: "recurring cards after the delete", method: "GET", path: "/api/boards/contract/scheduled-cards", match: "value" },
   ];
+
+  /**
+   * The land answers 202 before it has run: the read waits, inside the path, until
+   * the ticket settles. The path getter is synchronous, hence `curl`.
+   */
+  const settledLand = (id: string): string => {
+    const path = `/api/boards/contract/tasks/${id}/land`;
+    for (let i = 0; i < 100; i++) {
+      const phase = JSON.parse(execFileSync("curl", ["-s", target.base + path], { encoding: "utf8" })).landing?.phase;
+      if (phase !== "queued" && phase !== "running") break;
+      Bun.sleepSync(100); // allow-sleep: waiting for the land queue of another process
+    }
+    return path;
+  };
 
   const item: Case[] = [
     later({ name: "read a card of the board", method: "GET", path: onCard("main")(), match: "shape" }),
@@ -303,6 +318,17 @@ export function cases(target: Target, repo: string): Case[] {
     later({ name: "card after the approval", method: "GET", path: onCard("main")(), match: "value", keep: only(threadOf) }),
     later({ name: "land a card without a branch", method: "POST", path: onCard("main")("/land"), body: () => ({}), match: "shape" }),
     { name: "land a card that is not there", method: "POST", path: "/api/boards/contract/tasks/nothing/land", body: {}, match: "value" },
+    later({ name: "land status after the land", method: "GET", path: () => settledLand(kept.main), match: "value", keep: only((b) => ({ ...pick(b.landing, "phase", "outcome", "error"), pending: b.pending })) }),
+
+    // A deploy is only proposed by an approval on a board with a command. No checkout
+    // on this host matches the board, so the confirmed deploy runs nothing and fails.
+    { name: "give the board a deploy command", method: "PATCH", path: "/api/boards/contract/settings", body: { deployCommand: "true" }, match: "shape" },
+    card("deploying", "Card to deploy"),
+    later({ name: "move the card to deploy to review", method: "PATCH", path: onCard("deploying")(), body: () => ({ status: "review" }), match: "shape" }),
+    later({ name: "approve the card to deploy", method: "POST", path: onCard("deploying")("/review"), body: () => ({ decision: "approve" }), headers: interfaceMark, match: "shape" }),
+    later({ name: "deploy the proposed command", method: "POST", path: onCard("deploying")("/deploy"), match: "shape" }),
+    later({ name: "card after the deploy", method: "GET", path: onCard("deploying")(), match: "value", keep: only((b) => pick(b.task ?? b, "status", "deployState")) }),
+    { name: "take the deploy command away", method: "PATCH", path: "/api/boards/contract/settings", body: { deployCommand: "" }, match: "shape" },
   ];
 
   const moves: Case[] = [
@@ -376,9 +402,11 @@ export function cases(target: Target, repo: string): Case[] {
     later({ name: "agent waits on a mailbox that is not declared", method: "POST", path: sessionPath("/mail-waits"), body: () => ({ mailbox: "other", from: "them@example.org", expires_in_minutes: 60 }), match: "value" }),
     { name: "mail waits with one", method: "GET", path: "/api/mail-waits", match: "shape" },
     later({ name: "agent withdraws the wait", method: "DELETE", path: () => sessionPath(`/mail-waits/${kept.wait}`)(), match: "value" }),
+    { name: "mail waits after the agent withdrew", method: "GET", path: "/api/mail-waits", match: "value", keep: only((b) => ({ waits: b.waits.map((w: any) => pick(w, "mailbox", "from", "status")) })) },
     later({ name: "agent withdraws a wait that is not there", method: "DELETE", path: sessionPath("/mail-waits/nothing"), match: "value" }),
     later({ name: "a second wait", method: "POST", path: sessionPath("/mail-waits"), body: () => ({ mailbox: "work", from: "them@example.org", expires_in_minutes: 60 }), match: "shape", keep: keep("wait", (b) => b.waitId) }),
     later({ name: "the screen withdraws the wait", method: "DELETE", path: () => `/api/mail-waits/${kept.wait}`, match: "value" }),
+    { name: "mail waits after the screen withdrew", method: "GET", path: "/api/mail-waits", match: "value", keep: only((b) => ({ waits: b.waits.map((w: any) => pick(w, "mailbox", "from", "status")) })) },
     { name: "the screen withdraws a wait that is not there", method: "DELETE", path: "/api/mail-waits/nothing", match: "value" },
     later({ name: "agent searches mail", method: "POST", path: sessionPath("/mail/search"), body: () => ({ mailbox: "work" }), match: "value" }),
     later({ name: "agent reads a mail", method: "POST", path: sessionPath("/mail/read"), body: () => ({ mailbox: "work", id: "one" }), match: "value", keep: only((b) => ({ carriesTheBody: b.text.includes("Contract mail body.") })) }),
