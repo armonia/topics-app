@@ -111,6 +111,22 @@ test.describe("in the app on this computer", () => {
     await expect(page.getByTestId("home-files-lines")).toContainText("not-a-real-key");
   });
 
+  test("a key saved under an innocent name is not shown either, beside the list and in a tab", async ({ page, request }) => {
+    const folder = join(seedHome(), "Documents");
+    writeFileSync(join(folder, "shopping.txt"), "bread, milk\nSHOP_PASSWORD=not-in-sight-9\n");
+    await appOnThisComputer(page, request, E2E_BASE);
+    await openOn(page, folder);
+    await row(page, "shopping.txt").click();
+    await expect(page.getByTestId("home-files-show-secret")).toBeVisible();
+    await expect(page.getByTestId("home-files-ask")).toHaveCount(0);
+    await row(page, "shopping.txt").dblclick();
+    await expect(page.getByTestId("home-file")).toBeVisible();
+    await expect(page.getByTestId("home-file-show-secret")).toBeVisible();
+    expect(await page.content()).not.toContain("not-in-sight-9");
+    await page.getByTestId("home-file-show-secret").click();
+    await expect(page.locator(".cm-content:visible").first()).toContainText("not-in-sight-9");
+  });
+
   test("a file opens in its own tab and saves; one that changed on the disk is not covered", async ({ page, request }) => {
     const path = join(seedHome(), "Documents", "Letter to the gallery.txt");
     await appOnThisComputer(page, request, E2E_BASE);

@@ -104,6 +104,8 @@ const HOME_FILES_IT: Dict = {
   'homeFiles.error.macos_waiting': 'Il disco non risponde ancora.',
   'homeFiles.error.no_access': 'Non hai il permesso su questo file.',
   'homeFiles.error.secret_file': 'Può contenere chiavi o password.',
+  'homeFiles.error.special_file': 'Contiene una pipe, un socket o un dispositivo: non si copia.',
+  'homeFiles.error.topics_secret': 'Sono le credenziali di Topics: restano dove sono.',
   'homeFiles.error.too_large': 'È troppo grande per aprirsi qui.',
   'homeFiles.error.not_text': 'Questo tipo di file non si apre qui.',
   'homeFiles.error.not_a_file': 'Non è un file.',

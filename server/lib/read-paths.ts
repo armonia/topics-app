@@ -20,7 +20,7 @@ const SECRET_NAME = new RegExp(
   "i",
 );
 /** Files of the home that hold the server's or the shell's state, relative to it. */
-const HOME_STATE = /^\/(\.topics-server-env|\.topics\/[^/]*\.json|\.(zshenv|zshrc|zprofile|zlogin|profile|bashrc|bash_profile)$|\.ssh|\.config\/stripe\/|\.claude\/\.credentials)/;
+export const HOME_STATE = /^\/(\.topics-server-env|\.topics\/[^/]*\.json|\.(zshenv|zshrc|zprofile|zlogin|profile|bashrc|bash_profile)$|\.ssh|\.config\/stripe\/|\.claude\/\.credentials)/;
 
 export const namesSecret = (path: string): boolean => path.split(/[\\/]/).some((name) => SECRET_NAME.test(name));
 
