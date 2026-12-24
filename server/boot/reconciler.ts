@@ -1,6 +1,6 @@
 /**
- * The card reconciler next to today's code (KANBAN-RECON-01). No `effects` port
- * is handed in: here it can only read and record, whatever a board's mode says.
+ * The card reconciler next to today's code (KANBAN-RECON-01). Off on every board
+ * until a person switches it: `shadow` reads and records, `on` also acts.
  */
 import type { Database } from "bun:sqlite";
 import { bootTimerDelay } from "../lib/boot-timer-delay";
@@ -8,11 +8,13 @@ import { isThisServerPrimary } from "../lib/primary-role";
 import { providerHold } from "../lib/provider-hold";
 import { quietSkip } from "../lib/quiet-mode";
 import { commitIsAncestor, publishedMainRef } from "../services/branch-status";
+import { commitOutsideMain } from "../services/branch-outside-main";
 import { readWorkflowRules } from "../services/board-workflow";
 import { spawnCapped } from "../services/ci-evidence";
 import { resolveDeliveryBranch, type DeliveryBranchDeps } from "../services/delivery-branch-ref";
 import { createLedger } from "../services/reconciler/ledger";
 import { createReconcilerPass } from "../services/reconciler/pass";
+import { createTopicsEffects } from "../services/reconciler-topics-effects";
 import { createTopicsFacts } from "../services/reconciler-topics-facts";
 import type { TaskService } from "../services/tasks";
 import { late } from "./late";
@@ -26,9 +28,18 @@ export interface ReconcilerBootDeps {
   deliveryBranchDeps(): DeliveryBranchDeps;
   isInFlight(taskId: string): boolean;
   landPhase(taskId: string): string | null;
+  landFailure(taskId: string): string | null;
+  recover(): Promise<void>;
+  changed(taskId: string): void;
 }
 
 export function startReconciler(deps: ReconcilerBootDeps): void {
+  const repoOf = async (task: { id: string; projectId: string }) => {
+    const branches = deps.deliveryBranchDeps();
+    return (await resolveDeliveryBranch(branches, task.id))?.repoPath ?? branches.boardRepoPath(task.projectId);
+  };
+  const outsideMain = async (repo: string, branch: string, commit: string) =>
+    commitOutsideMain(spawnCapped, repo, branch, commit, await publishedMainRef(repo));
   const facts = createTopicsFacts({
     svc: deps.svc,
     reviewRequired: (projectId) => readWorkflowRules(deps.db, projectId).scheduledReviewMinutes > 0,
@@ -36,10 +47,9 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     machineBlock: () => late.resourceBlock?.(),
     quotaSpentUntil: () => providerHold()?.untilMs ?? null,
     landPending: (taskId) => ["queued", "running"].includes(deps.landPhase(taskId) ?? ""),
-    repoOf: async (task) => {
-      const branches = deps.deliveryBranchDeps();
-      return (await resolveDeliveryBranch(branches, task.id))?.repoPath ?? branches.boardRepoPath(task.projectId);
-    },
+    repoOf,
+    outsideMain,
+    landFailure: deps.landFailure,
     branchExists: async (repo, branch) => {
       for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
         // `spawnCapped`, not `runGit`: a git that never started must not read as "no such branch".
@@ -52,9 +62,26 @@ export function startReconciler(deps: ReconcilerBootDeps): void {
     onMain: async (repo, commit) => commitIsAncestor(repo, commit, await publishedMainRef(repo)),
     run: (argv, cwd) => spawnCapped(argv, cwd),
   });
+  const effects = createTopicsEffects({
+    svc: deps.svc,
+    recover: deps.recover,
+    relaunchLand: (projectId, taskId) => {
+      if (!late.relaunchLand) return false;
+      late.relaunchLand(projectId, taskId);
+      return true;
+    },
+    outsideMain: async (taskId) => {
+      const task = deps.svc.get(taskId)?.task;
+      if (!task?.deliveryBranch || !task.deliveryCommit) return undefined;
+      const repo = await repoOf(task);
+      return repo ? outsideMain(repo, task.deliveryBranch, task.deliveryCommit) : undefined;
+    },
+    changed: deps.changed,
+  });
   const pass = createReconcilerPass({
     ledger: createLedger(deps.db),
     facts,
+    effects,
     isActive: isThisServerPrimary,
     log: (line) => console.warn(line),
   });

@@ -22,6 +22,7 @@ export function sameCommit(a: string | null | undefined, b: string | null | unde
 
 export function decide(f: CardFacts, now: number): Decision {
   const wait = (reason: string, after = RETRY_BUSY_MS): Decision => ({ kind: "wait", reason, resumeAt: now + after });
+  const busy = (reason: string): Decision => ({ kind: "wait", reason, resumeAt: now + RETRY_BUSY_MS, busy: true });
   const until = (reason: string, resumeAt: number): Decision => ({ kind: "wait", reason, resumeAt });
   const person = (reason: string): Decision => ({ kind: "person", reason, resumeAt: now + PERSON_REMINDER_MS });
   const unread = (name: string, fact: { why: string }): Decision =>
@@ -32,7 +33,7 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.archived || f.status === "done") return { kind: "none" };
 
   if (!f.turn.known) return unread("the agent's turn", f.turn);
-  if (f.turn.value === "live") return wait("an agent is at work");
+  if (f.turn.value === "live") return busy("an agent is at work");
   if (f.holds.question) return person(`a question for a person: ${f.holds.question}`);
   if (f.holds.bounceCap) return person("the bounce cap left the card to a person");
   if (f.holds.deferredUntil !== null && f.holds.deferredUntil > now) return until("declared wait", f.holds.deferredUntil);
@@ -40,6 +41,7 @@ export function decide(f: CardFacts, now: number): Decision {
   if (f.status === "backlog") return person("parked in backlog until a person moves it to todo");
 
   if (f.status === "todo" || f.status === "in_progress") {
+    if (f.status === "in_progress" && f.holds.handedOver) return wait(f.holds.handedOver);
     if (!f.policy.dispatchOn) return wait("dispatch is off or paused for this board", RETRY_DEPENDENCY_MS);
     if (!f.quota.known) return unread("the quota", f.quota);
     const spentUntil = f.quota.value.spentUntil;
@@ -52,10 +54,14 @@ export function decide(f: CardFacts, now: number): Decision {
   // Review.
   if (!f.commit) return person("delivered without a commit: a person closes it");
   if (!f.land.known) return unread("the land queue", f.land);
-  if (f.land.value === "queued") return wait("a merge is already in progress");
+  if (f.land.value === "queued") return busy("a merge is already in progress");
   if (!f.branch.known) return unread("git", f.branch);
   if (!f.pr.known) return unread("GitHub", f.pr);
-  if (f.branch.value.onMain || f.pr.value.state === "merged") return act("close", "the delivered commit is already on main");
+  if (f.branch.value.onMain || f.pr.value.state === "merged") {
+    const outside = f.branch.value.outside;
+    if (outside) return person(`the branch also has commit ${outside.slice(0, 10)}, which is not on main`);
+    return act("close", "the delivered commit is already on main");
+  }
   if (!f.branch.value.exists) return person("the delivery branch is gone and its commit is not on main");
   if (f.holds.openSteps) return person("the card still has open steps");
   if (f.pr.value.conflicting) return act("bounce", "the branch conflicts with main");
@@ -64,7 +70,7 @@ export function decide(f: CardFacts, now: number): Decision {
     if (!f.checks.known) return unread("the checks", f.checks);
     const c = f.checks.value;
     if (!sameCommit(c.commit, f.commit) || c.state === "unmeasured") return act("measure_checks", "no verdict on the delivered commit");
-    if (c.state === "running") return wait("checks are running");
+    if (c.state === "running") return busy("checks are running");
     if (c.state === "fail_infra") {
       if (c.attempt >= MAX_CI_ATTEMPTS) return person(`CI failed for a machine reason ${c.attempt} times on this commit`);
       return act("rerun_ci", "CI failed for a reason outside the code", c.attempt);
@@ -76,16 +82,18 @@ export function decide(f: CardFacts, now: number): Decision {
     if (!f.review.known) return unread("the review", f.review);
     const r = f.review.value;
     if (!sameCommit(r.commit, f.commit) || r.state === "none") return act("review", "no review of the delivered commit");
-    if (r.state === "running") return wait("the review is running");
+    if (r.state === "running") return busy("the review is running");
     if (r.state === "reject") return act("bounce", "the review rejected the delivery");
   }
 
   if (!f.policy.mergeApproved) return person("waiting for a person to approve the merge");
   if (f.pr.value.behind) return act("rebase_base", "the branch is behind main");
-  return act("merge", "green, approved, not on main yet");
+  // Round 0: the retries of a merge are counted per commit, whatever the work round.
+  return act("merge", "green, approved, not on main yet", 0);
 }
 
-export type EffectState = "present" | "in_flight" | "absent" | "unknown";
+/** `moot` = the card moved on: the request is over, whatever came of it. */
+export type EffectState = "present" | "in_flight" | "absent" | "moot" | "unknown";
 
 /**
  * Is the effect of `key` already in the state? Asked before redoing anything
@@ -125,12 +133,14 @@ export function effectState(key: ActionKey, f: CardFacts): EffectState {
       if (moved) return "present";
       return from(f.pr, (p) => (p.behind ? "absent" : "present"));
     case "merge": {
-      if (closed || f.status !== "review") return "present";
-      if (!f.branch.known || !f.pr.known || !f.land.known) return "unknown";
-      // The commit that was asked to merge, not whatever the card delivers now.
-      if (!moved && (f.branch.value.onMain || f.pr.value.state === "merged")) return "present";
+      if (closed) return "present";
+      if (!f.land.known) return "unknown";
       if (f.land.value === "queued") return "in_flight";
-      return moved ? "present" : "absent";
+      // Sent back without landing: the attempt stays counted against its commit.
+      if (f.status !== "review") return "moot";
+      if (!f.branch.known || !f.pr.known) return "unknown";
+      if (moved) return "moot";
+      return f.branch.value.onMain || f.pr.value.state === "merged" ? "present" : "absent";
     }
     case "close":
       return closed ? "present" : "absent";

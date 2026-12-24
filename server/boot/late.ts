@@ -26,6 +26,8 @@ import type { ChatWakeTarget } from "../mail/waits/chat-wake";
 import type { MeasureBeforeReviewOpts } from "../services/node-delivery-meter";
 
 export const late = {
+  /** Queue the land of a card again (assigned where the tasks router exists). */
+  relaunchLand: null as ((projectId: string, taskId: string) => void) | null,
   scheduledCardTestNow: null as Date | null,
   // Assigned just below (after worktreeOfTask is defined); the dispatcher only
   // calls it lazily at review-time, so the late binding is safe.

@@ -24,6 +24,10 @@ export interface TopicsFactsDeps {
   repoOf(task: Task): Promise<string | null>;
   branchExists(repoPath: string, branch: string): Promise<boolean | null>;
   onMain(repoPath: string, commit: string): Promise<boolean | null>;
+  /** A commit of the delivered branch that is not on main; null = none, undefined = cannot tell. */
+  outsideMain(repoPath: string, branch: string, commit: string): Promise<string | null | undefined>;
+  /** Why the last land of the card did not reach main. */
+  landFailure?(taskId: string): string | null;
   /** A read-only git or gh command. */
   run(argv: string[], cwd: string): Promise<{ code: number; out: string; err: string }>;
 }
@@ -82,17 +86,25 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
     if (!repo || !t.deliveryBranch) return { branch: unknown(why), pr: unknown(why) };
     const at = repo;
     const name = t.deliveryBranch;
-    const branch = await attempt(async () => {
+    const pr = await attempt(() => prOf(at, name, commit));
+    const branch = await attempt<{ exists: boolean; onMain: boolean; outside: string | null }>(async () => {
       const [exists, onMain] = [await deps.branchExists(at, name), await deps.onMain(at, commit)];
       if (exists === null || onMain === null) return unknown("git did not answer about the branch");
-      return known({ exists, onMain });
+      // Only a card that looks landed can be closed: ask about the rest of its branch.
+      if (!onMain && !(pr.known && pr.value.state === "merged")) return known({ exists, onMain, outside: null });
+      const outside = await deps.outsideMain(at, name, commit);
+      if (outside === undefined) return unknown("cannot tell whether the whole branch is on main");
+      return known({ exists, onMain, outside });
     });
-    return { branch, pr: await attempt(() => prOf(at, name, commit)) };
+    return { branch, pr };
   }
 
   return {
     openCards(projectId) {
-      return deps.svc.list({ scope: "project", projectId, rootsOnly: true }).filter((t) => t.status !== "done").map((t) => t.id);
+      // Open columns only: the closed cards of a board only grow, and none has a next step.
+      return (["backlog", "todo", "in_progress", "review"] as const)
+        .flatMap((status) => deps.svc.list({ scope: "project", projectId, rootsOnly: true, status }))
+        .map((t) => t.id);
     },
 
     async read(cardId) {
@@ -106,11 +118,20 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
 
       let question: string | null = null;
       if (askNeedsPerson(t.humanAsk ?? "", t.humanAskClass)) question = t.humanAsk!;
+      else if (!review && t.dispatchState === "failed") question = `the attempts are used up: ${(t.dispatchError ?? "").trim() || "no reason recorded"}`;
       else if ((review || t.status === "in_progress") && agentAskInThread(thread)) question = "the agent's last word is a question";
       else if (review && personSpokeSinceReview(t.reviewAt, thread)) question = "a person wrote on the card after it was delivered";
       else if (review && (t.dispatchError ?? "").trim()) question = "the run ended on an error: the delivery may be partial";
       else if (!review && t.dispatchState === "needs_input") question = "the card waits for an answer";
       else if (t.status === "in_progress" && !t.dispatchState) question = "a person holds the card: no agent was dispatched";
+
+      let handedOver: string | null = null;
+      if (t.status === "in_progress") {
+        if (t.dispatchState === "delivered") handedOver = "delivered, not in review yet";
+        else if (t.machineId) handedOver = "the machine that runs it decides its restart";
+        else if (t.dispatchState === "queued") handedOver = "waiting for a free seat";
+        else if (t.dispatchState === "waiting") handedOver = "declared wait";
+      }
 
       const intent = t.autoMergeIntent ?? "board";
       const alive = deps.turnAlive(cardId);
@@ -130,12 +151,15 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
           deferredUntil: Number.isFinite(deferred) ? deferred : null,
           blocked: !!t.blockedBy && t.blockedBy.status !== "done" && !t.blockedBy.archived,
           openSteps: (t.subtaskCount ?? 0) > (t.subtaskDoneCount ?? 0),
+          handedOver,
         },
         policy: {
           dispatchOn: settings.autoDispatch && !settings.dispatchPaused,
           checksDeclared: settings.reviewChecks.length > 0,
-          reviewRequired: deps.reviewRequired(t.projectId),
+          // A person who asked for the land does not wait for the scheduled reviewer.
+          reviewRequired: t.landIntent !== "human" && deps.reviewRequired(t.projectId),
           mergeApproved: !!t.landIntent || (intent !== "no" && (intent === "yes" || settings.dispatchAutoMerge) && !labels.includes("visibile")),
+          landRequested: !!t.landIntent,
         },
         turn: alive === null ? unknown("no liveness answer") : known(alive ? "live" : "none"),
         machine: block === undefined ? unknown("the resource gauge is not ready") : known({ block }),
@@ -144,6 +168,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         checks: known(checksOf(t)),
         review: known(reviewOf(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
+        landFailure: deps.landFailure?.(cardId) ?? null,
       };
     },
   };

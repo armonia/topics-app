@@ -1,6 +1,6 @@
 /**
  * The per-board switch of the reconciler: off by default, `shadow` to read only,
- * `on` refused while nothing can act.
+ * `on` when a person asks.
  * @covers KANBAN-RECON-01
  */
 import { describe, expect, it } from "bun:test";
@@ -31,9 +31,10 @@ async function call(method: "GET" | "PUT", body?: unknown) {
 }
 
 describe("the reconciler switch of a board", () => {
-  it("is off until somebody turns it to shadow, and never to on", async () => {
+  it("is off until somebody turns it to shadow or on", async () => {
     expect((await call("GET")).body).toEqual({ mode: "off", cards: [], divergences: [] });
-    expect((await call("PUT", { mode: "on" })).status).toBe(400);
+    expect((await call("PUT", { mode: "yes" })).status).toBe(400);
+    expect((await call("PUT", { mode: "on" })).body.mode).toBe("on");
     expect((await call("PUT", { mode: "shadow" })).body.mode).toBe("shadow");
     expect((await call("GET")).body.mode).toBe("shadow");
     expect((await call("PUT", { mode: "off" })).body.mode).toBe("off");

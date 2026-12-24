@@ -69,7 +69,7 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const card = { id, status: "in_progress", landingState: "unlanded", branch: "topics/ruby-kingdom", repoPath: "/nowhere", deliveryCommit: "abc4097" };
 
     const out = await settleMergedPullRequests({
-      cards: [card], readPullRequest: github(MERGED), onMerged: (c, pr) => closeCardMergedOnGithub(svc, c, pr),
+      cards: [card], outsideMain: async () => null, readPullRequest: github(MERGED), onMerged: (c, pr) => closeCardMergedOnGithub(svc, c, pr),
     });
 
     expect(out).toEqual({ merged: 1, open: 0, unknown: 0 });
@@ -84,6 +84,7 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     db.prepare("UPDATE tasks SET status = 'in_progress' WHERE id = ?").run(other);
     const still = await settleMergedPullRequests({
       cards: [{ ...card, id: other }, { ...card, id: other }],
+      outsideMain: async () => null,
       readPullRequest: (() => { let n = 0; return async (...a: Parameters<CardPullRequestReader>) => (n++ ? { ok: false as const, error: "502" } : github(QUEUED)(...a)); })(),
       onMerged: (c, pr) => closeCardMergedOnGithub(svc, c, pr),
     });
@@ -96,7 +97,7 @@ describe("a card whose pull request GitHub's merge queue holds or merged", () =>
     const id = svc.create({ projectId: "pX", text: "Riaperta" }).id;
     db.prepare("UPDATE tasks SET status = 'review', delivery_branch = ? WHERE id = ?").run("topics/old", id);
     const card = { id, status: "review", landingState: null, branch: "topics/old", repoPath: "/nowhere", deliveryCommit: "newhead", reopenedAt: "2026-12-19T00:00:00Z" };
-    const run = (c: typeof card) => settleMergedPullRequests({ cards: [c], readPullRequest: github(MERGED), onMerged: (x, pr) => closeCardMergedOnGithub(svc, x, pr) });
+    const run = (c: typeof card) => settleMergedPullRequests({ cards: [c], outsideMain: async () => null, readPullRequest: github(MERGED), onMerged: (x, pr) => closeCardMergedOnGithub(svc, x, pr) });
 
     // PR merged 18/12 22:48, before the reopening, with another head: not this card's work.
     expect(await run(card)).toEqual({ merged: 0, open: 1, unknown: 0 });

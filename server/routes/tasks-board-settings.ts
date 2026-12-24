@@ -129,7 +129,7 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
     }
 
     // THE CARD RECONCILER, per board (KANBAN-RECON-01): off by default, `shadow`
-    // reads and records beside today's code. `on` is refused: nothing here can act yet.
+    // reads and records beside today's code, `on` also acts. A person's door only.
     const bReconciler = matchRoute(pathname, "/api/boards/:projectId/reconciler");
     if (bReconciler && (method === "GET" || method === "PUT")) {
       try {
@@ -137,7 +137,7 @@ export function createBoardSettingsRoutes(deps: BoardSettingsRouteDeps) {
         const board = bReconciler.projectId;
         if (method === "PUT") {
           const mode = ((await readJSON(req)) as { mode?: unknown } | null)?.mode;
-          if (mode !== "off" && mode !== "shadow") return json({ error: "mode must be off or shadow", code: "invalid_input" }, 400);
+          if (mode !== "off" && mode !== "shadow" && mode !== "on") return json({ error: "mode must be off, shadow or on", code: "invalid_input" }, 400);
           ledger.setMode(board, mode, Date.now());
         }
         return json({ mode: ledger.modeOf(board), cards: ledger.cards(board), divergences: ledger.divergences(board) });

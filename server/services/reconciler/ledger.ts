@@ -21,6 +21,7 @@ export interface ActionRow extends ActionKey {
   state: ActionState;
   attempts: number;
   updatedAt: number;
+  note: string | null;
 }
 
 export interface CardRecord {
@@ -49,8 +50,8 @@ export interface Divergence {
 const OPEN: ReadonlyArray<ActionState> = ["intent", "sent", "failed"];
 
 export function createLedger(db: Database) {
-  type Raw = { card_id: string; step: Step; commit_sha: string; round: number; state: ActionState; attempts: number; updated_at: number };
-  const toRow = (r: Raw): ActionRow => ({ cardId: r.card_id, step: r.step, commit: r.commit_sha, round: r.round, state: r.state, attempts: r.attempts, updatedAt: r.updated_at });
+  type Raw = { card_id: string; step: Step; commit_sha: string; round: number; state: ActionState; attempts: number; updated_at: number; note: string | null };
+  const toRow = (r: Raw): ActionRow => ({ cardId: r.card_id, step: r.step, commit: r.commit_sha, round: r.round, state: r.state, attempts: r.attempts, updatedAt: r.updated_at, note: r.note });
   const keyArgs = (k: ActionKey) => [k.cardId, k.step, k.commit, k.round] as const;
   const WHERE_KEY = "card_id = ? AND step = ? AND commit_sha = ? AND round = ?";
 
@@ -92,6 +93,11 @@ export function createLedger(db: Database) {
     },
     settle(key: ActionKey, state: ActionState, now: number, note: string | null = null): void {
       db.run(`UPDATE reconciler_actions SET state = ?, note = ?, updated_at = ? WHERE ${WHERE_KEY}`, [state, note, now, ...keyArgs(key)]);
+    },
+
+    /** Forgets the attempts of one key: a new request starts the count again. */
+    reset(key: ActionKey): void {
+      db.run(`DELETE FROM reconciler_actions WHERE ${WHERE_KEY}`, [...keyArgs(key)]);
     },
 
     card(cardId: string): CardRecord | null {
