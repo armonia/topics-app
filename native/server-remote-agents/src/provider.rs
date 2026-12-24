@@ -1,5 +1,5 @@
-//! The contract a chat provider offers to the rest of the server. It is the
-//! minimum of `AIProvider` in `server/providers/types.ts`: one turn in, a
+//! The contract the external agents offer to the rest of the server: what they
+//! implement of `AIProvider` in `server/providers/types.ts`. One turn in, a
 //! stream of events out, a stop button.
 
 use std::sync::Arc;
@@ -90,6 +90,10 @@ pub trait Provider: Send + Sync {
     /// The strings of `ProviderCapability` in `server/providers/types.ts`.
     fn capabilities(&self) -> &[&'static str];
     fn connected(&self) -> bool;
+    /// `contextStrategy`, when the provider declares one.
+    fn context_strategy(&self) -> Option<&'static str> {
+        None
+    }
     fn start(&self);
     async fn stop(&self);
     /// Starts or runs a turn. Failures of the turn reach `sink` as `Error`
@@ -105,4 +109,25 @@ pub trait Provider: Send + Sync {
     async fn abort(&self, session_key: &str, reason: &str);
     /// The shape of `ProviderDiagnostic`.
     async fn diagnose(&self) -> Value;
+    /// One-shot completion for service calls (titles, digests): `(role, content)` pairs in.
+    async fn complete(&self, messages: Vec<(String, String)>, model: Option<String>) -> Result<String, String>;
+    /// `/clear`: forget the agent's conversation for this chat.
+    async fn reset_session(&self, _session_key: &str) {}
+    /// `None`: the provider cannot tell.
+    fn owns_session(&self, _session_key: &str) -> Option<bool> {
+        None
+    }
+    fn has_pending_send(&self, _session_key: &str) -> bool {
+        false
+    }
+    fn is_turn_process_alive(&self, _session_key: &str) -> Option<bool> {
+        None
+    }
+    /// `None`: the provider has no model list.
+    fn list_models(&self) -> Option<Vec<String>> {
+        None
+    }
+    fn default_model(&self) -> Option<String> {
+        None
+    }
 }
