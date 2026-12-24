@@ -108,7 +108,7 @@ export function salvageCheckout(absPath: string, repoPath: string, git: GitRunne
 }
 
 /** What no ref can take and keeps the folder: a submodule's own repository, an ignored file only it has. */
-async function onlyInFolder(absPath: string, repoPath: string | null, git: GitRunner): Promise<string | null> {
+export async function onlyInFolder(absPath: string, repoPath: string | null, git: GitRunner): Promise<string | null> {
   return await hasInitializedSubmodules(git, absPath) ? "sottomodulo nella cartella: i suoi commit stanno solo lì" : ownIgnoredAt(absPath, repoPath);
 }
 

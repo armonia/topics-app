@@ -700,6 +700,20 @@ describe("loosening an agent guard is the person's (card 8a595bf8)", () => {
     expect(getAppSettings().worktreeGcMode).toBe("list");
   });
 
+  test("worktreeGcMode: clearing a person's list is a loosening, because the default removes", async () => {
+    updateAppSettings({ worktreeGcMode: "list" });
+    for (const next of [null, "saved", "remove"]) {
+      expect(await gated({ worktreeGcMode: next })).toBe(403);
+      expect(getAppSettings().worktreeGcMode).toBe("list");
+    }
+    expect(await gated({ worktreeGcMode: null }, true)).toBe(200);
+    // From the default the full removal is still the person's; narrowing is free.
+    expect(await gated({ worktreeGcMode: "saved" })).toBe(200);
+    expect(await gated({ worktreeGcMode: "remove" })).toBe(403);
+    expect(await gated({ worktreeGcMode: "remove" }, true)).toBe(200);
+    expect(await gated({ worktreeGcMode: null })).toBe(200);
+  });
+
   test("a single step looser (default to acceptEdits) is still a loosening", async () => {
     updateAppSettings({ claudeCodePermissionMode: "default" });
     expect(await gated({ claudeCodePermissionMode: "acceptEdits" })).toBe(403);
