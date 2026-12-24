@@ -7,8 +7,10 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { EMBEDDED_MIGRATIONS } from "../db/migrations-embedded";
 import { createTaskService } from "./tasks";
-import { createCures, cureDepsOf, resourceFloorActiveNow } from "./topics-check-cures";
+import { createCures, cureDepsOf, memorySilenceReason, resourceFloorActiveNow } from "./topics-check-cures";
+import { WAITING_MEMORY_REASON } from "../../shared/board";
 import { DEFAULT_THRESHOLDS, sampleTopics } from "./topics-check";
+import type { HeldMemory } from "./mem-signal";
 import { setDispatchBlock } from "./dispatch-block-signal";
 import { capabilityWaitReason } from "./machine-capabilities";
 
@@ -86,9 +88,66 @@ describe("the memory floor the cures read is the runtime's", () => {
   });
 });
 
+describe("the memory cause", () => {
+  const window = (heldGB: number | null, latestGB = heldGB, measurable = true): HeldMemory =>
+    ({ measurable, latestGB, heldGB, coveredMs: heldGB == null ? 30_000 : 120_000 });
+
+  // The queued card of `setup`, held for memory, with the cures wired as the server boot wires them.
+  const round = (held: HeldMemory, { working = 0, instantGB = held.latestGB } = {}) => {
+    const db = new Database(":memory:");
+    for (const m of EMBEDDED_MIGRATIONS) db.run(m.sql);
+    db.run("PRAGMA foreign_keys = OFF");
+    const svc = createTaskService(db, { now: () => new Date(NOW).toISOString() });
+    db.run("UPDATE app_settings SET auto_dispatch = 1");
+    const created = new Date(NOW - 6 * 3_600_000).toISOString();
+    db.query("INSERT INTO tasks (id, project_id, text, status, dispatch_state, dispatch_error, created_at, updated_at) VALUES ('a', 'work', 'c', 'todo', 'queued', ?, ?, ?)")
+      .run(WAITING_MEMORY_REASON, created, created);
+    const dispatcher = { reassignFromForbidden: () => false, emitTask: () => {}, busyCount: () => working };
+    const cures = createCures(cureDepsOf(db, svc as never, dispatcher, { heldMemory: () => held, diskGB: () => 500, memGB: () => instantGB }));
+    const sample = sampleTopics(db, NOW);
+    expect(sample.stuck.map((card) => card.cause)).toEqual(["memory"]);
+    return cures.run(sample, DEFAULT_THRESHOLDS, { boardId: "inv", perDay: 3 });
+  };
+  const investigated = [{ key: "memory:local", outcome: "investigated" as const }];
+  const silent = [{ key: "memory:a", outcome: "skipped" as const, note: expect.stringContaining("nessuna indagine") }];
+
+  test("a machine really short of memory opens no investigation, and says why", () => {
+    expect(round(window(0.5))).toEqual(silent);
+  });
+
+  test.each([7.1, 7.3])("%s GB with one agent working is a legitimate wait", (gb) => {
+    expect(round(window(gb), { working: 1 })).toEqual(silent);
+  });
+
+  test("a high instant over a low 2-minute minimum stays silent", () => {
+    expect(round(window(5.5, 12), { instantGB: 12 })).toEqual(silent);
+  });
+
+  test("a window not yet full waits for the next round", () => {
+    expect(round(window(null, 64))).toEqual(silent);
+  });
+
+  test.each([9, 64])("%s GB held with one agent working is still investigated", (gb) => {
+    expect(round(window(gb), { working: 1 })).toEqual(investigated);
+  });
+
+  test("memory that cannot be measured is still investigated", () => {
+    expect(round(window(null, null, false))).toEqual(investigated);
+  });
+
+  test("the line is the floor, the next agent and one reservation per agent working", () => {
+    const silentAt = (gb: number, runtime: string, agentsWorking: number) =>
+      memorySilenceReason({ held: window(gb), agentsWorking, runtime: () => runtime }) != null;
+    expect([silentAt(6.9, "topics", 0), silentAt(7, "topics", 0)]).toEqual([true, false]);
+    expect([silentAt(9.9, "topics", 3), silentAt(10, "topics", 3)]).toEqual([true, false]);
+    expect([silentAt(12.8, "cli", 1), silentAt(12.9, "cli", 1)]).toEqual([true, false]);
+  });
+});
+
 describe("the disk the cures read is the dispatcher's", () => {
   test("a worktree volume that cannot be read is no floor, whatever the home volume says", () => {
-    const mk = (disk: () => number | null) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {} }, disk, () => 64);
+    const mk = (disk: () => number | null) => cureDepsOf(new Database(":memory:"), {} as never, { reassignFromForbidden: () => false, emitTask: () => {}, busyCount: () => 0 },
+      { heldMemory: () => ({ measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }), diskGB: disk, memGB: () => 64 });
     expect(mk(() => null).resourceFloorActive!()).toBe(false);
   });
 });

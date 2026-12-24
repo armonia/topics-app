@@ -421,7 +421,8 @@ describe("offline and seats: only queued cards, with the board's own settings", 
     const deps = cureDepsOf(h.db, Object.assign(Object.create(h.svc), { getBoardSettings: (projectId: string) => ({ dispatchModel: `model-of-${projectId}` }) }), {
       reassignFromForbidden: (_t, settings) => { seen.push(settings); return true; },
       emitTask: (task) => published.push(task.id),
-    });
+      busyCount: () => 0,
+    }, { heldMemory: () => ({ measurable: false, latestGB: null, heldGB: null, coveredMs: 0 }) });
     expect(deps.reassign(h.svc.get("a")!.task)).toBe(true);
     expect(seen).toEqual([{ dispatchModel: "model-of-work" }]);
     deps.emit(h.svc.get("a")!.task);
