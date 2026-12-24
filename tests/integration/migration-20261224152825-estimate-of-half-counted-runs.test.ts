@@ -38,6 +38,8 @@ test("only the cards counted from the middle of their run lose the estimate", ()
     ["left-elsewhere", "m1", 57, 57.2],
     ["begun-unseen-elsewhere", "m1", 68.6, 71.2],
   ];
+  // The machines are only names here: no row of theirs is read.
+  db.run("PRAGMA foreign_keys = OFF");
   for (const [id, machine, left, seen] of cards) {
     db.run(`INSERT INTO tasks (id, project_id, text, status, created_at, updated_at, agent_ms, machine_id, in_progress_at, estimate_first_ms, estimate_revise_at_ms, estimate_revised_ms)
             VALUES (?, 'p', ?, 'review', 't', 't', 120000, ?, ?, 100, 75, 150)`, [id, id, machine, iso(left)]);
