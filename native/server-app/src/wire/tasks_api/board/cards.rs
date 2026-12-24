@@ -47,6 +47,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "resolve_task_id_ref" => resolve_task_id(env, first(args), filled(arg(args, 1))),
         "is_merge_wait_after_failed_land" => Ok(json!(is_merge_wait(arg(args, 0), text(arg(args, 1))))),
         "delegated_sight_approvals" => delegated_approvals(env, first(args)),
+        "reconciler_board" => reconciler_board(env, first(args), arg(args, 1).as_str()),
         "scheduled_cards_list" => {
             let project = first(args).to_string();
             scheduled(env, move |svc, c| svc.list(c, &project))
@@ -263,6 +264,22 @@ fn delegated_approvals(env: &Env, project: &str) -> Answer {
     let project = project.to_string();
     let rows = read(env, move |c| topics_server_agents_around::services::sight_ok_delegation::list_delegated_sight_approvals(c, &project))?;
     Ok(Value::Array(rows.into_iter().map(|r| json!({ "taskId": r.task_id, "text": r.text, "note": r.note, "at": r.at })).collect()))
+}
+
+/// `GET|PUT /api/boards/:projectId/reconciler`: the board's mode, decisions and divergences.
+fn reconciler_board(env: &Env, board: &str, mode: Option<&str>) -> Answer {
+    use topics_server_tasks::reconciler::{Ledger, Mode};
+    let id = board.to_string();
+    // The routes let only these two through.
+    if let Some(mode) = mode.map(|m| if m == "shadow" { Mode::Shadow } else { Mode::Off }) {
+        let (id, now) = (id.clone(), topics_server_core::js::now_ms());
+        write(env, move |c| Ledger(c).set_mode(&id, mode, now))?;
+    }
+    let (mode, cards, divergences) = read(env, move |c| {
+        let ledger = Ledger(c);
+        Ok((ledger.mode_of(&id)?, ledger.cards(&id)?, ledger.divergences(&id, 200)?))
+    })?;
+    Ok(json!({ "mode": mode, "cards": cards, "divergences": divergences }))
 }
 
 struct Zone(String);
