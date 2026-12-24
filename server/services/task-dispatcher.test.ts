@@ -232,7 +232,7 @@ describe("task-dispatcher", () => {
     await flush();
 
     expect(h.turns.length).toBe(1);
-    expect(h.turns[0].content).toContain("A FUTURE STEP IS A CARD, NEVER A PROMISE IN A COMMENT");
+    expect(h.turns[0].content).toContain("A future step is a card, not a promise in a comment");
     expect(h.turns[0].content).toContain('create_task(text=<step>, blockedByTaskId="t1")');
     h.dispatcher.shutdown();
   });
