@@ -43,19 +43,22 @@ pub use crate::terminals::terminal_suspend_key::{bridge_write_for_session, witho
 
 // --- machine: binaries, folders, browsers, system skills ---------------------
 
-pub struct AgentPresence {
-    pub id: &'static str,
-    pub name: String,
-    pub path: Option<String>,
-    pub installed: bool,
-    pub install: String,
-    pub url: String,
-    pub manual_path: Option<String>,
-    pub manual_path_broken: bool,
-    pub bin: String,
-}
-pub fn detect_agents() -> Vec<AgentPresence> { unimplemented!() }
-pub fn is_broad_cwd(cwd: &str, home: &str) -> bool { unimplemented!() }
+pub use crate::machine::agent_env::agent_base_env;
+pub use crate::machine::broad_cwd::{is_broad_cwd, is_client_project_path_accepted};
+pub use crate::machine::chrome_cookies::{
+    decrypt_chrome_cookies, list_chrome_cookie_hosts, scan_all_browsers_dry_run, scan_browsers_for_domains,
+};
+pub use crate::machine::conditional_json::{conditional_json, ConditionalJson};
+pub use crate::machine::deletable_folders::{
+    judge_erasable_folder, normalize_erasable_folders, widens_erasable_folders, ErasableFolderFacts,
+};
+pub use crate::machine::detect_agents::{AgentDetector, AgentPresence};
+pub use crate::machine::file_tree::{walk_file_tree, FileNode, HEAVY_DIRS};
+pub use crate::machine::moondream_client::{Moondream, Viewport};
+pub use crate::machine::protected_app_data::{
+    is_protected_from_walk, is_protected_root, protected_dir_excludes, reaches_protected_app_data,
+};
+pub use crate::machine::upload_allowlist::{check_upload_path, upload_allowed_roots, UploadRootsInput};
 
 // --- services: network guards, stores, delivery gates -----------------------
 
