@@ -57,7 +57,8 @@ beforeAll(() => {
 afterAll(() => {
   flushState(); // a pending save of the registry must land before the folder of the database goes
   t.close();
-  rmSync(root, { recursive: true });
+  // A git process still closing may take a file away under the walk.
+  rmSync(root, { recursive: true, force: true });
 });
 beforeEach(() => { modelSays = "ALLOW\nnormal work"; });
 

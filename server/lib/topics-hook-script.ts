@@ -19,6 +19,7 @@ import { writeFileAtomic } from "./atomic-write";
 import { mergeHooks, topicsHooksSettings, topicsWorktreeHooksSettings, type HooksBlock } from "./topics-hooks";
 import POST_HOOK_SCRIPT from "../../scripts/claude-hooks/post-hook.sh" with { type: "text" };
 import WORKTREE_HOOK_TEXT from "../../scripts/claude-hooks/worktree-hook.sh" with { type: "text" };
+import { TOPICS_SECRET_CLI_RULE } from "./topics-secret-path";
 
 /** The worktree hook's text (`scripts/claude-hooks/worktree-hook.sh`, the source), embedded like the post hook. */
 export const WORKTREE_HOOK_SCRIPT: string = WORKTREE_HOOK_TEXT;
@@ -47,12 +48,16 @@ export function sessionWorktreeHookPath(home: string = topicsHome()): string | n
 
 /**
  * The one `--settings` object of a Claude terminal pane: Topics' hooks, plus the
- * worktree pair unless `claude_worktree_hooks` is off. One object because the CLI
+ * worktree pair unless `claude_worktree_hooks` is off, plus the protected folder
+ * its read tools skip. One object because the CLI
  * keeps only the last `--settings`.
  */
-export function claudePaneSettings(home: string = topicsHome()): { hooks: HooksBlock } {
+export function claudePaneSettings(home: string = topicsHome()): { hooks: HooksBlock; permissions: { deny: string[] } } {
   const worktree = sessionWorktreeHookPath(home);
-  return { hooks: mergeHooks(topicsHooksSettings(hookScriptPath(home)).hooks, worktree ? topicsWorktreeHooksSettings(worktree).hooks : undefined) };
+  return {
+    hooks: mergeHooks(topicsHooksSettings(hookScriptPath(home)).hooks, worktree ? topicsWorktreeHooksSettings(worktree).hooks : undefined),
+    permissions: { deny: [TOPICS_SECRET_CLI_RULE] },
+  };
 }
 
 /** The delegation nudge (`lib/delegation-policy.ts`), next to the hook script. */
