@@ -1875,6 +1875,26 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
     return true;
   }
 
+  /**
+   * The work clock of a card that runs elsewhere, from what the run reports. No
+   * turn opens here for it, so nothing ever booked its time: 165 of the 193
+   * cards other machines closed by 23/12 read zero. Before the mirror on
+   * purpose: the first estimate asks for a card nobody has worked on yet, and
+   * the mirror writes the tokens the run already spent.
+   */
+  function keepRemoteClock(taskId: string, report: NodeRunReport): void {
+    try {
+      if (report.status === "in_progress" && report.dispatchState === CHIP_WORKING && !report.archived) {
+        // `wentOn`: this server may have been away, the run was not.
+        if (svc.get(taskId)?.task.workSince) svc.bookWork({ taskId, wentOn: true });
+        else { const started = svc.startWork({ taskId }); if (started) emit(started); }
+        return;
+      }
+      const stopped = svc.stopWork({ taskId, lastAliveAt: report.aliveAt ?? undefined });
+      if (stopped) emit(stopped);
+    } catch (err) { log(`node: work clock of ${taskId} not kept`, err); }
+  }
+
   async function poll(): Promise<void> {
     const client = host.client;
     if (!client) return;
@@ -1981,6 +2001,7 @@ export function createRemoteNodeLane(host: RemoteNodeHost): RemoteNodeLane {
         }
         continue;
       }
+      keepRemoteClock(taskId, report);
       await mirrorNodeReport(taskId, node, report);
       // The agent on the node DECLARED a wait (`wait_for_condition`): there the card went back to
       // `todo` with the chip `waiting`, but here the mirror only ever received the chip and the
