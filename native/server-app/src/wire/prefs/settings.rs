@@ -16,7 +16,7 @@ use topics_server_providers::registry::snapshot::SnapshotManager;
 use topics_server_prefs::{calendar, ids, settings};
 
 use super::http;
-use crate::wire::system_around::DiscordReconcile;
+use crate::wire::system_around::DiscordPresence;
 use crate::App;
 
 pub fn router() -> Router<Ctx> {
@@ -141,8 +141,8 @@ async fn write(ctx: Ctx, Extension(app): Extension<Arc<App>>, request: Request) 
         None => {}
     }
     if changed(&["discordPresenceEnabled", "discordDetailLevel"]) {
-        if let Some(presence) = app.services.find::<DiscordReconcile>() {
-            tokio::task::spawn_blocking(move || (presence.0)());
+        if let Some(presence) = app.services.find::<DiscordPresence>() {
+            tokio::task::spawn_blocking(move || (presence.reconcile)());
         }
     }
     // A calendar that changed address, window or switch must not answer out of the old one.
