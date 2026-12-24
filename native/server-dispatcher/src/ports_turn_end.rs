@@ -58,12 +58,12 @@ impl TurnEndPorts for crate::fake::Fake {
         author == Some("agent")
     }
     fn comment_asks_human(&self, content: Option<&str>) -> bool {
-        content.is_some_and(|c| c.contains('?'))
+        content.is_some_and(|c| self.script("asks").get(c).and_then(Value::as_bool).unwrap_or(c.contains('?')))
     }
     fn status_event_enters(&self, content: &str, status: &str) -> bool {
         content.contains(&format!("→{status}"))
     }
     fn is_delivery_sheet_path(&self, path: &str) -> bool {
-        path.ends_with(".svg")
+        self.script("sheets").get(path).and_then(Value::as_bool).unwrap_or(path.ends_with(".svg"))
     }
 }
