@@ -221,7 +221,7 @@ fn can_cure(path: &str, tests: &[FailedTest]) -> bool {
 }
 
 /// One changed file, as far as the red is concerned.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialEq, Eq)]
 struct Change {
     file: String,
     before: String,
@@ -328,7 +328,8 @@ impl Reader<'_> {
                 status: f.status,
             })
             .collect();
-        changes.sort();
+        // By name only, and stable: a file listed twice keeps its order, as in Bun.
+        changes.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(changes)
     }
 
