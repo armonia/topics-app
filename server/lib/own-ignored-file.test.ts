@@ -63,6 +63,29 @@ describe("own ignored file", () => {
     try { expect(await findOwnIgnoredFile(join(d, "missing"), null)).toEqual({ ok: false }); }
     finally { rmSync(d, { recursive: true, force: true }); }
   });
+  test("a folder whose registration git lost is read through the main checkout; one with no .git keeps", async () => {
+    const main = repoWith({});
+    const wt = `${main}-wt`;
+    const git = (...a: string[]) => spawnSync("git", ["-C", main, ...a], { stdio: "ignore", env: gitEnv() });
+    try {
+      git("worktree", "add", "-q", "--detach", wt);
+      writeFileSync(join(main, ".git", "info", "exclude"), ".env\n");
+      mkdirSync(join(wt, "build"));
+      writeFileSync(join(wt, "build", "out.js"), "x");
+      rmSync(join(main, ".git", "worktrees"), { recursive: true });
+      expect(await findOwnIgnoredFile(wt, main)).toEqual({ ok: true, path: null });
+      expect(await findOwnIgnoredFile(wt, null)).toEqual({ ok: false });
+      writeFileSync(join(wt, ".env"), "A=1\n");
+      expect(await findOwnIgnoredFile(wt, main)).toEqual({ ok: true, path: ".env" });
+      rmSync(join(wt, ".git"));
+      expect(await findOwnIgnoredFile(wt, main)).toEqual({ ok: false });
+    } finally { for (const d of [main, wt]) rmSync(d, { recursive: true, force: true }); }
+  });
+  test("output a command of this repo rebuilds never counts, the same name elsewhere does", async () => {
+    expect(await firstOwnIgnored(["openspec/coverage-map.json", ".build-client", "reports/mutation", "design-conformity.json"], "/nope", null)).toBeNull();
+    expect(await firstOwnIgnored(["notes/coverage-map.json"], "/nope", null)).toBe("notes/coverage-map.json");
+    expect(await firstOwnIgnored(["reports/q3"], "/nope", null)).toBe("reports/q3");
+  });
   test("new regenerable names from wt-concluse never count", async () => {
     expect(await firstOwnIgnored([".open-next", "generated/prisma", "dist-electron", "test-results.json"], "/nope", null)).toBeNull();
     expect(await firstOwnIgnored(["dist/.env.local"], "/nope", null)).toBe("dist/.env.local");

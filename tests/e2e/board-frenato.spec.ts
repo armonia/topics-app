@@ -54,6 +54,7 @@ import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { projectIdForPath } from "../../shared/board";
 import { VIDEO_ON } from "./video-evidence";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -64,7 +65,7 @@ const STAMP = `fr${Date.now().toString(36)}`;
 const ROOT = `${canonicalTmpRoot()}/e2e-frenato-${STAMP}`;
 // The board labels a card with its folder's name: the held cards read as acme-web's, as in the mockup.
 const PROJECT_PATH = `${ROOT}/acme-web`;
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 let projectTopicId: string | null = null;
 const CARDS = ["Build firmate per la release", "Onboarding tradotto in tre lingue"];
 const made: string[] = [];
@@ -102,7 +103,8 @@ async function seedBoardScene(request: APIRequestContext): Promise<void> {
     expect(res.ok(), await res.text()).toBe(true);
   }
   for (const c of SCENE_CARDS) {
-    const projectId = projectIdForPath(scene.dirOf(c.project));
+    const projectId = boardIdFor(scene.dirOf(c.project));
+    await ensureBoardProject(request, projectId);
     const res = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, { headers: AS_PERSON, data: { text: c.text, status: c.status, topicsRouting: false } });
     expect(res.ok(), await res.text()).toBe(true);
     sceneCards.push({ projectId, id: ((await res.json()) as { id: string }).id });
@@ -136,6 +138,7 @@ async function heldCards(request: APIRequestContext): Promise<string[]> {
   expect(settings.ok(), await settings.text()).toBe(true);
   const ids: string[] = [];
   for (const text of CARDS) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { headers: AS_PERSON, data: { text, status: "todo", model: "claude-code:auto", topicsRouting: false } });
     expect(res.ok(), await res.text()).toBe(true);
     const id = ((await res.json()) as { id: string }).id;
