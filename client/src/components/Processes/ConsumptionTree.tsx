@@ -12,7 +12,7 @@
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
-  AppWindow, ArrowUpRight, Bot, Box, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, Hourglass, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
+  AppWindow, ArrowUpRight, Bot, Box, ChevronRight, CircleHelp, Clock, Cloud, CloudOff, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
   SquareTerminal, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
@@ -50,7 +50,7 @@ const LOOKS: Record<TreeStatus['look'], { icon: LucideIcon | null; ink: string }
   working: { icon: Zap, ink: STATUS_INK.working },
   agents: { icon: Bot, ink: STATUS_INK.working },
   wait: { icon: STATUS_ICON.wait, ink: `${STATUS_INK.wait} font-medium` },
-  queue: { icon: Hourglass, ink: QUIET },
+  queue: { icon: STATUS_ICON.pending, ink: QUIET },
   far: { icon: Cloud, ink: QUIET },
   quiet: { icon: null, ink: QUIET },
 };

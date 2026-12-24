@@ -19,6 +19,7 @@ import { SessionEnvironmentPanel } from './SessionEnvironmentPanel';
 import { Button } from '../../ui/primitives/Button';
 import { useToast } from '../Shared/Toast';
 import { Spinner } from '../Shared/Spinner';
+import { ConsumptionTree } from '../Processes/ConsumptionTree';
 import { errMessage } from '../../lib/errMessage';
 
 /**
