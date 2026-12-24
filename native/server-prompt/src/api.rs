@@ -232,3 +232,17 @@ pub use crate::context::inline_sent::{hash_slot, inline_scope, InlineSent, Rollb
 pub use crate::context::provider_strategy;
 pub use crate::context::resolve_topic::{find_topic_id_by_browser_context_id, persist_navigation, resolve_context_topic};
 pub use crate::context::snapshots::Snapshots;
+pub use crate::agents::{
+    account_to_agent, archive_card, card_id_for_session, claude_config_home, claude_projects_home, context_ceiling_tokens,
+    context_level, context_window, context_window_for, create_agent, delegation_nudge, discover_stores, enforce_context_ceiling,
+    filter_by_name, filter_mcp_tool_specs_for_agent, global_board_snapshot, has_long_window_marker, injecting_non_sources,
+    is_card_topic, level_from_percent, level_from_tokens, parse_agent_tool_filter, read_agents, read_card,
+    read_memory_stores_config, read_roles_config, registry_home, resolve_agent_id_for_workspace, resolve_agent_tool_filter,
+    role_of, search_stores, slug_tab_name, slugify_agent_id, store_label, store_problems, stores_for_turn,
+    strip_long_window_marker, task_tab_context_id, task_tab_context_id_of, turn_tool_specs_for, window_covering_measure,
+    window_model_for, workspace_twin_context_id, worse_level, write_card, AccountOwners, AgentFilters, AgentRecord,
+    AgentToolFilter, Archived, CeilingOutcome, ContextLevel, ContextWindow, FilterMode, FleetServer, MemoryCard, MemoryGrant,
+    MemoryRolesConfig, MemorySearchResult, MemoryStore, MemoryStoreIndex, MemoryStoreProblem, MemoryStoresConfig, NewAgent,
+    OutsideSystem, StoreKind, StoreRole, CLI_COMPACT_TIMEOUT_MS, DEFAULT_CONTEXT_CEILING_TOKENS, DEFAULT_CONTEXT_WINDOW,
+    MEMORY_INDEX_MAX_CHARS, MEMORY_INDEX_MAX_LINES, WORKSPACE_TWIN_SUFFIX,
+};
