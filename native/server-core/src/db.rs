@@ -42,6 +42,9 @@ impl From<rusqlite::Error> for DbError {
     }
 }
 
+/// The pragmas a writer may run with an argument.
+const SCHEMA_READS: [&str; 5] = ["table_info", "table_xinfo", "index_list", "index_info", "foreign_key_list"];
+
 /// Handed to [`Db::new`] in place of the tables, when no other process writes them.
 pub const SOLE_WRITER: &str = "*";
 
@@ -177,6 +180,8 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
             | AuthAction::Savepoint { .. }
             | AuthAction::Recursive => return Authorization::Allow,
             AuthAction::Pragma { pragma_value: None, .. } => return Authorization::Allow,
+            // These take a table or an index as their value and only read the schema.
+            AuthAction::Pragma { pragma_name, .. } if SCHEMA_READS.contains(&pragma_name) => return Authorization::Allow,
             // Schema changes, attached files and settings of the connection.
             _ => {
                 *lock(&refused) = Some("(schema or connection)".into());
