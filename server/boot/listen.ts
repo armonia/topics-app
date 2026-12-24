@@ -9,11 +9,11 @@ import { existsSync } from "fs";
 import { dirname } from "path";
 import type { Server } from "bun";
 import type { WSData } from "../types";
-import { topicsHome, listenWithSquatterFallback, PortTakenError } from "../services/daemon-state";
+import { topicsHome, listenWithSquatterFallback, PortTakenError, daemonStateFile } from "../services/daemon-state";
 import { setLocalFileServing } from "../browser-local-file-url";
 import { markViaTunnel, tunnelPort, httpTunnelPort } from "../lib/tunnel";
-import { adoptFrontCaller, answerFrontPing, closeChannel, frontPublicPort, openChannel } from "../lib/front-channel";
-import { rustFrontBinary, rustFrontEnabled, startRustFront } from "../lib/rust-front";
+import { adoptFrontCaller, answerFrontGate, answerFrontPing, closeChannel, frontPublicPort, openChannel, type FrontGateInfo } from "../lib/front-channel";
+import { rustFrontBinary, rustFrontEnabled, rustGateEnabled, startRustFront } from "../lib/rust-front";
 import { nodeStateHeaders, stampNodeState } from "../lib/primary-boot-hold";
 import { compressJson } from "../lib/compress-json";
 import { PERSON_SIGNATURE_HEADER, rememberRequestBody } from "../lib/person-signature";
@@ -126,6 +126,15 @@ export async function bootListen(scope: AfterFront) {
     requestIdentity: (req) => ctx.requestIdentity?.(req) ?? null,
   });
 
+  const frontSetting = () => (ctx.db.query("SELECT value FROM ui_state WHERE key = ?").get("settings") as { value?: string } | null)?.value;
+  const frontGateInfo = (): FrontGateInfo => ({
+    enabled: rustGateEnabled(process.env, frontSetting()),
+    db: ctx.db.filename,
+    stateFile: daemonStateFile(),
+    authOff: process.env.TOPICS_AUTH_OFF === "1",
+    allowedOrigins: process.env.TOPICS_ALLOWED_ORIGINS ?? "",
+  });
+
   /**
    * A replaced primary is refused BEFORE authentication on the main port too, as
    * on the tunnel ports below. After a claim (track T9) this server runs on the
@@ -135,7 +144,7 @@ export async function bootListen(scope: AfterFront) {
    * nothing, and only a primary sends that header.
    */
   const fetchMain = async function (this: unknown, req: Request, srv: Server<WSData>) {
-    const ping = answerFrontPing(req);
+    const ping = answerFrontPing(req) ?? answerFrontGate(req, frontGateInfo);
     if (ping) return ping;
     adoptFrontCaller(req);
     const stale = getPrimaryRole()?.rejectStale(req);
@@ -214,7 +223,6 @@ export async function bootListen(scope: AfterFront) {
   // The front this process starts itself, when the setting asks for it.
   let ownFront: { port: number; stop: () => void } | null = null;
   let behindOwnFront: Server<WSData> | null = null;
-  const frontSetting = () => (ctx.db.query("SELECT value FROM ui_state WHERE key = ?").get("settings") as { value?: string } | null)?.value;
   if (frontedAt === null && rustFrontEnabled(process.env, frontSetting())) {
     const binary = rustFrontBinary(process.env, rootDir);
     if (!binary) console.warn("[front] the Rust front is switched on but not built: Bun serves alone");

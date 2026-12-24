@@ -36,6 +36,8 @@ export interface Target {
   dataDir: string;
   appDataDir: string;
   daemonToken(): string;
+  /** Everything the server has printed so far: which process said what. */
+  log(): string;
   /** The process the command started: the front, or Bun itself. */
   pid: number;
   /** Runs the same command again with the same environment: a supervisor's restart. */
@@ -191,6 +193,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     appDataDir: join(root, "app-data"),
     daemonToken: () => (JSON.parse(readFileSync(join(root, "topics-home/daemon-state.json"), "utf8")) as { token: string }).token,
     stop,
+    log: () => log,
     pid: child.pid!,
     relaunch: () => {
       const next = launch();

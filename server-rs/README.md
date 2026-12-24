@@ -22,8 +22,18 @@ and the scheme in `x-topics-front-*` headers together with a per-boot secret.
 It strips whatever the client sent under that prefix; Bun drops the headers from
 anyone without the secret (`server/lib/front-channel.ts`).
 
+## The access gate (slice S2)
+
+Off by default: the `rustGateEnabled` setting, or `TOPICS_RUST_GATE=1`. With it
+on, `src/gate.rs` decides with `native/gate` in front of every router, on a
+read-only connection to Bun's database. A stranger is refused here; a known
+device goes on with the verdict in `x-topics-front-gate`, and Bun writes what
+the decision has to write before routing. Bun decides itself, as without a
+front, when the gate is off, when the database cannot be opened, and when a
+verdict is about another database (after a primary switch).
+
 ## Porting a slice
 
 Add a module with its `Router` and merge it in `src/slices.rs`. A path or method
-nobody claims goes to the bundle and then to Bun. The access gate is still Bun's:
-do not answer a gated path before slice S2 is in front of the routers.
+nobody claims goes to the bundle and then to Bun. A gated path may be answered
+here only while the gate is on.
