@@ -493,6 +493,25 @@ impl HostPorts for Fake {
     fn has_worktrees(&self) -> bool {
         true
     }
+    fn is_turn_alive(&self, session_key: &str) -> Option<Option<bool>> {
+        let data = self.other::<crate::ports_resume::FakeResume>();
+        let dead = lock(&data.dead_sessions).contains(session_key);
+        dead.then_some(Some(false))
+    }
+    // A turn that lives outside the server: `FakeResume::live_sessions` survive a restart.
+    fn has_live_session(&self, session_key: &str) -> Option<PortFuture<PortResult<bool>>> {
+        let data = self.other::<crate::ports_resume::FakeResume>();
+        let live = lock(&data.live_sessions).contains(session_key);
+        Some(Box::pin(async move { Ok(live) }))
+    }
+    fn reattach(&self, session_key: &str, _opts: Value) -> Option<PortFuture<PortResult<Option<Value>>>> {
+        lock(&self.other::<crate::ports_resume::FakeResume>().reattached).push(session_key.to_string());
+        let mut open = self.turns_open.subscribe();
+        Some(Box::pin(async move {
+            let _ = open.changed().await;
+            Ok(Some(json!({ "end": "end_turn" })))
+        }))
+    }
     fn create_worktree(&self, _project_store_id: &str, _opts: Value) -> Option<PortFuture<PortResult<String>>> {
         let mut state = self.state();
         state.worktrees_created += 1;
