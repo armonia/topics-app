@@ -6,6 +6,7 @@
 import { agentAskInThread, askNeedsPerson } from "../../shared/workflow";
 import { personSpokeSinceReview, scheduledReviewCmd, SCHEDULED_REVIEW_PREFIX } from "./auto-land";
 import { isHeldByBounceCap } from "./tasks/review-bounce";
+import { effectiveOwners } from "../../shared/step-owners";
 import { sameCommit } from "./reconciler/decide";
 import { known, unknown, type CardFacts, type ChecksFact, type Fact, type ReviewFact } from "./reconciler/types";
 import type { FactsPort } from "./reconciler/pass";
@@ -112,7 +113,10 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
       else if (!review && t.dispatchState === "needs_input") question = "the card waits for an answer";
       else if (t.status === "in_progress" && !t.dispatchState) question = "a person holds the card: no agent was dispatched";
 
-      const intent = t.autoMergeIntent ?? "board";
+      const owners = effectiveOwners({
+        board: t.ownership?.board ?? {}, card: t.ownership?.card ?? {},
+        autoMergeIntent: t.autoMergeIntent ?? "board", boardAutoMerge: settings.dispatchAutoMerge,
+      });
       const alive = deps.turnAlive(cardId);
       const block = deps.machineBlock();
       const deferred = t.dispatchDeferredUntil ? Date.parse(t.dispatchDeferredUntil) : NaN;
@@ -125,6 +129,7 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         round: t.dispatchAttempts,
         commit: t.deliveryCommit,
         holds: {
+          taken: !!t.ownership?.hold,
           question,
           bounceCap: isHeldByBounceCap(t.description),
           deferredUntil: Number.isFinite(deferred) ? deferred : null,
@@ -134,15 +139,19 @@ export function createTopicsFacts(deps: TopicsFactsDeps): FactsPort {
         policy: {
           dispatchOn: settings.autoDispatch && !settings.dispatchPaused,
           checksDeclared: settings.reviewChecks.length > 0,
-          reviewRequired: deps.reviewRequired(t.projectId),
-          mergeApproved: !!t.landIntent || (intent !== "no" && (intent === "yes" || settings.dispatchAutoMerge) && !labels.includes("visibile")),
+          owners,
+          // An automatic merge needs an independent verdict, so it needs the review (KANBAN-RECON-03).
+          reviewRequired: deps.reviewRequired(t.projectId) || owners.approval !== "person",
+          mergeApproved: !!t.landIntent || (owners.approval === "ai" && owners.work !== "ai_ask" && owners.review !== "ai_ask" && !labels.includes("visibile")),
         },
         turn: alive === null ? unknown("no liveness answer") : known(alive ? "live" : "none"),
         machine: block === undefined ? unknown("the resource gauge is not ready") : known({ block }),
         quota: known({ spentUntil: deps.quotaSpentUntil() }),
         ...(await repoFacts(t)),
         checks: known(checksOf(t)),
-        review: known(reviewOf(t)),
+        review: known(t.deliveryCommit && sameCommit(t.ownership?.reviewOkCommit, t.deliveryCommit)
+          ? { state: "pass", commit: t.deliveryCommit }
+          : reviewOf(t)),
         land: known(deps.landPending(cardId) || (review && t.stage === "ci") ? "queued" : "idle"),
       };
     },

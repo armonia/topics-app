@@ -212,6 +212,8 @@ export function createCiPhase(deps: CiPhaseDeps) {
    * is bound (a node delivery, a released binding). `land_intent` survives it.
    */
   function sendBackToAgent(projectId: string, taskId: string, message: string): boolean {
+    // A person holds the card or does its work: no agent to send it to, it stays in review.
+    if (deps.svc.agentBarred(taskId)) return false;
     let task: Task;
     try {
       task = deps.svc.reviewDecision({ taskId, by: "system", decision: "reject", comment: message, projectId });
