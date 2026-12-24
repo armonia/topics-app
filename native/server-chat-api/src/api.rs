@@ -24,7 +24,7 @@ pub use crate::topics::ui_state::{
     restore_topic_in_ui_state, retract_topic_tombstone_from_ui_state_value, unpin_project_from_ui_state,
 };
 pub use crate::topics::update::parent_id_of;
-pub use crate::stream::{ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};
+pub use crate::stream::{next_of, sse_body, drive_turn, TurnMessage, ChatStream, ProviderEvent, ToolDone, TurnInput, Windows};
 pub use crate::approvals::permission::{permission_label, UNANNOUNCED_PERMISSION_GRACE_MS};
 pub use crate::approvals::Answer as ApprovalAnswer;
 pub use crate::terminal::bridge_messages::BridgeMessages;
